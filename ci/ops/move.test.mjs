@@ -330,6 +330,9 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     const newer = repo.commit({ 'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN", "FACTORY_ORIGIN"]\n' })
     platform.seed([old, newer])
     assert.match((await call(rollbackRun, '--to', old, '--backend', '--dry-run', ...ROLLBACK)).text, /^refuse {2}the backend at \w{7} does not know FACTORY_ORIGIN, .*move on first/m)
+    const reads = repo.commit({ 'server/src/platform/config.ts': "import list from './products.json' with { type: 'json' }\n" })
+    platform.seed([reads, newer])
+    assert.doesNotMatch((await call(rollbackRun, '--to', reads, '--backend', '--dry-run', ...ROLLBACK)).text, /does not know (TASK|FACTORY)_ORIGIN/)
   })
 
   test('the split is refused until the backend and the Worker both know whose browser it is, and neither is rolled back past that while it is on', async t => {

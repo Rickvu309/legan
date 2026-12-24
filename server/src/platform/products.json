@@ -34,7 +34,8 @@
       "pages": ["factory", "requirement", "blueprint", "work-order", "test-case", "test-run", "feedback", "theme"],
       "home": "/factory",
       "oldAddresses": [],
-      "stage": "Beta"
+      "stage": "Beta",
+      "note": "Building is by invitation for now."
     },
     {
       "key": "router",
