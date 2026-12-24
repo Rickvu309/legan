@@ -1,7 +1,7 @@
 import { copyWithToast } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { computersPath } from '../frame/paths.ts'
-import { addRepository } from '../kit/repository.ts'
+import { addRepository } from '../../../lib/agent/fixes.ts'
 import type { RepositoryChoice } from './repositories.ts'
 
 const ADD = addRepository()

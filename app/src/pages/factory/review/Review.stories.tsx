@@ -64,7 +64,7 @@ export const NothingRan: Story = {
   name: 'No check could run on that computer',
   play: async ({ canvasElement }) => {
     const { c } = await parts(canvasElement)
-    const checks = within(c.getByRole('region', { name: 'Checks that didn’t run' }))
+    const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
     await expect(checks.getByRole('link', { name: 'Open Studio Mac in Settings' })).toHaveAttribute('href', expect.stringMatching(/\/factory\/invoices\/settings\/computers\/m1\?at=repository/))
   },
 }
@@ -91,7 +91,7 @@ export const LongCheck: Story = {
   name: 'A long command shows once',
   play: async ({ canvasElement }) => {
     const { c } = await parts(canvasElement)
-    const checks = c.getByRole('region', { name: 'Checks that didn’t pass' })
+    const checks = c.getByRole('region', { name: 'Tests and checks' })
     await expect(checks.textContent!.split('npm run test:all')).toHaveLength(2)
     await expect(within(checks).getByText(LONG_COMMAND)).toBeVisible()
   },
@@ -118,7 +118,7 @@ export const PassedButChanged: Story = {
   name: 'A passed check whose script the agent changed',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
-    const open = within(c.getByRole('region', { name: 'Checks to look at' }))
+    const open = within(c.getByRole('region', { name: 'Tests and checks' }))
     await expect(open.getByRole('button', { name: /^Types/ })).toHaveAttribute('aria-expanded', 'false')
     await expect(open.getByText('The agent changed scripts/types.sh, which this check runs.')).toBeVisible()
     await expect(c.getByRole('button', { name: /^3 checks passed/ })).toBeInTheDocument()

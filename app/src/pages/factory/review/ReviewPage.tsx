@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover, useToastClearance } from '../../../design-system/index.ts'
 import { FACTORY_START } from '../frame/paths.ts'
@@ -7,15 +7,16 @@ import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
 import { RecordNotFound } from '../kit/RecordPage.tsx'
-import { ChangesPane } from './changes/ChangesPane.tsx'
+import { ChangesPane, type Seek } from './changes/ChangesPane.tsx'
 import { VisibleText } from './changes/parts.tsx'
-import { OpenChecks, PassedChecks } from './Checks.tsx'
+import { Checks } from './Checks.tsx'
 import { Claim } from './Claim.tsx'
 import { Criteria } from './Criteria.tsx'
 import { Decision } from './Decision.tsx'
 import { FollowUps } from './FollowUps.tsx'
 import { History } from './History.tsx'
 import { orderPath, reviewPath } from './paths.ts'
+import { ShowFile } from './Place.tsx'
 import { SpecChangeEditor } from './SpecChange.tsx'
 import { useStoredText } from './storedText.ts'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
@@ -63,14 +64,14 @@ function BuiltFrom({ attempt }: { attempt: WorkAttempt }) {
   )
 }
 
-function Files({ attempt, onShown }: { attempt: WorkAttempt; onShown: (whole: boolean | null) => void }) {
+function Files({ attempt, seek, onShown }: { attempt: WorkAttempt; seek: Seek | null; onShown: (whole: boolean | null) => void }) {
   const { evidence } = attempt
   const patch = useStoredText(evidence?.patch ?? null, PATCH_BYTES)
   const files = useMemo(() => evidence?.files ?? [], [evidence])
   if (!evidence) return <EmptyState variant="compact" title="No files to show" text="Legan didn’t get the result of this build." />
   return <>{evidence.redacted && (
     <Callout tone="error" className="fac-rv-key" title="These changes contain what looks like a key"><p>Legan hides it here, but the pull request would publish it. Ask for it to be removed.</p></Callout>
-  )}<ChangesPane files={files} patch={patch} truncated={evidence.patchTruncated || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} onShown={onShown} /></>
+  )}<ChangesPane files={files} patch={patch} truncated={evidence.patchTruncated || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} onShown={onShown} seek={seek} /></>
 }
 
 function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[] }) {
@@ -92,12 +93,28 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   const project = useStore(s => s.projects.find(item => item.id === order.project))
   const body = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLElement>(null)
+  const checks = useRef<HTMLElement>(null)
   useToastClearance(bar)
   const { root, writing, setWriting, set, draft } = review
   const [width, setWidth] = useState(TWO_PANES)
   const narrow = width < TWO_PANES
   const phone = width < PHONE
   const [side, setSide] = useState<'judge' | 'files'>('judge')
+  const [seek, setSeek] = useState<Seek | null>(null)
+  const [asked, setAsked] = useState(0)
+  const showFile = useCallback((path: string) => {
+    setSide('files')
+    setSeek({ path })
+  }, [])
+  const showChecks = () => {
+    setSide('judge')
+    setAsked(asked + 1)
+  }
+  useEffect(() => {
+    if (!asked) return
+    checks.current?.focus({ preventScroll: true })
+    checks.current?.scrollIntoView({ block: 'start' })
+  }, [asked])
   useLayoutEffect(() => {
     const el = body.current
     if (!el) return
@@ -120,18 +137,17 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
           <div className="fac-rv-scroll">
             <Intro review={review} />
             <FollowUps order={order} attempts={attempts} only={attempt.id} />
-            <OpenChecks attempt={attempt} />
             <Criteria review={review} />
-            <PassedChecks attempt={attempt} />
+            <ShowFile value={showFile}><Checks attempt={attempt} section={checks} /></ShowFile>
             <BuiltFrom attempt={attempt} />
             <History title="Earlier reviews" order={order} attempts={attempts} reviews={reviews} shown={review.decided?.id ?? null} />
           </div>
-          <section ref={bar} className="fac-rv-bar" aria-label="Decision"><Decision review={review} leave={leave} /></section>
+          <section ref={bar} className="fac-rv-bar" aria-label="Decision"><Decision review={review} leave={leave} showChecks={showChecks} /></section>
         </div>
         <div className="fac-rv-right">
           {writing
             ? <SpecChangeEditor attempt={attempt} change={draft.change} onType={next => set(now => ({ change: next(now.change) }))} onClose={() => setWriting(false)} />
-            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} onShown={review.setChangesShown} /></section>}
+            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} seek={seek} onShown={review.setChangesShown} /></section>}
         </div>
       </div>
     </Panel>
