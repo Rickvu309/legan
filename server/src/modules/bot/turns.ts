@@ -1,6 +1,7 @@
 import { newId, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { addressesIn, isUnder, withoutAddresses } from './addresses.ts'
 import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
 import { answer } from './entries.ts'
@@ -173,6 +174,17 @@ export function createTurns({ platform, records, computers, voice, isOn, thinkin
     if (rows[0]) await answer(tx, accountId, rows[0].id, by, clock.now())
   }
 
+  async function clean(tx: Tx, accountId: AccountId, text: string): Promise<string> {
+    const named = [...new Set(addressesIn(text))]
+    const { rows } = named.length ? await tx.query<{ text: string }>(
+      "select text from bot_entries e where account_id = $1 and kind = 'message' and author = 'person' and origin = 'own' and exists (select 1 from unnest($2::text[]) as address where strpos(e.text, address) > 0)",
+      [accountId, named],
+    ) : { rows: [] }
+    const written = new Set(rows.flatMap(row => addressesIn(row.text)))
+    const ours = isUnder(platform.config.ownOrigins)
+    return withoutAddresses(text, address => written.has(address) || ours(address), '[link removed]')
+  }
+
   async function passOn(tx: Tx, accountId: AccountId, turnId: string, channel: string): Promise<void> {
     const { rows } = await tx.query<{ entry_id: string; lost: number; at: Date }>(
       'update bot_turn_entries t set lost = t.lost + 1 from bot_entries e where e.id = t.entry_id and t.turn_id = $1 returning t.entry_id, t.lost, e.at',
@@ -244,18 +256,19 @@ export function createTurns({ platform, records, computers, voice, isOn, thinkin
       )
       const turn = rows[0]
       if (!turn) return false
-      const empty = 'text' in outcome && !outcome.text.trim()
+      const text = 'text' in outcome ? (await clean(tx, accountId, outcome.text)).trim() : null
+      const empty = text === ''
       await end(tx, turnId, empty ? 'failed' : outcome.state)
       const said = { id: turnId, account_id: accountId, channel: turn.channel }
       if (outcome.state === 'lost') await passOn(tx, accountId, turnId, turn.channel)
       else if (outcome.state === 'stopped') await sayOf(tx, said, 'stopped', 'This answer was stopped.')
-      else if (outcome.state === 'failed' || empty) {
-        const why = 'error' in outcome ? short(outcome.error.trim(), 300) : 'Claude Code ended without an answer.'
+      else if (outcome.state === 'failed' || !text) {
+        const why = 'error' in outcome ? short((await clean(tx, accountId, outcome.error)).trim(), 300) : 'Claude Code ended without an answer.'
         await sayOf(tx, said, 'failed', `I could not answer this. ${why}`)
       } else {
         const answers = (await messagesOf(tx, turnId)).map(message => message.id)
         await voice.say(tx, accountId, {
-          key: `turn:${turnId}:answer`, channel: turn.channel, text: outcome.text.trim(), belongsTo: answers.at(-1) ?? null, answers, origin: outcome.outside ? 'outside' : 'legan',
+          key: `turn:${turnId}:answer`, channel: turn.channel, text, belongsTo: answers.at(-1) ?? null, answers, origin: 'outside' in outcome && outcome.outside ? 'outside' : 'legan',
           ...(outcome.state === 'asked' && { question: { reason: 'turn', answers: null, expiresAt: after(clock.now(), DAY) } }),
         })
       }
