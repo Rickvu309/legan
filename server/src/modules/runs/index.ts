@@ -57,7 +57,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
 export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
-export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null }
+export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
@@ -358,7 +358,7 @@ export const runs: Module<RunsHandle> = {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
-      if (run.state === 'queued' || run.state === 'running' || run.state === 'stopping') {
+      if (!input.unlessMoved && (run.state === 'queued' || run.state === 'running' || run.state === 'stopping')) {
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
       }
       const sameAgent = !input.agent || input.agent === run.agent
@@ -383,6 +383,7 @@ export const runs: Module<RunsHandle> = {
         retry: run.state !== 'done',
         previous: run.id,
         repeats: run.id,
+        ...(input.unlessMoved && { unlessMoved: true }),
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,

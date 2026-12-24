@@ -67,6 +67,8 @@ const BY_PERSON: ReadonlySet<string | undefined> = new Set(['accepted', 'changes
 
 const NEWER = 'There is newer work on this already, so nothing has changed.'
 
+const MOVED_ON = 'This work has moved on since, so nothing has changed.'
+
 const ENDED = new Set(['canceled', 'duplicate'])
 
 const keyOf = (accountId: AccountId, need: Need): string => `notice:${accountId}:${need.id}`
@@ -205,11 +207,12 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const issue = run?.issueId ? await records.issue(accountId, run.issueId) : null
     if (!run || (run.issueId && (!issue || ENDED.has(String(issue.status))))) return 'This work is closed or deleted, so nothing has changed.'
     try {
-      await work.rerun(accountId, runId, { requestId: `tap:${entryId}`, startedFrom })
+      await work.rerun(accountId, runId, { requestId: `tap:${entryId}`, startedFrom, unlessMoved: true })
       return 'All right, I’ll try again.'
     } catch (error) {
       if (!(error instanceof HttpError) || error.status >= 500) throw error
       log.info('bot.not_tried_again', { accountId, runId, code: error.code })
+      if (error.code === 'work_moved_on') return MOVED_ON
       return error.code === 'run_superseded' || error.code === 'session_busy' ? NEWER : 'I can’t try this again from here. Open it in Legan.'
     }
   }

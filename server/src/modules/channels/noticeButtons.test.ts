@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { an, buttonsOn, onTelegram, type MessageButton } from './testing/chatting.ts'
+import { inThisOrder } from './testing/holding.ts'
 import { postUpdate, signIn } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
 const OPEN = { text: 'Open', url: 'https://legan.test/khach-hang/issue/ABC-12' }
 const NEWER = 'There is newer work on this already, so nothing has changed.'
 const GONE = 'This button no longer works.'
+const MOVED_ON = 'This work has moved on since, so nothing has changed.'
 
 async function told(t: TestContext) {
   const work = await atWork(t)
@@ -110,6 +112,46 @@ test('“Try again” starts nothing when there is newer work, or when the item 
     assert.deepEqual(labels((await c.keyboards()).at(-1) ?? []), ['Open', 'Less of this'])
     assert.deepEqual(await c.computer.claim(), [], change)
   }
+})
+
+test('“Try again” starts only work that has failed, is lost or was stopped, from the button and from the mail', async t => {
+  const c = await told(t)
+  const lost = async () => {
+    await c.begins()
+    const run = await c.claimed()
+    assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started' }])).status, 200)
+    c.s.platform.clock.advance(60 * 60_000)
+    await c.s.runs.sweep()
+    assert.equal((await c.s.runs.get(c.accountId, run.id))?.state, 'lost')
+    return { run, ...(await c.sent()) }
+  }
+  const back = async (run: Awaited<ReturnType<typeof c.claimed>>, event: object) => assert.equal((await c.computer.events(run, [{ seq: 2, ...event }])).status, 200)
+  for (const ends of ['done', 'running'] as const) {
+    const { run, again, message } = await lost()
+    await back(run, ends === 'done' ? { type: 'done', text: 'Ready.', files: [] } : { type: 'text', text: 'Back.' })
+    c.s.telegramCalls.length = 0
+    assert.equal(await c.press(again, { on: message }), MOVED_ON, ends)
+    assert.deepEqual((await c.keyboards()).map(labels), [['Open', 'Less of this']])
+    assert.deepEqual((await c.computer.claim([run.id])).map(one => one.id), [], ends)
+    if (ends === 'running') assert.equal((await c.computer.events(run, [{ seq: 3, type: 'done', text: 'Ready.', files: [] }])).status, 200)
+  }
+  const late = await lost()
+  assert.deepEqual((await inThisOrder(c.s.platform, tx => c.s.runs.holdRunning(tx, c.accountId, late.run.id), [
+    () => back(late.run, { type: 'done', text: 'Ready.', files: [] }),
+    () => c.press(late.again, { on: late.message }),
+  ])).at(-1), MOVED_ON, 'the end of the run arrives first')
+  assert.deepEqual(await c.computer.claim(), [])
+  const { again, message } = await lost()
+  assert.equal(await c.press(again, { on: message }), 'All right, I’ll try again.')
+  await c.computer.finish(await c.claimed(), 'Ready.')
+
+  assert.equal((await c.patch({ destination: 'email' })).status, 200)
+  const { run } = await lost()
+  const link = linkIn(c.s.platform.mail.sent.at(-1)?.text)
+  await back(run, { type: 'done', text: 'Ready.', files: [] })
+  const { pathname, search } = new URL(link)
+  assert.ok((await (await c.s.app.request(pathname + search, { method: 'POST' })).text()).includes(`<h1>${MOVED_ON}</h1>`))
+  assert.deepEqual(await c.computer.claim(), [])
 })
 
 test('“Less of this” moves its kind one step once, from the message or from the app, and the button goes away', async t => {
