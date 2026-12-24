@@ -17,7 +17,7 @@ import {
 } from './model.ts'
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.ts'
 import { PROP_MENUS } from '../issue/menus.tsx'
-import { detachIssue } from '../issue/lifecycle.ts'
+import { detachIssue, isOutside } from '../issue/lifecycle.ts'
 import { dueISO } from '../issue/lib.ts'
 import { todayISO } from '../../lib/issueFields.ts'
 import { openFromList } from '../issue/issueNav.ts'
@@ -249,7 +249,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   }
   const copyIssue = (id: string) => {
     const i = issues.find(x => x.id === id)
-    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null })
+    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null, ...(isOutside(i) && { outside: true }) })
   }
 
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)

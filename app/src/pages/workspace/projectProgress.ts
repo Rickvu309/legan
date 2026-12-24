@@ -1,4 +1,5 @@
 import type { Issue, Project, ProjectCounts } from '../../../../shared/index.ts'
+import { countedAs } from './countedAs.ts'
 
 export function projectsWithProgress<P extends Pick<Project, 'id'>>(projects: P[], issues: Pick<Issue, 'project' | 'status'>[]) {
   const byId = new Map(projects.map(project => [project.id, {
@@ -8,10 +9,8 @@ export function projectsWithProgress<P extends Pick<Project, 'id'>>(projects: P[
     const project = byId.get(issue.project as string)
     if (!project) continue
     project.issues++
-    if (issue.status === 'canceled') continue
-    if (issue.status === 'done') project.counts.done++
-    else if (issue.status === 'in-progress' || issue.status === 'in-review') project.counts.active++
-    else project.counts.todo++
+    const as = countedAs(issue.status)
+    if (as) project.counts[as]++
   }
   return Array.from(byId.values(), project => ({ ...project, progress: pctOf(project.counts) }))
 }

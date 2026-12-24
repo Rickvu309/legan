@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { migrate, newId, type AccountId, type Platform } from '../../platform/index.ts'
 import { testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
@@ -472,15 +473,15 @@ test('a server module may write only the collections it owns, with mutation ids 
 test('issues and activity change on the server only through the workspace functions, which keep the caller as origin', async () => {
   const a = account()
   const source = { kind: 'email' as const, from: 'p@example.com', name: null }
-  const issue = { team: null, title: 'From mail', description: 'hello', status: 'triage', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: '2026-01-01T00:00:00.000Z', source: { ...source, message: 'in-1', at: '2026-01-01T00:00:00.000Z' } }
+  const issue = { team: null, title: 'From mail', description: 'hello', status: 'triage', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: '2026-01-01T00:00:00.000Z', source: { ...source, message: 'in-1', at: '2026-01-01T00:00:00.000Z' }, outside: true }
   const created = await ws.createIssue(a, 'server:channels', { mutationId: 'channels:in-1:issue:ISS-1', id: 'ISS-1', issue })
   assert.equal(created.status, 'applied')
   assert.equal((await ws.createIssue(a, 'server:channels', { mutationId: 'channels:in-2:issue:ISS-1', id: 'ISS-1', issue })).status, 'conflict')
-  const entry = { issue: 'ISS-1', kind: 'comment' as const, who: null, text: 'hello', at: '2026-01-01T00:00:00.000Z', replies: [] as [], attach: [], source }
+  const entry = { issue: 'ISS-1', kind: 'comment' as const, who: null, text: 'hello', at: '2026-01-01T00:00:00.000Z', replies: [] as [], attach: [], unsent: true as const, source }
   assert.equal((await ws.addActivity(a, 'server:channels', { mutationId: 'channels:in-1:activity', id: 'act-in-1', entry })).status, 'applied')
   assert.equal((await ws.linkActivity(a, 'server:channels', { mutationId: 'channels:in-1:activity-run', id: 'act-in-1', session: 's-1', run: 'r-1' })).status, 'applied')
   assert.equal((await ws.setIssueDocument(a, 'server:documents', { mutationId: 'documents:r-1:link', id: 'ISS-1', document: 'doc-1' })).status, 'applied')
-  assert.deepEqual((await ws.get(a, 'activity', 'act-in-1'))?.data, { ...entry, session: 's-1', run: 'r-1' })
+  assert.deepEqual((await ws.get(a, 'activity', 'act-in-1'))?.data, { ...entry, unsent: null, session: 's-1', run: 'r-1' })
   assert.deepEqual((await ws.get(a, 'issues', 'ISS-1'))?.data, { ...issue, document: 'doc-1' })
   const origins = (await changesAll(ws, a)).map(c => [c.collection, c.op, c.origin])
   assert.deepEqual(origins, [['issues', 'put', 'server:channels'], ['activity', 'put', 'server:channels'], ['activity', 'patch', 'server:channels'], ['issues', 'patch', 'server:documents']])
@@ -557,4 +558,57 @@ test('a stamped field is the server’s time when the browser creates the record
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('stampedNotes', 'n-2', own), patch('stampedNotes', 'n-1', own)])), ['refused:server_owned', 'refused:server_owned'])
   assert.deepEqual(statuses(await ws.mutate(a, 'server:factory', [by('factory', put('stampedNotes', 'n-3', own))])), ['applied'])
   assert.deepEqual((await ws.get(a, 'stampedNotes', 'n-3'))?.data, own)
+})
+
+test('the browser can add the mark of a stranger’s text to an issue, and never clear it, also not by deleting the issue and making it again', async () => {
+  const a = account()
+  const write = async (m: Mutation) => statuses(await ws.mutate(a, 'browser', [m]))[0]
+  const data = async () => (await ws.get(a, 'issues', 'ISS-1'))?.data
+  assert.equal(await write(put('issues', 'ISS-1', { title: 'Copy', outside: true })), 'applied')
+  assert.equal(await write(put('issues', 'ISS-1', { title: 'Renamed' })), 'applied')
+  assert.deepEqual(await data(), { title: 'Renamed', outside: true })
+  for (const outside of [false, null, 'yes']) assert.equal(await write(patch('issues', 'ISS-1', { outside })), 'refused:server_owned')
+  assert.equal(await write(put('issues', 'ISS-2', { title: 'New', outside: false })), 'refused:server_owned')
+  assert.equal(await write(put('issues', 'ISS-2', { title: 'New', web: { by: a, at: 'now' } })), 'refused:server_owned')
+  await ws.allowWeb(a, 'ISS-1', { requestId: 'allow-1', allowed: true })
+  const allowed = await data()
+  assert.equal(await write(del('issues', 'ISS-1')), 'applied')
+  assert.equal(await write(put('issues', 'ISS-1', { title: 'Fresh', outside: false })), 'refused:server_owned')
+  assert.equal(await write(put('issues', 'ISS-1', { ...allowed })), 'applied')
+  assert.deepEqual(await data(), allowed)
+  assert.equal(await write(del('issues', 'ISS-1')), 'applied')
+  assert.equal(await write(put('issues', 'ISS-1', { title: 'Fresh' })), 'applied')
+  assert.equal((await data())?.outside, true)
+})
+
+test('the browser cannot take away what marks an issue from a channel', async () => {
+  const a = account()
+  const source = { kind: 'email', from: 'an@client.example', name: null }
+  for (const [id, change] of [['ISS-1', patch('issues', 'ISS-1', { source: null })], ['ISS-2', put('issues', 'ISS-2', { title: 'Mine' })]] as const) {
+    assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('issues', id, { title: 'From a mail', source }), change])), ['applied', 'applied'])
+    assert.equal((await ws.get(a, 'issues', id))?.data?.outside, true, id)
+  }
+})
+
+test('the migration marks the issues that came from a channel or were given a message from one, and tells open apps', async () => {
+  const a = account()
+  const source = { kind: 'email', from: 'an@client.example', name: null }
+  await ws.mutate(a, 'browser', [
+    put('issues', 'ISS-1', { title: 'From a mail', source }), put('issues', 'ISS-2', { title: 'Typed' }), put('issues', 'ISS-3', { title: 'Typed, then a mail' }), put('issues', 'ISS-4', { title: 'Gone', source }),
+    put('activity', 'act-1', { issue: 'ISS-3', kind: 'comment', text: 'hi', source }), put('activity', 'act-2', { issue: 'ISS-2', kind: 'comment', text: 'hi' }), del('issues', 'ISS-4'),
+    put('issues', 'ISS-5', { title: 'Typed, then a mail' }), put('activity', 'act-3', { issue: 'ISS-5', kind: 'comment', text: 'hi', source }), del('activity', 'act-3'), del('issues', 'ISS-5'),
+    put('issues', 'ISS-6', { title: 'Typed' }), del('issues', 'ISS-6'),
+  ])
+  const before = (await changesAll(ws, a)).at(-1)?.seq ?? 0
+  await platform.db.query(readFileSync(new URL('./migrations/003_outside_items.sql', import.meta.url), 'utf8'))
+  const marks = await Promise.all(['ISS-1', 'ISS-2', 'ISS-3', 'ISS-4'].map(async id => (await ws.get(a, 'issues', id))?.data?.outside))
+  assert.deepEqual(marks, [true, undefined, true, undefined])
+  for (const [id, data] of [['ISS-4', { title: 'Gone', source }], ['ISS-5', { title: 'Typed, then a mail' }], ['ISS-6', { title: 'Typed' }]] as const) {
+    assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('issues', id, data)])), ['applied'])
+  }
+  const undone = await Promise.all(['ISS-4', 'ISS-5', 'ISS-6'].map(async id => (await ws.get(a, 'issues', id))?.data?.outside))
+  assert.deepEqual(undone, [true, true, undefined])
+  const told = (await changesAll(ws, a, before)).filter(c => c.id === 'ISS-1' || c.id === 'ISS-3')
+  assert.deepEqual(told.map(c => c.id).toSorted(), ['ISS-1', 'ISS-3'])
+  for (const c of told) assert.deepEqual({ data: c.data, rev: c.rev }, { data: (await ws.get(a, 'issues', c.id))?.data, rev: (await ws.get(a, 'issues', c.id))?.rev })
 })

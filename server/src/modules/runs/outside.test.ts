@@ -1,0 +1,363 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import type { AccountId, FileId } from '../../platform/index.ts'
+import type { FileSource } from '../files/index.ts'
+import { testSignIn } from '../identity/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import type { RunFile } from './index.ts'
+import { outsideRules } from './reach.ts'
+import { CLAUDE, setup, type Setup } from './testing/setup.ts'
+
+const CODEX = { id: 'codex', name: 'Codex', version: '1.0.0', model: null }
+const NEW_LEGAN = '1.0.0'
+
+outsideRules.on = true
+
+async function begin() {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const accountId = browser.accountId
+  const { token, machineId } = await s.pair(accountId)
+  const write = async (collection: string, id: string, data: Record<string, unknown>, op: 'put' | 'patch' = 'put') => {
+    const [result] = await s.records.mutate(accountId, 'browser', [{ mutationId: randomUUID(), collection, id, op, data }])
+    return result?.status === 'refused' ? result.reason : result?.status
+  }
+  const issue = (id: string, more: Record<string, unknown> = {}) => write('issues', id, { title: `Work ${id}`, description: 'Do it', project: null, ...more })
+  const file = async (name: string, source: FileSource = 'upload'): Promise<RunFile> => {
+    const ref = await s.files.put(accountId, { name, body: new TextEncoder().encode(`text of ${name}`), source })
+    return { fileId: ref.id, path: `inputs/${name}` }
+  }
+  const post = async (path: string, body: unknown) => {
+    const res = await s.app.request(path, { method: 'POST', headers: browser.headers, body: JSON.stringify(body) })
+    return { status: res.status, body: (await res.json()) as { run: { id: string; mode: string; web: boolean }; error?: { code: string } } }
+  }
+  const allow = (id: string, allowed = true) => post(`/api/issues/${id}/web`, { requestId: randomUUID(), allowed })
+  const finish = async (spec: RunSpec, more: Record<string, unknown> = {}, by = token) => {
+    assert.equal((await s.report(by, spec.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Xong.', files: [], ...more }])).status, 200)
+    return (await s.runs.get(accountId, spec.id))?.text ?? ''
+  }
+  const claimOne = async (by = token): Promise<RunSpec> => {
+    const [spec] = await s.claim(by)
+    assert.ok(spec, 'nothing was claimed')
+    return spec
+  }
+  const run = async (extra: Parameters<Setup['start']>[1] = {}) => {
+    const started = await s.start(accountId, extra)
+    const spec = await claimOne()
+    assert.equal(spec.id, started.id)
+    assert.deepEqual([spec.mode, spec.web], [started.mode, started.web])
+    return { started, spec }
+  }
+  const project = (files: Array<{ file?: RunFile; name: string; excerpt?: string[]; outside?: true }>) =>
+    write('projects', 'p-1', { name: 'Audit', files: files.map(({ file: held, ...entry }) => ({ id: held?.fileId ?? entry.name, usedByLegan: true, ...entry, ...(held && { fileId: held.fileId }) })) })
+  return { s, accountId, token, machineId, write, issue, file, post, allow, finish, claimOne, run, project }
+}
+
+const issueOf = (s: Setup, accountId: AccountId, id: string) => s.record(accountId, 'issues', id)
+
+test('typed words keep the web and mark nothing', async () => {
+  const { s, accountId, issue, run } = await begin()
+  await issue('MKT-1')
+  const { spec } = await run({ issueId: 'MKT-1' })
+  assert.deepEqual([spec.mode, spec.web], ['work', true])
+  assert.match(spec.prompt, /in these files or on the web/)
+  assert.equal((await issueOf(s, accountId, 'MKT-1'))?.['outside'], undefined)
+})
+
+test('a file attached to a work item takes the web away and marks the item, whoever attached it', async () => {
+  for (const source of ['upload', 'channel'] as const) {
+    const { s, accountId, issue, file, run } = await begin()
+    await issue('MKT-1')
+    const { spec } = await run({ issueId: 'MKT-1', inputs: [await file('brief.txt', source)] })
+    assert.deepEqual([spec.mode, spec.web], ['outside', false], source)
+    assert.match(spec.prompt, /You cannot use the web in this work[\s\S]*allow it on MKT-1/)
+    assert.doesNotMatch(spec.prompt, /or on the web/)
+    assert.equal((await issueOf(s, accountId, 'MKT-1'))?.['outside'], true, source)
+  }
+})
+
+test('a marked work item has no web, started from the app or by the server', async () => {
+  const { issue, post, run, finish } = await begin()
+  await issue('MKT-1', { outside: true })
+  const { spec } = await run({ issueId: 'MKT-1' })
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+  await finish(spec)
+  const { body } = await post('/api/runs', { requestId: 'app-1', sessionId: 'ses-app', issueId: 'MKT-1', message: 'Go on', agent: 'claude', mode: 'work', web: true })
+  assert.deepEqual([body.run.mode, body.run.web], ['outside', false])
+})
+
+test('a person’s upload kept in the project’s files is theirs, also when it is attached to an item there', async () => {
+  const { issue, file, project, run } = await begin()
+  const brief = await file('brief.txt')
+  await project([{ file: brief, name: 'brief.txt' }])
+  await issue('MKT-1', { project: 'p-1' })
+  const { spec } = await run({ issueId: 'MKT-1', inputs: [{ ...brief, path: 'inputs/mine.txt' }] })
+  assert.deepEqual([spec.mode, spec.web], ['work', true])
+  assert.ok(spec.inputs.some(i => i.path === 'inputs/brief.txt'))
+})
+
+test('a channel’s file and a marked note in a project are left out of work with the web, and the result names them once', async () => {
+  const { s, accountId, issue, file, project, run, finish, claimOne } = await begin()
+  await project([{ file: await file('own.txt'), name: 'own.txt' }, { file: await file('mail.txt', 'channel'), name: 'mail.txt' }, { name: 'Typed note', excerpt: ['ours'] }, { name: 'Their note', excerpt: ['THEIR WORDS'], outside: true }])
+  await issue('MKT-1', { project: 'p-1' })
+  const { started, spec } = await run({ issueId: 'MKT-1' })
+  assert.deepEqual([spec.mode, spec.web, spec.inputs.map(i => i.path)], ['work', true, ['inputs/own.txt']])
+  assert.match(spec.prompt, /Typed note/)
+  assert.doesNotMatch(spec.prompt, /THEIR WORDS|mail\.txt/)
+  const note = 'Legan did not use “mail.txt”, “Their note” from this project, because they come from someone else and this work can use the web. To use them, attach them to MKT-1 and ask again.'
+  assert.equal(await finish(spec), `Xong.\n\n${note}`)
+  assert.deepEqual((await s.runs.events(accountId, started.id))?.events.map(e => e['text']), [`Xong.\n\n${note}`])
+  await s.runs.rerun(accountId, started.id)
+  assert.equal(await finish(await claimOne()), 'Xong.')
+})
+
+test('work without the web is given the marked files and notes of its project', async () => {
+  const { issue, file, project, run, finish } = await begin()
+  await project([{ file: await file('mail.txt', 'channel'), name: 'mail.txt' }, { name: 'Their note', excerpt: ['THEIR WORDS'], outside: true }])
+  await issue('MKT-1', { project: 'p-1', outside: true })
+  const { spec } = await run({ issueId: 'MKT-1' })
+  assert.deepEqual([spec.web, spec.inputs.map(i => i.path)], [false, ['inputs/mail.txt']])
+  assert.match(spec.prompt, /THEIR WORDS/)
+  assert.equal(await finish(spec), 'Xong.')
+})
+
+test('a marked document or issue used as a source takes the web away, also when an earlier turn brought it', async () => {
+  for (const collection of ['documents', 'issues']) {
+    const { s, accountId, issue, write, run, finish, claimOne } = await begin()
+    await issue('MKT-1')
+    await write(collection, 'SRC-1', { title: 'Source', body: [{ type: 'p', text: 'hello' }], outside: true })
+    const { spec } = await run({ sessionId: 'ses-src', issueId: 'MKT-1', sources: ['SRC-1'] })
+    assert.deepEqual([spec.mode, spec.web], ['outside', false], collection)
+    await finish(spec)
+    await s.platform.db.query(`update runs_runs set mode = 'work' where id = $1`, [spec.id])
+    await issue('MKT-2')
+    await s.start(accountId, { sessionId: 'ses-src', issueId: 'MKT-2' })
+    assert.deepEqual([(await claimOne()).web], [false], `${collection}, carried over`)
+  }
+})
+
+test('the document that belongs to the item counts, also when the agent reaches it through tools and not as a file', async () => {
+  const { issue, write, run } = await begin()
+  await write('documents', 'deck-1', { title: 'Deck', kind: 'deck', design: {}, outside: true })
+  await issue('MKT-1', { document: 'deck-1' })
+  assert.equal((await run({ issueId: 'MKT-1' })).spec.web, false)
+})
+
+test('an answer, a second try and a move to another computer keep the run without the web', async () => {
+  const { s, accountId, token, issue, file, run, claimOne } = await begin()
+  await issue('MKT-1')
+  const { started, spec } = await run({ issueId: 'MKT-1', inputs: [await file('brief.txt')] })
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
+  await s.runs.answer(accountId, started.id, { text: '2026' })
+  const answered = await claimOne()
+  assert.deepEqual([answered.mode, answered.web], ['outside', false])
+  await s.report(token, answered.id, answered.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])
+  const again = await s.runs.rerun(accountId, answered.id)
+  const other = await s.pair(accountId, 'Office Mac')
+  const moved = await claimOne(other.token)
+  assert.equal(moved.id, again.id)
+  assert.deepEqual([moved.mode, moved.web], ['outside', false])
+  assert.ok(moved.inputs.some(i => i.path === 'inputs/brief.txt'))
+})
+
+test('the person’s yes opens the web for that one item, for the next run, and says who and when', async () => {
+  const { s, accountId, issue, allow, finish, claimOne } = await begin()
+  await issue('MKT-1', { outside: true })
+  await issue('MKT-2', { outside: true })
+  await issue('MKT-3')
+  const waiting = await s.start(accountId, { issueId: 'MKT-1' })
+  assert.equal((await allow('MKT-1')).status, 200)
+  assert.deepEqual((await issueOf(s, accountId, 'MKT-1'))?.['web'], { by: accountId, at: s.platform.clock.now().toISOString() })
+  const before = await claimOne()
+  assert.deepEqual([before.id, before.web], [waiting.id, false])
+  await finish(before)
+  const next = await s.start(accountId, { issueId: 'MKT-1' })
+  assert.deepEqual([next.mode, next.web], ['outside', true])
+  assert.equal((await s.start(accountId, { issueId: 'MKT-2' })).web, false)
+  assert.equal((await allow('MKT-3')).body.error?.code, 'not_outside')
+  assert.equal((await allow('MKT-9')).status, 404)
+  assert.equal((await allow('MKT-1', false)).status, 200)
+  assert.equal((await s.start(accountId, { issueId: 'MKT-1' })).web, false)
+})
+
+test('a computer’s key cannot allow the web, and neither can a synced write', async () => {
+  const { s, accountId, token, issue, write } = await begin()
+  await issue('MKT-1', { outside: true })
+  assert.equal((await s.request('POST', '/api/issues/MKT-1/web', { token, body: { requestId: 'r-1', allowed: true } })).status, 401)
+  assert.equal(await write('issues', 'MKT-1', { web: { by: accountId, at: 'now' } }, 'patch'), 'server_owned')
+  assert.equal(await write('issues', 'MKT-1', { outside: false }, 'patch'), 'server_owned')
+})
+
+test('a chat with a file and no item has no web, and its answer says so', async () => {
+  const { file, run, finish } = await begin()
+  const { spec } = await run({ inputs: [await file('brief.txt')] })
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+  assert.equal(await finish(spec), 'Xong.\n\nLegan did not use the web, because this chat includes a file or text from someone else.')
+})
+
+test('a program that can’t be held to its folder is never given marked work, and the job says why', async () => {
+  const { s, accountId, token, issue } = await begin()
+  await issue('MKT-1', { outside: true })
+  await issue('MKT-2')
+  const refused = await s.start(accountId, { issueId: 'MKT-1', agent: 'codex' })
+  const ended = await s.runs.get(accountId, refused.id)
+  assert.deepEqual([ended?.state, ended?.reason], ['failed', 'not_held'])
+  assert.match(ended?.error ?? '', /Choose Claude Code for this work/)
+  const own = await s.start(accountId, { issueId: 'MKT-2', agent: 'codex' })
+  const old = await s.start(accountId, { agent: 'codex' })
+  await s.platform.db.query('update runs_runs set mode = null, web = false where id = $1', [old.id])
+  const given = (await s.poll(token, [], [CLAUDE, CODEX])).flatMap(c => (c.type === 'run' ? [c.run.id] : []))
+  assert.deepEqual(given, [own.id])
+  assert.equal((await s.runs.get(accountId, old.id))?.reason, 'not_held')
+})
+
+test('a run queued before runs had a mode is given out as marked work without the web', async () => {
+  const { s, accountId, claimOne } = await begin()
+  const old = await s.start(accountId)
+  await s.platform.db.query('update runs_runs set mode = null, web = false where id = $1', [old.id])
+  const spec = await claimOne()
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+})
+
+test('a file Legan wrote carries the mode of the run that wrote it, and an unknown one counts as a stranger’s', async () => {
+  const { s, accountId, file, token, run, finish } = await begin()
+  const written = async (extra: Parameters<Setup['start']>[1]) => {
+    const { spec } = await run(extra)
+    const form = new FormData()
+    form.set('leaseToken', spec.leaseToken)
+    form.set('path', 'memo.txt')
+    form.set('file', new File([`memo ${spec.id}`], 'memo.txt'))
+    const res = await s.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+    const { fileId } = (await res.json()) as { fileId: FileId }
+    await finish(spec, { files: [fileId] })
+    return { run: spec.id, attached: { inputs: [{ fileId, path: 'inputs/memo.txt' }] } }
+  }
+  const typed = await written({})
+  const hostile = await written({ inputs: [await file('mail.txt', 'channel')] })
+  assert.equal((await s.start(accountId, typed.attached)).mode, 'work')
+  assert.equal((await s.start(accountId, hostile.attached)).mode, 'outside')
+  await s.platform.db.query('update runs_runs set mode = null where id = $1', [typed.run])
+  assert.equal((await s.start(accountId, typed.attached)).mode, 'outside')
+  assert.equal((await s.start(accountId, { inputs: [await file('copy.txt', 'export')] })).mode, 'outside')
+})
+
+test('an older conversation is judged by the files it was given', async () => {
+  const { s, accountId, file, run, finish } = await begin()
+  for (const [sessionId, inputs, mode] of [['ses-file', [await file('mail.txt', 'channel')], 'outside'], ['ses-words', [], 'work']] as const) {
+    const { spec } = await run({ sessionId, inputs: [...inputs] })
+    await finish(spec)
+    await s.platform.db.query('update runs_runs set mode = null where id = $1', [spec.id])
+    const next = await s.start(accountId, { sessionId, message: 'Go on' })
+    assert.equal(next.mode, mode)
+    await s.runs.stop(accountId, next.id)
+  }
+})
+
+test('a chat turn is refused until a computer’s Legan can hold one, then gets only the Bot’s tools and no files', async () => {
+  const { s, accountId, token, issue, file, project, finish } = await begin()
+  const asked: string[] = []
+  const tools = (name: string) => async () => {
+    asked.push(name)
+    return { path: `/${name}`, token: name, allow: [] }
+  }
+  s.runs.tools(tools('decks'))
+  s.runs.promptRules(async () => ({ instructions: 'Write report.md' }))
+  await project([{ file: await file('own.txt'), name: 'own.txt' }])
+  await issue('MKT-1', { project: 'p-1' })
+  const turn = { sessionId: 'ses-bot', mode: 'chat', message: 'Make the Q4 deck shorter', projectId: 'p-1' } as const
+  await s.poll(token, [], [CLAUDE], { version: '0.2.30' })
+  await assert.rejects(s.start(accountId, turn), { code: 'computer_too_old' })
+  await s.poll(token, [], [CLAUDE], { version: NEW_LEGAN })
+  await assert.rejects(s.start(accountId, { ...turn, inputs: [await file('a.txt')] }), { code: 'chat_takes_no_files' })
+  const first = await s.start(accountId, turn)
+  assert.deepEqual([first.mode, first.web], ['chat', false])
+  assert.deepEqual(await s.poll(token, [], [CLAUDE], { version: '0.2.30' }), [])
+  const claim = async () => (await s.poll(token, [], [CLAUDE], { version: NEW_LEGAN })).flatMap(c => (c.type === 'run' ? [c.run] : []))[0]
+  const bare = await claim()
+  assert.ok(bare)
+  assert.deepEqual([bare.mode, bare.web, bare.tools, bare.inputs, asked], ['chat', false, undefined, [], []])
+  assert.doesNotMatch(bare.prompt, /report\.md|own\.txt/)
+  await finish(bare)
+  s.runs.chatTools(tools('bot'))
+  assert.equal((await s.start(accountId, { sessionId: 'ses-bot', message: 'And now?' })).mode, 'chat')
+  assert.equal((await claim())?.tools?.path, '/bot')
+  assert.deepEqual(asked, ['bot'])
+})
+
+const MAIL = { kind: 'email', from: 'ana@example.com', name: 'Ana', message: 'm-1', at: '2026-12-15T09:00:00.000Z' }
+
+test('an item that came from a channel counts as marked unless the server itself wrote that it is not', async () => {
+  const { s, accountId, issue, run } = await begin()
+  await issue('MKT-1', { source: MAIL })
+  const marked = await run({ sessionId: 'ses-1', issueId: 'MKT-1' })
+  assert.deepEqual([marked.spec.mode, marked.spec.web], ['outside', false])
+  const { status: _status, ...item } = { status: '', team: null, title: 'Typed', description: 'By the person', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: MAIL.at }
+  await s.records.createIssue(accountId, 'server:channels', { mutationId: 'channels:typed', id: 'MKT-2', issue: { ...item, status: 'triage', source: MAIL, outside: false } })
+  const typed = await run({ sessionId: 'ses-2', issueId: 'MKT-2' })
+  assert.deepEqual([typed.spec.mode, typed.spec.web], ['work', true])
+})
+
+test('a conversation from before runs had a mode keeps the mark of its item, document and sources, also when they are gone', async () => {
+  const cases = [
+    { name: 'a marked item, then none', data: { outside: true }, next: null, mode: 'outside' },
+    { name: 'a deleted item', data: {}, remove: true, next: 'MKT-1', mode: 'outside' },
+    { name: 'the person’s own item, then none', data: {}, next: null, mode: 'work' },
+    { name: 'an item whose document is marked', data: { document: 'doc-1' }, document: { title: 'Memo', outside: true }, next: null, mode: 'outside' },
+    { name: 'a source that is gone', data: {}, sources: ['SRC-9'], next: null, mode: 'outside' },
+  ]
+  for (const { name, data, remove, document, sources, next, mode } of cases) {
+    const { s, accountId, issue, write, run, finish, claimOne } = await begin()
+    await issue('MKT-1', data)
+    if (document) await write('documents', 'doc-1', document)
+    const { spec } = await run({ sessionId: 'ses-old', issueId: 'MKT-1', ...(sources && { sources }) })
+    await finish(spec)
+    await s.platform.db.query('update runs_runs set mode = null, web = false where id = $1', [spec.id])
+    if (remove) await s.records.mutate(accountId, 'browser', [{ mutationId: randomUUID(), collection: 'issues', id: 'MKT-1', op: 'delete' }])
+    await s.start(accountId, { sessionId: 'ses-old', issueId: next, message: 'Go on' })
+    const later = await claimOne()
+    assert.deepEqual([later.mode, later.web], [mode, mode === 'work'], name)
+  }
+})
+
+test('a run that starts while another one is being decided is decided again from what that one brought', async () => {
+  const { s, accountId, file, finish, claimOne } = await begin()
+  const mail = await file('mail.txt', 'channel')
+  let first = true
+  s.runs.promptRules(async () => {
+    if (first) {
+      first = false
+      await s.start(accountId, { sessionId: 'ses-race', message: 'Read it', inputs: [mail] })
+      await finish(await claimOne())
+    }
+    return null
+  })
+  await s.start(accountId, { sessionId: 'ses-race', message: 'Go on' })
+  const spec = await claimOne()
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+})
+
+test('while the rules are off, marked work is recorded and handed out as before, with either program', async () => {
+  outsideRules.on = false
+  try {
+    const { s, accountId, token, issue, file, project, finish } = await begin()
+    await project([{ file: await file('own.txt'), name: 'own.txt' }, { file: await file('mail.txt', 'channel'), name: 'mail.txt' }, { name: 'Their note', excerpt: ['THEIR WORDS'], outside: true }])
+    for (const [i, agent] of (['codex', 'claude'] as const).entries()) {
+      await issue(`MKT-${i}`, { source: MAIL, project: 'p-1' })
+      const queued = await s.start(accountId, { sessionId: `ses-${agent}`, issueId: `MKT-${i}`, agent })
+      assert.deepEqual([queued.state, queued.mode, queued.web], ['queued', 'outside', false], agent)
+      const [spec] = (await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.34' })).flatMap(c => (c.type === 'run' ? [c.run] : []))
+      assert.ok(spec, agent)
+      assert.deepEqual([spec.id, spec.agent, spec.inputs.map(f => f.path)], [queued.id, agent, ['inputs/own.txt', 'inputs/mail.txt']])
+      assert.match(spec.prompt, /THEIR WORDS/)
+      assert.match(spec.prompt, /or on the web/)
+      assert.doesNotMatch(spec.prompt, /cannot use the web/)
+      assert.equal(await finish(spec), 'Xong.')
+      assert.equal((await issueOf(s, accountId, `MKT-${i}`))?.['outside'], true)
+    }
+    const typed = await s.start(accountId, { sessionId: 'ses-typed', projectId: 'p-1' })
+    assert.deepEqual([typed.mode, typed.web, typed.inputs.map(f => f.path)], ['work', true, ['inputs/own.txt', 'inputs/mail.txt']])
+  } finally {
+    outsideRules.on = true
+  }
+})

@@ -2,10 +2,12 @@ import type { Readable } from 'node:stream'
 import PostalMime from 'postal-mime'
 import { HttpError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
-import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing } from '../channel.ts'
+import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
 import { replySubject, stripQuoted, titleFrom } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
+import { emailRef } from '../refs.ts'
+import { emailHeard } from './heard.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
 import { quotesLegan, saysSomething } from './words.ts'
 
@@ -29,9 +31,17 @@ export async function openRawEmail(platform: Platform, channel: string, accountI
   return platform.files.open(key)
 }
 
+const mailCard = (address: Pick<EmailAddress, 'to' | 'subject' | 'lastMessageId'>, files: string[]): Heard => ({
+  kind: 'card',
+  subkind: 'mail',
+  content: { subject: replySubject(address.subject), to: address.to, files },
+  refs: [],
+  repliesTo: address.lastMessageId ? [emailRef(address.lastMessageId)] : [],
+})
+
 export const email = defineChannel<EmailPayload, EmailAddress>({
   descriptor: EMAIL,
-  adapter({ id, platform, lookup, kit, stored }: ChannelDeps) {
+  adapter({ id, platform, lookup, kit, stored, conversation }: ChannelDeps) {
     const c = platform.config.channels
     const { db, log } = platform
 
@@ -45,6 +55,23 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
     return {
       confirmsEveryMessage: false,
       repeats: 'always',
+      followsItem: columns => columns.emailTo !== null,
+
+      heard: emailHeard,
+
+      said: (address, outgoing) => mailCard(address, outgoing.files.map(file => file.name)),
+
+      saidBefore(payloads) {
+        const mail = payloads[0] as Partial<EmailOut> | undefined
+        if (!mail?.messageId || !mail.text) return null
+        return {
+          kind: 'card',
+          subkind: 'mail',
+          content: { subject: mail.subject ?? null, to: mail.to ?? null, files: (mail.files ?? []).map(file => file.name) },
+          refs: [emailRef(mail.messageId)],
+          repliesTo: mail.inReplyTo ? [emailRef(mail.inReplyTo)] : [],
+        }
+      },
 
       async read(claim) {
         const parsed = claim.payload.parsed
@@ -92,11 +119,13 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       about: payload => titleFrom(payload.parsed?.subject ?? null, payload.parsed?.text ?? '', '') || null,
 
+      told: ({ parsed }) => mailCard({ to: parsed?.from?.address ?? null, subject: parsed?.subject ?? null, lastMessageId: parsed?.messageId ?? null }, []),
+
       async tell({ payload, key }, text) {
         const parsed = payload.parsed
         if (!c.taskEmailFrom || !parsed?.from) {
           log.warn('channels.email_tell_unconfigured', { key })
-          return
+          return null
         }
         await platform.mail.send({
           to: parsed.from.address,
@@ -106,6 +135,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           headers: parsed.messageId ? { 'In-Reply-To': parsed.messageId, References: [...parsed.references, parsed.messageId].slice(-MAX_REFERENCES).join(' ') } : {},
           idempotencyKey: key,
         })
+        return null
       },
 
       async send(key, thread, outgoing) {
@@ -146,7 +176,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           attachments,
           idempotencyKey: key,
         })
-        await kit.recordSent(thread.accountId, { channel: id, workItemId: thread.workItemId, emailMessageId: payload.messageId })
+        await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, emailMessageId: payload.messageId })
         await db.query(
           `update channels_threads set email_references = case when email_references @> $3::jsonb then email_references else email_references || $3::jsonb end
            where account_id = $1 and work_item_id = $2`,
@@ -168,7 +198,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
             ctx.get('log').warn('channels.email_refused', { reason: check.reason })
             throw new HttpError(401, 'signature_refused', 'The request is not signed by the Legan email Worker.')
           }
-          const result = await receiveEmail(platform, lookup, check.envelope, body)
+          const result = await receiveEmail(platform, conversation, lookup, check.envelope, body)
           ctx.get('log').info('channels.email_received', { stored: result.stored, status: result.status, reason: result.reason })
           return ctx.json({ ok: true, duplicate: !result.stored, status: result.status, reason: result.reason }, result.stored ? 202 : 200)
         })

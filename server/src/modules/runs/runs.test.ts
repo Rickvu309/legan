@@ -2008,14 +2008,14 @@ test('a run for a Codex that is too old waits, names the update to install, and 
   const s = await setup()
   const accountId = newAccount()
   const { token, machineId } = await s.pair(accountId)
-  await s.poll(token, [], [{ ...CODEX, version: '0.78.0' }])
-  const expected = 'Codex 0.78.0 on “Quan laptop” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins.'
+  await s.poll(token, [], [{ ...CODEX, version: '0.138.0' }])
+  const expected = 'Codex 0.138.0 on “Quan laptop” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins.'
   const chosen = await s.start(accountId, { agent: 'codex', machineId })
   const any = await s.start(accountId, { agent: 'codex' })
   assert.deepEqual([chosen.queuedCause, chosen.queuedReason], ['chosen_not_ready', expected])
   assert.deepEqual([any.queuedCause, any.queuedReason], ['agent_not_ready', expected])
-  assert.deepEqual(await s.poll(token, [], [{ ...CODEX, version: '0.78.0' }]), [])
-  assert.equal((await s.poll(token, [], [{ ...CODEX, version: '0.79.0' }])).length, 2)
+  assert.deepEqual(await s.poll(token, [], [{ ...CODEX, version: '0.138.0' }]), [])
+  assert.equal((await s.poll(token, [], [{ ...CODEX, version: '0.139.0' }])).length, 2)
 })
 
 test('a run already queued when its computer turns out to have an old Codex says so on the next check', async () => {
@@ -2073,6 +2073,20 @@ test('a run aimed at a computer whose Legan is too old names that computer and w
   assert.equal(unnamed.queuedReason, 'Legan on your computer is too old. It updates itself when it is idle, and the work begins.')
   assert.deepEqual(await s.poll(token, [], [CLAUDE], { version: '0.2.29', closes: true }), [])
   assert.equal((await s.poll(token, [], [CLAUDE], { version: '0.2.30' })).length, 2)
+})
+
+test('Codex waits for a newer Legan than Claude Code does, for a document and for a chat', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.33' })
+  const document = await s.start(accountId, { agent: 'codex', machineId, documentId: 'doc-1' })
+  const chat = await s.start(accountId, { agent: 'codex', machineId, sessionId: 'ses-chat' })
+  const expected = 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.'
+  assert.deepEqual([document.queuedReason, chat.queuedReason], [expected, expected])
+  const claude = await s.start(accountId, { machineId, sessionId: 'ses-claude' })
+  assert.deepEqual((await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.33' })).flatMap(c => (c.type === 'run' ? [c.run.id] : [])), [claude.id])
+  assert.equal((await s.poll(token, [claude.id], [CLAUDE, CODEX], { version: '0.2.34' })).length, 2)
 })
 
 test('a run queued while Legan was current says the computer is too old once a later poll shows an older Legan', async () => {

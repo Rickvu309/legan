@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Computer as SharedComputer } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type MachineId, type Platform, type Tx } from '../../platform/index.ts'
+import days from './days.json' with { type: 'json' }
 import { installCommands, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
 import type { ChangeHandler, MachineRef, Part } from './parts.ts'
@@ -10,7 +11,7 @@ const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
 const CODE_LENGTH = 8
 const CODE_TTL_MS = 10 * 60_000
 const PAIR_FAILURE_LIMIT = 10
-const PAIR_FAILURE_WINDOW_MS = 10 * 60_000
+const PAIR_FAILURE_WINDOW_MS = days.pairingFailureMinutes * 60_000
 const TOKEN_PREFIX = 'lgn_'
 
 export type ComputerAgent = SharedComputer['agents'][number]
@@ -39,6 +40,7 @@ const newToken = (): string => TOKEN_PREFIX + randomBytes(32).toString('base64ur
 
 export type Store = {
   createPairingCode(accountId: AccountId): Promise<PairingCode>
+  forgetPairFailures(): Promise<void>
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId }>
   byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
@@ -83,6 +85,10 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       }
     },
 
+    async forgetPairFailures(): Promise<void> {
+      await db.query('delete from machines_pair_failures where failed_at <= $1', [new Date(clock.now().getTime() - PAIR_FAILURE_WINDOW_MS)])
+    },
+
     async pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId }> {
       const now = clock.now()
       const since = new Date(now.getTime() - PAIR_FAILURE_WINDOW_MS)
@@ -114,7 +120,6 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         return true
       })
       if (!paired) {
-        await db.query('delete from machines_pair_failures where client = $1 and failed_at <= $2', [client, since])
         await db.query('insert into machines_pair_failures (client, failed_at) values ($1, $2)', [client, now])
         throw new HttpError(400, 'pairing_code_invalid', 'That pairing code is not valid. It may be mistyped, used already, or older than 10 minutes.')
       }
