@@ -235,7 +235,7 @@ test('a log that can not be written still ends the check, and the build says so'
   const { type, evidence } = await b.last(b.order(FIX))
   assert.equal(type, 'done')
   assert.deepEqual(evidence.checks.map(({ status, exitCode, log, reason }) => [status, exitCode, !!log, reason]), [
-    ['failed', 3, false, "This check's log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
+    ['failed', 3, false, "Its log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
   ])
   const c = await builder(t, { install: 'mkdir ../out/install.log && exit 3' })
   const failed = await c.last(c.order(FIX))
