@@ -1,4 +1,4 @@
-export const PUBLISHED = { home: false, legal: true, hub: true, notices: true, conversation: false, mailNotices: true }
+export const PUBLISHED = { home: false, legal: true, hub: true, notices: true, conversation: false, mailNotices: true, dailyNote: true }
 
 export const EVERYTHING = Object.fromEntries(Object.keys(PUBLISHED).map(name => [name, true]))
 
