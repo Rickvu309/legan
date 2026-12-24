@@ -26,6 +26,7 @@ export default defineRailway(() => {
       FILES_DIR: '/data/files',
       LOG_LEVEL: 'info',
       DECK_ENGINE: 'on',
+      ROUTER: 'off',
       RAILWAY_RUN_UID: '0',
     },
   })
@@ -52,6 +53,8 @@ export default defineRailway(() => {
         'api/DECKS_WORKING',
         'api/DECKS_AWAKE',
         'api/DECK_MEMORY_MB',
+        'api/HUB',
+        'api/HUB_ACCOUNTS',
         'api/LEGAN_LOOPBACK_PROXIES',
       ],
     },

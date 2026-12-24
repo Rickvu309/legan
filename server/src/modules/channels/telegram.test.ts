@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { HttpError } from '../../platform/index.ts'
 import { TEST_SITE_ORIGIN } from '../../platform/testing/index.ts'
 import {
@@ -12,6 +12,7 @@ import {
   postTo,
   postUpdate,
   privateMessage,
+  runner,
   setup,
   startCodeOf,
   telegramOf,
@@ -412,3 +413,50 @@ test('a bare /new survives a server restart: the next message on a new server st
   assert.equal(said?.kind === 'text' && said.text, 'sau khi khởi động lại')
   assert.equal(await second.handle.claimNextInbound(), null)
 })
+
+const REQUEST = 'Find me the new VAT rules'
+const THEIRS: Record<string, Record<string, unknown>> = {
+  forwarded: { text: REQUEST, forward_origin: { type: 'hidden_user', sender_user_name: 'Ana', date: 1 } },
+  quoted: { text: REQUEST, quote: { text: 'Their words', position: 0 } },
+  'with a file': { caption: REQUEST, document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'a.txt', file_size: 12 } },
+}
+
+async function telegramWork(t: TestContext) {
+  const s = await setup(t)
+  const accountId = account()
+  await linkBot(s, accountId, an)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  const send = async (fields: Record<string, unknown>, about?: string) => {
+    if (about) await s.handle.recordSent(accountId, { channel: 'telegram', workItemId: about, botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9001 })
+    await expectStatus(await postUpdate(s, privateMessage(an, about ? { ...fields, reply_to_message: { message_id: 9001, from: { id: 1, is_bot: true } } } : fields)), 'accepted', null)
+    assert.ok(await s.handle.processNext())
+    const [spec] = await computer.claim()
+    assert.ok(spec)
+    await computer.finish(spec, 'Done.')
+    const issues = await s.records.list(accountId, 'issues')
+    const item = about ? issues.find(issue => issue.id === about) : issues.at(-1)
+    assert.ok(item)
+    return { id: item.id, items: issues.length, got: [spec.mode, spec.web, item.data?.['outside']] }
+  }
+  return send
+}
+
+test('words typed on Telegram keep the web, on a new item and on a follow-up, and mark neither', async t => {
+  const send = await telegramWork(t)
+  const first = await send({ text: REQUEST })
+  assert.deepEqual(first.got, ['work', true, false])
+  const next = await send({ text: 'And for books?' }, first.id)
+  assert.deepEqual([next.items, next.got], [1, ['work', true, false]])
+})
+
+for (const [how, fields] of Object.entries(THEIRS)) {
+  test(`a Telegram message ${how} has no web, on a new item and on one the person typed, and typed words don’t clear the mark`, async t => {
+    const send = await telegramWork(t)
+    assert.deepEqual((await send(fields)).got, ['outside', false, true])
+    const typed = await send({ text: `/new ${REQUEST} today` })
+    assert.deepEqual(typed.got, ['work', true, false])
+    assert.deepEqual((await send(fields, typed.id)).got, ['outside', false, true])
+    assert.deepEqual((await send({ text: 'And for books?' }, typed.id)).got, ['outside', false, true])
+  })
+}

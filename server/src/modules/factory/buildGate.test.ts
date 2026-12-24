@@ -55,6 +55,32 @@ test('nothing that starts or answers a build gets around the list from inside th
   assert.equal((await s.desk.claim()).length, 1)
 })
 
+test('the list is named before anything the rule says about a computer, on Build, on Build again and on an answer', async () => {
+  const s = await setupBuilds()
+  const pause = (paused: boolean) => s.machines.setPaused(s.person.accountId, s.desk.machineId, paused)
+  const closed = async (request: string) => {
+    s.mayBuild(s.person, false)
+    await pause(true)
+    assert.deepEqual(refusalOf(await s.press(request)), NOT_OPEN)
+    s.mayBuild(s.person, true)
+    assert.equal(refusalOf(await s.press(request))[1], 'machine_paused')
+    await pause(false)
+  }
+  await closed('build')
+  await s.press('go')
+  const [first] = await s.desk.claim()
+  assert.ok(first)
+  await s.desk.report(first, [{ seq: 1, type: 'failed', error: 'x' }])
+  await closed('again')
+  await s.press('again')
+  const [second] = await s.desk.claim()
+  assert.ok(second)
+  await s.desk.report(second, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+  s.mayBuild(s.person, false)
+  await pause(true)
+  await assert.rejects(s.runs.answer(s.person.accountId, second.id, { text: 'UTC' }), { status: 403, code: 'build_not_open' })
+})
+
 for (const [how, notice] of [['its computer asks for work', (s: Builds) => s.desk.claim()], ['its computer stays away', (s: Builds) => s.runs.sweep()]] as const) {
   test(`a build that waits when its account leaves the list never starts and says why once ${how}`, async () => {
     const s = await setupBuilds()

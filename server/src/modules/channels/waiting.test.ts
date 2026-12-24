@@ -8,7 +8,7 @@ const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, Computers.'
-const ALL_OFFLINE = 'None of your computers is online right now, so it starts by itself as soon as one is back online.'
+const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.'
 const OFFLINE_AFTER = 60_000
 const open = (id: string) => `\n\nOpen ${id} in Legan: https://legan.test/an-legal/issue/${id}`
 
@@ -72,6 +72,23 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   assert.deepEqual(texts(s).slice(1), ['Báo cáo xong.'])
 })
 
+test('a person with only Codex who sends a mail reads that Claude Code is missing, why, and what to do', async t => {
+  const s = await setup(t, { router: false })
+  const accountId = await account(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: {} } }])
+  const computer = await runner(s, accountId, [{ id: 'codex', name: 'Codex', version: '1.0.0', model: 'gpt-5-codex' }])
+  await computer.claim()
+  await sendEmail(s, NEW)
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  assert.deepEqual(await computer.claim(), [])
+  const run = await onlyRun(s, accountId)
+  const why = 'Only Claude Code may do this work for now, because it includes a file or text from someone else.'
+  assert.deepEqual([run.agent, run.state, run.queuedReason], ['claude', 'queued', `No online computer has Claude Code ready. ${why} Set it up on one, and the work begins.`])
+  assert.equal(s.platform.mail.sent.length, 1)
+  assert.ok(s.platform.mail.sent[0]?.text?.includes(`Claude Code is not ready on any online computer. ${why} Set it up on a computer, and the work starts by itself.`), s.platform.mail.sent[0]?.text)
+})
+
 test('the waiting message names the menu, Settings, Computers, and links to the workspace’s Computers page on both channels', async t => {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
@@ -109,19 +126,19 @@ test('email with no computer: one reply in the same thread, and the same email a
   assert.equal(s.platform.mail.sent.length, 1)
 })
 
-test('a computer that is paired but offline reads differently: turn one on, not connect one', async t => {
+test('a computer that is paired but offline reads differently: wake it, not connect one', async t => {
   const s = await setup(t)
   const accountId = await account(s)
   await offlineComputer(s, accountId)
   await telegram(s, accountId)
   await deliver(s, privateMessage(an, { text: 'Soạn thư mời họp' }, 711))
-  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Soạn thư mời họp). ${ALL_OFFLINE}`])
-  assert.equal((await onlyRun(s, accountId)).queuedCause, 'all_offline')
+  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Soạn thư mời họp). ${OFFLINE}`])
+  assert.equal((await onlyRun(s, accountId)).queuedCause, 'chosen_offline')
 
   await sendEmail(s, NEW)
   while (await s.handle.processNext()) {}
   await drain(s)
-  assert.deepEqual(s.platform.mail.sent.map(m => m.text), [`Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${ALL_OFFLINE}`])
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text), [`Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${OFFLINE}`])
 })
 
 test('follow-ups on a waiting item are saved with a short receipt on Telegram and by email, never the notice again', async t => {
@@ -158,7 +175,7 @@ test('a request taken while a computer looked online gets one late message when 
   await drain(s)
   for (let i = 0; i < 6; i++) await s.runs.sweep()
   await drain(s)
-  assert.deepEqual(texts(s).slice(1), [`ISS-1 (Làm báo cáo tháng 12) has not started yet. ${ALL_OFFLINE}`])
+  assert.deepEqual(texts(s).slice(1), [`ISS-1 (Làm báo cáo tháng 12) has not started yet. ${OFFLINE}`])
   const [spec] = await computer.claim()
   await computer.finish(spec as never, 'Báo cáo xong.')
   await drain(s)

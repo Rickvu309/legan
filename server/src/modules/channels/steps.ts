@@ -1,6 +1,6 @@
 import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { MachineChange, MachineRef, MachinesHandle } from '../machines/index.ts'
-import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
+import type { Agent, RunsHandle, RunView, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { inputPaths } from './text.ts'
 
@@ -90,13 +90,16 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
     })
   }
 
-  async function agentFor(accountId: AccountId): Promise<{ agent: Agent; model: string | null }> {
+  async function agentFor(accountId: AccountId): Promise<Pick<StartInput, 'agent' | 'model' | 'whenHeld'>> {
     const settings = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data ?? null
     const wanted = settings?.['agent']
     const agent = AGENTS.find(a => a === wanted) ?? 'claude'
     const models = settings?.['models'] as Record<string, unknown> | undefined
-    const model = typeof models?.[agent] === 'string' && /^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(models[agent]) ? models[agent] : null
-    return { agent, model }
+    const modelOf = (id: Agent) => {
+      const model = models?.[id]
+      return typeof model === 'string' && /^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(model) ? model : null
+    }
+    return { agent, model: modelOf(agent), whenHeld: { agent: 'claude', model: modelOf('claude') } }
   }
 
   async function mayComeBack(accountId: AccountId, runId: string | null): Promise<boolean> {
@@ -110,10 +113,11 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
     const paths = inputPaths(files.map(f => f.name))
     const text = members.map(m => m.text).filter(Boolean).join('\n\n') || (members.some(m => m.comment) ? FILES_ONLY : '')
     let run: RunView | null = null
+    const by = await agentFor(accountId)
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, requestId: key })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, requestId: key, whenHeld: by.whenHeld ?? null })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -124,7 +128,7 @@ export function createSteps({ platform, records, work, computers, onSettledLate 
         issueId: workItemId,
         title: (await records.issue(accountId, workItemId))?.title ?? workItemId,
         message: text,
-        ...(await agentFor(accountId)),
+        ...by,
         inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
       })
     } catch (error) {

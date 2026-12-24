@@ -1,5 +1,6 @@
 import type { Platform, Tx } from '../../../platform/index.ts'
 import type { BotHandle } from '../../bot/index.ts'
+import type { Origin } from '../channel.ts'
 import type { Hook } from './bots.ts'
 import { sameSecret } from '../crypto.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
@@ -16,6 +17,7 @@ export type TelegramPayload = {
   username: string | null
   messageId: number | null
   message: Classified | null
+  origin?: Origin
 }
 
 export const ARMED_MS: number = 30 * 60_000
@@ -112,6 +114,7 @@ export class RaceLost extends Error {}
 export async function receiveTelegram(platform: Platform, conversation: BotHandle, hook: Hook, update: TelegramUpdate): Promise<Stored> {
   const m = update.message
   const message = m ? classify(m, hook.username) : null
+  const origin = m ? originOf(m) : 'outside'
   const payload: TelegramPayload = {
     botId: hook.botId,
     updateId: update.update_id,
@@ -120,14 +123,14 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
     username: m?.from?.username ?? null,
     messageId: m?.message_id ?? null,
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
+    origin,
   }
   const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
   const heard = telegramHeard(payload)
-  const origin = m && originOf(m)
   const command = !!m && origin === 'own' && isOwner(hook, m) && (message?.kind === 'text' || message?.kind === 'reply') && conversation.isCommand(message.text)
   return platform.db.tx(async tx => {
     const { decision, effect } = await decide(tx, platform, hook, update, message, command)
-    const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && origin ? { ...heard, origin } : null)
+    const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && { ...heard, origin })
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')
     if (result.stored && command) await conversation.command(tx, hook.accountId, result.id)
     return result

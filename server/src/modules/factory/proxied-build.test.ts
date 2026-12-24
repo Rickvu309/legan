@@ -172,10 +172,12 @@ async function setup(t: TestContext) {
   }
   await connect()
   let attempt = 0
-  const build = (prompt: string): Promise<RunView> => {
+  const build = async (prompt: string): Promise<RunView> => {
     attempt++
+    const [account] = await computers.signIns(platform.db, owner.accountId, id('mac'))
+    assert.ok(account)
     const work: WorkSpec = { action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Fix the sum', repository: KEY, from: null, account: found.id, proxy: null }
-    return runner.start(owner.accountId, { sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Fix the sum', message: `Attempt ${attempt}`, prompt, agent: 'claude', model: 'haiku', machineId: id('laptop'), work })
+    return runner.start(owner.accountId, { sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Fix the sum', message: `Attempt ${attempt}`, prompt, pick: { source: `${account.id}/${account.version}`, model: 'haiku', machine: id('laptop') }, machineId: id('laptop'), work })
   }
   const now = (run: RunView) => runner.get(owner.accountId, run.id)
   const ended = (run: RunView) => until(async () => { const view = await now(run); return view && ['done', 'failed', 'stopped'].includes(view.state) ? view : null }, 'the run to end', () => output)
@@ -226,8 +228,7 @@ test('a run that is stopped, or loses its account or a computer, ends on both si
   assert.deepEqual([lost.state, lost.reason], ['failed', 'account_disconnected'], lost.error ?? '')
   await s.agentGone(pid)
 
-  const refused = await s.ended(await s.build('Fix the sum.'))
-  assert.deepEqual([refused.state, refused.reason], ['failed', 'account_disconnected'])
+  await assert.rejects(s.build('Fix the sum.'), { code: 'cannot_start', message: /Claude Code on “mac” is disconnected/ })
 
   await s.connect()
   const orphaned = await s.build('[wait]')
@@ -251,7 +252,5 @@ test('a proxy that is off, or a computer that vanishes, fails with its own reaso
   await until(async () => /proxy: on/.test(again.said()), 'the proxy to come back', s.output)
   assert.match(await s.mac.cli('proxy', 'off'), /The proxy is off/)
   await until(async () => !(await s.get('mac'))?.proxy, 'the proxy to be gone', s.output)
-  const refused = await s.ended(await s.build('Fix the sum.'))
-  assert.deepEqual([refused.state, refused.reason], ['failed', 'proxy_off'], refused.error ?? '')
-  assert.match(refused.error ?? '', /Run \S*legan proxy on there/)
+  await assert.rejects(s.build('Fix the sum.'), { code: 'cannot_start', message: /Run \S*legan proxy on there/ })
 })

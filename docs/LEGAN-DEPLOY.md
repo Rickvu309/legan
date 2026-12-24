@@ -31,8 +31,11 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
 | `DECK_ENGINE` | `on` or `off`, in small letters; any other value stops the server from starting. When it is not set, the server's own default counts: `on`. `railway config apply` sets it to `on`. To go back, set it to `off` on `api` in Railway: the server restarts, new decks come from the old engine, and every deck stays readable. Change it in `.railway/railway.ts` too, or the next apply turns the engine on again | no |
+| `ROUTER` | `on` or `off`, in small letters; any other value stops the server from starting. `on`: one rule on the server decides which AI account and computer each job uses. `off`: the request decides, as before the rule, and a computer has no limit of jobs at once. When it is not set, the server's own default counts: `off`. `railway config apply` sets it to `off`. To change it, set it on `api` in Railway: the server restarts, and a job that already has a target keeps it. Change it in `.railway/railway.ts` too, or the next apply sets it back | no |
 | `DECKS_WORKING`, `DECKS_AWAKE` | Defaults 4 and 8. How many deck calls run at once, and how many idle deck processes stay ready. Each process holds about 240 MB | no |
 | `DECK_MEMORY_MB` | Default 700. A deck process that passes it is ended, and the deck stays as it was before that call | no |
+| `HUB` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Who may turn a hub on or join one: nobody, the workspaces in `HUB_ACCOUNTS`, or everybody. Set it on `api` in Railway. Off also stops the computers that joined already, and `railway config apply` leaves it alone | no |
+| `HUB_ACCOUNTS` | Workspace ids (`acct_…`) with commas between them, read when `HUB` is `list`. Keep them out of the repository | no |
 | `PORT` | Set by Railway (default 8787) | no |
 | `RAILWAY_GIT_COMMIT_SHA` | Set by Railway from GitHub build | no |
 | `LEGAN_VERSION` | Set to deployed commit during deploy | no |
@@ -115,6 +118,7 @@ Every deploy of `legan.app` ships what is on `main`, so a page that is not ready
 - To take it back, change the line to `false` and deploy.
 - While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships.
 - A page with an unfilled place, such as `[OWNER: date]`, cannot be opened: the build stops and names it.
+- A part of a page can wait too: a `section` or `span` with `data-when="hub"` shows when `hub` is `true`. It is what Privacy and Terms say about a hub, so open it when somebody can have one.
 - `site/scripts/times.mjs` reads every time on the Privacy page from the code. A place such as `[LEG-373: days]` fills itself when that issue's file is on `main`.
 
 ## Deploy the Lab
@@ -192,7 +196,7 @@ The steps:
 2. Take a fresh copy: `node ci/ops.mjs backup db`.
 3. Rehearse: `node ci/ops.mjs erase <account id> --rehearse`. It restores the newest dump on the volume into the scratch database `legan_erase_rehearsal`, erases the account there, checks that every other account kept its rows, and drops the scratch database. It refuses a dump older than 24 hours. Run one rehearsal at a time: two share the scratch database. It has no bot key and an empty folder for files, so it reaches neither Telegram nor the live files. It says so when the dump does not hold the account.
 
-   The check compares the number of rows of other accounts, before and after, in every table with an `account_id`, and the number of other accounts themselves. The other tables, such as the events of a run, belong to an account only through another table. The check does not cover them, and the rehearsal prints their names.
+   The check fails, and names the table, when the erase deletes a row that is not the account's. In a table with an `account_id` it counts the rows of all other accounts before and after. In a table without one, such as the events of a run, it does two things: the rows gone from the whole table must be exactly the rows found for this account, and no other account may lose a row that the same rule finds for it. A row that belongs to no account at all, and that a wrong rule takes only for this account, still passes: read the counts.
 4. Erase: `node ci/ops.mjs erase <account id> --confirm <sign-in address>`. It refuses without a rehearsal in the last 24 hours, or when the account does not sign in with that address. An address the person only sends mail from does not count. There is no way back but a restore of the whole database.
 5. The next day, on the date step 4 prints: `node ci/ops.mjs erase --again`. It must find 0 rows. This removes what a request wrote that was already past its session check when step 4 began, such as a slow upload. When it finds rows, it prints the date to run it again.
 

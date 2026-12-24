@@ -15,14 +15,20 @@ export function reachOf({ chat, factory, outside, allowed }: Given): Reach {
   return outside ? { mode: 'outside', web: allowed, projectFiles: 'all' } : { mode: 'work', web: true, projectFiles: 'own' }
 }
 
-export const outsideRules = { on: false }
+export const outsideRules = { on: true }
 
 const AS_BEFORE: Reach = { mode: 'work', web: true, projectFiles: 'all' }
 
 export const heldReach = (reach: Reach): Reach => (outsideRules.on || reach.mode === 'chat' ? reach : AS_BEFORE)
 
+export const needsClaude = (run: { work: unknown; mode: RunMode | null }): boolean =>
+  outsideRules.on && !run.work && (run.mode ?? 'outside') === 'outside'
+
 export const refusesOutside = (run: { work: unknown; mode: RunMode | null; agent: string }): boolean =>
-  outsideRules.on && !run.work && (run.mode ?? 'outside') === 'outside' && run.agent !== 'claude'
+  needsClaude(run) && run.agent !== 'claude'
+
+export const needsModes = (run: { work: unknown; mode: RunMode | null }): boolean =>
+  !run.work && (run.mode === 'chat' || (outsideRules.on && run.mode !== 'work'))
 
 export function isOutsideFile(file: RunFile, files: readonly RunFile[], origins: ReadonlyMap<string, FileOrigin>, kept: ReadonlySet<string>): boolean {
   if (file.document) return false
@@ -50,5 +56,5 @@ export const CHAT_NOTE = 'Legan did not use the web, because this chat includes 
 
 export const NOT_HELD = {
   reason: 'not_held',
-  error: 'This work includes a file or text from someone else, and Legan can’t keep Codex inside the folder of its work yet. Choose Claude Code for this work, then run it again.',
+  error: 'This work includes a file or text from someone else, and Legan gives such work only to Claude Code for now. Choose Claude Code for this work, then run it again.',
 }

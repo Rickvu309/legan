@@ -17,7 +17,8 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const build = slots.useBuild(order, attempts, edits.saved, buildAnyway(row))
   const review = slots.useReview(order, attempts, edits.saved)
   const delivery = slots.useDelivery(order, attempts, edits.saved)
-  return { step: ownStep(order, action, edits.edit) ?? delivery ?? review ?? build, buildAgain: build?.buildAgain }
+  const both = order.stage === 'failed' && review && build ? { primary: <>{build.primary}{review.primary}</>, note: <><p>{review.note}</p>{build.note}</> } : null
+  return { step: ownStep(order, action, edits.edit) ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
 }
 
 function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit']): Step | null {

@@ -1,11 +1,12 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
+import type { RunChoice, SourceRoutes } from './router.ts'
 import type { ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
 
 export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
 
-export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in'
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'computer_full'
 
 export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
 
@@ -115,6 +116,11 @@ export type PlanItem = {
   state: string
 }
 
+export type PlanLimit = {
+  window?: string
+  resetsAt?: string
+}
+
 export type SessionRun = {
   id: string
   requestId?: string
@@ -128,6 +134,7 @@ export type SessionRun = {
   sessionId?: string
   error?: string
   reason?: string
+  limit?: PlanLimit
   costUsd?: number
   durationMs?: number
   agentDurationMs?: number
@@ -177,6 +184,7 @@ export type AgentRun = {
   requestedModel: string | null
   machine: string | null
   requestedMachine: string | null
+  choice?: RunChoice
   queuedReason: string | null
   queuedCause: QueuedCause | null
   stopRequested: boolean
@@ -223,11 +231,14 @@ export type ThisComputer = {
   models: Partial<Record<AgentId, string>>
   local?: boolean
   machine?: string
+  routes?: SourceRoutes
 }
 
 export type ComputerSettings = {
   agent: AgentId
   models: Partial<Record<AgentId, string>>
+  machine?: string
+  routes?: SourceRoutes
 }
 
 export type ComputerAgent = {

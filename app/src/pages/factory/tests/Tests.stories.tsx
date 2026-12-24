@@ -290,9 +290,9 @@ export const AFixThatCameToNothing: Story = {
   play: async ({ canvasElement }) => {
     const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
     await expect(sheet.getByText(/^WO-25 was canceled, so this test needs a new fix\./)).toBeVisible()
-    await userEvent.click(sheet.getByRole('button', { name: 'Create work order' }))
+    await userEvent.click(sheet.getByRole('button', { name: 'Create a new fix' }))
     await waitFor(() => expect(now('trn-2', 'tcs-2')?.workOrder).not.toBe('wor-25'))
-    await waitFor(() => expect(sheet.queryByRole('button', { name: 'Create work order' })).toBeNull())
+    await waitFor(() => expect(sheet.queryByRole('button', { name: 'Create a new fix' })).toBeNull())
   },
 }
 

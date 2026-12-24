@@ -34,6 +34,7 @@ import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDat
 import { LinkPreview } from './LinkPreview.tsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
+import { IssueWeb } from './IssueWeb.tsx'
 import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 
@@ -235,8 +236,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
-    const { web: _web, outside: _outside, ...copied } = issue
-    insert('issues', { ...copied, ...(isOutside(issue) && { outside: true }), id: nid, title: issue.title + ' (copy)', status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
+    const { web: _web, outside: _outside, source, ...copied } = issue
+    insert('issues', { ...copied, ...(isOutside(issue) && { outside: true, ...(source && { source }) }), id: nid, title: issue.title + ' (copy)', status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
     update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
@@ -364,6 +365,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
           <IssueSource issue={issue} />
+          <IssueWeb issue={issue} project={project?.name ?? null} />
           {inline && (
             <PropertyList className="iss-inline">
               {properties}

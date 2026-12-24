@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync } from 'node:fs'
+import { appendFileSync, closeSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readCalls } from '../core/call-log.mjs'
 import { processesUnder } from '../core/homes.mjs'
 import { repo } from '../core/runs.mjs'
 import { client, signInLocal } from '../core/session.mjs'
@@ -198,10 +199,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
       await db.end()
     }
   }
-  const agentCalls = name => {
-    const { calls } = bench.computers[name]
-    return existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(call => call.work) : []
-  }
+  const agentCalls = name => readCalls(bench.computers[name].calls).filter(call => call.work)
   const server = (path, body = {}) => fetch(`${state.control}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(res => res.json())
 
   const stranger = async ({ builder = true } = {}) => {
