@@ -25,6 +25,9 @@ else:
     os.write(fd, b'\x03')
 end = time.time() + 15
 while time.time() < end:
+    if sys.argv[-1] == 'ctrl+c' and select.select([fd], [], [], 0.05)[0]:
+        try: sys.stdout.write(os.read(fd, 65536).decode(errors='replace'))
+        except OSError: pass
     done, status = os.waitpid(pid, os.WNOHANG)
     if done:
         print('ended', os.waitstatus_to_exitcode(status))

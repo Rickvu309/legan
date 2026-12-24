@@ -232,3 +232,22 @@ for (const [end, signal, code] of [['ctrl+c', 'SIGINT', 7], ['hangup', 'SIGHUP',
   assert.deepEqual([start.tty, start.size, more, w.sessions(), alive(start.pid)], [[true, true], [77, 33], [{ resized: [99, 44] }, { signal }], [], false])
   assert.match(said, new RegExp(`ended ${code}`))
 })
+
+test('a pseudo terminal, control: a plain program without Legan, whose terminal nobody reads', POSIX, async t => {
+  const w = await laptop(t)
+  const plain = join(w.dir, 'plain.cjs')
+  writeFileSync(plain, `const { appendFileSync } = require('node:fs')
+    const say = one => appendFileSync(process.env.SAW, JSON.stringify(one) + '\\n')
+    say({ pid: process.pid })
+    process.stdout.on('resize', () => say({ resized: process.stdout.getWindowSize() }))
+    process.on('SIGINT', () => process.exit(7))
+    setInterval(() => {}, 1000)`)
+  for (const end of ['unread', 'ctrl+c']) {
+    rmSync(w.env.SAW, { force: true })
+    const child = spawn('python3', [fileURLToPath(new URL('terminal.py', import.meta.url)), process.execPath, plain, end], { cwd: w.work, env: { ...w.env, TERM: 'xterm' } })
+    let said = ''
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', piece => { said += piece })
+    await new Promise(ok => child.once('close', ok))
+    t.diagnostic(JSON.stringify({ plain: end, platform: process.platform, said }))
+  }
+})
