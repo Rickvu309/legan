@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import type { VersionChecks } from '../../../../shared/index.ts'
 import type { AccountId, Queryable, Row, Tx } from '../../platform/index.ts'
 import type { DeckFile } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -24,6 +25,7 @@ export type VersionSummary = {
   kept: boolean
   why: string | null
   unchecked: boolean
+  checks: VersionChecks | null
   title: string
   bytes: number
   at: string
@@ -43,6 +45,7 @@ export type NewVersion = {
   kept?: boolean
   why?: string | null
   unchecked?: boolean
+  checks?: VersionChecks | null
 }
 
 type VersionRow = {
@@ -56,6 +59,7 @@ type VersionRow = {
   doc_rev: string | null
   why: string | null
   unchecked: boolean
+  checks: VersionChecks | null
   title: string
   bytes: number
   kept: boolean
@@ -64,7 +68,7 @@ type VersionRow = {
   content?: VersionContent
 }
 
-const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, why, unchecked, title, bytes, kept, opened_at, at'
+const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, why, unchecked, checks, title, bytes, kept, opened_at, at'
 
 const NOT_APPLIED: ReadonlySet<VersionReason> = new Set(['conflict', 'agent_not_applied'])
 
@@ -82,6 +86,7 @@ function summary(row: VersionRow): VersionSummary {
     kept: row.kept,
     why: row.why,
     unchecked: row.unchecked,
+    checks: row.checks,
     title: row.title,
     bytes: row.bytes,
     at: row.at.toISOString(),
@@ -127,15 +132,15 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
     const content = JSON.stringify(version.content)
     const sha256 = contentHash(version.content)
     const at = now()
-    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false, sha256, version.why ?? null, version.unchecked ?? false]
+    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false, sha256, version.why ?? null, version.unchecked ?? false, version.checks ? JSON.stringify(version.checks) : null]
     const { rows } = n === null
       ? await tx.query<VersionRow & Row>(
-        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept, content_sha256, why, unchecked)
-         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14, $15, $16)
+        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept, content_sha256, why, unchecked, checks)
+         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14, $15, $16, $17)
          returning ${SUMMARY}`, params)
       : await tx.query<VersionRow & Row>(
-        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13, content_sha256 = $14, why = $15, unchecked = $16
-         where account_id = $1 and document_id = $2 and n = $17
+        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13, content_sha256 = $14, why = $15, unchecked = $16, checks = $17
+         where account_id = $1 and document_id = $2 and n = $18
          returning ${SUMMARY}`, [...params, n])
     const row = rows[0]
     if (!row) throw new Error('A document version was not written.')
