@@ -109,7 +109,7 @@ export const STRICT: Partial<Record<string, readonly string[]>> = {
 }
 
 export const ASKED: Partial<Record<string, readonly string[]>> = {
-  issues: ['title', 'status'],
+  issues: ['title', 'status', 'description', 'priority', 'assignee'],
   projects: ['name', 'status'],
   documents: ['title', 'status'],
 }

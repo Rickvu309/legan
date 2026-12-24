@@ -167,6 +167,24 @@ export const NewRecord: Story = story('A new work order can be read before it is
   await waitFor(() => expect(getState().workOrders).toHaveLength(count + 1))
 })
 
+export const ChangedWhileReading: Story = story('A new record that changed while you read it is not created', { activities: [...WORKED, ended({ body: 'I cut the blueprint into three work orders.' })], suggestions: orders }, async () => {
+  const waiting = await box()
+  const count = getState().workOrders!.length
+  const read = async (title: string) => {
+    await userEvent.click(waiting.getByRole('button', { name: new RegExp(`^${title}`) }))
+    return within(await screen.findByRole('dialog', { name: /New work order/ }))
+  }
+  const first = await read('Send one reminder for each invoice')
+  const { record } = getState().factorySuggestions!.find(one => one.id === 'sug-order-1')!
+  patch('factorySuggestions', 'sug-order-1', { record: { ...record!, title: 'Send two reminders' } })
+  await userEvent.click(first.getByRole('button', { name: 'Create work order' }))
+  await expect(await waiting.findByText('This changed while you read it: “Send two reminders”. Open it again, then decide.')).toBeVisible()
+  await expect(getState().workOrders).toHaveLength(count)
+  const again = await read('Send two reminders')
+  await userEvent.click(again.getByRole('button', { name: 'Create work order' }))
+  await waitFor(() => expect(getState().workOrders).toHaveLength(count + 1))
+})
+
 export const Nothing: Story = story('Nothing to suggest', { activities: [...READ, ended({ body: 'REQ-1 already says who it is for, what should happen and how to check it. I have nothing to change.' })] }, async () => {
   const root = await panel()
   await expect(await root.findByText(/I have nothing to change/)).toBeVisible()

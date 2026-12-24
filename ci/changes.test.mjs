@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PAGES_STORIES, changes, staticRoots } from './changes.mjs'
+import { PAGES_STORIES, changes, landedLanes, staticRoots } from './changes.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS } from './journeys-lane.mjs'
 
@@ -14,6 +14,7 @@ const appAffected = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', '
 const app = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'affected' }
 const server = { lanes: ['server', 'image', 'journeys'], stories: null }
 const factory = { lanes: ['server', 'image', 'journeys', 'factory'], stories: null }
+const buildCode = { lanes: ['server', 'image', 'journeys', 'factory', 'install'], stories: null }
 const runner = { lanes: ['server', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null }
 const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site', 'journeys'], stories: null }
@@ -57,8 +58,8 @@ test('each row selects its lanes', () => {
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
     ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
     ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
-    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', factory], ['server/src/modules/machines/grants.ts', factory], ['server/src/modules/factoryish/x.ts', server],
-    ['shared/factory.ts', { lanes: ['static', 'cli-unit', 'server', 'image', 'factory'], stories: null }], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
+    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', buildCode], ['server/src/modules/factory/attempts.test.ts', factory], ['server/src/modules/factory/testing/builds.ts', factory], ['server/src/modules/factory/pack.yml', factory], ['server/src/modules/machines/grants.ts', factory], ['server/src/modules/factoryish/x.ts', server],
+    ['shared/factory.ts', { lanes: ['static', 'cli-unit', 'server', 'image', 'factory', 'install'], stories: null }], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
     ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],
     ['site/src/worker.ts', site],
     ['docs-site/content/docs/index.mdx', docsSite], ['docs-site/src/page/Shell.tsx', docsSite], ['docs-site/AGENTS.md', docsSite],
@@ -134,7 +135,20 @@ test('regular page and lib changes run cli-unit without triggering full cli stor
   }
 })
 
-test('the install and windows lanes run on costly machines, so only the runner and the CI workflow select them', () => {
+test('a pull request that changes only the prompt of a build tries it with the real program', () => {
+  assertSelects(['server/src/modules/factory/prompt.ts'], buildCode)
+  assertSelects(['shared/factory.ts'], { lanes: ['static', 'cli-unit', 'server', 'image', 'factory', 'install'], stories: null })
+  for (const path of ['server/src/modules/machines/poll.ts', 'server/src/modules/runs/states.ts', 'server/src/modules/documents/index.ts']) assert.ok(!changes([path]).lanes.includes('install'), path)
+})
+
+test('main runs every lane, and the costly ones when what they check changed since its last green run', () => {
+  assert.deepEqual(landedLanes(['server/src/modules/factory/prompt.ts', 'docs/a.md']), [...everything.lanes, 'install'])
+  assert.deepEqual(landedLanes(['runner/cli.mjs']), [...everything.lanes, 'install', 'windows'])
+  assert.deepEqual(landedLanes(['docs/a.md', 'app/src/App.jsx']), everything.lanes)
+  assert.deepEqual(landedLanes(null), [...everything.lanes, 'install', 'windows'])
+})
+
+test('the install and windows lanes run on costly machines, so only what they check and the CI workflow select them', () => {
   assertSelects(['runner/install/install.sh'], runner)
   assertSelects(['.github/workflows/ci.yml'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
   assertSelects(['.github/workflows/ci.yml', 'app/src/App.jsx'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
@@ -270,7 +284,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
       env: { ...envWithoutGitHookVars, GITHUB_STEP_SUMMARY: summaryFile },
       encoding: 'utf8',
     }).trim()
-    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, parity, cli-unit, cli, server, site, docs, image, journeys, factory. Main runs every lane after merge.')
+    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, parity, cli-unit, cli, server, site, docs, image, journeys, factory. Main runs every lane after merge, but install and windows only when what they check changed.')
     assert.match(out.split('\n').at(-1), /^Passed as run [0-9a-f]{12}\. Land it without checking again: node ci\/dev\.mjs land --checked [0-9a-f]{12}$/)
     const summary = readFileSync(summaryFile, 'utf8')
     assert.match(summary, /\| Step \| Status \| Duration \|/)

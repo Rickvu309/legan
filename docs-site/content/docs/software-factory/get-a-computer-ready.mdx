@@ -16,18 +16,20 @@ The commands on this page start with `~/.legan/bin/legan`, which is where the ru
 
 ## Add a repository
 
-Run this in the repository's folder, with the command that runs your tests:
+Run this in the repository's folder, with the commands that install your packages and run your tests:
 
 ```bash
-~/.legan/bin/legan repo add . --check "npm test"
+~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"
 ```
 
 Legan answers with the repository, the branch it builds from, and the checks it will run. Builds start from the newest commit of the remote's default branch. Your own files and the branch you are on are never changed.
 
+A build works in a clean copy, without the packages you installed. That's why `npm ci` comes first. It's an online check, because it needs the internet. Leave it out if your tests need no packages.
+
 A **check** is a command Legan runs after every build. You can add up to ten, and they run in the order you give them:
 
 ```bash
-~/.legan/bin/legan repo add . --check "npm run lint" --check "npm test"
+~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm run lint" --check "npm test"
 ```
 
 To change the checks, add the repository again with the full list. Checks you leave out are removed.
@@ -47,7 +49,7 @@ Checks run without the internet. If one needs it, for example to download packag
 
 ### Tools outside the usual places
 
-A build can use the tools of the system and of common version managers, such as nvm, pyenv and rustup. If a check says a command wasn't found, open its folder to builds with `--tools <folder>`. Legan refuses your home folder and folders that hold saved sign-ins.
+A build can use the tools of the system and of common version managers, such as nvm, pyenv and rustup. If a check says a command wasn't found, first make sure that a check before it installs your packages. If the tool is outside the usual places, open its folder to builds with `--tools <folder>`. Legan refuses your home folder and folders that hold saved sign-ins.
 
 ## Set up the safety sandbox
 
@@ -110,7 +112,7 @@ In the Factory, **Settings**, **Computers** has a list called **Ready to build**
 | None set, on **Checks** | You can build, and the review will show no checks |
 | **Can't start**, on **Safety sandbox** | Claude Code can build without running commands. Codex can't build |
 | **Not signed in** or **Not found**, on **GitHub CLI** | You can build. Opening the pull request needs it |
-| **Not known** | The computer doesn't report this. It never stops a build |
+| **Not known**, or **Not known yet** | The computer hasn't reported this. It never stops a build |
 
 **Signed in**, on **GitHub CLI**, means `gh` holds a sign-in on that computer. Legan looks when it starts there and every 10 minutes. It never reads the sign-in itself.
 
