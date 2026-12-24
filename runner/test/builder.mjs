@@ -6,7 +6,7 @@ import { setup } from './harness.mjs'
 
 export const UNIX = { skip: process.platform === 'win32' && 'Windows keeps document work only' }
 const AGENT = `
-if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
+if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.347') + ' (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0) }
 const fs = require('node:fs')
 const git = (...args) => require('node:child_process').execFileSync('git', args, { encoding: 'utf8' }).trim()

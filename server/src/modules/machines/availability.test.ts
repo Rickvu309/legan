@@ -51,6 +51,7 @@ test('work can run only where the computer, the repository, the account and the 
     ['machine_offline', here({}, { state: 'unknown' })],
     ['agent_missing', here({ agents: [CODEX] })],
     ['agent_outdated', here({ agents: [{ ...CLAUDE, problem: 'outdated' }] })],
+    ['agent_outdated', here({ agents: [{ ...CLAUDE, version: '2.1.340' }] })],
     ['account_signed_out', here({ agents: [{ ...CLAUDE, problem: 'signed_out' }] })],
     ['sandbox_unavailable', here({ agents: [{ ...CODEX, problem: 'sandbox' }] }, { agent: 'codex' })],
   ]
@@ -59,6 +60,12 @@ test('work can run only where the computer, the repository, the account and the 
     assert.equal(block?.reason, expected)
     assert.match(block?.text ?? '', /\.$/)
   }
+})
+
+const onVersion = (version: string) => reason(here({ agents: [{ ...CLAUDE, version }] }))
+
+test('the oldest Claude Code that may build is accepted, and the one before it is not', () => {
+  assert.deepEqual([onVersion('2.1.341'), onVersion('2.1.340')], [null, 'agent_outdated'])
 })
 
 test('a computer that cannot run commands still builds with Claude Code and says so, never with Codex, and an unknown is said as unknown', () => {

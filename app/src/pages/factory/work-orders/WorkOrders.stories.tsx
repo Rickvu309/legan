@@ -216,6 +216,17 @@ export const Composer: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /kestrel\/client-portal/ }))
   },
 }
+export const ComposerNoRepository: Story = {
+  ...page(LIST, { setup: () => { startOver(); update({ computers: [] }) } }),
+  name: 'With no repository, the menu copies a command that installs the packages first',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New work order' }))[0]!)
+    const dialog = within(await screen.findByRole('dialog', { name: 'New work order' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Repository' }))
+    const copy = await screen.findByRole('menuitem', { name: /repo add \. --online-check "npm ci" --check "npm test"/ })
+    await expect(copy).toHaveTextContent('Copy the command')
+  },
+}
 export const ComposerOnAPhone: Story = { ...phone('composer') }
 
 export const CreateOne: Story = {
