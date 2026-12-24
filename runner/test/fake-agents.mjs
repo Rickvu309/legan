@@ -73,7 +73,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     fs.writeFileSync('half.md', '# Half\\n')
     process.on('SIGINT', () => {
       if (prompt.includes('[interrupt-done]')) result('Wrote half.md.')
-      else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02 })
+      else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: { haiku: { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 11, cacheCreationInputTokens: 13 } } })
       setTimeout(() => process.exit(0), 300)
     })
     init(); say('Working.'); setInterval(() => {}, 1000); return

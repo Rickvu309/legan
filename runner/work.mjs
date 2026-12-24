@@ -11,6 +11,7 @@ import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, unsupported } from './repos.mjs'
 import { uncontained } from './sandbox.mjs'
+import { spentOf } from './tokens.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -239,14 +240,16 @@ function onlineNote(repo, command) {
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
-async function talk({ agent, model, prompt, place, base, reads, packages, signal, runAgent, agentEnded, limited, emit, limitMs }) {
+async function talk({ agent, model, prompt, place, base, reads, packages, signal, runAgent, agentEnded, limited, emit, onSpent, limitMs }) {
   const { name, parser } = AGENTS[agent]
-  const parse = parser({ cwd: place.code, streams: [] })
+  const parse = parser({ cwd: place.code, streams: [], model })
   const limit = AbortSignal.timeout(limitMs)
   const ending = createEnding()
   const onLine = line => {
     for (const event of parse(line)) {
-      if (!ending.take(event)) emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
+      if (ending.take(event)) {
+        if (event === ending.outcome) onSpent(event)
+      } else emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
     }
   }
   const tooLong = () => new WorkError('timed_out', `${name} was still working after ${Math.round(limitMs / 60000)} minutes, so Legan stopped it. What it wrote is kept on this computer.`)
@@ -260,7 +263,7 @@ async function talk({ agent, model, prompt, place, base, reads, packages, signal
   }
   signal.throwIfAborted()
   const { outcome } = ending
-  const cost = outcome?.costUsd === undefined ? {} : { costUsd: outcome.costUsd }
+  const cost = spentOf(outcome ?? {})
   if (outcome?.type === 'done') {
     agentEnded(null)
     return { ...outcome, ...cost }
@@ -294,8 +297,6 @@ async function step({ emit }, id, label, work, okOf = () => true) {
     throw error
   }
 }
-
-const costOf = ({ costUsd }) => costUsd === undefined ? {} : { costUsd }
 
 function cleaner({ dir, code }, secrets) {
   const paths = [[code, '.'], [join(dir, 'home'), '~'], [dir, '..'], [homedir(), '~']].flatMap(([path, short]) => [[path, short], [real(path), short]]).filter(([path]) => path).sort(([a], [b]) => b.length - a.length)
@@ -340,7 +341,7 @@ async function packagesFor(job, base, place, kept, context) {
 }
 
 export async function build(job, context) {
-  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, emit, onAgent, onDone, onBuilt, log, limitMs, contained } = context
+  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, emit, onAgent, onSpent, onDone, onBuilt, log, limitMs, contained } = context
   mayBuild(job, repo)
   const wanted = branchOf(job)
   const { dir, kept, release } = await claimFolder(job, context)
@@ -360,8 +361,8 @@ export async function build(job, context) {
 
     onAgent()
     place.used = true
-    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs })
-    const cost = costOf(outcome)
+    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, packages: agentHome, signal, runAgent, agentEnded, limited, emit, onSpent, limitMs })
+    const cost = spentOf(outcome)
     const question = questionOf(outcome.text)
     if (question) return { type: 'question', text: question, ...cost }
 
@@ -381,7 +382,7 @@ export async function build(job, context) {
 export async function checkAgain(built, context) {
   const { repo, blocked, signal, contained, log } = context
   mayBuild(built.job, repo)
-  if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, costOf(built))
+  if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, spentOf(built))
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
@@ -489,7 +490,7 @@ async function factsOf(files, checks, { base, head }, place, packages, context) 
   return { touched, without: await withoutChange(newTests(files, rules), { base, head }, place, packages, context) }
 }
 
-async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, place, packages, context) {
+async function checked({ job: _job, text, costUsd, tokens, restarts = 0, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped
@@ -506,7 +507,7 @@ async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, pla
   const sent = async path => path && (await send(basename(path), path)).fileId
   const evidence = { repository: repo.key, ...saved, files, patch: await sent(patch), patchTruncated, redacted, checks: [], touched, ...(without && { without: { ...without, log: await sent(without.log) } }), ...(changed.length && { packages: { changed } }) }
   for (const check of checks) evidence.checks.push({ ...check, log: await sent(check.log) })
-  return { type: 'done', text, files: [], evidence, ...costOf({ costUsd }) }
+  return { type: 'done', text, files: [], evidence, ...spentOf({ costUsd, tokens }) }
 }
 
 export async function forgetOld(root, active, { olderThanMs, now = Date.now(), log }) {

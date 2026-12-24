@@ -8,7 +8,7 @@ import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { linuxFix } from '../sandbox.mjs'
 import { parseChanges } from '../work.mjs'
-import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
+import { TOKENS, FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
 import { WIDE, eventually, killsMiss, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
@@ -100,7 +100,7 @@ test('an agent that changes nothing, or only commits nothing new, ends as no_cha
   assert.equal(failed.type, 'failed')
   assert.equal(failed.reason, 'no_changes')
   assert.match(failed.error, /finished without changing a file\. It said: It already works\./)
-  assert.equal(failed.costUsd, 0.002)
+  assert.deepEqual([failed.costUsd, failed.tokens], [0.002, TOKENS])
   assert.equal(run(b.folder, 'branch', '--list', 'legan/*'), '')
 })
 
@@ -367,6 +367,29 @@ async function cutInTheChecks(t) {
   return { ...b, task, journals, journal: join(journals, name) }
 }
 
+test('a build that is stopped while its checks run again after a restart still reports what the program counted', UNIX, async t => {
+  const b = await cutInTheChecks(t)
+  rmSync(join(b.dir, 'go'))
+  const checking = () => readdirSync(b.home.work).map(name => join(b.home.work, name, 'checking')).filter(existsSync)
+  for (const mark of checking()) rmSync(mark)
+  b.start()
+  await eventually(() => checking().length, 'the check to run again')
+  b.backend.askStop(b.task.id)
+  const { type, tokens } = await b.last(b.task)
+  assert.deepEqual([type, tokens], ['stopped', TOKENS])
+})
+
+test('a build that was stopped, or that asks a question, reports what the program counted', UNIX, async t => {
+  const b = await builder(t)
+  const stopped = b.order("process.on('SIGINT', () => { done('Fixed sum.'); setTimeout(() => process.exit(0), 100) }); say('Working.'); wait()")
+  await b.backend.until(() => b.backend.events(stopped.id).some(e => e.type === 'text'), 20_000, 'the first words')
+  b.backend.askStop(stopped.id)
+  const { type, tokens, costUsd } = await b.last(stopped)
+  assert.deepEqual([type, tokens, costUsd], ['stopped', TOKENS, 0.002])
+  const asked = await b.last(b.order("done('LEGAN_QUESTION: Which sum?')", { attempt: 2 }))
+  assert.deepEqual([asked.type, asked.tokens], ['question', TOKENS])
+})
+
 test('a restart during the checks runs them again and the build arrives as finished', UNIX, async t => {
   const b = await cutInTheChecks(t)
   const kept = readFileSync(b.journal, 'utf8')
@@ -374,6 +397,7 @@ test('a restart during the checks runs them again and the build arrives as finis
   b.start()
   const done = await b.last(b.task)
   assert.deepEqual([done.type, done.text, done.costUsd], ['done', 'Fixed sum with [redacted].', 0.002], JSON.stringify(done))
+  assert.deepEqual([done.tokens, 'tokens' in done.evidence], [TOKENS, false])
   assert.equal(done.evidence.head, run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'))
   assert.deepEqual([done.evidence.base, done.evidence.checks[0].status], [b.first, 'passed'])
   assert.deepEqual(done.evidence.files.map(file => file.path), ['src/sum.js'])

@@ -1,10 +1,11 @@
 import { short, taskPaths } from './stream-json.mjs'
+import { codexTokens } from './tokens.mjs'
 
 export const SANDBOX_ERROR = 'Codex couldn’t write files because its sandbox isn’t available on this computer.'
 export const SANDBOX_OUTPUT = /\bbwrap\b|bubblewrap|landlock|seccomp/i
 const ACTIONS = { add: 'Created', update: 'Edited', delete: 'Deleted' }
 
-export function createCodexParser({ cwd }) {
+export function createCodexParser({ cwd, model }) {
   const { clean, file } = taskPaths(cwd)
   const writes = { ok: 0, failed: 0 }
   let blocked = false
@@ -67,10 +68,9 @@ export function createCodexParser({ cwd }) {
       }
       case 'turn.completed': {
         if (blocked || (writes.failed > 0 && writes.ok === 0) || SANDBOX_OUTPUT.test(reply)) {
-          return [{ type: 'failed', error: SANDBOX_ERROR, reason: 'sandbox' }]
+          return [{ type: 'failed', error: SANDBOX_ERROR, reason: 'sandbox', ...codexTokens(message.usage, model) }]
         }
-        const usage = message.usage ?? {}
-        return [{ type: 'done', text: clean(reply), tokens: { input: usage.input_tokens ?? 0, output: usage.output_tokens ?? 0 } }]
+        return [{ type: 'done', text: clean(reply), ...codexTokens(message.usage, model) }]
       }
       case 'turn.failed': return [{ type: 'failed', error: clean(message.error?.message || 'Codex stopped with an error.') }]
       case 'error': return [{ type: 'trouble', error: clean(message.message || 'Codex stopped with an error.') }]

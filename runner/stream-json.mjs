@@ -1,5 +1,6 @@
 import { basename, isAbsolute, relative, sep } from 'node:path'
 import { claudeLimits } from './limits.mjs'
+import { claudeTokens } from './tokens.mjs'
 
 const WRITING = { Write: 'Writing', Edit: 'Editing', MultiEdit: 'Editing', NotebookEdit: 'Editing' }
 const WRITTEN = { Write: 'content', Edit: 'new_string', NotebookEdit: 'new_source' }
@@ -131,10 +132,10 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
       shown.clear()
       open.clear()
       if (message.subtype === 'success' && !message.is_error) {
-        return [...stranded, { type: 'done', text: clean(message.result ?? ''), costUsd: message.total_cost_usd, durationMs: message.duration_ms }]
+        return [...stranded, { type: 'done', text: clean(message.result ?? ''), costUsd: message.total_cost_usd, durationMs: message.duration_ms, ...claudeTokens(message) }]
       }
       const error = (typeof message.result === 'string' && message.result) || message.errors?.join('\n') || `Claude Code ended with ${message.subtype}.`
-      return [...stranded, { type: 'failed', error: clean(error), ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }) }]
+      return [...stranded, { type: 'failed', error: clean(error), ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...claudeTokens(message) }]
     }
     return []
   }

@@ -21,6 +21,7 @@ import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
+import { spentAt } from './tokens.mjs'
 import { build, canCheckAgain, checkAgain, forgetOld, invalidJob } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
@@ -385,6 +386,7 @@ export function createRunner({
     return build(job, {
       ...buildContext(run), agent, model, prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
+      onSpent: event => { run.spent = spentAt(event) },
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
   }
@@ -399,6 +401,7 @@ export function createRunner({
   }
 
   async function finishBuilt(run) {
+    run.spent = spentAt({ ...run.built, type: 'done' })
     blocked = await sandbox.problem()
     return checkAgain(run.built, buildContext(run))
   }
@@ -507,7 +510,7 @@ export function createRunner({
     }
     source?.usedBy(child.pid)
     dispatch(run, { type: 'spawned' })
-    const parse = parser({ cwd: run.cwd, streams: run.streams })
+    const parse = parser({ cwd: run.cwd, streams: run.streams, model })
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
     const ending = createEnding()
     let stderr = ''
@@ -519,7 +522,7 @@ export function createRunner({
       for (const event of parse(line)) {
         if (ending.take(event)) {
           const { outcome } = ending
-          if (event === outcome && event.costUsd !== undefined) run.spent = { costUsd: event.costUsd, ...(event.type === 'done' && { finished: true }) }
+          if (event === outcome) run.spent = spentAt(event)
           if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
           if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
         }

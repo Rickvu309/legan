@@ -83,7 +83,7 @@ test('a Codex run stays in its folder, has its own place for temporary files and
   const events = backend.events(run.id)
   assert.deepEqual(types(events), ['started', 'text', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
   assert.equal(events[0].model, 'gpt-5-codex-mini')
-  assert.deepEqual(events.at(-1).tokens, { input: 57398, output: 334 })
+  assert.deepEqual(events.at(-1).tokens, { total: { 'gpt-5-codex-mini': { fresh: 5269, cached: 52129, written: 0, output: 334 } } })
   const [call] = calls(dir, 'codex')
   assert.ok(call.args.some(a => a.startsWith('permissions.legan_document.filesystem=') && a.endsWith(`"write",${JSON.stringify(realpathSync.native(join(home.tasks, 'issue-c')))}="write"}`)), call.args.join(' '))
   assert.ok(!call.args.includes('--ignore-user-config'), 'the person’s own model provider stays')
@@ -372,7 +372,7 @@ test('stopping a run ends everything the agent started, so no process is left be
 test('a stopped Claude Code reports what it spent, and a result it prints on its way out neither ends the run as done nor sends its files', { skip: process.platform === 'win32' }, async t => {
   const { backend, start } = await setup(t)
   start({ killGraceMs: WIDE })
-  for (const [prompt, spent] of [['[interrupt] write', { costUsd: 0.02 }], ['[interrupt-done] write', { costUsd: 0.001, finished: true }]]) {
+  for (const [prompt, spent] of [['[interrupt] write', { costUsd: 0.02, tokens: { total: { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } } } }], ['[interrupt-done] write', { costUsd: 0.001, finished: true }]]) {
     const run = backend.queueRun({ prompt, folder: `late-${spent.costUsd}` })
     await backend.until(() => backend.events(run.id).some(e => e.type === 'text'), WIDE, 'the first words')
     backend.askStop(run.id)
