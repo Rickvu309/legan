@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
+import { onlineOf, pressSays } from './onlineChecks.ts'
+
+const passed: WorkCheck = { name: 'Lint', command: 'npm run lint', status: 'passed', exitCode: 0, durationMs: 9, log: null }
+const waiting: WorkCheck = { ...passed, name: 'Links', command: 'npm run links', status: 'not_run', exitCode: null, online: true, waits: true }
+const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({ repository: 'r', base: 'a', head: 'b', branch: 'c', files: [], patch: null, patchTruncated: false, redacted: false, checks: [passed, waiting], ...more })
+const computer = (install?: string) => ({ repos: [{ key: 'r', name: 'r', defaultBranch: 'main', host: 'github' as const, checks: [], ...(install && { install }) }] })
+const of = (more?: Partial<WorkEvidence>, held = computer()) => onlineOf({ evidence: evidence(more), repository: 'r' }, held)
+
+test('a build without an online check or a changed list of packages has nothing to press', () => {
+  assert.equal(of({ checks: [passed] }), null)
+  assert.equal(onlineOf({ evidence: null, repository: 'r' }, computer()), null)
+  assert.equal(of({ checks: [], packages: { changed: ['package.json'] } }, computer('npm ci')), null, 'there is no check to run after the install')
+  assert.equal(of({ checks: [passed], packages: { changed: ['package.json'] } }), null, 'the computer has no install command any more')
+})
+
+test('the page names the commands, the files that decide and whether the install can move', () => {
+  const found = of({ touched: [{ path: 'package.json', how: 'decides' }, { path: 'a.test.ts', how: 'added' }] })
+  assert.deepEqual(found, { commands: ['npm run links'], decides: ['package.json'], waits: true, offers: true, install: null, reinstalls: false, movable: true })
+  assert.equal(of({ checks: [passed, { ...waiting, waits: undefined }] })?.waits, true, 'one that did not run for another reason also waits for a press')
+  const both = of({ packages: { changed: ['package.json'] }, again: { at: 'x', install: passed } }, computer('npm ci'))
+  assert.deepEqual([both?.install, both?.reinstalls, both?.movable], ['npm ci', true, false])
+  assert.equal(onlineOf({ evidence: evidence(), repository: 'r' }, undefined)?.movable, false)
+})
+
+test('a press says what it does, and why it did not finish', () => {
+  const says = (state: 'running' | 'done' | 'failed', reason: string | null = null, waits: { reason: string | null } | null = null, error: string | null = null) => pressSays({ evidence: evidence(), press: { run: 'r', at: 'x', state, install: false, reason, error } }, 'Mac', waits)
+  assert.equal(says('running')?.says, 'Running on Mac')
+  assert.deepEqual(says('running', null, { reason: 'Another job runs there.' }), { look: 'busy', says: 'Waiting for Mac', why: 'Another job runs there.' })
+  assert.deepEqual(says('failed', 'stopped', null, 'The checks were stopped.'), { look: 'open', says: 'You stopped the checks' })
+  assert.deepEqual(says('failed', 'install_failed', null, 'It ended with code 7.'), { look: 'open', says: 'The install failed', why: 'It ended with code 7.' })
+  assert.equal(pressSays({ evidence: evidence({ checks: [passed] }) }, 'Mac'), null)
+})
