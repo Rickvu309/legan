@@ -27,6 +27,7 @@ import {
   type BuildGate,
   type EventPage,
   type IncomingEvent,
+  type Material,
   type PromptRules,
   type PromptRulesRun,
   type RunEvent,
@@ -82,6 +83,7 @@ export type RunsHandle = {
   slidesReady(listener: SlidesReady): void
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
+  material(provider: Material): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
@@ -231,7 +233,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -379,6 +381,7 @@ export const runs: Module<RunsHandle> = {
         inputs: run.inputs,
         retry: run.state !== 'done',
         previous: run.id,
+        repeats: run.id,
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
@@ -483,6 +486,10 @@ export const runs: Module<RunsHandle> = {
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')
         rules.slidesReady = listener
+      },
+      material(provider) {
+        if (rules.material) throw new Error('runs already has a provider of material')
+        rules.material = provider
       },
       chatTurns(keeper) {
         if (rules.turns) throw new Error('runs already has a keeper of chat turns')

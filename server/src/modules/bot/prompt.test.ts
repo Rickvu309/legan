@@ -71,3 +71,9 @@ test('a marked block has one start and one end, whatever its text holds', () => 
   }
   assert.match(mark('a file', 'if (a << b && c >> d) {}'), /\nif \(a << b && c >> d\) \{\}\n/)
 })
+
+test('when the words of an earlier answer are left out, Legan is told to ask for a full sentence, and not otherwise', () => {
+  const hint = /oldest first: If a message under “Answer these now” does nothing but agree to one of your messages whose words are left out, [^\n]* one full sentence\. A question, or a request that says on its own what to do, you handle as always\.\n<<<MATERIAL/
+  assert.match(buildTurnPrompt(context({ recent: [{ is: 'named', at, work: [] }] }), mark), hint)
+  assert.doesNotMatch(buildTurnPrompt(context({ recent: [{ is: 'legan', at, text: 'Cut two parts?' }] }), mark), /whose words are left out/)
+})

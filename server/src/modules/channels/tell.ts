@@ -24,7 +24,7 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
       ? `I could not read your message${about ? ` about “${about}”` : ''}. Please send it again.`
       : `That is a lot of requests for one hour. Legan keeps the ones above ${work} and starts them by itself, oldest first. You do not need to send them again.`
     const key = `channels:tell:${inboundId}:${what}`
-    await conversation.record(db, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', at: clock.now() })
+    await conversation.record(db, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', ownOnly: !about, at: clock.now() })
     const ref = await adapter.tell({ accountId, payload: first.payload, key }, text)
     if (ref) await conversation.sent(db, accountId, key, ref)
     log.info('channels.told', { inboundId, what, accountId })

@@ -28,7 +28,7 @@ export function answerInChat(platform: Platform, bots: Bots, conversation: BotHa
     const key = `channels:say:${message.key}`
     const linked = bot.chatId === chatId
     const repliesTo = replyTo ? [telegramRef(botId, chatId, replyTo)] : []
-    if (linked) await conversation.record(platform.db, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: textOf(what), content: { files: [] }, repliesTo, at: platform.clock.now() })
+    if (linked) await conversation.record(platform.db, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: textOf(what), content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() })
     try {
       const messageId = await bot.api.sendMessage(chatId, textOf(what), replyTo ?? null)
       if (linked) await conversation.sent(platform.db, accountId, key, telegramRef(botId, chatId, messageId))

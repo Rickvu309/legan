@@ -5,7 +5,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
 import type { Sender } from './send.ts'
-import type { Steps } from './steps.ts'
+import { isStep, type Steps } from './steps.ts'
 import { INBOUND_NOTIFY } from './store.ts'
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
@@ -68,6 +68,12 @@ export function joinConversation({ platform: { db, clock, log }, conversation, c
       ],
     }
   }
+
+  work.material(async (tx, { accountId, runId, requestId }) => {
+    if (!isStep(requestId)) return null
+    const { rows } = await tx.query<{ id: string }>('select id from channels_inbound where account_id = $1 and (run_id = $2 or step = $3)', [accountId, runId, requestId])
+    return rows.length ? conversation.proposed(tx, accountId, rows.map(row => row.id)) : null
+  })
 
   conversation.connect({
     stopWork,
