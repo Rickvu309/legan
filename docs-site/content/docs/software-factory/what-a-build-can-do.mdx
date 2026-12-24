@@ -20,11 +20,13 @@ Nothing can be built until you run `~/.legan/bin/legan repo add` on that compute
 | The rest of your home folder | No, apart from the folders of common tools and the ones you added with `--tools` | The same |
 | Saved sign-ins, such as `~/.ssh` and `~/.aws` | No | No |
 | Commands | Only inside the sandbox | Only inside the sandbox |
-| The internet | The agent talks to its model. With Claude Code, assume that its commands also reach the sites your own Claude Code settings allow | Only a check you added with `--online-check` |
+| The internet | The agent talks to its model. With Claude Code, assume that its commands also reach the sites your own Claude Code settings allow | Only your `--install` command and a check you added with `--online-check` |
 
 Environment variables with a name that looks like a password, key or token are taken out before a command runs. The others stay, so assume a build can read them.
 
-An online check runs after each build, before you have reviewed it.
+The install command runs before the agent starts, on a commit of your default branch, never on what an agent wrote. An online check runs after each build, before you have reviewed it.
+
+Your checks run in a new copy of the saved commit, with a new copy of the installed packages and new home and temp folders.
 
 <Callout tone="pending" title="Before you build">
 - Build only in a repository that has no keys or passwords in its history, in any branch or stash.
@@ -48,9 +50,11 @@ Your files, your current branch and your uncommitted work are never touched. Two
 
 Build folders are in `~/.legan/work` and are removed after seven days, as long as Legan runs on that computer. If you uninstall it, delete that folder yourself. The branches stay until you delete them.
 
+With an install command, Legan also keeps one copy of the installed packages there for each work order. It is as large as those packages, often a few hundred megabytes, and goes seven days after its last use. While a build runs there are up to two more copies, which go when it ends.
+
 ## What Legan's server receives
 
-- The address of the repository, its default branch, and the names and commands of your checks.
+- The address of the repository, its default branch, your install command, and the names and commands of your checks.
 - What the agent does and says, as it works.
 - The changed files as a list and a diff, and the log of each check.
 - What it needs to know about your sign-ins. See [what the computer tells Legan about your accounts](/your-computer/what-runs-where#what-the-computer-tells-legan-about-your-accounts).

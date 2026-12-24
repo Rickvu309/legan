@@ -21,12 +21,12 @@ export const FIX = "fs.writeFileSync('src/sum.js', 'export const sum = (a, b) =>
 export const plainly = { problem: async () => null, contained: (command, { folder, env }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...process.env, ...env } }) }
 export const editOnly = { ...plainly, problem: async () => 'No sandbox in this test.' }
 
-export async function builder(t, { checks = [], files, ...options } = {}) {
+export async function builder(t, { checks = [], install, files, ...options } = {}) {
   const ctx = await setup(t, { sandbox: plainly, wakeCheckMs: 50, ...options })
   ctx.commands.claude = fakeAgent(ctx.dir, 'builder', AGENT)
   const source = repository(ctx.dir, 'app', files)
   const lines = []
-  assert.equal(await repo(ctx.home, ['add', source.folder, ...checks.flatMap(check => ['--check', check])], line => lines.push(line)), 0, lines.join('\n'))
+  assert.equal(await repo(ctx.home, ['add', source.folder, ...(install ? ['--install', install] : []), ...checks.flatMap(check => ['--check', check])], line => lines.push(line)), 0, lines.join('\n'))
   const started = ctx.start()
   const order = (prompt, work = {}, spec = {}) => ctx.backend.queueRun({
     folder: 'wo-1', prompt, model: 'haiku', ...spec,
