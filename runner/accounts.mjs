@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
-import { askCodex, codexAsker, usesOwnProvider } from './codex-app.mjs'
+import { codexAsker, usesOwnProvider } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
@@ -178,10 +178,10 @@ async function readTwice(agent, where) {
   return second.state === 'unclear' ? first : second
 }
 
-export async function readLimits(agent, { command, home }) {
+export async function readLimits(agent, { command, home, signal }) {
   if (agent !== 'codex' || !command || process.env.CODEX_API_KEY) return null
   mkdirSync(home.tasks, { recursive: true })
-  const [answer] = await askCodex(command, home.tasks, ['account/rateLimits/read']) ?? []
+  const [answer] = await codexAsker({ signal })(command, home.tasks, ['account/rateLimits/read']) ?? []
   return answer && codexLimits(answer)
 }
 
@@ -371,7 +371,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       const { name } = AGENTS[agent]
       if (seen === UNASKED) {
         doubted = true
-        return { reason: 'account_changed', error: unasked(name) }
+        return { error: unasked(name) }
       }
       const unnamed = !names(seen) && (seen.state === 'unclear' || sent.fingerprint)
       const other = seen.state === 'in' && signInDiffers(sent, seen.account)
