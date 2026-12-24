@@ -36,6 +36,18 @@ const CASES: Case[] = [
     gives: { source: 'claude/mark/other', model: 'haiku', machine: 'desktop', reason: 'picked', because: 'same_source', waits: null },
   },
   {
+    name: 'a pick of a program keeps the account the person set for it',
+    ask: { pick: { agent: 'claude', model: 'haiku' }, setting: { agent: 'claude', source: 'claude/mark/other', model: 'opus' } },
+    facts: facts(place(), place({ ...onDesktop, source: 'claude/mark/other' })),
+    gives: { source: 'claude/mark/other', model: 'haiku', machine: 'desktop', reason: 'picked', because: 'same_source', waits: null },
+  },
+  {
+    name: 'a pick of a program and a computer uses the account of that computer, not the one the person set',
+    ask: { pick: { agent: 'claude', machine: 'desktop' } },
+    facts: facts(place(), place({ ...onDesktop, source: 'claude/mark/other' })),
+    gives: { source: 'claude/mark/other', model: null, machine: 'desktop', reason: 'picked', because: 'picked', waits: null },
+  },
+  {
     name: 'a picked computer is kept when the default one could do it',
     ask: { pick: { source: CLAUDE, machine: 'desktop' } },
     facts: facts(place(), place(onDesktop)),
@@ -111,6 +123,12 @@ test('the conversation and Factory drafting take only Claude Code', () => {
   }
 })
 
+test('a pick of another program uses the account that has it, and waits when no computer has it', () => {
+  assert.deepEqual(told(decide(ask('chat', { pick: { agent: 'codex', model: null } }), facts(place(), codexOnDesktop))), { source: CODEX, model: null, machine: 'desktop', reason: 'picked', because: 'same_source', waits: null })
+  assert.deepEqual(told(decide(ask('chat', { pick: { agent: 'codex', machine: 'laptop' } }), facts(place(), codexOnDesktop))), { refused: 'machine_unknown', waits: null })
+  assert.equal((decide(ask('chat', { pick: { agent: 'codex' } }), facts(place())) as { waits: unknown }).waits !== null, true)
+})
+
 test('a pick that is not one of the person’s own sources, or not on that computer, is refused', () => {
   assert.deepEqual(told(decide(ask('chat', { pick: { source: 'claude/mark/stranger' } }), facts(place()))), { refused: 'source_unknown', waits: null })
   assert.deepEqual(told(decide(ask('chat', { pick: { source: CLAUDE, machine: 'desktop' } }), facts(place(), codexOnDesktop))), { refused: 'machine_unknown', waits: null })
@@ -151,6 +169,25 @@ for (const { name, places, earlier = null, home = null, source, waits } of WHICH
       assert.equal(decision.waits?.state ?? null, waits, kind)
       if (NEVER_WAITS.includes(kind) && waits) assert.equal('refused' in decision && decision.refused, 'cannot_start', kind)
       else assert.equal('source' in decision && decision.source, source, kind)
+    }
+  })
+}
+
+const OLD = { on: true, unmarked: true } as const
+
+for (const { name, places, home = null, chat, build } of [
+  { name: 'one computer sends no mark', places: [place(OLD), onB()], chat: A, build: null },
+  { name: 'one computer sends no mark and only the other one is ready', places: [place({ ...OLD, state: 'offline' }), onB()], chat: B, build: null },
+  { name: 'one of them is on the default computer', places: [place(OLD), onB()], home: 'desktop', chat: B, build: B },
+  { name: 'the shown addresses differ', places: [place(OLD), onB({ label: 'l•••@e•••.org' })], chat: null, build: null },
+  { name: 'every computer sends its mark', places: [place(), onB()], chat: null, build: null },
+] as { name: string; places: SourcePlace[]; home?: string; chat: string | null; build: string | null }[]) {
+  test(`two accounts that look the same, from a computer with an old runner: ${name}`, () => {
+    for (const kind of KINDS) {
+      const decision = decide(ask(kind, { setting: { agent: 'claude', source: null, model: null } }), { ...facts(...places), home })
+      const wanted = NEVER_WAITS.includes(kind) ? build : chat
+      assert.equal('source' in decision ? decision.source : null, wanted, kind)
+      assert.equal(decision.waits?.state ?? null, wanted ? null : 'choose', kind)
     }
   })
 }

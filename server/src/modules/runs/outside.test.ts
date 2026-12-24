@@ -5,7 +5,7 @@ import type { AccountId, FileId } from '../../platform/index.ts'
 import type { FileSource } from '../files/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
-import type { RunFile } from './index.ts'
+import type { RunFile, StartInput } from './index.ts'
 import { outsideRules } from './reach.ts'
 import { CLAUDE, setup, type Setup } from './testing/setup.ts'
 
@@ -211,25 +211,51 @@ test('a program that can’t be held to its folder is never given marked work, a
   assert.equal((await s.runs.get(accountId, old.id))?.reason, 'not_held')
 })
 
-test('marked work the rule gives to Codex is refused, whether by the default agent, the person’s setting or its own conversation', async () => {
+async function besideCodex() {
   const { s, accountId, token, write, issue, finish } = await begin()
   await issue('MKT-1', { outside: true })
+  await issue('MKT-2')
   await s.poll(token, [], [CLAUDE, CODEX])
   const talk = await s.start(accountId, { sessionId: 'ses-talk', agent: 'codex' })
   const [first] = (await s.poll(token, [], [CLAUDE, CODEX])).flatMap(c => (c.type === 'run' ? [c.run] : []))
   assert.equal(first?.id, talk.id)
   await finish(first!)
-  const refused = async (sessionId: string, reason: string) => {
-    const run = await s.runs.start(accountId, { sessionId, message: 'Go on', issueId: 'MKT-1' })
+  const refused = async (reason: string, more: Partial<StartInput> = {}) => {
+    const run = await s.runs.start(accountId, { sessionId: 'ses-new', message: 'Go on', issueId: 'MKT-1', ...more })
     assert.deepEqual([run.agent, run.choice?.reason], ['codex', reason])
     const ended = await s.runs.get(accountId, run.id)
-    assert.deepEqual([ended?.state, ended?.reason], ['failed', 'not_held'], reason)
+    assert.deepEqual([ended?.state, ended?.reason], ['failed', 'not_held'])
   }
-  await refused('ses-talk', 'continues')
+  return { s, accountId, write, codex: talk.choice?.source ?? '', refused }
+}
+
+test('marked work goes to Claude Code when only the default agent names Codex, and other work stays with Codex', async () => {
+  const { s, accountId, write } = await besideCodex()
+  await write('settings', 'computer', { agent: 'codex', models: { claude: 'claude-opus-5-6', codex: 'gpt-5-codex' } })
+  const start = async (issueId: string) => {
+    const run = await s.runs.start(accountId, { sessionId: `ses-${issueId}`, message: 'Go on', issueId })
+    return [run.agent, run.model, run.choice?.reason, run.state]
+  }
+  assert.deepEqual(await start('MKT-1'), ['claude', 'claude-opus-5-6', 'default_agent', 'queued'])
+  assert.deepEqual(await start('MKT-2'), ['codex', 'gpt-5-codex', 'default_agent', 'queued'])
+})
+
+test('marked work is refused when the person picks Codex for it, by its account or by its name', async () => {
+  const { refused, codex } = await besideCodex()
+  await refused('picked', { pick: { source: codex } })
+  await refused('picked', { sessionId: 'ses-name', pick: { agent: 'codex' } })
+})
+
+test('marked work is refused when the person’s setting names a Codex account for that kind of work', async () => {
+  const { write, refused, codex } = await besideCodex()
+  await write('settings', 'computer', { agent: 'claude', models: {}, routes: { chat: { agent: 'codex', source: codex, model: null } } })
+  await refused('your_setting')
+})
+
+test('marked work is refused in a conversation that Codex holds, also when the default agent is Codex', async () => {
+  const { write, refused } = await besideCodex()
   await write('settings', 'computer', { agent: 'codex', models: {} })
-  await refused('ses-default', 'default_agent')
-  await write('settings', 'computer', { agent: 'claude', models: {}, routes: { chat: { agent: 'codex', source: talk.choice?.source, model: null } } })
-  await refused('ses-setting', 'your_setting')
+  await refused('continues', { sessionId: 'ses-talk' })
 })
 
 const by = ({ agent, model, state }: { agent: string; model: string | null; state: string }) => [agent, model, state]

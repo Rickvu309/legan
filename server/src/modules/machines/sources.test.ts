@@ -6,6 +6,7 @@ import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { readableAccounts } from './accounts.ts'
 import { machines } from './index.ts'
+import { MARKS_FROM } from './install.ts'
 import { accountsKey, sourceFacts, sourceKey, type SignInFacts } from './sources.ts'
 import type { Computer } from './store.ts'
 
@@ -67,6 +68,18 @@ test('an account that was refused once stops builds only', () => {
   const on = computer()
   const [place] = sourceFacts([on], [facts({ machine: on.id, buildRefusal: 'account_expired' })]).places
   assert.deepEqual([place?.state, place?.buildState], ['ready', 'expired'])
+})
+
+const unmarked = (runnerVersion: string | null, over: Partial<SignInFacts> = {}) => {
+  const on = computer({ runnerVersion })
+  return sourceFacts([on], [facts({ machine: on.id, mark: null, ...over })]).places[0]?.unmarked ?? false
+}
+
+test('a masked sign-in without a mark counts as unmarked only while its runner is too old to send one', () => {
+  assert.equal(MARKS_FROM, '0.2.41')
+  assert.deepEqual([unmarked('0.2.10'), unmarked(null), unmarked(MARKS_FROM)], [true, true, false])
+  assert.equal(unmarked('0.2.10', { mark: MARK }), false)
+  assert.equal(unmarked('0.2.10', { label: 'API key' }), false)
 })
 
 test('places come in the order of the computers, whatever order the sign-ins are read in', () => {
