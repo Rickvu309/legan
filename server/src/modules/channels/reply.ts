@@ -23,9 +23,9 @@ export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: Qu
 const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> = {
-  no_computer: () => 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, Computers.',
+  no_computer: () => 'No computer is connected to Legan yet, so it starts by itself once you connect one in Router.',
   all_offline: () => 'None of your computers is online right now, so it starts by itself as soon as one is back online.',
-  all_paused: () => 'Your online computers are paused, so it starts by itself once you resume one in Settings, Computers.',
+  all_paused: () => 'Your online computers are paused, so it starts by itself once you resume one in Router.',
   agent_not_ready: agent => `${agent} is not ready on any online computer, so it starts by itself once it is ready on one.`,
 }
 

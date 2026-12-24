@@ -7,8 +7,8 @@ import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup,
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
-const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, Computers.'
-const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.'
+const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Router.'
+const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Router on it again, and the work begins.'
 const OFFLINE_AFTER = 60_000
 const open = (id: string) => `\n\nOpen ${id} in Legan: https://legan.test/an-legal/issue/${id}`
 
@@ -89,7 +89,7 @@ test('a person with only Codex who sends a mail reads that Claude Code is missin
   assert.ok(s.platform.mail.sent[0]?.text?.includes(`Claude Code is not ready on any online computer. ${why} Set it up on a computer, and the work starts by itself.`), s.platform.mail.sent[0]?.text)
 })
 
-test('the waiting message names the menu, Settings, Computers, and links to the workspace’s Computers page on both channels', async t => {
+test('the waiting message names Router and links to the workspace’s computers on both channels', async t => {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
   const made = await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'An Legal', slug: 'an-legal' }) })
@@ -99,7 +99,7 @@ test('the waiting message names the menu, Settings, Computers, and links to the 
   await telegram(s, accountId)
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 731))
   assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${add}${open('ISS-1')}`])
-  assert.equal((await onlyRun(s, accountId)).queuedReason, 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.')
+  assert.equal((await onlyRun(s, accountId)).queuedReason, 'No computer is connected yet. Connect one in Router, and the work begins.')
 
   await sendEmail(s, NEW)
   while (await s.handle.processNext()) {}

@@ -19,7 +19,7 @@ const quote = value => `'${String(value).replaceAll("'", `'\\''`)}'`
 export function refuseOnlineComputers(computers) {
   const online = computers.filter(computer => computer.status === 'online')
   if (!online.length) return null
-  return `This account already has ${online.length} computer${online.length === 1 ? '' : 's'} online. A second runner on the same account takes runs meant for the first. Stop the other runner (node ci/verify.mjs runner down <id>, or remove ${online.map(c => `"${c.name}"`).join(', ')} in Settings, Computers), or pass --alongside to pair one next to it.`
+  return `This account already has ${online.length} computer${online.length === 1 ? '' : 's'} online. A second runner on the same account takes runs meant for the first. Stop the other runner (node ci/verify.mjs runner down <id>, or remove ${online.map(c => `"${c.name}"`).join(', ')} on the Router page in Legan), or pass --alongside to pair one next to it.`
 }
 
 export const claudeOnPath = (env = process.env) => spawnSync('sh', ['-c', 'command -v claude'], { encoding: 'utf8', env }).stdout.trim()
