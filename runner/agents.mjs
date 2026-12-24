@@ -89,7 +89,7 @@ const REPOSITORY_RULES = 'You are working in a Git repository for Legan. Read it
 const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in this folder and have no network. Legan runs the checks of this repository after you finish.'
 const WITHOUT_COMMANDS = 'You can read and edit files, but you can not run commands here. Do not say that you ran or tested anything.'
 
-function personalSettings() {
+export function personalSettings() {
   try {
     return JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'), 'utf8')) ?? {}
   } catch {
