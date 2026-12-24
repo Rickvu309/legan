@@ -261,7 +261,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn =
 
 const SIGNED_OUT = /"loggedIn"\s*:\s*false|not logged in|not signed in/i
 
-const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
+export const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
 const MODEL_LIST_MS = 5000
 const MAX_MODELS = 50
 const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i

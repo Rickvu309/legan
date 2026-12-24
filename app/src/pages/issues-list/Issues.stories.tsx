@@ -358,7 +358,7 @@ export const TriageUnknownChannel: Story = {
 }
 
 export const AcceptFromTriage: Story = {
-  ...page('/settings/connections/email', { fresh: true }),
+  ...page('/bot/email', { fresh: true }),
   name: 'Accept a request from Triage',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
