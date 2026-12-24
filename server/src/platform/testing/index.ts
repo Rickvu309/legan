@@ -4,7 +4,6 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import EmbeddedPostgres from 'embedded-postgres'
 import type { Hono } from 'hono'
 import pg from 'pg'
 import { fixedClock, type FixedClock } from '../clock.ts'
@@ -40,7 +39,7 @@ export type TestPlatform = Platform & {
   close(): Promise<void>
 }
 
-type Server = { url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; stop: () => Promise<void> }
+type Server = { url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; made: Map<string, number>; dropping: Set<Promise<void>>; stop: (() => Promise<void>) | null }
 
 let server: Promise<Server> | null = null
 let open = 0
@@ -66,15 +65,35 @@ function sharedServer(): Server | null {
       ? (database: string) => `postgres://${user}:${password}@/${database}?host=${encodeURIComponent(target)}&port=${port}`
       : (database: string) => `postgres://${user}:${password}@${target}:${port}/${database}`
   }
-  const admin = new pg.Pool({ connectionString: url('postgres'), max: 2 })
+  const admin = new pg.Pool({ connectionString: url('postgres'), max: 2, allowExitOnIdle: true })
   admin.on('error', () => {})
-  return {
-    url,
-    admin,
-    templates: new Map(),
-    stop: async () => {
-      await admin.end()
-    },
+  const shared: Server = { url, admin, templates: new Map(), made: new Map(), dropping: new Set(), stop: null }
+  process.once('beforeExit', () => void leaveNothing(shared))
+  return shared
+}
+
+async function leaveNothing(s: Server): Promise<void> {
+  const unclosed = [...s.made.values()].filter(users => users > 0).length
+  if (unclosed) process.stderr.write(`${unclosed} test platform${unclosed === 1 ? ' was' : 's were'} not closed. Close each one with t.after(() => platform.close()).\n`)
+  const templates = await Promise.allSettled(s.templates.values())
+  const names = [...s.made.keys(), ...templates.flatMap(template => (template.status === 'fulfilled' ? [template.value] : []))]
+  await Promise.all([...s.dropping, ...names.map(name => dropDatabase(s, name))])
+}
+
+async function dropDatabase(s: Server, database: string): Promise<void> {
+  s.made.delete(database)
+  try {
+    await s.admin.query(`drop database if exists ${database} with (force)`)
+  } catch (error) {
+    process.stderr.write(`The test database ${database} was not dropped: ${error instanceof Error ? error.message : String(error)}\n`)
+  }
+}
+
+function dropClosed(s: Server): void {
+  for (const [database, users] of s.made) {
+    if (users > 0) continue
+    const drop = dropDatabase(s, database).finally(() => s.dropping.delete(drop))
+    s.dropping.add(drop)
   }
 }
 
@@ -83,6 +102,7 @@ const postgresWatcher = join(import.meta.dirname, 'postgres-watcher.ts')
 async function boot(): Promise<Server> {
   const shared = sharedServer()
   if (shared) return shared
+  const { default: EmbeddedPostgres } = await import('embedded-postgres')
   const dir = mkdtempSync(join(tmpdir(), 'legan-pg-'))
   const watcher = spawn('sh', ['-c', '"$@" &', 'sh', process.execPath, postgresWatcher, dir], {
     cwd: '/',
@@ -116,6 +136,8 @@ async function boot(): Promise<Server> {
     url,
     admin,
     templates: new Map(),
+    made: new Map(),
+    dropping: new Set(),
     stop: async () => {
       await admin.end()
       await postgres.stop()
@@ -186,10 +208,12 @@ function getTemplate(s: Server, fingerprint: string, modules: readonly Module[])
 function release() {
   open--
   if (open > 0) return
-  stopTimer = setTimeout(() => {
+  stopTimer = setTimeout(async () => {
     const stopping = server
+    const stop = (await stopping)?.stop
+    if (!stop || open > 0 || server !== stopping) return
     server = null
-    void stopping?.then(s => s.stop())
+    await stop()
   }, 100)
 }
 
@@ -215,7 +239,9 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       release()
       throw error
     }
-  }
+    dropClosed(s)
+    s.made.set(database, 1)
+  } else if (s.made.has(database)) s.made.set(database, (s.made.get(database) ?? 0) + 1)
 
   const builders = new Set<string>()
   const windowsTries = new Set<string>()
@@ -284,6 +310,9 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       shutdown.abort()
       await outbox.stop()
       await db.close()
+      const users = s.made.get(database)
+      if (users) s.made.set(database, users - 1)
+      await Promise.all(s.dropping)
       rmSync(config.filesDir, { recursive: true, force: true })
       release()
     },
