@@ -4,8 +4,10 @@ import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
+import { PRODUCTS } from '../products.js'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
 import { PUBLISHED } from './published.mjs'
@@ -22,6 +24,7 @@ let missing = () => false
 let unreachable = () => false
 let fontDelay = 0
 const LATE_FONT = 1500
+const HOME_WEIGHT = 460
 const SHIFT_ON_LOAD = `(async () => {
   await document.fonts.ready
   await new Promise(ok => setTimeout(ok, 400))
@@ -112,12 +115,15 @@ const fail = (where, message) => failures.push(`${where}: ${message}`)
 
 const cdp = await launch()
 try {
-  const checks = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
+  const landing = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
     ...WIDTHS.map(width => [`landing-late-font-${width}`, () => checkLateFont(width)]),
+    ['reduced-motion', checkReducedMotion]]
+  const checks = [...(PUBLISHED.home ? [] : landing),
+    ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openOrigin, 'with every page published, ')]]),
     ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
     ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
     ['held-pages', checkHeld],
-    ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
+    ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   for (const [name, check] of checks) {
     const before = failures.length
     try {
@@ -178,15 +184,49 @@ async function checkLab(width) {
 
 async function checkLegal(width) {
   await checkReading(openOrigin, 'with every page published, ', ['/privacy', '/terms'], width)
-  const where = `the footer with every page published, at ${width}px`
-  await cdp.open(openOrigin + '/', { width, height: 900 })
-  const seen = await cdp.evaluate(`({
-    scroll: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    links: [...document.querySelectorAll('.site-footer a')].map(a => a.getAttribute('href')),
-  })`)
-  if (seen.scroll) fail(where, 'the landing page scrolls horizontally')
-  if (seen.links.join(' ') !== '/privacy /terms https://docs.legan.app #top') fail(where, `links to ${seen.links.join(' ')}`)
-  for (const error of cdp.takeErrors()) fail(where, error)
+  const links = await cdp.evaluate("[...document.querySelectorAll('.site-footer a')].map(a => a.getAttribute('href')).join(' ')")
+  if (links !== '/privacy /terms https://docs.legan.app #top') fail(`the footer of /terms at ${width}px`, `links to ${links}`)
+}
+
+async function checkHome(width) {
+  await checkReading(openOrigin, 'with every page published, ', ['/'], width)
+  const where = `the new home page at ${width}px`
+  const seen = await cdp.evaluate(`(() => {
+    const text = node => node.innerText.replace(/\\s+/g, ' ').trim()
+    return {
+      title: text(document.querySelector('h1')),
+      products: [...document.querySelectorAll('.chapter h2, .product h3')].map(text),
+      shown: [...document.querySelectorAll('.window, figure')].filter(node => node.checkVisibility() && !/\\bSample\\b/.test(node.innerText)).length,
+    }
+  })()`)
+  if (seen.title.split(' ').length > 8) fail(where, `its h1 is longer than eight words: ${seen.title}`)
+  const listed = PRODUCTS.map(({ name, stage }, i) => `${i < 2 ? 'Legan ' : ''}${name} ${stage}`)
+  if (seen.products.join() !== listed.join()) fail(where, `names ${seen.products.join(', ')}, and the product list says ${listed.join(', ')}`)
+  if (seen.shown) fail(where, `${seen.shown} pictures of the product do not say Sample`)
+  if (width === 1440) await checkHomeWeight()
+}
+
+async function checkHomeWeight() {
+  const first = await homeWeight("performance.getEntriesByType('navigation')[0].loadEventStart")
+  await cdp.evaluate(`(async () => {
+    for (let top = 0; top < document.documentElement.scrollHeight; top += innerHeight) {
+      scrollTo({ top, behavior: 'instant' })
+      await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    }
+    await Promise.all([...document.images].filter(image => image.checkVisibility()).map(image => image.decode()))
+  })()`)
+  const whole = await homeWeight()
+  if (whole.total > HOME_WEIGHT) fail('the new home page', `loads ${whole.total} KB compressed, more than ${HOME_WEIGHT}: ${whole.files}`)
+  console.log(`The new home page loads ${first.total} KB compressed before its load event and ${whole.total} KB when read to the end.`)
+}
+
+async function homeWeight(before = 'Infinity') {
+  const names = await cdp.evaluate(`['/index.html', ...new Set(performance.getEntriesByType('resource').filter(e => e.startTime < ${before}).map(e => new URL(e.name).pathname))]`)
+  const sizes = names.map(name => {
+    const bytes = readFileSync(join(site, 'dist-open', name))
+    return /\.(webp|woff2|png)$/.test(name) ? bytes.length : gzipSync(bytes).length
+  })
+  return { total: Math.round(sizes.reduce((sum, size) => sum + size, 0) / 1024), files: names.map((name, i) => `${name} ${sizes[i]}`).join(', ') }
 }
 
 async function checkHeld() {
@@ -196,6 +236,11 @@ async function checkHeld() {
   }
   const unknown = await answer(origin, '/pricing')
   const [live, checked] = await Promise.all([origin, openOrigin].map(from => answer(from, '/sitemap.xml')))
+  const [front, home, now] = await Promise.all([answer(openOrigin, '/'), answer(openOrigin, '/home'), answer(origin, '/home')])
+  if (home.status !== 200 || home.body !== front.body) fail('/home with every page published', 'is not the page at /')
+  if (!front.body.includes('<link rel="canonical" href="https://legan.app/">')) fail('/home with every page published', 'does not name / as its address')
+  if (PUBLISHED.home ? now.status !== 200 : now.status !== 404 || now.body !== unknown.body) fail('/home', `answers ${now.status} while published.mjs says home: ${PUBLISHED.home}`)
+  if (live.body.includes('/home') || checked.body.includes('/home')) fail('/sitemap.xml', 'names /home, which is the page at /')
   for (const path of ['/privacy', '/terms']) {
     const { status, body } = await answer(origin, path)
     if (PUBLISHED.legal ? status !== 200 : status !== 404 || body !== unknown.body) fail(path, `answers ${status} while published.mjs says legal: ${PUBLISHED.legal}`)
@@ -228,10 +273,10 @@ async function checkReading(from, name, paths, width) {
   }
 }
 
-async function checkLateFont(width) {
-  const where = `/ at ${width}px with the font ${LATE_FONT}ms late`
+async function checkLateFont(width, from = origin, name = '') {
+  const where = `${name}/ at ${width}px with the font ${LATE_FONT}ms late`
   await withLateFont(async () => {
-    await cdp.open(origin + '/', { width, height: 900 })
+    await cdp.open(from + '/', { width, height: 900 })
     const shift = await cdp.evaluate(SHIFT_ON_LOAD)
     if (!(shift.paintAt > 0 && shift.fontAt > shift.paintAt)) fail(where, `the font arrived at ${Math.round(shift.fontAt)}ms, not after the first paint at ${Math.round(shift.paintAt)}ms, so the page was never drawn in the fallback`)
     if (shift.total > 0.001) fail(where, shiftMessage(shift))

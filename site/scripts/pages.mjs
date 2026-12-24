@@ -26,8 +26,8 @@ const readFont = file => {
 export const appFont = readFont(join(system, 'fonts/InterVariable.woff2'))
 export const landingFont = readFont(join(src, 'fonts/InterVariable-landing.woff2'))
 
-export const readImages = names => names.map(name => {
-  const bytes = readFileSync(join(src, name))
+export const readImages = (names, folder = src) => names.map(name => {
+  const bytes = readFileSync(join(folder, name))
   return { name, hashed: name.replace(/\.webp$/, `.${hashOf(bytes)}.webp`), bytes }
 })
 const rewriteImages = (text, images) => images.reduce(
@@ -62,6 +62,8 @@ export function buildPage(name, { css, font, images = [], values = {} }) {
     })
   return rewriteImages(html, images)
 }
+
+export const escape = text => text.replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
 
 export const legalLinks = ({ legal }, origin = '') =>
   legal ? ['Privacy', 'Terms'].map(name => `<a href="${origin}/${name.toLowerCase()}">${name}</a>\n      `).join('') : ''
