@@ -22,8 +22,8 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | --- | --- | --- |
 | `DATABASE_URL` | Set by `railway config apply` as reference to `postgres` | yes |
 | `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app`. Install commands and Telegram hooks use it | no |
-| `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. The second address the server accepts changes from, and the one that links in emails and Telegram messages open. When it is not set, it equals `SITE_ORIGIN` | no |
-| `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. The third address the server accepts changes from. When it is not set, nobody can save there | no |
+| `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. At `legan.app` the server takes every address from `server/src/platform/products.json`; this value adds nothing there. A backend older than that list reads it, so it stays set for a rollback. Elsewhere it is the address that links in emails and Telegram messages open, and equals `SITE_ORIGIN` when it is not set | no |
+| `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. Kept for a rollback, like `TASK_ORIGIN`. Elsewhere nobody can save at the Factory's address when it is not set | no |
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |

@@ -214,13 +214,15 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     }
   }
 
+  const apps = Object.fromEntries(Object.entries({ task: options.taskOrigin, factory: options.factoryOrigin }).filter((one): one is [string, string] => one[1] !== undefined))
   const config: Config = {
     databaseUrl: new Secret(s.url(database)),
     port: 0,
     host: '127.0.0.1',
     siteOrigin: TEST_SITE_ORIGIN,
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
-    ownOrigins: [TEST_SITE_ORIGIN, ...[options.taskOrigin, options.factoryOrigin].filter(origin => origin !== undefined)],
+    apps,
+    ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,
