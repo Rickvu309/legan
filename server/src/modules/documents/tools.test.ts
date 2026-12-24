@@ -325,6 +325,26 @@ test('the công văn is told to invent nothing, to quote only a legal basis it w
   assert.ok(!toolsFor(['thread', 'file']).includes('Công văn'))
 })
 
+test('the meeting record receives the notes, the date and who was there, stays a plain page, and keeps what the notes leave open for the list', async () => {
+  const notes = await s.upload('notes.txt', 'We open the north building on 6 March. Linh calls the builder. Someone asks about parking.')
+  const message = 'Meeting record from notes\n\nMeeting notes: notes.txt\n\nMeeting date: 12 January\n\nPeople present: Mai, Linh'
+  const run = await s.start({ id: 'meeting-record' }, message, { files: [{ fileId: notes.id }] })
+  const spec = await s.claim(run.id)
+  const { rules, request } = parts(spec)
+  assert.ok(request.endsWith(message))
+  assert.match(await s.read(spec, 'inputs/notes.txt'), /Linh calls the builder/)
+  for (const rule of rulesOf('meeting-record')) assert.ok(rules.includes(rule), rule)
+  assert.match(rules, /only what the notes say was decided/)
+  assert.match(rules, /still open[^.]*name nobody by guess/)
+  assert.match(rules, /List, the most important first: [^.]*decision[^.]*owner[^.]*date/)
+  assert.doesNotMatch(rules, /template/i)
+  const open = { says: 'Who asks about parking?', where: 'Next steps', source: 'Meeting notes', quote: 'Someone asks about parking.' }
+  await s.finish(spec, { 'report.md': '# North building opens on 6 March\n\n## Decisions\n\n- Open on 6 March.\n\n## Next steps\n\n- Linh calls the builder.\n', 'checks.json': JSON.stringify({ checks: [open] }) })
+  const id = `doc-${run.id}`
+  assert.equal((await s.documentOf(id))?.['title'], 'North building opens on 6 March')
+  assert.deepEqual((await s.versionsOf(id)).map(version => version.checks), [{ ran: true, entries: [open] }])
+})
+
 test('the board deck receives the chosen Legan document, the number of slides and the decisions, and the deck tools without the word slides', async () => {
   await s.put('documents', 'doc-report', { title: 'Q4 board report', body: [{ type: 'p', id: 'b1', text: 'Occupancy reached 78% against 72%.' }] })
   const message = 'Report: Q4 board report\nDecisions for the board: Approve the budget and opening date'
