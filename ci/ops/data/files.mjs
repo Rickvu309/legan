@@ -91,7 +91,7 @@ export function copyRoot(folder, manifest) {
   return manifest.root === '.' ? folder : join(folder, manifest.root)
 }
 
-async function copiesIn(out) {
+export async function copiesIn(out) {
   if (!existsSync(out)) return []
   const found = []
   for (const name of await readdir(out)) {

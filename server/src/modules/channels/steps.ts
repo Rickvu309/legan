@@ -29,7 +29,7 @@ export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
 export type NextStep = { accountId: AccountId; workItemId: string }
 
-type Waiting = { id: string; wordless: boolean; step: string | null }
+type Waiting = { id: string; kind: string; wordless: boolean; step: string | null }
 
 type Member = { id: string; wordless: boolean; comment: boolean; text: string; outside: boolean; files: Attached[] }
 
@@ -72,7 +72,7 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
 
   async function take(accountId: AccountId, workItemId: string): Promise<Step | null> {
     return db.tx(async tx => {
-      const { rows } = await tx.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for update", [accountId, workItemId])
+      const { rows } = await tx.query<Waiting>("select id, kind, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for update", [accountId, workItemId])
       const open = rows.find(row => row.step)?.step ?? null
       const members: Member[] = []
       for (const row of open ? rows.filter(r => r.step === open) : rows) {
@@ -83,7 +83,8 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
       const lastWorded = members.findLastIndex(member => !member.wordless)
       const last = members[lastWorded]?.id
       if (!last) return null
-      members.length = lastWorded + 1
+      const readFirst = rows.some(row => row.id === last && row.kind === 'step')
+      if (!readFirst) members.length = lastWorded + 1
       const key = open ?? `${KEY}${last}`
       await tx.query('update channels_inbound set step = $2 where id = any($1)', [members.map(m => m.id), key])
       return { key, members, last }

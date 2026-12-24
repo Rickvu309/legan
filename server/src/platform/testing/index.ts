@@ -273,7 +273,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       ...options.channels,
     },
     router: options.router ?? true,
-    bot: { thread: 'off', accounts: new Set(), ...options.bot },
+    bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
     s3: null,

@@ -63,6 +63,7 @@ const schema = z.object({
   WINDOWS_TRIES: workspaceIds,
   BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
   BOT_THREAD_ACCOUNTS: workspaceIds,
+  BOT_NOTICES: z.enum(['on', 'off']).default('on'),
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -160,7 +161,7 @@ export type ChannelsConfig = {
   perHour: { work: number; chat: number }
 }
 
-export type BotConfig = { thread: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
+export type BotConfig = { thread: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; notices: boolean }
 
 export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
 
@@ -237,7 +238,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
       worker: true,
       perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },
-    bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS },
+    bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS, notices: e.BOT_NOTICES === 'on' },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
     router: e.ROUTER === 'on',
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },

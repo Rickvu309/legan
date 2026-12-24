@@ -1,12 +1,14 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
+import type { Pause } from './controls.ts'
 import { nowText, type NeedsReader } from './needs.ts'
+import type { Notices } from './notices.ts'
 import { wordsOf, type Thinking, type Turns } from './turns.ts'
 import type { Voice } from './voice.ts'
 import { firstWords, safeTitle } from './words.ts'
 
 const COMMAND_TOPIC = 'bot.command'
 
-export type Command = 'now' | 'stop'
+export type Command = { name: 'now' | 'stop' | 'pause'; rest: string }
 
 type Item = { id: string | null; title: string }
 
@@ -19,15 +21,23 @@ const lineOf = (item: Item): string => (item.id === null ? `“${safeTitle(item.
 const listed = (heading: string, lines: readonly string[]): string[] => (lines.length ? [[heading, ...lines.map(line => `• ${line}`)].join('\n')] : [])
 
 export function commandIn(text: string): Command | null {
-  const [, name] = /^\/(now|stop)(?:@\w+)?$/i.exec(text.trim()) ?? []
-  return name ? (name.toLowerCase() as Command) : null
+  const [, name, rest] = /^\/(now|stop|pause)(?:@\w+)?(?:\s+(\S[\s\S]*))?$/i.exec(text.trim()) ?? []
+  if (!name) return null
+  const command = { name: name.toLowerCase() as Command['name'], rest: rest?.trim().toLowerCase() ?? '' }
+  return command.rest && command.name !== 'pause' ? null : command
+}
+
+const PAUSES: Record<string, { wanted: Pause; said: string }> = {
+  '': { wanted: 'until_on', said: 'No notices until you send /pause off. I still answer you here.' },
+  week: { wanted: 'week', said: 'No notices for a week. I still answer you here.' },
+  off: { wanted: 'off', said: 'Notices are on again.' },
 }
 
 type Asked = { accountId: AccountId; entryId: string; channel: string; turns: string[] | null; dropped?: string[] }
 
 export type Commands = { run(tx: Tx, accountId: AccountId, command: Command, message: { id: string; channel: string }): Promise<void> }
 
-export function createCommands({ platform, voice, turns, thinking, needs, stopWork }: { platform: Platform; voice: Voice; turns: Turns; thinking(): Thinking | null; needs(): NeedsReader; stopWork(): StopWork | null }): Commands {
+export function createCommands({ platform, voice, turns, thinking, needs, pause, stopWork }: { platform: Platform; voice: Voice; turns: Turns; thinking(): Thinking | null; needs(): NeedsReader; pause: Notices['pause']; stopWork(): StopWork | null }): Commands {
   const { db, log, outbox } = platform
 
   async function stop(accountId: AccountId, ended: string[], dropped: string[]): Promise<Answer> {
@@ -52,8 +62,14 @@ export function createCommands({ platform, voice, turns, thinking, needs, stopWo
   })
 
   return {
-    async run(tx, accountId, command, message) {
-      const { turns: ended, dropped } = command === 'stop' ? await turns.close(tx, accountId) : { turns: null, dropped: [] }
+    async run(tx, accountId, { name, rest }, message) {
+      if (name === 'pause') {
+        const known = PAUSES[rest]
+        if (known) await pause(tx, accountId, known.wanted)
+        await voice.say(tx, accountId, { key: `command:${message.id}`, channel: message.channel, text: known?.said ?? 'Send /pause to stop notices, /pause week to stop them for a week, or /pause off to get them again.', belongsTo: message.id, ownOnly: true })
+        return
+      }
+      const { turns: ended, dropped } = name === 'stop' ? await turns.close(tx, accountId) : { turns: null, dropped: [] }
       await outbox.add(tx, COMMAND_TOPIC, message.id, { accountId, entryId: message.id, channel: message.channel, turns: ended, dropped } satisfies Asked)
     },
   }

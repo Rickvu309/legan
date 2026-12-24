@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { ON_FOR_EVERYONE, PRODUCTS } from '../products.js'
+import { ON_FOR_EVERYONE, PRODUCTS, SITE } from '../products.js'
 import { homePage } from './home.mjs'
+import { OUTSIDE } from './outside.mjs'
+import { legalLinks } from './pages.mjs'
 
 const published = { home: true, legal: true }
 const page = (products = PRODUCTS, more = {}) => homePage({ products, published, script: '/home.js', blueprint: '/blueprint.webp', ...more })
@@ -52,6 +55,32 @@ test('the hub is named with its own stage until it is on for everyone', () => {
   assert.ok(!page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, HUB: true } }).includes(hub))
 })
 
+test('Router and Bot say as much as is on for everyone, and no more', () => {
+  const line = (key, on) => words(page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, ...on } }).split(`>${PRODUCTS.find(product => product.key === key).name}</a> <span>`)[1].split('</div>')[0]).trim()
+  assert.equal(line('router', { HUB: false }), 'Beta Use your own AI, signed in on each computer. A hub on your own network · In development')
+  assert.equal(line('router', { HUB: true }), 'Beta Use your own AI, signed in on each computer or from one hub on your own network.')
+  assert.equal(line('bot', { BOT_THREAD: false }), 'Beta Send Legan work by email or Telegram, and get the result back there.')
+  assert.match(line('bot', { BOT_THREAD: true }), /^Beta One conversation with Legan/)
+})
+
+test('a line that promises what is not on for everyone stops the build', () => {
+  const { fullLine } = PRODUCTS.find(product => product.key === 'bot')
+  const refused = [
+    ['bot', { line: fullLine }, /Bot says "conversation" on the home page, which waits for BOT_THREAD/],
+    ['router', { line: 'Use one hub for everything.' }, /Router says "hub" on the home page, which waits for HUB/],
+    ['router', { line: 'Use your own AI. See what every job and computer uses.' }, /waits for H1/],
+    ['router', { line: 'Your own AI for your team.' }, /waits for H10/],
+  ]
+  for (const [key, fields, message] of refused) assert.throws(() => page(change(key, fields)), message)
+})
+
+test('every outside address of the page is in the list that is asked on opening day', () => {
+  const html = page().replace(/<head>[\s\S]*?<\/head>/, '')
+  const found = new Set([...html.matchAll(/href="(https:[^"]+)"/g)].map(([, address]) => address))
+  const products = PRODUCTS.filter(({ open }) => open).map(({ address }) => address)
+  assert.deepEqual([...found].sort(), [...OUTSIDE, ...products].sort())
+})
+
 test('every picture of the product says that it is a sample, and nothing old came along', () => {
   const html = page()
   const pictures = [...html.matchAll(/<div class="bar">.*?<\/div>|<figcaption[\s\S]*?<\/figcaption>/g)].map(([text]) => text)
@@ -63,4 +92,13 @@ test('every picture of the product says that it is a sample, and nothing old cam
 test('the footer names Privacy and Terms only while they are published', () => {
   assert.ok(page().includes('<a href="/privacy">Privacy</a>'))
   assert.doesNotMatch(page(PRODUCTS, { published: { home: true, legal: false } }), /href="\/(privacy|terms)"/)
+})
+
+test('the footer leads to the licences the app names, on every page and from the Lab', () => {
+  const address = readFileSync(new URL('../../app/src/pages/settings/overview.tsx', import.meta.url), 'utf8').match(/LICENCES = '([^']+)'/)[1]
+  const licences = html => html.match(/<a href="([^"]+)">Licences<\/a>/)?.[1]
+  for (const legal of [true, false]) {
+    assert.equal(licences(legalLinks({ legal })), address)
+    assert.equal(new URL(licences(legalLinks({ legal }, SITE))).href, new URL(address, SITE).href)
+  }
 })
