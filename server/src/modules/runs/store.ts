@@ -56,6 +56,7 @@ export type RunView = {
   limit: PlanLimit | null
   files: RunFile[]
   toolFile: RunFile | null
+  templateFile: RunFile | null
   costUsd: number | null
   durationMs: number | null
   agentDurationMs: number | null
@@ -391,7 +392,11 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   return refused.includes(null) ? null : refused[0] ?? null
 }
 
-const shownFiles = (row: RunRow): RunFile[] => row.result_files.filter(file => !file.aside)
+const templateFile = ({ result_files: files }: RunRow): RunFile | null => (files.some(file => file.path === 'report.md') && files.find(file => file.path === 'template.json')) || null
+const shownFiles = (row: RunRow): RunFile[] => {
+  const template = templateFile(row)
+  return row.result_files.filter(file => !file.aside && file !== template)
+}
 
 function view(row: RunRow): RunView {
   return {
@@ -425,6 +430,7 @@ function view(row: RunRow): RunView {
     limit: row.plan_limit,
     files: shownFiles(row),
     toolFile: row.result_files.find(file => file.aside) ?? null,
+    templateFile: templateFile(row),
     costUsd: row.cost_usd,
     durationMs: workedMs(row),
     agentDurationMs: row.duration_ms === null ? null : Number(row.duration_ms),

@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import { getState, update, useStore } from '../../lib/store.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft } from '../../lib/drafts.ts'
+import type { Touched } from './pick.ts'
 import { withQuote } from './kit/quote.ts'
 import { offline } from './online.ts'
 import type { hostedRuns } from './sessions.ts'
@@ -18,7 +19,7 @@ type PendingReply = NonNullable<AppState['pendingReplies']>[string]
 
 type Quote = NonNullable<PendingReply['quote']>
 
-type Carried = { files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined }
+type Carried = { tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined }
 
 type Reply = PendingReply & { with?: Carried | undefined }
 
