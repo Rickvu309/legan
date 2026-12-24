@@ -151,7 +151,7 @@ export function createDeliveries(factory: Factory): Lane {
       if (work.pullRequest !== null) {
         const seen = run.state === 'done' && run.pullRequest ? seenBy(run.pullRequest, run.endedAt) : null
         const known = delivery.pullRequest
-        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery) || seen.seenAt < known.seenAt) {
+        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery) || seen.seenAt < (await pulls.lastSeen(tx, accountId, delivery) ?? '')) {
           if (work.quiet) await pulls.missed(tx, accountId, delivery, run)
           return null
         }
@@ -174,8 +174,14 @@ export function createDeliveries(factory: Factory): Lane {
     changed: settle,
     routes(app) {
       app.get('/factory/attempts/:id/pull-request', async c => {
-        const { title, body, branch, head, redacted } = await prepare(await requireAccount(c), idIn(c))
-        return c.json({ pullRequest: { title, body, branch, head, redacted } })
+        const accountId = await requireAccount(c)
+        const { attempt, title, body, branch, head, redacted } = await prepare(accountId, idIn(c))
+        const checkedAt = await db.tx(async tx => {
+          const order = await store.read(accountId, 'workOrders', attempt.order, tx)
+          const delivery = await fact(accountId, 'workDeliveries', order?.data.latestDelivery, tx)
+          return delivery?.attempt === attempt.id ? pulls.lastSeen(tx, accountId, delivery) : null
+        })
+        return c.json({ pullRequest: { title, body, branch, head, redacted, checkedAt } })
       })
       app.post('/factory/attempts/:id/deliver', async c => {
         const accountId = await requireAccount(c)
