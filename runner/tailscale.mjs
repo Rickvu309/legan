@@ -94,7 +94,7 @@ export async function devices({ command = installed() } = {}) {
 export const withPort = (address, port) => `${isIP(address) === 6 ? `[${address}]` : address}:${port}`
 
 export function splitAddress(value) {
-  const [, six, four, port] = /^(?:\[([^\]]+)\]|([^:]+)):(\d{1,5})$/.exec(String(value ?? '')) ?? []
-  const host = plainAddress(six ?? four)
-  return isIP(host) && Number(port) > 0 && Number(port) < 65536 ? { host, port: Number(port) } : null
+  const [, six, four, port] = /^(?:\[([\da-f:]+)\]|([\d.]+)):(\d{1,5})$/i.exec(String(value ?? '')) ?? []
+  const sound = isIP(six ?? four) === (six ? 6 : 4) && Number(port) > 0 && Number(port) < 65536
+  return sound ? { host: plainAddress(six ?? four), port: Number(port) } : null
 }

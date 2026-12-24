@@ -174,6 +174,11 @@ export function createApi({ server, token, log = () => {} }) {
       beat: json => grant('beat', json, fine),
       finish: json => grant('finish', json, nothing),
     },
+    hub: {
+      wanted: () => send('GET', '/api/runner/hub', answer => word(answer?.rev)),
+      offer: json => send('POST', '/api/runner/hub/offer', answer => word(answer?.state), { json }),
+      answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
+    },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })

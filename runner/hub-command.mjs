@@ -21,6 +21,7 @@ const FINISH_MS = 30_000
 const START_MS = 15_000
 const LOOK_MS = 500
 const PATIENCE_MS = 6 * 60 * 60 * 1000
+const MOST_MARKS = 500
 const USAGE = `Usage:
   legan hub on|off|status                 let your other computers use the AI accounts on this one
   legan hub add key|local                 add an API key, or a model that runs on your network
@@ -205,6 +206,11 @@ export async function hubCommand(home, argv, print, options = {}) {
   const service = options.service ?? hubServiceOf(home, store)
   const network = options.network ?? tailnetOf(config?.server ?? 'https://legan.app')
   const no = line => { print(line); return 1 }
+  const joined = () => {
+    const gone = store.forgotten()
+    return store.joined().filter(({ id }) => !gone.includes(id))
+  }
+  const everyone = () => [...store.callers(), ...joined()]
 
   async function listens() {
     for (const limit = Date.now() + startMs; Date.now() < limit; await sleep(100)) {
@@ -255,7 +261,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     print(`The hub is on, at http://${live.address}. Only computers that you allow can use it, over Tailscale.`)
     print(await service.lasts())
     if (!store.accounts().length) print(`It has no accounts yet. Add one with ${command('add key')} or ${command('add local')}.`)
-    if (!store.callers().length) print(`Let a computer use it with: ${command('allow <computer>')}`)
+    if (!everyone().length) print(`Let a computer use it with: ${command('allow <computer>')}`)
     return 0
   }
 
@@ -322,7 +328,7 @@ export async function hubCommand(home, argv, print, options = {}) {
   }
 
   function list() {
-    const [accounts, callers, seen] = [store.accounts(), store.callers(), store.seen()]
+    const [accounts, callers, seen] = [store.accounts(), everyone(), store.seen()]
     print(accounts.length ? 'Accounts, in the order the hub uses them:' : `No accounts yet. Add one with ${command('add key')} or ${command('add local')}.`)
     for (const { label, kind, form, address, models, on: used } of accounts) {
       print(`  ${label}  (${kind === 'key' ? 'key' : 'local model'}, ${used ? 'on' : 'off'})`)
@@ -378,7 +384,7 @@ export async function hubCommand(home, argv, print, options = {}) {
       return 1
     }
     const callers = store.callers()
-    if (callers.some(caller => caller.device.id === device.id)) return no(`${device.name} can already use this hub. For a new key, run ${command(`forget ${device.name}`)} first.`)
+    if (everyone().some(caller => caller.device.id === device.id)) return no(`${device.name} can already use this hub. For a new key, run ${command(`forget ${device.name}`)} first.`)
     const known = await asked(() => network.whois(device.addresses[0]))
     if (known?.routes.length) return no(`${device.name} passes on another network in Tailscale, so the hub can’t tell its own requests from those of other devices. It can’t use this hub.`)
     const live = await running(store)
@@ -395,11 +401,15 @@ export async function hubCommand(home, argv, print, options = {}) {
   }
 
   function forget(name) {
-    const callers = store.callers()
-    const caller = callers.find(one => one.name.toLowerCase() === name.toLowerCase())
-    if (!caller) return no(callers.length ? `No computer named “${name}” can use this hub. These can: ${callers.map(one => one.name).join(', ')}.` : 'No computer can use this hub yet.')
-    store.saveCallers(callers.filter(one => one.id !== caller.id))
-    print(`${caller.name} can no longer use this hub. An answer that is running is finished.`)
+    const callers = everyone()
+    const found = callers.filter(one => one.name.toLowerCase() === name.toLowerCase())
+    if (!found.length) return no(callers.length ? `No computer named “${name}” can use this hub. These can: ${callers.map(one => one.name).join(', ')}.` : 'No computer can use this hub yet.')
+    const ids = found.map(({ id }) => id)
+    const allowed = store.callers()
+    if (allowed.some(({ id }) => ids.includes(id))) store.saveCallers(allowed.filter(({ id }) => !ids.includes(id)))
+    const marks = store.joined().flatMap(({ id }) => (ids.includes(id) ? [id] : []))
+    if (marks.length) store.saveForgotten([...store.forgotten(), ...marks].slice(-MOST_MARKS))
+    print(`${found[0].name} can no longer use this hub. An answer that is running is finished.`)
     return 0
   }
 
