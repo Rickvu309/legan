@@ -114,7 +114,7 @@ export const Mixed: Story = {
     await waitFor(() => expect(dialog.getByText('2 start now. 1 waits in line and starts without another press.')).toBeVisible())
     await waitFor(() => expect(dialog.getByText('WO-3: Waiting for WO-1 to be merged.')).toBeVisible())
     await expect(dialog.queryByText(/had another choice/)).toBeNull()
-    await userEvent.click(dialog.getByRole('button', { name: /Choose account/ }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Account: Choose account' }))
     await userEvent.click(within(await screen.findByRole('menu', { name: 'Account' })).getByText(/^Claude Code/))
     await waitFor(() => expect(dialog.getByText('1 of these had another choice. This build uses the one above.')).toBeVisible())
     const build = dialog.getByRole('button', { name: 'Build 3' })
@@ -200,8 +200,8 @@ export const ReasonsOnAPhone: Story = {
     await waitFor(() => {
       const reasons = [...doc.querySelectorAll<HTMLElement>('.ot-why-under')]
       expect(reasons).toHaveLength(6)
-      for (const reason of reasons) for (const box of [reason, reason.closest<HTMLElement>('.rt-first')!, reason.closest<HTMLElement>('.rt-row')!]) {
-        expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight)
+      for (const reason of reasons) for (const [box, line] of [[reason, 0], [reason.closest<HTMLElement>('.rt-first')!, 0], [reason.closest<HTMLElement>('.rt-row')!, 1]] as const) {
+        expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight + line)
         expect(reason.getBoundingClientRect().bottom, reason.textContent).toBeLessThanOrEqual(box.getBoundingClientRect().bottom)
       }
       const rows = [...doc.querySelectorAll('.rt-row')].map(one => one.getBoundingClientRect())

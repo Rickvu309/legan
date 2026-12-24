@@ -156,6 +156,7 @@ const meta = {
     layout: { table: { type: { summary: '{ order, hidden, widths }' } }, control: 'object', description: 'What the person changed: order, hidden and widths. Save it as it is.' },
     onLayoutChange: { table: { type: { summary: '(layout) => void' } }, description: 'Turns on resize, move and hide in the head.' },
     fill: { control: 'boolean', description: 'Fills its parent and scrolls by itself, with a sticky head, group heads and first column, and virtual rows.' },
+    growOnPhone: { control: 'boolean', description: 'For a table whose rows carry text a person must read in full on a phone. There a row grows to fit its cells. Render that text outside CellText and let it wrap, because CellText stops after three lines.' },
     selectedIds: { table: { type: { summary: '(string | number)[] | Set' } }, control: 'object', description: 'Keys of the selected rows.' },
     onSelect: { table: { type: { summary: '(ids) => void' } }, description: 'Turns on the checkboxes. Shift picks a range.' },
     openId: { table: { type: { summary: 'string | number | null' } }, control: 'text', description: 'The row whose record is open beside or over the table.' },
@@ -549,6 +550,48 @@ export const Phone: Story = {
     await userEvent.keyboard('{Escape}')
   },
 }
+
+interface Wait {
+  id: string
+  name: string
+  why: string
+}
+
+const WAITS: Wait[] = [
+  { id: 'WO-4', name: 'Pay button', why: 'Ready to start' },
+  { id: 'WO-6', name: 'Changed lines', why: 'The pull request of the work order before this one was closed without a merge. Build this one anyway, or take it out of the line and choose what it should wait for.' },
+  { id: 'WO-7', name: 'Failed payments', why: 'Ready to start' },
+  { id: 'WO-13', name: 'Reminder time', why: 'Waits for a review' },
+]
+const WAIT_COLUMNS: RecordTableColumn<Wait>[] = [
+  { key: 'name', label: 'Name' },
+  { key: 'why', label: 'Why it waits', width: 200, render: ({ why }) => <span data-why style={{ display: 'block', minWidth: 0, paddingBlock: 'var(--space-2)', whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.4 }}>{why}</span> },
+]
+
+export const GrowOnPhone: Story = {
+  args: { onRowClick: fn() },
+  render: ({ onRowClick }) => <div style={{ maxWidth: 390 }}><Screen><RecordTable<Wait> label="Waiting work orders" ruled fill growOnPhone columns={WAIT_COLUMNS} rows={WAITS} onRowClick={(_, event) => onRowClick?.(ORDERS[0]!, event)} /></Screen></div>,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const rows = [...canvasElement.querySelectorAll<HTMLElement>('[data-row]')]
+      expect(rows).toHaveLength(WAITS.length)
+      const boxes = rows.map(row => row.getBoundingClientRect())
+      expect(boxes[1]!.height).toBeGreaterThan(boxes[0]!.height)
+      expect(boxes[2]!.height).toBe(boxes[0]!.height)
+      for (const [i, row] of rows.entries()) {
+        const why = row.querySelector<HTMLElement>('[data-why]')!
+        const text = why.getBoundingClientRect()
+        expect(why.scrollHeight, 'the text is not cut').toBeLessThanOrEqual(why.clientHeight)
+        expect(why.scrollWidth, 'the text is not cut at the side').toBeLessThanOrEqual(why.clientWidth)
+        expect(text.top, 'the text stays in its row').toBeGreaterThanOrEqual(boxes[i]!.top)
+        expect(text.bottom, 'the text stays in its row').toBeLessThanOrEqual(boxes[i]!.bottom)
+        if (i) expect(boxes[i]!.top, 'the rows do not overlap').toBeGreaterThanOrEqual(boxes[i - 1]!.bottom - .5)
+      }
+    })
+  },
+}
+
+export const GrowOnPhoneDark: Story = { ...GrowOnPhone, globals: { theme: 'dark' } }
 
 export const LongWords: Story = {
   args: { orders: [
