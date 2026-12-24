@@ -2,19 +2,25 @@ name: runner ends rehearsal
 on:
   push:
     branches: ['remote/minhquanvu3902/runner-update-ends']
-env:
-  COMMIT: da5ee90e5
 permissions:
   contents: read
 jobs:
   ends:
-    name: ends (${{ matrix.os }})
+    name: ${{ matrix.code }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        code: [before, after]
+        include:
+          - code: before
+            commit: da5ee90e5e3f596d0515fc925c4d6be06bc8a19e
+          - code: after
+            commit: 6347b43c81380cf576a2d2e95643fe50739676d0
+    env:
+      COMMIT: ${{ matrix.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -23,9 +29,10 @@ jobs:
         with:
           node-version-file: .node-version
       - run: |
+          git cat-file -e "$COMMIT" 2>/dev/null || git fetch -q --depth 1 origin "$COMMIT"
           mkdir -p "$RUNNER_TEMP/src" && git archive "$COMMIT" runner | tar -x -C "$RUNNER_TEMP/src"
           node "$RUNNER_TEMP/src/runner/install/build.mjs" "$RUNNER_TEMP/first"
-          node "$RUNNER_TEMP/src/runner/install/build.mjs" "$RUNNER_TEMP/next" 0.2.99
+          node "$RUNNER_TEMP/src/runner/install/build.mjs" "$RUNNER_TEMP/next" 99.0.0
       - if: runner.os == 'Linux'
         run: |
           sudo loginctl enable-linger "$USER"
@@ -36,3 +43,5 @@ jobs:
       - run: node update-ends.mjs answer "$HOME" "$RUNNER_TEMP/first" "$RUNNER_TEMP/next"
       - if: always()
         run: node update-ends.mjs held "$HOME" "$RUNNER_TEMP/first" "$RUNNER_TEMP/next"
+      - if: always()
+        run: node update-ends.mjs crash "$HOME" "$RUNNER_TEMP/first" "$RUNNER_TEMP/next"

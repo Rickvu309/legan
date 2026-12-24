@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { baseEnv, installer, run, runnerPid, serveFiles } from './runner/install/check.mjs'
 import { fakeBackend } from './runner/test/fake-backend.mjs'
@@ -47,15 +47,28 @@ if (status !== 0 || !await within(60_000, () => machine()?.polls > 1)) throw new
 const pid = runnerPid(legan)
 say(`process ${pid}; ${service()}`)
 let ok
-if (plan === 'answer') {
+if (plan === 'crash') {
+  const list = join(legan, 'repos.json')
+  const had = existsSync(list)
+  if (had) renameSync(list, `${list}.aside`)
+  symlinkSync('repos.json', list)
+  if (!await within(30_000, () => runnerPid(legan) !== pid)) throw new Error('it did not end')
+  say(`it ended; ${service()}`)
+  await sleep(1000)
+  rmSync(list)
+  if (had) renameSync(`${list}.aside`, list)
+  const [polls, since] = [machine().polls, Date.now()]
+  ok = await within(120_000, () => machine().polls > polls + 1)
+  say(`${from} ${ok ? `polls again ${((Date.now() - since) / 1000).toFixed(1)} s after the fault was gone, process ${runnerPid(legan)}` : 'DOES NOT POLL AGAIN'}`)
+} else if (plan === 'answer') {
   const polls = machine().polls
   const sent = backend.queueRun({ prompt: 'x', folder: 'f' })
   sent.spec.agent = { toString: 1, valueOf: 1 }
   await sleep(1000)
-  if (sent.status !== 'running') throw new Error('the answer was not sent')
+  if (sent.status === 'queued') throw new Error('the answer was not sent')
   await sleep(2000)
   ok = await within(90_000, () => machine().polls > polls + 1)
-  say(`${from} ${ok ? 'polls on' : 'DOES NOT POLL AGAIN'} after an answer it can't use, ${runnerPid(legan) === pid ? 'the same process' : `process ${runnerPid(legan)}`}`)
+  say(`${from} ${ok ? 'polls on' : 'DOES NOT POLL AGAIN'} after an answer it can't use (that work is now ${sent.status}), ${runnerPid(legan) === pid ? 'the same process' : `process ${runnerPid(legan)}`}`)
 } else {
   if (!await within(90_000, () => log().includes('Switching to Legan runner'))) throw new Error('it never switched')
   const switched = Date.now()
