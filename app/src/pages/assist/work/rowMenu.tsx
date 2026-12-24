@@ -89,7 +89,7 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
     record.issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + record.issue) },
     documentId && { id: 'document', label: 'Open document', icon: documentMark(s.documents.find(d => d.id === documentId)), onSelect: () => navigate('/document/' + documentId) },
     kind === 'session' && !pendingRerun(record as AgentSession, s.rerunning?.[item.id]) && (live
-      ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(item.id) }
+      ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(item.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(item.id) }),
     { separator: true },
     { id: 'archive', label: 'Archive', icon: 'asArchive', onSelect: () => archive(item.id) },

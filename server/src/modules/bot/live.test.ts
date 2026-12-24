@@ -100,7 +100,7 @@ test('a page of one account opens no stream under another session', async t => {
 test('the state says if the conversation is on and what an answer waits for', async t => {
   const s = await chat(t)
   const state = async () => (await s.app.request('/api/bot/state', { headers: s.headers })).json()
-  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'a computer with Claude Code is connected in Settings, Computers', answering: null })
+  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'a computer with Claude Code is connected in Router', answering: null })
   const office = await s.computer('Office Mac', undefined, '1.0.0')
   assert.deepEqual(await state(), { account: s.accountId, on: true, until: null, answering: null })
   s.at(60 * 60_000)

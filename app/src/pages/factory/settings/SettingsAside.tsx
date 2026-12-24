@@ -1,6 +1,6 @@
 import type { Project } from '../../../../../shared/index.ts'
 import { Icon, SidebarItem } from '../../../design-system/index.ts'
-import { settingsPath, TASK_SETTINGS } from '../frame/paths.ts'
+import { settingsPath, TASK_NAME, TASK_SETTINGS } from '../frame/paths.ts'
 
 const GROUPS = [
   { title: 'Project', pages: [['general', 'General'], ['phases', 'Phases'], ['labels', 'Labels']] },
@@ -17,7 +17,7 @@ export function SettingsAside({ project, current }: { project: Project; current:
         </section>
       ))}
       <div className="fac-set-out">
-        <SidebarItem to={TASK_SETTINGS} end={<Icon name="openOut" size={14} className="fac-set-leaves" />}>Task app settings</SidebarItem>
+        <SidebarItem to={TASK_SETTINGS} end={<Icon name="openOut" size={14} className="fac-set-leaves" />}>{`${TASK_NAME} settings`}</SidebarItem>
         <p>Profile, members, billing, notifications and security</p>
       </div>
     </nav>

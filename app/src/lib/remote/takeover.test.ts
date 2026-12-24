@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import vm from 'node:vm'
 import type { saveDraft } from '../drafts.ts'
 import { LEFT_MARK, OF_FACTORY, TAKEN_PREFIX, keepDrafts, readDrafts, writeDraft } from './drafts.ts'
+import { wipeText } from './device.ts'
 import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { handover, joined, openKept, takeOver } from './takeover.ts'
 import type { Ask, TakeoverOptions } from './takeover.ts'
@@ -448,6 +449,30 @@ test('forgetting deletes only what was listed and has not changed, and leaves a 
   assert.deepEqual([old.getItem(LEFT_MARK + ME), texts(old)], ['1', { 'comment:1': 'Hello' }])
 })
 
+const CHOICE = 'legan.choose.last.'
+const LONGER = ME + '0'
+const chosen = () => storageOf({ [CHOICE + ME]: { app: 'factory', slug: 'acme' }, [CHOICE + LONGER]: { app: 'task', slug: 'lark' } })
+const stillChosen = (storage: Storage) => [ME, LONGER].filter(account => storage.getItem(CHOICE + account) !== null)
+
+test('a logout forgets the product that account chose last, and no other account’s', async () => {
+  const site = chosen()
+  await keptPage(site).ask({ type: 'forget', account: ME, places: [] })
+  assert.deepEqual(stillChosen(site), [LONGER])
+})
+
+test('a logout that was cut off forgets the chosen product when the next person starts', async () => {
+  const site = chosen()
+  site.setItem(LEFT_MARK + ME, '1')
+  await keptPage(site).ask({ type: 'list', account: OTHER })
+  assert.deepEqual(stillChosen(site), [LONGER])
+})
+
+test('where one address holds everything, wiping the text of an account takes its chosen product along', () => {
+  const site = chosen()
+  wipeText(site, ME)
+  assert.deepEqual(stillChosen(site), [LONGER])
+})
+
 test('the page answers only the app at the other address, and names it in every answer', async () => {
   const kept = keptPage(storageOf(drafts({ work: 'Hi' })))
   const ask = { type: 'list', id: '1', account: ME }
@@ -572,7 +597,7 @@ function addresses() {
 }
 
 const OF_THE_FACTORY = { 'factory:edit:requirements:REQ-1': edit('Mine'), 'factory:new:work:p': '{"title":"New"}', 'factory:comment:requirement:REQ-1': 'A comment', 'factory:reply:c-1': 'A reply', 'factory:review:a-1': '{"text":"x"}', 'factory:result:run:case': '{"note":"x"}', 'attempt:a-1:answer': 'Yes', 'factory:p': 'Ask', 'factory:p:sources': 'd-1', 'factory:p:files:unsent': '[]', 'factory:p:extras:unsent': '{"quote":null}', 'factory-chat:p': 'To the agents' }
-const OF_TASK = { work: 'A message', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
+const OF_TASK = { work: 'A message', bot: 'Hi', 'bot:msg-1': '{"text":"x"}', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
 
 test('the frame and the app agree on which keys are the Factory’s', () => {
   assert.ok(page.includes(`['factory', ${OF_FACTORY}]`))
@@ -581,7 +606,7 @@ test('the frame and the app agree on which keys are the Factory’s', () => {
 })
 
 type First<K> = K extends `${infer P}:${string}` ? P : K
-const OWNERS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
+const OWNERS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', bot: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
 
 test('every draft key the type of saveDraft allows has an owner, and the app and the frame agree', () => {
   for (const [first, owner] of Object.entries(OWNERS)) assert.equal(OF_FACTORY.test(`${first}:x`) ? 'factory' : 'task', owner, first)

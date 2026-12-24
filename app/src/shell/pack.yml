@@ -1,7 +1,7 @@
 metadata:
   purpose: The rail, Home sidebar and the cross-page actions one area implements and others call.
 layer: platform
-public: [AgentButton.tsx, HelpMenu.tsx, Shell.tsx, actions.ts, home.ts, sidebarItems.ts]
+public: [AccountBar.tsx, AgentButton.tsx, HelpMenu.tsx, Shell.tsx, actions.ts, home.ts, sidebarItems.ts]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib

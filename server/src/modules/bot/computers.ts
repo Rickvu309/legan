@@ -17,7 +17,7 @@ export function readiness(all: readonly Seen[], triesWindows: boolean): Readines
   if (!latest.length && all.some(claudeOf)) return { is: 'off', until: NO_WINDOWS, since: null }
   const reachable = latest.filter(c => c.status === 'online')
   const [computer] = [...reachable.filter(c => c.pausedAt), ...reachable, ...latest]
-  if (!computer) return { is: 'off', until: 'a computer with Claude Code is connected in Settings, Computers', since: null }
+  if (!computer) return { is: 'off', until: 'a computer with Claude Code is connected in Router', since: null }
   if (computer.status !== 'online') return { is: 'off', until: `${computer.name} is on`, since: computer.lastSeenAt ? new Date(computer.lastSeenAt) : null }
   if (computer.pausedAt) return { is: 'off', until: `${computer.name} is no longer paused`, since: null }
   return { is: 'off', until: `Claude Code is ready on ${computer.name}`, since: null }
@@ -39,10 +39,10 @@ const RULE: Partial<Record<string, (computer: string) => string>> = {
   windows: () => NO_WINDOWS,
   signed_out: computer => `you sign in to Claude Code on ${computer}`,
   expired: computer => `you sign in to Claude Code again on ${computer}`,
-  changed: computer => `you connect Claude Code on ${computer} in Settings, Computers`,
-  disconnected: computer => `you connect Claude Code on ${computer} in Settings, Computers`,
+  changed: computer => `you connect Claude Code on ${computer} in Router`,
+  disconnected: computer => `you connect Claude Code on ${computer} in Router`,
   hub_off: computer => `the hub on ${computer} answers`,
-  choose: () => 'you choose your default computer in Settings, Computers',
+  choose: () => 'you choose your default computer in Router',
 }
 
 export function answersWhen(wait: Wait | null, all: readonly Seen[], triesWindows: boolean): Until | null {

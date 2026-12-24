@@ -243,6 +243,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     s.made.set(database, 1)
   } else if (s.made.has(database)) s.made.set(database, (s.made.get(database) ?? 0) + 1)
 
+  const apps = Object.fromEntries(Object.entries({ task: options.taskOrigin, factory: options.factoryOrigin }).filter((one): one is [string, string] => one[1] !== undefined))
   const builders = new Set<string>()
   const windowsTries = new Set<string>()
   const config: Config = {
@@ -251,7 +252,8 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     host: '127.0.0.1',
     siteOrigin: TEST_SITE_ORIGIN,
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
-    ownOrigins: [TEST_SITE_ORIGIN, ...[options.taskOrigin, options.factoryOrigin].filter(origin => origin !== undefined)],
+    apps,
+    ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     factoryBuilders: builders,
     windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),

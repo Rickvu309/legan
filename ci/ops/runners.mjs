@@ -173,7 +173,7 @@ async function sweep(report, io, root, homes, options) {
     const told = forgotten === true ? ', Legan forgot its computer' : found.computer ? `, its computer "${found.computer}" may still be listed` : ''
     report.step('removed', name, `${bytes(found.size)}${told}`)
   }
-  if (computers.length) report.step('action', 'computers', `remove in Legan, Settings, Computers: ${computers.map(c => `"${c}"`).join(', ')}`)
+  if (computers.length) report.step('action', 'computers', `remove in Legan, on the Router page: ${computers.map(c => `"${c}"`).join(', ')}`)
   const what = options['dry-run'] ? `dry run, ${homes.length - counts.kept - counts.skipped} would be removed` : `${counts.removed} removed (${bytes(counts.freed)} freed)`
   const line = `swept ${root}: ${what}, ${counts.kept} kept, ${counts.skipped} skipped, ${counts.failed} failed`
   return report.finish(counts.failed || computers.length ? 1 : 0, line, { ...counts, computers })

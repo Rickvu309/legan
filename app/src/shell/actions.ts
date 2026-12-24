@@ -101,6 +101,7 @@ type ComputersAt = {
 }
 
 type Actions = {
+  sidebars: Partial<Record<string, ComponentType>>
   projectFiles: ProjectFiles | null
   factoryAgent: FactoryAgent | null
   newIssue: ((options?: NewIssueOptions) => void) | null
@@ -141,6 +142,7 @@ type Actions = {
 }
 
 export const actions: Actions = {
+  sidebars: {},
   projectFiles: null,
   factoryAgent: null,
   newIssue: null,

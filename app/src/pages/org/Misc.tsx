@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { ShortcutSheet, CommandMenu, openDialog, Avatar, Button, EmptyState, Panel, Crumbs, Icon } from '../../design-system/index.ts'
 import { openContact } from '../../shell/HelpMenu.tsx'
 import { favoriteEntries } from '../../shell/Shell.tsx'
+import { chooseAddress } from '../../lib/places/places.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -29,7 +30,7 @@ const at = (to: string) => () => !hiddenPath(to)
 const GROUPS: ShortcutGroup[] = [
   { title: 'General', items: [
     ['Open command menu', '⌘ K'], ['Open search', '/'], ['Open help menu', '?'], ['View keyboard shortcuts', '⌘ /'],
-    ['Back', 'Esc'], ['Switch workspace', 'O then W', s => s.workspaces.length > 1], ['Log out', '⌥ ⇧ Q'],
+    ['Back', 'Esc'], ['Switch workspace', 'O then W', s => s.workspaces.length > 1], ['Switch product', 'O then A', s => !!chooseAddress(s.workspace.slug)], ['Log out', '⌥ ⇧ Q'],
     ['Open favorite', 'O then F'], ['Open team', 'O then T'], ['Open project', 'O then P'],
     ['Open document', 'O then D'], ['Open view', 'O then V'], ['Open person', 'O then U'],
   ] },

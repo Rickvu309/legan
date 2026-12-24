@@ -10,7 +10,8 @@ import { account } from './accounts.mjs'
 import { computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
-import { removeHub } from './hub-service.mjs'
+import { isStill, removeHub } from './hub-service.mjs'
+import { hubStore } from './hub-store.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { errorLine } from './redact.mjs'
@@ -72,7 +73,14 @@ async function pair(home, code, { server, name }) {
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
     name ||= await computerName()
     const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
-    const cleared = sameAccount === true ? null : startEmpty(home)
+    let cleared = null
+    try {
+      if (sameAccount !== true) cleared = await startEmpty(home)
+    } catch (error) {
+      print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before. ${error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
+      await createApi({ server: api.origin, token }).forget().catch(() => print('Legan may already list this computer in the new account. Remove it there (Router).'))
+      return 1
+    }
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
@@ -88,13 +96,26 @@ async function pair(home, code, { server, name }) {
   }
 }
 
-function startEmpty(home) {
+async function startEmpty(home) {
   const sharing = proxySwitch(home)
-  const gone = [hasRepos(home) && 'removed the repositories it may build in, with their checks', sharing.on() && 'turned off the sharing of its AI accounts'].filter(Boolean)
+  const store = hubStore(home)
+  const hub = existsSync(store.folder)
+  const gone = [
+    hub && ['deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts', `${leganHere()} hub on`],
+    existsSync(join(home.home, 'hub-use.json')) && ['deleted the key it used another hub with', '“Use the hub” in Legan (Router)'],
+    hasRepos(home) && ['removed the repositories it may build in, with their checks', `${leganHere()} repo add`],
+    sharing.on() && ['turned off the sharing of its AI accounts', `${leganHere()} proxy on`],
+  ].filter(Boolean)
+  if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')
+  await removeHub(home)
   rmSync(home.repos, { force: true })
   if (sharing.on()) sharing.turn(false)
-  return gone.length ? `Legan can’t be sure that this is the account this computer had before, so it starts empty. Legan ${gone.join(', and ')}. To allow them again, use ${leganHere()} repo add and ${leganHere()} proxy on.` : null
+  if (!gone.length) return null
+  const [done, again] = [0, 1].map(part => gone.map(one => one[part]))
+  return `Legan can’t be sure that this is the account this computer had before, so it starts empty. Legan ${inWords(done, ', and ')}. To set ${gone.length > 1 ? 'them' : 'it'} up again, use ${inWords(again, ' and ')}.${hub ? ' The keys that Legan deleted still work at their providers until you end them there.' : ''}`
 }
+
+const inWords = (parts, last) => [parts.slice(0, -1).join(', '), parts.at(-1)].filter(Boolean).join(last)
 
 function hasRepos(home) {
   try {

@@ -109,7 +109,7 @@ export function wipeText(storage: DeviceStorage, account: string): void {
 }
 
 function textOf(storage: DeviceStorage, account: string): string[] {
-  const own = [PREFIX + account, `${PREFIX}documents.${account}`]
+  const own = [PREFIX + account, `${PREFIX}documents.${account}`, `legan.choose.last.${account}`]
   return keysOf(storage).filter(key => own.includes(key) || [`${PREFIX}changes.${account}.`, `${PREFIX}documents.${account}.`, `${OWN}${account}.`].some(prefix => key.startsWith(prefix)))
 }
 

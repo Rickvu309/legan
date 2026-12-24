@@ -259,6 +259,8 @@ test('split: signing in leads to the page that offers the apps at legan.app, and
   assert.deepEqual(await end(SITE + '/login'), [SITE + '/login', 'login'])
   for (const path of ['/', '/login', '/acme', '/app', loginFor('/acme'), loginFor('/app')]) assert.deepEqual(await end(SITE + path, site), [SITE + '/acme', 'choose'], path)
   assert.deepEqual(await end(SITE + '/acme'), [SITE + loginFor('/acme'), 'login'])
+  assert.deepEqual(await end(SITE + '/acme?choose&x=1'), [SITE + loginFor('/acme?choose'), 'login'])
+  assert.deepEqual(await end(SITE + loginFor('/acme?choose'), site), [SITE + '/acme?choose', 'choose'])
   assert.deepEqual(await end(SITE + '/app'), [SITE + '/login', 'login'])
   for (const jar of [task, site]) for (const path of ['/', '/login', '/acme']) assert.deepEqual(await end(TASK + path, jar), [TASK + '/acme', 'app'], path)
   for (const jar of [factory, site]) for (const path of ['/', '/login', '/acme', loginFor('/acme')]) assert.deepEqual(await end(FACTORY + path, jar), [FACTORY + '/acme/factory', 'app'], path)

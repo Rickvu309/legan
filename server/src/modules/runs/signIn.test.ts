@@ -73,6 +73,7 @@ async function bench(router = true) {
 for (const [kind, input] of Object.entries(KINDS)) {
   test(`after a disconnect a running ${kind} stops with that reason, and a new one waits, says why, and starts once the account is connected again`, async () => {
     const s = await bench()
+    const page = kind === 'Factory chat' ? 'Settings, Computers' : 'Router'
     const running = await s.start(input)
     const [spec] = await s.claim(s.desk)
     assert.equal(spec?.id, running.id)
@@ -81,11 +82,11 @@ for (const [kind, input] of Object.entries(KINDS)) {
     await s.disconnect()
     const ended = await s.run(running.id)
     assert.deepEqual([ended.state, ended.reason], ['failed', 'account_disconnected'])
-    assert.equal(ended.error, 'Claude Code on “Desk” was disconnected from Legan, so this work ended. Connect it again in Settings, Computers, or choose another one, then try again.')
+    assert.equal(ended.error, `Claude Code on “Desk” was disconnected from Legan, so this work ended. Connect it again in ${page}, or choose another one, then try again.`)
     assert.deepEqual(await s.poll(s.desk, [running.id]), [{ type: 'stop', runId: running.id }])
     for (const machineId of [s.desk.machineId, null]) {
       const waiting = await s.start({ ...input, machineId })
-      assert.deepEqual([waiting.state, waiting.queuedCause, waiting.queuedReason], ['queued', 'sign_in', 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.'])
+      assert.deepEqual([waiting.state, waiting.queuedCause, waiting.queuedReason], ['queued', 'sign_in', `Claude Code on “Desk” is disconnected in Legan. Connect it in ${page}, and the work begins.`])
     }
     assert.deepEqual(await s.claim(s.desk), [])
     await s.connect()
@@ -102,7 +103,7 @@ test('a disconnect stops a build and refuses the next one, and a delivery goes o
   await s.disconnect()
   const ended = await s.run(running.id)
   assert.deepEqual([ended.state, ended.reason], ['failed', 'account_disconnected'])
-  assert.match(ended.error ?? '', /this build ended.*then build again\.$/)
+  assert.match(ended.error ?? '', /this build ended\. Connect it again in Settings, Computers, .*then build again\.$/)
   assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [delivery.id])
   assert.equal(await s.signInOf(delivery.id), null)
   await assert.rejects(s.build(), { code: 'cannot_start', message: 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.' })
@@ -126,7 +127,7 @@ for (const router of [false, true]) {
     }
     const tooOld = `Legan on ${router ? '“Desk”' : 'your computer'} is too old. It updates itself when it is idle, and the work begins.`
     assert.deepEqual(await given(old), [[], tooOld])
-    assert.deepEqual(await given(able), [[], 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.'])
+    assert.deepEqual(await given(able), [[], 'Claude Code on “Desk” is disconnected in Legan. Connect it in Router, and the work begins.'])
     await s.connect()
     assert.deepEqual(await given(old), [[], tooOld])
     assert.deepEqual(await given(able), [[id], null])

@@ -161,7 +161,7 @@ test('work that waits is looked at again when what it waits for changes', async 
     const desk = await s.computer('Desk')
     s.platform.clock.advance(10 * 60_000)
     const run = await s.start()
-    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', '“Desk” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.'])
+    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', '“Desk” is offline. Wake it up, or run the command from Router on it again, and the work begins.'])
     assert.deepEqual((await s.claim(desk)).map(r => r.id), [run.id])
   })
   await t.test('paused, then resumed', async () => {

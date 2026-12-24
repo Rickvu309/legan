@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { parseId } from './ids.ts'
+import list from './products.json' with { type: 'json' }
 
 export const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version
 
@@ -37,13 +38,27 @@ const workspaceIds = z
   .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
   .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
 
+type ProductList = { site: string; products: readonly { key: string; address: string; open: boolean; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
+
+const settingOf = (key: string) => `${key.toUpperCase().replaceAll('-', '_')}_ORIGIN`
+
+function readAddresses(env: Record<string, string | undefined>, site: string, { site: published, products }: ProductList) {
+  const open = products.filter(product => product.open)
+  const settings = open.map(({ key }) => ({ key, name: settingOf(key), set: optionalText.pipe(origin.optional()).safeParse(env[settingOf(key)]) }))
+  const problems = settings.flatMap(({ name, set }) => (set.success ? [] : set.error.issues.map(issue => `${name}: ${issue.message}`)))
+  const named = settings.flatMap(({ key, name, set }) => (set.data ? [{ key, name, address: set.data }] : []))
+  const isPublished = site === published
+  const apps: Record<string, string> = Object.fromEntries((isPublished ? open : named).filter(({ address }) => address !== site).map(({ key, address }) => [key, address]))
+  const main = open.find(product => product.pages === '*')?.key ?? ''
+  const old = isPublished ? open.flatMap(product => product.oldAddresses) : []
+  return { problems, named, apps, main: apps[main] ?? site, own: [...new Set([site, ...Object.values(apps), ...old, ...named.map(({ address }) => address)])] }
+}
+
 const schema = z.object({
   DATABASE_URL: secret,
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   SITE_ORIGIN: origin,
-  TASK_ORIGIN: optionalText.pipe(origin.optional()),
-  FACTORY_ORIGIN: optionalText.pipe(origin.optional()),
   FACTORY_BUILDERS: workspaceIds,
   WINDOWS_TRIES: workspaceIds,
   BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
@@ -124,8 +139,6 @@ const schema = z.object({
   .refine(e => !e.TASK_RESEND_API_KEY || Boolean(e.TASK_EMAIL_FROM), { path: ['TASK_RESEND_API_KEY'], message: 'needs TASK_EMAIL_FROM, the sender it sends replies to task email from' })
 
   .refine(e => !e.LEGAN_LOOPBACK_PROXIES || isLocal(e.SITE_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when SITE_ORIGIN is localhost' })
-  .refine(e => !e.LEGAN_LOOPBACK_PROXIES || !e.TASK_ORIGIN || isLocal(e.TASK_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when TASK_ORIGIN is localhost' })
-  .refine(e => !e.LEGAN_LOOPBACK_PROXIES || !e.FACTORY_ORIGIN || isLocal(e.FACTORY_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when FACTORY_ORIGIN is localhost' })
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
     const missing = Object.entries(s3).filter(([, value]) => !value).map(([name]) => name)
@@ -167,6 +180,7 @@ export type Config = {
   host: string
   siteOrigin: string
   taskOrigin: string
+  apps: Readonly<Record<string, string>>
   ownOrigins: readonly string[]
   factoryBuilders: ReadonlySet<string>
   windowsTries: ReadonlySet<string>
@@ -186,20 +200,26 @@ export type Config = {
   version: string
 }
 
-export function loadConfig(env: Record<string, string | undefined>): Config {
+function refuse(problems: readonly string[]): never {
+  throw new Error(`Invalid environment. ${problems.join('; ')}`)
+}
+
+export function loadConfig(env: Record<string, string | undefined>, products: ProductList = list): Config {
   const parsed = schema.safeParse(env)
-  if (!parsed.success) {
-    const problems = parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`)
-    throw new Error(`Invalid environment. ${problems.join('; ')}`)
-  }
+  if (!parsed.success) refuse(parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`))
   const e = parsed.data
+  const addresses = readAddresses(env, e.SITE_ORIGIN, products)
+  const outside = e.LEGAN_LOOPBACK_PROXIES ? addresses.named.filter(({ address }) => !isLocal(address)) : []
+  const problems = [...addresses.problems, ...outside.map(({ name }) => `LEGAN_LOOPBACK_PROXIES: works only when ${name} is localhost`)]
+  if (problems.length) refuse(problems)
   return {
     databaseUrl: e.DATABASE_URL,
     port: e.PORT,
     host: e.HOST,
     siteOrigin: e.SITE_ORIGIN,
-    taskOrigin: e.TASK_ORIGIN ?? e.SITE_ORIGIN,
-    ownOrigins: [...new Set([e.SITE_ORIGIN, e.TASK_ORIGIN, e.FACTORY_ORIGIN].filter(own => own !== undefined))],
+    taskOrigin: addresses.main,
+    apps: addresses.apps,
+    ownOrigins: addresses.own,
     factoryBuilders: e.FACTORY_BUILDERS,
     windowsTries: e.WINDOWS_TRIES,
     filesDir: e.FILES_DIR,

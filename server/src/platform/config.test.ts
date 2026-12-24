@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import list from './products.json' with { type: 'json' }
 import { loadConfig, type Config } from './index.ts'
 
 const base = { DATABASE_URL: 'postgres://legan@127.0.0.1/legan', SITE_ORIGIN: 'https://legan.app' }
@@ -45,18 +46,35 @@ test('loopback proxy addresses are off by default and refused anywhere but a loc
   assert.throws(() => loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', FACTORY_ORIGIN: 'https://factory.legan.app', LEGAN_LOOPBACK_PROXIES: 'on' }), /works only when FACTORY_ORIGIN is localhost/)
 })
 
-test('the task address is the site address until TASK_ORIGIN names another, by the same rules', () => {
-  assert.equal(loadConfig(base).taskOrigin, 'https://legan.app')
-  assert.equal(loadConfig({ ...base, TASK_ORIGIN: '' }).taskOrigin, 'https://legan.app')
-  const both = loadConfig({ ...base, TASK_ORIGIN: 'https://Task.Legan.app:443/inbox?x=1' })
-  assert.deepEqual([both.siteOrigin, both.taskOrigin], ['https://legan.app', 'https://task.legan.app'])
-  assert.throws(() => loadConfig({ ...base, TASK_ORIGIN: 'task.legan.app' }), /TASK_ORIGIN/)
+const elsewhere = { ...base, SITE_ORIGIN: 'https://legan.test' }
+
+test('anywhere but the published site an app has an address only when a setting names it, by the same rules', () => {
+  assert.deepEqual([loadConfig(elsewhere).taskOrigin, loadConfig(elsewhere).apps, loadConfig(elsewhere).ownOrigins], ['https://legan.test', {}, ['https://legan.test']])
+  assert.equal(loadConfig({ ...elsewhere, TASK_ORIGIN: '' }).taskOrigin, 'https://legan.test')
+  assert.deepEqual(loadConfig({ ...elsewhere, TASK_ORIGIN: 'https://legan.test', FACTORY_ORIGIN: '' }).ownOrigins, ['https://legan.test'])
+  const both = loadConfig({ ...elsewhere, TASK_ORIGIN: 'https://Task.Legan.test:443/inbox?x=1', FACTORY_ORIGIN: 'https://Factory.legan.test/x' })
+  assert.deepEqual([both.siteOrigin, both.taskOrigin, both.apps], ['https://legan.test', 'https://task.legan.test', { task: 'https://task.legan.test', factory: 'https://factory.legan.test' }])
+  assert.deepEqual(both.ownOrigins, ['https://legan.test', 'https://task.legan.test', 'https://factory.legan.test'])
+  assert.throws(() => loadConfig({ ...elsewhere, TASK_ORIGIN: 'task.legan.test' }), /TASK_ORIGIN/)
 })
 
-test('the own addresses are the ones that are set, each once', () => {
-  assert.deepEqual(loadConfig(base).ownOrigins, ['https://legan.app'])
-  assert.deepEqual(loadConfig({ ...base, TASK_ORIGIN: 'https://legan.app', FACTORY_ORIGIN: '' }).ownOrigins, ['https://legan.app'])
-  assert.deepEqual(loadConfig({ ...base, TASK_ORIGIN: 'https://task.legan.app', FACTORY_ORIGIN: 'https://Factory.legan.app/x' }).ownOrigins, ['https://legan.app', 'https://task.legan.app', 'https://factory.legan.app'])
+type Products = NonNullable<Parameters<typeof loadConfig>[1]>
+const isTask = (product: Products['products'][number]) => product.key === 'task'
+
+test('on the published site the list gives every address, so a new product and Office need no setting, and an address that is not open is refused', () => {
+  const today = loadConfig(base)
+  assert.deepEqual([today.siteOrigin, today.taskOrigin], ['https://legan.app', 'https://task.legan.app'])
+  assert.deepEqual(today.ownOrigins, ['https://legan.app', 'https://task.legan.app', 'https://factory.legan.app'])
+  const crm = { key: 'crm', address: 'https://crm.legan.app', open: true, pages: ['customers'], oldAddresses: [] }
+  const more = loadConfig(base, { ...list, products: [...list.products, crm] })
+  assert.equal(more.apps['crm'], 'https://crm.legan.app')
+  assert.deepEqual(more.ownOrigins, ['https://legan.app', 'https://task.legan.app', 'https://factory.legan.app', 'https://crm.legan.app'])
+  const office = { ...list, products: list.products.map(product => (isTask(product) ? { ...product, address: 'https://office.legan.app', oldAddresses: ['https://task.legan.app'] } : product)) }
+  for (const env of [base, { ...base, TASK_ORIGIN: 'https://task.legan.app', FACTORY_ORIGIN: 'https://factory.legan.app' }]) {
+    const { taskOrigin, apps, ownOrigins } = loadConfig(env, office)
+    assert.deepEqual([taskOrigin, apps['task']], ['https://office.legan.app', 'https://office.legan.app'])
+    assert.deepEqual(ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://factory.legan.app', 'https://task.legan.app'])
+  }
 })
 
 test('an address without http or https is refused, because its origin reads as null and would let any sandboxed page in', () => {
