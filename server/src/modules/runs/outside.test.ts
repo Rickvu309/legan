@@ -154,6 +154,7 @@ test('an answer, a second try and a move to another computer keep the run withou
   assert.deepEqual([answered.mode, answered.web], ['outside', false])
   await s.report(token, answered.id, answered.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])
   const again = await s.runs.rerun(accountId, answered.id)
+  s.platform.clock.advance(10 * 60_000)
   const other = await s.pair(accountId, 'Office Mac')
   const moved = await claimOne(other.token)
   assert.equal(moved.id, again.id)
@@ -210,6 +211,27 @@ test('a program that can’t be held to its folder is never given marked work, a
   const given = (await s.poll(token, [], [CLAUDE, CODEX])).flatMap(c => (c.type === 'run' ? [c.run.id] : []))
   assert.deepEqual(given, [own.id])
   assert.equal((await s.runs.get(accountId, old.id))?.reason, 'not_held')
+})
+
+test('marked work the rule gives to Codex is refused, whether by the default agent, the person’s setting or its own conversation', async () => {
+  const { s, accountId, token, write, issue, finish } = await begin()
+  await issue('MKT-1', { outside: true })
+  await s.poll(token, [], [CLAUDE, CODEX])
+  const talk = await s.start(accountId, { sessionId: 'ses-talk', agent: 'codex' })
+  const [first] = (await s.poll(token, [], [CLAUDE, CODEX])).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  assert.equal(first?.id, talk.id)
+  await finish(first!)
+  const refused = async (sessionId: string, reason: string) => {
+    const run = await s.runs.start(accountId, { sessionId, message: 'Go on', issueId: 'MKT-1' })
+    assert.deepEqual([run.agent, run.choice?.reason], ['codex', reason])
+    const ended = await s.runs.get(accountId, run.id)
+    assert.deepEqual([ended?.state, ended?.reason], ['failed', 'not_held'], reason)
+  }
+  await refused('ses-talk', 'continues')
+  await write('settings', 'computer', { agent: 'codex', models: {} })
+  await refused('ses-default', 'default_agent')
+  await write('settings', 'computer', { agent: 'claude', models: {}, routes: { chat: { agent: 'codex', source: talk.choice?.source, model: null } } })
+  await refused('ses-setting', 'your_setting')
 })
 
 test('a run queued before runs had a mode is given out as marked work without the web', async () => {

@@ -292,16 +292,19 @@ test('a run a computer has already taken is handed back while it is unconfirmed,
 
 test('a Factory chat never runs with Codex: not started, not followed up, not run again', async () => {
   const t = await setupAgent()
-  const ask = { sessionId: 'chat', message: 'Draft this', agent: 'codex', machineId: t.desk.machineId, projectId: 'portal' }
+  await t.desk.claim([], { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'codex', name: 'Codex', version: '0.177.3' }] })
+  const codex = (await t.all('agentAccounts')).find(a => (a as unknown as { agent: string }).agent === 'codex') as unknown as { source: string }
+  const pick = { source: codex.source }
+  const ask = { sessionId: 'chat', message: 'Draft this', pick, projectId: 'portal' }
   const refusal = async (path: string, body: object) => {
     const { status, body: answer } = await t.call(t.person, 'POST', path, body)
     return [status, answer.error?.code]
   }
-  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'new', factory: { record: null } }), [422, 'factory_needs_claude'])
+  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'new', factory: { record: null } }), [422, 'needs_claude'])
   const spec = await t.start()
   await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
-  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'factory_needs_claude'])
-  assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', agent: 'codex' }), [422, 'factory_needs_claude'])
+  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'needs_claude'])
+  assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', pick }), [422, 'needs_claude'])
   assert.deepEqual((await t.desk.claim([], CLOSES)).length, 0)
 })
 

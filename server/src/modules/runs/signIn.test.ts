@@ -31,9 +31,9 @@ async function bench() {
     return s.poll(computer.token, running, [CLAUDE], { ...RUNNER, accounts })
   }
   const claim = async (computer: Paired) => (await poll(computer)).flatMap(c => (c.type === 'run' ? [c.run] : []))
-  const computer = async (name: string, os?: string) => {
+  const computer = async (name: string, os?: string, accounts = [SIGN_IN]) => {
     const paired = await s.pair(person.accountId, name, os)
-    await poll(paired)
+    await poll(paired, [], accounts)
     return paired
   }
   const desk = await computer('Desk')
@@ -51,7 +51,11 @@ async function bench() {
     assert.equal((await s.request('POST', `/api/machines/${paired.machineId}/accounts`, { headers: person.headers, body: { agent, method, label, person: who } })).status, 200)
   }
   let n = 0
-  const start = (more: Partial<StartInput> = {}) => s.start(person.accountId, { sessionId: `ses-${++n}`, requestId: `req-${n}`, ...more })
+  const start = async (more: Partial<StartInput> = {}) => {
+    const { machineId, work } = more
+    const pick = machineId && !work && !more.pick ? { source: String((await accountOf({ token: '', machineId })).source), machine: machineId } : null
+    return s.start(person.accountId, { sessionId: `ses-${++n}`, requestId: `req-${n}`, ...more, ...(pick && { pick, machineId: null }) })
+  }
   const build = async (action: 'build' | 'deliver' = 'build') => {
     const base = { order: `wor_${++n}`, key: `WO-${n}`, attempt: 1, title: 'Add the job', repository: REPO, from: null, account: (await accountOf(desk)).id, proxy: null }
     const deliver = { action, order: base.order, key: base.key, attempt: 1, repository: REPO, base: 'main', branch: 'legan/wo-1', head: 'b'.repeat(40), title: 'Add the job', body: '' }
@@ -101,9 +105,8 @@ test('a disconnect stops a build and refuses the next one, and a delivery goes o
   assert.match(ended.error ?? '', /this build ended.*then build again\.$/)
   assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [delivery.id])
   assert.equal(await s.signInOf(delivery.id), null)
-  const next = await s.build()
+  await assert.rejects(s.build(), { code: 'cannot_start', message: 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.' })
   assert.deepEqual(await s.claim(s.desk), [])
-  assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).reason], ['failed', 'account_disconnected'])
   assert.equal((await s.run(delivery.id)).state, 'running')
 })
 
@@ -120,19 +123,23 @@ test('a Windows computer says that first, and its account only once its workspac
   await s.runs.sweep()
   assert.match((await s.run(named.id)).queuedReason ?? '', /^Claude Code on “Quan PC” is disconnected in Legan\./)
   await s.connect(pc)
-  assert.deepEqual((await s.claim(pc)).map(r => r.id).toSorted(), [named.id, free.id].toSorted())
+  assert.deepEqual((await s.claim(pc)).map(r => r.id), [named.id])
+  await s.connect()
+  assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [free.id])
 })
 
 test('work that waits is told when its account is disconnected, and another computer whose account is on takes work that named none', async () => {
   const s = await bench()
-  const named = await s.start({ machineId: s.desk.machineId })
+  const shared = { ...SIGN_IN, mark: 'c'.repeat(64), address: null }
+  await s.poll(s.desk, [], [shared])
+  const named = await s.start({ pick: { source: `claude/mark/${shared.mark}`, machine: s.desk.machineId } })
   const free = await s.start()
   await s.disconnect()
   await s.runs.sweep()
   assert.deepEqual([(await s.run(named.id)).queuedCause, (await s.run(free.id)).queuedCause], ['sign_in', 'sign_in'])
   await s.platform.outbox.drain()
   assert.deepEqual(s.waiting.map(w => w.cause), ['sign_in', 'sign_in'])
-  const laptop = await s.computer('Laptop')
+  const laptop = await s.computer('Laptop', undefined, [shared])
   assert.equal((await s.run(free.id)).machineId, laptop.machineId)
   assert.equal((await s.run(named.id)).state, 'queued')
 })
@@ -146,10 +153,13 @@ test('another account on the computer takes no work before the person says yes, 
   await s.platform.outbox.drain()
   assert.deepEqual([(await s.run(running.id)).state, (await s.run(running.id)).reason], ['failed', 'account_changed'])
   const next = await s.start()
-  assert.match(next.queuedReason ?? '', /^Another account is signed in to Claude Code on “Desk” now\./)
+  assert.match(next.queuedReason ?? '', /^Another account is signed in to Claude Code on “Desk” now, so this work waits/)
   assert.deepEqual(await s.claim(s.desk), [])
   await s.connect()
-  assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [next.id])
+  await s.runs.sweep()
+  const fresh = await s.start()
+  assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [fresh.id])
+  assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).queuedCause], ['queued', 'source_gone'])
 })
 
 test('a run handed out but never confirmed doesn’t start on an account that was disconnected since', async () => {
@@ -184,9 +194,8 @@ test('after a refused key, a runner that only sends the past date stops the buil
   assert.deepEqual([(await s.run(build.id)).state, (await s.run(build.id)).reason], ['failed', 'account_expired'])
   const next = []
   for (const input of kinds) next.push(await s.start(input))
-  const late = await s.build()
+  await assert.rejects(s.build(), { code: 'cannot_start', message: /has expired/ })
   assert.deepEqual((await s.claim(s.desk)).map(r => r.id).toSorted(), next.map(r => r.id).toSorted())
-  assert.equal((await s.run(late.id)).reason, 'account_expired')
 })
 
 const twoChats = async (s: Awaited<ReturnType<typeof bench>>) => {
@@ -205,9 +214,8 @@ for (const [runner, said] of [['says it only guessed', { refused: true }], ['is 
     await s.platform.outbox.drain()
     assert.equal((await s.run(other.id)).state, 'running')
     const next = await s.start()
-    const build = await s.build()
+    await assert.rejects(s.build(), { code: 'cannot_start', message: /has expired/ })
     assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [next.id])
-    assert.equal((await s.run(build.id)).reason, 'account_expired')
   })
 }
 
