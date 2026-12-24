@@ -408,6 +408,7 @@ test('text of a tab nobody asked stays under its own account: the next person ne
   const b = await browser.open()
   await browser.clock.run(3000)
   browser.net = path => (path === '/auth/sign-out' ? { before: 300, after: 400 } : path.endsWith('/save') ? { before: 340 } : null)
+  const unasked = placeOf(browser, b)
   browser.locks.held = browser.locks.held.filter(lock => lock.page !== b)
   b.mute()
   assert.ok(b.type('message', 'typed unasked'))
@@ -415,7 +416,7 @@ test('text of a tab nobody asked stays under its own account: the next person ne
   void a.logOut()
   await browser.clock.run(16_000)
   assert.deepEqual([a.closed, b.path?.split('?')[0]], [true, '/login'])
-  assert.deepEqual([browser.left().sort(), browser.lost()], [['legan.drafts.documents.acct_1', 'legan.drafts.one.acct_1.composerDrafts.session:typed unasked'], []])
+  assert.deepEqual([browser.left().sort(), browser.lost()], [[`legan.drafts.documents.acct_1.${unasked}`, 'legan.drafts.one.acct_1.composerDrafts.session:typed unasked'], []])
   browser.signInAgain('acct_2')
   const next = await browser.open()
   await browser.clock.run(3000)
@@ -476,4 +477,63 @@ test('a signed-in start deletes the workspace copies of everyone else, and keeps
   await browser.clock.run(3000)
   assert.ok(page.started)
   assert.deepEqual([...browser.copies.keys()].sort(), ['\u0000last', 'acct_1'])
+})
+
+const PLACE = 'legan.place.acct_1.'
+const placeOf = (browser: Browser, page: Page) => browser.locks.held.find(lock => lock.page === page && lock.name.startsWith(PLACE))!.name.slice(PLACE.length)
+
+async function typing(browser: Browser): Promise<{ page: Page; saves: Map<Page, string[]>; refuse(on: boolean): void }> {
+  const saves = new Map<Page, string[]>()
+  let refused = true
+  browser.net = (path, _method, page) => {
+    if (!path.endsWith('/save')) return null
+    saves.set(page, [...saves.get(page) ?? [], path])
+    return refused ? { fail: 'refused' } : null
+  }
+  const page = await browser.open()
+  await browser.clock.run(3000)
+  assert.ok(page.type('document', 'typed here'))
+  await browser.clock.run(400)
+  page.hide()
+  await browser.clock.run(100)
+  return { page, saves, refuse: on => { refused = on } }
+}
+
+test('a tab that opens leaves the document text of a tab still open alone, and that tab still saves it', async () => {
+  const browser = new Browser()
+  const { page, saves, refuse } = await typing(browser)
+  assert.deepEqual(browser.left(), [`legan.drafts.documents.acct_1.${placeOf(browser, page)}`, 'workspace copy'])
+  const second = await browser.open()
+  await browser.clock.run(4000)
+  assert.equal(saves.get(second), undefined)
+  refuse(false)
+  await browser.clock.run(60_000)
+  assert.deepEqual([saves.get(second), browser.saved('typed here'), browser.left()], [undefined, true, ['workspace copy']])
+})
+
+test('document text of a closed or crashed tab comes back once, in one of the tabs that open next', async () => {
+  for (const ran of [true, false]) {
+    const browser = new Browser()
+    const { page, saves, refuse } = await typing(browser)
+    page.close(ran)
+    refuse(false)
+    saves.clear()
+    const next = [await browser.open(), await browser.open()]
+    await browser.clock.run(6000)
+    assert.deepEqual([next.filter(one => saves.has(one)).length, browser.saved('typed here'), browser.left()], [1, true, ['workspace copy']], String(ran))
+  }
+})
+
+test('logging out wipes the document text of every tab, open or gone', async () => {
+  const browser = new Browser()
+  const { page } = await typing(browser)
+  browser.storage.set('legan.drafts.documents.acct_1', '{"e":{"requestId":"r","baseRev":1,"content":{"body":["before"]}}}')
+  const second = await browser.open()
+  await browser.clock.run(500)
+  browser.storage.set('legan.drafts.documents.acct_1.gone', '{"d":{"requestId":"r2","baseRev":1,"content":{"body":["gone"]}}}')
+  void second.logOut()
+  await browser.clock.run(2000)
+  second.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([second.path, page.closed, browser.left()], ['/logout', true, []])
 })

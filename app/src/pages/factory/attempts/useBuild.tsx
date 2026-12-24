@@ -63,6 +63,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
 
   switch (stage) {
     case 'ready': return build('Build')
+    case 'closed':
     case 'failed': return build('Build again')
     case 'changes_requested': return build(`Build attempt ${n}`)
     case 'queued': return step(runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)

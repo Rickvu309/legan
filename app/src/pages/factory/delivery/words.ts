@@ -1,8 +1,6 @@
-import type { AgentRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentRun, PullRequest, WorkAttempt, WorkDelivery } from '../../../../../shared/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
-
-export const isDeliveryStage = (stage: WorkOrder['stage']): boolean => stage === 'accepted' || stage === 'delivering' || stage === 'delivery_failed' || stage === 'delivered'
 
 export const holdsKey = ({ evidence }: Pick<WorkAttempt, 'evidence'>): boolean => evidence?.redacted === true
 
@@ -20,7 +18,9 @@ export type Act = 'deliver' | 'build' | 'either' | 'none'
 
 export type FailureWords = { title: string; text: string; command?: string; link?: { label: string; href: string }; act: Act }
 
-type Failure = Pick<WorkDelivery, 'reason' | 'error'>
+type Failure = Pick<WorkDelivery, 'reason' | 'error'> & Partial<Pick<WorkDelivery, 'pullRequest'>>
+
+export const isLate = (delivery: Pick<WorkDelivery, 'reason' | 'pullRequest'> | null | undefined): boolean => delivery?.reason === 'opened_late' && delivery.pullRequest?.state === 'open'
 
 export type Opened = 'no' | 'unknown' | 'closed'
 
@@ -46,7 +46,14 @@ const sentence = (text: string): string => (text && !/[.!?…]$/.test(text) ? `$
 
 const joined = (...parts: string[]): string => parts.filter(Boolean).map(sentence).join(' ')
 
-const WORDS: Record<string, (place: Place, error: string | null) => FailureWords> = {
+function lateWords(pull: PullRequest | null | undefined): FailureWords {
+  const name = pull ? `Pull request #${pull.number}` : 'A pull request'
+  if (pull?.state === 'closed') return { title: `${name} is closed`, text: `Build again. ${REVIEWED_AGAIN} Or open it again on GitHub, then deliver again.`, act: 'either' }
+  if (pull?.state === 'merged') return { title: `${name} was merged`, text: 'Deliver again links it to this work order.', act: 'deliver' }
+  return { title: `${name} is open, though you decided against this work`, text: 'The computer was out of reach when you decided. Close it on GitHub if you don’t need it.', act: 'deliver' }
+}
+
+const WORDS: Record<string, (place: Place, error: string | null, pull: PullRequest | null | undefined) => FailureWords> = {
   gh_missing: ({ computer, os }) => ({
     title: `GitHub’s command line isn’t on ${computer}`, text: 'Install it there and sign in, then deliver again.', act: 'deliver',
     ...(/mac|darwin/i.test(os) ? { command: 'brew install gh' } : { link: { label: 'How to install gh', href: 'https://github.com/cli/cli#installation' } }),
@@ -59,6 +66,7 @@ const WORDS: Record<string, (place: Place, error: string | null) => FailureWords
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
   repo_missing: ({ computer, repository }, error) => ({ title: `${computer} can’t use ${repositoryName(repository)}`, text: joined(error ?? '', 'Run this in the repository’s folder there, then deliver again.'), command: leganCommand('repo add .'), act: 'deliver' }),
   pull_request_closed: (_place, error) => ({ title: `${/^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  opened_late: (_place, _error, pull) => lateWords(pull),
   branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Remove the branch there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
@@ -68,7 +76,7 @@ const WORDS: Record<string, (place: Place, error: string | null) => FailureWords
   runner_restarted: ({ computer }) => ({ title: `${computer} restarted during the delivery`, text: NOT_KNOWN, act: 'deliver' }),
 }
 
-export function failureWords({ reason, error }: Failure, place: Place): FailureWords {
+export function failureWords({ reason, error, pullRequest }: Failure, place: Place): FailureWords {
   const known = reason && Object.hasOwn(WORDS, reason) ? WORDS[reason] : undefined
-  return known?.(place, error) ?? { title: 'Delivery didn’t finish', text: joined(error ?? '', NOT_KNOWN), act: 'deliver' }
+  return known?.(place, error, pullRequest) ?? { title: 'Delivery didn’t finish', text: joined(error ?? '', NOT_KNOWN), act: 'deliver' }
 }

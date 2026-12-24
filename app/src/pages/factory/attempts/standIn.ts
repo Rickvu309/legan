@@ -4,6 +4,7 @@ import { ApiError } from '../../../lib/remote/index.ts'
 import { getState, insert, patch, uid, update } from '../../../lib/store.ts'
 import { nowISO } from '../kit/clock.ts'
 import { fleet } from '../kit/fleet.ts'
+import { stageIs } from '../kit/stages.ts'
 
 type Target = NonNullable<WorkOrder['target']>
 
@@ -45,15 +46,13 @@ function playBuild({ id, order, run, repository, checks, n }: WorkAttempt): void
   }, STARTS_AFTER_MS + BUILDS_FOR_MS)
 }
 
-const MAY_START: ReadonlySet<WorkOrder['stage']> = new Set(['ready', 'failed', 'changes_requested', 'delivery_failed'])
-
 export function startAttempt(order: WorkOrder, { machine, account, model }: Target): WorkAttempt {
   const { computers, accounts: agentAccounts, demo } = fleet()
   const { workReviews = [], workAttempts = [] } = getState()
   const builder = computers.find(one => one.id === machine)
   const signedIn = agentAccounts.find(one => one.id === account)
   const home = computers.find(one => one.id === signedIn?.machine)
-  if (!MAY_START.has(order.stage)) throw refused('work_order_building', `${order.key} is already being built.`)
+  if (!stageIs(order.stage, 'starts')) throw refused('work_order_building', `${order.key} is already being built.`)
   if (!builder || !signedIn || !home || !order.pins || !order.repository) throw refused('machine_revoked', 'The computer or the account you chose isn’t here any more.')
   const n = order.attempts + 1
   const earlier = workAttempts.filter(one => one.order === order.id)

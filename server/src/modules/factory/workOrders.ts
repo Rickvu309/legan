@@ -6,6 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import type { Revisions } from './revisions.ts'
+import { stopDelivery } from './unwanted.ts'
 import { stageOf } from './stage.ts'
 import type { Draft, FactoryStore } from './store.ts'
 
@@ -30,7 +31,7 @@ export type Orders = {
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
 }
 
-type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'canceled'
+type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'closed' | 'canceled'
 
 const GATE: Record<WorkOrderStage, Gate> = {
   draft: 'open',
@@ -45,6 +46,7 @@ const GATE: Record<WorkOrderStage, Gate> = {
   delivery_failed: 'undelivered',
   delivering: 'delivering',
   delivered: 'delivered',
+  closed: 'closed',
   canceled: 'canceled',
 }
 
@@ -68,6 +70,7 @@ const MOVE: Refusals = {
   building: key => `${key} is being built. Move it to newer revisions when the build ends.`,
   accepted: acceptedAsIs,
   undelivered: acceptedAsIs,
+  closed: acceptedAsIs,
   delivering,
   delivered: key => `${key} was delivered with the revisions it has. Make a new work order for the newer ones.`,
   canceled,
@@ -121,10 +124,11 @@ function createFacts({ platform, records, store }: Stores) {
 
   const settle = async (tx: Tx, accountId: AccountId, order: WorkOrder, change: Partial<WorkOrder>): Promise<WorkOrder> => {
     const next = { ...order, ...change }
-    const attempt = await read(tx, accountId, 'workAttempts', next.latestAttempt)
+    const current = next.acceptedAttempt ?? next.latestAttempt
+    const attempt = await read(tx, accountId, 'workAttempts', current)
     const review = await read(tx, accountId, 'workReviews', attempt?.review ?? null)
     const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
-    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready, attempt, review, delivery: delivery?.attempt === next.latestAttempt ? delivery : null })
+    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready, attempt, review, delivery: delivery?.attempt === current ? delivery : null })
     const patch = Object.fromEntries(Object.entries({ ...change, stage }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
     if (!Object.keys(patch).length) return order
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() })).data as WorkOrder
@@ -177,7 +181,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
         if (await read(tx, accountId, 'workReviews', review.id)) return order
         await save(tx, accountId, 'workReviews', review.id, review)
         await save(tx, accountId, 'workAttempts', review.attempt, { ...attempt, review: review.id })
-        return settle(tx, accountId, order, review.attempt === order.latestAttempt ? { acceptedAttempt: review.decision === 'accepted' ? review.attempt : null } : {})
+        return settle(tx, accountId, order, { acceptedAttempt: review.decision === 'accepted' ? review.attempt : null })
       }
       const { delivery } = fact
       const order = await lock(tx, accountId, delivery.order)
@@ -291,10 +295,11 @@ export function createWorkOrders(factory: Factory): Lane {
   const { read, lock, settle } = createFacts(factory)
   const now = () => platform.clock.now().toISOString()
 
-  const stopBuild = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
+  const stopWork = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
     const attempt = await platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
     const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
     if (run) await factory.runs.stop(accountId, run)
+    await stopDelivery(factory, accountId, order.id)
   }
 
   const ACTIONS: Record<'ready' | 'draft' | 'cancel' | 'reopen', (order: WorkOrder) => Partial<WorkOrder>> = {
@@ -360,7 +365,7 @@ export function createWorkOrders(factory: Factory): Lane {
             const order = await lock(tx, accountId, id)
             return settle(tx, accountId, order, change(order))
           })
-          if (action === 'cancel') await stopBuild(accountId, workOrder)
+          if (action === 'cancel') await stopWork(accountId, workOrder)
           return c.json({ workOrder })
         })
       }

@@ -72,6 +72,7 @@ export type WorkOrderStage =
   | 'delivering'
   | 'delivery_failed'
   | 'delivered'
+  | 'closed'
   | 'canceled'
 
 export type WorkPins = { blueprint: SpecPin; requirements: SpecPin[]; at: string }
@@ -148,7 +149,7 @@ export type WorkEvidence = {
   checks: WorkCheck[]
 }
 
-export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string }
+export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
 
 export type WorkAnswer = { attempt: number; question: string; answer: string }
 
@@ -352,9 +353,12 @@ export type DetectedAccount = {
   plan: string | null
   label: string
   fingerprint: string | null
+  mark?: string | null
+  address?: AccountAddress | null
   expiresAt: string | null
   refused?: boolean | undefined
 }
+export type AccountAddress = { host: string; custom: boolean }
 
 export type AgentAccount = {
   id: string
@@ -364,6 +368,8 @@ export type AgentAccount = {
   plan: string | null
   label: string
   person?: string | null
+  source?: string
+  address?: AccountAddress | null
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null

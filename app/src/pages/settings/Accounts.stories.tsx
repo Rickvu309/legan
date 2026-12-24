@@ -104,6 +104,30 @@ export const ChangedAndKey: Story = {
   },
 }
 
+const HOST = 'models.a-very-long-team-name.internal.example-company.net:8443'
+
+export const ThroughAnAddress: Story = {
+  ...shown([{ ...CLAUDE, method: 'oauth_token', label: 'Custom address', plan: null, person: null, address: { host: HOST, custom: true } }]),
+  name: 'A custom address',
+  play: async ({ canvasElement }) => {
+    const claude = rowOf(canvasElement, /^Claude Code/)
+    await expect(claude.getByText(`Custom address ${HOST}`)).toBeVisible()
+    await expect(claude.getByText(/Whoever runs that address can read them\. Legan can’t see a plan behind it\.$/)).toBeVisible()
+    await stacked(canvasElement)
+  },
+}
+
+export const SignInThroughAnAddress: Story = {
+  ...shown([{ ...CLAUDE, address: { host: HOST, custom: false } }]),
+  name: 'A sign-in that goes through an address',
+  play: async ({ canvasElement }) => {
+    const claude = rowOf(canvasElement, /^Claude Code/)
+    await expect(claude.getByText('t•••@k•••.com')).toBeVisible()
+    await expect(claude.getByText(/^This sign-in goes through an address you set\./)).toBeVisible()
+    await stacked(canvasElement)
+  },
+}
+
 export const Unread: Story = {
   ...shown([{ ...CLAUDE, method: 'unread', label: 'unread', plan: null, person: null }]),
   name: 'An account Legan can’t read is on',

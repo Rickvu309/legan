@@ -13,6 +13,8 @@ import { SETTLED_TOPICS, WAITING_TOPICS, type RunWaiting } from '../store.ts'
 export const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
 
+export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs]
+
 export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.341', model: 'sonnet' }
 
 export async function setup(options: TestPlatformOptions = {}) {
@@ -32,7 +34,7 @@ export async function setup(options: TestPlatformOptions = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe], options)
+  const { app, platform } = await testApp([...MODULES, probe], options)
   closers.push(() => platform.close())
   if (!handles) throw new Error('runs did not start')
   const h = handles

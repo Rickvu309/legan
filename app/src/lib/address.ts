@@ -32,7 +32,7 @@ export function slugFromName(name: unknown, email: unknown): string {
 
 export const slugShaped = (slug: unknown): slug is string => typeof slug === 'string' && slug.length >= SLUG_MIN && slug.length <= SLUG_MAX && SHAPE.test(slug)
 
-export function safeNext(next: unknown, origin: string): string | null {
+export function safeNext(next: unknown, origin: string, isWorkspace: (slug: string) => boolean = slugShaped): string | null {
   if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return null
   let url
   try {
@@ -42,6 +42,6 @@ export function safeNext(next: unknown, origin: string): string | null {
   }
   if (url.origin !== new URL(origin).origin) return null
   const first = url.pathname.split('/')[1] ?? ''
-  if (first === 'login' || (!slugShaped(first) && first !== 'app')) return null
+  if (first === 'login' || (!isWorkspace(first) && first !== 'app')) return null
   return url.pathname + url.search + url.hash
 }

@@ -56,10 +56,12 @@ export function createSignInRule({ config, db, clock, log, every }: Platform) {
     return rule
   }
 
-  const counts = (rule: SignInRule, made: SignInMade): boolean => {
+  const stands = (rule: SignInRule, made: SignInMade): boolean => {
     if (typeof rule === 'string') return rule === 'anywhere'
-    return made.signedInOrigin === config.siteOrigin && made.signedInAt > rule.since && made.mark !== null && made.mark === rule.family
+    return made.signedInOrigin === config.siteOrigin && made.signedInAt > rule.since && made.mark !== null
   }
+
+  const counts = (rule: SignInRule, made: SignInMade): boolean => stands(rule, made) && (typeof rule === 'string' || made.mark === rule.family)
 
   function endConnections(tokenHashes: Iterable<string>) {
     const ended = new Set(tokenHashes)
@@ -90,7 +92,7 @@ export function createSignInRule({ config, db, clock, log, every }: Platform) {
   }
   every(BEAT_MS, beat)
 
-  return { of, counts, connection, endConnections }
+  return { of, stands, counts, connection, endConnections }
 }
 
 export type SignInRules = ReturnType<typeof createSignInRule>

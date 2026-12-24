@@ -266,6 +266,38 @@ export const Offline: Story = {
   },
 }
 
+export const EarlierWhileLost: Story = {
+  ...story(() => `${showReview({
+    attempts: [attempt(1, { evidence: textOnly(), review: 'rvw-1' }), attempt(2, { state: 'lost', evidence: null, summary: null })], reviews: [review(1, 'changes_requested')], order: { stage: 'failed' },
+  })}?attempt=1`),
+  name: 'The last finished attempt can be accepted, and says what that stops',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await userEvent.click(await decision.findByRole('button', { name: 'Decide again' }))
+    for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+    await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
+    await expect(getState().workOrders?.find(item => item.key === 'WO-7')?.stage, 'the first press only asks').toBe('failed')
+    await expect(await decision.findByText(/^Accepting this stops the later attempt on Studio Mac\./)).toBeVisible()
+    await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
+    await waitFor(() => expect(getState().workOrders?.find(item => item.key === 'WO-7')).toMatchObject({ stage: 'accepted', acceptedAttempt: getState().workAttempts?.[0]?.id }))
+  },
+}
+
+export const AcceptedThenBuiltAgain: Story = {
+  ...story(() => `${showReview({
+    attempts: [attempt(1, { evidence: textOnly(), review: 'rvw-1' }), attempt(2, { state: 'failed', evidence: null, summary: null })], reviews: [review(1, 'accepted')], order: { stage: 'failed' },
+  })}?attempt=1`),
+  name: 'An acceptance that a later build replaced can be decided again',
+  play: async ({ canvasElement }) => {
+    const { decision } = await parts(canvasElement)
+    await expect(await decision.findByText(/^You accepted this attempt before it was built again,/)).toBeVisible()
+    await userEvent.click(decision.getByRole('button', { name: 'Decide again' }))
+    await expect(decision.queryByRole('textbox', { name: 'What should change?' }), 'it starts at the marks').toBeNull()
+    await userEvent.click(await decision.findByRole('button', { name: /^Accept/ }))
+    await waitFor(() => expect(getState().workOrders?.find(item => item.key === 'WO-7')?.acceptedAttempt).toBe(getState().workAttempts?.[0]?.id))
+  },
+}
+
 export const ChangedMind: Story = {
   ...story(clean),
   name: 'A changed requirement is accepted, approved and used',

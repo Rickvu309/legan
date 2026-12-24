@@ -1,12 +1,14 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform, type Queryable } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
+import { browserName } from './browser.ts'
 import { newToken, sha256 } from './secrets.ts'
 import { clearSession, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, openSession, readSessionToken, setSessionCookie } from './session.ts'
+import { endEntry, endOtherSessions, signInEntries } from './sessionList.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
 
 export type Workspace = { slug: string; name: string }
@@ -193,7 +195,7 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
   return { accountId: account.id, cookie, headers: { ...headers, cookie } }
 }
 
-function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono<Env>): void } {
+function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const { db, clock, log, mail } = platform
   const rules = createSignInRule(platform)
   type CachedSession = SignInMade & { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
@@ -318,7 +320,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       if (!account) throw new Error('The account was not saved.')
       const ended = held ? await endLinkedSessions(tx, sha256(held), null) : []
       if (rule !== 'anywhere') ended.push(...(await endMarkedFamilies(tx, readEveryFamilyMark(c))))
-      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) })
+      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) }, { browser: browserName(c.req.header('user-agent')) })
       return { account, token, ended, signInId: row.id, goal: handover.goal(row.app ?? undefined, row.next ?? undefined) }
     })
     if ('error' in outcome) {
@@ -357,7 +359,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
-      expiresAt = await extendFamily(db, row.account_id, hash, now)
+      expiresAt = await extendFamily(db, row.account_id, hash, browserName(c.req.header('user-agent')), now)
       extendedAt = nowMs
       if (rule === 'anywhere') setSessionCookie(c, token)
     }
@@ -393,7 +395,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
-      expiresAt = await extendFamily(db, row.id, hash, now)
+      expiresAt = await extendFamily(db, row.id, hash, browserName(c.req.header('user-agent')), now)
       extendedAt = nowMs
       if (rule === 'anywhere') setSessionCookie(c, token)
     }
@@ -482,6 +484,38 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     return c.body(null, 204)
   }
 
+  async function signedInAs(c: Context<Env>): Promise<{ accountId: AccountId; hash: Buffer }> {
+    const accountId = await requireAccount(c)
+    const token = readSessionToken(c)
+    if (!token) throw unauthenticated()
+    return { accountId, hash: sha256(token) }
+  }
+
+  async function listSessions(c: Context<Env>) {
+    const { accountId, hash } = await signedInAs(c)
+    const rule = await rules.of(c)
+    c.header('cache-control', 'no-store')
+    return c.json({ sessions: await signInEntries(db, accountId, hash, clock.now(), made => rules.stands(rule, made)) })
+  }
+
+  async function endSession(c: Context<Env>) {
+    const { accountId, hash } = await signedInAs(c)
+    const ended = await db.tx(tx => endEntry(tx, accountId, hash, c.req.param('id') ?? ''))
+    if (ended === 'missing') throw new HttpError(404, 'not_found', 'That session has already ended.')
+    if (ended === 'current') throw new HttpError(409, 'current_session', 'This is the session you are using. Log out to end it.')
+    forget(ended)
+    log.info('identity.session_ended', { accountId })
+    return c.body(null, 204)
+  }
+
+  async function endOthers(c: Context<Env>) {
+    const { accountId, hash } = await signedInAs(c)
+    const ended = await db.tx(tx => endOtherSessions(tx, accountId, hash))
+    forget(ended)
+    log.info('identity.other_sessions_ended', { accountId, ended: ended.length })
+    return c.body(null, 204)
+  }
+
   type AccountRow = { id: AccountId; email: string; slug: string | null; name: string | null }
   const accountSelect = `select a.id, a.email, w.slug, w.name from identity_accounts a left join identity_workspaces w on w.account_id = a.id`
   const toAccount = (row: AccountRow | undefined): Account | null =>
@@ -498,6 +532,18 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
   }
 
   return {
+    erase: {
+      async close(accountId) {
+        await db.query(`delete from identity_sign_ins where email = (select email from identity_accounts where id = $1)`, [accountId])
+        await db.query(`delete from identity_sessions where account_id = $1`, [accountId])
+      },
+      signIn: 'select id as account_id, email as address from identity_accounts',
+      rows: {
+        identity_accounts: 'id = (select id from erasing)',
+        identity_sign_ins: 'email = (select email from identity_accounts where id = (select id from erasing))',
+      },
+      keeps: { identity_switches: 'the times at which sign-in moved to one address' },
+    },
     requireAccount,
     connection: rules.connection,
     testSignIn,
@@ -509,6 +555,9 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       app.post('/auth/verify', c => verify(c))
       app.post('/auth/sign-out', c => signOut(c))
       app.get('/auth/session', c => session(c))
+      app.get('/auth/sessions', c => listSessions(c))
+      app.delete('/auth/sessions', c => endOthers(c))
+      app.delete('/auth/sessions/:id', c => endSession(c))
       app.post('/auth/workspace', c => createWorkspace(c))
       app.patch('/auth/workspace', c => changeWorkspace(c))
       handover.routes(app)

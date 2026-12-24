@@ -172,6 +172,41 @@ Overwrites the live database with the dump:
 4. Restore (`pg_restore --clean --if-exists --single-transaction`):
    `railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore.sh) | base64 -d | sh -s -- /legan-backups/<name>.dump railway"`
 5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run `node ci/smoke.mjs https://legan.app --task https://task.legan.app --factory https://factory.legan.app`.
+6. As soon as the backend is up, run `node ci/ops.mjs erase --again`. A dump brings back every account erased after it was made; this erases them again. Do the same after files are put back from a copy.
+
+### 4.5 Erase an account
+
+`node ci/ops.mjs erase` erases one account when its owner asks. It prints the names of tables and counts, never content. The person writes from their sign-in address; look up the id with `select id from identity_accounts where email = '<address>'` in the live database.
+
+Who may run it:
+
+- Without a flag, anyone who runs ops, on live, at any time. It only counts.
+- With `--rehearse`, the same. It erases in a restored copy, never in the live database.
+- With `--confirm`, on a person's account: only with the owner's own word for that one account. Nobody else can give it. A person's request to be erased goes to the owner.
+- With `--confirm`, on a test account made for a proof: with the word of whoever leads the release, one account at a time, after a backup, and with the counts from the run without a flag shown first.
+- `--again` belongs to the erase it follows and needs no new word.
+
+The steps:
+
+1. Count: `node ci/ops.mjs erase <account id>`. It only reads.
+2. Take a fresh copy: `node ci/ops.mjs backup db`.
+3. Rehearse: `node ci/ops.mjs erase <account id> --rehearse`. It restores the newest dump on the volume into the scratch database `legan_erase_rehearsal`, erases the account there, checks that every other account kept its rows, and drops the scratch database. It refuses a dump older than 24 hours. Run one rehearsal at a time: two share the scratch database. It has no bot key and an empty folder for files, so it reaches neither Telegram nor the live files. It says so when the dump does not hold the account.
+
+   The check compares the number of rows of other accounts, before and after, in every table with an `account_id`, and the number of other accounts themselves. The other tables, such as the events of a run, belong to an account only through another table. The check does not cover them, and the rehearsal prints their names.
+4. Erase: `node ci/ops.mjs erase <account id> --confirm <sign-in address>`. It refuses without a rehearsal in the last 24 hours, or when the account does not sign in with that address. An address the person only sends mail from does not count. There is no way back but a restore of the whole database.
+5. The next day, on the date step 4 prints: `node ci/ops.mjs erase --again`. It must find 0 rows. This removes what a request wrote that was already past its session check when step 4 began, such as a slow upload. When it finds rows, it prints the date to run it again.
+
+What step 4 does, in order: signs the person out, tells Telegram to forget their bot, stops their runs and waits up to 30 seconds for their computers to say so, cuts the computers off, deletes the raw mail files, deletes every row in one transaction, looks again after 10 seconds, and deletes the account's folder. When it stops half way, run the same command again. A line that starts with `not done` names what the erase could not do and what the person can do about it, such as a bot that Telegram was not told to forget.
+
+`~/legan-backups/erased.json` keeps the ids of erased accounts and times, no address, for 30 days: as long as a copy can bring one back. When `--again` finds rows, the 30 days start again. Without this file `--again` fails.
+
+A new table without an `account_id` column stops this command and fails `server/src/erase.test.ts` until its module says what the table holds: `rows` or `keeps` in the `erase` part of what the module's `index.ts` returns.
+
+A new outbox topic must carry the account id, or an address in `address`, in its payload. Otherwise the erase does not find its messages, and no test catches that.
+
+Tell the person what stays: recovery copies of the database and the files for up to 30 days; mails already sent, which the mail service keeps for 30 days and up to 7 more in its own backups; pull requests on GitHub; task folders on their own computers; and what their browser has stored.
+
+One row can stay that no longer leads to anyone: a stranger's held mail whose text the time limit has already deleted. It keeps the mail's message id, its status and times, but no address and no text.
 
 ## Drill log
 

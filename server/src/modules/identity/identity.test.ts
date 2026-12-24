@@ -393,6 +393,36 @@ test('the session slides: it is extended at most once an hour and lasts 30 days 
   assert.equal((await app.request('/api/auth/session', { headers })).status, 401)
 })
 
+test('last used is the last request, or up to one hour before it', async t => {
+  const { app, platform } = await setup(t)
+  const { headers } = await testSignIn(app, platform)
+  const signedInAt = platform.clock.now().toISOString()
+  const seen = async () => ((await (await app.request('/api/auth/sessions', { headers })).json()) as { sessions: { signedInAt: string; lastUsedAt: string }[] }).sessions[0]
+  platform.clock.advance(HOUR - 1)
+  assert.deepEqual([(await seen())?.signedInAt, (await seen())?.lastUsedAt], [signedInAt, signedInAt])
+  platform.clock.advance(1)
+  assert.deepEqual([(await seen())?.signedInAt, (await seen())?.lastUsedAt], [signedInAt, platform.clock.now().toISOString()])
+})
+
+test("another person's session is not found and not ended, and nobody lists or ends sessions without one", async t => {
+  const { app, platform } = await setup(t)
+  const [a, b] = [await testSignIn(app, platform), await testSignIn(app, platform)]
+  const list = async (headers: Record<string, string>) => ((await (await app.request('/api/auth/sessions', { headers })).json()) as { sessions: { id: string }[] }).sessions
+  const [theirs] = await list(b.headers)
+  assert.equal((await list(a.headers)).length, 1)
+  const end = (id: string, headers: Record<string, string>) => app.request(`/api/auth/sessions${id}`, { method: 'DELETE', headers })
+  const foreign = await end(`/${theirs?.id}`, a.headers)
+  const unknown = await end(`/sess_${'0'.repeat(32)}`, a.headers)
+  assert.equal(foreign.status, 404)
+  assert.equal(await errorCode(foreign), 'not_found')
+  assert.equal(unknown.status, 404)
+  assert.equal((await app.request('/api/auth/session', { headers: b.headers })).status, 200)
+  assert.equal((await app.request('/api/auth/sessions', { headers: { cookie: `__Host-legan_session=${theirs?.id}` } })).status, 401)
+  assert.equal((await app.request('/api/auth/sessions')).status, 401)
+  for (const id of ['', `/${theirs?.id}`]) assert.equal((await end(id, browser)).status, 401)
+  assert.equal((await end('', { ...a.headers, origin: 'https://evil.example' })).status, 403)
+})
+
 test('requireAccount refuses requests without a valid session', async t => {
   const { app } = await setup(t)
   assert.equal((await app.request('/api/auth/session')).status, 401)

@@ -152,10 +152,20 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     }
     throw new Error(`the tab did not become ${want}`)
   }
-  const tab = async name => {
+  const newPage = () => fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then(r => r.json())
+  const newPageApart = async () => {
+    const whole = connect(browserUrl)
+    await whole.opened
+    const { browserContextId } = await whole.send('Target.createBrowserContext')
+    const { targetId } = await whole.send('Target.createTarget', { url: 'about:blank', browserContextId })
+    whole.close()
+    return { id: targetId, webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${targetId}` }
+  }
+  const tab = async (name, { another = false } = {}) => {
     const before = now
     const known = tabs.has(name)
-    if (!known) tabs.set(name, await openTab(await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then(r => r.json())))
+    if (known && another) throw new Error(`tab ${name} is already open; name a new one for another browser`)
+    if (!known) tabs.set(name, await openTab(await (another ? newPageApart() : newPage())))
     now = tabs.get(name)
     if (now !== before) await show(before, 'minimized')
     if (known && now !== before) await show(now, 'normal')
@@ -170,7 +180,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     await fetch(`http://127.0.0.1:${port}/json/close/${old.id}`)
   }
   const peek = async (origin, expression, use) => {
-    const target = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then(r => r.json())
+    const target = await newPage()
     const side = connect(target.webSocketDebuggerUrl)
     try {
       await side.opened
