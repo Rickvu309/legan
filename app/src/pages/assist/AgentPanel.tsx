@@ -20,7 +20,7 @@ import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.tsx'
 import { askedText, promptTitle, withQuote } from './quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { panelHistory } from './panelHistory.ts'
-import { runModel } from './runModel.ts'
+import { runModel, touched } from './runModel.ts'
 import { COMPUTERS_LABEL, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
@@ -576,7 +576,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: touched(runChoice), issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)

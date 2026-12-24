@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { runModel } from './runModel.ts'
+import { runModel, touched } from './runModel.ts'
 import { AGENTS, modelsOf } from '../../lib/agent/computer.ts'
 import type { AgentId, SessionRun } from '../../../../shared/index.ts'
 
@@ -42,7 +42,7 @@ test('a conversation keeps its own model, then its run, then what was asked', ()
 })
 
 test('an agent that is not ready falls back to the ready one', () => {
-  assert.deepEqual(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } }), { agent: 'codex', model: 'default', from: 'work' })
+  assert.deepEqual(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } }), { agent: 'codex', model: 'default', from: 'computer' })
 })
 
 test('a recorded model id matches its own model, longest name first, as the model names do', () => {
@@ -72,4 +72,15 @@ test('a person who picked Codex default keeps it over the model saved in setting
   const saved = { ...target, models: { codex: 'gpt-6.2-sol' } }
   assert.equal(runModel({ target: saved, agentIds: both, session: session({ agent: 'codex', model: 'default' }, { agent: 'codex' }) }).model, 'default')
   assert.equal(runModel({ target: saved, agentIds: ['codex'] }).model, 'gpt-6.2-sol')
+})
+
+test('only what the person changed for this work counts as touched', () => {
+  const issueSession = session({}, { model: 'claude-opus-4' })
+  const build = (at: string) => ({ id: 'ADV-1', build: { agent: 'claude', model: 'haiku', at } })
+  assert.equal(touched(runModel({ target, agentIds: both })), null)
+  assert.deepEqual(touched(runModel({ target, agentIds: both, pick: { agent: 'claude', model: 'sonnet' } })), { agent: 'claude', model: 'sonnet' })
+  assert.equal(touched(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } })), null)
+  assert.equal(touched(runModel({ target, agentIds: both, issue: { id: 'ADV-1' }, issueSession })), null)
+  assert.equal(touched(runModel({ target, agentIds: both, issue: build('2026-12-18T09:00:00Z'), issueSession })), null)
+  assert.deepEqual(touched(runModel({ target, agentIds: both, issue: build('2026-12-18T11:00:00Z'), issueSession })), { agent: 'claude', model: 'haiku' })
 })

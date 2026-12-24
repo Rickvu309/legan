@@ -101,7 +101,7 @@ const schema = z.object({
     .transform(value => (value ? new Secret(value) : null)),
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
-  ROUTER: z.enum(['on', 'off']).default('off'),
+  ROUTER: z.enum(['on', 'off']).default('on'),
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(4),
   DECK_MEMORY_MB: z.coerce.number().int().min(300).max(8000).default(700),
   DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),

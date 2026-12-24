@@ -1,5 +1,6 @@
 import { AGENT_IDS, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
+import type { Touched } from './pick.ts'
 import type { AgentId, AgentRun, AgentSession, Issue, SessionRun, ThisComputer } from '../../../../shared/index.ts'
 
 type ModelPick = { agent?: string | undefined; model?: string | null | undefined }
@@ -16,7 +17,7 @@ type RunModelInput = {
   pick?: ModelPick | null | undefined
 }
 
-type RunModelChoice = { agent: AgentId; model: string | null; from: 'session' | 'issue' | 'work' | 'computer' }
+type RunModelChoice = { agent: AgentId; model: string | null; from: 'session' | 'issue' | 'build' | 'work' | 'computer' }
 
 export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
   const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id)
@@ -36,8 +37,10 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
   const last = issueSession ? latestRun(issueSession) : null
   const picked = issue?.build && (!last || (issue.build.at ?? '') > (last.startedAt ?? '')) ? issue.build : null
   const used: ModelPick | null | undefined = picked ?? (last && { agent: last.agent ?? issueSession!.agent, model: issueSession!.model ?? last.model })
-  const from = used ? 'issue' : pick ? 'work' : 'computer'
   const wanted = used ?? pick
   const agent = listed(wanted?.agent) ? wanted.agent : fallback
+  const from = wanted?.agent !== agent ? 'computer' : picked ? 'build' : used ? 'issue' : 'work'
   return { agent, model: (wanted?.agent === agent && known(agent, wanted.model)) || usual(agent), from }
 }
+
+export const touched = ({ agent, model, from }: RunModelChoice): Touched | null => (from === 'build' || from === 'work' ? { agent, model } : null)

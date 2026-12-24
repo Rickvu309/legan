@@ -15,7 +15,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { canAssign } from '../assist/access.ts'
-import { COMPUTER_LINK, buildInputs, canStartWork, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.ts'
+import { COMPUTER_LINK, buildInputs, canStartWork, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, touched, workSources } from '../assist/sessions.ts'
 import { useRunTarget } from './runTarget.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
@@ -148,7 +148,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
   const runTarget = useRunTarget()
-  const { agent: buildAgent, model: buildModel } = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session })
+  const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session })
+  const { agent: buildAgent, model: buildModel } = buildChoice
   const pickBuild = (agent: AgentId, model: string) => {
     patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
     if (session) setSessionModel(session.id, model)
@@ -264,7 +265,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
     if (kind === 'work') return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
     if (kind === 'build') {
       if (!canStartWork()) return
-      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, ...buildInputs(getState(), id) })) return toast('Legan doesn’t have access here')
+      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, touched: touched(buildChoice), ...buildInputs(getState(), id) })) return toast('Legan doesn’t have access here')
       return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     }
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)

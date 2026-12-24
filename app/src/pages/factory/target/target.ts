@@ -35,7 +35,7 @@ export type TargetNames = {
 
 export type Choice = { machine: string | null; account: string | null; model: string | null }
 
-export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; answer: WorkTargets | null; failed: boolean }
+export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
 
 export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null }
 
@@ -210,6 +210,7 @@ export function filledIn(facts: Facts, repository: string | null, choice: Choice
 }
 
 export function usualChoice(facts: Facts, repository: string | null, last: Choice | null): Choice {
+  if (facts.answer?.usual) return facts.answer.usual
   const machine = facts.computers.find(c => c.id === last?.machine)?.id ?? null
   const account = facts.accounts.find(a => a.id === last?.account)?.id ?? null
   return filledIn(facts, repository, { machine, account, model: last?.model ?? null })
