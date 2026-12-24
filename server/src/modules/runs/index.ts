@@ -66,7 +66,8 @@ export type RunsHandle = {
   answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
-  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (runId: RunId) => boolean): Promise<RunView[]>
+  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (runId: RunId) => boolean): Promise<Array<{ asked: RunId; state: RunState }>>
+  going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   workGrants(grants: WorkGrants): void
@@ -434,6 +435,7 @@ export const runs: Module<RunsHandle> = {
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       stopTogether: store.stopTogether,
+      going: store.going,
       get: (accountId, runId) => store.find(accountId, runId),
       erase: {
         async stop(accountId, waitMs) {

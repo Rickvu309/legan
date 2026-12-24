@@ -785,6 +785,20 @@ const lockSession = (tx: Tx, accountId: AccountId, sessionId: string) => tx.quer
 const earlierOf = (row: RunRow): Before => ({ source: row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id })
 const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock = false) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1${lock ? ' for update' : ''}`, [accountId, sessionId])
 
+const stillAsks = async (q: Queryable, row: RunRow): Promise<boolean> => row.state === 'waiting_input' && (await latestOf(q, row.account_id, row.session_id))?.id === row.id
+
+async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[], lock = false): Promise<Array<{ asked: RunId; row: RunRow }>> {
+  const { rows } = await q.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and (id = any($2) or repeats = any($2)) and turn is null order by n${lock ? ' for update' : ''}`, [accountId, runIds])
+  const newest = new Map<string, RunRow>()
+  for (const row of rows) for (const id of [row.id, row.repeats]) if (id) newest.set(id, row)
+  const going: Array<{ asked: RunId; row: RunRow }> = []
+  for (const asked of runIds) {
+    const row = newest.get(asked)
+    if (row && (LIVE.includes(row.state) || row.state === 'lost' || (await stillAsks(q, row)))) going.push({ asked, row })
+  }
+  return going
+}
+
 const latestBuildOf = (q: Queryable, accountId: AccountId, sessionId: string) => one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and work->>'action' = 'build' order by n desc limit 1`, [accountId, sessionId])
 
 async function buildOf(q: Queryable, accountId: AccountId, { order, attempt }: WorkAttemptRef): Promise<RunView | null> {
@@ -885,7 +899,8 @@ export type Store = {
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
-  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (runId: RunId) => boolean): Promise<RunView[]>
+  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (runId: RunId) => boolean): Promise<Array<{ asked: RunId; state: RunState }>>
+  going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stopTurn(accountId: AccountId, turn: string): Promise<void>
@@ -1585,6 +1600,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return one(db, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null`, [accountId, runId])
   }
 
+  async function stopAsking(tx: Tx, row: RunRow): Promise<void> {
+    const now = clock.now()
+    Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now })
+    await show(tx, row, true)
+    await notice(tx, row, 'inbox-stopped')
+    logFor(row).info('runs.question_stopped', {})
+  }
+
   async function stopRow(tx: Tx, row: RunRow): Promise<void> {
     const now = clock.now()
     if (row.state === 'queued') {
@@ -1602,7 +1625,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (row.work) await rules.grants?.end(tx, row.id)
       await show(tx, row, true)
       logFor(row).info('runs.stop_asked', { lost: true })
-    } else if (row.work && row.state === 'waiting_input' && (await latestOf(tx, row.account_id, row.session_id))?.id === row.id) {
+    } else if (row.work && (await stillAsks(tx, row))) {
       Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now })
       await settle(tx, row)
     }
@@ -1622,12 +1645,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     })
   }
 
-  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (runId: RunId) => boolean): Promise<RunView[]> {
+  const going = async (accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]> => (await goingOf(db, accountId, runIds)).map(({ asked }) => asked)
+
+  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (runId: RunId) => boolean): Promise<Array<{ asked: RunId; state: RunState }>> {
     if (!runIds.length) return []
-    const { rows } = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) and turn is null order by n for update`, [accountId, runIds])
-    const going = rows.filter(row => LIVE.includes(row.state) || row.state === 'lost')
-    for (const row of going) if (stops(row.id)) await stopRow(tx, row)
-    return going.map(view)
+    const { rows: sessions } = await tx.query<{ id: string }>('select distinct session_id as id from runs_runs where account_id = $1 and id = any($2) and turn is null order by id', [accountId, runIds])
+    for (const { id } of sessions) await lockSession(tx, accountId, id)
+    const together = await goingOf(tx, accountId, runIds, true)
+    for (const { asked, row } of together) if (stops(asked)) await (row.state === 'waiting_input' && !row.work ? stopAsking(tx, row) : stopRow(tx, row))
+    return together.map(({ asked, row }) => ({ asked, state: row.state }))
   }
 
   async function placeTurn(accountId: AccountId): Promise<{ waits: TurnWait; chosen: null } | { waits: null; chosen: Choice | null }> {
@@ -2429,6 +2455,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     unfinished,
     stop,
     stopTogether,
+    going,
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,
     stopTurn,

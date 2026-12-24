@@ -17,8 +17,6 @@ type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
 
 type Item = { id: string | null; title: string }
 
-const ACTIVE = new Set(['queued', 'running', 'stopping', 'lost'])
-
 function keepingLines(markdown: string): string {
   let inCode = false
   return markdown.split('\n').map(line => {
@@ -50,22 +48,17 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       `select r.run_id, r.work_item_id from channels_runs r
        where r.account_id = $1 and r.work_item_id is not null
          and exists (select 1 from channels_inbound i where i.run_id = r.run_id and i.channel = any($2))
-         and not exists (select 1 from channels_sends s where s.key in ('channels:reply:' || r.run_id, 'channels:reply:' || r.run_id || ':0'))
        order by r.created_at desc`,
       [accountId, chats],
     )
-    const active: typeof rows = []
-    for (const row of rows) {
-      const run = await work.get(accountId, row.run_id)
-      if (run && ACTIVE.has(run.state)) active.push(row)
-    }
-    const items = [...new Set(active.map(row => row.work_item_id))]
+    const active = new Set(await work.going(accountId, rows.map(row => row.run_id)))
+    const items = [...new Set(rows.flatMap(row => (active.has(row.run_id) ? [row.work_item_id] : [])))]
     const { rows: unstarted } = await db.query<{ item: string | null; payload: unknown; channel: string }>(
       "update channels_inbound set status = 'processed', processed_at = $2 where account_id = $1 and kind = 'step' and status = 'accepted' and claim_token is null returning continues_item_id as item, payload, channel",
       [accountId, clock.now()],
     )
     const released = await steps.letGo(accountId, { items, channels: chats })
-    for (const { run_id } of active) await work.stop(accountId, run_id)
+    await db.tx(tx => work.stopTogether(tx, accountId, [...active], () => true))
     return {
       stopped: await Promise.all(items.map(id => named(accountId, id))),
       letGo: [

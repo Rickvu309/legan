@@ -37,7 +37,7 @@ export function createUndo({ clock, conversation, channels, records, work }: Pic
     const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
     const { rows: others } = await tx.query<{ run_id: string }>('select distinct run_id from channels_inbound where account_id = $1 and run_id = any($2) and not id = any($3)', [accountId, runs, keys])
     const shared = new Set(others.map(row => row.run_id))
-    const states = new Map((await work.stopTogether(tx, accountId, runs, run => !shared.has(run))).map(run => [run.id, run.state]))
+    const states = new Map((await work.stopTogether(tx, accountId, runs, run => !shared.has(run))).map(({ asked, state }) => [asked, state]))
     const undone: Undone[] = []
     for (const { keys: own, item } of steps) {
       const row = rows.find(one => own.includes(one.id))

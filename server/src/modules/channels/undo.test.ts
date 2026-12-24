@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { an, buttonsOn, history, settleAll } from './testing/chatting.ts'
+import { an, buttonsOn, history, settleAll, texts as sentTexts } from './testing/chatting.ts'
 import { postUpdate, signIn } from './testing/support.ts'
 import { talking } from './testing/talking.ts'
 
@@ -210,6 +210,73 @@ test('Legan never says “Stopped” for work that finished, also when both happ
   assert.ok(run)
   await c.computer.finish(run, 'Done.')
   assert.equal(await c.press(late), ENDED)
+})
+
+test('“Not this” and /stop find work that was tried again', async t => {
+  const c = await picking(t)
+  for (const [n, how] of (['press', '/stop'] as const).entries()) {
+    const picked = await c.pick([`Write memo ${n}`])
+    await settleAll(c.s)
+    const [first] = await c.work()
+    assert.ok(first)
+    let last = first
+    for (const [round, error] of ['Disk full', 'Disk full again'].entries()) {
+      await c.computer.fail(last, error)
+      await settleAll(c.s)
+      const { id } = await c.runs.rerun(c.accountId, last.id, { requestId: `again-${n}-${round}` })
+      const next = (await c.work()).find(run => run.id === id)
+      assert.ok(next)
+      last = next
+    }
+    c.telegramCalls.length = 0
+    if (how === 'press') assert.equal(await c.press(picked), 'All right.')
+    else await c.write('/stop')
+    await settleAll(c.s)
+    assert.equal((await c.runs.get(c.accountId, last.id))?.state, 'stopping', how)
+    if (how === 'press') assert.deepEqual(await c.said(), [`Stopping: ISS-1 Write memo 0. ${INSTEAD}`])
+    else assert.ok(sentTexts(c.s).includes('Stopped:\n• ISS-2 Write memo 1'))
+    await c.computer.finish(last, 'Done.')
+    await settleAll(c.s)
+    if (how === 'press') assert.equal(await c.press(picked), ENDED)
+    else assert.equal((await c.onPage(picked.entry)).body.said, ENDED)
+  }
+})
+
+test('“Not this” and /stop end work that waits for an answer, and an answered question is over', async t => {
+  const c = await picking(t)
+  const asks = async (text: string) => {
+    const picked = await c.pick([text])
+    await settleAll(c.s)
+    const [run] = await c.work()
+    assert.ok(run)
+    await c.computer.ask(run, 'Which year?')
+    await settleAll(c.s)
+    assert.equal((await c.runs.get(c.accountId, run.id))?.state, 'waiting_input')
+    return { picked, run }
+  }
+  const one = await asks('Write a memo')
+  assert.equal(await c.press(one.picked), 'All right.')
+  assert.equal((await c.runs.get(c.accountId, one.run.id))?.state, 'stopped')
+  assert.deepEqual(await c.said(), [`Stopped: ISS-1 Write a memo. ${INSTEAD}`])
+  const inbox = (await c.records.list(c.accountId, 'inbox')).map(({ data }) => data?.['outcome'])
+  assert.deepEqual(inbox, ['stopped'])
+  assert.equal(await c.press(one.picked), ENDED)
+
+  const two = await asks('Write a letter')
+  c.telegramCalls.length = 0
+  await c.write('/stop')
+  await settleAll(c.s)
+  assert.ok(sentTexts(c.s).includes('Stopped:\n• ISS-2 Write a letter'))
+  assert.equal((await c.runs.get(c.accountId, two.run.id))?.state, 'stopped')
+  assert.deepEqual(await c.work(), [])
+
+  const three = await asks('Draw a plan')
+  const next = await c.runs.answer(c.accountId, three.run.id, { text: '2026', requestId: 'app-answer' })
+  const [answered] = await c.work()
+  assert.equal(answered?.id, next.id)
+  await c.computer.finish(answered, 'Done.')
+  assert.equal(await c.press(three.picked), ENDED)
+  assert.equal((await c.runs.get(c.accountId, three.run.id))?.state, 'waiting_input')
 })
 
 test('while the server is starting the work the button asks for a moment and then works', async t => {
