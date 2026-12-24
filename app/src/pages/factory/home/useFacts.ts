@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useStore } from '../../../lib/store.ts'
 import { belongsTo } from '../documents/model.ts'
 import { useEvery, useRecords } from '../kit/useEdits.ts'
+import { useTestResults } from '../tests/sending.ts'
 import type { HomeFacts } from './home.ts'
 
 const NONE: never[] = []
@@ -16,7 +17,7 @@ export function useFacts(project: string): HomeFacts {
   const everyOrder = useEvery('workOrders', project)
   const everyRun = useEvery('testRuns', project)
   const lessons = useStore(s => s.guidanceNotes) ?? NONE
-  const testResults = useStore(s => s.testResults) ?? NONE
+  const testResults = useTestResults()
   const feedback = useRecords('feedback', project)
   const themes = useRecords('feedbackThemes', project)
   const attempts = useStore(s => s.workAttempts) ?? NONE

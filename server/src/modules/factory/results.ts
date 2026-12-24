@@ -1,0 +1,105 @@
+import { z } from 'zod'
+import { HttpError, newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import type { TestResult } from '../../../../shared/index.ts'
+import type { Mutation, Policy, WorkspaceHandle } from '../workspace/index.ts'
+import { longText, recordId } from './content.ts'
+import { ORIGIN, type FactoryStore } from './store.ts'
+
+type Taken = Awaited<ReturnType<NonNullable<Policy['takes']>>>
+type Applied = Extract<Taken, { status: 'applied' }>
+
+const steps = z.array(z.object({ id: recordId, action: longText, expected: longText })).max(200)
+const file = z.object({ fileId: z.string().min(1).max(200), name: z.string().max(1000), size: z.number().nonnegative() })
+
+export const sentResult = z.object({
+  id: recordId,
+  run: recordId,
+  case: recordId,
+  status: z.enum(['untested', 'passed', 'failed', 'blocked', 'skipped']),
+  step: recordId.nullish(),
+  note: longText.default(''),
+  files: z.array(file).max(50).default([]),
+  tested: z.object({ title: z.string().max(1000), preconditions: longText, steps, criterion: z.string().max(2000).nullish() }),
+  after: z.array(recordId).max(200).default([]),
+  undoes: recordId.optional(),
+  recordedAt: z.iso.datetime(),
+}).refine(one => !one.undoes || one.status === 'untested', 'Only an untested result takes another one back.')
+
+export type SentResult = z.infer<typeof sentResult>
+
+export type Results = {
+  add(tx: Tx, accountId: AccountId, input: SentResult): Promise<TestResult>
+  isUndone(tx: Tx, accountId: AccountId, id: string): Promise<boolean>
+  take(tx: Tx, accountId: AccountId, mutation: Mutation): Promise<Taken>
+}
+
+const refused = (reason: Extract<Taken, { status: 'refused' }>['reason']): Taken => ({ status: 'refused', reason })
+
+export function createResults({ platform, records, store }: { platform: Pick<Platform, 'clock'>; records: WorkspaceHandle; store: FactoryStore }): Results {
+  const read = async (tx: Tx, accountId: AccountId, id: string): Promise<TestResult | null> => {
+    const found = await records.get(accountId, 'testResults', id, { tx })
+    return found?.data ? { ...found.data, id } : null
+  }
+
+  const insert = async (tx: Tx, accountId: AccountId, result: TestResult): Promise<Applied> => {
+    const [made] = await records.mutate(accountId, ORIGIN, [{ mutationId: `factory:${newId('req', platform.clock.now().getTime())}`, collection: 'testResults', id: result.id, op: 'put', data: result }], { tx })
+    if (made?.status === 'refused' && made.reason === 'too_large') throw new HttpError(413, 'too_large', 'This is too large to save. Write less.')
+    if (made?.status !== 'applied') throw new Error(`The factory could not write a test result: ${made?.status ?? 'no result'}`)
+    return { status: 'applied', seq: made.seq, record: made.record }
+  }
+
+  const isUndone: Results['isUndone'] = async (tx, accountId, id) => (await records.list(accountId, 'testResults', { tx, fields: ['undoes'] })).some(one => one.data?.undoes === id)
+
+  const make = async (tx: Tx, accountId: AccountId, input: SentResult): Promise<Applied> => {
+    const run = await store.read(accountId, 'testRuns', input.run, tx)
+    const testCase = await store.read(accountId, 'testCases', input.case, tx)
+    if (!run || !testCase || run.data.project !== testCase.data.project || !run.data.cases.includes(input.case)) throw new HttpError(422, 'case_not_in_run', 'This test case is not in that test run. Add it, then record the result again.')
+    if (run.data.archivedAt) throw new HttpError(409, 'run_archived', `${run.data.key} is archived.`)
+    if (run.data.completedAt) throw new HttpError(409, 'run_ended', `${run.data.key} has ended.`)
+    if (input.undoes) {
+      const before = await read(tx, accountId, input.undoes)
+      if (!before || before.undoes || before.run !== input.run || before.case !== input.case || (await isUndone(tx, accountId, before.id))) throw new HttpError(422, 'nothing_to_undo', 'There is no such result to take back.')
+    }
+    const { step = null, tested, ...rest } = input
+    const { criterion, ...words } = tested
+    const { undoes, ...more } = rest
+    return insert(tx, accountId, {
+      ...more, ...(undoes && { undoes }), step, tested: { ...words, ...(criterion !== undefined && { criterion }) }, project: run.data.project, at: platform.clock.now().toISOString(), by: accountId,
+    })
+  }
+
+  const tryMake = async (tx: Tx, accountId: AccountId, input: SentResult): Promise<Taken> => {
+    try {
+      return await make(tx, accountId, input)
+    } catch (error) {
+      if (error instanceof HttpError) return refused(error.code === 'too_large' ? 'too_large' : 'server_owned')
+      throw error
+    }
+  }
+
+  return {
+    async add(tx, accountId, input) {
+      await records.mutate(accountId, ORIGIN, [], { tx })
+      const kept = await read(tx, accountId, input.id)
+      if (!kept) return (await make(tx, accountId, input)).record.data as TestResult
+      if (kept.run === input.run && kept.case === input.case) return kept
+      throw new HttpError(409, 'result_exists', 'Another result already uses this id. Record it again.')
+    },
+    isUndone,
+    async take(tx, accountId, m) {
+      const known = await read(tx, accountId, m.id)
+      if (m.op === 'delete') {
+        if (!known) return refused('not_found')
+        if (await isUndone(tx, accountId, m.id)) return refused('deleted')
+        const { run, case: of, tested } = known
+        const now = platform.clock.now()
+        const undo = sentResult.safeParse({ id: newId('tsr', now.getTime()), run, case: of, status: 'untested', tested, after: [m.id], undoes: m.id, recordedAt: now.toISOString() })
+        const taken = undo.success ? await tryMake(tx, accountId, undo.data) : refused('server_owned')
+        return taken.status === 'applied' ? refused('deleted') : taken
+      }
+      if (known || m.op !== 'put') return refused('server_owned')
+      const input = sentResult.safeParse({ ...m.data, id: m.id })
+      return input.success ? tryMake(tx, accountId, input.data) : refused('invalid_mutation')
+    },
+  }
+}

@@ -8,7 +8,7 @@ export type Counts = Record<TestStatus, number>
 
 type ByCase = ReadonlyMap<string, readonly TestResult[]>
 
-export type Results = { run(id: string): ByCase; case(id: string): readonly TestResult[] }
+export type Results = { run(id: string): ByCase; case(id: string): readonly TestResult[]; history(id: string): readonly TestResult[] }
 
 const NONE: readonly TestResult[] = []
 const NO_CASES: ByCase = new Map()
@@ -19,7 +19,9 @@ function newestFirst(a: TestResult, b: TestResult): number {
   return b.recordedAt.localeCompare(a.recordedAt) || b.id.localeCompare(a.id)
 }
 
-export const whenOf = (result: TestResult): string => result.at ?? result.recordedAt
+export const keptAt = (result: TestResult): string => result.at ?? result.recordedAt
+
+export const whenOf = (result: TestResult): string => (result.at && result.at < result.recordedAt ? result.at : result.recordedAt)
 
 const headsOf = (list: readonly TestResult[]): TestResult[] => {
   const replaced = new Set(list.flatMap(one => one.after ?? []))
@@ -46,16 +48,20 @@ export function resultsOf(list: readonly TestResult[]): Results {
   if (before) return before
   const runs = new Map<string, Map<string, TestResult[]>>()
   const cases = new Map<string, TestResult[]>()
+  const history = new Map<string, TestResult[]>()
+  const undone = new Set(list.flatMap(one => one.undoes ?? []))
   for (const result of list) cases.set(result.case, [...(cases.get(result.case) ?? []), result])
   for (const [id, found] of cases) {
-    const ordered = inOrder(found)
+    const all = inOrder(found)
+    const ordered = all.filter(one => !one.undoes && !undone.has(one.id))
+    history.set(id, all)
     cases.set(id, ordered)
     for (const result of ordered) {
       const run = runs.get(result.run) ?? new Map<string, TestResult[]>()
       runs.set(result.run, run.set(id, [...(run.get(id) ?? []), result]))
     }
   }
-  const results: Results = { run: id => runs.get(id) ?? NO_CASES, case: id => cases.get(id) ?? NONE }
+  const results: Results = { run: id => runs.get(id) ?? NO_CASES, case: id => cases.get(id) ?? NONE, history: id => history.get(id) ?? NONE }
   known.set(list, results)
   return results
 }

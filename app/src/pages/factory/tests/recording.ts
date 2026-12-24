@@ -7,6 +7,7 @@ import { getState } from '../../../lib/store.ts'
 import { forgetEvidence } from './evidence.ts'
 import { RESULT } from './marks.tsx'
 import { nextToTest, resultsOf, type Orders } from './model.ts'
+import { testResults } from './sending.ts'
 import { recordResult, runPath, takeBack, type Outcome } from './store.ts'
 
 export type ResultDraft = { status: TestStatus; step: string | null; note: string; away?: boolean }
@@ -36,7 +37,7 @@ export const startDraft = (run: string, testCase: string, status: TestStatus): v
 }
 
 export function goToNext(run: TestRun, testCase: TestCase, orders: Orders): void {
-  const next = nextToTest(run, resultsOf(getState().testResults ?? []), orders, testCase.id)
+  const next = nextToTest(run, resultsOf(testResults()), orders, testCase.id)
   navigate(runPath(run, getState().testCases?.find(one => one.id === next)), { replace: true })
 }
 
