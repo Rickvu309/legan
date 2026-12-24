@@ -18,6 +18,8 @@ import { groupOf, writeLlms } from './llms.mjs'
 import { writeOgImages } from './og.mjs'
 import { checkPageFiles, writeSeo } from './seo.mjs'
 import { indexSearch } from './search.mjs'
+import { headersFile } from './routing.mjs'
+import { HEADER_RULES } from '../worker/headers.js'
 
 export const ORIGIN = 'https://docs.legan.app'
 
@@ -147,6 +149,7 @@ export async function buildSite({ quiet = false, kit = false, open = OPEN } = {}
   for (const message of warnings) console.warn('warning: ' + message)
   if (broken.length) throw new Error('Broken internal links:\n  ' + broken.join('\n  '))
   await indexSearch(dist)
+  writeFileSync(join(dist, '_headers'), headersFile(HEADER_RULES))
 
   log(`Built ${tree.pages.length} pages to ${dist} in ${Math.round(performance.now() - started)} ms`)
   return { tree, assets, warnings }
