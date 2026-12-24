@@ -1,10 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { saveDraft } from '../../../lib/drafts.ts'
-import { getState, patch } from '../../../lib/store.ts'
+import { getState, patch, update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
+import { sampleOrder } from '../work-orders/samples.ts'
 import { SAFE_AFTER_MS } from './useBuild.tsx'
 import { ORDER, THERE, at, attempt, check, evidence, review, show, type Scene } from './samples.ts'
 
@@ -66,6 +67,29 @@ export const BuildOffline: Story = {
     await waitFor(() => expect(attempts()).toHaveLength(1))
   },
 }
+
+const waitsFor = (stage: 'ready' | 'canceled', asks: RegExp): Story => ({
+  ...page('/work-order/WO-1', { setup: () => {
+    show({ stage: 'ready', order: { blockedBy: ['wor-2'] } })
+    update(s => ({ workOrders: [...s.workOrders!, sampleOrder(2, stage)] }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    const build = await next.findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    await userEvent.click(build)
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Build WO-1 before what it waits for?' }))
+    await waitFor(() => expect(dialog.getByText(asks)).toBeVisible())
+    await expect(attempts()).toHaveLength(0)
+    await userEvent.click(dialog.getByRole('button', { name: 'Build anyway' }))
+    await waitFor(() => expect(attempts()).toHaveLength(1))
+    await expect(attempts()[0]!.startedBefore).toEqual(['wor-2'])
+  },
+})
+
+export const BuildAnyway: Story = { ...waitsFor('ready', /isn’t delivered yet/), name: 'Build anyway starts a work order before the one it waits for' }
+
+export const BuildAnywayAfterACancel: Story = { ...waitsFor('canceled', /WO-1 waits for WO-2/), name: 'A work order that waits for a canceled one asks before it starts' }
 
 export const Blocked: Story = {
   ...scene({ stage: 'ready', computers: { status: 'offline' } }),

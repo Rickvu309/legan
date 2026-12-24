@@ -1,0 +1,396 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { startModules, type ModuleHandle } from '../../platform/index.ts'
+import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
+import { reviewLimitOf } from './line.ts'
+import { withFactory } from './testing/bench.ts'
+import { orderIn, setupPresses } from './testing/presses.ts'
+
+type Bench = Awaited<ReturnType<typeof setupPresses>>
+
+const start = (s: Bench, id: string, extra: Record<string, unknown> = {}) => s.post<{ attempt: { startedBefore?: string[] } }>(`/factory/work-orders/${id}/attempts`, { pick: s.pick, ...extra })
+const codeOf = ({ status, body }: { status: number; body: { error?: { code: string } } }) => [status, body.error?.code]
+const messageOf = ({ body }: { body: object }) => (body as { error?: { message: string } }).error?.message
+const mergeOf = (...orders: string[]) => ({ kind: 'merge', orders })
+
+test('a work order that waits for another is refused, names it, and starts when the person says anyway', async () => {
+  const s = await setupPresses()
+  const other = await s.add()
+  const id = await s.add([s.id, other])
+  const refused = await start(s, id)
+  assert.deepEqual(codeOf(refused), [409, 'work_order_waits'])
+  assert.equal(messageOf(refused), 'WO-3 waits for WO-1 and WO-2 to be merged.')
+  assert.equal((await s.orderOf(id)).data.attempts, 0)
+  assert.equal((await start(s, id, { anyway: true })).status, 200)
+  assert.deepEqual((await s.attemptOf(id))?.startedBefore, [s.id, other])
+  const [run] = await s.desk.claim()
+  assert.ok(run)
+  await s.done(run)
+  assert.deepEqual((await s.attemptOf(id))?.startedBefore, [s.id, other])
+  assert.equal((await start(s, other, { anyway: true })).status, 200)
+  assert.equal((await s.attemptOf(other))?.startedBefore, undefined)
+})
+
+test('a blocker that was canceled, archived or closed on GitHub is not merged, and the refusal says so', async () => {
+  const s = await setupPresses()
+  const [canceled, archived] = [await s.add(), await s.add()]
+  const id = await s.add([s.id, canceled, archived])
+  await s.post(`/factory/work-orders/${canceled}/cancel`)
+  await s.sync(s.person, { mutationId: 'archive', collection: 'workOrders', id: archived, op: 'patch', data: { archivedAt: '2026-01-01T00:00:00.000Z' } })
+  await s.see(await s.open(), 'closed')
+  assert.equal(messageOf(await start(s, id)), 'WO-4 waits for WO-1, WO-2, and WO-3, which ended without a merge.')
+  const { body } = await s.pressAll([id])
+  assert.deepEqual([body.press.waiting, await s.why(id)], [[id], { kind: 'not_merged', order: s.id }])
+})
+
+test('one press starts what waits on nothing, puts the rest in line, and says why the others can’t start', async () => {
+  const s = await setupPresses()
+  const free = await s.add()
+  const waits = await s.add([free])
+  const draft = (await s.post<{ workOrder: { id: string } }>('/factory/work-orders', { project: 'portal', title: 'Not ready' })).body.workOrder.id
+  const { body } = await s.pressAll([waits, free, draft, free])
+  assert.deepEqual([body.press.started, body.press.waiting], [[free], [waits]])
+  assert.deepEqual(body.press.refused.map(({ order, reason, text }) => [order, reason, text]), [[draft, 'work_order_draft', 'Mark WO-4 ready before you build it.']])
+  const { line } = (await s.orderOf(waits)).data
+  assert.deepEqual([line?.press, line?.why], [body.press.id, mergeOf(free)])
+  assert.deepEqual([(await s.orderOf(free)).data.line ?? null, (await s.orderOf(draft)).data.line ?? null], [null, null])
+  assert.equal((await s.desk.claim()).length, 1)
+})
+
+test('after the last merge a waiting order starts by itself, once, with the pick of its press', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  const delivery = await s.open()
+  assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', mergeOf(s.id)])
+  await s.see(delivery, 'merged')
+  const order = (await s.orderOf(id)).data
+  assert.deepEqual([order.stage, order.line, order.attempts], ['queued', null, 1])
+  const attempt = await s.attemptOf(id)
+  assert.deepEqual([attempt?.target.account, attempt?.target.model, attempt?.startedBefore], [s.desk.account, 'haiku', undefined])
+  await s.look()
+  await s.look()
+  assert.equal((await s.orderOf(id)).data.attempts, 1)
+  assert.ok((await s.pressRows())[0]?.ended_at)
+})
+
+test('a pull request closed without a merge starts nothing and says so, until the person builds it anyway', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  await s.see(await s.open(), 'closed')
+  await s.look()
+  assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', { kind: 'not_merged', order: s.id }])
+  assert.deepEqual(await s.desk.claim(), [])
+  assert.equal((await start(s, id, { anyway: true })).status, 200)
+  assert.deepEqual([(await s.orderOf(id)).data.line, (await s.attemptOf(id))?.startedBefore], [null, [s.id]])
+})
+
+test('the same press sent twice, or many times at once, starts each order once and answers the same', async () => {
+  const s = await setupPresses()
+  const all = [await s.add(), await s.add()]
+  const waits = await s.add([s.id])
+  const answers = await Promise.all(Array.from({ length: 4 }, () => s.call<{ press: { id: string } }>(s.person, 'POST', '/factory/presses', { requestId: 'one', project: 'portal', orders: [...all, waits], pick: s.pick })))
+  for (const answer of answers) assert.deepEqual(answer, answers[0])
+  assert.equal((await s.pressRows()).length, 1)
+  assert.deepEqual(await Promise.all(all.map(async id => (await s.orderOf(id)).data.attempts)), [1, 1])
+})
+
+test('a press cut off anywhere leaves nothing behind, and the same press again does all of it', async () => {
+  const s = await setupPresses()
+  const [free, second] = [await s.add(), await s.add()]
+  const waits = await s.add([s.id])
+  const before = await s.records.snapshot(s.person.accountId)
+  const go = () => s.call<{ press: { started: string[]; waiting: string[] } }>(s.person, 'POST', '/factory/presses', { requestId: 'cut', project: 'portal', orders: [free, waits, second], pick: s.pick })
+  for (const at of ['insert into factory_attempts', 'savepoint factory_press', 'insert into factory_presses', 'insert into factory_requests']) {
+    assert.equal((await s.crashAt(at, go)).status, 500, at)
+    assert.deepEqual(await s.records.snapshot(s.person.accountId), before, at)
+    assert.deepEqual(await s.pressRows(), [], at)
+  }
+  assert.deepEqual((await go()).body.press.started, [free, second])
+  assert.equal((await s.desk.claim()).length, 2)
+})
+
+test('a server that stops between the merge and the start loses nothing, and two servers that look at once start the order once', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  const delivery = await s.open()
+  await s.crashAt('insert into factory_attempts', () => s.see(delivery, 'merged'))
+  assert.deepEqual([await s.stage(id), (await s.orderOf(id)).data.attempts], ['ready', 0])
+  const other = await s.secondServer()
+  await Promise.all([other.look(), s.look(), other.look()])
+  assert.deepEqual([await s.stage(id), (await s.orderOf(id)).data.attempts], ['queued', 1])
+  assert.equal((await s.desk.claim()).length, 1)
+})
+
+test('with three results in review a new press is refused and records nothing, and anyway goes on', async () => {
+  const s = await setupPresses()
+  await s.review(3)
+  const id = await s.add()
+  const before = await s.pressRows()
+  const refused = await s.pressAll([id])
+  assert.deepEqual(codeOf(refused), [409, 'reviews_waiting'])
+  assert.match(messageOf(refused) ?? '', /^3 results wait/)
+  assert.deepEqual(await s.pressRows(), before)
+  assert.deepEqual((await s.pressAll([id], { anyway: true })).body.press.started, [id])
+})
+
+test('an order in line holds while three results wait, and starts when one is decided, without a note that it started early', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id], { anyway: true })
+  const [first] = await s.review(3)
+  await s.see(await s.open(), 'merged')
+  assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', { kind: 'reviews', count: 3 }])
+  assert.equal((await s.decide(first ?? '')).status, 200)
+  assert.equal(await s.stage(id), 'queued')
+  assert.equal((await s.attemptOf(id))?.startedBefore, undefined)
+})
+
+test('two orders freed by one merge don’t both take the last review place: the one pressed first starts', async () => {
+  const s = await setupPresses()
+  const [later, sooner] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([sooner, later])
+  await s.review(2)
+  await s.see(await s.open(), 'merged')
+  assert.deepEqual([await s.stage(sooner), await s.stage(later), await s.why(later)], ['queued', 'ready', { kind: 'reviews', count: 2 }])
+  const [run] = await s.desk.claim()
+  assert.ok(run)
+  await s.desk.report(run, [{ seq: 1, type: 'failed', error: 'x' }])
+  assert.equal(await s.stage(later), 'queued')
+})
+
+test('the project says how many results may wait, from 1 to 20, and anything else means three', async () => {
+  assert.deepEqual([undefined, null, 1, 20, 0, 21, 2.5, '5'].map(reviewLimit => reviewLimitOf({ reviewLimit })), [3, 3, 1, 20, 3, 3, 3, 3])
+  const s = await setupPresses()
+  await s.review(1)
+  const id = await s.add()
+  await s.limit(1)
+  assert.deepEqual(codeOf(await s.pressAll([id])), [409, 'reviews_waiting'])
+  await s.limit(2)
+  assert.equal((await s.pressAll([id])).status, 200)
+})
+
+test('five orders on a computer that takes two are never more than two at once, and a failed build frees its place', async () => {
+  const s = await setupPresses()
+  const all: string[] = []
+  for (let i = 0; i < 5; i++) all.push(await s.add())
+  assert.deepEqual((await s.pressAll(all)).body.press.started, all)
+  const running = await s.desk.claim()
+  assert.deepEqual(running.map(orderIn), all.slice(0, 2))
+  for (const spec of running) await s.desk.report(spec, [{ seq: 1, type: 'started' }])
+  assert.deepEqual(await s.desk.claim(running.map(one => one.id)), [])
+  const [failing, staying] = running
+  assert.ok(failing && staying)
+  await s.desk.report(failing, [{ seq: 2, type: 'failed', error: 'x' }])
+  const third = await s.desk.claim([staying.id])
+  assert.deepEqual(third.map(orderIn), [all[2]])
+  assert.deepEqual(await s.desk.claim([staying.id, ...third.map(one => one.id)]), [])
+})
+
+test('an order whose pick can’t run stays in line with the reason, and trying again writes nothing until the reason changes', async () => {
+  const s = await setupPresses()
+  const laptop = await s.computer(s.person, 'Laptop')
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  const delivery = await s.open()
+  await s.see(delivery, 'open')
+  assert.equal((await s.request(`/api/machines/${s.desk.machineId}/accounts/${s.desk.account}`, { method: 'DELETE', headers: s.person.headers })).status, 204)
+  await s.see(delivery, 'merged')
+  const held = await s.why(id)
+  assert.deepEqual([held?.kind, held?.kind === 'refused' && held.reason], ['refused', 'account_disconnected'])
+  const written = async () => (await s.records.snapshot(s.person.accountId)).records.filter(one => one.collection !== 'computers')
+  const before = await written()
+  for (let i = 0; i < 2; i++) {
+    await s.minuteLater()
+    assert.ok(await s.countQueries(s.look) > 3)
+  }
+  assert.deepEqual(await written(), before)
+  assert.equal(await s.attemptOf(id), undefined)
+  assert.deepEqual(await laptop.claim(), [])
+})
+
+const refusedThenAllowed = async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  const delivery = await s.open()
+  s.mayBuild(s.person, false)
+  await s.see(delivery, 'merged')
+  const held = await s.why(id)
+  assert.equal(held?.kind === 'refused' && held.reason, 'build_not_open')
+  s.mayBuild(s.person, true)
+  return { s, id, delivery }
+}
+
+test('the timer tries a refused order once a minute, and leaves the account alone in between', async () => {
+  const { s, id } = await refusedThenAllowed()
+  s.platform.clock.advance(50_000)
+  await s.desk.claim()
+  assert.equal(await s.countQueries(s.look), 0)
+  assert.equal(await s.stage(id), 'ready')
+  s.platform.clock.advance(10_000)
+  await s.look()
+  assert.equal(await s.stage(id), 'queued')
+})
+
+test('a change tries a refused order at once, without the minute', async () => {
+  const { s, id, delivery } = await refusedThenAllowed()
+  await s.look()
+  assert.equal(await s.stage(id), 'ready')
+  assert.equal((await s.post(`/factory/deliveries/${delivery}/refresh`)).status, 200)
+  assert.equal(await s.stage(id), 'queued')
+})
+
+test('every later start asks again who may build, the switch, the text and the computer', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  const delivery = await s.open()
+  s.mayBuild(s.person, false)
+  await s.see(delivery, 'merged')
+  const reason = async () => {
+    await s.minuteLater()
+    await s.look()
+    const held = await s.why(id)
+    return held?.kind === 'refused' && held.reason
+  }
+  assert.equal(await reason(), 'build_not_open')
+  s.mayBuild(s.person, true)
+  await s.turn(s.person, false)
+  assert.equal(await reason(), 'factory_off')
+  await s.turn(s.person, true)
+  const criteria = (await s.orderOf(id)).data.criteria
+  await s.sync(s.person, { mutationId: 'empty', collection: 'workOrders', id, op: 'patch', data: { criteria: [] } })
+  assert.equal(await reason(), 'criteria_required')
+  await s.sync(s.person, { mutationId: 'filled', collection: 'workOrders', id, op: 'patch', data: { criteria } })
+  await s.machines.setPaused(s.person.accountId, s.desk.machineId, true)
+  assert.equal(await reason(), 'machine_paused')
+  assert.deepEqual([await s.attemptOf(id), (await s.orderOf(id)).data.attempts], [undefined, 0])
+  await s.machines.setPaused(s.person.accountId, s.desk.machineId, false)
+  await s.minuteLater()
+  await s.look()
+  assert.equal(await s.stage(id), 'queued')
+})
+
+test('a new press takes over an order in line with its own pick, and leaves the others to the old press', async () => {
+  const s = await setupPresses()
+  const [taken, left] = [await s.add([s.id]), await s.add([s.id])]
+  const first = (await s.pressAll([taken, left])).body.press
+  s.platform.clock.advance(1000)
+  const second = (await s.pressAll([taken], { pick: { ...s.pick, model: 'opus' } })).body.press
+  assert.deepEqual([second.started, second.waiting, second.refused], [[], [taken], []])
+  assert.deepEqual([(await s.orderOf(taken)).data.line?.press, (await s.orderOf(left)).data.line?.press], [second.id, first.id])
+  await s.see(await s.open(), 'merged')
+  assert.deepEqual([(await s.attemptOf(taken))?.target.model, (await s.attemptOf(left))?.target.model], ['opus', 'haiku'])
+  assert.deepEqual([(await s.orderOf(taken)).data.attempts, (await s.orderOf(left)).data.attempts], [1, 1])
+})
+
+test('a press without a pick keeps what the rule chose then, also when another source becomes the first choice', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id], { pick: undefined })
+  const [row] = await s.pressRows()
+  assert.equal(row?.pick, null)
+  assert.deepEqual(((row?.waiting ?? []) as { pick: { machine: string } }[]).map(one => one.pick.machine), [s.desk.machineId])
+  await s.computer(s.person, 'Laptop')
+  const delivery = await s.open()
+  s.mayBuild(s.person, false)
+  await s.see(delivery, 'merged')
+  await s.machines.setPaused(s.person.accountId, s.desk.machineId, true)
+  s.mayBuild(s.person, true)
+  await s.minuteLater()
+  await s.look()
+  const held = await s.why(id)
+  assert.equal(held?.kind === 'refused' && held.reason, 'machine_paused')
+  await s.machines.setPaused(s.person.accountId, s.desk.machineId, false)
+  await s.minuteLater()
+  await s.look()
+  assert.equal((await s.attemptOf(id))?.target.machineName, 'Desk')
+})
+
+test('canceling, archiving, going back to draft and leaving take an order out of the line for good', async () => {
+  const s = await setupPresses()
+  const ids = [await s.add([s.id]), await s.add([s.id]), await s.add([s.id]), await s.add([s.id])] as const
+  const [canceled, draft, archived, leaves] = ids
+  await s.pressAll([...ids])
+  await s.post(`/factory/work-orders/${canceled}/cancel`)
+  await s.post(`/factory/work-orders/${draft}/draft`)
+  await s.sync(s.person, { mutationId: 'away', collection: 'workOrders', id: archived, op: 'patch', data: { archivedAt: '2026-01-01T00:00:00.000Z' } })
+  const left = await s.post<{ workOrder: { line: null } }>(`/factory/work-orders/${leaves}/leave-line`)
+  assert.deepEqual([left.status, left.body.workOrder.line], [200, null])
+  for (const id of ids) assert.equal((await s.orderOf(id)).data.line, null, id)
+  await s.post(`/factory/work-orders/${canceled}/reopen`)
+  await s.post(`/factory/work-orders/${draft}/ready`)
+  await s.sync(s.person, { mutationId: 'back', collection: 'workOrders', id: archived, op: 'patch', data: { archivedAt: null } })
+  await s.see(await s.open(), 'merged')
+  assert.deepEqual(await Promise.all(ids.map(s.stage)), ['ready', 'ready', 'ready', 'ready'])
+  assert.ok((await s.pressRows())[0]?.ended_at)
+})
+
+test('stop all stops what runs and what is queued, empties the line and leaves a delivery alone', async () => {
+  const s = await setupPresses()
+  const [running, queued] = [await s.add(), await s.add()]
+  const waits = await s.add([s.id])
+  await s.pressAll([running, queued, waits])
+  const claimed = await s.desk.claim()
+  const first = claimed.find(one => orderIn(one) === running)
+  assert.ok(first)
+  await s.desk.report(first, [{ seq: 1, type: 'started' }])
+  await s.deliver('d1')
+  const ask = () => s.settle(s.call<{ stopped: string[]; removed: string[] }>(s.person, 'POST', '/factory/projects/portal/stop-all', { requestId: 'stop' }))
+  const { status, body } = await ask()
+  assert.deepEqual([status, body.stopped.toSorted(), body.removed], [200, [running, queued].toSorted(), [waits]])
+  assert.deepEqual([(await s.attemptOf(running))?.state, (await s.orderOf(waits)).data.line], ['stopping', null])
+  assert.notEqual((await s.attemptOf(queued))?.state, 'queued')
+  assert.deepEqual([(await s.delivery())?.state, await s.stage(s.id)], ['queued', 'delivering'])
+  assert.deepEqual((await ask()).body, body)
+})
+
+test('the page can’t write a place in the line', async () => {
+  const s = await setupPresses()
+  const id = await s.add()
+  const written = await s.sync(s.person, { mutationId: 'forged', collection: 'workOrders', id, op: 'patch', data: { line: { press: 'prs_1', at: '2026-01-01T00:00:00.000Z', why: mergeOf() } } })
+  assert.deepEqual([written?.status, written?.status === 'refused' && written.reason], ['refused', 'server_owned'])
+})
+
+test('another person’s order or project is not there, and an order of another project isn’t either', async () => {
+  const s = await setupPresses()
+  const id = await s.add()
+  const other = await s.someone('binh@example.com', 'site')
+  assert.deepEqual(codeOf(await s.pressAll([id], {}, other)), [404, 'project_not_found'])
+  assert.deepEqual(codeOf(await s.pressAll([id], { project: 'site' }, other)), [404, 'not_found'])
+  assert.deepEqual(codeOf(await s.post('/factory/projects/portal/stop-all', {}, other)), [404, 'project_not_found'])
+  assert.deepEqual(codeOf(await s.post(`/factory/work-orders/${id}/leave-line`, {}, other)), [404, 'not_found'])
+  assert.deepEqual(codeOf(await s.pressAll([id, 'wor_none'])), [404, 'not_found'])
+  await s.sync(s.person, { mutationId: 'project-two', collection: 'projects', id: 'two', op: 'put', data: { id: 'two', name: 'Two' } })
+  assert.deepEqual(codeOf(await s.pressAll([id], { project: 'two' })), [404, 'not_found'])
+  assert.equal((await s.pressRows()).length, 0)
+  s.mayBuild(s.person, false)
+  assert.deepEqual(codeOf(await s.pressAll([id])), [403, 'build_not_open'])
+  assert.equal(await s.stage(id), 'ready')
+})
+
+test('an account that is being erased starts nothing from its line, and none of its presses stay', async t => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  s.mayBuild(s.person, false)
+  await s.see(await s.open(), 'merged')
+  s.mayBuild(s.person, true)
+  await s.minuteLater()
+  const own = await testPlatform({ database: s.platform.database })
+  t.after(() => own.close())
+  const handles = startModules(withFactory(), own)
+  const { accountId } = s.person
+  let tries: unknown
+  const looks: ModuleHandle = { erase: { async stop() {
+    await s.look()
+    tries = (await s.records.get(accountId, 'workOrders', id))?.data?.attempts
+  } } }
+  await eraseAccount({ db: own.db, log: own.log, files: s.platform.files }, [...handles, looks], accountId, { settleMs: 0, stopMs: 0 })
+  await s.look()
+  assert.equal(tries, 0)
+  assert.equal((await countAccount(own, handles, accountId)).rows['factory_presses'], undefined)
+})

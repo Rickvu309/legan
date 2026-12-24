@@ -155,7 +155,7 @@ const standIns = {
     linkWork(from, make, record.id)
     return record
   },
-  startAttempt: (id, { requestId, machine, account, model, answer }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer)),
+  startAttempt: (id, { requestId, machine, account, model, answer, anyway }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway)),
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
   decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),

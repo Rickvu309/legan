@@ -101,6 +101,14 @@ type Planning = {
   order?: number
 }
 
+export type LineReason =
+  | { kind: 'merge'; orders: string[] }
+  | { kind: 'not_merged'; order: string }
+  | { kind: 'reviews'; count: number }
+  | { kind: 'refused'; reason: string; text: string }
+
+export type WorkLine = { press: string; at: string; why: LineReason }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -114,6 +122,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestAttempt: string | null
   acceptedAttempt: string | null
   latestDelivery: string | null
+  line?: WorkLine | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -260,6 +269,7 @@ export type WorkAttempt = {
   checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
   answers?: WorkAnswer[]
+  startedBefore?: string[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
   summary: string | null

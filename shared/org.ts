@@ -165,6 +165,7 @@ export type Project = {
   starred?: boolean
   unsubscribed?: boolean
   reminder?: ProjectReminder | null
+  reviewLimit?: number
 }
 
 export type InitiativeStatus = 'planned' | 'active' | 'completed' | 'canceled'
