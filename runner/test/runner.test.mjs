@@ -211,6 +211,7 @@ test('asked to look, the runner checks agents, settings, sandbox, repositories a
 
 test('a model list that arrives after a newer look changes nothing', UNIX, async t => {
   fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'hang')
+  fakeEnv(t, 'CODEX_API_KEY', 'made-up-key')
   const modelListMs = 2000
   const { backend, settings, lookedAt, look, start } = await lookable(t, { modelListMs })
   start()
