@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { devNull, homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { AGENTS, questionOf } from './agents.mjs'
@@ -82,8 +82,7 @@ async function startingPoint(repo, from, signal, log) {
   return { base, start: from }
 }
 
-const SHOW = `rm -rf .git && git init -q --template= --object-format="$FORMAT" . && printf '%s\\n' "$OBJECTS" > .git/objects/info/alternates && { [ ! -f "$OWN/shallow" ] || cp "$OWN/shallow" .git/shallow; } &&
-{ [ -z "$ONTO" ] || printf '%s\\n^%s\\n' "$AT" "$ONTO" | git --git-dir="$OWN" pack-objects -q --revs --stdout | git unpack-objects -q; } &&
+const SHOW = `rm -rf .git && git init -q --template= --object-format="$FORMAT" . && printf '%s\\n' "$OWN/objects" > .git/objects/info/alternates && cp "$OWN/shallow" .git/shallow &&
 git symbolic-ref HEAD "refs/heads/$BRANCH" && git update-ref "refs/heads/$BRANCH" "$AT" && git read-tree "$AT" && { git update-index -q --refresh || :; }`
 const PUT_BACK = 'git read-tree "$AT" && git checkout-index -a -f && { git update-index -q --refresh || :; } && git clean -ffdq $CLEAN && git checkout-index -a -f'
 const COPY = process.platform === 'darwin' ? 'cp -Rpc' : 'cp -a --reflink=auto'
@@ -91,15 +90,22 @@ const KEEP = `rm -rf .git && ${COPY} ./. "$TO/code" && ${COPY} "$FROM_HOME/." "$
 const GIVE = `${COPY} "$FROM/code/." . && ${COPY} "$FROM/home/." "$TO_HOME"`
 const GIVE_AGENT = `mkdir -p "$INTO/.cache" && ${COPY} "$FROM/home/." "$INTO"`
 
-async function checkout(repo, dir, start, branch, { signal, contain, reads }) {
+async function copyCommits(objects, own, commits, signal) {
+  const only = [...new Set(commits)]
+  const input = [...only.map(commit => `--shallow ${commit}`), ...only, ''].join('\n')
+  const env = { ...PRIVATE, GIT_DIR: own, GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(objects) }
+  await must(['pack-objects', '-q', '--revs', join(own, 'objects/pack/pack')], { cwd: own, env, input, timeout: FETCH_MS, signal }, 'Couldn’t copy the repository')
+  writeFileSync(join(own, 'shallow'), `${only.toSorted().join('\n')}\n`)
+}
+
+async function checkout(repo, dir, { base, start }, branch, { signal, contain, reads: tools }) {
   const ask = (...args) => must(['rev-parse', '--path-format=absolute', ...args], { cwd: repo.path, signal }, 'Couldn’t read the repository')
-  const [common, objects, format] = await Promise.all([ask('--git-common-dir'), ask('--git-path', 'objects'), ask('--show-object-format')])
+  const [objects, format] = await Promise.all([ask('--git-path', 'objects'), ask('--show-object-format')])
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
   for (const folder of [code, temp, ownHome, join(dir, 'out')]) mkdirSync(folder)
   await must(['init', '-q', '--bare', '--template=', `--object-format=${format}`, own], { env: PRIVATE, signal }, 'Couldn’t prepare the build folder')
-  writeFileSync(join(own, 'objects/info/alternates'), `${objects}\n`)
-  const shallow = join(common, 'shallow')
-  if (existsSync(shallow)) copyFileSync(shallow, join(own, 'shallow'))
+  await copyCommits(objects, own, [base, start], signal)
+  const reads = [join(own, 'objects'), ...tools]
   mkdirSync(join(own, 'info'), { recursive: true })
   writeFileSync(join(own, 'info/attributes'), '* !diff\n')
   const env = { ...PRIVATE, GIT_DIR: own, GIT_WORK_TREE: code }
@@ -107,13 +113,13 @@ async function checkout(repo, dir, start, branch, { signal, contain, reads }) {
 
   async function inside(script, given, what = 'Couldn’t prepare the build folder', { alsoReads = [], alsoWrites = [] } = {}) {
     if (![code, temp, ownHome].every(isFolder)) throw new Error(`${what}: a command replaced the build folder`)
-    const place = { folder: code, temp, ownHome, reads: [objects, ...reads, ...alsoReads], writes: [own, ...alsoWrites], env: { ...settingsInEnv, ...PRIVATE, LC_ALL: 'C', ...given } }
+    const place = { folder: code, temp, ownHome, reads: [...reads, ...alsoReads], writes: [own, ...alsoWrites], env: { ...settingsInEnv, ...PRIVATE, LC_ALL: 'C', ...given } }
     const { ok, stdout, stderr, timedOut } = await capture(contain(script, place), { timeout: FETCH_MS, signal })
     signal.throwIfAborted()
     if (ok) return stdout.trim()
     throw new Error(`${what}: ${timedOut ? 'it took too long' : redact(gitSaid(stderr)).replaceAll(dir, '') || 'Git gave no reason'}`)
   }
-  const showCommit = (at, onto = '') => inside(SHOW, { FORMAT: format, OBJECTS: objects, OWN: own, BRANCH: branch, AT: at, ONTO: onto })
+  const showCommit = at => inside(SHOW, { FORMAT: format, OWN: own, BRANCH: branch, AT: at })
   const putBack = (at, { ignored }) => inside(PUT_BACK, { ...env, AT: at, CLEAN: ignored ? '-x' : '' })
   const saveFiles = async () => {
     await inside('git add -A', env, 'Couldn’t save the changes')
@@ -152,7 +158,7 @@ async function checkout(repo, dir, start, branch, { signal, contain, reads }) {
 
   await putBack(start, { ignored: true })
   await showCommit(start)
-  return { dir, code, own, temp, ownHome, env, mine, reads: [objects, ...reads], showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
+  return { dir, code, own, temp, ownHome, env, mine, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
 }
 
 async function identity(repo) {
@@ -353,7 +359,7 @@ export async function build(job, context) {
       const { base, start } = await startingPoint(repo, job.from, signal, log)
       const problem = await unsupported(repo.path, start)
       if (problem) throw new WorkError('repo_unsupported', problem)
-      return { base, start, place: await checkout(repo, dir, start, wanted, { signal, contain, reads: tools }) }
+      return { base, start, place: await checkout(repo, dir, { base, start }, wanted, { signal, contain, reads: tools }) }
     })
     const packages = await packagesFor(job, base, place, kept, context)
     const agentHome = packages && await place.giveAgentHome(packages, agent)
@@ -385,7 +391,7 @@ export async function checkAgain(built, context) {
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
-    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, built.head, built.branch, { signal, contain: blocked ? uncontained : contained, reads: toolFolders(repo.tools) }))
+    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: toolFolders(repo.tools) }))
     return await checked(built, place, kept && keptFor(kept, dir) ? kept : null, context)
   } finally {
     await release(true)
@@ -402,7 +408,7 @@ const NO_PACKAGES = 'The packages installed for this work order are no longer on
 
 const THE_BUILD = { log: 'check', labelOf: name => `Running ${name}`, okOf: passed }
 
-export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, onto, once = false, count = context.repo.checks.length } = THE_BUILD) {
+export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, once = false, count = context.repo.checks.length } = THE_BUILD) {
   const { home, repo, signal, secrets = [], checkMs, contained } = context
   const asked = repo.checks.slice(0, count)
   if (!asked.length) return []
@@ -410,7 +416,7 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
   place.used = true
   if (packages) await place.givePackages(packages)
   await place.putBack(commit, { ignored: !packages })
-  await place.showCommit(commit, onto)
+  await place.showCommit(commit)
   const checks = []
   let left = once ? checkMs : Infinity
   for (const [index, { name, command, online = false }] of asked.entries()) {
@@ -469,7 +475,7 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
   if (!tests.length) return { result: 'none', log: null }
   const { ran, note } = await attempted(context, async () => {
     const commit = await place.withFiles(base, head, tests)
-    return { ran: await runChecks(commit, place, packages, context, { log: 'without', labelOf: name => `Running ${name} without the change`, onto: base, once: true }) }
+    return { ran: await runChecks(commit, place, packages, context, { log: 'without', labelOf: name => `Running ${name} without the change`, once: true }) }
   })
   if (!ran) return { result: 'not_run', log: null, note }
   const log = joined(ran, place)

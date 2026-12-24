@@ -14,9 +14,9 @@ Nothing can be built until you run `~/.legan/bin/legan repo add` on that compute
 
 | | The agent | Your checks |
 | --- | --- | --- |
-| Its own copy of the repository | Read and write | Read and write |
+| Its own copy of the repository, without its history | Read and write | Read and write |
 | The files in your own folder of the repository | No | No |
-| Everything saved in Git there, such as other branches, commits you never pushed and stashes | Assume yes | Assume yes |
+| Everything else saved in Git there, such as other branches, older commits and stashes | No | No |
 | The rest of your home folder | No, apart from the folders of common tools and the ones you added with `--tools` | The same |
 | Saved sign-ins, such as `~/.ssh` and `~/.aws` | No | No |
 | Commands | Only inside the sandbox | Only inside the sandbox |
@@ -31,7 +31,7 @@ Your checks run in a new copy of the saved commit, with a new copy of the instal
 On a Mac, some tools always look in `~/Library/Caches`, such as Playwright for its browsers. Your checks find what `--install` put there. The agent is told where its copy is, but may not manage to use it.
 
 <Callout tone="pending" title="Before you build">
-- Build only in a repository that has no keys or passwords in its history, in any branch or stash.
+- Build only in a repository that has no keys or passwords in its files.
 - Open `~/.claude/settings.json` and remove the sites a build should not reach.
 - Keep secrets out of environment variables on a computer that builds.
 - Add an online check only when your checks can't run without it.
@@ -42,6 +42,8 @@ Without a working sandbox, no command runs at all. Claude Code can then only edi
 <Callout tone="neutral" title="On a Mac">
 A check can still reach servers that run on the same computer, such as a local database. On Linux, only an online check can.
 </Callout>
+
+The copy holds the commit a build starts from. A later attempt starts from the attempt before it, and its copy also holds the commit that the first attempt started from. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
 
 ## What changes in your repository
 

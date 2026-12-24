@@ -61,6 +61,47 @@ test('a second attempt starts from the first one’s files, and is one commit on
   assert.equal(unknown.reason, 'commit_missing')
 })
 
+test('a build has only the commits it needs, and a second attempt can still save and show its work', UNIX, async t => {
+  const b = await builder(t, { checks: ['git log --all --format=%H; git cat-file --batch-all-objects --batch-check'] })
+  const older = b.first
+  const base = commit(b.folder, { 'big.txt': `${'line\n'.repeat(500)}` }, 'Second')
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  run(b.folder, 'checkout', '-qb', 'aside')
+  const aside = commit(b.folder, { 'aside.txt': 'kept here\n' }, 'Aside')
+  put(b.folder, { 'README.md': '# Set aside\n' })
+  run(b.folder, 'stash')
+  const stash = run(b.folder, 'rev-parse', 'refs/stash')
+  run(b.folder, 'checkout', '-q', 'main')
+  const LIST = "fs.writeFileSync('has.txt', git('cat-file', '--batch-all-objects', '--batch-check')); fs.writeFileSync('log.txt', git('log', '--all', '--format=%H'));"
+  const hashes = (text, kind) => text.split('\n').map(line => line.split(' ')).filter(([, type]) => type === kind).map(([hash]) => hash).toSorted()
+  const at = (head, name) => run(b.folder, 'show', `${head}:${name}`)
+
+  const first = (await b.last(b.order(`${LIST} ${FIX}`))).evidence
+  assert.deepEqual(hashes(at(first.head, 'has.txt'), 'commit'), [base])
+  assert.equal(at(first.head, 'log.txt'), base)
+  assert.deepEqual(hashes(b.fileOf(first.checks[0].log), 'commit'), [base, first.head].toSorted())
+
+  const second = (await b.last(b.order(`${LIST} fs.writeFileSync('more.js', 'x\\n'); done('More.')`, { attempt: 2, from: first.head }))).evidence
+  assert.deepEqual(hashes(at(second.head, 'has.txt'), 'commit'), [base, first.head].toSorted())
+  assert.equal(second.base, base)
+  assert.deepEqual(second.files.map(file => file.path), ['has.txt', 'log.txt', 'more.js', 'src/sum.js'])
+  assert.match(b.fileOf(second.patch), /\+export const sum = \(a, b\) => a \+ b/)
+  for (const text of [at(first.head, 'has.txt'), at(second.head, 'has.txt'), b.fileOf(second.checks[0].log)]) for (const other of [older, aside, stash]) assert.ok(!text.includes(other))
+  assert.equal(run(b.folder, 'rev-list', '--count', second.head), '3', 'the owner’s history is whole')
+  assert.equal(existsSync(join(b.folder, '.git/shallow')), false)
+})
+
+test('a repository in a folder with an odd name, and a worktree of it, are copied the same way', UNIX, async t => {
+  const b = await builder(t)
+  const folder = join(b.dir, 'odd: "nämn"')
+  run(b.folder, 'worktree', 'add', '-q', '-b', 'beside', folder)
+  assert.equal(await repo(b.home, ['remove', b.key], () => {}), 0)
+  assert.equal(await repo(b.home, ['add', folder], () => {}), 0)
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.equal(run(folder, 'rev-parse', done.evidence.branch), done.evidence.head)
+})
+
 test('the same attempt given out twice never moves the first one’s branch or folder', UNIX, async t => {
   const b = await builder(t)
   const first = (await b.last(b.order(FIX))).evidence

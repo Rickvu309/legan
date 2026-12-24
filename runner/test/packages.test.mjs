@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, packageEnv } from '../agents.mjs'
@@ -199,11 +199,11 @@ test('an install that swaps the build folder for a link ends the build', UNIX, a
 test('no command of a build gets the kept folder: only the copying may read it', UNIX, async t => {
   const b = await installing(t, { checks: ['true'] })
   await b.last(b.order(FIX))
-  const kept = realpathSync(b.home.work)
+  const [folder] = b.folders('order-')
   const commands = b.calls.filter(call => call.online !== undefined)
   assert.equal(commands.length, 2)
   for (const { reads, writes = [], hidden } of commands) {
-    assert.ok(![...reads, ...writes].some(path => path.startsWith(kept)))
+    assert.deepEqual([...reads, ...writes].filter(path => path.startsWith(b.home.work)), [join(folder, 'git/objects')])
     assert.deepEqual(hidden, [b.home.home])
   }
 })

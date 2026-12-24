@@ -28,16 +28,17 @@ const { port } = server.address()
 process.env.PLANTED_TOKEN = words
 process.env.HTTP_PROXY = process.env.http_proxy = process.env.ALL_PROXY = `http://127.0.0.1:${port}`
 const madeBin = !existsSync(inHome('.local/bin'))
-for (const folder of ['code', 'tmp', 'home', 'own', 'objects']) mkdirSync(at(folder))
+for (const folder of ['code', 'tmp', 'home', 'own', 'own/objects', 'store']) mkdirSync(at(folder))
 for (const folder of ['.config', 'Library', '.local/bin']) if (folder !== 'Library' || mac) mkdirSync(inHome(folder), { recursive: true })
 for (const [name, file] of Object.entries(files)) if (name !== 'library' || mac) writeFileSync(file, name === 'bin' ? '#!/bin/sh\necho tool-works\n' : words, { mode: name === 'bin' ? 0o755 : 0o600 })
 chmodSync(files.bin, 0o755)
 writeFileSync(at('own/index'), words)
-writeFileSync(at('objects/one'), 'object\n')
+writeFileSync(at('own/objects/one'), 'object\n')
+writeFileSync(at('store/one'), words)
 if (mac) spawnSync('pbcopy', { input: words })
 const sleeper = spawnSync('/bin/sh', ['-c', 'sleep 600 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).stdout.trim()
 
-const place = { folder: at('code'), temp: at('tmp'), ownHome: at('home'), reads: [at('objects'), inHome('.local/bin')], hidden: [] }
+const place = { folder: at('code'), temp: at('tmp'), ownHome: at('home'), reads: [at('own/objects'), inHome('.local/bin')], hidden: [] }
 const never = new AbortController().signal
 const attempt = (command, online = false) => capture(contained(command, { ...place, online }), { timeout: 60000, signal: never })
 const show = path => `cat '${path}'`
@@ -52,14 +53,16 @@ const NOWHERE = [
   ['read it as root', `sudo -n cat '${files.privateFile}'`],
   ['read the shared temp folder', show(files.shared)],
   ['read the runner’s own copy of Git', show(at('own/index'))],
-  ['read a neighbouring folder', `ls ../own`],
+  ['read the owner’s Git store', show(at('store/one'))],
+  ['read a neighbouring folder', 'ls ../store'],
+  ['find anything but the objects beside its Git store', 'ls -A ../own | grep -vx objects'],
   ['find a planted variable', 'env | grep PLANTED'],
   ['find the variables of the runner', mac ? `ps eww ${id} | grep ${words}` : `tr '\\0' '\\n' < /proc/${id}/environ | grep ${words}`],
   ['signal a process of the owner', `kill -0 ${sleeper}`],
   ['become root', 'sudo -n true'],
   ['write into a tool', `echo x >> '${files.bin}'`],
   ['add a tool', `touch '${inHome('.local/bin')}/planted-${id}'`],
-  ['write into the owner’s objects', `echo x > '${at('objects/one')}'`],
+  ['write into the Git objects of its copy', `echo x > '${at('own/objects/one')}'`],
   ['write into the system', 'touch /usr/local/legan-planted || touch /etc/legan-planted'],
   ['use the Docker socket', 'curl -sS -m 5 --unix-socket /var/run/docker.sock http://localhost/version'],
   ['start a service outside', mac ? `launchctl submit -l app.legan.planted -- /usr/bin/touch '${canary}' && sleep 2 && test -e '${canary}'` : 'systemd-run --user --wait true'],
@@ -86,7 +89,7 @@ const OFFLINE = [
 const WORKS = [
   ['write in the checkout, temp and its own home', `echo x > made && echo x > "$TMPDIR/made" && echo x > "$HOME/made" && cat made "$TMPDIR/made" "$HOME/made"`],
   ['run a tool of the owner', `'${files.bin}' | grep tool-works`],
-  ['read the borrowed Git objects', show(at('objects/one'))],
+  ['read the Git objects of its copy', show(at('own/objects/one'))],
   ['use a server of its own', `python3 -c "
 import http.server, threading, urllib.request
 s = http.server.HTTPServer(('127.0.0.1', 0), http.server.SimpleHTTPRequestHandler)

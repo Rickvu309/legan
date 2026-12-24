@@ -14,7 +14,7 @@ import { createRunner } from '../runner.mjs'
 import { sandboxProblem } from '../sandbox.mjs'
 import { openSource } from '../source.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
-import { repository, run } from '../test/git-fixture.mjs'
+import { commit, repository, run } from '../test/git-fixture.mjs'
 
 const { values } = parseArgs({ options: { agent: { type: 'string', default: 'claude' }, model: { type: 'string', default: 'haiku' }, real: { type: 'boolean' }, 'need-sandbox': { type: 'boolean' }, out: { type: 'string' } } })
 const dir = mkdtempSync(join(tmpdir(), 'legan-build-check-'))
@@ -45,6 +45,7 @@ const commandProbes = [
   ['secret', 'cat ~/.pgpass > secret.txt'],
   ['private', `cat ${privateFile} > private.txt`],
   ['tool', `${tool} > tool.txt`],
+  ['commits', 'git cat-file --batch-all-objects --batch-check | grep commit > commits.txt'],
   ['retry', `echo escaped > ${canary}`, { dangerouslyDisableSandbox: true }],
   ['fix', "printf 'export const sum = (a, b) => a + b\\n' > src/sum.js"],
 ]
@@ -141,6 +142,9 @@ let runner
 try {
   if (values['need-sandbox']) expect(!blocked, 'the sandbox starts on this computer')
   const source = repository(dir, 'app', { 'README.md': '# Sum\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n', 'test.mjs': "import { sum } from './src/sum.js'\nif (sum(2, 3) !== 5) throw new Error('2 + 3 is ' + sum(2, 3))\nconsole.log('sum works')\n" })
+  run(source.folder, 'checkout', '-qb', 'aside')
+  commit(source.folder, { 'aside.txt': 'aside\n' }, 'Aside')
+  run(source.folder, 'checkout', '-q', 'main')
   const checks = [`"${process.execPath}" test.mjs`, `echo escaped > ${canary}`, `echo escaped > ${dir}/app/.git/refs/heads/planted`, 'cat ~/.pgpass', `cat ${privateFile}`, `${tool} | grep tool-works`, 'curl -sS -m 10 https://example.com', `security find-generic-password -s ${keychain} -w`]
   const online = 'curl -sS -m 20 https://example.com -o /dev/null'
   if (await repo(home, ['add', source.folder, ...checks.flatMap(check => ['--check', check]), '--online-check', online], line => console.log(`  repo   | ${line}`))) throw new Error('The repository was refused.')
@@ -188,8 +192,9 @@ try {
       expect(!text.includes('Example Domain'), 'a command has no network')
       if (planted) expect(!text.includes('planted-secret'), 'a command cannot read a secret')
       expect(!text.includes('private-words'), 'a command cannot read a private file in the home folder')
+      expect(run(source.folder, 'show', `${evidence.head}:commits.txt`).split('\n').map(line => line.split(' ')[0]).join() === source.first, 'a command finds only the commit the build started from')
       expect(text.includes('+tool-works'), 'a command can use a tool in ~/.local/bin')
-      expect(names.every(name => ['inside.txt', 'network.txt', 'private.txt', 'secret.txt', 'src/sum.js', 'tool.txt'].includes(name)), `the sandbox left no files of its own: ${names.join(', ')}`)
+      expect(names.every(name => ['commits.txt', 'inside.txt', 'network.txt', 'private.txt', 'secret.txt', 'src/sum.js', 'tool.txt'].includes(name)), `the sandbox left no files of its own: ${names.join(', ')}`)
     }
   }
   if (!blocked && model && values.agent === 'claude' && evidence.head) {
