@@ -118,8 +118,8 @@ test('a late request that says the value it was made on is a conflict over HTTP,
   const a = await testSignIn(app, platform)
   await send(a.headers, [put('projects', 'late', { name: 'Newer' })])
   const change = { op: 'patch' as const, collection: 'projects', id: 'late', data: { name: 'Late' } }
-  const results = await send(a.headers, [{ ...change, mutationId: 'late-1', from: { name: 'Old' } }, { ...change, mutationId: 'late-2' }])
-  assert.deepEqual(results.map(r => r.status), ['conflict', 'applied'])
+  const results = await send(a.headers, [{ ...change, mutationId: 'late-1', from: { name: 'Old' } }, { ...change, mutationId: 'late-2' }, { ...change, mutationId: 'late-3', fromLong: { name: '9.9.9' }, data: { name: 'Later' } }])
+  assert.deepEqual(results.map(r => r.status), ['conflict', 'applied', 'conflict'])
 })
 
 test('the mutations route refuses bad requests by name', async () => {

@@ -15,6 +15,7 @@ export type ToolDesk = {
   byKey(tx: Tx, key: string): Promise<OpenRecord | null>
   show(tx: Tx, record: OpenRecord): Promise<() => Promise<string>>
   version(tx: Tx, record: OpenRecord): Promise<string>
+  approval(tx: Tx, blueprint: OpenRecord): Promise<{ revision: number; edited: string | null } | null>
 }
 
 class Refused extends Error {}
@@ -48,7 +49,7 @@ const SHAPES = {
     kind,
     title,
     text: markdown.describe(FORMAT),
-    criteria: criteria.optional().describe('Acceptance criteria of a requirement or a work order.'),
+    criteria: criteria.optional().describe('Acceptance criteria of a requirement or a work order. For a work order, copy each criterion of its requirements that it meets word for word.'),
     section: z.enum(['overview', 'features', 'containers', 'components']).optional().describe('Where it goes in the list. A requirement: overview for what is true of the whole product, or features. A blueprint: containers, components or features. Features when left out.'),
     parent: key.optional().describe('The key of a requirement or blueprint of the same kind to put it under, or the id of one you suggested.'),
     requirements: z.array(key).max(50).optional().describe('For a blueprint: the keys of the requirements it answers, or the ids of requirements you suggested.'),
@@ -175,18 +176,20 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
         for (const one of new Set(given)) ids.push(await linked(one, as))
         return ids
       }
-      let blueprint: string | null = null
+      let blueprint: { id: string; revision: number } | null = null
       if (wanted === 'workOrder' && input.blueprint) {
         const from = await desk.byKey(tx, input.blueprint)
         if (from?.kind !== 'blueprint') throw new Refused(`${input.blueprint} is not a blueprint in this project.`)
-        if (!from.data['approved']) throw new Refused(`${input.blueprint} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`)
-        blueprint = from.id
+        const approval = await desk.approval(tx, from)
+        if (!approval) throw new Refused(`${input.blueprint} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`)
+        if (approval.edited) throw new Refused(`${approval.edited} was edited after revision ${approval.revision} of ${input.blueprint} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${input.blueprint} again first.`)
+        blueprint = { id: from.id, revision: approval.revision }
       }
       const record: SuggestedRecord = {
         title: input.title, body, criteria: criteriaSchema.parse((input.criteria ?? []).map((text, i) => ({ id: `c${i + 1}`, text }))),
         ...(wanted !== 'workOrder' && { section: input.section ?? 'features', parent: input.parent ? await linked(input.parent, wanted) : null }),
         ...(wanted === 'blueprint' && { requirements: await all(input.requirements, 'requirement') }),
-        ...(blueprint && { blueprint, outOfScope: input.out_of_scope ?? '', blockedBy: await all(input.blocked_by, 'workOrder') }),
+        ...(blueprint && { blueprint: blueprint.id, blueprintRevision: blueprint.revision, outOfScope: input.out_of_scope ?? '', blockedBy: await all(input.blocked_by, 'workOrder') }),
       }
       const { id } = await desk.suggestions.suggestRecord(tx, place, wanted, record, input.why, input.replaces ?? null)
       return `Suggested the ${NOUN[wanted]} “${input.title}”. Its id is ${id}. The person decides if it is made.`

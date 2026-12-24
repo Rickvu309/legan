@@ -7,15 +7,14 @@ import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { deleteMessage, editMessage, reply, resolveThread, shortTime, startThread, threadsOn } from './comments.ts'
 import { whenText } from './clock.ts'
+import { useKeptText } from './keptText.ts'
 import './comments.css'
 
-type CommentComposerProps = { onSend: (text: string) => void; onCancel?: () => void; placeholder?: string; autoFocus?: boolean; draftKey?: DraftKey; initial?: string; sendLabel?: string }
+type CommentComposerProps = { onSend: (text: string) => void; onCancel?: () => void; placeholder?: string; autoFocus?: boolean; draftKey?: DraftKey; own?: [string, (text: string) => void]; sendLabel?: string }
 
-export function CommentComposer({ onSend, onCancel, placeholder = 'Leave a comment…', autoFocus = false, draftKey, initial = '', sendLabel = 'Send comment' }: CommentComposerProps) {
+export function CommentComposer({ onSend, onCancel, placeholder = 'Leave a comment…', autoFocus = false, draftKey, own, sendLabel = 'Send comment' }: CommentComposerProps) {
   const kept = useStore(s => draftKey ? s.composerDrafts[draftKey] : undefined)
-  const [own, setOwn] = useState(initial)
-  const text = draftKey ? kept ?? initial : own
-  const set = (value: string) => draftKey ? saveDraft(draftKey, value) : setOwn(value)
+  const [text, set] = own ?? [kept ?? '', (value: string) => { if (draftKey) saveDraft(draftKey, value) }]
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const field = box.current?.querySelector('textarea')
@@ -67,6 +66,17 @@ export function CommentThread({ comment, state, onQuote }: CommentThreadProps) {
   )
 }
 
+const editKey = (thread: string, message: string) => `factory:comment-edit:${thread}:${message}` as const
+
+function EditMessage({ thread, message: { id, text }, onClose }: { thread: string; message: FactoryCommentMessage; onClose: () => void }) {
+  const [words, setWords, clear] = useKeptText(editKey(thread, id), text)
+  return <CommentComposer autoFocus own={[words, setWords]} placeholder="Edit comment…" sendLabel="Save" onCancel={onClose} onSend={next => {
+    clear()
+    editMessage(thread, id, next)
+    onClose()
+  }} />
+}
+
 function Message({ thread, message, end }: { thread: string; message: FactoryCommentMessage; end: ReactNode }) {
   const { id, by, text, at, editedAt, agent } = message
   const [editing, setEditing] = useState(false)
@@ -87,7 +97,7 @@ function Message({ thread, message, end }: { thread: string; message: FactoryCom
         {by === me && !agent && <ActionMenu label="Comment options" items={[{ id: 'edit', label: 'Edit', icon: 'pencil', onSelect: () => setEditing(true) }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: drop }]} />}
       </div>
       {editing
-        ? <CommentComposer autoFocus initial={text} placeholder="Edit comment…" sendLabel="Save" onCancel={() => setEditing(false)} onSend={next => { editMessage(thread, id, next); setEditing(false) }} />
+        ? <EditMessage thread={thread} message={message} onClose={() => setEditing(false)} />
         : <p className="fac-message-text">{text}</p>}
     </li>
   )

@@ -10,7 +10,7 @@ import { linuxFix } from '../sandbox.mjs'
 import { parseChanges } from '../work.mjs'
 import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
-import { WIDE, eventually, setup, types } from './harness.mjs'
+import { WIDE, eventually, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
@@ -361,6 +361,16 @@ test('without a sandbox Claude Code only edits, no check runs, and each one says
   assert.equal(existsSync(join(b.home.work, task.id, 'check-ran')), false)
   assert.ok(!readFileSync(join(b.home.work, task.id, 'args.json'), 'utf8').includes('Bash'))
   assert.equal((await b.last(b.order(FIX, {}, { agent: 'codex' }))).reason, 'sandbox_unavailable')
+})
+
+test('the runner refuses a Claude Code too old to build by itself, and no agent runs', UNIX, async t => {
+  withEnv(t, { LEGAN_FAKE_VERSION: '2.1.340' })
+  const b = await builder(t)
+  const task = b.order(`fs.writeFileSync('../ran', ''); ${FIX}`)
+  const { type, reason, error } = await b.last(task)
+  assert.deepEqual([type, reason], ['failed', 'agent_outdated'])
+  assert.match(error, /2\.1\.340 is too old.*2\.1\.341 or newer/)
+  assert.ok(!existsSync(join(b.home.work, task.id, 'ran')))
 })
 
 test('a token never reaches the events, the patch or a check log', UNIX, async t => {

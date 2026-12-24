@@ -1,11 +1,11 @@
 import type { AccountId, Platform } from '../../../platform/index.ts'
 import type { EmailSender } from '../accounts.ts'
+import { HELD_DAYS } from '../limits.ts'
 
 export type HeldMail = { id: string; from: { address: string; name: string | null } | null; subject: string | null; at: string; reason: 'unknown_sender' | 'dmarc' | 'too_large' | 'malformed' }
 
 type HeldRow = { id: string; address: string | null; name: string | null; subject: string | null; received_at: Date; reason: HeldMail['reason'] }
 
-const HELD_DAYS = 30
 const HELD_LIMIT = 50
 
 export type Held = {

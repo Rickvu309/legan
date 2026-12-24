@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { AccountId, Clock, Db, Queryable, Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
+import { fingerprint } from './fingerprint.ts'
 import { LIMITS } from './limits.ts'
 import { SETTINGS_RECORD } from './work.ts'
 
@@ -52,6 +53,14 @@ const sameValue = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? 
 
 const changedKeys = (current: Data | null, next: Data) => Object.keys(next).filter(key => !isDeepStrictEqual(current?.[key], next[key]))
 
+function madeOverIn(m: Mutation): [string, (value: unknown) => boolean][] {
+  const { from = {}, fromLong = {} } = m
+  return [
+    ...Object.keys(from).map((field): [string, (value: unknown) => boolean] => [field, value => sameValue(value, from[field])]),
+    ...Object.keys(fromLong).map((field): [string, (value: unknown) => boolean] => [field, value => typeof value === 'string' && fingerprint(value) === fromLong[field]]),
+  ]
+}
+
 function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date): { outcome: Outcome } | { data: Data | null } {
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
@@ -75,10 +84,10 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   if (browser && m.op === 'put') {
     for (const field of serverOwned) if (!(field in m.data) && current && field in current) next[field] = current[field]
   }
-  if (live) for (const [field, from] of Object.entries(m.from ?? {})) {
-    if (sameValue(next[field], from)) {
+  if (live) for (const [field, madeOver] of madeOverIn(m)) {
+    if (madeOver(next[field])) {
       if (current && field in current) next[field] = current[field]
-    } else if (!sameValue(current?.[field], from) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
+    } else if (!madeOver(current?.[field]) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
   }
   const changed = changedKeys(current, next)
   if (browser && changed.some(key => serverOwned.includes(key))) return { outcome: refused('server_owned') }

@@ -225,7 +225,7 @@ export const ReadyGitHub: Story = {
   ...page(LIST, { setup: fleet([studio({ github: { host: 'github.com', state: 'signed_in' } })]) }),
   name: 'Ready to build: the GitHub row says what the computer reports, and never stops a build',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(ready(canvasElement).getByText('All five checks passed.')).toBeVisible())
+    await waitFor(() => expect(ready(canvasElement).getByText('Everything is set up.')).toBeVisible())
     update({ computers: [studio({ github: { host: 'github.com', state: 'no_cli' } })] })
     await waitFor(() => expect(ready(canvasElement).getByText('Legan can’t find the GitHub CLI on this computer.')).toBeVisible())
     update({ computers: [studio({ github: { host: 'github.com', state: 'signed_out' } })] })
@@ -236,6 +236,31 @@ export const ReadyGitHub: Story = {
     await userEvent.click(how.getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(ready(canvasElement).getByText(/^You can build\./)).toBeInTheDocument())
+  },
+}
+
+export const ReadyNoRepository: Story = {
+  ...page(LIST, { setup: () => {
+    fleet([studio({ repos: [], commands: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.100', model: 'sonnet' }] })])()
+    update({ workOrders: [] })
+  }, beforeEach: () => {
+    const before = standIn.answer
+    standIn.answer = async repository => {
+      const found = await before(repository)
+      const old = { block: { reason: 'agent_outdated' as const, about: 'account' as const, text: '' }, warning: null }
+      return { ...found, computers: found.computers.map(one => ({ ...one, accounts: Object.fromEntries(Object.keys(one.accounts).map(id => [id, old])) })), accounts: Object.fromEntries(Object.keys(found.accounts).map(id => [id, old])) }
+    }
+    return () => { standIn.answer = before }
+  } }),
+  name: 'Ready to build: no repository hands out the command, an old Claude Code is to fix, and what isn’t known says so',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(ready(canvasElement).getByText('Two things to fix.')).toBeVisible())
+    await expect(rowOf(ready(canvasElement), 'Agent account')).toHaveTextContent('Claude Code is too old')
+    await expect(rowOf(ready(canvasElement), 'Safety sandbox')).toHaveTextContent('Not known yet on Studio Mac')
+    await userEvent.click(ready(canvasElement).getByRole('button', { name: 'Add repository, Repository' }))
+    const how = within(await screen.findByRole('dialog', { name: 'Add repository' }))
+    await expect(how.getByText(/repo add \. --online-check "npm ci" --check "npm test"/)).toBeInTheDocument()
+    await expect(how.queryByText(/Properties/)).toBeNull()
   },
 }
 

@@ -1,7 +1,6 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
-import { leganCommand } from '../../../lib/agent/fixes.ts'
-import { repositoryName } from '../kit/repository.ts'
+import { addRepository, CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
 import { NOT_OPEN } from './notOpen.ts'
 import { explain, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
@@ -98,7 +97,11 @@ function accountRow(asked: Asked): ReadyRow {
 }
 
 function repositoryRow({ repository, state: { computer } }: Asked, held: MachineRepository | undefined): ReadyRow {
-  if (!repository) return row('repository', 'fix', 'None chosen', { verb: 'Choose', text: explain('no_repository').fix.text })
+  if (!repository) {
+    const empty = computer?.computer.repos?.length === 0 ? computer.computer : null
+    if (empty) return row('repository', 'fix', `None on ${empty.name}`, fixOf(explain('repo_missing', { computer: empty.name, os: empty.os }), 'Add repository', empty.id))
+    return row('repository', 'fix', 'None chosen', { verb: 'Choose', text: explain('no_repository').fix.text })
+  }
   if (!computer) return row('repository', 'waiting', 'Waiting for a computer')
   const { name, os, repos, id } = computer.computer
   const names = { computer: name, repository: repositoryName(repository), os }
@@ -113,8 +116,8 @@ function checksRow(computer: Computer | undefined, held: MachineRepository | und
   if (!held || !computer) return row('checks', 'waiting', 'Waiting for a repository')
   if (held.checks.length) return row('checks', 'good', checksOf(held))
   return row('checks', 'advice', 'None set', {
-    verb: 'Set checks', text: `Run this in the folder of ${repositoryName(held.key)} on ${computer.name}, with your own commands. Each build runs them before the review.`,
-    command: leganCommand('repo add . --check "npm test"', computer.os), machine: computer.id,
+    verb: 'Set checks', text: `Run this in the folder of ${repositoryName(held.key)} on ${computer.name}, with your own commands. Each build runs them before the review. ${CLEAN_COPY}`,
+    command: addRepository(computer.os), machine: computer.id,
   })
 }
 
@@ -133,7 +136,9 @@ const GITHUB_NOTE: Partial<Record<string, string>> = { 'Not known': 'This comput
 function sandboxRow({ state: { computer, account } }: Asked): ReadyRow[] {
   const stops = [computer?.blocked, account?.blocked].find(one => one && SANDBOX.has(one.reason))
   const at = stops && stops === account?.blocked ? account.computer : computer?.computer
-  if (!at || (!stops && at.commands !== false)) return []
+  if (!at) return []
+  if (!stops && at.commands == null) return [row('sandbox', 'unknown', `Not known yet on ${at.name}`)]
+  if (!stops && at.commands !== false) return []
   return [row('sandbox', stops ? 'fix' : 'advice', `Can’t start on ${at.name}`, { verb: 'Repair', does: 'open_computers', machine: at.id, at: 'commands' })]
 }
 
@@ -145,9 +150,9 @@ function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
   const fixes = rows.filter(one => one.state === 'fix').length
   if (!mayBuild) return `${NOT_OPEN} ${fixes ? `${COUNT[fixes]} to fix before then.` : 'Everything it needs is set up.'}`
   if (fixes) return `${COUNT[fixes]} to fix.`
-  const without = rows.flatMap(one => one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : ['Delivering needs the GitHub CLI, signed in.'])
+  const without = rows.flatMap(one => one.id === 'sandbox' && one.state === 'unknown' ? ['Legan doesn’t know yet whether your checks can run.'] : one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : ['Delivering needs the GitHub CLI, signed in.'])
   if (without.length) return ['You can build.', ...without].join(' ')
-  return rows.length === 5 && rows.every(one => one.state === 'good') ? 'All five checks passed.' : 'You can build.'
+  return rows.every(one => one.state === 'good') ? 'Everything is set up.' : 'You can build.'
 }
 
 export function readinessOf(asked: Asked, mayBuild = true): Readiness {

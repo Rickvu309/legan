@@ -456,6 +456,25 @@ async function logOut(where) {
   if (backend.signOuts.length !== signOutsBefore + 1) fail(where, 'Log out in the app did not end the session on the server')
 }
 
+async function checkLicences(slug, width) {
+  const where = `/${slug}/settings at ${width}px`
+  const link = `[...document.querySelectorAll('a')].find(a => a.textContent === 'Licences of the software inside Legan')`
+  await cdp.open(origin + `/${slug}/settings`, { width, height: 900 })
+  if (!await until(where, `!!${link}`, 20000)) return
+  const { href, target, inside } = await cdp.evaluate(`(() => {
+    const a = ${link}
+    a.scrollIntoView({ block: 'center' })
+    const box = a.getBoundingClientRect()
+    return { href: a.href, target: a.target, inside: box.width > 0 && box.left >= 0 && box.right <= document.documentElement.clientWidth }
+  })()`)
+  if (!inside) fail(where, 'the licences link is cut off')
+  if (target !== '_blank') fail(where, 'the licences link leaves the app')
+  await cdp.open(href, { width, height: 900 })
+  const file = await cdp.evaluate(`({ type: document.contentType, charset: document.characterSet, text: document.body.textContent })`)
+  if (file.type !== 'text/plain' || file.charset !== 'UTF-8') fail(href, `opens as ${file.type} in ${file.charset}`)
+  for (const part of ['react-dom', 'docx', 'jszip', 'António Afonso', 'The Inter Project Authors', 'The Carlito Project Authors']) if (!file.text.includes(part)) fail(href, `does not name ${part}`)
+}
+
 async function checkSignIn() {
   backendOrigin = backend.origin
   for (const width of [390, 1440]) {
@@ -529,6 +548,8 @@ async function checkSignIn() {
       const at = await here()
       if (expected.endsWith('/') ? !at.startsWith(expected) : at !== expected) fail(`${path} signed in at ${width}px`, `landed on ${at}, expected ${expected}`)
     }
+
+    await checkLicences(slug, width)
 
     await cdp.open(origin + `/${slug}/projects`, { width, height: 900 })
     await until(`/${slug}/projects at ${width}px`, appAt(slug), 20000)
