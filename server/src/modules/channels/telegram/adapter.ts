@@ -2,7 +2,7 @@ import { HttpError, type FileId } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Descriptor, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
-import { chunks, TELEGRAM_CAPTION_LIMIT } from '../text.ts'
+import { chunks, TELEGRAM_CAPTION_LIMIT, titleFrom } from '../text.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
 import { TELEGRAM_UPLOAD_LIMIT, TelegramError } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
@@ -10,6 +10,8 @@ import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
 export const TELEGRAM: Descriptor = { label: 'Telegram', noun: 'a Telegram message', via: 'on Telegram' }
 
 export type TelegramAddress = { chatId: number | null; personMessageId: number | null }
+
+const wordsOf = (p: TelegramPayload): string => (p.message && 'text' in p.message ? p.message.text : '')
 
 type TelegramPart = { kind: 'text'; text: string } | { kind: 'file'; fileId: FileId; name: string; caption: string }
 
@@ -20,21 +22,23 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
     return {
       confirmsEveryMessage: true,
+      repeats: 'files',
 
       async read(claim) {
         const t = claim.payload
-        const m = t.message
+        const sent = [t, ...claim.album].toSorted((a, b) => (a.messageId ?? 0) - (b.messageId ?? 0))
         const notes: string[] = []
         const attachments: Attachment[] = []
-        const doc = m?.kind === 'document' ? m.file : null
-        const bot = doc ? await bots.own(claim.accountId) : null
+        const files = sent.flatMap(p => (p.message?.kind === 'document' ? [{ ...p.message.file, messageId: p.messageId }] : []))
+        const bot = files.length ? await bots.own(claim.accountId) : null
         const api = bot && bot.botId === t.botId ? bot.api : null
-        if (doc && api) {
+        for (const doc of files) {
+          if (!api) break
           if ((doc.size ?? 0) > 20 * 1024 * 1024) notes.push(`${doc.name ?? 'The file'} is over 20 MB, which Telegram does not let bots download. Send it by email or upload it in Legan.`)
           else {
             const info = await api.getFile(doc.fileId)
             const body = await api.download(info.path)
-            attachments.push({ name: doc.name ?? info.path.split('/').at(-1) ?? 'file', body, key: `channels:${claim.id}:file` })
+            attachments.push({ name: doc.name ?? info.path.split('/').at(-1) ?? 'file', body, key: `channels:${claim.id}:file:${doc.messageId}` })
           }
         }
         return {
@@ -43,7 +47,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             channel: id,
             from: t.username ? `@${t.username}` : `telegram:${t.userId ?? ''}`,
             name: t.username ?? null,
-            text: m && (m.kind === 'new' || m.kind === 'text' || m.kind === 'reply' || m.kind === 'document') ? m.text : '',
+            text: sent.map(wordsOf).filter(Boolean).join('\n\n'),
             subject: null,
             at: claim.receivedAt,
             attachments,
@@ -56,6 +60,20 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
       columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
       address: row => ({ chatId: row.chatId, personMessageId: row.personMessageId }),
+
+      about: payload => titleFrom(null, wordsOf(payload) || (payload.message?.kind === 'document' ? (payload.message.file.name ?? '') : ''), '') || null,
+
+      async tell({ accountId, payload, key }, text) {
+        const bot = await bots.own(accountId)
+        if (!bot || bot.botId !== payload.botId || payload.chatId === null || bot.chatId !== payload.chatId) return
+        try {
+          await bot.api.sendMessage(payload.chatId, text, payload.messageId)
+        } catch (error) {
+          if (!(error instanceof TelegramError)) throw error
+          if (error.definite && (error.status === null || error.status === 429)) throw error
+          log.warn('channels.telegram_tell_dropped', { key, status: error.status })
+        }
+      },
 
       async send(key, thread, outgoing) {
         const bot = await bots.own(thread.accountId)

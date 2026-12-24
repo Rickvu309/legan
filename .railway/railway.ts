@@ -43,6 +43,8 @@ export default defineRailway(() => {
         'api/S3_*',
         'api/CHANNELS_EMAIL_SECRET',
         'api/CHANNELS_TOKEN_KEY',
+        'api/CHANNELS_WORK_PER_HOUR',
+        'api/CHANNELS_CHAT_TURNS_PER_HOUR',
         'api/TASK_EMAIL_DOMAIN',
         'api/TASK_EMAIL_FROM',
         'api/FACTORY_BUILDERS',

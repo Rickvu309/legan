@@ -72,6 +72,27 @@ test('a message whose handler threw is delivered again later', async t => {
   assert.equal(seen[0]?.attempt, 2)
 })
 
+test('an error that says how long to wait sets the time of the next try, and only that try', async t => {
+  const { platform, seen } = await setup(t)
+  const errors = [Object.assign(new Error('too many requests'), { retryAfterMs: 90_000 }), new Error('down')]
+  platform.outbox.on('note.saved', async message => {
+    const error = errors.shift()
+    if (error) throw error
+    seen.push(message)
+  })
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'n1', {}))
+  await platform.outbox.drain()
+  platform.clock.advance(89_999)
+  await platform.outbox.drain()
+  assert.equal(errors.length, 1, 'waits the whole time it was told')
+  platform.clock.advance(1)
+  await platform.outbox.drain()
+  assert.equal(errors.length, 0)
+  platform.clock.advance(4000)
+  assert.equal(await platform.outbox.drain(), 1, 'the next error waits its usual time')
+  assert.equal(seen[0]?.attempt, 3)
+})
+
 test('a message whose process died mid-delivery is delivered by the next process once its lease ends', async t => {
   const { platform, seen } = await setup(t)
   const child = new URL('./fixtures/outbox-crash.ts', import.meta.url).pathname
