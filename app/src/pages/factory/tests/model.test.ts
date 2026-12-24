@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
-import { changedSince, countsOf, coverageOf, csvOf, lastOf, latestIds, nextToTest, readyAgain, resultIn, resultsOf, runState, waitingFor, whenOf, type Fix, type Orders } from './model.ts'
+import { changedSince, countsAs, countsOf, coverageOf, criteriaMoved, csvOf, lastOf, latestIds, nextToTest, readyAgain, resultIn, resultsOf, runState, standingsOf, waitingFor, whenOf, type Fix, type Orders } from './model.ts'
 import { movedStep, pastedSteps, withLastEmpty } from './steps.ts'
 
 const at = (minute: number) => `2027-01-10T08:${String(minute).padStart(2, '0')}:00.000Z`
@@ -10,6 +10,7 @@ const run = (id: string, cases: string[], extra: Partial<TestRun> = {}): TestRun
 const result = (of: string, id: string, status: TestStatus, minute: number, extra: Partial<TestResult> = {}): TestResult => ({ id: `${of}:${id}:${minute}`, project: 'p', run: of, case: id, status, step: null, note: '', files: [], tested: { title: `Case ${id}`, preconditions: '', steps: [] }, by: 'me', recordedAt: at(minute), at: at(minute), ...extra })
 const orders = (state: Fix['change']['state']): Orders => new Map([['w', { id: 'w', change: { state, pull: state === 'none' ? null : { number: 57, state } } } as Fix]])
 const NO_ORDERS: Orders = new Map()
+const NO_RUNS: ReadonlySet<string> = new Set()
 
 test('the newest result of a case counts, the earlier ones are kept, and clearing makes it untested again', () => {
   const release = run('one', ['a', 'b'])
@@ -57,7 +58,7 @@ test('undo takes back the result it names and nothing else: an earlier failure c
   assert.equal(now(failed, passed, undo), 'failed')
   assert.equal(now(passed, undo), undefined)
   assert.deepEqual(resultsOf([failed, passed, undo]).history('a').map(one => one.id), ['u', 'p', 'f'])
-  assert.equal(lastOf(resultsOf([failed, passed, undo]), 'a')?.id, 'f')
+  assert.equal(lastOf(resultsOf([failed, passed, undo]), 'a', NO_RUNS)?.id, 'f')
   assert.equal(now(failed, passed, undo, result('one', 'a', 'blocked', 4, { after: ['u'] })), 'blocked')
   assert.equal(countsOf(run('one', ['a']), resultsOf([passed, undo])).untested, 1)
 })
@@ -110,9 +111,8 @@ test('the next case is the first untested one after this one, then round to the 
 
 test('a criterion is passed only when every case that checks it passed last time', () => {
   const cases = [testCase('a'), testCase('b'), testCase('c', { criterion: 'c2' })]
-  const requirement = { id: 'r', criteria: [{ id: 'c1', text: 'Paid.' }] }
-  const state = (...list: TestResult[]) => coverageOf('c1', requirement, cases, resultsOf(list)).state
-  assert.equal(coverageOf('c9', requirement, cases, resultsOf([])).state, 'none')
+  const state = (...list: TestResult[]) => coverageOf('c1', { id: 'r' }, cases, standingsOf(resultsOf(list), [], [])).state
+  assert.equal(coverageOf('c9', { id: 'r' }, cases, standingsOf(resultsOf([]), [], [])).state, 'none')
   assert.equal(state(result('one', 'a', 'passed', 1)), 'untested')
   assert.equal(state(result('one', 'a', 'passed', 1), result('one', 'b', 'passed', 2)), 'passed')
   assert.equal(state(result('one', 'a', 'passed', 1), result('two', 'a', 'failed', 3), result('one', 'b', 'passed', 2)), 'failed')
@@ -120,7 +120,46 @@ test('a criterion is passed only when every case that checks it passed last time
 
 test('the last result of a case skips a run where it was cleared', () => {
   const results = resultsOf([result('one', 'a', 'passed', 1), result('two', 'a', 'failed', 2), result('two', 'a', 'untested', 3)])
-  assert.equal(lastOf(results, 'a')?.run, 'one')
+  assert.equal(lastOf(results, 'a', NO_RUNS)?.run, 'one')
+})
+
+const requirement = (...texts: string[]) => ({ id: 'r', criteria: texts.map((text, i) => ({ id: `c${i + 1}`, text })) })
+const tested = (criterion?: string | null) => ({ tested: { title: 'Case a', preconditions: '', steps: [], ...(criterion !== undefined && { criterion }) } })
+
+test('a pass counts only for the text it was tested with: the case, its criterion, and the criterion it is linked to', () => {
+  const standing = (now: TestCase, criteria: ReturnType<typeof requirement>, one: TestResult) => {
+    const last = standingsOf(resultsOf([one]), [], [criteria])(now)
+    return [last.result?.status, last.changed, countsAs(last), coverageOf('c1', { id: 'r' }, [now], standingsOf(resultsOf([one]), [], [criteria])).state]
+  }
+  const passed = result('one', 'a', 'passed', 1, tested('Paid'))
+  assert.deepEqual(standing(testCase('a'), requirement('Paid'), passed), ['passed', false, 'passed', 'passed'])
+  assert.deepEqual(standing(testCase('a', { title: 'Another title' }), requirement('Paid'), passed), ['passed', true, 'untested', 'untested'])
+  assert.deepEqual(standing(testCase('a'), requirement('Paid today'), passed), ['passed', true, 'untested', 'untested'])
+  assert.deepEqual(standing(testCase('a'), requirement(), passed), ['passed', true, 'untested', 'untested'])
+  assert.deepEqual(standing(testCase('a', { criterion: 'c2' }), requirement('Paid', 'Void'), passed), ['passed', true, 'untested', 'none'])
+  assert.deepEqual(standing(testCase('a', { requirement: null, criterion: null }), requirement('Paid'), passed), ['passed', true, 'untested', 'none'])
+  assert.deepEqual(standing(testCase('a'), requirement('Paid'), result('one', 'a', 'passed', 1, tested(null))), ['passed', true, 'untested', 'untested'])
+  assert.equal(countsOf(run('one', ['a']), resultsOf([passed])).passed, 1)
+})
+
+test('a failure, a block and a skip stay when the text changes', () => {
+  for (const status of ['failed', 'blocked', 'skipped'] as const) {
+    const last = standingsOf(resultsOf([result('one', 'a', status, 1, tested('Paid'))]), [], [requirement('Void')])(testCase('a', { title: 'Another title' }))
+    assert.deepEqual([last.changed, countsAs(last)], [false, status])
+  }
+})
+
+test('a result from before criteria were kept is compared by the text of its case alone', () => {
+  const old = result('one', 'a', 'passed', 1, tested())
+  const changed = (now: TestCase) => standingsOf(resultsOf([old]), [], [requirement('Anything')])(now).changed
+  assert.deepEqual([changed(testCase('a')), changed(testCase('a', { preconditions: 'An invoice' }))], [false, true])
+})
+
+test('an archived run counts for nothing outside itself, and restoring it brings its result back', () => {
+  const results = resultsOf([result('one', 'a', 'failed', 1), result('two', 'a', 'passed', 2)])
+  const last = (archivedAt: string | null) => standingsOf(results, [run('one', ['a']), run('two', ['a'], { archivedAt })], [])(testCase('a', { criterion: null })).result?.status
+  assert.deepEqual([last(at(9)), last(null)], ['failed', 'passed'])
+  assert.equal(resultIn(results, 'two', 'a')?.status, 'passed')
 })
 
 test('a case edited after a result is noticed, whatever the ids of its steps', () => {
@@ -147,24 +186,36 @@ test('steps pasted from a document keep each expected result with its step', () 
 const PAID = 'A client who has paid gets no reminder.'
 const pair = testCase('a', { also: { requirement: 'q', criterion: 'c1' } })
 const passed = (also?: string | null) => result('one', 'a', 'passed', 1, { tested: { title: 'Case a', preconditions: '', steps: [], ...(also !== undefined && { also }) } })
-const first = (last: TestResult[], cases = [pair]) => coverageOf('c1', { id: 'r', criteria: [{ id: 'c1', text: 'One reminder.' }] }, cases, resultsOf(last)).state
-const second = (last: TestResult[], text = PAID, cases = [pair]) => coverageOf('c1', { id: 'q', criteria: [{ id: 'c1', text }] }, cases, resultsOf(last)).state
+const ONE = { id: 'r', criteria: [{ id: 'c1', text: 'One reminder.' }] }
+const both = (last: TestResult[], text: string | null) => standingsOf(resultsOf(last), [], [ONE, { id: 'q', criteria: text === null ? [] : [{ id: 'c1', text }] }])
+const first = (last: TestResult[], cases = [pair], text: string | null = PAID) => coverageOf('c1', { id: 'r' }, cases, both(last, text)).state
+const second = (last: TestResult[], text: string | null = PAID, cases = [pair]) => coverageOf('c1', { id: 'q' }, cases, both(last, text)).state
+const whole = (last: TestResult[], text: string | null = PAID) => countsAs(both(last, text)(pair))
 
 test('a pass on a case with two criteria counts for both, and for the second only while its words are the same', () => {
   assert.deepEqual([first([]), second([])], ['untested', 'untested'])
   assert.deepEqual([first([passed(PAID)]), second([passed(PAID)])], ['passed', 'passed'])
   assert.deepEqual([first([passed(PAID)]), second([passed(PAID)], 'It is fast.')], ['passed', 'untested'])
   assert.equal(second([result('one', 'a', 'failed', 1)], 'It is fast.'), 'failed')
+  assert.deepEqual([whole([passed(PAID)]), whole([passed(PAID)], 'It is fast.'), whole([passed(PAID)], null), whole([passed(null)], null)], ['passed', 'untested', 'untested', 'passed'])
 })
 
 test('a second criterion added after a pass was not tested by it', () => {
   assert.deepEqual([first([passed()]), second([passed()]), second([passed(null)])], ['passed', 'untested', 'untested'])
 })
 
+test('a result names each criterion that changed after it, and the words it was tested for', () => {
+  const now = [ONE, { id: 'q', criteria: [{ id: 'c1', text: PAID }] }]
+  const moved = (words: object) => criteriaMoved({ tested: { title: 'Case a', preconditions: '', steps: [], ...words } }, pair, now)
+  assert.deepEqual(moved({ criterion: 'One reminder.', also: PAID }), [])
+  assert.deepEqual(moved({ criterion: 'Two reminders.', also: 'It is fast.' }), [{ second: false, was: 'Two reminders.' }, { second: true, was: 'It is fast.' }])
+  assert.deepEqual(moved({}), [{ second: true, was: null }])
+})
+
 test('a second criterion that went away leaves the first with its coverage', () => {
-  assert.equal(first([passed(PAID)]), 'passed')
-  assert.equal(coverageOf('c1', { id: 'q', criteria: [] }, [pair], resultsOf([passed(PAID)])).state, 'untested')
-  assert.equal(coverageOf('c2', { id: 'q', criteria: [{ id: 'c2', text: 'Another.' }] }, [pair], resultsOf([passed(PAID)])).state, 'none')
+  assert.equal(first([passed(PAID)], [pair], null), 'passed')
+  assert.equal(second([passed(PAID)], null), 'untested')
+  assert.equal(coverageOf('c2', { id: 'q' }, [pair], both([passed(PAID)], PAID)).state, 'none')
 })
 
 test('a second link that can’t be read counts for nothing, and a second link alone never reads as the first', () => {

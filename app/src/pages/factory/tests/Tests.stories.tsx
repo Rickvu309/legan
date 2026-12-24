@@ -92,6 +92,56 @@ export const ArchivedRunKeepsItsResult: Story = {
     const results = within(await within(canvasElement).findByRole('region', { name: 'Results' }))
     await expect(results.getAllByRole('link').map(one => /, archived/.test(one.textContent!))).toEqual([true, true])
     await expect(results.queryByText('Not tested yet.')).toBeNull()
+    await expect(results.getAllByText(/, archived, not counted$/)).toHaveLength(2)
+    await expect(within(within(canvasElement).getByRole('complementary', { name: 'Test case details' })).getByText('Untested')).toBeVisible()
+  },
+}
+
+const editInvoiceText = () => update(s => ({ testCases: s.testCases!.map(one => (one.id === 'tcs-1' ? { ...one, preconditions: 'A client in Da Nang with one unpaid invoice due in three days.' } : one)) }))
+
+export const PassedBeforeTheTextChanged: Story = {
+  ...page('/test-case/TC-1', { setup: editInvoiceText }),
+  name: 'A pass doesn’t count once the text has changed, and its run keeps it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const details = within(await canvas.findByRole('complementary', { name: 'Test case details' }))
+    await expect(details.getByText('Passed before the text changed')).toBeVisible()
+    await expect(within(canvas.getByRole('region', { name: 'Results' })).getAllByText('Passed')).toHaveLength(2)
+  },
+}
+
+export const PassedBeforeTheTextChangedOnAPhone: Story = { ...phone('passed-before-the-text-changed') }
+
+export const TextChangedInTheList: Story = {
+  ...page(CASES, { setup: editInvoiceText }),
+  name: 'The list of test cases says that the text changed',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByLabelText('Passed before the text changed')).toBeVisible()
+  },
+}
+
+export const CriterionChangedAfterAResult: Story = {
+  ...page('/test-run/TR-1?case=TC-3', { setup: () => update(s => ({ testResults: s.testResults!.map(one => (one.case === 'tcs-3' ? { ...one, tested: { ...one.tested, criterion: 'No email goes out for an invoice that is paid.' } } : one)) })) }),
+  name: 'A run keeps the criterion that was tested',
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-3 / }))
+    await expect(sheet.getByText('The criterion changed after this result')).toBeVisible()
+    await expect(sheet.getByText('It was tested for “No email goes out for an invoice that is paid.”')).toBeVisible()
+    await expect(sheet.getByText('Passed')).toBeVisible()
+  },
+}
+
+export const SecondCriterionChangedAfterAResult: Story = {
+  ...page('/test-run/TR-1?case=TC-3', { setup: () => update(s => ({
+    testCases: s.testCases!.map(one => (one.id === 'tcs-3' ? { ...one, also: { requirement: 'rqm-1', criterion: 'c2' } } : one)),
+    testResults: s.testResults!.map(one => (one.case === 'tcs-3' ? { ...one, tested: { ...one.tested, also: 'A reminder never goes out twice.' } } : one)),
+  })) }),
+  name: 'A run says when the second criterion changed after the result',
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-3 / }))
+    await expect(sheet.getByText('The second criterion changed after this result')).toBeVisible()
+    await expect(sheet.getByText('It was tested for “A reminder never goes out twice.”')).toBeVisible()
+    await expect(sheet.getByText('Passed')).toBeVisible()
   },
 }
 

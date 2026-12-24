@@ -62,6 +62,8 @@ Without a connection you can still record results. The run says how many aren't 
 
 A result keeps the text that was tested. If the test case was edited since, the result says so and lets you read both.
 
+A pass counts only for the text it was tested with. When the steps or the criterion change, or the test case is linked to another criterion, it reads **Passed before the text changed** and counts as untested until somebody tests it again. Other results stay as they are. An archived run keeps its results, but they no longer count for the test case or its criterion.
+
 ## From a failure to a fix
 
 When you record a failure, select **Save and create a fix**. Legan drafts a work order with the steps, your reason and the names of the evidence files. On a failure you already saved, select **Create work order**, or **Link existing** if somebody is on it.

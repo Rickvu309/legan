@@ -11,11 +11,11 @@ import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits, useRecords } from '../kit/useEdits.ts'
 import { CaseActivity } from './CaseActivity.tsx'
 import { Awaiting, ResultTag, Standing } from './marks.tsx'
-import { lastOf, readyAgain, resultIn, type Orders, waitingFor, whenOf } from './model.ts'
+import { readyAgain, resultIn, type Orders, waitingFor, whenOf } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, MenuRow, NamedRow, PROOF, criterionItems, criterionText, proofItems, requirementItems, secondItems, useLabelItems } from './pickers.tsx'
 import { StepsEditor } from './CaseSteps.tsx'
-import { runPath, useOrders, useResults, useTester } from './store.ts'
+import { runPath, useLast, useOrders, useResults, useTester } from './store.ts'
 
 const NONE: never[] = []
 
@@ -32,7 +32,8 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const runs = useStore(s => s.testRuns) ?? NONE
   const results = useResults()
   const orders = useOrders()
-  const last = lastOf(results, testCase.id)
+  const standing = useLast(testCase.project)(testCase)
+  const last = standing.result
   const again = readyAgain(last, orders)
   const waiting = waitingFor(last, orders)
   useFreshPulls(last?.status === 'failed' && last.workOrder ? [last.workOrder] : NONE)
@@ -71,7 +72,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
         <div className="tst-next">{test}<SaveNote edits={edits} /></div>
         <PropertyList>
           <PropertySection>
-            <NamedRow label="Last result"><PropertyRow label="Last result"><Standing result={last} again={again} waiting={waiting} never="Never tested" /></PropertyRow></NamedRow>
+            <NamedRow label="Last result"><PropertyRow label="Last result"><Standing last={standing} again={again} waiting={waiting} never={results.case(testCase.id).length ? undefined : 'Never tested'} /></PropertyRow></NamedRow>
             <MenuRow named label="Proof" items={proofItems(proof, next => edit({ proof: next }))}>{PROOF[proof]}</MenuRow>
             <MenuRow named {...(!testCase.labels.length && { icon: 'tag' })} label="Labels" placeholder="Add labels" search items={labelItems}>{testCase.labels.length ? <Labels ids={testCase.labels} /> : null}</MenuRow>
           </PropertySection>
@@ -91,7 +92,7 @@ function RunLine({ run, testCase, result, orders }: { run: TestRun; testCase: Te
   return (
     <li>
       <a className="tst-line" href={hrefTo(runPath(run, testCase))}>
-        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result ? whenOf(result) : run.createdAt), result && tester(result).name, fix?.key, run.archivedAt && 'archived'].filter(Boolean).join(', ')}</span></span>
+        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result ? whenOf(result) : run.createdAt), result && tester(result).name, fix?.key, run.archivedAt && 'archived, not counted'].filter(Boolean).join(', ')}</span></span>
         <ResultTag status={result?.status ?? 'untested'} />
       </a>
     </li>
