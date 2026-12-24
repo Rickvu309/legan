@@ -342,6 +342,16 @@ export const WhatGoesWhere: Story = {
   },
 }
 
+export const WhatGoesWhereConversation: Story = {
+  ...routed(FLEET, {}, { conversation: true }),
+  name: 'What goes where, with the conversation',
+  play: async ({ canvasElement }) => {
+    await expect((await rows(canvasElement, 'What goes where')).split('\n').slice(2, 5)).toEqual(['Mail and TelegramDefault (Claude Code)', 'The conversation with LeganDefault (Claude Code)', 'Factory draftingDefault (Claude Code)'])
+    await pick(canvasElement, 'The conversation with Legan', 'Claude Code, t•••@k•••.com')
+    await expect(getState().computer.routes).toEqual({ thread: CLAUDE_ROUTE })
+  },
+}
+
 export const WhatGoesWhereSet: Story = {
   ...routed(FLEET, {}),
   name: 'What goes where, setting one kind of work and going back',

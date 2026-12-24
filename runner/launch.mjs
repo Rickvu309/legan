@@ -1,7 +1,10 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ENDING_MS, endLeft, markOf } from './family.mjs'
 
 export const WINDOWS = process.platform === 'win32'
 const EXTENSIONS = ['.exe', '.com', '.cmd', '.bat']
@@ -61,20 +64,72 @@ export function launch(command, args, options = {}) {
   return { child, identity: resolved.identity }
 }
 
-export function endTree(child, graceMs, signal = 'SIGTERM') {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  if (WINDOWS) {
-    killTree(child.pid)
-    return
-  }
-  child.kill(signal)
-  setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, graceMs).unref()
-}
-
 export function killTree(pid) {
   return new Promise(ok => {
     const taskkill = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
     taskkill.once('error', () => ok(false))
     taskkill.once('close', code => ok(code === 0))
   })
+}
+
+const KEEPER = fileURLToPath(new URL('./keeper.mjs', import.meta.url))
+const DRAIN_MS = 2000
+
+export function keep({ file, args, cwd, env, stdin = 'ignore', stopSignal = null, graceMs = 0, endingMs = ENDING_MS, onKept = () => {} }) {
+  const own = Object.fromEntries(['PATH', 'SystemRoot'].filter(name => process.env[name]).map(name => [name, process.env[name]]))
+  const child = spawn(process.execPath, [KEEPER], { cwd: dirname(KEEPER), env: own, stdio: [stdin, 'pipe', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true })
+  const line = child.stdio[3]
+  const tell = message => { if (line.writable) line.write(`${JSON.stringify(message)}\n`) }
+  for (const pipe of [child.stdin, line]) pipe?.on('error', () => {})
+  const mark = randomUUID()
+  let record = { mark }
+  let report = null
+  const failed = new Promise(ok => { child.once('error', error => ok({ code: null, signal: null, ms: 0, left: 0, error: error.message })) })
+  const take = ({ kept, ended }) => {
+    if (kept) onKept(record = kept)
+    if (ended) report = ended
+  }
+  let said = ''
+  line.setEncoding('utf8').on('data', text => {
+    const lines = (said + text).split('\n')
+    said = lines.pop()
+    for (const one of lines) take(JSON.parse(one))
+  })
+  const heard = new Promise(ok => { line.once('close', ok) })
+  const exited = new Promise(ok => { child.once('exit', ok) })
+  const ended = Promise.race([failed, Promise.all([exited, heard]).then(async () => {
+    return report ?? { code: null, signal: 'SIGKILL', ms: null, left: await endLeft(record, 0) }
+  })])
+  let limit = null
+  const stop = () => {
+    tell({ stop: true })
+    limit ??= setTimeout(() => WINDOWS ? killTree(child.pid) : child.kill('SIGKILL'), graceMs + endingMs)
+  }
+  void ended.finally(() => { limit ??= 0; clearTimeout(limit) })
+  tell({ start: { file, args, cwd, env: { ...env, ...markOf(mark) }, mark, stopSignal, graceMs } })
+  return { child, ended, stop }
+}
+
+function onWindows(command, args, { cwd, env }) {
+  const launched = launch(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
+  if (!launched) return null
+  const { child, identity } = launched
+  child.stdin.on('error', () => {})
+  const closed = new Promise(ok => child.once('error', error => ok({ code: null, error: error.message })).once('close', code => ok({ code })))
+  return { child, identity, closed, stop: () => { if (child.exitCode === null && child.signalCode === null) void killTree(child.pid) } }
+}
+
+export function startKept(command, args, options) {
+  if (WINDOWS) return onWindows(command, args, options)
+  const kept = keep({ ...options, file: command, args, stdin: 'pipe' })
+  return { child: kept.child, identity: null, closed: drained(kept), stop: kept.stop }
+}
+
+export async function drained({ child, ended }) {
+  const closed = Promise.all([child.stdout, child.stderr].map(stream => stream.closed || new Promise(ok => { stream.once('close', ok) })))
+  const result = await ended
+  const cut = setTimeout(() => { for (const stream of [child.stdout, child.stderr]) stream.destroy() }, DRAIN_MS)
+  await closed
+  clearTimeout(cut)
+  return result
 }

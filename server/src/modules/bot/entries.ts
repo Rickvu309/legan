@@ -9,13 +9,13 @@ export type Origin = 'own' | 'outside' | 'legan'
 
 export type EntryFile = { name: string; fileId?: string }
 
-export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[] }
+export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; given?: string[] }
 
 export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 
-export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[] }
+export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[]; given?: string[] }
 
 type Said =
   | { kind: 'message'; text: string | null; content: Words }
@@ -35,7 +35,7 @@ export type Page = BotPage
 
 export type Answered = { taken: true } | { taken: false; why: 'answered' | 'expired' | 'not_allowed' | 'unknown'; answer: string | null }
 
-type EntryRow = {
+export type EntryRow = {
   id: string
   seq: string
   kind: Entry['kind']
@@ -57,14 +57,18 @@ type EntryRow = {
   changed_at: Date
 }
 
-const COLUMNS = 'id, seq, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, version, expires_at, answer, answered_at, at, changed_at'
+export const COLUMNS = 'id, seq, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, version, expires_at, answer, answered_at, at, changed_at'
 
 const NEWEST = `select ${COLUMNS} from bot_entries where account_id = $1 order by at desc, seq desc limit ${PAGE + 1}`
 const OLDER = `select ${COLUMNS} from bot_entries where account_id = $1 and (at, seq) < ($2, $3) order by at desc, seq desc limit ${PAGE + 1}`
+const NEWER = `select ${COLUMNS} from bot_entries where account_id = $1 and (at, seq) > ($2, $3) order by at, seq limit $4`
+const UP_TO = `select ${COLUMNS} from bot_entries where account_id = $1 and (at, seq) <= ($2, $3) order by at desc, seq desc limit $4`
+
+export const UNKNOWN_PLACE = 'That place in the conversation is not known.'
 
 const CURSOR = /^(\d{1,15})-(\d{1,18})$/
 
-const entryOf = (row: EntryRow): Entry => ({
+export const entryOf = (row: EntryRow): Entry => ({
   id: row.id,
   seq: Number(row.seq),
   kind: row.kind,
@@ -86,10 +90,25 @@ const entryOf = (row: EntryRow): Entry => ({
   changedAt: row.changed_at.toISOString(),
 })
 
+const conversationLock = (accountId: string): string => `select pg_advisory_xact_lock(hashtextextended('bot:' || ${accountId}, 0))`
+
+export const ERASE_LOCK: string = conversationLock('(select id from erasing)')
+
+export const lockConversation = (tx: Tx, accountId: AccountId): Promise<unknown> => tx.query(conversationLock('$1'), [accountId])
+
+export type Place = { at: Date; seq: string }
+
+export const cursorOf = ({ at, seq }: Place): string => `${at.getTime()}-${seq}`
+
+export function placeOf(cursor: string): Place | null {
+  const [, at, seq] = CURSOR.exec(cursor) ?? []
+  return at && seq ? { at: new Date(Number(at)), seq } : null
+}
+
 export function pageQuery(accountId: AccountId, before: string | null): { sql: string; params: unknown[] } | null {
   if (before === null) return { sql: NEWEST, params: [accountId] }
-  const [, at, seq] = CURSOR.exec(before) ?? []
-  return at && seq ? { sql: OLDER, params: [accountId, new Date(Number(at)), seq] } : null
+  const from = placeOf(before)
+  return from && { sql: OLDER, params: [accountId, from.at, from.seq] }
 }
 
 export async function readPage(db: Queryable, accountId: AccountId, before: string | null): Promise<Page | null> {
@@ -98,7 +117,31 @@ export async function readPage(db: Queryable, accountId: AccountId, before: stri
   const { rows } = await db.query<EntryRow>(query.sql, query.params)
   const shown = rows.slice(0, PAGE)
   const last = shown.at(-1)
-  return { entries: shown.map(entryOf), before: last && rows.length > PAGE ? `${last.at.getTime()}-${last.seq}` : null }
+  return { entries: shown.map(entryOf), before: last && rows.length > PAGE ? cursorOf(last) : null }
+}
+
+async function newerThan(db: Queryable, accountId: AccountId, from: Place, most: number): Promise<{ rows: EntryRow[]; after: string | null }> {
+  const { rows } = await db.query<EntryRow>(NEWER, [accountId, from.at, from.seq, most + 1])
+  const shown = rows.slice(0, most).toReversed()
+  return { rows: shown, after: shown[0] && rows.length > most ? cursorOf(shown[0]) : null }
+}
+
+export async function readNewer(db: Queryable, accountId: AccountId, after: string): Promise<Page | null> {
+  const from = placeOf(after)
+  if (!from) return null
+  const newer = await newerThan(db, accountId, from, PAGE)
+  return { entries: newer.rows.map(entryOf), before: cursorOf(newer.rows.at(-1) ?? from), after: newer.after }
+}
+
+export async function readAround(db: Queryable, accountId: AccountId, id: string): Promise<Page | null> {
+  const from = (await db.query<Place>('select at, seq from bot_entries where account_id = $1 and id = $2', [accountId, id])).rows[0]
+  if (!from) return null
+  const newer = await newerThan(db, accountId, from, PAGE / 2)
+  const most = PAGE - newer.rows.length
+  const { rows } = await db.query<EntryRow>(UP_TO, [accountId, from.at, from.seq, most + 1])
+  const older = rows.slice(0, most)
+  const last = older.at(-1)
+  return { entries: [...newer.rows, ...older].map(entryOf), before: last && rows.length > most ? cursorOf(last) : null, after: newer.after }
 }
 
 export async function readEntries(db: Queryable, accountId: AccountId, ids: readonly string[]): Promise<Entry[]> {

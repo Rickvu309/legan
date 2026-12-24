@@ -1,0 +1,10 @@
+[
+  { "issue": {}, "read": true },
+  { "issue": { "importedPrivate": false }, "read": true },
+  { "issue": { "importedPrivate": true }, "read": false },
+  { "issue": { "importedPrivate": true, "project": null }, "read": false },
+  { "issue": { "importedPrivate": true, "project": "" }, "read": false },
+  { "issue": { "importedPrivate": true, "project": "launch" }, "read": true },
+  { "issue": { "importedPrivate": true, "document": "memo" }, "read": false },
+  { "issue": { "importedPrivate": false, "project": null }, "read": true }
+]

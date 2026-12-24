@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer } from '../../../../shared/index.ts'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentAccount, AiSource, Computer } from '../../../../shared/index.ts'
 import { OverlayHost } from '../../design-system/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, reset, update } from '../../lib/store.ts'
@@ -37,12 +37,12 @@ const CODEX: AgentAccount = { ...CLAUDE, id: 'acct_codex', agent: 'codex', metho
 const FOUND: AgentAccount = { ...CODEX, state: 'disconnected' }
 const LONG = 'Máy tính của Nguyễn Thị Phương Thảo ở văn phòng Quận Bình Thạnh, tầng mười hai'
 
-const shown = (accounts: AgentAccount[], computer: Partial<Computer> = {}, machines: Partial<Machines> = {}) => {
+const shown = (accounts: AgentAccount[], computer: Partial<Computer> = {}, machines: Partial<Machines> = {}, aiSources: AiSource[] = []) => {
   const shownOn = { ...STUDIO, ...computer }
   return {
     beforeEach: [atClock(STORY_NOW), () => {
       reset()
-      update({ computers: [shownOn], agentAccounts: accounts })
+      update({ computers: [shownOn], agentAccounts: accounts, aiSources })
       const live = api().machines
       const before = { ...live }
       Object.assign(live, machines)
@@ -269,5 +269,39 @@ export const FixesAt320: Story = {
       await expect(box('.setlist-note').top).toBeGreaterThanOrEqual(box('.pc-state').bottom)
       await expect(box('.pc-line').left).toBe(box('.setlist-label').left)
     }
+  },
+}
+
+const PAID: AiSource = { id: 'asrc_paid', machine: STUDIO.id, agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_paid/1', state: 'ready' }
+const LOCAL: AiSource = { ...PAID, id: 'asrc_local', name: 'Small model', kind: 'local', host: '127.0.0.1:11434', model: 'small-model', source: 'asrc_local/1' }
+
+export const AddressesSayWhatTheyCost: Story = {
+  ...shown([CLAUDE], {}, {}, [PAID, LOCAL]),
+  name: 'An address with a key costs money per use, a local model does not',
+  play: async ({ canvasElement }) => {
+    const paid = rowOf(canvasElement, /^Team gateway/)
+    await expect(paid.getByText(/^Costs money per use\./)).toBeVisible()
+    await expect(paid.getByText(/ai\.example\.net, big-model/)).toBeVisible()
+    const local = rowOf(canvasElement, /^Small model/)
+    await expect(local.getByText(/^Runs on Studio Mac\./)).toBeVisible()
+    await expect(local.queryByText(/Costs money/)).toBeNull()
+    await expect(within(canvasElement).getByText(/Whoever runs an address can read/)).toBeVisible()
+    await stacked(canvasElement)
+  },
+}
+
+const turned = fn(async () => {})
+
+export const AddressesThatCannotWork: Story = {
+  ...shown([CLAUDE], {}, { setSource: turned }, [{ ...PAID, state: 'key_refused' }, { ...LOCAL, state: 'off' }, { ...PAID, id: 'asrc_long', name: LONG, state: 'company_settings' }]),
+  name: 'A refused key, an address that is off, and one that company settings block',
+  play: async ({ canvasElement }) => {
+    turned.mockClear()
+    await expect(rowOf(canvasElement, /^Team gateway/).getByText('Key refused')).toBeVisible()
+    await expect(within(canvasElement).getByText(/Company settings on this computer decide/)).toBeVisible()
+    await stacked(canvasElement)
+    await userEvent.click(rowOf(canvasElement, /^Small model/).getByRole('button', { name: 'Actions for Small model' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Turn on' }))
+    await waitFor(() => expect(turned).toHaveBeenCalledWith(STUDIO.id, 'asrc_local', true))
   },
 }

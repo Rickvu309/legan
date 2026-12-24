@@ -103,7 +103,10 @@ test('the agent’s row never says more than its account allows', () => {
   assert.deepEqual(row({ state: 'disconnected', expiresAt: '2020-01-01T00:00:00.000Z' }), ['neutral', 'Installed', fails])
   assert.deepEqual(row({ state: 'unknown' }, { status: 'offline' }), ['neutral', 'Was installed', 'Version 2.1.347.'])
   assert.deepEqual(row(null, {}, { builds: true, buildsHere: false }), ['neutral', 'Installed', works])
-  assert.deepEqual(row({}, { agents: [{ ...computer.agents[0]!, settings: 'too_wide' }] }), ['neutral', 'Installed', 'Version 2.1.347.'], 'its own settings can stop builds, and some of them stop chats too')
+  const wide = { agents: [{ ...computer.agents[0]!, settings: 'too_wide' as const }] }
+  const stops = 'Version 2.1.347. Documents and chats don’t start, because its own settings add a folder. To see which, run ~/.legan/bin/legan status there.'
+  assert.deepEqual([row({}, wide), row(null, wide, { builds: false, buildsHere: true })], [['neutral', 'Installed', stops], ['neutral', 'Installed', stops]])
+  assert.deepEqual(row({}, { ...wide, status: 'offline' }), ['neutral', 'Was installed', 'Version 2.1.347.'])
   assert.deepEqual(row(null, {}, { builds: false, buildsHere: true }), ['review', 'Ready', 'Version 2.1.347'])
 })
 

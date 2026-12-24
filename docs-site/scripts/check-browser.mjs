@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
+import { FREE_FILES } from '../worker/headers.js'
+import worker from '../worker/index.js'
+import { readConfig, serveLikeCloudflare } from './routing.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(root, 'dist')
@@ -24,14 +27,18 @@ const walk = dir => {
 walk(dist)
 pages.sort()
 
-const server = createServer((req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
-  let file = join(dist, normalize(path))
-  if (file.startsWith(dist) && existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html')
-  const found = file.startsWith(dist) && existsSync(file)
-  const target = found ? file : join(dist, '404.html')
-  res.writeHead(found ? 200 : 404, { 'content-type': types[extname(target)] ?? 'application/octet-stream', 'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'" })
-  res.end(readFileSync(target))
+const ASSETS = {
+  async fetch(request) {
+    const path = decodeURIComponent(new URL(request.url).pathname)
+    const file = [path, path + '.html', join(path, 'index.html')].map(name => join(dist, normalize(name))).find(name => name.startsWith(dist) && existsSync(name) && statSync(name).isFile())
+    return file ? new Response(readFileSync(file), { headers: { 'content-type': types[extname(file)] ?? 'application/octet-stream' } }) : new Response(null, { status: 404 })
+  },
+}
+const answer = serveLikeCloudflare({ rules: readConfig(root).assets.run_worker_first, free: FREE_FILES, headers: readFileSync(join(dist, '_headers'), 'utf8'), assets: ASSETS, worker })
+const server = createServer(async (req, res) => {
+  const response = await answer(new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers: req.headers }))
+  res.writeHead(response.status, Object.fromEntries(response.headers))
+  res.end(Buffer.from(await response.arrayBuffer()))
 })
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://localhost:${server.address().port}`

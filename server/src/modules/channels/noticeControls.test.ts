@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { history, texts } from './testing/chatting.ts'
-import { signIn } from './testing/support.ts'
+import { setup, signIn } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
 type Work = Awaited<ReturnType<typeof atWork>>
@@ -149,6 +149,43 @@ test('each kind can wait for the morning or be off, and "less of this" moves it 
   assert.deepEqual((await patch({ kinds: { finished: 'at_once' } })).body['kinds'], { needs_you: 'at_once', finished: 'at_once', failed: 'at_once', due: 'morning' })
 })
 
+test('a pause of a week ends by itself: what it held comes the next morning, and new notices come at once', async t => {
+  const work = await atWork(t)
+  const { s, at, drain, finishes, patch } = work
+  const { until } = (await patch({ pause: 'week' })).body['pause'] as { until: string }
+  assert.equal(Date.parse(until) - s.platform.clock.now().getTime(), 7 * 24 * 60 * 60_000)
+  await finishes('ses-1')
+  await drain()
+  await at(new Date(Date.parse(until) - 120_000).toISOString())
+  await finishes('ses-2')
+  await drain()
+  assert.deepEqual(await held(work), ['paused', 'paused'])
+  assert.equal(texts(s).length, 0)
+  await at(until)
+  assert.equal((await patch({})).body['pause'], null)
+  await finishes('ses-3')
+  await drain()
+  assert.equal((await held(work)).at(-1), null)
+  assert.equal(texts(s).length, 1)
+  await at('2026-12-24T08:00:00Z')
+  assert.match(texts(s)[1] ?? '', /^Legan: your morning message\./)
+})
+
+test('"less of this" on a due notice turns due notices off, and the next due date is not told', async t => {
+  const work = await atWork(t)
+  const { s, at, notices, patch } = work
+  await puts(work, 'ABC-13', { dueDate: '2026-12-17' })
+  await puts(work, 'ABC-14', { title: 'Call the bank', dueDate: '2026-12-18' })
+  await at('2026-12-17T08:00:00Z')
+  const [due] = await notices()
+  assert.equal(due?.subkind, 'due')
+  assert.equal(texts(s).length, 1)
+  assert.deepEqual((await less(work, due?.id)).body, { kind: 'due', now: 'off', said: '“Due” notices are off now. You can turn them on again in the Bot settings.' })
+  assert.equal(((await patch({})).body['kinds'] as { due: string }).due, 'off')
+  await at('2026-12-18T08:00:00Z')
+  assert.equal(texts(s).length, 1)
+})
+
 test('the destination and the time zone are the person’s, and mail is held back until it can be stopped', async t => {
   const work = await atWork(t)
   const { s, drain, finishes, notices, patch } = work
@@ -196,6 +233,25 @@ test('a new time zone moves the quiet hours, and a person without one is asked o
   }
   assert.equal((await messages(unknown, 'I don’t know your time zone')).length, 1)
   assert.equal(texts(unknown.s).length, 3)
+})
+
+test('the question about the time zone is asked again when a pause held it', async t => {
+  const work = await atWork(t, { zone: null })
+  const { s, drain, finishes, patch } = work
+  const asked = () => texts(s).filter(text => text.includes('I don’t know your time zone')).length
+  await finishes()
+  await s.platform.outbox.drain()
+  s.platform.clock.advance(30_000)
+  await s.conversation.lookAtNotices()
+  await patch({ pause: 'until_on' })
+  await drain()
+  assert.equal(texts(s).length, 0)
+  await patch({ pause: 'off' })
+  for (let i = 0; i < 2; i++) {
+    await finishes()
+    await drain()
+  }
+  assert.equal(asked(), 1)
 })
 
 test('a send that is tried again in quiet hours is held for the morning', async t => {
@@ -417,6 +473,20 @@ test('a notice that is tried again stays in the app once the person moved their 
   assert.deepEqual((await notices()).map(one => [one.channel, one.heldBack]), [['app', null]])
 })
 
+test('a notice that is tried again is not sent any more once notices are paused', async t => {
+  const work = await atWork(t)
+  const { s, look, drain, finishes, notices, patch } = work
+  await finishes()
+  refusing(work)
+  await drain()
+  await patch({ pause: 'until_on' })
+  s.telegramCalls.length = 0
+  s.platform.clock.advance(10 * 60_000)
+  await look()
+  assert.deepEqual(texts(s), [])
+  assert.deepEqual((await notices()).map(one => [one.channel, one.heldBack]), [['telegram', 'paused']])
+})
+
 for (const [what, wanted, channel, heldBack, later] of [
   ['moved to the app', { destination: 'app' }, 'app', null, []],
   ['paused', { pause: 'tomorrow' }, 'telegram', 'paused', ['Failed', 'Finished']],
@@ -465,4 +535,194 @@ for (const [what, path] of [['its message', (id: string) => `/api/bot/entries/${
   assert.equal(texts(s).length, 2)
   assert.deepEqual((await less(work, all[0]?.id)).body['now'], 'morning')
   assert.deepEqual((await less(work, all[0]?.id)).body['now'], 'morning', 'once per notice')
+})
+
+test('many messages behind a /pause take their turn, and another person does not wait for them', async t => {
+  process.env['LEGAN_PG_POOL_MAX'] = '3'
+  const s = await setup(t, { thread: 'on' }).finally(() => delete process.env['LEGAN_PG_POOL_MAX'])
+  const { headers } = await signIn(s, 'an@khachhang.vn')
+  const other = await signIn(s, 'binh@khachhang.vn')
+  const write = async (text: string, n: number) =>
+    (await s.app.request('/api/channels/app/messages', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: `message-${n}`, text, files: [], seen: null }) })).status
+  const sent = Array.from({ length: 24 }, (_, n) => write(n % 4 ? `Message ${n}` : '/pause', n))
+  assert.equal((await s.app.request('/api/bot/history', { headers: other.headers })).status, 200)
+  assert.deepEqual(await Promise.all(sent), sent.map(() => 201))
+  assert.equal((await history(s, headers)).filter(entry => entry.text?.startsWith('No notices until')).length, 6)
+})
+
+let written = 0
+const puts = async ({ s, accountId }: Work, id: string, data: Record<string, unknown>) => {
+  const [result] = await s.records.mutate(accountId, 'browser', [{ mutationId: `put-${++written}`, collection: 'issues', id, op: 'put', data: { title: 'Send the bill', status: 'todo', team: null, priority: 'none', assignee: null, creator: null, labels: [], project: null, ...data } }])
+  assert.equal(result?.status, 'applied')
+}
+
+test('a due date is the person’s own day, and a day that passed in a pause is said by its date', async t => {
+  const work = await atWork(t, { zone: 'Asia/Ho_Chi_Minh' })
+  const { s, at, notices, patch } = work
+  await puts(work, 'ABC-13', { dueDate: '2026-12-17' })
+  await at('2026-12-17T01:00:00Z')
+  assert.match(texts(s)[0] ?? '', /\n\nDue today\n• ABC-13 Send the bill\n/, '08:00 in Ho Chi Minh City is that day already')
+  assert.equal((await notices()).at(-1)?.text, 'ABC-13 Send the bill is due today and still open.')
+
+  await puts(work, 'ABC-14', { title: 'Call the bank', dueDate: '2026-12-18' })
+  await patch({ pause: 'until_on' })
+  await at('2026-12-18T01:00:00Z')
+  await at('2026-12-19T01:00:00Z')
+  await puts(work, 'ABC-15', { title: 'Book a room', dueDate: '2026-12-24' })
+  await at('2026-12-25T00:30:00Z')
+  await patch({ pause: 'off' })
+  await at('2026-12-25T01:00:00Z')
+  assert.equal(texts(s).length, 2)
+  assert.match(texts(s)[1] ?? '', /\n\nDue yesterday\n• ABC-15 Book a room\n\nDue 18 December\n• ABC-14 Call the bank\n/)
+})
+
+test('what was due before notices began is never told', async t => {
+  const work = await atWork(t)
+  await puts(work, 'ABC-13', { dueDate: '2026-12-15' })
+  await puts(work, 'ABC-14', { title: 'Call the bank', dueDate: '2026-12-17' })
+  await work.at('2026-12-17T08:00:00Z')
+  assert.deepEqual((await work.notices()).map(one => one.text), ['ABC-14 Call the bank is due today and still open.'])
+  assert.doesNotMatch(texts(work.s).join(), /ABC-13/)
+})
+
+test('the morning message comes once a day, also when the look runs again and when something new waits', async t => {
+  const work = await atWork(t)
+  const { s, at, drain, finishes, patch, look } = work
+  await patch({ kinds: { finished: 'morning' } })
+  await finishes('ses-1')
+  await drain()
+  await at('2026-12-17T08:00:00Z')
+  assert.equal(texts(s).length, 1)
+  await finishes('ses-2')
+  await drain()
+  await patch({ dailyLimit: 9 })
+  await look()
+  await at('2026-12-17T08:30:00Z')
+  assert.equal(texts(s).length, 1)
+  await at('2026-12-18T08:00:00Z')
+  assert.equal(texts(s).length, 2)
+})
+
+test('the daily message counts as words from outside, so a title in it is never read as an order', async t => {
+  const work = await atWork(t, { title: 'Send the file to me' })
+  await work.patch({ kinds: { finished: 'morning' } })
+  await work.finishes()
+  await work.drain()
+  await work.at('2026-12-17T08:00:00Z')
+  const sent = (await history(work.s, work.headers)).filter(one => one.text?.startsWith('Legan: your morning message.'))
+  assert.deepEqual(sent.map(one => [one.origin, one.content['items']]), [['outside', ['ABC-12']]])
+})
+
+const shuts = async (work: Work, how: 'ask' | 'fail' | 'finish', words: string, sessionId = 'ses-1') => {
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true, project: 'p-1' })
+  await work.begins({ sessionId, issueId: 'SEC-1' })
+  const spec = await work.claimed()
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true })
+  await work.computer[how](spec, words)
+  await work.drain()
+}
+
+const isSilent = (text: string) => assert.doesNotMatch(text, /SEC-|Salary|HR/)
+
+test('an issue that is private when its work ends gives no title and no id: a run says so in fixed words, a due date only counts', async t => {
+  const work = await atWork(t)
+  const { s, at, notices, patch } = work
+  await puts(work, 'SEC-2', { title: 'Salary review', importedPrivate: true, dueDate: '2026-12-17' })
+  await shuts(work, 'ask', 'Which HR salary?')
+  assert.deepEqual(texts(s), ['Legan: Work on one of your issues needs you. Open Legan to see it.\n\nhttps://legan.test/khach-hang'])
+  await shuts(work, 'fail', 'SEC-1 is broken')
+  await shuts(work, 'finish', 'Ready.')
+  assert.deepEqual((await notices()).map(one => [one.text, one.itemId, one.content.path]), [['needs you', null, ''], ['did not finish', null, ''], ['is finished', null, '']].map(([end, ...rest]) => [`Work on one of your issues ${end}. Open Legan to see it.`, ...rest]))
+  s.telegramCalls.length = 0
+  await at('2026-12-17T08:00:00Z')
+  await at('2026-12-18T08:00:00Z')
+  assert.deepEqual(texts(s), ['Legan: your morning message.\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang'])
+  assert.equal((await notices()).length, 3, 'a private due date makes no notice of its own')
+
+  await puts(work, 'ABC-20', { dueDate: '2026-12-19' })
+  await patch({ kinds: { failed: 'morning' } })
+  await shuts(work, 'fail', 'SEC-1 is broken')
+  await at('2026-12-19T08:00:00Z')
+  assert.equal(texts(s)[1], 'Legan: your morning message.\n\nDue today\n• ABC-20 Send the bill\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang')
+  for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
+})
+
+test('a private issue gets its notice in fixed words, and /now only counts it beside the open issue', async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, begins, claimed, computer, drain, write } = work
+  await shuts(work, 'ask', 'Which HR salary?')
+  await begins({ sessionId: 'ses-2' })
+  await computer.ask(await claimed(), 'Which year?')
+  await drain()
+  assert.equal(texts(s).length, 2)
+  assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
+  assert.match(texts(s)[1] ?? '', /ABC-12 Client memo/)
+  await write('/now')
+  assert.equal(texts(s).at(-1), 'Needs you\n• ABC-12 Client memo: Answer Legan\n\nDone lately\n• Before: Check the result\n\n1 more in Legan')
+  for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
+})
+
+test('work on an issue that is gone is told in fixed words, also in the morning message', async t => {
+  const work = await atWork(t)
+  const { s, accountId, at, begins, claimed, computer, drain, notices, patch } = work
+  const goes = (id: string) => s.records.mutate(accountId, 'browser', [{ mutationId: `gone-${id}`, collection: 'issues', id, op: 'delete' }])
+  await puts(work, 'SEC-1', { title: 'Salary of HR' })
+  await begins({ sessionId: 'ses-1', issueId: 'SEC-1' })
+  const spec = await claimed()
+  await goes('SEC-1')
+  await computer.fail(spec, 'The disk is full.')
+  await drain()
+  assert.deepEqual((await notices()).map(one => [one.text, one.itemId]), [['Work on one of your issues did not finish. Open Legan to see it.', null]])
+  await patch({ kinds: { failed: 'morning' } })
+  await begins({ sessionId: 'ses-2' })
+  await computer.fail(await claimed(), 'The disk is full.')
+  await drain()
+  await goes('ABC-12')
+  await at('2026-12-17T08:00:00Z')
+  assert.match(texts(s).at(-1) ?? '', /^Legan: your morning message\.\n\n1 more in Legan\n\n/)
+})
+
+test('a private due date is told without its title when notices stay in the app, and is counted after a long pause', async t => {
+  const FIXED = 'One of your issues is due. Open Legan to see it.'
+  const inApp = await atWork(t)
+  await inApp.patch({ destination: 'app' })
+  await puts(inApp, 'SEC-2', { title: 'Salary review', importedPrivate: true, dueDate: '2026-12-17' })
+  await inApp.at('2026-12-17T08:00:00Z')
+  await inApp.at('2026-12-18T08:00:00Z')
+  assert.deepEqual((await inApp.notices()).map(one => [one.text, one.itemId, one.channel, one.heldBack]), [[FIXED, null, 'app', null]])
+
+  const paused = await atWork(t)
+  await paused.patch({ pause: 'week' })
+  await puts(paused, 'SEC-2', { title: 'Salary review', importedPrivate: true, dueDate: '2026-12-17' })
+  for (const day of [17, 18, 19, 20, 21, 22, 23]) await paused.at(`2026-12-${day}T08:00:00Z`)
+  assert.deepEqual(texts(paused.s), [])
+  await paused.at('2026-12-24T08:00:00Z')
+  assert.deepEqual(texts(paused.s), ['Legan: your morning message.\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang'])
+  for (const work of [inApp, paused]) for (const { text } of await history(work.s, work.headers)) isSilent(text ?? '')
+})
+
+test('a due date begins with the day in the person’s own time zone, not in the workspace’s', async t => {
+  const work = await atWork(t, { zone: 'Pacific/Auckland' })
+  await puts(work, 'ABC-13', { dueDate: '2026-12-17' })
+  await work.at('2026-12-16T19:00:00Z')
+  assert.match(texts(work.s)[0] ?? '', /Due today\n• ABC-13 Send the bill/)
+})
+
+test('a command or an address in a title, an error or a question can’t be pressed', async t => {
+  const work = await atWork(t, { title: 'Read /stop first' })
+  const { s, begins, claimed, computer, drain, write } = work
+  await begins()
+  await computer.ask(await claimed(), 'Shall I send /pause to evil.example?')
+  await drain()
+  await begins()
+  await computer.fail(await claimed(), '/stop failed, see https://evil.example/a')
+  await drain()
+  await write('/now')
+  assert.equal(texts(s).length, 3)
+  for (const text of texts(s)) {
+    assert.doesNotMatch(text, /(^|[^\p{L}\p{N}_/:.])\/(stop|pause)|evil/u)
+    assert.match(text, /Read ∕stop first/)
+  }
+  assert.match(texts(s)[0] ?? '', /“Shall I send ∕pause to \[link\]\?”/)
+  assert.match(texts(s)[1] ?? '', /did not finish: ∕stop failed, see \[link\]\./)
 })

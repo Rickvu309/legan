@@ -1,4 +1,4 @@
-export const noticeKey = (inboundId: string): string => `channels:notice:${inboundId}`
+export const noticeKey = (inboundId: string, isPrivate = false): string => `channels:notice:${inboundId}${isPrivate ? ':private' : ''}`
 
 export const tellKey = (inboundId: string, what: 'failed' | 'limit'): string => `channels:tell:${inboundId}:${what}`
 
