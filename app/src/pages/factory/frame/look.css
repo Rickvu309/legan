@@ -5,11 +5,10 @@
 .fac-switch { flex: 1; min-width: 0; }
 .nav-item.fac-switch { font-weight: var(--weight-medium); }
 .fac-switch > .txt-trunc { flex: 0 1 auto; min-width: 0; }
-.nav-item.fac-switch, .btn.fac-me { color: var(--heading); }
+.nav-item.fac-switch, .fac-below .account-me { color: var(--heading); }
 .side-head .nav-item.fac-switch { margin-bottom: 0; }
 .nav-item.fac-switch[aria-expanded="true"] { background: var(--current); }
-.fac-me-mark { display: inline-flex; }
-.fac-me .avatar { background: var(--current) !important; color: var(--muted) !important; }
+.fac-below .account-me .avatar { background: var(--current) !important; color: var(--muted) !important; }
 .nav-item.fac-search { flex: none; padding-inline: 7px var(--space-1); margin-bottom: var(--space-2); border: 1px solid var(--field); background: var(--panel); color: var(--caption); }
 .nav-item.fac-search:hover { background: var(--hover-row); color: var(--heading); }
 .fac-search .keys { gap: 0; border-radius: var(--r-sm); background: var(--current); }
