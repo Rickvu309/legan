@@ -10,7 +10,7 @@ import { firstWords } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; open?: string | null }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null }
 
 export type About = { subject: string; kind: StopKind | null }
 
@@ -32,7 +32,7 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
   outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[]; notice?: About }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, told = [], notice } }) => {
     if (unasked && !config.bot.notices) return keepInApp(db, accountId, key, clock.now())
     const { rows } = await db.query<Noted & { id: string; kind: string; at: Date; channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; items: string[] | null; refs: string[] | null; quoted: string[]; asks: boolean }>(
-      `select e.id, e.kind, e.at, ${notedIn('e')}, e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.content->'items' as items, b.refs, jsonb_typeof(e.content->'answers') = 'array' as asks,
+      `select e.id, e.kind, e.at, ${notedIn('e')}, e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.content->'items' as items, b.refs, (jsonb_typeof(e.content->'answers') = 'array' or e.content ? 'undo') as asks,
          array(select a.text from bot_entries a where a.account_id = e.account_id and e.content->'replies' ? a.id and a.text is not null order by a.at, a.seq) as quoted
        from bot_entries e left join bot_entries b on b.id = e.belongs_to
        where e.account_id = $1 and e.key = $2`,

@@ -59,7 +59,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
 export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
-export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; unlessMoved?: boolean }
+export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
@@ -68,6 +68,8 @@ export type RunsHandle = {
   answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
+  going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   textAbove(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<string | null>
@@ -394,7 +396,7 @@ export const runs: Module<RunsHandle> = {
         chat: run.mode === 'chat',
         tool: run.tool,
         startedBy: accountId,
-        startedFrom: null,
+        startedFrom: input.startedFrom ?? null,
       })
     }
 
@@ -442,6 +444,8 @@ export const runs: Module<RunsHandle> = {
       answer,
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
+      stopTogether: store.stopTogether,
+      going: store.going,
       get: (accountId, runId) => store.find(accountId, runId),
       erase: {
         async stop(accountId, waitMs) {

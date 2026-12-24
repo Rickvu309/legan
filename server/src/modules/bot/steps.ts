@@ -200,6 +200,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     async settle(tx, accountId, place, held) {
       const steps = await stepsOf(tx, accountId, place.turnId, 'proposed')
       if (steps.length) await (held ? ask : take)(tx, accountId, place, steps)
+      if (steps.length && !held) await tx.query("update bot_entries set content = content || '{\"undo\": true}' where account_id = $1 and key = $2 and exists (select 1 from bot_steps where turn_id = $3 and state = 'taken')", [accountId, `turn:${place.turnId}:answer`, place.turnId])
       return steps.length
     },
 

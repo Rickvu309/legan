@@ -9,7 +9,7 @@ export type Origin = 'own' | 'outside' | 'legan'
 
 export type EntryFile = { name: string; fileId?: string }
 
-export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[] }
+export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[]; undo?: true }
 
 export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
 
@@ -240,7 +240,7 @@ export async function isOpen(db: Queryable, accountId: AccountId, keys: readonly
   return rowCount > 0
 }
 
-export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void> {
+export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void> {
   await tx.query('update bot_entries set item_id = $3 where account_id = $1 and key = any($2)', [accountId, keys, itemId])
 }
 

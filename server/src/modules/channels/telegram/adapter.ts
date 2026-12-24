@@ -173,14 +173,14 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
         const post = async (part: TelegramPart, under: readonly MessageButton[]): Promise<number | null> => {
           if (part.kind === 'text') return bot.api.sendMessage(chatId, part.text, thread.address.personMessageId, under)
-          if (part.kind === 'blocks') return bot.api.sendBlocks(chatId, part.blocks, thread.address.personMessageId)
+          if (part.kind === 'blocks') return bot.api.sendBlocks(chatId, part.blocks, thread.address.personMessageId, under)
           const opened = await stored.open(thread.accountId, part.fileId)
           return opened && bot.api.sendDocument(chatId, { name: part.name, bytes: await kit.bytesOf(opened.stream) }, part.caption, thread.address.personMessageId)
         }
 
-        const deliver = async (partKey: string, part: TelegramPart): Promise<SendResult> => {
+        const deliver = async (partKey: string, part: TelegramPart, last: boolean): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
-          const under = part.kind === 'text' && part === parts.at(-1) ? await buttonsOf(bot, outgoing) : []
+          const under = last && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
           const { status } = await kit.intent(key, partKey, thread, part)
           if (status === 'sent' || status === 'deleted') return status
           if (status === 'sending') {
@@ -204,11 +204,12 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           }
         }
 
-        const deliverAll = async (all: ReadonlyArray<[string, TelegramPart]>): Promise<SendResult> => {
+        const deliverAll = async (all: ReadonlyArray<[string, TelegramPart]>, ends = true): Promise<SendResult> => {
           let result: SendResult = 'sent'
-          for (const [partKey, part] of all) {
-            let sent = await deliver(partKey, part)
-            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(chunks(part.text).map((text, n) => [`${partKey}:${n}`, { kind: 'text', text }]))
+          for (const [index, [partKey, part]] of all.entries()) {
+            const last = ends && index === all.length - 1
+            let sent = await deliver(partKey, part, last)
+            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(chunks(part.text).map((text, n) => [`${partKey}:${n}`, { kind: 'text', text }]), last)
             if (sent === 'refused' || sent === 'deleted') return sent
             if (sent === 'unknown') result = 'unknown'
           }
