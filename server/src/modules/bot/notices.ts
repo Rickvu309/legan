@@ -1,7 +1,7 @@
 import type { Hono } from 'hono'
 import type { Need, NeedReason } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Env, type Platform, type RunId, type Tx } from '../../platform/index.ts'
-import type { Act, Buttons, ShowChoice } from './buttons.ts'
+import type { Buttons, ShowChoice, Step } from './buttons.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
@@ -10,6 +10,7 @@ import { change, changeBody, enrol, less, lessText, lockPerson, pause, quietOf, 
 import { EVENING, inQuiet, isMorning, localAt, nextLook, restWaitsFor, type Local } from './day.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
 import { dueText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
+import { pressPage } from './pages.ts'
 import type { Stops } from './stops.ts'
 import type { MayGo, Speak, Voice, Waiting } from './voice.ts'
 import { short, SUBJECT_CHARS } from './words.ts'
@@ -26,6 +27,8 @@ const DUE_WITHIN_MS = 48 * HOUR
 const LOST_AGAIN_MS = HOUR
 const PAGE = 500
 const AT_ONCE = 20
+const AGAIN_PATH = '/bot/again'
+const AGAIN_FOR_MS = 7 * 24 * HOUR
 
 export type Tells = (accountId: AccountId, run: RunView) => Promise<boolean>
 
@@ -40,7 +43,7 @@ type Deps = {
   records: Pick<WorkspaceHandle, 'get' | 'issue'>
   voice: Voice
   stops: Stops
-  buttons: Pick<Buttons, 'add'>
+  buttons: Pick<Buttons, 'add' | 'link' | 'linked'>
   showChoice(): ShowChoice | null
   needs: Pick<NeedsHandle, 'list' | 'zone'>
   tells(): Tells | null
@@ -51,7 +54,7 @@ type Deps = {
 export type Notices = {
   mayGo: MayGo
   look(): Promise<void>
-  act: Act
+  act(accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>): Promise<string>
   pause(tx: Tx, accountId: AccountId, wanted: Pause): Promise<void>
   routes(app: Hono<Env>): void
 }
@@ -170,8 +173,8 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   })
 
   outbox.on<Send>(SEND_TOPIC, async ({ payload: { accountId, key, needId, runId, state } }) => {
-    const { rows } = await db.query<{ id: string; kind: Kind; channel: string; text: string; item_id: string | null; path: string; product: Need['product'] }>(
-      "select id, subkind as kind, channel, text, item_id, content->>'path' as path, content->>'product' as product from bot_entries where account_id = $1 and key = $2 and held_back is null and refs = '{}' and channel <> $3",
+    const { rows } = await db.query<{ id: string; kind: Kind; channel: string; text: string; item_id: string | null; path: string; product: Need['product']; retry: boolean }>(
+      "select id, subkind as kind, channel, text, item_id, content ? 'retry' as retry, content->>'path' as path, content->>'product' as product from bot_entries where account_id = $1 and key = $2 and held_back is null and refs = '{}' and channel <> $3",
       [accountId, key, APP],
     )
     const [entry] = rows
@@ -181,7 +184,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const run = await work.get(accountId, runId)
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
     if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id }], entry.kind))) return
-    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
+    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   })
 
   async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], alone?: Kind): Promise<boolean> {
@@ -202,7 +205,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     })
   }
 
-  const pressed = (tx: Tx, accountId: AccountId, entryId: string, step: Parameters<Act>[2]) => outbox.add(tx, PRESSED_TOPIC, `${entryId}:${step}`, { accountId, entryId })
+  const pressed = (tx: Tx, accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>) => outbox.add(tx, PRESSED_TOPIC, `${entryId}:${step}`, { accountId, entryId })
 
   outbox.on<{ accountId: AccountId; entryId: string }>(PRESSED_TOPIC, async ({ payload: { accountId, entryId } }) => {
     if (isSilent()) return
@@ -227,12 +230,12 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     return { kind: done.kind, now: done.now, said }
   })
 
-  async function startAgain(accountId: AccountId, entryId: string, runId: RunId): Promise<string> {
+  async function startAgain(accountId: AccountId, entryId: string, runId: RunId, startedFrom: string | null): Promise<string> {
     const run = await work.get(accountId, runId)
     const issue = run?.issueId ? await records.issue(accountId, run.issueId) : null
     if (!run || (run.issueId && (!issue || ENDED.has(String(issue.status))))) return 'This work is closed or deleted, so nothing has changed.'
     try {
-      await work.rerun(accountId, runId, { requestId: `tap:${entryId}`, unlessMoved: true })
+      await work.rerun(accountId, runId, { requestId: `tap:${entryId}`, startedFrom, unlessMoved: true })
       return 'All right, I’ll try again.'
     } catch (error) {
       if (!(error instanceof HttpError) || error.status >= 500) throw error
@@ -242,17 +245,24 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     }
   }
 
-  async function again(accountId: AccountId, entryId: string): Promise<string> {
+  async function again(accountId: AccountId, entryId: string, startedFrom: string | null = null): Promise<string> {
     const { rows } = await db.query<{ retry: RunId | null }>("select content->>'retry' as retry from bot_entries where id = $2 and account_id = $1 and kind = 'notice'", [accountId, entryId])
     const retry = rows[0]?.retry
     if (!retry) return NEWER
-    const said = await startAgain(accountId, entryId, retry)
+    const said = await startAgain(accountId, entryId, retry, startedFrom)
     const first = await db.tx(async tx => {
       const { rowCount } = await tx.query("update bot_entries set content = content - 'retry', changed_at = $3 where id = $2 and account_id = $1 and content ? 'retry'", [accountId, entryId, clock.now()])
       if (rowCount) await pressed(tx, accountId, entryId, 'again')
       return rowCount > 0
     })
     return first ? said : NEWER
+  }
+
+  async function againByMail(token: string): Promise<{ title: string; text: string }> {
+    const found = await buttons.linked(token, after(-AGAIN_FOR_MS))
+    const owner = found && await identity.account(found.accountId)
+    if (!owner) return { title: 'This link no longer works.', text: 'Open the work in Legan instead.' }
+    return { title: await again(found.accountId, found.entryId, owner.email), text: 'You can close this page.' }
   }
 
   async function together(at: 'morning' | 'evening', accountId: AccountId, local: Local, zone: string | null, slug: string | null): Promise<void> {
@@ -383,6 +393,8 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId)))
     },
     routes(app) {
+      pressPage(app, AGAIN_PATH, () => ({ ask: 'Try this work again?', effect: 'Legan starts it once more on your computer.', press: 'Try again' }), againByMail)
+
       app.get('/bot/notices', async ctx => ctx.json(await view(await identity.requireAccount(ctx))))
 
       app.patch('/bot/notices', async ctx => {
