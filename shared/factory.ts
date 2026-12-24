@@ -141,6 +141,16 @@ export type TouchedFile = { path: string; how: 'added' | 'changed' | 'deleted' |
 
 export type WithoutChange = { result: 'fail' | 'pass' | 'none' | 'not_run'; log: string | null; note?: string }
 
+export type SaidPlace = { path: string; found: boolean; words?: string }
+
+export type SaidCriterion = { id: string; claim: 'done' | 'not_done' | 'not_sure'; places: SaidPlace[] }
+
+export type SaidDecision = { chose: string; instead: string; why: string; path: SaidPlace | null }
+
+export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; differs: string[]; notRun: string[]; missing: string[]; alsoFound: string[] }
+
+export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
+
 export type ChangedFile = {
   path: string
   from?: string
@@ -297,6 +307,7 @@ export type WorkAttempt = {
   answers?: WorkAnswer[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
+  said?: WorkSaid
   summary: string | null
   error: string | null
   reason: WorkFailure | string | null

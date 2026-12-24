@@ -11,6 +11,7 @@ import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packa
 import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, placeProblem, unsupported } from './repos.mjs'
+import { readSaid, splitReport, withPlaces } from './said.mjs'
 import { uncontained } from './sandbox.mjs'
 import { forgetTried, keepPassed, triedOn } from './tried.mjs'
 import { spentOf } from './tokens.mjs'
@@ -260,6 +261,8 @@ function onlineNote(repo, command) {
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
+const reportOf = text => splitReport(text).report
+
 async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log }) {
   const { name, parser } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [], model, secrets })
@@ -269,7 +272,10 @@ async function talk({ agent, model, prompt, place, base, reads, names, packages,
     for (const event of parse(line)) {
       if (ending.take(event)) {
         if (event === ending.outcome) onSpent(event)
-      } else emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
+        continue
+      }
+      if (event.type !== 'text') emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
+      else if (reportOf(event.text)) emit({ ...event, text: reportOf(event.text) })
     }
   }
   const tooLong = () => new WorkError('timed_out', `${name} was still working after ${Math.round(limitMs / 60000)} minutes, so Legan stopped it. What it wrote is kept on this computer.`)
@@ -318,6 +324,17 @@ async function step({ emit }, id, label, work, okOf = () => true) {
   } catch (error) {
     emit({ type: 'stepDone', ok: false, ...shown })
     throw error
+  }
+}
+
+function saidIn(text, { log, secrets }) {
+  const { report, list } = splitReport(text)
+  if (list === null) return { report }
+  try {
+    return { report, said: readSaid(list, secrets) }
+  } catch (error) {
+    log(`couldn't read the agent's list: ${error instanceof SyntaxError ? 'it is not JSON' : error.message}`)
+    return { report }
   }
 }
 
@@ -424,15 +441,16 @@ export async function build(job, context) {
     place.used = true
     const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log })
     const cost = spentOf(outcome)
-    const question = questionOf(outcome.text)
+    const { report, said } = saidIn(outcome.text, context)
+    const question = questionOf(said ? report : outcome.text)
     if (question) return { type: 'question', text: question, ...cost }
 
     onDone()
     saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
-    if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${outcome.text ? ` It said: ${redact(outcome.text, secrets).slice(0, 1000)}` : ''}`, cost)
+    if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${redact(report, secrets).slice(0, 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
-    const built = { job: { action, order, key, attempt, repository }, base, ...saved, text: outcome.text, ...cost }
+    const built = { job: { action, order, key, attempt, repository }, base, ...saved, text: report, ...(said && { said }), ...cost }
     onBuilt(built)
     return await checked(built, place, packages, context)
   } finally {
@@ -657,7 +675,22 @@ async function factsOf(files, checks, { base, head }, place, packages, context) 
   return { touched, without: await withoutChange(newTests(files, rules), { base, head }, place, packages, context) }
 }
 
-async function checked({ job: _job, text, costUsd, tokens, restarts = 0, ...saved }, place, packages, context) {
+async function placed(said, files, { mine }, { head }, { signal, log }) {
+  const filesAmong = async names => {
+    const found = []
+    for (let at = 0; at < names.length; at += MAX_PATHS) found.push(...(await mine(['ls-tree', '--full-tree', '-z', head, '--', ...names.slice(at, at + MAX_PATHS)])).split('\0'))
+    return found.map(entry => entry.split(/\t([\s\S]*)/, 2)).filter(([facts]) => facts.includes(' blob ')).map(([, path]) => path)
+  }
+  try {
+    return { said: await withPlaces(said, files, filesAmong) }
+  } catch (error) {
+    signal.throwIfAborted()
+    log(`couldn't look up the files in the agent's list: ${error.message}`)
+    return {}
+  }
+}
+
+async function checked({ job: _job, text, said, costUsd, tokens, restarts = 0, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
@@ -666,7 +699,8 @@ async function checked({ job: _job, text, costUsd, tokens, restarts = 0, ...save
   const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
   const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
-  return { type: 'done', text, files: [], evidence, ...spentOf({ costUsd, tokens }) }
+  const list = said && await placed(said, files, place, saved, context)
+  return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
 }
 
 export async function forgetOld(root, active, { olderThanMs, now = Date.now(), log }) {
