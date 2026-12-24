@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { AGENTS, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { launch, resolveCommand } from './launch.mjs'
+import { codexLimits, limitOf } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 
 const READ_MS = 10_000
@@ -99,7 +100,7 @@ async function readClaude(command, home) {
   return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt })
 }
 
-async function askCodex(command, cwd) {
+async function askCodex(command, cwd, method, params) {
   const started = launch(command, ['app-server'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] })
   if (!started) return null
   const { child } = started
@@ -115,8 +116,8 @@ async function askCodex(command, cwd) {
       const message = parsed(line)
       if (message?.id === 1) {
         say({ method: 'initialized' })
-        say({ id: 2, method: 'account/read', params: { refreshToken: false } })
-      } else if (message?.id === 2) ok(message.result && 'account' in message.result ? message.result : null)
+        say({ id: 2, method, params })
+      } else if (message?.id === 2) ok(message.result ?? null)
     })
   })
   say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'legan', version: '1' } } })
@@ -133,7 +134,7 @@ async function readCodex(command, home) {
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
   const said = stdout + stderr
   if (failed) return /not logged in/i.test(said) ? OUT : UNCLEAR
-  const answer = await askCodex(command, home.tasks)
+  const answer = await askCodex(command, home.tasks, 'account/read', { refreshToken: false })
   if (answer?.account) return signedIn(home, 'codex', { method: CODEX_METHODS[answer.account.type], email: answer.account.email, plan: answer.account.planType })
   return signedIn(home, 'codex', { method: /chatgpt/i.test(said) ? 'chatgpt' : /api key/i.test(said) ? 'api_key' : 'other' })
 }
@@ -144,6 +145,15 @@ export async function readAccount(agent, { command, home }) {
   mkdirSync(home.tasks, { recursive: true })
   return command && READERS[agent] ? READERS[agent](command, home) : OUT
 }
+
+export async function readLimits(agent, { command, home }) {
+  if (agent !== 'codex' || !command || process.env.CODEX_API_KEY) return null
+  mkdirSync(home.tasks, { recursive: true })
+  const answer = await askCodex(command, home.tasks, 'account/rateLimits/read')
+  return answer && codexLimits(answer)
+}
+
+export const limitNow = (agent, where) => readLimits(agent, where).then(limitOf, () => null)
 
 const markFile = home => join(home.home, 'accounts.signed-in')
 const stateFile = home => join(home.home, 'accounts.json')

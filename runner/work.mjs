@@ -6,6 +6,7 @@ import { AGENTS, questionOf, quiet } from './agents.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { validFolder } from './files.mjs'
 import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
+import { createEnding, limitFields } from './limits.mjs'
 import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, unsupported } from './repos.mjs'
@@ -211,15 +212,14 @@ function onlineNote(repo, command) {
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
-async function talk({ agent, model, prompt, place, base, reads, signal, runAgent, agentEnded, emit, limitMs }) {
+async function talk({ agent, model, prompt, place, base, reads, signal, runAgent, agentEnded, limited, emit, limitMs }) {
   const { name, parser } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [] })
   const limit = AbortSignal.timeout(limitMs)
-  let outcome = null
+  const ending = createEnding()
   const onLine = line => {
     for (const event of parse(line)) {
-      if (event.type === 'done' || event.type === 'failed') outcome ??= event
-      else emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
+      if (!ending.take(event)) emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
     }
   }
   const tooLong = () => new WorkError('timed_out', `${name} was still working after ${Math.round(limitMs / 60000)} minutes, so Legan stopped it. What it wrote is kept on this computer.`)
@@ -232,6 +232,7 @@ async function talk({ agent, model, prompt, place, base, reads, signal, runAgent
     throw error
   }
   signal.throwIfAborted()
+  const { outcome } = ending
   const cost = outcome?.costUsd === undefined ? {} : { costUsd: outcome.costUsd }
   if (outcome?.type === 'done') {
     agentEnded(null)
@@ -241,7 +242,10 @@ async function talk({ agent, model, prompt, place, base, reads, signal, runAgent
   if (/sandbox (?:is )?required|sandbox required but unavailable/i.test(ended.stderr)) throw new WorkError('sandbox_unavailable', `${name}'s safety sandbox can't start on this computer, so it did not run. ${lastLine(ended.stderr)}`)
   const error = outcome?.error ?? (lastLine(ended.stderr) || `${name} exited with code ${ended.code} before it finished.`)
   const refused = agentEnded(error)
-  throw new WorkError(refused?.reason ?? outcome?.reason ?? null, refused?.error ?? error, cost)
+  const reason = refused?.reason ?? outcome?.reason ?? null
+  const { reason: atLimit = null, ...more } = reason ? {} : limitFields(ending.limit ?? await limited(ended))
+  signal.throwIfAborted()
+  throw new WorkError(reason ?? atLimit, refused?.error ?? error, { ...cost, ...more })
 }
 
 function mayBuild(job, repo) {
@@ -266,7 +270,7 @@ const buildFolder = ({ home, id }) => freshFolder(home.work, validFolder(id) ? i
 const costOf = ({ costUsd }) => costUsd === undefined ? {} : { costUsd }
 
 export async function build(job, context) {
-  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, emit, onAgent, onDone, onBuilt, log, limitMs, contained } = context
+  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, emit, onAgent, onDone, onBuilt, log, limitMs, contained } = context
   mayBuild(job, repo)
   const wanted = branchOf(job)
   const dir = buildFolder(context)
@@ -281,7 +285,7 @@ export async function build(job, context) {
   })
 
   onAgent()
-  const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, signal, runAgent, agentEnded, emit, limitMs })
+  const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, signal, runAgent, agentEnded, limited, emit, limitMs })
   const cost = costOf(outcome)
   const question = questionOf(outcome.text)
   if (question) return { type: 'question', text: question, ...cost }
