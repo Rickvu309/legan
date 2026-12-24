@@ -16,7 +16,8 @@ export function fakeAgent(dir, name, script) {
   writeFileSync(shim, `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\nSET "_prog=node"\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${name}.js" %*\r\n`)
   return shim
 }
-export const fixture = name => readFileSync(new URL(`../fixtures/${name}.jsonl`, import.meta.url), 'utf8')
+export const fixture = (name, kind = 'jsonl') => readFileSync(new URL(`../fixtures/${name}.${kind}`, import.meta.url), 'utf8')
+const goneWords = (name, kind) => `${JSON.stringify(fixture(name, kind))}.replaceAll('00000000-0000-0000-0000-000000000000', resume)`
 
 const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
   if (!dir) return
@@ -44,6 +45,11 @@ const result = text => out({ type: 'result', subtype: 'success', is_error: false
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync('.prompt', prompt)
+  if (resume && prompt.includes('[gone')) {
+    if (!prompt.includes('[gone-stderr]')) process.stdout.write(${goneWords('missing-session')})
+    process.stderr.write(${goneWords('missing-session', 'stderr.txt')})
+    process.exitCode = 1; return
+  }
   if (prompt.includes('[wait]')) {
     if (prompt.includes('[ignore-term]')) for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => {})
     if (prompt.includes('[grandchild]')) {
@@ -260,7 +266,9 @@ if (process.argv.includes('sandbox')) {
 }
 fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
 let prompt = ''
+const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
     fs.writeFileSync('late-1.md', '# Late\\n')
     setTimeout(() => { fs.writeFileSync('.exited', String(Date.now())); process.exit(0) }, 1000)

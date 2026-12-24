@@ -15,6 +15,7 @@ import { redactAll } from './redact.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
+import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { build, canCheckAgain, checkAgain, forgetOld, invalidJob } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -138,6 +139,7 @@ export function createRunner({
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
+      if (run.gone) polling?.cut.abort()
     }
     save(run, true)
     snapshot()
@@ -474,7 +476,8 @@ export function createRunner({
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
       const refused = accounts.ended(run.agent, error)
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...refused } })
+      run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
 
