@@ -48,7 +48,7 @@ export function fixOf({ result, testCase, run, criteria }: Facts): Fix {
   ]
   const criterion = criteria.find(one => one.id === testCase.criterion)?.text
   const expected = (failed ?? tested.steps.findLast(one => one.expected.trim()))?.expected
-  const met = [criterion, expected].map(text => cut(text ?? '', MAX_CRITERION)).filter(Boolean)
+  const met = [criterion, tested.also, expected].map(text => cut(text ?? '', MAX_CRITERION)).filter(Boolean)
   return {
     title: cut(`Fix: ${tested.title}`, MAX_TITLE),
     body: words.map((one, i) => ({ ...one, id: `b${i + 1}` })),
