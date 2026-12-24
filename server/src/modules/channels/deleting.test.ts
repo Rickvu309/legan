@@ -306,6 +306,30 @@ test('a question before work goes with a message of an earlier answer, and Legan
   assert.match(await c.tool(again, 'start_work', { messages: [other] }), /^Noted/, 'the old step holds it no longer')
 })
 
+for (const pickedUp of [false, true]) {
+  test(`one of two messages goes before their work is made, and the other still becomes work: ${pickedUp ? 'the first try was cut off' : 'not picked up yet'}`, async t => {
+    const c = await deleting(t)
+    await c.telegram({ text: `${WORD} needs a memo` })
+    await c.telegram({ text: `${OTHER} goes in it too` })
+    const turn = await c.claimed(true)
+    const ids = [(await c.find(WORD)).id, (await c.find(OTHER)).id]
+    assert.match(await c.tool(turn, 'start_work', { messages: ids }), /^Noted/)
+    await c.report(turn, { type: 'done', text: '', files: [] })
+    await c.s.platform.outbox.drain()
+    c.clock.advance(5000)
+    if (pickedUp) {
+      assert.equal((await c.s.handle.claimNextInbound())?.album.length, 1)
+      c.clock.advance(60 * 60_000)
+    }
+    assert.ok((await c.call('DELETE', `/bot/entries/${ids[0]}`)).ok)
+    await c.settle()
+    await c.computer.claim()
+    const work = await c.claimed(false)
+    assert.match(work.prompt, new RegExp(OTHER))
+    assert.deepEqual(await c.holding(WORD), [])
+  })
+}
+
 test('a message that became work on Telegram leaves its words only in the item', async t => {
   const c = await deleting(t)
   await c.telegram({ text: `/new ${WORD} needs a memo` })
