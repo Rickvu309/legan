@@ -980,7 +980,7 @@ const START = { id: 'ses-story-start', requestId: 'req-story-start', run: 'run-s
 
 function hostedStart() {
   update(s => ({
-    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.4', model: 'sonnet' })] })],
+    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.347', model: 'sonnet' })] })],
     pendingWork: {
       ...s.pendingWork,
       [START.id]: {
@@ -1293,7 +1293,7 @@ export const SessionRequestedModel: Story = {
 }
 
 const BOTH_AGENTS: Computer = { id: 'mach-story-both', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: '2027-01-15T09:12:00.000Z', runnerVersion: '0.2.0', updateAvailable: false,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }] }
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }] }
 
 export const SessionRecordedModelId: Story = {
   ...page('/workbench', {
@@ -1702,7 +1702,7 @@ export const SessionResultSavedAnnounced = savingStory('Session result saving an
 
 function claimStory(queued: Partial<AgentRun> = {}) {
   update(s => ({
-    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.4', model: 'sonnet' })] })],
+    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.347', model: 'sonnet' })] })],
     agentRuns: [fixture<AgentRun>({ id: START.run, session: START.id, state: 'queued', agent: 'claude', requestedMachine: null, machine: null, events: 0, ...queued })],
     agentSessions: [emptyRecord(s), ...s.agentSessions],
   }))

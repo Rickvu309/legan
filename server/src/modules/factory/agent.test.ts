@@ -260,6 +260,33 @@ test('a Factory run is always closed, also when it is answered or run again, and
   assert.equal((await t.desk.claim([], CLOSES))[0]?.closed, true)
 })
 
+test('a runner below 0.2.30 gets no document, chat or Factory run, and a runner at 0.2.30 gets each', async () => {
+  const t = await setupAgent()
+  const ask = (requestId: string, more: Record<string, unknown>) =>
+    t.call(t.person, 'POST', '/runs', { requestId, message: 'Draft this', agent: 'claude', machineId: t.desk.machineId, ...more })
+  assert.equal((await ask('doc', { sessionId: 'doc', documentId: 'doc-1' })).status, 200)
+  assert.equal((await ask('talk', { sessionId: 'talk' })).status, 200)
+  assert.equal((await ask('fact', { sessionId: 'fact', projectId: 'portal', factory: { record: t.requirementId } })).status, 200)
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.29', closes: true }), [])
+  const got = await t.desk.claim([], { version: '0.2.30', closes: true })
+  assert.deepEqual(got.map(spec => spec.sessionId), ['doc', 'talk', 'fact'])
+  assert.equal(got.find(spec => spec.sessionId === 'fact')?.closed, true)
+})
+
+test('a run a computer has already taken is handed back while it is unconfirmed, and a report on it is still accepted', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  t.platform.clock.advance(1000)
+  const [again] = await t.desk.claim([], { version: '0.2.29', closes: true })
+  assert.equal(again?.id, spec.id)
+  assert.ok(again)
+  assert.equal(await t.desk.report(again, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }]), 200)
+  t.platform.clock.advance(1000)
+  assert.equal((await t.call(t.person, 'POST', '/runs', { requestId: 'later', sessionId: 'later', message: 'Draft this', agent: 'claude', machineId: t.desk.machineId })).status, 200)
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.29', closes: true }), [])
+  assert.equal(await t.desk.report(again, [{ seq: 2, type: 'done', text: 'Ready.', files: [] }]), 200)
+})
+
 test('a Factory chat never runs with Codex: not started, not followed up, not run again', async () => {
   const t = await setupAgent()
   const ask = { sessionId: 'chat', message: 'Draft this', agent: 'codex', machineId: t.desk.machineId, projectId: 'portal' }

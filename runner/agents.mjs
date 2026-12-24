@@ -14,25 +14,18 @@ import { newer } from './update.mjs'
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
 
 const CLOSED_TOOLS = ['Read', 'Glob', 'Grep', 'TodoWrite']
-const CLOSED_SETTINGS = JSON.stringify({ disableAllHooks: true, permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true } })
 
 const DECK_SERVER = JSON.stringify({ mcpServers: { legan: { type: 'http', url: '${LEGAN_TOOLS_URL}', headers: { Authorization: 'Bearer ${LEGAN_TOOLS_TOKEN}' } } } })
-const OWN_SETUP_OFF = JSON.stringify({ disableAllHooks: true })
 
-const SAFE_MODE_SINCE = '2.1.169'
-const SKILLS_SWITCH_SINCE = '2.0.60'
-const before = (version, since) => !!version && newer(since, version)
-
-const switchesOff = version => before(version, SAFE_MODE_SINCE) && (!process.env.CLAUDE_CODE_SAFE_MODE || ownSafeMode())
-
-export function claudeArgs({ model = 'sonnet', sessionId, tools, version, closed = false } = {}) {
+export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, grants = personalGrants() } = {}) {
   const own = closed ? CLOSED_TOOLS : TOOLS
-  const settings = closed ? CLOSED_SETTINGS : OWN_SETUP_OFF
+  const ownSetupOff = !!tools || closed
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
     '--tools', own.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...own, ...(tools?.allow ?? [])].join(' '),
     ...(tools ? ['--mcp-config', DECK_SERVER] : []),
-    ...(tools || closed || switchesOff(version) ? ['--settings', settings, ...(before(version, SKILLS_SWITCH_SINCE) ? [] : ['--disable-slash-commands'])] : []),
+    '--settings', JSON.stringify({ ...(ownSetupOff && { disableAllHooks: true }), permissions: inFolder(grants.added) }),
+    ...(ownSetupOff ? ['--disable-slash-commands'] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
   ]
 }
@@ -50,14 +43,13 @@ export function codexArgs({ model, sessionId, windowsSandbox, closed = false } =
     : ['exec', ...shared, '--sandbox', sandbox, '-']
 }
 
-const claudeEnv = version => ({
+const claudeEnv = () => ({
   CLAUDE_CODE_SAFE_MODE: process.env.CLAUDE_CODE_SAFE_MODE ?? '1',
   CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? '1',
-  ...(switchesOff(version) && { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),
 })
 
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
+  claude: { name: 'Claude Code', args: claudeArgs, grantsOf: personalGrants, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
 }
 
@@ -71,6 +63,7 @@ export function toolsOf(run, server) {
 }
 
 const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']
+const OLDEST_IN_FOLDER = '2.1.319'
 const OLDEST_BUILDER = '2.1.341'
 const REPOSITORY_RULES = 'You are working in a Git repository for Legan. Read its AGENTS.md or CLAUDE.md first if it has one, and follow it. Leave your changes as files: Legan commits them after you finish, so do not commit, push or make branches. '
 const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in this folder and have no network. Legan runs the checks of this repository after you finish.'
@@ -95,17 +88,34 @@ function grantedPath(written) {
 }
 
 export function personalGrants(settings = personalSettings()) {
-  const { permissions = {}, sandbox = {} } = settings
+  const permissions = settings.permissions ?? {}
+  const sandbox = settings.sandbox ?? {}
+  const added = list(permissions.additionalDirectories)
   const written = [
-    ...list(sandbox.filesystem?.allowWrite), ...list(permissions.additionalDirectories),
+    ...list(sandbox.filesystem?.allowWrite), ...added,
     ...list(permissions.allow).map(rule => /^(?:Edit|Write|MultiEdit|NotebookEdit)\((.+)\)$/.exec(rule)?.[1]).filter(Boolean),
   ]
   const paths = [...new Set(written.map(grantedPath).filter(Boolean))]
   const work = resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
-  return {
-    paths, commands: list(sandbox.excludedCommands),
-    tooWide: paths.find(path => path === '/' || work === path || work.startsWith(`${path}/`)) ?? (list(sandbox.network?.allowUnixSockets)[0] || null),
-  }
+  const around = from => from.find(path => path === '/' || work === path || work.startsWith(`${path}/`)) ?? null
+  const folders = [...new Set(added.map(grantedPath).filter(Boolean))]
+  const loose = process.platform === 'win32' ? added[0] : added.find(folder => !grantedPath(folder))
+  const unheld = loose === undefined ? around(folders) : loose || '""'
+  return { paths, commands: list(sandbox.excludedCommands), added: folders, unheld, tooWide: unheld ?? around(paths) ?? list(sandbox.network?.allowUnixSockets).find(Boolean) ?? null }
+}
+
+function inFolder(granted, alsoDeny = []) {
+  const deny = [...granted.flatMap(path => ['Read', 'Edit'].map(tool => `${tool}(/${path}/**)`)), ...alsoDeny]
+  return { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true, ...(deny.length && { deny }) }
+}
+
+export function runProblem({ agent, version, cwd, grants }) {
+  if (agent !== 'claude') return null
+  const { name } = AGENTS[agent]
+  if (!version || newer(OLDEST_IN_FOLDER, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${OLDEST_IN_FOLDER} or newer on this computer.`.replace('  ', ' ')
+  const { unheld, added } = grants ?? personalGrants()
+  const folder = unheld ?? added.find(path => cwd === path || cwd?.startsWith(`${path}/`))
+  return folder ? `Your own ${name} settings on this computer add the folder ${folder}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.` : null
 }
 
 export function buildProblem({ agent, version, commands }) {
@@ -120,12 +130,9 @@ export function buildProblem({ agent, version, commands }) {
 
 function claudeSettings(commands, reads, alsoDeny) {
   const grants = personalGrants()
-  const deny = [
-    ...grants.paths.flatMap(path => ['Read', 'Edit'].map(tool => `${tool}(/${path}/**)`)), ...grants.commands.map(command => `Bash(${command})`), ...alsoDeny,
-  ]
   return {
     disableAllHooks: true,
-    permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true, ...(deny.length && { deny }) },
+    permissions: inFolder(grants.paths, [...grants.commands.map(command => `Bash(${command})`), ...alsoDeny]),
     ...(commands && {
       sandbox: {
         enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,

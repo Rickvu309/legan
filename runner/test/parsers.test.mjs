@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { claudeArgs, codexArgs, questionOf } from '../agents.mjs'
+import { homedir } from 'node:os'
+import { claudeArgs, codexArgs, personalGrants, questionOf, runProblem } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
@@ -175,7 +176,7 @@ test('Claude Code never gets a shell, and Codex stays in its workspace-write san
 })
 
 const TOOLS_OF_LEGAN = { allow: ['mcp__legan__read_record'] }
-const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true, version: '2.1.347' }))
+const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true }))
 const closedCodex = [undefined, '01a27d0b-9e00-7483-9b3b-68167cd22470'].map(sessionId => codexArgs({ sessionId, closed: true }))
 const flagOf = (args, flag) => args[args.indexOf(flag) + 1]
 
@@ -200,8 +201,31 @@ test('a closed run can’t reach the person’s own MCP servers, apps, hooks or 
   for (const args of closedCodex) for (const wanted of ['--ignore-user-config', '--ignore-rules', 'features.apps=false']) assert.ok(args.includes(wanted), wanted)
 })
 
-test('a closed run reads no file outside its folder', () => {
-  for (const args of closedClaude) assert.equal(JSON.parse(flagOf(args, '--settings')).permissions.blockReadsOutsideWorkingDirectories, true)
+const IN_FOLDER = { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true }
+const adding = folders => personalGrants({ permissions: { additionalDirectories: folders } })
+
+test('every Claude Code run is held inside its folder, with the folders the person added denied', () => {
+  for (const kind of [{}, { sessionId: 'session-42' }, { tools: TOOLS_OF_LEGAN }, { closed: true }, { closed: true, tools: TOOLS_OF_LEGAN, sessionId: 'session-42' }]) {
+    const plain = claudeArgs({ ...kind, grants: adding([]) })
+    assert.deepEqual(JSON.parse(flagOf(plain, '--settings')).permissions, IN_FOLDER)
+    assert.equal(flagOf(plain, '--setting-sources'), 'user')
+    const added = JSON.parse(flagOf(claudeArgs({ ...kind, grants: adding(['/srv/shared', '~/notes']) }), '--settings')).permissions
+    assert.deepEqual(added, { ...IN_FOLDER, deny: ['Read(//srv/shared/**)', 'Edit(//srv/shared/**)', `Read(/${homedir()}/notes/**)`, `Edit(/${homedir()}/notes/**)`] })
+  }
+})
+
+test('a run starts only when Claude Code can be held inside its folder', () => {
+  const cwd = '/home/user/.legan/tasks/task-1'
+  const problem = (version, folders = [], settings) => runProblem({ agent: 'claude', version, cwd, grants: settings ? personalGrants(settings) : adding(folders) })
+  assert.equal(runProblem({ agent: 'codex', version: '0.1.0', cwd }), null)
+  assert.equal(problem('2.1.319'), null)
+  assert.equal(problem('2.1.347', ['/srv/shared']), null)
+  assert.equal(problem('2.1.318'), 'Claude Code 2.1.318 is too old to be kept inside the folder of its work. Update it to 2.1.319 or newer on this computer.')
+  assert.equal(problem(undefined), 'Claude Code is too old to be kept inside the folder of its work. Update it to 2.1.319 or newer on this computer.')
+  for (const [folders, shown] of [[['../docs'], '../docs'], [['', '../docs'], '""'], [['/'], '/'], [['/home/user/.legan/tasks'], '/home/user/.legan/tasks'], [[cwd], cwd]]) {
+    assert.equal(problem('2.1.347', folders), `Your own Claude Code settings on this computer add the folder ${shown}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.`)
+  }
+  for (const settings of [{ permissions: null }, { sandbox: null }, {}]) assert.equal(problem('2.1.347', [], settings), null)
 })
 
 test('the last LEGAN_QUESTION line is the question', () => {
