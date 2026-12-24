@@ -26,6 +26,7 @@ export type Tool = {
   result: string
   kind: DocumentKind
   template: string | null
+  templateGone?: string
   inputs: ToolInput[]
   fits: string[]
   rules: string[]
@@ -46,10 +47,11 @@ export async function checkTool(records: WorkspaceHandle, accountId: AccountId, 
   const tool = toolOf(asked)
   if (!tool) throw new HttpError(422, 'tool_unknown', 'This tool is no longer in Legan. Choose another one, or describe what you need in a message.')
   const picked = templateInput(tool)
-  if (!picked) return
+  const gone = picked ? 'The document template you chose was deleted. Choose another one.' : tool.templateGone
+  if (!gone) return
   const templateId = templateIdOf(tool, asked)
-  if (!templateId) throw new HttpError(422, 'template_missing', picked.missing ?? 'Choose a document template.')
-  if (!(await hasTemplate(records, accountId, templateId, options))) throw new HttpError(422, 'template_gone', 'The document template you chose was deleted. Choose another one.')
+  if (!templateId) throw new HttpError(422, 'template_missing', picked?.missing ?? 'Choose a document template.')
+  if (!(await hasTemplate(records, accountId, templateId, options))) throw new HttpError(422, 'template_gone', gone)
 }
 
 export function toolRules(tool: Tool): string {
