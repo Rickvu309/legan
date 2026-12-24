@@ -1,4 +1,4 @@
-import type { Block, Doc, Slide } from '../../../../shared/index.ts'
+import type { Block, Doc, Slide, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 
 export type ResultItem = {
   id: string
@@ -10,6 +10,7 @@ export type ResultItem = {
   applied?: boolean | undefined
   why?: string | undefined
   unchecked?: boolean | undefined
+  checks?: VersionChecks | undefined
   restored?: { from: number; by: string | null } | undefined
   used?: { by: string | null } | undefined
 }
@@ -48,6 +49,8 @@ export function outcomeOf(item: ResultItem): Outcome {
 export function resultLine(item: ResultItem, said: Said): string[] {
   return [KIND[item.kind].label, ...OUTCOME[outcomeOf(item)].words(item, said), said.edited != null && `Edited to version ${said.edited}`, item.unchecked && 'Check not finished'].filter((x): x is string => Boolean(x))
 }
+
+export const placeOf = (check: VersionCheck): string => [check.where, check.source].filter(Boolean).join(': ')
 
 export const explains = (item: ResultItem): string | null => OUTCOME[outcomeOf(item)].explains && item.why ? item.why : null
 

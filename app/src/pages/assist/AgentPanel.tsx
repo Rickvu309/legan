@@ -21,7 +21,7 @@ import { QuoteChip, removeQuoteOnBackspace } from './kit/QuotedText.tsx'
 import { askedText, promptTitle, withQuote } from './kit/quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { panelHistory } from './panelHistory.ts'
-import { runModel } from './runModel.ts'
+import { runModel, touched } from './runModel.ts'
 import { modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
@@ -318,16 +318,17 @@ export function AgentPanel({ path }: { path: string }) {
 }
 
 const NO_COMPUTER = {} as ThisComputer
+const NO_RUNS: Pick<Session, 'runs'> = { runs: [] }
 
 function useRunChoice(session: Session | null, issueId: string | null | undefined, claudeOnly: boolean) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
   const { target, agentIds: known } = useMemo(() => workTarget(computer, listed), [computer, listed])
   const agentIds = claudeOnly ? known.filter(id => id === 'claude') : known
-  const runId = session ? latestRun(session)?.id : null
+  const issueSession = useStore(s => issueId && !session ? sessionOfIssue(s, issueId) ?? null : null)
+  const runId = latestRun(session ?? issueSession ?? NO_RUNS)?.id
   const record = useStore(s => runId ? s.agentRuns?.find(r => r.id === runId) ?? null : null)
   const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
-  const issueSession = useStore(s => issueId && !session ? sessionOfIssue(s, issueId) ?? null : null)
   const pick = useStore(s => s.workView?.runWith ?? null)
   const choice = runModel({ target: claudeOnly ? { ...target, agent: 'claude' } : target, agentIds, session, record, issue, issueSession, pick })
   const ready = agentIds.includes(choice.agent)
@@ -579,7 +580,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: touched(runChoice), issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)

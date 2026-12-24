@@ -2,7 +2,7 @@ import type { DataOf } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
-import { applyBatch, inTx } from './mutate.ts'
+import { applyBatch, inTx, markInPlace } from './mutate.ts'
 import { readChanges, readList, readOne, readSnapshot, readValue } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
@@ -57,7 +57,7 @@ export type Snapshot = { seq: number; records: WorkspaceRecord[] }
 
 export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 
-export type Policy = { owner: string; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; stampedFields?: readonly string[]; marks?: Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>; openWhile?: (settings: unknown) => boolean }
+export type Policy = { owner: string; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; stampedFields?: readonly string[]; marks?: Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>; openWhile?: (settings: unknown) => boolean }
 
 type Options = { tx?: Tx }
 
@@ -76,6 +76,7 @@ export type WorkspaceHandle = {
   setIssueDocument(accountId: AccountId, origin: ServerOrigin, write: Write<{ document: string }>, options?: Options): Promise<MutationResult>
   isOutside(data: Readonly<Record<string, unknown>>): boolean
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
+  markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   allowWeb(accountId: AccountId, id: string, input: { requestId: string; allowed: boolean }): Promise<WorkspaceRecord<'issues'>>
   notify(accountId: AccountId, origin: ServerOrigin, write: Write<{ notice: RunNotice }>, options?: Options): Promise<MutationResult | null>
   listenerCount(): number
@@ -87,7 +88,7 @@ export const workspace: Module<WorkspaceHandle> = {
   start(platform, use) {
     const signedIn = use(identity)
     const rules = new Map<string, Policy>([
-      [ISSUES_COLLECTION, { owner: 'workspace', serverOwnedFields: ['web'], marks: { outside: isOutside } }],
+      [ISSUES_COLLECTION, { owner: 'workspace', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
       [ACTIVITY_COLLECTION, { owner: 'workspace' }],
       [INBOX_COLLECTION, { owner: 'workspace' }],
     ])
@@ -108,7 +109,7 @@ export const workspace: Module<WorkspaceHandle> = {
       listenerCount: subscriptions.count,
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
-        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.openWhile && { openWhile: policy.openWhile }) })
+        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.marks && { marks: policy.marks }), ...(policy.openWhile && { openWhile: policy.openWhile }) })
       },
       async issue(accountId, id, options = {}) {
         const record = await readOne(options.tx ?? platform.db, accountId, ISSUES_COLLECTION, id)
@@ -120,6 +121,7 @@ export const workspace: Module<WorkspaceHandle> = {
       setIssueDocument: (accountId, origin, write, options) => own(accountId, origin, issueDocumentSet(write), options),
       isOutside,
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
+      markInPlace,
       allowWeb: (accountId, id, { requestId, allowed }) => platform.db.tx(async tx => {
         const result = await own(accountId, 'server:workspace', issueWebSet({ mutationId: `workspace:web:${requestId}`, id, web: allowed ? { by: accountId, at: platform.clock.now().toISOString() } : null }), { tx })
         const issue = result.status === 'refused' ? null : await readOne(tx, accountId, ISSUES_COLLECTION, id)

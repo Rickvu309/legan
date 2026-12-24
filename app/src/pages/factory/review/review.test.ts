@@ -4,7 +4,7 @@ import type { Blueprint, SpecProposal, SpecRevision, WorkOrder } from '../../../
 import { EMPTY, finished, readDraft, typedInto, verdictsOf, writeDraft, type SpecChange } from './draft.ts'
 import { gapsOf } from '../gaps.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
-import { evidenceShort, gapWords, plainText, resultOf, tookText, verdictShort } from './words.ts'
+import { evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
 
 const c = (id: string, text = id) => ({ id, text })
 
@@ -52,6 +52,20 @@ test('what is not proved is said for every check, criterion and missing part', (
 test('a check that did not run never reads as a result', () => {
   const check = { name: 'Tests', command: 'npm test', exitCode: 1, durationMs: 600_000, log: null }
   assert.deepEqual((['failed', 'timed_out', 'not_run', 'passed'] as const).map(status => resultOf({ ...check, status })), ['Failed, exit code 1, 10 min', 'Timed out after 10 min', 'Not run', 'Passed, 10 min'])
+})
+
+test('a check that fails since this build comes before one that failed before it, and each says which it is', () => {
+  const check = { name: 'Lint', command: 'l', status: 'failed' as const, exitCode: 1, durationMs: 1, log: null }
+  const checks = [{ ...check, status: 'not_run' as const }, { ...check, before: 'failed' as const }, { ...check, before: 'not_run' as const, beforeNote: 'It took too long.' }, { ...check, before: 'passed' as const }, check]
+  assert.deepEqual(ranked(checks).map(sinceOf), ['Fails since this build', 'Failed before this build too', 'Legan doesn’t know whether it failed before this build. It took too long.', null, null])
+})
+
+test('checks that pass without the change are not a proof, and that is only said when every check passed', () => {
+  const check = { name: 'Tests', command: 't', status: 'passed' as const, exitCode: 0, durationMs: 1, log: null }
+  const gaps = (checks: object[], result: 'pass' | 'fail') => gapsOf({ criteria: [], checks: [], evidence: { repository: 'r', base: 'a', head: 'b', branch: 'x', files: [], patch: null, patchTruncated: false, redacted: false, checks: checks as typeof check[], without: { result, log: null } } }, [], true).filter(gap => gap.kind === 'weak_tests')
+  assert.deepEqual(gaps([check], 'pass').map(gap => gapWords(gap, [])), ['The new tests don’t show that it works. Without the change, the checks still pass.'])
+  assert.equal(evidenceShort(gaps([check], 'pass')), 'The new tests don’t show that it works')
+  assert.deepEqual([gaps([check], 'fail'), gaps([check, { ...check, status: 'failed' }], 'pass')], [[], []])
 })
 
 test('moving to a newer revision takes its criteria, and keeps what was reworded for this work order', () => {

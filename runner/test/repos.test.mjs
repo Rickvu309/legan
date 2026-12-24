@@ -109,6 +109,19 @@ test('the owner names one install command, adding the repository again keeps it,
   assert.match((await repo('help')).text, /--install "<command>"/)
 })
 
+test('the owner names files that hold tests, and adding the repository again keeps them', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder } = repository(dir)
+  assert.equal((await repo('add', folder, '--tests', 'checks/**', '--tests', '*.t')).code, 0)
+  assert.match((await repo('list')).text, /Test files also match checks\/\*\*, \*\.t/)
+  assert.deepEqual((await reportRepos(home))[0].tests, ['checks/**', '*.t'])
+  await repo('add', folder, '--check', 'npm test')
+  assert.deepEqual(home.readRepos()[0].tests, ['checks/**', '*.t'])
+  await repo('add', folder, '--tests', '')
+  assert.equal(Object.hasOwn(home.readRepos()[0], 'tests'), false)
+  assert.equal((await repo('add', folder, '--tests', 'x'.repeat(201))).code, 1)
+})
+
 test('a folder that is home, holds a sign-in or sits inside one is never opened to a build', UNIX, t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-reach-'))
   const old = process.env.HOME

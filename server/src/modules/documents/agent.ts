@@ -1,18 +1,20 @@
 import { buffer } from 'node:stream/consumers'
 import { type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
-import type { SourcePick } from '../../../../shared/index.ts'
+import type { SourcePick, VersionChecks } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Agent, PromptRules, RunFile, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
+import type { Agent, PromptRules, PromptRulesRun, RunFile, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import { ACTIVITY_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type Issue, type WorkspaceHandle } from '../workspace/index.ts'
+import { CHECKS_FILE_BYTES, readChecks } from './checks.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { DECK_CHECK_RULES, newDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import { documentScope } from './visibility.ts'
-import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, type ChosenTemplate } from './templates.ts'
-import { VERSIONS_COLLECTION, contentHash, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
+import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, toolTemplateRules, type ChosenTemplate } from './templates.ts'
+import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
+import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
 
@@ -23,7 +25,7 @@ type Slot = 'first' | 'second' | 'draft' | 'draftDeck'
 const SLOT_SUFFIX: Readonly<Record<Slot, string>> = { first: '', second: '-new', draft: '-draft', draftDeck: '-draft-deck' }
 const outcomeActivityId = (runId: string, slot: Slot = 'first') => `act-${runId}-document${SLOT_SUFFIX[slot]}`
 
-export type AgentResult = { document: string | null; version: number | null; applied: boolean; file: string | null }
+export type AgentResult = { document: string | null; version: number | null; applied: boolean; file: string | null; checks: VersionChecks | null }
 export type AgentOutcome = { document: string | null; applied: boolean; results: AgentResult[] }
 
 const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
@@ -165,12 +167,23 @@ function createRules(kind: DocumentKind, target: DocState): string {
 
 type Reference = { doc: DocState; path: string }
 
+function givenRules(given: readonly Reference[]): string {
+  const named = given.map(r => `${r.path} is the ${noun(r.doc.kind)} ${quote(r.doc.title)}`).join('; ')
+  return `The folder ${REFERENCE_FOLDER}/ holds the other documents of this work item, to read and not to edit: ${named}. Legan never reads them back, so a change there is lost.`
+}
+
+function toolResultRules(kind: DocumentKind): string {
+  const name = FILE_FOR[kind]
+  return [
+    `Save the ${noun(kind)} as ${name} in this folder: Legan turns ${name} into a new ${noun(kind)}. Save no other version of it.`,
+    ...formatRules(kind),
+    `In your reply, call it ${called(kind)}, never ${name}.`,
+  ].join('\n')
+}
+
 function referenceRules(target: DocState, given: readonly Reference[], left: number, others: readonly DocState[], creates: DocumentKind | null): string | null {
   const lines: string[] = []
-  if (given.length) {
-    const named = given.map(r => `${r.path} is the ${noun(r.doc.kind)} ${quote(r.doc.title)}`).join('; ')
-    lines.push(`The folder ${REFERENCE_FOLDER}/ holds the other documents of this work item, to read and not to edit: ${named}. Legan never reads them back, so a change there is lost.`)
-  }
+  if (given.length) lines.push(givenRules(given))
   if (left) lines.push(`${left} older ${left === 1 ? 'document' : 'documents'} of this work item ${left === 1 ? 'was' : 'were'} left out of ${REFERENCE_FOLDER}/ to keep the folder small.`)
   if (others.length) lines.push(`Only ${quote(target.title)} can be changed in this turn. If the person asks for a change to another document of this work item, change nothing and tell them to open its tab in Legan and ask there.`)
   const taken = otherKind(target.kind)
@@ -368,6 +381,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
     const base = await asked(accountId, run, documentId)
+    const checks = await checksOf(accountId, run)
+    const outside = await runs.wroteOutside(accountId, run.id)
     return lockedWithConversation(accountId, run, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, key)
       if (first) return first
@@ -381,7 +396,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const baseRev = base ? Number(base.base_rev) : null
         const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
         const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
-        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked }) : null
+        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, checks, outside }) : null
         if (applied?.status === 'applied') {
           await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, read.content, fileId)
           const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
@@ -391,7 +406,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
           const why = same === null
             ? `Legan could not tell whether ${quote(doc.title)} changed while it worked`
             : `${quote(doc.title)} was edited while Legan worked`
-          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked })
+          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked, checks, outside: outside || doc.outside })
           await activity(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.${unfinished(run)}`, { document: doc.id, version: version.n }, slot)
           result = { outcome: 'not_applied', document: doc.id, version: version.n }
         }
@@ -403,17 +418,25 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     })
   }
 
+  const checksOf = async (accountId: AccountId, run: RunView): Promise<VersionChecks | null> => {
+    if (!run.tool) return null
+    const opened = run.toolFile ? await stored.open(accountId, run.toolFile.fileId) : null
+    const readable = opened !== null && opened.meta.size <= CHECKS_FILE_BYTES
+    if (!readable) opened?.stream.destroy()
+    return readChecks(readable ? new Uint8Array(await buffer(opened.stream)) : null)
+  }
+
   type Made = { key: string; slot: Slot; base: boolean }
 
   const templateAsked = async (accountId: AccountId, run: RunView): Promise<ChosenTemplate | null> => {
+    const tool = toolOf(run.tool)
+    const picked = tool && templateIdOf(tool, run.tool)
+    if (tool && !picked) return null
     const file = rootFile(run, TEMPLATE_FILE)
     const opened = file ? await stored.open(accountId, file.fileId) : null
-    if (!opened) return null
-    if (opened.meta.size > LIMITS.markdownBytes) {
-      opened.stream.destroy()
-      return null
-    }
-    return chosenTemplate(records, accountId, new Uint8Array(await buffer(opened.stream)))
+    const readable = opened !== null && opened.meta.size <= LIMITS.markdownBytes
+    if (!readable) opened?.stream.destroy()
+    return chosenTemplate(records, accountId, readable ? new Uint8Array(await buffer(opened.stream)) : null, picked)
   }
 
   const create = async (accountId: AccountId, run: RunView, issue: Issue | null, kind: DocumentKind | null, made: Made = { key: `run:${run.id}`, slot: 'first', base: true }): Promise<Outcome> => {
@@ -421,10 +444,12 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!kind || !found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
     const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
+    const checks = await checksOf(accountId, run)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
     const documentId = `${kind === 'deck' ? 'deck' : 'doc'}-${run.id}`
+    const outside = await runs.wroteOutside(accountId, run.id)
     const team = issue ? issue.team : project?.data && !project.deleted ? (project.data['team'] ?? null) : null
     const scope = await documentScope(records, accountId, { project: typeof projectId === 'string' ? projectId : null, team: typeof team === 'string' ? team : null })
     return lockedWithConversation(accountId, run, documentId, async tx => {
@@ -437,14 +462,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const title = read.title || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
-        const place = { issue: issue?.id ?? null, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope) }
+        const place = { issue: issue?.id ?? null, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
           ? { kind: 'deck' as const, title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
           : { title, owner, pinned: false, ...content, ...place, ...chosen, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
         const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create${SLOT_SUFFIX[made.slot]}`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
-        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked })
+        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, checks, outside })
         if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, fileId)
         await link(tx, accountId, run, documentId)
         await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.${unfinished(run)}`, { document: documentId, version: version.n }, made.slot)
@@ -524,7 +549,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       report(await makeOnce(accountId, run, handed.creates, { key: second, slot: alone ? 'first' : 'second', base: false }))
       return
     }
-    if (run.documentId && !run.unchecked) return report(await toExisting(accountId, run, run.documentId))
+    if (run.documentId && !run.tool && !run.unchecked) return report(await toExisting(accountId, run, run.documentId))
     const kind: DocumentKind | null = written ? 'document' : rootFile(run, FILE_FOR.deck) || drafted ? 'deck' : run.unchecked ? 'document' : null
     report(await makeOnce(accountId, run, kind, { key: `run:${run.id}`, slot: 'first', base: !handed }))
     if (written && drafted) report(await makeOnce(accountId, run, 'deck', { key: second, slot: 'second', base: false }))
@@ -566,10 +591,25 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     await runs.resultsKept(accountId, runId as RunId)
   }
 
+  const toolPrompt = async (accountId: AccountId, run: PromptRulesRun, tool: Tool, target: Target): ReturnType<PromptRules> => {
+    const read = await references(accountId, run, target.doc ? [...target.others, target.doc] : [])
+    const templateId = templateIdOf(tool, run.tool)
+    const slides = tool.kind === 'deck' && decks.on
+    const sourced = run.hasSources || read.given.length > 0
+    return {
+      instructions: [toolRules(tool), toolResultRules(tool.kind), slides && newDeckRules('save deck.json as described above.'), templateId && (await toolTemplateRules(records, accountId, templateId)), read.given.length > 0 && givenRules(read.given)].filter(Boolean).join('\n'),
+      check: sourced && tool.kind === 'document' ? CHECK_RULES : null,
+      slidesCheck: sourced && slides ? DECK_CHECK_RULES : null,
+      inputs: read.inputs,
+    }
+  }
+
   const promptRules: AgentWork['promptRules'] = async (accountId, run) => {
     if (run.factory) return null
     const target = await targetOf(accountId, run)
     if (!target) return null
+    const tool = toolOf(run.tool)
+    if (tool) return toolPrompt(accountId, run, tool, target)
     const slides = decks.on && asksForDeck(run.message, ...(target.doc ? [] : wordsOf(target.issue)))
     if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? CHECK_RULES : null, slidesCheck: run.hasSources && slides ? DECK_CHECK_RULES : null }
     const { doc, holder, others, creates } = target
@@ -590,12 +630,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   decks.targets(async (accountId, run) => {
+    const tool = toolOf(run.tool)
+    if (tool?.kind === 'document') return null
     const target = await targetOf(accountId, run)
     if (!target) return null
-    if (target.doc && 'design' in target.doc.content) return { deck: target.doc.content.design, title: target.doc.title }
-    if (target.doc && target.creates !== 'deck') return null
+    if (!tool && target.doc && 'design' in target.doc.content) return { deck: target.doc.content.design, title: target.doc.title }
+    if (!tool && target.doc && target.creates !== 'deck') return null
     const issue = await liveIssue(accountId, run.issueId)
-    if (!asksForDeck(run.message, ...(target.doc ? [] : wordsOf(issue)))) return null
+    if (!tool && !asksForDeck(run.message, ...(target.doc ? [] : wordsOf(issue)))) return null
     return { deck: null, title: issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
   })
 
@@ -613,15 +655,15 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, 'second')),
     ])
     if (!first) return null
-    const versions = await records.list(accountId, VERSIONS_COLLECTION)
-    const resultOf = (taken: NonNullable<typeof first>, file: string | null): AgentResult => {
+    const resultOf = async (taken: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
       const entry: Record<string, unknown> | null = taken.data
       const document = entry?.['document']
-      if (typeof document !== 'string') return { document: null, version: null, applied: false, file }
+      if (typeof document !== 'string') return { document: null, version: null, applied: false, file, checks: null }
       const version = entry?.['version']
-      return { document, version: typeof version === 'number' ? version : null, applied: versions.some(v => v.data?.['document'] === document && v.data['n'] === version && v.data['applied'] === true), file }
+      const kept = typeof version === 'number' ? (await records.get(accountId, VERSIONS_COLLECTION, versionRecordId(document, version)))?.data : null
+      return { document, version: typeof version === 'number' ? version : null, applied: kept?.['applied'] === true, file, checks: (kept?.['checks'] as VersionChecks | null | undefined) ?? null }
     }
-    const results = second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made ?? FILE_FOR.deck)] : [resultOf(first, null)]
+    const results = await Promise.all(second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made ?? FILE_FOR.deck)] : [resultOf(first, null)])
     const [lead] = results
     return { document: lead?.document ?? null, applied: lead?.applied ?? false, results }
   }

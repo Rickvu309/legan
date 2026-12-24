@@ -1,6 +1,7 @@
 import { createAdmission } from './hub-callers.mjs'
 import { bornAt } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
+import { createUsage } from './hub-usage.mjs'
 import { LIMITS, createDoor } from './hub.mjs'
 import { withPort } from './tailscale.mjs'
 
@@ -19,6 +20,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
   const store = hubStore(home)
   const lists = store.lists(log)
   const seen = store.keepSeen({ callers: lists.callers, everyMs: seenMs, log })
+  const usage = createUsage({ home, log })
   const admit = createAdmission({ callers: lists.callers, network, limits, log, seen, wrong, fresh })
   const closing = new Set()
   let listening = null
@@ -68,7 +70,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
     if (!host) return 'tailscale'
     started ??= await bornAt(process.pid)
     if (closed) return null
-    const door = createDoor({ admit, accounts: lists.accounts, limits, log })
+    const door = createDoor({ admit, accounts: lists.accounts, limits, usage, log })
     onlyTailnet(door.server)
     try {
       await new Promise((ok, no) => {
@@ -105,6 +107,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
 
   return {
     async start() {
+      usage.start()
       const waiting = await lookOnce()
       if (!closed) timer = setInterval(lookOnce, lookMs)
       return waiting ? { waiting } : { address: listening?.address ?? null }
@@ -118,6 +121,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
         if (listening) shut(waitMs)
         await Promise.all(closing)
         seen.save()
+        await usage.close()
         store.clearLive()
       })()
       return closed

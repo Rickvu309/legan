@@ -1,0 +1,231 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import type { WorkAttempt, WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
+import { getState, update } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { standIn } from '../api.ts'
+import { attempt, evidence, LONG_CRITERIA, PASSED, showReview } from './fixtures.ts'
+import { storedTexts } from './standIn.ts'
+
+export default { title: 'Pages/Factory proof', id: 'pages-factory-proof', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+
+type Story = StoryObj
+
+const JOB = 'server/jobs/invoiceReminders.ts'
+const TEST = 'server/jobs/invoiceReminders.test.ts'
+const OLD = 'server/mail/reminder.test.ts'
+
+const PATCH = `diff --git a/${JOB} b/${JOB}
+new file mode 100644
+index 0000000..3f1c2aa
+--- /dev/null
++++ b/${JOB}
+@@ -0,0 +1,14 @@
++import { db } from 'portal/db'
++import { sendReminder } from 'portal/mail'
++
++const SKIPPED = ['paid', 'void']
++
++export async function invoiceReminders(now: Date) {
++  const due = await db.invoices.dueIn(3, now)
++  for (const invoice of due) {
++    if (SKIPPED.includes(invoice.status)) continue
++    if (!(await db.reminders.claim(invoice.id, 'before-due'))) continue
++    await sendReminder(invoice)
++  }
++  return due.length
++}
+diff --git a/${TEST} b/${TEST}
+new file mode 100644
+index 0000000..5b0d3c1
+--- /dev/null
++++ b/${TEST}
+@@ -0,0 +1,11 @@
++import { test } from 'node:test'
++import { invoiceReminders } from './invoiceReminders.ts'
++
++test('a second run on the same day sends nothing', async t => {
++  const sent = t.mock.fn()
++  await invoiceReminders(DAY)
++  await invoiceReminders(DAY)
++  t.assert.equal(sent.mock.callCount(), 1)
++})
++
++test('a paid invoice gets no email', skipsPaid)
+diff --git a/${OLD} b/${OLD}
+deleted file mode 100644
+index 8d1e2c4..0000000
+--- a/${OLD}
++++ /dev/null
+@@ -1,2 +0,0 @@
+-import { test } from 'node:test'
+-test('the subject is short', short)
+diff --git a/package.json b/package.json
+index 77ab001..77ab002 100644
+--- a/package.json
++++ b/package.json
+@@ -20,5 +20,6 @@
+   "dependencies": {
+     "express": "^5.1.0",
++    "date-fns-tz": "^3.2.0",
+     "pg": "^8.13.1"
+   }
+ }
+`
+
+const FILES: WorkEvidence['files'] = [
+  { path: JOB, change: 'added', added: 14, removed: 0 },
+  { path: TEST, change: 'added', added: 11, removed: 0 },
+  { path: OLD, change: 'deleted', added: 0, removed: 2 },
+  { path: 'package.json', change: 'modified', added: 1, removed: 0 },
+]
+const TOUCHED: NonNullable<WorkEvidence['touched']> = [{ path: OLD, how: 'deleted' }, { path: TEST, how: 'added' }]
+
+const FAIL_LOG = `$ npm test
+✖ a second run on the same day sends nothing
+  Error: Cannot find module './invoiceReminders.ts'
+
+[Failed with code 1]
+`
+const PASS_LOG = `$ npm test
+✔ a second run on the same day sends nothing
+
+[Passed]
+`
+const LINT_LOG = `$ npm run lint
+${JOB}:4:7  error  'SKIPPED' should be a Set  prefer-set-has
+
+1 problem (1 error, 0 warnings)
+`
+
+const proof = (more: Partial<WorkEvidence> = {}): WorkEvidence => evidence({ files: FILES, patch: 'text-proof', checks: PASSED, touched: TOUCHED, without: { result: 'fail', log: 'text-fail' }, ...more })
+
+const show = (found: Partial<WorkEvidence> = {}, more: Partial<WorkAttempt> = {}) => {
+  const path = showReview({ attempts: [attempt(1, { evidence: proof(found), summary: 'Clients now get one email three days before an invoice is due. Paid and void invoices are skipped.', ...more })] })
+  for (const [id, text] of Object.entries({ 'text-proof': PATCH, 'text-fail': FAIL_LOG, 'text-pass': PASS_LOG, 'text-lint': LINT_LOG })) storedTexts.put(id, text)
+  update({ computers: [{ id: 'm1', name: 'Studio Mac', os: 'macOS 15.5', status: 'online', lastSeenAt: null, runnerVersion: '0.3.0', updateAvailable: false, agents: [], repos: [], proxy: null, commands: false }] })
+  return path
+}
+
+const story = (setup: () => string) => page('/work-order/WO-7/review', { setup, beforeEach: () => void Object.assign(standIn, { reachable: true, waitMs: 0 }) })
+
+const failed = (name: string, more: Partial<WorkCheck> = {}): WorkCheck => ({ name, command: `npm run ${name.toLowerCase().replaceAll(' ', '-')}`, status: 'failed', exitCode: 1, durationMs: 4_100, log: 'text-lint', ...more })
+const NOT_RUN: WorkCheck = { name: 'End to end', command: 'npm run e2e', status: 'not_run', exitCode: null, durationMs: null, log: null, reason: 'Studio Mac can’t start its sandbox.' }
+const MIXED: WorkCheck[] = [failed('Links', { before: 'failed', durationMs: 9_300 }), failed('Lint', { before: 'passed' }), NOT_RUN, ...PASSED.slice(0, 2)]
+
+const section = async (within_: HTMLElement) => within(await within(within_).findByRole('region', { name: 'Tests and checks' }))
+const decisionOf = (root: HTMLElement) => within(within(root).getByRole('region', { name: 'Decision' }))
+
+export const Proved: Story = {
+  ...story(() => show()),
+  name: 'The new tests notice the change',
+  play: async ({ canvasElement }) => {
+    const checks = await section(canvasElement)
+    await userEvent.click(checks.getByRole('button', { name: /^Without the change, the checks fail/ }))
+    await expect(await checks.findByRole('region', { name: 'Log of the checks without the change' })).toHaveTextContent('Cannot find module')
+    await userEvent.click(within(checks.getByRole('region', { name: 'Tests and checks in this change' })).getByRole('button', { name: OLD }))
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toHaveAccessibleName(new RegExp(OLD)))
+  },
+}
+
+export const Failing: Story = {
+  ...story(() => show({ checks: MIXED, without: undefined, packages: { changed: ['package.json'] } } as Partial<WorkEvidence>)),
+  name: 'One check fails since this build, one failed before it too',
+  play: async ({ canvasElement }) => {
+    const checks = await section(canvasElement)
+    const rows = checks.getAllByRole('listitem').map(item => item.textContent)
+    await expect(rows[0]).toMatch(/^Lint.*Fails since this build/)
+    await expect(rows[1]).toMatch(/^Links.*Failed before this build too/)
+    await expect(checks.getByText(/^This build changed package\.json\./)).toBeVisible()
+    await expect(checks.queryByText(/^Without the change/)).toBeNull()
+    await userEvent.click(decisionOf(canvasElement).getByRole('button', { name: 'Checks: 2 failed, 1 not run' }))
+    const region = within(canvasElement).getByRole('region', { name: 'Tests and checks' })
+    await waitFor(() => expect(region).toHaveFocus())
+    const column = region.closest('.fac-rv-scroll')!.getBoundingClientRect()
+    await expect(within(canvasElement).getByRole('link', { name: 'WO-7' }).getBoundingClientRect().top, 'the header stays').toBeGreaterThanOrEqual(0)
+    await expect(region.getBoundingClientRect().top, 'the checks are in view').toBeGreaterThanOrEqual(column.top)
+    await expect(region.getBoundingClientRect().top).toBeLessThan(column.bottom)
+  },
+}
+
+export const StillPass: Story = {
+  ...story(() => show({ without: { result: 'pass', log: 'text-pass' }, touched: [...TOUCHED, { path: 'package.json', how: 'decides' }, { path: 'server/mail/send.test.ts', how: 'switched_off' }] })),
+  name: 'The new tests don’t show that it works, and accepting asks about it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await section(canvasElement)
+    const decision = decisionOf(canvasElement)
+    await expect(decision.getByText('The new tests don’t show that it works')).toBeVisible()
+    for (const n of [1, 2, 3, 4]) await userEvent.click(within(c.getByRole('radiogroup', { name: `Verdict on criterion ${n}` })).getByRole('radio', { name: 'Met' }))
+    await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
+    await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getByText('The new tests don’t show that it works. Without the change, the checks still pass.')).toBeVisible()
+    await expect(getState().workReviews).toEqual([])
+  },
+}
+
+export const NotKnown: Story = {
+  ...story(() => show({ checks: [failed('Lint', { before: 'not_run', beforeNote: 'The checks took too long to run once more.' }), ...PASSED.slice(0, 1)], without: undefined } as Partial<WorkEvidence>)),
+  name: 'It isn’t known whether the check failed before',
+}
+
+export const NotMeasured: Story = {
+  ...story(() => show({ without: { result: 'not_run', log: null, note: 'Legan restarted during the checks, so it didn’t run them once more.' } })),
+  name: 'The checks couldn’t run without the change',
+}
+
+export const NoNewTest: Story = {
+  ...story(() => show({ files: FILES.filter(({ path }) => path === JOB), patch: PATCH.slice(0, PATCH.indexOf(`diff --git a/${TEST}`)), without: { result: 'none', log: null }, touched: [] })),
+  name: 'No test was added or changed',
+}
+
+export const Older: Story = {
+  ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [failed('Lint')] }) })] })),
+  name: 'An attempt from before these facts says nothing about them',
+  play: async ({ canvasElement }) => {
+    const checks = await section(canvasElement)
+    await expect(checks.queryByText(/before this build|without the change|in this change/i)).toBeNull()
+  },
+}
+
+const DEEP = 'server/invoices/khach-hang-doanh-nghiep-va-ca-nhan/thong-bao-nhac-thanh-toan/gui-email-nhac-thanh-toan-truoc-ba-ngay.test.ts'
+
+export const Long: Story = {
+  ...story(() => show({
+    checks: [failed('kiem_tra_toan_ven_du_lieu_hoa_don_va_nhac_thanh_toan', { command: `npm run ${'very-long-check-name-'.repeat(6)}`, before: 'passed' }), ...MIXED], without: undefined,
+    packages: { changed: ['package.json', 'package-lock.json', 'services/thong-bao-nhac-thanh-toan/package.json', 'bun.lock'] },
+    touched: Array.from({ length: 14 }, (_, i) => ({ path: i % 2 ? DEEP.replace('.test', `-${i}.test`) : `app/src/test-${i}.test.ts`, how: (['added', 'changed', 'deleted', 'switched_off', 'decides'] as const)[i % 5]! })),
+  } as Partial<WorkEvidence>, { criteria: LONG_CRITERIA })),
+  name: 'Long names and many test files',
+  play: async ({ canvasElement }) => {
+    const touched = within((await section(canvasElement)).getByRole('region', { name: 'Tests and checks in this change' }))
+    await expect(touched.getAllByRole('listitem')).toHaveLength(8)
+    await userEvent.click(touched.getByRole('button', { name: 'Show all 14' }))
+    await expect(touched.getAllByRole('listitem')).toHaveLength(14)
+  },
+}
+
+export const FailingAt320: Story = {
+  ...inFrame('pages-factory-proof--failing', 320, 'Checks on a small phone'),
+  name: 'From the bar to the checks, and to a file, at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-proof--failing', found => found.querySelector('.fac-rv-switch'))
+    const c = within(doc.body)
+    await userEvent.click(c.getByRole('radio', { name: 'Files' }))
+    await userEvent.click(c.getByRole('button', { name: 'Checks: 2 failed, 1 not run' }))
+    await waitFor(() => expect(c.getByRole('region', { name: 'Tests and checks' })).toHaveFocus())
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
+    await userEvent.click(c.getByRole('button', { name: TEST }))
+    await waitFor(() => expect(c.getByRole('region', { name: 'Changed files' })).toBeVisible())
+    await waitFor(() => expect(doc.activeElement).toHaveAccessibleName(new RegExp(TEST)))
+  },
+}
+
+export const LongAt320: Story = {
+  ...inFrame('pages-factory-proof--long', 320, 'Long names on a small phone'),
+  name: 'Long names at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-proof--long', found => found.querySelector('.fac-rv-switch'))
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
+    for (const row of doc.querySelectorAll<HTMLElement>('.fac-rv-check-content, .fac-rv-touched li')) await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1)
+  },
+}

@@ -65,9 +65,9 @@ test('an address without http or https is refused, because its origin reads as n
   }
 })
 
-test('jobs follow the one rule only when ROUTER says on, and a misspelt value is refused', () => {
-  assert.deepEqual([loadConfig(base).router, loadConfig({ ...base, ROUTER: 'on' }).router], [false, true])
-  assert.throws(() => loadConfig({ ...base, ROUTER: 'On' }), /ROUTER/)
+test('jobs follow the one rule unless ROUTER says off, and a misspelt value is refused', () => {
+  assert.deepEqual([loadConfig(base).router, loadConfig({ ...base, ROUTER: 'off' }).router], [true, false])
+  assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {

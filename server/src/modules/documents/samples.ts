@@ -41,6 +41,6 @@ export const createSamples = (records: WorkspaceHandle, store: Store, clock: Clo
       data: { ...(kind === 'deck' ? { kind, autoTitle: false, body: [] } : {}), title, owner: null, pinned: false, ...content, visibility: 'Restricted', draft: false, sample: true, createdBy: AGENT, updatedAt: at, updatedBy: AGENT },
     }], { tx })
     if (created?.status !== 'applied') throw new Error(`The sample ${id} was not created: ${created?.status}`)
-    await store.versions.add(tx, accountId, id, { kind, reason: 'agent', by: AGENT, rev: created.record.rev, title, content })
+    await store.versions.add(tx, accountId, id, { kind, reason: 'agent', by: AGENT, rev: created.record.rev, title, content, outside: false })
   }
 }
