@@ -31,9 +31,9 @@ async function bench() {
     return s.poll(computer.token, running, [CLAUDE], { ...RUNNER, accounts })
   }
   const claim = async (computer: Paired) => (await poll(computer)).flatMap(c => (c.type === 'run' ? [c.run] : []))
-  const computer = async (name: string) => {
+  const computer = async (name: string, accounts = [SIGN_IN]) => {
     const paired = await s.pair(person.accountId, name)
-    await poll(paired)
+    await poll(paired, [], accounts)
     return paired
   }
   const desk = await computer('Desk')
@@ -101,22 +101,23 @@ test('a disconnect stops a build and refuses the next one, and a delivery goes o
   assert.match(ended.error ?? '', /this build ended.*then build again\.$/)
   assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [delivery.id])
   assert.equal(await s.signInOf(delivery.id), null)
-  const next = await s.build()
+  await assert.rejects(s.build(), { code: 'cannot_start', message: 'Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.' })
   assert.deepEqual(await s.claim(s.desk), [])
-  assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).reason], ['failed', 'account_disconnected'])
   assert.equal((await s.run(delivery.id)).state, 'running')
 })
 
 test('work that waits is told when its account is disconnected, and another computer whose account is on takes work that named none', async () => {
   const s = await bench()
-  const named = await s.start({ machineId: s.desk.machineId })
+  const shared = { ...SIGN_IN, mark: 'c'.repeat(64), address: null }
+  await s.poll(s.desk, [], [shared])
+  const named = await s.start({ pick: { source: `claude/mark/${shared.mark}`, machine: s.desk.machineId } })
   const free = await s.start()
   await s.disconnect()
   await s.runs.sweep()
   assert.deepEqual([(await s.run(named.id)).queuedCause, (await s.run(free.id)).queuedCause], ['sign_in', 'sign_in'])
   await s.platform.outbox.drain()
   assert.deepEqual(s.waiting.map(w => w.cause), ['sign_in', 'sign_in'])
-  const laptop = await s.computer('Laptop')
+  const laptop = await s.computer('Laptop', [shared])
   assert.equal((await s.run(free.id)).machineId, laptop.machineId)
   assert.equal((await s.run(named.id)).state, 'queued')
 })
@@ -130,10 +131,13 @@ test('another account on the computer takes no work before the person says yes, 
   await s.platform.outbox.drain()
   assert.deepEqual([(await s.run(running.id)).state, (await s.run(running.id)).reason], ['failed', 'account_changed'])
   const next = await s.start()
-  assert.match(next.queuedReason ?? '', /^Another account is signed in to Claude Code on “Desk” now\./)
+  assert.match(next.queuedReason ?? '', /^Another account is signed in to Claude Code on “Desk” now, so this work waits/)
   assert.deepEqual(await s.claim(s.desk), [])
   await s.connect()
-  assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [next.id])
+  await s.runs.sweep()
+  const fresh = await s.start()
+  assert.deepEqual((await s.claim(s.desk)).map(r => r.id), [fresh.id])
+  assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).queuedCause], ['queued', 'source_gone'])
 })
 
 test('a run handed out but never confirmed doesn’t start on an account that was disconnected since', async () => {
@@ -156,7 +160,7 @@ test('a refused key ends the builds on it, and other running work goes on', asyn
   await s.poll(laptop, [], [key])
   await s.connect(laptop)
   await s.platform.outbox.drain()
-  const chat = await s.start({ machineId: laptop.machineId })
+  const chat = await s.start({ pick: { source: String((await s.accountOf(laptop)).source), machine: laptop.machineId } })
   const [spec] = await s.claim(laptop)
   await s.report(laptop.token, chat.id, spec?.leaseToken ?? '', [{ seq: 1, type: 'started' }])
   await s.poll(laptop, [chat.id], [{ ...key, expiresAt: s.platform.clock.now().toISOString() }])

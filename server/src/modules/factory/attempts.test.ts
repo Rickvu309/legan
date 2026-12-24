@@ -441,3 +441,51 @@ test('a work order that is too long names the part that is long, and how to shor
   assert.deepEqual([status, body.error], [422, { code: 'too_much_text', message: 'WO-1 is too long for one build. What you asked for in earlier reviews is the longest part, and it can’t be shortened. Make a new work order with what is left.' }])
   assert.equal(tooLong('WO-1', { body: 5, requirements: 9, blueprint: 7 }).message, 'WO-1 is too long for one build. Its requirements are the longest part. Shorten them, approve the blueprint again, then use the new revision here.')
 })
+
+test('a build pressed on a page from before the pick starts by the rule, and the account it names does not count', async () => {
+  const s = await setupBuilds()
+  const pressed = await s.call<{ attempt: { target: { machineName: string; account: string; model: string | null } } }>(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: 'old-page', machine: 'mach_another', account: 'agac_another', model: 'opus' })
+  assert.equal(pressed.status, 200)
+  const { machineName, account, model } = pressed.body.attempt.target
+  assert.deepEqual([machineName, account, model], ['Desk', s.desk.account, null])
+  const spec = only(await s.desk.claim())
+  assert.deepEqual([buildOf(spec).account, spec.model], [s.desk.account, null])
+})
+
+test('a build that can’t use another computer’s account says exactly why, on Build and on Build again', async () => {
+  const s = await setupBuilds()
+  const laptop = await s.computer(s.person, 'Laptop')
+  const lent = { machine: laptop.machineId, account: s.desk.account }
+  const refused = async (request: string) => { const { status, body } = await s.press(request, lent); return [status, body.error?.code] }
+  assert.deepEqual(await refused('lent'), [409, 'proxy_off'])
+  await s.press('go')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'failed', error: 'x' }])
+  assert.deepEqual(await refused('lent-again'), [409, 'proxy_off'])
+})
+
+test('an agent that is too old to build is refused with that reason, on Build and on Build again', async () => {
+  const s = await setupBuilds()
+  const outdated = { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.320', model: 'sonnet', problem: 'outdated' }] }
+  const refused = async (request: string) => { const { status, body } = await s.press(request); return [status, body.error?.code] }
+  await s.desk.claim([], outdated)
+  assert.deepEqual(await refused('old'), [409, 'agent_outdated'])
+  await s.desk.claim()
+  await s.press('go')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'failed', error: 'x' }])
+  await s.desk.claim([], outdated)
+  assert.deepEqual(await refused('old-again'), [409, 'agent_outdated'])
+  assert.equal((await s.order()).attempts, 1)
+})
+
+test('with ROUTER=off a build uses the computer, the account and the model the page names', async () => {
+  const s = await setupBuilds({}, { router: false })
+  const laptop = await s.computer(s.person, 'Laptop')
+  const named = { machine: laptop.machineId, account: laptop.account, model: 'opus' }
+  const pressed = await s.call(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: 'off', ...named })
+  assert.equal(pressed.status, 200)
+  assert.deepEqual(await s.desk.claim(), [])
+  const spec = only(await laptop.claim())
+  assert.deepEqual([buildOf(spec).account, spec.model], [laptop.account, 'opus'])
+  const shown = await s.call<{ chosen: unknown; refused: unknown }>(s.person, 'POST', '/runs/resolve', { kind: 'build', repository: REPO })
+  assert.deepEqual([shown.body.chosen, shown.body.refused], [null, null])
+})

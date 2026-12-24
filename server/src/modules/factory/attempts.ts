@@ -15,7 +15,7 @@ import { requireOn } from './switch.ts'
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 
-const startBody = z.object({ requestId, machine: recordId, account: recordId, model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish() })
+const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: z.string().max(64).nullish() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
@@ -74,9 +74,15 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const inputs = await orders.startAttempt(tx, accountId, id)
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
-    const model = asked.model ?? null
-    const answer = await machines.target(tx, accountId, { machine: asked.machine, account: asked.account, repository, model })
-    if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
+    const pick = runs.readPick(asked.pick)
+    const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick }, { tx })
+    const at = chosen ?? refused ?? asked
+    const model = chosen ? chosen.model : refused ? null : asked.model ?? null
+    const machine = at.machine ?? pick?.machine
+    const account = at.account ?? pick?.source.split('/')[0]
+    const answer = machine && account ? await machines.target(tx, accountId, { machine, account, repository, model }) : null
+    if (answer && !answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
+    if (refused || !answer) throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
     const { target } = answer
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
@@ -91,7 +97,7 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const session = `wo-${id}`
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: `${order.key} ${title}`.slice(0, 200), message: `Attempt ${n}`, prompt,
-      agent: target.agent, model, machineId: target.machine as MachineId,
+      pick, model, machineId: target.machine as MachineId,
       work: { action: 'build', order: id, key: order.key, attempt: n, title: quiet(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
