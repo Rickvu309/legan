@@ -234,6 +234,7 @@ export type WorkFailure =
   | 'sandbox_unavailable'
   | 'no_changes'
   | 'patch_refused'
+  | 'change_holds_key'
   | 'push_refused'
   | 'gh_missing'
   | 'gh_signed_out'

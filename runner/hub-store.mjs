@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { writePrivate } from './home.mjs'
+import { secretsOf } from './source.mjs'
 
 export const FORMS = ['anthropic', 'responses']
 const SEEN_MS = 30_000
@@ -48,6 +49,8 @@ function lastGood(file, key, known, log) {
     return good
   }
 }
+
+export const hubSecrets = home => hubStore(home).accounts().flatMap(account => secretsOf(account ?? {}))
 
 export function hubStore(home) {
   const folder = join(home.home, 'hub')

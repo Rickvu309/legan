@@ -5,6 +5,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { checkName } from './command.mjs'
 import { startOf } from './family.mjs'
+import { useSecrets } from './hub-join.mjs'
+import { hubSecrets } from './hub-store.mjs'
 import { hiding } from './redact.mjs'
 import { secretsOf } from './source.mjs'
 
@@ -18,7 +20,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   const journals = runJournals(path('runner-runs'))
   const readConfig = () => readJson(path('runner.json'))
   const readSources = () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {}
-  const secrets = () => [() => readConfig()?.token, () => Object.values(readSources()).flatMap(secretsOf)].flatMap(read => { try { return read() ?? [] } catch { return [] } })
+  const secrets = () => [() => readConfig()?.token, () => Object.values(readSources()).flatMap(secretsOf), () => hubSecrets({ home }), () => useSecrets({ home })].flatMap(read => { try { return read() ?? [] } catch { return [] } })
 
   return {
     home,

@@ -22,6 +22,7 @@ const BUILD_ONLY: Record<string, Words> = {
   no_changes: () => ({ title: 'The agent finished without changing a file', text: 'Say in the work order what should change, then build again.' }),
   timed_out: () => ({ title: 'The build ran out of time', text: 'Split the work order into smaller ones, or build again.' }),
   patch_refused: n => ({ title: `The changes didn’t apply on ${n.computer}`, text: 'Your files there are untouched. Build again.' }),
+  change_holds_key: (n, error) => ({ title: `A change holds a key saved on ${n.accountComputer}`, text: error || 'Nothing was sent back. Take the key out of the work order or the repository, then build again.' }),
   proxy_cut: n => ({ title: `The connection between ${n.computer} and ${n.accountComputer} broke`, text: 'Check that both are online, then build again.' }),
   proxy_version: n => ({ title: `${n.computer} and ${n.accountComputer} have different versions of Legan`, text: 'Update the older one, then build again.' }),
   proxy_busy: n => ({ title: `${n.accountComputer} is running another build with this account`, text: 'Wait for it, then build again.' }),
@@ -61,7 +62,7 @@ export function failureOf(attempt: Attempt): Failure | null {
   const names = {
     computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), folder: repository.split('/').at(-1) || repository,
   }
-  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' ? target.accountMachine : target.machine
+  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' || reason === 'change_holds_key' ? target.accountMachine : target.machine
   const unknown = { title: UNKNOWN, text: error?.trim() || 'Legan has no reason for it. Build again.', about }
   if (state === 'lost') return { ...LOST(names, ''), about, blocks: 'machine_offline' }
   if (!reason) return unknown

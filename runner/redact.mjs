@@ -6,7 +6,7 @@ const MARK = '[redacted]'
 const SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\r?\n|\\n)[ +-]?(?:[A-Za-z0-9+/=]{1,76}|(?:Proc-Type|DEK-Info): [\w,.-]{1,80})?(?=\r?\n|\\n|"|$))*(?:(?:\r?\n|\\n)[ +-]?-----END [A-Z ]*PRIVATE KEY-----)?/g,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
-  /lg[hj]_[A-Za-z0-9_-]{43}/g,
+  /lg[ghj]_[A-Za-z0-9_-]{43}/g,
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
@@ -159,11 +159,47 @@ const secretStep = secret => (text, at, last) => {
   return null
 }
 
+function halfCome(raw, secret, half, under) {
+  const whole = raw.endsWith(secret)
+  let sizes = whole ? [] : Array.from({ length: Math.min(raw.length, secret.length) }, (_, at) => at + 1).filter(size => raw.endsWith(secret.slice(0, size))).toReversed()
+  let size = whole ? secret.length : 0
+  const rest = (text, at, last) => {
+    if (at || !sizes.length) return null
+    const found = sizes.find(come => text.startsWith(secret.slice(come)))
+    if (!last && sizes.slice(0, found && sizes.indexOf(found)).some(come => secret.slice(come).startsWith(text))) return { hold: 0 }
+    size = found ?? 0
+    if (!last) sizes = []
+    return found ? { from: 0, to: secret.length - found, shown: half } : null
+  }
+  const start = (text, at, last) => {
+    const mark = text.indexOf(half, at)
+    if (mark < 0) return !last && (sizes.length || (size && under(half))) ? { hold: Math.max(at, text.length - secret.length - half.length) } : null
+    let length = Math.min(size, mark - at)
+    while (!secret.slice(0, size).endsWith(text.slice(mark - length, mark))) length--
+    return { from: mark - length, to: mark + half.length, shown: whole && !length ? '' : MARK }
+  }
+  return { rest: { ...fresh(rest), text: whole ? half : '', once: true }, start: { ...fresh(start), once: true } }
+}
+
+const LEAST_SHOWN = 4
+function withoutLate(tail, late, cut) {
+  const lead = cut ? Array.from(MARK, (_, at) => MARK.slice(at)).find(end => tail.startsWith(end)) ?? '' : ''
+  return lead + late.reduce((text, secret) => text.replaceAll(secret, MARK).split(MARK).map((part, at, { length }) => {
+    const [marked, marks] = [cut || at > 0, at < length - 1]
+    if (marked && marks && part.length >= LEAST_SHOWN && secret.includes(part)) return ''
+    const sizes = Array.from({ length: Math.max(0, Math.min(secret.length, part.length) - LEAST_SHOWN + 1) }, (_, less) => LEAST_SHOWN + less).toReversed()
+    const from = marked ? sizes.find(size => part.startsWith(secret.slice(-size))) ?? 0 : 0
+    const to = marks ? sizes.find(size => part.endsWith(secret.slice(0, size))) ?? 0 : 0
+    return part.slice(from, Math.max(from, part.length - to))
+  }).join(MARK), tail.slice(lead.length))
+}
+
 const STEPS = [privateKeyStep, ...SHAPES.slice(1).map(shapeStep), signedStep, loginStep, addressStep]
 const SEEN_BEFORE = 65
 const SHORT_HOLD = 1024
 const LONGEST_TAIL_HOLD = 8192
 const SLICE = 1 << 16
+const LAST_COME = 4096
 const fresh = step => ({ step, text: '', at: 0, wait: 0, eat: null })
 
 function feed(state, piece, last) {
@@ -199,18 +235,22 @@ export function hiding(owner, secrets = []) {
   let stream = streams.get(owner)
   if (!stream) {
     const known = [...new Set(longestFirst(secrets))]
-    streams.set(owner, stream = { known, steps: [...known.map(secretStep), ...STEPS].map(fresh), tail: '' })
+    streams.set(owner, stream = { known, steps: [...known.map(secretStep), ...STEPS].map(fresh), tail: '', cut: false, late: [], raw: '' })
   }
   const { known, steps } = stream
-  let front = known.length
   for (const secret of longestFirst(secrets)) if (!known.includes(secret)) {
-    const shown = pass(steps.map(({ step }) => fresh(step)), secret, true)
-    steps.splice(front++, 0, fresh(secretStep(secret)))
+    const shown = pass(steps.filter(({ once }) => !once).map(({ step }) => fresh(step)), secret, true)
+    const front = stream.late.length + known.filter(({ length }) => length >= secret.length).length
     known.push(secret)
-    steps.push(...[...new Set([secret, shown])].filter(form => form !== MARK).map(form => fresh(secretStep(form))))
+    stream.late.push(secret)
+    const { rest, start } = halfCome(stream.raw, secret, `[redacted${'\0'.repeat(known.length)}]`, half => steps.slice(0, steps.indexOf(start)).some(({ text, at }) => text.includes(half, Math.max(0, at - half.length + 1))))
+    steps.splice(front, 0, fresh(secretStep(secret)))
+    steps.unshift(rest)
+    steps.push(start, ...[...new Set([secret, shown])].filter(form => form !== MARK).map(form => fresh(secretStep(form))))
   }
   const push = piece => {
     let out = ''
+    stream.raw = (stream.raw + String(piece).slice(-LAST_COME)).slice(-LAST_COME)
     for (let text = String(piece), at = 0; at < text.length; at += SLICE) out += pass(steps, text.slice(at, at + SLICE), false)
     return out
   }
@@ -221,9 +261,11 @@ export function hiding(owner, secrets = []) {
       return pass(steps, '', true)
     },
     tail(piece, most) {
-      stream.tail = (stream.tail + push(piece)).slice(-most)
+      const kept = stream.tail + push(piece)
+      stream.cut ||= kept.length > most
+      stream.tail = kept.slice(-most)
       const long = steps.some(({ text, at }) => text.length - at > LONGEST_TAIL_HOLD)
-      return (stream.tail + (long ? MARK : pass(steps.map(state => ({ ...state })), '', true))).slice(-most)
+      return withoutLate(stream.tail + (long ? MARK : pass(steps.map(state => ({ ...state })), '', true)), stream.late, stream.cut).slice(-most)
     },
   }
 }
