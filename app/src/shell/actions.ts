@@ -5,6 +5,8 @@ import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
 import type { AgentId, Label } from '../../../shared/index.ts'
 
+type Typed = NonNullable<NonNullable<AppState['agentPanel']>['typed']>
+
 type AgentContext = NonNullable<AppState['workDraft']>
 
 type Popover = ReturnType<typeof usePopover>
@@ -126,6 +128,8 @@ type Actions = {
   canMakeDeckFrom: ((doc: Doc, state: AppState) => boolean) | null
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
   askLegan: ((prompt?: string, context?: AgentContext) => unknown) | null
+  Conversation: ComponentType<{ typed: Typed | null; onOff: () => void }> | null
+  readConversation: (() => Promise<boolean | null>) | null
   addComputer: (() => void) | null
   editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
@@ -167,6 +171,8 @@ export const actions: Actions = {
   canMakeDeckFrom: null,
   makeDeckFrom: null,
   askLegan: null,
+  Conversation: null,
+  readConversation: null,
   addComputer: null,
   editLabel: null,
   Computers: null,
