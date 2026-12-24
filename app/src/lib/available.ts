@@ -9,7 +9,6 @@ const NO_SERVER = {
   security: ['/settings/security', '/settings/audit'],
   billing: ['/settings/billing'],
   usage: [],
-  sessions: [],
   agentAccess: ['/settings/agents/legan'],
   demoCalendar: [],
   localDocuments: [],
@@ -20,12 +19,13 @@ const NO_SERVER = {
   presence: [],
   localWorkspace: ['/settings/workspace/delete'],
   supportInbox: [],
+  localSessions: [],
   localSettings: ['/settings/project-updates', '/settings/projects/updates'],
 } satisfies Record<string, readonly string[]>
 
 type Feature = keyof typeof NO_SERVER
 
-const DATA_PATHS: ReadonlySet<Feature> = new Set<Feature>(['demoCalendar', 'localDocuments', 'localFiles', 'localChannels'])
+const DATA_PATHS: ReadonlySet<Feature> = new Set<Feature>(['demoCalendar', 'localDocuments', 'localFiles', 'localChannels', 'localSessions'])
 
 const liveFeatures = (): boolean => import.meta.env?.['VITE_LEGAN_LIVE_FEATURES'] === '1'
 

@@ -265,3 +265,19 @@ test('a second tab that logs out while the question is open in the first leaves 
     assert.deepEqual([c.path, a.closed, browser.left(there)], ['/logout', true, []], APPS[here])
   }
 })
+
+test('document text of a closed Task tab is named by a logout of the Factory, also while another Task tab stays open', async () => {
+  const browser = split()
+  browser.net = path => (path.endsWith('/save') ? { fail: 'refused' } : null)
+  const [a, first, second] = await open(browser, FACTORY, TASK, TASK) as [Page, Page, Page]
+  assert.ok(first.type('document', 'typed there'))
+  await browser.clock.run(2000)
+  first.close()
+  assert.equal(second.closed, false)
+  void a.logOut()
+  await browser.clock.run(1500)
+  assert.deepEqual([a.leaving?.state, named(a)], ['asking', [['documents', 'd', 'task']]])
+  a.lose()
+  await browser.clock.run(3000)
+  assert.deepEqual([a.path, browser.left(TASK), browser.lost()], ['/logout', [], []])
+})

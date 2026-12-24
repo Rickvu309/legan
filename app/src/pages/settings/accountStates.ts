@@ -72,15 +72,27 @@ function planName(plan: string | null | undefined): string | null {
 const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. It updates by itself when it isn’t working, then its accounts show here.`
 const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, and it shows here within a minute.`
 
+function addressLine({ address }: AgentAccount): string | null {
+  if (!address) return null
+  return address.custom
+    ? 'Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
+    : 'This sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.'
+}
+
+const nameOf = (account: AgentAccount): string =>
+  account.address?.custom ? `Custom address ${account.address.host}` : namesPerson(account) ? account.label : METHODS[account.method] ?? 'Another sign-in method'
+
 export function accountView(computer: Seen, id: AgentId, account: AgentAccount | null): AccountView {
   const situation = situationOf(computer, id, account)
   const lines: string[] = []
   let help: Help = FIXED_ON_AGENT.includes(situation) ? 'fix_agent' : null
   if (account) {
-    const who = namesPerson(account) ? account.label : METHODS[account.method] ?? 'Another sign-in method'
+    const who = nameOf(account)
+    const through = addressLine(account)
     if (situation === 'different_sign_in') lines.push(namesPerson(account) ? `Now signed in as ${who}. Connect it if Legan may use it.` : `Now it uses this: ${who}. Connect it if Legan may use it.`)
     else lines.push(who)
-    if (!namesPerson(account)) lines.push('If another one replaces it, Legan can’t see such a change.')
+    if (!namesPerson(account) && !account.address?.custom) lines.push('If another one replaces it, Legan can’t see such a change.')
+    if (through) lines.push(through)
     if (situation === 'expired' && !PEOPLE.has(account.method)) lines.push(`Replace the key or token on ${computer.name}. Legan never asks for it here.`)
     else if (situation === 'expired' || situation === 'signed_out') {
       lines.push(`Sign in again on ${computer.name}. Legan never asks for the password here.`)
@@ -105,13 +117,14 @@ const STOPPED: Partial<Record<AgentAccount['state'], string>> = {
 
 export function installedView(computer: Seen, id: AgentId, account: AgentAccount | null, { builds, buildsHere, ready = () => 'Ready for documents and chats.' }: { builds: boolean; buildsHere: boolean; ready?: ((agent: AgentId, builds: boolean) => string) | undefined }): { tone: Tone; state: string; note: string } {
   const online = computer.status === 'online'
-  const version = `Version ${computer.agents.find(a => a.id === id)?.version}`
+  const agent = computer.agents.find(a => a.id === id)
+  const version = `Version ${agent?.version}`
   const stopped = signInFails(account) ? 'Its sign-in doesn’t work now. See Accounts, below.' : account && STOPPED[account.state]
   if (!builds && !stopped) return { tone: online ? 'review' : 'neutral', state: online ? 'Ready' : 'Was ready', note: version }
   const parts = [`${version}.`]
   if (stopped) parts.push(stopped)
   else {
-    const says = online && ready(id, buildsHere && account?.state === 'ready')
+    const says = online && !agent?.settings && ready(id, buildsHere && account?.state === 'ready')
     if (says) parts.push(says)
     if (buildsHere && !account) parts.push('Work orders need an account, below.')
   }

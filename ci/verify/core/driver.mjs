@@ -364,7 +364,7 @@ export function createDriver({ page, site: home, task = null, factory = null, di
     switch (step.verb) {
       case 'sign-in': return signIn(step.email, step.builder)
       case 'open': await page.go(step.path === '{link}' ? linked() : `${site}${step.path}`); return
-      case 'tab': return page.tab(step.name)
+      case 'tab': return page.tab(step.name, { another: step.another })
       case 'close-tab': await page.closeTab(step.name); return
       case 'session-expires': await page.clearSession(site); return
       case 'kept-page': address('new'); return ask('/kept', { held: step.held })

@@ -202,6 +202,7 @@ export type WorkFailure =
   | 'runner_outdated'
   | 'agent_missing'
   | 'agent_outdated'
+  | 'agent_settings'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'
@@ -353,9 +354,12 @@ export type DetectedAccount = {
   plan: string | null
   label: string
   fingerprint: string | null
+  mark?: string | null
+  address?: AccountAddress | null
   expiresAt: string | null
   refused?: boolean | undefined
 }
+export type AccountAddress = { host: string; custom: boolean }
 
 export type AgentAccount = {
   id: string
@@ -365,6 +369,8 @@ export type AgentAccount = {
   plan: string | null
   label: string
   person?: string | null
+  source?: string
+  address?: AccountAddress | null
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null

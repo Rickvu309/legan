@@ -64,7 +64,7 @@ export function fresh(state: AppState, info: { email?: string | null | undefined
     connections: !available('integrations') ? [] : state.connections.map(c => c.id === 'gmail' ? { ...c, status: 'available', account: info.email || c.account, reconnectedAt: null, draftRestored: false } : c.status === 'connected' ? { ...c, status: 'available' } : c),
     labelMeta,
     ...EMPTY,
-    sessions: available('sessions') ? state.sessions.slice(0, 1) : [],
+    sessions: available('localSessions') ? state.sessions.slice(0, 1) : [],
     computer: emptyComputer(), channels: noChannels(),
   }
 }

@@ -1,4 +1,4 @@
-import { LEFT_PREFIX, ASIDE, MOST_ASIDE } from './documents.ts'
+import { LEFT_PREFIX, ASIDE, MOST_ASIDE, documentPlaces, readPlace } from './documents.ts'
 import { LEFT_MARK, TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
 import type { DraftStorage, DraftStore, Slice } from './drafts.ts'
 import { ONE_WRITER, keysOf } from './device.ts'
@@ -172,14 +172,11 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   function document(slot: string, value: unknown): boolean {
     if (running() || !isData(value) || !isData(value['content']) || typeof value['requestId'] !== 'string' || !Number.isSafeInteger(value['baseRev'])) return false
     if (!('slides' in value['content']) && !('body' in value['content'])) return false
-    const saved = parsed(storage.getItem(LEFT_PREFIX + account))
-    const all: Data = isData(saved) ? saved : {}
     const id = slot.split(ASIDE)[0]!
-    const slots = Object.keys(all).filter(other => other.split(ASIDE)[0] === id)
-    if (slots.some(other => same((all[other] as Data | null)?.['content'], value['content']))) return true
-    const to = slot in all ? id + ASIDE + value['requestId'] : slot
-    if (to in all || (to.includes(ASIDE) && slots.filter(other => other.includes(ASIDE)).length >= MOST_ASIDE)) return false
-    return keep(LEFT_PREFIX + account, { ...all, [to]: value })
+    const here = documentPlaces(storage, account).flatMap(key => Object.entries(readPlace(storage, key))).filter(([other]) => other.split(ASIDE)[0] === id)
+    if (here.some(([, kept]) => same(kept?.content, value['content']))) return true
+    if (here.some(([, kept]) => kept?.requestId === value['requestId']) || here.length > MOST_ASIDE) return false
+    return keep(`${LEFT_PREFIX}${account}.${value['requestId']}`, { [slot]: value })
   }
 
   function change(tab: string, value: unknown): boolean {

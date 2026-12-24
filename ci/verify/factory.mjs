@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { CHECKS, COMPUTERS, REMOTE, changeRemote, git, makeBench, pullRequests } from './factory/bench.mjs'
 import { TOOLS, readTool, setMode, toolCalls } from './factory/state.mjs'
+import { chatHelp } from './factory/chat.mjs'
 import { workHelp } from './factory/work.mjs'
 
 export const summary = 'make a bench for factory work: a small repository, its remote, and stand-ins for claude, gh, ssh and tailscale'
@@ -25,6 +26,9 @@ ${Object.entries(CHECKS).map(([name, command]) => `  ${name.padEnd(8)} ${command
 A prompt with [stand-in:work:<step>] makes the agent take that step in the repository. With [stand-in:work:bad,good] the first start of
 that work order takes bad, and the second and later take good. Steps:
 ${workHelp()}
+
+A prompt with [stand-in:chat:<step>] makes the agent answer a Factory chat with the tools the runner gave it. Steps:
+${chatHelp()}
 
 Modes:
 ${modes}

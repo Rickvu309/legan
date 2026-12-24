@@ -64,6 +64,16 @@ test('a person shows the masked label and plan, and a key says Legan can’t see
   assert.deepEqual(who({ method: 'device_grant_v2', label: 'device_grant_v2', plan: null }), [null, 'Another sign-in method', 'If another one replaces it, Legan can’t see such a change.'])
 })
 
+test('a program that sends its requests to an address of the person’s own says so, and says who can read them', () => {
+  const custom = 'Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
+  const token = { method: 'oauth_token', label: 'Custom address', plan: null, address: { host: 'ai.example.net', custom: true } }
+  assert.deepEqual(view(token).lines, ['Custom address ai.example.net', custom])
+  assert.deepEqual(view({ ...token, state: 'changed' }).lines, ['Now it uses this: Custom address ai.example.net. Connect it if Legan may use it.', custom])
+  const through = view({ address: { host: 'ai.example.net', custom: false } })
+  assert.deepEqual([through.plan, ...through.lines], ['Max', 't•••@k•••.com', 'This sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.'])
+  assert.deepEqual(view({ address: null }).lines, ['t•••@k•••.com'])
+})
+
 test('an expired key asks for a new key, because signing in would not replace it', () => {
   const v = view({ state: 'expired', ...KEY })
   assert.equal(v.help, null)
@@ -93,6 +103,7 @@ test('the agent’s row never says more than its account allows', () => {
   assert.deepEqual(row({ state: 'disconnected', expiresAt: '2020-01-01T00:00:00.000Z' }), ['neutral', 'Installed', fails])
   assert.deepEqual(row({ state: 'unknown' }, { status: 'offline' }), ['neutral', 'Was installed', 'Version 2.1.347.'])
   assert.deepEqual(row(null, {}, { builds: true, buildsHere: false }), ['neutral', 'Installed', works])
+  assert.deepEqual(row({}, { agents: [{ ...computer.agents[0]!, settings: 'too_wide' }] }), ['neutral', 'Installed', 'Version 2.1.347.'], 'its own settings can stop builds, and some of them stop chats too')
   assert.deepEqual(row(null, {}, { builds: false, buildsHere: true }), ['review', 'Ready', 'Version 2.1.347'])
 })
 

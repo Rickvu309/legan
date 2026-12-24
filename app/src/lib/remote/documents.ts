@@ -1,4 +1,6 @@
 import { newRequestId, refusedForNow } from './api.ts'
+import { NEW_TAB, ONE_WRITER, PLACE, PREFIX, keysOf } from './device.ts'
+import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
 import { isData, same } from './records.ts'
 import { RUN_READS } from './runReads.ts'
@@ -19,7 +21,7 @@ type Ask = { input: SaveInput; held: Held | null | undefined; n: number }
 
 type Pin = { requestId: string; baseRev: number; fields: Data; title: unknown; kind: unknown; field: 'slides' | 'body' }
 
-type KeptStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+type KeptStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
 
 export type SaverClient = {
   busy(): boolean
@@ -53,6 +55,7 @@ export type SaverOptions = {
   api: SaverApi
   emit?: (event: SaveEvent) => void
   delay?: number
+  storeWithin?: number
   settleWithin?: number
   checkWithin?: number
   retries?: number[]
@@ -64,6 +67,8 @@ export type SaverOptions = {
   keepaliveBytes?: number
   storage?: KeptStorage | null
   account?: string | null
+  tab?: string | null
+  locks?: TabLocks | null
   now?: () => number
 }
 
@@ -71,37 +76,105 @@ export const stillChecking = () => Object.assign(new Error('Legan is still check
 const COLLECTION = 'documents'
 const textOf = (input: SaveInput): Data => ('slides' in input ? { slides: input.slides } : { body: input.body })
 const intentOf = ({ requestId, baseRev, newVersion, ...content }: SaveInput): Content => content
+const SET_ASIDE_MS = 150
+const passed = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 const UNHELD = ['kept', 'replay']
 export const KEEPALIVE_BYTES = 60_000
 export const LEFT_PREFIX = 'legan.drafts.documents.'
 export const ASIDE = '\n'
 export const MOST_ASIDE = 10
 
-function leftBehind(storage: KeptStorage | null, account: string | null) {
-  const key = LEFT_PREFIX + account
-  const read = (): Record<string, Kept | null> => {
-    try {
-      const saved: unknown = JSON.parse(storage?.getItem(key) ?? 'null')
-      return isData(saved) ? (saved as Record<string, Kept | null>) : {}
-    } catch {
-      return {}
-    }
+type Place = Record<string, Kept | null>
+
+const requestOf = (entry: Kept | null | undefined) => entry?.requestId
+
+export function documentPlaces(storage: KeptStorage | null, account: string | null): string[] {
+  const shared = LEFT_PREFIX + account
+  return storage ? keysOf(storage).filter(key => key === shared || key.startsWith(`${shared}.`)) : []
+}
+
+export function readPlace(storage: KeptStorage | null, key: string): Place {
+  try {
+    const saved: unknown = JSON.parse(storage?.getItem(key) ?? 'null')
+    return isData(saved) ? (saved as Place) : {}
+  } catch {
+    return {}
   }
-  const write = (all: Record<string, Kept | null>) => {
+}
+
+async function openPlaces(locks: TabLocks, account: string, tab: string): Promise<(key: string) => boolean> {
+  const others = async () => ((await locks.query()).held ?? []).map(({ name = '' }) => name)
+  if ((await others()).some(name => name.startsWith(`${PLACE}${account}.`) && name !== `${PLACE}${account}.${tab}`)) await passed(SET_ASIDE_MS)
+  const names = await others()
+  const known = (id: string) => names.includes(`${PLACE}${account}.${id}`) || names.includes(`legan.visit.${id}`)
+  const older = [`${PREFIX}changes.${account}.`, `${NEW_TAB}split.${account}.`, `${NEW_TAB}one.${account}.`].some(prefix => names.some(name => name.startsWith(prefix) && !known(name.slice(prefix.length))))
+  const shared = LEFT_PREFIX + account
+  return key => (key === shared ? older : names.includes(`${PLACE}${account}.${key.slice(shared.length + 1)}`))
+}
+
+function leftBehind(storage: KeptStorage | null, account: string | null, tab: string | null, locks: TabLocks | null) {
+  const key = LEFT_PREFIX + account + (tab ? `.${tab}` : '')
+  let last: { text: string | null; all: Place } | null = null
+  const read = (): Place => {
+    let text: string | null = null
     try {
-      if (Object.keys(all).length) storage!.setItem(key, JSON.stringify(all))
-      else storage!.removeItem(key)
+      text = storage?.getItem(key) ?? null
+    } catch {}
+    if (last?.text !== text) last = { text, all: readPlace(storage, key) }
+    return { ...last!.all }
+  }
+  const others = () => documentPlaces(storage, account).filter(place => place !== key)
+  const write = (all: Place) => {
+    try {
+      const text = Object.keys(all).length ? JSON.stringify(all) : null
+      if (text === null) storage!.removeItem(key)
+      else storage!.setItem(key, text)
+      last = { text, all: { ...all } }
       return true
     } catch {
       return false
     }
   }
-  const aside = (all: Record<string, Kept | null>, id: string | null = null) => {
+  const join = (all: Place, found: Place, mine: (id: string, entry: Kept | null) => boolean) => {
+    for (const [slot, entry] of Object.entries(found)) {
+      const here = all[slot]
+      if (here === undefined) all[slot] = entry
+      if (!here || !entry || requestOf(here) === requestOf(entry) || same(here.content, entry.content)) continue
+      const newer = !mine(slot, here) && (Number(entry.at) || 0) > (Number(here.at) || 0)
+      const [first, second] = newer ? [entry, here] : [here, entry]
+      all[slot] = first
+      all[`${slot.split(ASIDE)[0]}${ASIDE}${String(requestOf(second))}`] = second
+    }
+    return all
+  }
+  function take(place: string, mine: (id: string, entry: Kept | null) => boolean) {
+    const text = storage!.getItem(place)
+    if (text === null) return
+    const all = join(read(), readPlace(storage, place), mine)
+    if (write(all)) return storage!.removeItem(place)
+    storage!.removeItem(place)
+    if (!write(all)) storage!.setItem(place, text)
+  }
+  const aside = (all: Place, id: string | null = null) => {
     const at = (slot: string) => Number(all[slot]?.at) || 0
     return Object.keys(all).filter(slot => slot.includes(ASIDE) && (id === null || slot.split(ASIDE)[0] === id)).sort((a, b) => at(a) - at(b))
   }
   return {
     all: read,
+    everywhere: () => [key, ...others()].flatMap(place => Object.entries(readPlace(storage, place))),
+    bring(mine: (id: string, entry: Kept | null) => boolean, stopped: () => boolean): Promise<unknown> | null {
+      if (!storage || !account || !tab || !others().length) return null
+      const takeAll = (open: (place: string) => boolean) => { if (!stopped()) for (const place of others()) if (!open(place)) take(place, mine) }
+      if (!locks) {
+        takeAll(() => false)
+        return null
+      }
+      return locks.request(ONE_WRITER, {}, async () => {
+        await passed(0)
+        takeAll(await openPlaces(locks, account, tab))
+        await passed(0)
+      })
+    },
     keep(id: string, entry: Kept, own: string | null = null, saved: (content: Content) => boolean = () => false) {
       if (!storage || !account) return false
       const all = read()
@@ -149,6 +222,7 @@ export function createSaver({
   api,
   emit = () => {},
   delay = 1500,
+  storeWithin = 700,
   settleWithin = 10_000,
   checkWithin = 2000,
   retries = [1000, 3000, 8000, 15_000, 30_000],
@@ -160,10 +234,13 @@ export function createSaver({
   keepaliveBytes = KEEPALIVE_BYTES,
   storage = null,
   account = null,
+  tab = null,
+  locks = null,
   now = () => Date.now(),
 }: SaverOptions) {
-  const left = leftBehind(storage, account)
+  const left = leftBehind(storage, account, tab, locks)
   const timers = new Map<string, unknown>()
+  const storing = new Map<string, unknown>()
   const running = new Map<string, Promise<SaveAnswer | null>>()
   const pinned = new Map<string, Pin>()
   const titles = new Map<string, string>()
@@ -210,6 +287,19 @@ export function createSaver({
       void save(id).catch(() => {})
     }, delay))
     changed()
+  }
+
+  function store(id: string) {
+    clearTimer(storing.get(id))
+    storing.delete(id)
+    const held = client.held(COLLECTION, id)
+    const draft = held && prepare(id, false, held)
+    if (draft) keepDraft(id, held, draft)
+  }
+
+  function storeSoon(id: string) {
+    if (!storage || !account || storing.has(id)) return
+    storing.set(id, setTimer(() => store(id), storeWithin))
   }
 
   function idFor(id: string, held: Held, content: Content) {
@@ -389,10 +479,11 @@ export function createSaver({
     if (client.busy()) await client.idle()
     const held = client.held(COLLECTION, id)
     if (!held && !newVersion) return null
-    const own = wrote.get(id)
-    const older = own && held && own.hold === held.hold && left.stamp(id) === own.requestId ? own.requestId : null
     const input = prepare(id, newVersion, held)
     if (!input) return null
+    if (held && !newVersion && (storing.has(id) || (wrote.has(id) && left.stamp(id) !== input.requestId))) store(id)
+    const own = wrote.get(id)
+    const older = own && held && own.hold === held.hold && left.stamp(id) === own.requestId ? own.requestId : null
     if (!newVersion && refusedAlready(id, intentOf(input), input.baseRev)) return null
     return finish(id, input, held, send(id, input, { endless: !newVersion }), older)
   }
@@ -565,16 +656,18 @@ export function createSaver({
     if (held && typeof entry.requestId === 'string' && held.baseRev === entry.baseRev && same(intended(id, held.data!), content)) {
       pinned.set(id, { requestId: entry.requestId, baseRev: held.baseRev, fields: held.fields, title: content.title, kind: held.data!['kind'] ?? null, field })
     }
-    wrote.delete(id)
-    left.forget(id)
+    if (held && typeof entry.requestId === 'string') wrote.set(id, { requestId: entry.requestId, hold: held.hold })
+    else {
+      wrote.delete(id)
+      left.forget(id)
+    }
     if (!undone || retitled) emit({ id, status: 'restored', title, at: entry.at })
     return true
   }
 
   let draftsWait: Promise<void> | null = null
   function afterDrafts(id: string): Promise<unknown> | null {
-    const entry = left.all()[id]
-    if (!draftsWait || !entry || wrote.get(id)?.requestId === entry.requestId) return null
+    if (!draftsWait || !left.everywhere().some(([slot, entry]) => slot === id && entry && wrote.get(id)?.requestId !== entry.requestId)) return null
     if (client.held(COLLECTION, id) || client.typing(COLLECTION, id) || touched.has(id)) return null
     const limit = pause(checkWithin)
     const late = limit.promise.then(() => {
@@ -587,12 +680,18 @@ export function createSaver({
     const out: string[] = []
     const mine = (id: string, entry: Kept | null) => !!entry && wrote.get(id)?.requestId === entry.requestId
     const check = client.whenChecked()
+    const brought = left.bring(mine, () => stopped)?.catch(() => {})
+    if (brought) {
+      draftsWait = brought.then(() => check).then(() => {})
+      await brought
+      if (stopped) return out
+    }
     if (check) {
       for (const [id, entry] of Object.entries(left.all())) if (!id.includes(ASIDE) && entry && !mine(id, entry) && putBack(id, entry, false)) out.push(id)
       draftsWait = check
       await check
-      draftsWait = null
     }
+    draftsWait = null
     if (stopped) return out
     const sending: Promise<unknown>[] = []
     const forget = (id: string) => {
@@ -669,6 +768,7 @@ export function createSaver({
     const own = wrote.get(id)
     if (own && held && left.stamp(id) !== own.requestId && undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
     schedule(id)
+    storeSoon(id)
   })
 
   function state(id: string): DocumentSaveState {
@@ -679,7 +779,7 @@ export function createSaver({
     return { state: 'saved', error: null }
   }
 
-  const leftIds = () => Object.entries(left.all()).flatMap(([slot, entry]) => {
+  const leftIds = () => left.everywhere().flatMap(([slot, entry]) => {
     const id = slot.split(ASIDE)[0]!
     const data = client.copy(COLLECTION, id)?.data
     return unsavedIds().has(id) || !entry?.content || !data || Object.entries(entry.content).every(([field, value]) => same(data[field], value)) ? [] : [id]
@@ -721,6 +821,8 @@ export function createSaver({
       wrote.clear()
       off()
       for (const id of [...timers.keys()]) cancel(id)
+      for (const timer of storing.values()) clearTimer(timer)
+      storing.clear()
     },
   }
 }

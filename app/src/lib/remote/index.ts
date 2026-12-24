@@ -549,7 +549,7 @@ export async function startRemote({
     }
   }
   client = started
-  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: account.id })
+  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: account.id, tab, locks })
   showSaveState(createSaveState({ client: started, saver }))
   let restored = false
   const restoring = saver

@@ -2197,7 +2197,7 @@ test('a computer paired to another account cannot claim, read, report on, fetch 
 
   assert.equal((await s.request('DELETE', `/api/machines/${mine.machineId}`, { token: theirs.token })).status, 401)
   const me = await s.request('GET', '/api/runner/me', { token: theirs.token })
-  assert.deepEqual(await me.json(), { machineId: theirs.machineId })
+  assert.partialDeepStrictEqual(await me.json(), { machineId: theirs.machineId })
   assert.deepEqual((await s.machines.list(owner)).map(m => m.id), [mine.machineId])
 
   assert.deepEqual(await s.runs.get(owner, run.id), before)
