@@ -82,6 +82,7 @@ type LineOptions = {
   after?: number
   indent?: { left: number; right: number }
   border?: { bottom: typeof LINE }
+  emptySize?: number
 }
 
 function runs(format: PageFormat, text: string, opts: LineOptions = {}): TextRun[] {
@@ -102,6 +103,7 @@ function line(format: PageFormat, text: string, opts: LineOptions = {}): Paragra
     spacing: { before: opts.before ?? 0, after: opts.after ?? 0, line: 240, lineRule: LineRuleType.AUTO },
     ...(opts.indent ? { indent: opts.indent } : {}),
     ...(opts.border ? { border: opts.border } : {}),
+    ...(text === '' && opts.emptySize ? { run: { font: format.font, size: half(opts.emptySize) } } : {}),
     children: text === '' ? [] : runs(format, text, opts),
   })
 }
@@ -132,6 +134,8 @@ export function longVietnameseDate(value: string): string {
   return `ngày ${(m[1] ?? '').padStart(2, '0')} tháng ${month < 3 ? String(month).padStart(2, '0') : month} năm ${m[3]}`
 }
 
+const placeAndDate = (place: string, date: string): string => [place.trim(), longVietnameseDate(date).trim()].filter(Boolean).join(', ')
+
 const aboutLine = (subject: string): string => (!subject.trim() || /^(?:v\/v|về việc)(?!\p{L})/iu.test(subject.trim()) ? subject.trim() : `V/v ${subject.trim()}`)
 
 function memoFields(format: PageFormat, rows: [string, string][]): Table {
@@ -161,14 +165,14 @@ function congVan(_title: string, t: DocxTemplate): Layout {
   const header = columns(format, LEFT_SHARE, [
     ...(f('parentOrg') ? [line(format, f('parentOrg'), { align: C, size: 13, caps: true })] : []),
     line(format, f('org'), { align: C, size: 13, bold: true, caps: true }),
-    rule(format, leftWidth, 0.4),
+    f('parentOrg').trim() || f('org').trim() ? rule(format, leftWidth, 0.4) : line(format, ''),
     line(format, `Số: ${f('number')}`, { align: C, size: 13, before: 120 }),
     line(format, aboutLine(f('subject')), { align: C, size: 12, before: 120 }),
   ], [
     line(format, 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { align: C, size: 12, bold: true }),
     line(format, 'Độc lập - Tự do - Hạnh phúc', { align: C, size: 13, bold: true }),
     rule(format, width - leftWidth, 0.55),
-    line(format, `${f('place')}, ${longVietnameseDate(f('date'))}`, { align: C, size: 13, italics: true, before: 120 }),
+    line(format, placeAndDate(f('place'), f('date')), { align: C, size: 13, italics: true, before: 120, emptySize: 13 }),
   ])
   const recipients = f('recipient').split('\n').map(r => r.trim()).filter(Boolean)
   const to = recipients.length > 1
