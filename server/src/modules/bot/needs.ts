@@ -8,6 +8,10 @@ import { fit, safeTitle, short, tokens } from './words.ts'
 
 export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; issue?: string | null; hidden?: true }
 
+export type FullNeed = Listed & { place?: string; hidden?: true }
+
+export type FullReader = { list(accountId: AccountId): Promise<FullNeed[]>; zone: NeedsHandle['zone'] }
+
 export type NeedsReader = { list(accountId: AccountId): Promise<Need[]>; zone: NeedsHandle['zone'] }
 
 const GROUPS: ReadonlyArray<{ heading: string; reasons: ReadonlyArray<Need['reason']> }> = [
@@ -57,7 +61,7 @@ async function hiddenNeeds(records: Records, work: Work, accountId: AccountId, r
 
 export const moreInLegan = (hidden: number): string => `${hidden} more in Legan`
 
-export const readNeeds = (needs: Pick<NeedsHandle, 'list' | 'zone'>, records: Records, work: Work): NeedsReader => ({
+export const readNeeds = (needs: Pick<NeedsHandle, 'list' | 'zone'>, records: Records, work: Work): FullReader => ({
   zone: needs.zone,
   async list(accountId) {
     const listed = await needs.list(accountId)
@@ -77,6 +81,8 @@ function lineOf({ key, title, place, step }: Need): string {
   const next = short(safeTitle(step), 80)
   return next ? `${/[?!…]$/.test(about) ? about : `${about.replace(/[.:;,]+$/, '')}:`} ${next}` : about
 }
+
+export const shownIn = <N extends Need>(needs: readonly N[]): N[] => GROUPS.flatMap(({ reasons }) => needs.filter(need => !need.hidden && reasons.includes(need.reason)).slice(0, MOST_SHOWN))
 
 function groupsOf(needs: readonly Need[], bullet: string, most: number): string[] {
   const hidden = needs.filter(need => need.hidden).length
