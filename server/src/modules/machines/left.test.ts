@@ -48,7 +48,11 @@ async function setup(t: TestContext) {
   const stored = async () => (await platform.db.query<{ used: number; reported_at: Date }>('select * from machines_plan_windows order by sign_in_id, window_name')).rows
   const saves = async () => (await platform.db.query<{ shown_rev: number }>('select shown_rev from machines_accounts')).rows.map(row => row.shown_rev)
   const iso = (ago = 0) => new Date(platform.clock.now().getTime() - ago).toISOString()
-  return { app, platform, machines: ready, accountId, headers, pair, left, stored, saves, iso }
+  const disconnect = async (machine: MachineId) => {
+    const { rows: [row] } = await platform.db.query<{ id: string }>('select id from machines_accounts where machine_id = $1', [machine])
+    assert.equal((await app.request(`/api/machines/${machine}/accounts/${row?.id}`, { method: 'DELETE', headers })).status, 204)
+  }
+  return { app, disconnect, platform, machines: ready, accountId, headers, pair, left, stored, saves, iso }
 }
 
 test('a window is kept with its name, the share used, its reset time and the time of the report, and nothing else a computer sends', async t => {
@@ -130,6 +134,23 @@ test('another account on the same computer starts without a number, and a key, a
     await from([said(50)], [claude({ method, fingerprint: null, mark: OTHER })])
     assert.deepEqual(await s.left(), before, method)
   }
+})
+
+test('an account that is disconnected is not listed, and its reports are not kept', async t => {
+  const s = await setup(t)
+  const { machineId, poll } = await s.pair()
+  await poll([said(38)])
+  await s.disconnect(machineId)
+  assert.deepEqual(await s.left(), [])
+  await poll([said(60)])
+  assert.deepEqual((await s.stored()).map(({ used }) => used), [38])
+})
+
+test('a report for an account without a mark is not kept, because the next account could not be told from it', async t => {
+  const s = await setup(t)
+  const { poll } = await s.pair()
+  await poll([said(38)], [claude({ mark: null })])
+  assert.deepEqual([await s.left(), await s.stored()], [[], []])
 })
 
 test('a window the program has not named for fourteen days is not listed any more', async t => {
