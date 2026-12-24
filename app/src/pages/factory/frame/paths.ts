@@ -1,6 +1,9 @@
+import { productOf } from '../../../lib/places/places.ts'
+
 export type ModuleId = 'home' | 'agents' | 'documents' | 'requirements' | 'blueprints' | 'work-orders' | 'tests' | 'feedback' | 'settings' | 'search'
 
 export const TASK_APP = '/workspace'
+export const TASK_NAME = productOf(TASK_APP)!.name
 export const TASK_SETTINGS = '/settings/preferences'
 export const FACTORY_START = '/factory'
 

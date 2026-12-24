@@ -45,6 +45,7 @@ export const PRODUCTS = [
   },
   {
     "key": "router",
+    "minor": true,
     "name": "Router",
     "line": "Use your own AI, signed in on each computer.",
     "fullLine": "Use your own AI, signed in on each computer or from one hub on your own network.",
@@ -69,6 +70,7 @@ export const PRODUCTS = [
   },
   {
     "key": "bot",
+    "minor": true,
     "name": "Bot",
     "line": "Send Legan work by email or Telegram, and get the result back there.",
     "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards, and notices can come by mail. Ask what is waiting, start work in your own words, hear when it is done.",

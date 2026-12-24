@@ -7,7 +7,7 @@ import { thingsIn, waitingIn, type HomeRow } from '../home/home.ts'
 import { FoundSpecs, PLAIN_VIEW, SpecFilter } from '../docs/tree/FoundSpecs.tsx'
 import { ModuleMenu } from './ModuleMenu.tsx'
 import { MODULES, type FactoryModule } from './modules.ts'
-import { modulePath, spoken, TASK_APP, type ModuleId } from './paths.ts'
+import { modulePath, spoken, TASK_APP, TASK_NAME, type ModuleId } from './paths.ts'
 import { NeedsYou } from './NeedsYou.tsx'
 import { Notifications, PersonBar } from './PersonBar.tsx'
 import { ProjectSwitcher } from './ProjectSwitcher.tsx'
@@ -99,7 +99,7 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
       <div className="fac-below">
         {!drilled && <div>
           {modules.filter(one => one.group === 'setup').map(link)}
-          <SidebarItem icon="openOut" to={TASK_APP}>Task app</SidebarItem>
+          <SidebarItem icon="openOut" to={TASK_APP}>{TASK_NAME}</SidebarItem>
         </div>}
         <PersonBar />
       </div>

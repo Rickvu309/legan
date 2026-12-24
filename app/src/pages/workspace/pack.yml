@@ -7,6 +7,7 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/files
+  - app/src/lib/places
   - app/src/lib/remote
   - app/src/pages/factory
   - app/src/pages/settings

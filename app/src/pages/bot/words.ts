@@ -1,0 +1,83 @@
+import type { BotEntry, Need } from '../../../../shared/index.ts'
+
+const CHANNEL: Partial<Record<string, string>> = { telegram: 'Telegram', email: 'Email' }
+
+const KIND_WHY: Partial<Record<string, string>> = {
+  needs_you: 'You get a notice when I need an answer.',
+  finished: 'You get a notice when work finishes.',
+  failed: 'You get a notice when work fails.',
+  due: 'You get a notice when something is due soon.',
+}
+
+const HELD: Partial<Record<string, string>> = {
+  kind_off: 'you turned off these notices',
+  not_connected: 'it isn’t connected',
+  mail_not_ready: 'mail isn’t ready yet',
+  morning_only: 'it comes in the morning message',
+  paused: 'notices are paused',
+  quiet_hours: 'quiet hours',
+  daily_limit: 'the daily limit is reached',
+  no_longer_true: 'it was no longer true',
+  refused: 'it wasn’t accepted',
+}
+
+const DAY_MS = 86_400_000
+const startOf = (at: Date): number => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()
+
+export const channelName = (channel: string): string | null => CHANNEL[channel] ?? null
+
+export const noticeWhy = (entry: Pick<BotEntry, 'subkind'>): string | null => KIND_WHY[entry.subkind ?? ''] ?? null
+
+export function heldWhy({ heldBack, channel }: Pick<BotEntry, 'heldBack' | 'channel'>): string | null {
+  if (!heldBack) return null
+  const name = channelName(channel)
+  const why = HELD[heldBack]
+  return `Not sent${name ? ` to ${name}` : ''}${why ? `: ${why}` : ''}.`
+}
+
+export const timeOf = (at: string): string => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+
+export function dayOf(value: string, now: Date): string {
+  const at = new Date(value)
+  const days = Math.round((startOf(now) - startOf(at)) / DAY_MS)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days > 1 && days < 7) return at.toLocaleDateString('en-US', { weekday: 'long' })
+  return at.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() && { year: 'numeric' }) })
+}
+
+export const sameDay = (a: string, b: string): boolean => startOf(new Date(a)) === startOf(new Date(b))
+
+export function recapOf(last: string, needs: readonly Pick<Need, 'reason' | 'since'>[], now: Date): string | null {
+  const finished = needs.filter(need => need.reason === 'finished' && need.since > last).length
+  const waiting = needs.filter(need => need.reason === 'waiting').length
+  const parts = [finished > 0 && `${finished} finished`, waiting > 0 && `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`].filter(Boolean)
+  const day = dayOf(last, now)
+  return parts.length ? `Since ${day === 'Yesterday' ? 'yesterday' : day}: ${parts.join(', ')}.` : null
+}
+
+const ASKS = 'LEGAN_ASKS:'
+const MARK = new RegExp(`(\\*\\*|__|\`)?${ASKS}\\1[ \\t]*`, 'g')
+
+function unmarked(text: string): string {
+  const start = text.lastIndexOf('\n') + 1
+  const last = text.slice(start).replace(/^\s*(\*\*|__|`)?/, '')
+  return last && ASKS.startsWith(last) ? text.slice(0, start) : text.replace(MARK, '')
+}
+
+export function written(events: readonly { [field: string]: unknown }[]): string {
+  let at: unknown = null
+  let text = ''
+  for (const event of events) {
+    const said = event['text']
+    if (typeof said !== 'string') continue
+    if (event['type'] === 'textDelta') {
+      text = at === event['id'] ? text + said : said
+      at = event['id']
+    } else if (event['type'] === 'text' && said.trim()) {
+      text = said
+      at = event['id']
+    }
+  }
+  return unmarked(text)
+}

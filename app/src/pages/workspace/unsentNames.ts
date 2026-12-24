@@ -15,7 +15,7 @@ function draftName(id: string, state: Known): string {
   if (first === 'comment') return part === 'tool' ? `Inputs for a tool on ${kind}` : `A comment on ${kind}`
   if (first === 'reply') return 'A reply to a comment'
   if (first === 'attempt') return 'An answer to Legan'
-  if (first !== 'factory') return ['work', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : 'A review'
+  if (first !== 'factory') return ['work', 'bot', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : 'A review'
   if (kind === 'comment') return `A comment on ${keyIn(state, record)}`
   if (kind === 'reply') return 'A reply to a comment'
   if (kind === 'edit') return `An edit to ${keyIn(state, record)}`

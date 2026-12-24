@@ -104,7 +104,7 @@ export function sessionMenuItems(session: Session, inWork = true) {
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
-      ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(session.id) }
+      ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
     inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/workbench/' + session.id) },
     { separator: true },
@@ -802,7 +802,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
       <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live}
-        footerRight={(live || sending) && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+        footerRight={(live || sending) && <Button size="sm" icon="stop" onClick={() => stopWork(session.id)}>Stop</Button>} />
       {!live && <AccountLine uses={uses} />}
     </div>
   )
