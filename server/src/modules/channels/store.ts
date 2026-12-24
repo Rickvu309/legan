@@ -1,5 +1,7 @@
 import { newId, type AccountId, type InboundId, type Queryable, type Tx } from '../../platform/index.ts'
-import type { ThreadColumns } from './channel.ts'
+import type { BotHandle } from '../bot/index.ts'
+import type { Heard, Origin, ThreadColumns } from './channel.ts'
+
 export type InboundStatus = 'accepted' | 'held' | 'ignored' | 'processed' | 'failed'
 
 export type HeldReason =
@@ -41,15 +43,30 @@ export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory
 
 export type Stored = { id: InboundId; stored: boolean; status: InboundStatus; reason: Decision['reason'] }
 
-export async function storeInbound(tx: Tx, row: InboundRow, decision: Decision): Promise<Stored> {
+export type Kept = { id: InboundId; accountId: AccountId | null; channel: string; status: string; reason: string | null; album: string | null; itemId: string | null; at: Date }
+
+const SAID = new Set(['accepted', 'processed', 'failed'])
+const SAID_TO_LEGAN = new Set(['armed', 'unsupported'])
+
+export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, heard: Heard & { origin: Origin }): Promise<void> {
+  if (!row.accountId || !(SAID.has(row.status) || (row.reason && SAID_TO_LEGAN.has(row.reason)))) return
+  if (row.album && heard.kind === 'message') {
+    const { rows } = await tx.query<{ id: InboundId }>('select id from channels_inbound where account_id = $1 and album = $2 order by seq limit 1', [row.accountId, row.album])
+    const first = rows[0]?.id
+    if (first && first !== row.id) return conversation.join(tx, row.accountId, first, { text: heard.text, files: heard.content.files, refs: heard.refs, origin: heard.origin, at: row.at })
+  }
+  await conversation.record(tx, row.accountId, { ...heard, key: row.id, channel: row.channel, itemId: row.itemId, author: 'person', at: row.at })
+}
+
+export async function storeInbound(tx: Tx, conversation: BotHandle, row: InboundRow, decision: Decision, heard: (Heard & { origin: Origin }) | null): Promise<Stored> {
   const id = newId('inb', row.receivedAt.getTime())
   const { rows } = await tx.query<{ id: InboundId }>(
-    `insert into channels_inbound (id, channel, source_id, account_id, status, reason, kind, continues_item_id, raw_file_key, payload, received_at, album)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    `insert into channels_inbound (id, channel, source_id, account_id, status, reason, kind, continues_item_id, raw_file_key, payload, received_at, album, recorded)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true)
      on conflict (channel, source_id) do update set
        account_id = excluded.account_id, status = excluded.status, reason = excluded.reason, kind = excluded.kind,
        continues_item_id = excluded.continues_item_id, raw_file_key = excluded.raw_file_key, payload = excluded.payload,
-       received_at = excluded.received_at, album = excluded.album
+       received_at = excluded.received_at, album = excluded.album, recorded = true
      where channels_inbound.status = 'held' and excluded.status <> 'held' and channels_inbound.text_deleted_at is null
      returning id`,
     [id, row.channel, row.sourceId, decision.accountId, decision.status, decision.reason, decision.kind, decision.continuesItemId, row.rawFileKey, JSON.stringify(row.payload), row.receivedAt, row.album ?? null],
@@ -64,6 +81,7 @@ export async function storeInbound(tx: Tx, row: InboundRow, decision: Decision):
     if (!found) throw new Error('The inbound row vanished while it was being stored.')
     return { ...found, stored: false }
   }
+  if (heard) await keep(tx, conversation, { id: stored.id, accountId: decision.accountId, channel: row.channel, status: decision.status, reason: decision.reason, album: row.album ?? null, itemId: decision.continuesItemId, at: row.receivedAt }, heard)
   if (decision.status === 'accepted') await tx.query('select pg_notify($1, $2)', [INBOUND_NOTIFY, stored.id])
   return { id: stored.id, stored: true, status: decision.status, reason: decision.reason }
 }

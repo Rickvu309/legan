@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream'
 import { z } from 'zod'
 import { HttpError, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
+import { bot } from '../bot/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -11,6 +12,7 @@ import { startChannels, type Registry } from './channel.ts'
 import { openRawEmail } from './email/adapter.ts'
 import { createHeld } from './email/held.ts'
 import { answerStrangers } from './email/stranger.ts'
+import { createCopy } from './copy.ts'
 import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
@@ -28,7 +30,7 @@ export type { ChannelState, EmailSender, InboundClaim, SentMessage, TelegramBot,
 export type ChannelsHandle = {
   inboundNotifyChannel: string
   claimNextInbound(): Promise<InboundClaim | null>
-  finishInbound(claim: InboundClaim, workItemId: string): Promise<boolean>
+  finishInbound(claim: InboundClaim, workItemId: string | null): Promise<boolean>
   openRawEmail(accountId: AccountId, inboundId: InboundId): Promise<Readable>
   replyAddress(accountId: AccountId, workItemId: string): Promise<string>
   recordSent(accountId: AccountId, sent: SentMessage): Promise<void>
@@ -41,6 +43,7 @@ export type ChannelsHandle = {
 }
 
 const POLL_MS = 5000
+const COPY_MS = 60_000
 
 const senderBody = z.object({ address: z.string().max(320) })
 const botBody = z.object({ token: z.string().max(200) })
@@ -52,16 +55,17 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const signedIn = use(identity)
+    const conversation = use(bot)
     const bots = createBots(platform)
     const accounts = createAccounts(platform, signedIn, bots)
-    const queue = createQueue(platform)
+    const queue = createQueue(platform, conversation)
     const records = use(workspace)
     const stored = use(files)
     const work = use(runs)
     const c = platform.config.channels
     const kit = createSendKit(platform, stored, queue)
-    const kinds = startChannels(registry, { platform, lookup: signedIn, bots, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
-    const sender = createSender(kinds)
+    const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
+    const sender = createSender(platform, conversation, kinds)
     const replies = createReplies({ platform, records, work, sender, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, onSettledLate: settleLater })
@@ -70,8 +74,8 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
-    answerInChat(platform, bots)
-    tellPeople(platform, kinds)
+    answerInChat(platform, bots, conversation)
+    tellPeople(platform, kinds, conversation)
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()
@@ -89,6 +93,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     if (c.worker) {
       startWorker(platform, processNext)
       startDeleting(platform)
+      startCopy(platform, createCopy(platform, conversation, kinds))
     }
 
     return {
@@ -142,6 +147,12 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
 })
 
 export const channels: Module<ChannelsHandle> = channelsWith(CHANNELS)
+
+function startCopy(platform: Platform, copy: () => Promise<void>) {
+  const run = () => void copy().catch(error => platform.log.warn('channels.copy_failed', { error: error instanceof Error ? error.message : String(error) }))
+  platform.every(COPY_MS, run)
+  setImmediate(run)
+}
 
 function startWorker(platform: Platform, processNext: () => Promise<boolean>) {
   let running = false

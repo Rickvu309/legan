@@ -23,6 +23,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   decks: ['/decks'],
   documents: ['/documents'],
   factory: ['/factory'],
+  bot: ['/bot'],
   channels: ['/channels'],
 }
 

@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto'
 import { newId, type AccountId, type ChannelsConfig, type InboundId, type Platform, type Tx } from '../../platform/index.ts'
+import type { BotHandle } from '../bot/index.ts'
 import type { Claim, OutboundColumns } from './channel.ts'
 import { base32Token } from './crypto.ts'
 import type { ChannelsHandle } from './index.ts'
+import { refOf } from './refs.ts'
 import type { Channel } from './registry.ts'
 import { TELL_TOPIC, type Tell } from './tell.ts'
 
@@ -18,7 +20,7 @@ const FULL_ACCOUNTS = 'select account_id from channels_runs where kind = $1 and 
 
 export type InboundClaim = Claim<unknown>
 
-export type SentMessage = { channel: Channel; workItemId: string } & OutboundColumns
+export type SentMessage = { key?: string; channel: Channel; workItemId: string | null } & OutboundColumns
 
 type ClaimRow = {
   id: InboundId
@@ -33,7 +35,7 @@ type ClaimRow = {
   album: string | null
 }
 
-export type Queue = Pick<ChannelsHandle, 'claimNextInbound' | 'finishInbound' | 'replyAddress'> & { tellStuck(): Promise<void>; recordSent(accountId: AccountId, sent: { channel: string; workItemId: string } & OutboundColumns): Promise<void> }
+export type Queue = Pick<ChannelsHandle, 'claimNextInbound' | 'finishInbound' | 'replyAddress'> & { tellStuck(): Promise<void>; recordSent(accountId: AccountId, sent: { key?: string; channel: string; workItemId: string | null } & OutboundColumns): Promise<void> }
 
 async function takeAlbum(tx: Tx, row: ClaimRow): Promise<{ payloads: unknown[]; continuesItemId: string | null }> {
   if (!row.album) return { payloads: [], continuesItemId: null }
@@ -51,7 +53,7 @@ async function takeAlbum(tx: Tx, row: ClaimRow): Promise<{ payloads: unknown[]; 
   return { payloads: rows.filter(r => r.joined_to === row.id).map(r => r.payload), continuesItemId: rows.find(r => r.item)?.item ?? null }
 }
 
-export function createQueue(platform: Platform): Queue {
+export function createQueue(platform: Platform, conversation: BotHandle): Queue {
   const { db, clock } = platform
   const domain = platform.config.channels.taskEmailDomain
   const startedAt = clock.now()
@@ -102,7 +104,7 @@ export function createQueue(platform: Platform): Queue {
       })
     },
 
-    async finishInbound(claim: InboundClaim, workItemId: string): Promise<boolean> {
+    async finishInbound(claim: InboundClaim, workItemId: string | null): Promise<boolean> {
       const finished = await db.tx(async tx => {
         const { rowCount } = await tx.query(
           `update channels_inbound set status = 'processed', work_item_id = $3, processed_at = $4, claim_token = null, claimed_until = null
@@ -110,11 +112,17 @@ export function createQueue(platform: Platform): Queue {
           [claim.id, claim.claimToken, workItemId, clock.now()],
         )
         if (!rowCount) return false
-        await tx.query("update channels_inbound set status = 'processed', work_item_id = $2, processed_at = $3 where joined_to = $1 and status = 'accepted'", [claim.id, workItemId, clock.now()])
+        const joined = await tx.query<{ id: string }>(
+          `update channels_inbound set status = case when status = 'accepted' then 'processed' else status end, work_item_id = case when status = 'accepted' then $2 else work_item_id end,
+             processed_at = case when status = 'accepted' then $3 else processed_at end
+           where joined_to = $1 returning id`,
+          [claim.id, workItemId, clock.now()],
+        )
+        if (workItemId) await conversation.place(tx, claim.accountId, [claim.id, ...joined.rows.map(row => row.id)], workItemId)
         return true
       })
       if (finished) return true
-      const done = await db.query('select 1 from channels_inbound where id = $1 and status = $2 and work_item_id = $3', [claim.id, 'processed', workItemId])
+      const done = await db.query('select 1 from channels_inbound where id = $1 and status = $2 and work_item_id is not distinct from $3', [claim.id, 'processed', workItemId])
       return done.rowCount > 0
     },
 
@@ -154,21 +162,24 @@ export function createQueue(platform: Platform): Queue {
     },
 
     async recordSent(accountId, sent): Promise<void> {
-      await db.query(
-        `insert into channels_outbound (id, account_id, work_item_id, channel, bot_id, chat_id, telegram_message_id, email_message_id, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing`,
-        [
-          newId('out'),
-          accountId,
-          sent.workItemId,
-          sent.channel,
-          sent.botId ?? null,
-          sent.chatId ?? null,
-          sent.telegramMessageId ?? null,
-          sent.emailMessageId ?? null,
-          clock.now(),
-        ],
-      )
+      await db.tx(async tx => {
+        await tx.query(
+          `insert into channels_outbound (id, account_id, work_item_id, channel, bot_id, chat_id, telegram_message_id, email_message_id, created_at)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing`,
+          [
+            newId('out'),
+            accountId,
+            sent.workItemId,
+            sent.channel,
+            sent.botId ?? null,
+            sent.chatId ?? null,
+            sent.telegramMessageId ?? null,
+            sent.emailMessageId ?? null,
+            clock.now(),
+          ],
+        )
+        if (sent.key) await conversation.sent(tx, accountId, sent.key, refOf(sent))
+      })
     },
   }
 }

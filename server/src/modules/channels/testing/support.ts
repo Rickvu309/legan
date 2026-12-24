@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
 import { newId, Secret, type AccountId, type MachineId, type Module } from '../../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatform } from '../../../platform/testing/index.ts'
+import { bot as conversation } from '../../bot/index.ts'
 import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
@@ -13,9 +14,14 @@ import { identity, testSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
+import { startChannels } from '../channel.ts'
+import { createCopy } from '../copy.ts'
 import type { EmailPayload } from '../email/receive.ts'
 import { channelsWith, type ChannelsHandle, type InboundClaim } from '../index.ts'
+import { createQueue } from '../queue.ts'
 import { CHANNELS } from '../registry.ts'
+import { createSendKit, createSender, type Sender } from '../send.ts'
+import { createBots } from '../telegram/bots.ts'
 import type { TelegramPayload } from '../telegram/receive.ts'
 
 export const EMAIL_SECRET = 'email-secret-0123456789-abcdefghijklmnop'
@@ -39,6 +45,8 @@ export type Setup = {
   runs: RunsHandle
   files: FilesHandle
   machines: MachinesHandle
+  sender: Sender
+  copy: () => Promise<void>
   telegramCalls: TelegramCall[]
   telegramAnswer: { next: ((call: TelegramCall) => { status: number; body: unknown } | 'hang') | null }
   webhooks: Map<string, Webhook>
@@ -115,12 +123,15 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
-    start(_platform, use) {
-      handles = { handle: use(channels), records: use(workspace), runs: use(runs), files: use(files), machines: use(machines) }
+    start(platform, use) {
+      const record = use(conversation)
+      const deps = { platform, lookup: use(identity), bots: createBots(platform), conversation: record, stored: use(files), records: use(workspace), newestInChat: async () => null }
+      const kinds = startChannels(CHANNELS, { ...deps, kit: createSendKit(platform, deps.stored, createQueue(platform, record)) })
+      handles = { sender: createSender(platform, record, kinds), copy: createCopy(platform, record, kinds), handle: use(channels), records: use(workspace), runs: use(runs), files: use(files), machines: use(machines) }
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, channels, probe], {
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, conversation, channels, probe], {
     start: new Date('2026-12-16T10:00:00.000Z'),
     ...(options.database ? { database: options.database } : {}),
     ...(options.taskOrigin ? { taskOrigin: options.taskOrigin } : {}),

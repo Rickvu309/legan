@@ -1,0 +1,216 @@
+import { newId, type AccountId, type Queryable } from '../../platform/index.ts'
+
+export const PAGE = 50
+
+export type Origin = 'own' | 'outside' | 'legan'
+
+export type EntryFile = { name: string; fileId?: string }
+
+export type Words = { files: EntryFile[]; unread?: string }
+
+export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
+
+export type Choice = { id: string; label: string; step?: unknown }
+
+export type Asked = { answers: Choice[] | null; card?: { id: string; version: number } }
+
+type Said =
+  | { kind: 'message'; text: string | null; content: Words }
+  | { kind: 'card'; subkind: 'mail'; content: MailCard }
+  | { kind: 'notice'; subkind: string; text: string; reason: string }
+  | { kind: 'question'; text: string; reason: string; content: Asked; expiresAt: Date }
+
+type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null }
+
+export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { refs?: string[]; repliesTo?: string[]; belongsTo?: string | null }
+
+export type NewCard = Placed & { subkind: string; origin: 'legan' | 'outside'; content: Record<string, unknown> }
+
+export type Entry = {
+  id: string
+  kind: 'message' | 'card' | 'notice' | 'question'
+  subkind: string | null
+  author: 'person' | 'legan'
+  origin: Origin
+  channel: string
+  itemId: string | null
+  text: string | null
+  content: Record<string, unknown>
+  reason: string | null
+  heldBack: string | null
+  belongsTo: string | null
+  version: number
+  expiresAt: string | null
+  answer: string | null
+  answeredAt: string | null
+  at: string
+  changedAt: string
+}
+
+export type Page = { entries: Entry[]; before: string | null }
+
+export type Answered = { taken: true } | { taken: false; why: 'answered' | 'expired' | 'not_allowed' | 'unknown'; answer: string | null }
+
+type EntryRow = {
+  id: string
+  seq: string
+  kind: Entry['kind']
+  subkind: string | null
+  author: Entry['author']
+  origin: Origin
+  channel: string
+  item_id: string | null
+  text: string | null
+  content: Record<string, unknown>
+  reason: string | null
+  held_back: string | null
+  belongs_to: string | null
+  version: number
+  expires_at: Date | null
+  answer: string | null
+  answered_at: Date | null
+  at: Date
+  changed_at: Date
+}
+
+const COLUMNS = 'id, seq, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, version, expires_at, answer, answered_at, at, changed_at'
+
+const NEWEST = `select ${COLUMNS} from bot_entries where account_id = $1 order by at desc, seq desc limit ${PAGE + 1}`
+const OLDER = `select ${COLUMNS} from bot_entries where account_id = $1 and (at, seq) < ($2, $3) order by at desc, seq desc limit ${PAGE + 1}`
+
+const CURSOR = /^(\d{1,15})-(\d{1,18})$/
+
+const entryOf = (row: EntryRow): Entry => ({
+  id: row.id,
+  kind: row.kind,
+  subkind: row.subkind,
+  author: row.author,
+  origin: row.origin,
+  channel: row.channel,
+  itemId: row.item_id,
+  text: row.text,
+  content: row.content,
+  reason: row.reason,
+  heldBack: row.held_back,
+  belongsTo: row.belongs_to,
+  version: row.version,
+  expiresAt: row.expires_at?.toISOString() ?? null,
+  answer: row.answer,
+  answeredAt: row.answered_at?.toISOString() ?? null,
+  at: row.at.toISOString(),
+  changedAt: row.changed_at.toISOString(),
+})
+
+export function pageQuery(accountId: AccountId, before: string | null): { sql: string; params: unknown[] } | null {
+  if (before === null) return { sql: NEWEST, params: [accountId] }
+  const [, at, seq] = CURSOR.exec(before) ?? []
+  return at && seq ? { sql: OLDER, params: [accountId, new Date(Number(at)), seq] } : null
+}
+
+export async function readPage(db: Queryable, accountId: AccountId, before: string | null): Promise<Page | null> {
+  const query = pageQuery(accountId, before)
+  if (!query) return null
+  const { rows } = await db.query<EntryRow>(query.sql, query.params)
+  const shown = rows.slice(0, PAGE)
+  const last = shown.at(-1)
+  return { entries: shown.map(entryOf), before: last && rows.length > PAGE ? `${last.at.getTime()}-${last.seq}` : null }
+}
+
+export async function byRef(db: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null> {
+  if (!refs.length) return null
+  const { rows } = await db.query<{ id: string; itemId: string | null }>(
+    'select id, item_id as "itemId" from bot_entries where refs && $2::text[] and account_id = $1 order by at desc, seq desc limit 1',
+    [accountId, refs],
+  )
+  return rows[0] ?? null
+}
+
+export async function record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string> {
+  const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
+  const made = await tx.query<{ id: string }>(
+    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+     on conflict (account_id, key) do nothing returning id`,
+    [
+      newId('ent', entry.at.getTime()),
+      accountId,
+      entry.key,
+      entry.kind,
+      'subkind' in entry ? entry.subkind : null,
+      entry.author,
+      entry.origin,
+      entry.channel,
+      entry.itemId ?? null,
+      'text' in entry ? entry.text : null,
+      JSON.stringify('content' in entry ? entry.content : {}),
+      'reason' in entry ? entry.reason : null,
+      entry.heldBack ?? null,
+      belongsTo,
+      entry.refs ?? [],
+      entry.kind === 'question' ? entry.expiresAt : null,
+      entry.at,
+    ],
+  )
+  const row = made.rows[0] ?? (await tx.query<{ id: string }>('select id from bot_entries where account_id = $1 and key = $2', [accountId, entry.key])).rows[0]
+  if (!row) throw new Error(`The entry ${entry.key} vanished while it was being written.`)
+  return row.id
+}
+
+export async function join(tx: Queryable, accountId: AccountId, key: string, more: { text: string | null; files: EntryFile[]; refs: string[]; origin: 'own' | 'outside'; at: Date }): Promise<void> {
+  await tx.query(
+    `update bot_entries set
+       content = jsonb_set(content, '{files}', content->'files' || $3::jsonb),
+       text = nullif(concat_ws(E'\\n', nullif(text, ''), nullif($4::text, '')), ''),
+       refs = refs || $5::text[],
+       origin = case when $6 = 'outside' then 'outside' else origin end,
+       changed_at = $7
+     where account_id = $1 and key = $2 and kind = 'message' and not refs @> $5::text[]`,
+    [accountId, key, JSON.stringify(more.files), more.text, more.refs, more.origin, more.at],
+  )
+}
+
+export async function card(tx: Queryable, accountId: AccountId, entry: NewCard): Promise<{ id: string; version: number }> {
+  const { rows } = await tx.query<{ id: string; version: number }>(
+    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, content, at, changed_at)
+     values ($1, $2, $3, 'card', $4, 'legan', $5, $6, $7, $8, $9, $9)
+     on conflict (account_id, key) do update set
+       version = bot_entries.version + case when bot_entries.content = excluded.content then 0 else 1 end,
+       changed_at = case when bot_entries.content = excluded.content then bot_entries.changed_at else excluded.changed_at end,
+       content = excluded.content, origin = excluded.origin, item_id = coalesce(excluded.item_id, bot_entries.item_id)
+     where bot_entries.kind = 'card'
+     returning id, version`,
+    [newId('ent', entry.at.getTime()), accountId, entry.key, entry.subkind, entry.origin, entry.channel, entry.itemId ?? null, JSON.stringify(entry.content), entry.at],
+  )
+  const row = rows[0]
+  if (!row) throw new Error(`${entry.key} is not a card.`)
+  return row
+}
+
+export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void> {
+  await tx.query('update bot_entries set item_id = $3 where account_id = $1 and key = any($2)', [accountId, keys, itemId])
+}
+
+export async function sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void> {
+  await tx.query('update bot_entries set refs = refs || $3::text where account_id = $1 and key = $2 and not refs @> array[$3::text]', [accountId, key, ref])
+}
+
+export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void> {
+  await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
+}
+
+export async function answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered> {
+  const { rowCount } = await tx.query(
+    `update bot_entries set answer = $3, answered_at = $4, changed_at = $4
+     where id = $2 and account_id = $1 and kind = 'question' and answered_at is null and expires_at > $4
+       and case when jsonb_typeof(content->'answers') = 'array'
+         then content->'answers' @> jsonb_build_array(jsonb_build_object('id', $3::text))
+         else exists (select 1 from bot_entries said where said.id = $3 and said.account_id = $1 and said.author = 'person') end`,
+    [accountId, question, given, at],
+  )
+  if (rowCount) return { taken: true }
+  const { rows } = await tx.query<{ answer: string | null; expires_at: Date }>("select answer, expires_at from bot_entries where id = $2 and account_id = $1 and kind = 'question'", [accountId, question])
+  const row = rows[0]
+  if (!row) return { taken: false, why: 'unknown', answer: null }
+  if (row.answer !== null) return { taken: false, why: 'answered', answer: row.answer }
+  return { taken: false, why: row.expires_at <= at ? 'expired' : 'not_allowed', answer: null }
+}

@@ -16,6 +16,7 @@ layers:
   - design
   - server-entry
   - server-channels
+  - server-bot
   - server-factory
   - server-documents
   - server-decks
