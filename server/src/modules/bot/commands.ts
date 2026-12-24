@@ -67,7 +67,10 @@ export function createCommands({ platform, voice, turns, thinking, needs, pause,
 
   outbox.on<Asked>(COMMAND_TOPIC, async ({ key, payload: { accountId, entryId, channel, turns: ended, steps = [] } }) => {
     const { text, namesItems, quotes } = ended ? await stop(accountId, ended, steps) : await now(accountId)
-    await db.tx(tx => voice.say(tx, accountId, { key: `command:${key}`, channel, text, belongsTo: entryId, quotes, origin: namesItems ? 'outside' : 'legan', ownOnly: !namesItems }))
+    await db.tx(async tx => {
+      if (!(await tx.query('select 1 from bot_entries where id = $1 for key share', [entryId])).rowCount) return
+      await voice.say(tx, accountId, { key: `command:${key}`, channel, text, belongsTo: entryId, quotes, origin: namesItems ? 'outside' : 'legan', ownOnly: !namesItems })
+    })
   })
 
   return {
