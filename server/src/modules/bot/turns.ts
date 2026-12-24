@@ -45,10 +45,11 @@ export type Turns = {
   look(): Promise<number>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
-  close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: string[] }>
+  close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: string[][] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
   stop(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
   without(tx: Tx, accountId: AccountId, entryId: string): Promise<string[]>
+  closeAsked(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<void>
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
 
@@ -393,7 +394,6 @@ export function createTurns({ platform, records, documents, names, steps, comput
            and (held_by = $2 or exists (select 1 from bot_turn_entries m where m.turn_id = bot_turns.id and m.entry_id = $2)) order by state for update`,
         [accountId, entryId],
       )
-      if ((await openQuestion(tx, accountId))?.id === entryId) await closeQuestion(tx, accountId, 'no')
       const ended: string[] = []
       for (const { id, channel, state, held } of rows) {
         const { rows: others } = await tx.query<{ entry_id: string; at: Date }>('select t.entry_id, e.at from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = $1 and t.entry_id <> $2', [id, entryId])
@@ -404,6 +404,16 @@ export function createTurns({ platform, records, documents, names, steps, comput
         ended.push(id)
       }
       return ended
+    },
+
+    async closeAsked(tx, accountId, ids) {
+      const question = await openQuestion(tx, accountId)
+      if (!question || !ids.includes(question.id)) return
+      const asked = await closeQuestion(tx, accountId, 'no')
+      if (!asked.some(id => ids.includes(id))) return
+      const { rows } = await tx.query<{ entry_id: string; channel: string; at: Date }>('select id as entry_id, channel, at from bot_entries where account_id = $1 and id = any($2) and id <> all($3) order by at, seq', [accountId, asked, ids])
+      const last = rows.at(-1)
+      if (last) await passTo(tx, accountId, last.channel, rows)
     },
 
     async restart(tx, accountId, written) {
@@ -419,7 +429,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
   }
 }
 
-export async function wordsOf(db: Queryable, turnIds: readonly string[]): Promise<string[]> {
-  const { rows } = await db.query<{ text: string }>('select e.text from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = any($1) and e.text is not null order by e.at, e.seq', [turnIds])
-  return rows.map(row => row.text)
+export async function wordsOf(db: Queryable, turnIds: readonly string[]): Promise<Array<{ id: string; text: string }>> {
+  const { rows } = await db.query<{ id: string; text: string }>('select e.id, e.text from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = any($1) and e.text is not null order by e.at, e.seq', [turnIds])
+  return rows
 }

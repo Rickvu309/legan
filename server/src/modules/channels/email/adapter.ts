@@ -160,8 +160,8 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           replyTo: await kit.replyAddress(thread.accountId, thread.workItemId),
           files: fit,
         }
-        const { status, payload } = await kit.intent(key, thread, first)
-        if (status === 'sent') return 'sent'
+        const { status, payload } = await kit.intent(key, key, thread, first)
+        if (status === 'sent' || status === 'deleted') return status
         const attachments = []
         for (const file of payload.files) {
           const opened = await stored.open(thread.accountId, file.fileId)
