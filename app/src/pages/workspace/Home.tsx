@@ -6,6 +6,8 @@ import { available, factoryOn } from '../../lib/available.ts'
 import { Health } from './common.tsx'
 import { HomePage } from './home/HomePage.tsx'
 import { HomeSection } from './home/Section.tsx'
+import { Today } from './home/Today.tsx'
+import { useNeeds } from './home/useNeeds.ts'
 import { actions } from '../../shell/actions.ts'
 import { canSwitchWorkspace, openSwitchWorkspace } from './WorkspaceMenu.tsx'
 import { whenSort, whenText } from '../../lib/when.ts'
@@ -74,6 +76,7 @@ function FactoryProjects() {
 export function WorkspaceHome({ query }: { query: { tab?: string } }) {
   const ws = useStore(s => s.workspace)
   const factory = useStore(factoryOn)
+  const needs = useNeeds()
   const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
   const options = (
     <ActionMenu label="Workspace options" align="start" width={232} items={() => [
@@ -87,7 +90,7 @@ export function WorkspaceHome({ query }: { query: { tab?: string } }) {
         aria-label="Description" onChange={e => update(s => ({ workspace: { ...s.workspace, description: e.target.value } }))} />
     : ws.description && <p className="home-description">{ws.description}</p>
   return (
-    <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description}>
+    <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description} first={<Today {...needs} />}>
       <ProjectUpdates />
       {factory && <FactoryProjects />}
     </HomePage>
