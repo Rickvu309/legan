@@ -142,6 +142,9 @@ test('a build that asks, fails and waits for its review tells the person once ea
   assert.deepEqual((await s.notices()).map(one => [one.subkind, one.content['product'], one.content['path']]), [
     ['needs_you', 'factory', '/work-order/WO-1'], ['failed', 'factory', '/work-order/WO-1'], ['needs_you', 'factory', '/work-order/WO-1'],
   ])
+  const { rows } = await s.platform.db.query<{ row: string }>('select t::text as row from bot_notice_told t where account_id = $1', [s.accountId])
+  assert.equal(rows.length, 3)
+  assert.doesNotMatch(rows.map(({ row }) => row).join(), /reminder|disk|zone/i, 'what was told is kept without its words')
 })
 
 test('a build the person stopped tells nothing, while it waited and while it ran', async t => {

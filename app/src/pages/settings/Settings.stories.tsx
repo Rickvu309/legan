@@ -305,7 +305,7 @@ export const SettingsAddComputerOnClose: Story = {
 }
 
 export const SettingsEmail: Story = {
-  ...page('/settings/connections/email'),
+  ...page('/bot/email'),
   name: 'Email',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -321,7 +321,7 @@ export const SettingsEmail: Story = {
   },
 }
 export const SettingsEmailConnect: Story = {
-  ...page('/settings/connections/email', { fresh: true }),
+  ...page('/bot/email', { fresh: true }),
   name: 'Email, connect and add a sender',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -352,7 +352,7 @@ export const SettingsEmailConnect: Story = {
   },
 }
 export const SettingsEmailPendingSender: Story = {
-  ...page('/settings/connections/email', { fresh: true }),
+  ...page('/bot/email', { fresh: true }),
   name: 'Email, a new sender waits for its email',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -372,7 +372,7 @@ const noOwnAddress = async (canvasElement: HTMLElement) => {
   await expect(canvasElement).not.toHaveTextContent(/get an address|your own address\b|your address/i)
 }
 export const SettingsEmailSectionHeads: Story = {
-  ...page('/settings/connections/email'),
+  ...page('/bot/email'),
   name: 'Email, a section head with an action and one without',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -424,7 +424,7 @@ const heldPhrases = (doc: Document, note: Element) => {
 const HELD_ID = 'pages--settings-email-held-mail'
 const spacedNote = (note: Element) => expect(note.textContent, 'the sender, time and reason read as separate words').toBe([...note.querySelectorAll('.ch-held-part')].map(part => part.textContent).join(' '))
 export const SettingsEmailHeldMail: Story = {
-  ...page('/settings/connections/email'),
+  ...page('/bot/email'),
   name: 'Email, the Held mail rows',
   play: async ({ canvasElement }) => {
     const held = await within(canvasElement).findByRole('region', { name: 'Held mail' })
@@ -456,7 +456,7 @@ const LONG_HELD = 'delivered+northwind-accept1219b@mail.example.dev'
 const NO_SENDER_NAME = null as unknown as string
 const HELD_LONG_ID = 'pages--settings-email-held-long-sender'
 export const SettingsEmailHeldLongSender: Story = {
-  ...page('/settings/connections/email', {
+  ...page('/bot/email', {
     setup: () => {
       update(s => ({ channelMessages: [{ id: 'held-long', channel: 'email', from: LONG_HELD, fromName: NO_SENDER_NAME, subject: 'Quarterly delivery report', text: '', attachments: [], receivedAt: '2026-12-16T07:30:00+07:00', routing: 'held', match: 'unknown_sender', issue: null }, ...s.channelMessages] }))
     },
@@ -509,7 +509,7 @@ export const SettingsEmailHeldLongSenderAt320: Story = {
 }
 
 export const SettingsEmailSharedAddress: Story = {
-  ...page('/settings/connections/email', { fresh: true }),
+  ...page('/bot/email', { fresh: true }),
   name: 'Email connects to the shared address',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -521,7 +521,7 @@ export const SettingsEmailSharedAddress: Story = {
   },
 }
 export const SettingsEmailSharedAddressConnected: Story = {
-  ...page('/settings/connections/email'),
+  ...page('/bot/email'),
   name: 'Email connected shows the shared address',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -531,7 +531,7 @@ export const SettingsEmailSharedAddressConnected: Story = {
 }
 const LIVE_SENDERS = 'Add only your own addresses. Work from these runs on your AI plan. A new address works after you send one email from it.'
 export const SettingsEmailSaysWhatLiveDoes: Story = {
-  ...page('/settings/connections/email', { setup: () => update(s => ({ channels: { ...s.channels, email: { ...s.channels.email, allowedSenders: [] } } })) }),
+  ...page('/bot/email', { setup: () => update(s => ({ channels: { ...s.channels, email: { ...s.channels.email, allowedSenders: [] } } })) }),
   name: 'Email says what live does with a stranger',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -550,9 +550,19 @@ export const SettingsEmailSaysWhatLiveDoes: Story = {
     await expect(held.queryByRole('button', { name: 'Send to Triage' })).toBeNull()
   },
 }
-export const SettingsTelegram: Story = { ...page('/settings/connections/telegram'), name: 'Telegram' }
+export const SettingsEmailOldAddress: Story = {
+  ...page('/settings/connections/email?from=mail'),
+  name: 'Email, from its old address',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('heading', { level: 1, name: 'Email' })
+    await expect(getRoute().raw).toBe('/bot/email?from=mail')
+    await expect(c.getByRole('link', { name: 'Bot' })).toHaveAttribute('href', expect.stringMatching(/\/bot$/))
+  },
+}
+export const SettingsTelegram: Story = { ...page('/bot/telegram'), name: 'Telegram' }
 export const SettingsTelegramLink: Story = {
-  ...page('/settings/connections/telegram', { fresh: true }),
+  ...page('/bot/telegram', { fresh: true }),
   name: 'Telegram, link with a code',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -800,7 +810,7 @@ export const SettingsSubPageBackLink: Story = {
 }
 
 export const SettingsChannelSaysOnce: Story = {
-  ...page('/settings/connections/email', { fresh: true }),
+  ...page('/bot/email', { fresh: true }),
   name: 'Email says each thing once',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)

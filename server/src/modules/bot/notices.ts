@@ -6,10 +6,10 @@ import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { change, changeBody, enrol, less, lessText, lockPerson, pause, quietOf, sentToday, shown, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
-import { EVENING, inQuiet, isMorning, localAt, nextLook, type Local } from './day.ts'
+import { EVENING, inQuiet, isMorning, localAt, nextLook, restWaitsFor, type Local } from './day.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
 import { dueText, itemsIn, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
-import type { Speak, Voice } from './voice.ts'
+import type { MayGo, Speak, Voice, Waiting } from './voice.ts'
 
 const CHANGED_TOPIC = 'runs.changed.bot'
 const SEND_TOPIC = 'bot.notice'
@@ -42,6 +42,7 @@ type Deps = {
 }
 
 export type Notices = {
+  mayGo: MayGo
   look(): Promise<void>
   pause(tx: Tx, accountId: AccountId, wanted: Pause): Promise<void>
   routes(app: Hono<Env>): void
@@ -62,13 +63,13 @@ const lossesOf = (need: Need): string => `${need.id}:lost:`
 const factOf = (need: Need, run: RunView): string => (run.state === 'lost' ? `${lossesOf(need)}${run.lostAt}` : `${need.id}:${run.state}:${run.endedAt ?? ''}`)
 
 const wait = (tx: Tx, accountId: AccountId, entryId: string, needId: string, until: 'morning' | 'evening') =>
-  tx.query('insert into bot_notice_waits (entry_id, account_id, need_id, until) values ($1, $2, $3, $4) on conflict do nothing', [entryId, accountId, needId, until])
+  tx.query('insert into bot_notice_waits (entry_id, account_id, need_id, until) select id, $2, $3, $4 from bot_entries where id = $1 on conflict do nothing', [entryId, accountId, needId, until])
 
 const isKnown = async (tx: Tx, accountId: AccountId, fact: string): Promise<boolean> =>
-  (await tx.query('select 1 from bot_entries where account_id = $1 and key = $2', [accountId, keyOf(accountId, fact)])).rowCount > 0
+  (await tx.query('select 1 from bot_notice_told where account_id = $1 and fact = $2', [accountId, fact])).rowCount > 0
 
 const toldLost = async (tx: Tx, accountId: AccountId, need: Need, since: Date): Promise<Date | null> =>
-  (await tx.query<{ at: Date }>('select at from bot_entries where account_id = $1 and at > $3 and starts_with(key, $2) order by at desc limit 1', [accountId, keyOf(accountId, lossesOf(need)), since])).rows[0]?.at ?? null
+  (await tx.query<{ at: Date }>('select at from bot_notice_told where account_id = $1 and at > $3 and starts_with(fact, $2) order by at desc limit 1', [accountId, lossesOf(need), since])).rows[0]?.at ?? null
 
 export function createNotices({ platform, identity, work, records, voice, needs, tells, reach, speak }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
@@ -90,9 +91,11 @@ export function createNotices({ platform, identity, work, records, voice, needs,
     return account && { slug: account.workspace?.slug ?? null }
   }
 
-  async function write(tx: Tx, accountId: AccountId, { kind, need }: Told, fact: string, text: string, { channel, heldBack, until }: Verdict): Promise<void> {
+  async function write(tx: Tx, accountId: AccountId, { kind, need }: Told, fact: string, text: string, { channel, heldBack, until }: Verdict): Promise<string> {
     const id = await record(tx, accountId, { key: keyOf(accountId, fact), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: need.issue, text, reason: need.reason, heldBack, content: { path: need.path, product: need.product }, at: clock.now() })
+    await tx.query('insert into bot_notice_told (account_id, fact, entry_id, kind, at) values ($1, $2, $3, $4, $5)', [accountId, fact, id, kind, clock.now()])
     if (until) await wait(tx, accountId, id, need.id, until)
+    return id
   }
 
   async function askZone(tx: Tx, accountId: AccountId, person: Person, workspace: string | null, channel: string): Promise<void> {
@@ -163,20 +166,29 @@ export function createNotices({ platform, identity, work, records, voice, needs,
     if (isSilent()) return keepInApp(db, accountId, key, clock.now())
     const run = await work.get(accountId, runId)
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
-    const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
-    const held = await db.tx(async tx => {
-      const now = clock.now()
-      const person = await lockPerson(tx, accountId, now)
-      const { heldBack, until } = verdictOn(entry.kind, person, reachable, localAt(now, zoneFor(person, zone)), now, { counted: true })
-      if (heldBack) await holdBack(tx, accountId, key, heldBack)
-      if (until) await wait(tx, accountId, entry.id, needId, until)
-      return heldBack !== null
-    })
-    if (held) return
+    if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id }], entry.kind))) return
     const address = linkTo(entry.product, account.slug, entry.path)
     const link = address ? `\n\nOpen it: ${address}` : ''
     await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}${link}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id })
   })
+
+  async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], alone?: Kind): Promise<boolean> {
+    if (!(await here(accountId))) return false
+    const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
+    return db.tx(async tx => {
+      const now = clock.now()
+      const person = await lockPerson(tx, accountId, now)
+      const local = localAt(now, zoneFor(person, zone))
+      const { channel, until, ...verdict } = verdictOn(alone ?? 'needs_you', alone ? person : { ...person, needs_you: 'at_once' }, reachable, local, now, { counted: true })
+      const still = told.filter(one => person[one.kind] !== 'off')
+      const heldBack = verdict.heldBack ?? (still.length < told.length ? 'kind_off' : channel === from || channel === APP ? null : 'moved')
+      if (!heldBack && channel === from) return true
+      if (heldBack) await holdBack(tx, accountId, key, heldBack)
+      else await keepInApp(tx, accountId, key, now)
+      if (channel !== APP) for (const { entryId, needId } of still) await wait(tx, accountId, entryId, needId, until ?? restWaitsFor(quietOf(person), local.minute))
+      return false
+    })
+  }
 
   async function together(at: 'morning' | 'evening', accountId: AccountId, local: Local, zone: string | null, slug: string | null): Promise<void> {
     const silent = isSilent()
@@ -185,25 +197,25 @@ export function createNotices({ platform, identity, work, records, voice, needs,
       const now = clock.now()
       const person = await lockPerson(tx, accountId, now)
       if (at === 'morning' && (person.morning_on ?? '') >= local.day) return
-      const told: Told[] = []
+      const told: Array<Told & { entryId: string }> = []
       const newest = now.getTime() - DUE_WITHIN_MS
       const due = at === 'evening' ? [] : list.filter(need => need.reason === 'due' && new Date(need.since) > since && Date.parse(need.since) > newest)
       const verdict = verdictOn('due', person, reachable, local, now, { silent, inMessage: true })
       for (const need of due) {
         if (await isKnown(tx, accountId, need.id)) continue
-        await write(tx, accountId, { kind: 'due', need }, need.id, dueText(need, now), verdict)
-        if (verdict.heldBack === null && !silent) told.push({ kind: 'due', need })
+        const entryId = await write(tx, accountId, { kind: 'due', need }, need.id, dueText(need, now), verdict)
+        if (verdict.heldBack === null && !silent) told.push({ kind: 'due', need, entryId })
       }
       const open = verdictOn('needs_you', { ...person, needs_you: 'at_once' }, reachable, local, now, { inMessage: true })
       if (open.heldBack !== 'paused' && !silent) {
-        const { rows } = await tx.query<{ need_id: string; kind: Kind }>(
+        const { rows } = await tx.query<{ entry_id: string; need_id: string; kind: Kind }>(
           `with gone as (delete from bot_notice_waits where account_id = $1 and ($2 = 'morning' or until = 'evening') returning entry_id, need_id)
-           select gone.need_id, e.subkind as kind from gone join bot_entries e on e.id = gone.entry_id order by e.at, e.seq`,
+           select gone.entry_id, gone.need_id, e.subkind as kind from gone join bot_entries e on e.id = gone.entry_id order by e.at, e.seq`,
           [accountId, at],
         )
-        for (const { need_id, kind } of rows) {
+        for (const { entry_id, need_id, kind } of rows) {
           const need = list.find(one => one.id === need_id)
-          if (need && person[kind] !== 'off' && !told.some(one => one.need.id === need.id)) told.push({ kind, need })
+          if (need && person[kind] !== 'off' && !told.some(one => one.need.id === need.id)) told.push({ kind, need, entryId: entry_id })
         }
       }
       if (at === 'morning') await tx.query('update bot_notice_people set morning_on = $2 where account_id = $1', [accountId, local.day])
@@ -212,7 +224,7 @@ export function createNotices({ platform, identity, work, records, voice, needs,
         const address = told.every(one => one.need.product === 'factory') ? linkTo('factory', slug, '/factory') : linkTo('office', slug, '')
         const link = address ? `\n\nOpen Legan: ${address}` : ''
         const items = itemsIn(told, now)
-        await voice.say(tx, accountId, { key: `notices:${accountId}:${local.day}:${at}`, channel: open.channel, text: messageText(at, told, now) + link, origin: 'outside', unasked: true, ...(items && { items }) })
+        await voice.say(tx, accountId, { key: `notices:${accountId}:${local.day}:${at}`, channel: open.channel, text: messageText(at, told, now) + link, origin: 'outside', unasked: true, told: told.map(({ kind, need, entryId }) => ({ kind, needId: need.id, entryId })), ...(items && { items }) })
       }
       await askZone(tx, accountId, person, zone, open.channel)
       log.info('bot.noticed_together', { accountId, at, count: told.length, channel: open.channel })
@@ -300,6 +312,7 @@ export function createNotices({ platform, identity, work, records, voice, needs,
 
   return {
     look,
+    mayGo,
     async pause(tx, accountId, wanted) {
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId)))
     },
@@ -321,7 +334,7 @@ export function createNotices({ platform, identity, work, records, voice, needs,
           const done = await less(tx, accountId, entryId, clock.now())
           if (!done) return null
           const said = lessText(done.kind, done.now)
-          if (done.first) await voice.say(tx, accountId, { key: `less:${entryId}`, channel: APP, text: said, belongsTo: entryId, ownOnly: true })
+          if (done.first) await voice.say(tx, accountId, { key: `less:${entryId}`, channel: APP, text: said, belongsTo: done.shown ? entryId : null, ownOnly: true })
           return { kind: done.kind, now: done.now, said }
         })
         if (!answer) throw new HttpError(404, 'not_found', 'Nothing is here.')
