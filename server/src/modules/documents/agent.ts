@@ -1,5 +1,6 @@
 import { buffer } from 'node:stream/consumers'
 import { type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { SourcePick } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, PromptRules, RunFile, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
@@ -113,7 +114,8 @@ export type AskInput = {
   requestId: string
   sessionId: string
   message: string
-  agent: Agent
+  pick?: SourcePick | null
+  agent?: Agent
   model?: string | null
   machineId?: MachineId | null
   issueId?: string | null
@@ -235,7 +237,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       issueId: input.issueId ?? doc.issue,
       documentId,
       message: input.message.trim(),
-      agent: input.agent,
+      pick: input.pick ?? null,
+      ...(input.agent && { agent: input.agent }),
       model: input.model ?? null,
       machineId: input.machineId ?? null,
     })

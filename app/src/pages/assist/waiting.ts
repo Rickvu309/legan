@@ -20,6 +20,9 @@ const LABEL: Partial<Record<string, (name: string) => string>> = {
   chosen_paused: () => 'Waiting for its computer to resume',
   chosen_not_ready: name => `Waiting for ${name} on its computer`,
   sign_in: name => `Waiting for a ${name} account`,
+  source_gone: name => `Waiting for its ${name} account`,
+  hub_off: () => 'Waiting for the hub',
+  computer_full: () => 'Waiting for its turn',
 }
 
 export function waitingOf(run: { id: string; state?: string; agent: AgentId } | null | undefined, agentRuns: readonly RunRecord[] | null | undefined): { cause: string | null; label: string; reason: string | null } | null {
