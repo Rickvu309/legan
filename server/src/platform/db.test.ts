@@ -262,3 +262,44 @@ test('a lost client leaves the pool with one log line, and many transactions on 
   assert.deepEqual(said, [['db.client_lost', 'terminating connection due to administrator command']])
   assert.ok(!pids.has(await pidOf()))
 })
+
+test('a transaction that hides a failed query rejects with that failure, because Postgres kept nothing', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  await platform.db.query('create table kept (name text primary key)')
+  let hooks = 0
+
+  const saving = platform.db.tx(async tx => {
+    tx.afterCommit(() => void hooks++)
+    await tx.query("insert into kept values ('first')")
+    await tx.query("insert into kept values ('first')").catch(() => {})
+    await tx.query('select 1').catch(() => {})
+    return 'done'
+  })
+  await assert.rejects(saving, error => {
+    assert.ok(error instanceof Error && error.cause instanceof Error)
+    assert.match(error.message, /^Nothing was saved, because a query in the transaction failed: duplicate key value/)
+    assert.match(error.cause.message, /^duplicate key value/)
+    return true
+  })
+
+  assert.equal(hooks, 0)
+  assert.deepEqual((await platform.db.query('select name from kept')).rows, [])
+  assert.deepEqual(platform.logs.filter(line => line['event'] === 'db.client_lost'), [], 'the client is fine and stays in the pool')
+})
+
+test('a transaction that goes back to a savepoint after a failed query commits the rest', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  await platform.db.query('create table kept (name text primary key)')
+
+  const answer = await platform.db.tx(async tx => {
+    await tx.query("insert into kept values ('first')")
+    await tx.query('savepoint again')
+    await tx.query("insert into kept values ('first')").catch(() => tx.query('rollback to savepoint again'))
+    return 'done'
+  })
+
+  assert.equal(answer, 'done')
+  assert.deepEqual((await platform.db.query('select name from kept')).rows, [{ name: 'first' }])
+})
