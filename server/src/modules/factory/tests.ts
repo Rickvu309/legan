@@ -52,6 +52,7 @@ export function createTests(factory: Factory): Lane {
     const [order] = await inProject(tx, accountId, 'workOrders', project, [workOrder], 'The work order')
     const found = attempt ? await records.get(accountId, 'workAttempts', attempt, { tx }) : null
     if (!order || !found?.data || found.deleted || found.data.order !== order.id) throw new HttpError(422, 'attempt_not_found', 'This attempt doesn’t belong to that work order. Choose another one.')
+    if (!found.data.evidence?.head) throw new HttpError(422, 'attempt_without_commit', 'This attempt left no commit, so there is nothing of it to test. Choose another one.')
   }
 
   return {

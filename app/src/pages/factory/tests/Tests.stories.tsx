@@ -219,6 +219,37 @@ export const NewRunNeedsACase: Story = {
   },
 }
 
+export const NewRunOfAnAttempt: Story = {
+  ...page(RUNS),
+  name: 'A new run can say which attempt it tests, and testing the rest again keeps it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'New test run' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New test run' }))
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Test run title' }), 'Before we accept it')
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Select all 6' }))
+    await userEvent.click(dialog.getByRole('button', { name: /^Attempt/ }))
+    const [first] = (await screen.findAllByRole('menuitemradio')).slice(1)
+    await userEvent.click(first!)
+    await expect(await dialog.findByRole('button', { name: /^WO-\d+ attempt \d+/ })).toBeVisible()
+    await userEvent.click(dialog.getByRole('button', { name: 'Create test run' }))
+    await waitFor(() => expect(getState().testRuns?.at(-1)?.attempt).toBeTruthy())
+    const { attempt, workOrder } = getState().testRuns!.at(-1)!
+    await expect(getState().workAttempts?.find(one => one.id === attempt)?.order).toBe(workOrder)
+    await expect(await canvas.findByRole('link', { name: /^WO-\d+ attempt \d+$/ })).toHaveAttribute('href', expect.stringContaining('/review?attempt='))
+  },
+}
+
+export const NoAttemptToTest: Story = {
+  ...page(RUNS, { setup: () => update({ workAttempts: [] }) }),
+  name: 'Without an attempt that left a commit, a new run doesn’t ask for one',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New test run' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New test run' }))
+    await expect(dialog.queryByRole('button', { name: /^Attempt/ })).toBeNull()
+  },
+}
+
 export const Run: Story = {
   ...page('/test-run/TR-2'),
   play: async ({ canvasElement }) => {
