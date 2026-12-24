@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppState } from '../store.ts'
-import { ASK_AFTER_MS, createLeave, together, unsavedIn } from './leave.ts'
+import { ASK_AFTER_MS, createLeave, sweepDrafts, tidyDrafts, together, unsavedIn } from './leave.ts'
 import type { Ended, Unsaved } from './leave.ts'
 
 const item = (id: string, stuck = false): Unsaved => ({ collection: 'documents', id, stuck })
@@ -254,3 +254,33 @@ test('a stop that is still owed is waited for, and so is one on its way to the s
   assert.deepEqual(countedIn({}, [{ collection: 'stops', id: 'run-1', stuck: false }, { collection: 'stops', id: 'run-2', stuck: true }, { collection: 'documents', id: 'd', stuck: false }]), ['stops/run-1', 'stops/run-2 stuck', 'documents/d'])
   assert.deepEqual(countedIn({ composerDrafts: { 'session:ses-1:unsent': '{}' }, pendingReplies: { 'ses-1': { state: 'stopping' } } }), ['messages/ses-1'])
 })
+
+function deviceOf(entries: Record<string, string>) {
+  const box = new Map(Object.entries(entries))
+  return { get length() { return box.size }, key: (i: number) => [...box.keys()][i] ?? null, getItem: (key: string) => box.get(key) ?? null, setItem: (key: string, text: string) => void box.set(key, text), removeItem: (key: string) => void box.delete(key), names: () => [...box.keys()].sort() }
+}
+
+test('the shared old value and the old notes stay while any other page of the account may be open, and go when this one is alone', async () => {
+  const old = { 'legan.drafts.acct_1': '{"composerDrafts":{"work":"Typed"}}', 'legan.taken.acct_1@legan.app': '{"p":"x","q":"y"}', 'legan.taken.acct_1@legan.app\nq': 'null', 'legan.drafts.acct_10': '{"composerDrafts":{"work":"Theirs"}}' }
+  const mine = ['legan.place.acct_1.me', 'legan.new.split.acct_1.me', 'legan.drafts.changes.acct_1.me', 'legan.place.acct_10.other']
+  for (const other of ['legan.drafts.changes.acct_1.old', 'legan.new.one.acct_1.old', 'legan.new.split.acct_1.frame', 'legan.place.acct_1.new']) {
+    const device = deviceOf(old)
+    await tidyDrafts(device, 'acct_1', 'me', locksWith([...mine, other]))
+    assert.deepEqual(device.names(), Object.keys(old).sort(), other)
+  }
+  const device = deviceOf(old)
+  await tidyDrafts(device, 'acct_1', 'me', null)
+  assert.deepEqual(device.names(), Object.keys(old).sort(), 'nobody can tell without locks')
+  await tidyDrafts(device, 'acct_1', 'me', locksWith(mine))
+  assert.deepEqual(device.names(), ['legan.drafts.acct_10', 'legan.drafts.one.acct_1.composerDrafts.work', 'legan.taken.acct_1@legan.app\np'])
+})
+
+test('text under its own key goes at the next start of anyone after its account logged out in a tab that does not know it', async () => {
+  for (const mark of ['1', 'done']) {
+    const device = deviceOf({ 'legan.left.acct_1': mark, 'legan.drafts.one.acct_1.composerDrafts.work': '{"composerDrafts":{"work":"Typed"}}', 'legan.drafts.one.acct_10.composerDrafts.work': '{"composerDrafts":{"work":"Theirs"}}' })
+    await sweepDrafts(device, null, locksWith([]) as unknown as LockManager, null)
+    assert.deepEqual(device.names(), ['legan.drafts.one.acct_10.composerDrafts.work', 'legan.left.acct_1'])
+  }
+})
+
+const locksWith = (held: string[]) => ({ request: async (_name: string, _options: object, work: () => unknown) => work(), query: async () => ({ held: held.map(name => ({ name })) }) })
