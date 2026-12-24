@@ -2,6 +2,7 @@
   const PREFIX = 'legan.drafts.'
   const LEFT = 'legan.left.'
   const TAKEN = 'legan.taken.'
+  const PLACE = 'legan.place.'
   const REST = 'task'
   const OWNERS = [['factory', /^(?:factory(?:-chat)?|attempt):/]]
   const HERE = `${location.protocol}//${location.host}`
@@ -41,13 +42,41 @@
     const names = await heldNames()
     if (!names || Date.now() - wroteAt < QUIET_MS || switchedSince(account, names)) return true
     const prefix = `${PREFIX}changes.${account}.`
-    const known = newTabs(account, names, !!APPS)
+    const known = newTabs(account, names, !!APPS).filter(tab => names.includes(`${PLACE}${account}.${tab}`))
     return names.some(name => name.startsWith(prefix) && !known.includes(name.slice(prefix.length)))
   }
 
-  function draftsOf(account) {
+  const SLICES = ['issueDrafts', 'composerDrafts']
+  const ownKey = (account, slice, key) => `${PREFIX}one.${account}.${slice}.${key}`
+  const olderOf = account => {
     const saved = parsed(PREFIX + account)
-    return isData(saved) ? Object.entries(saved).flatMap(([slice, drafts]) => (isData(drafts) ? Object.entries(drafts).map(([key, value]) => ({ parts: ['drafts', slice, key], value })) : [])) : []
+    return isData(saved) ? saved : {}
+  }
+
+  function printOf(value) {
+    const text = JSON.stringify(value)
+    let [a, b] = [7, 11]
+    for (let i = 0; i < text.length; i++) {
+      a = Math.imul(a ^ text.charCodeAt(i), 2654435761)
+      b = Math.imul(b ^ text.charCodeAt(i), 1597334677)
+    }
+    return `${text.length}.${a >>> 0}.${b >>> 0}`
+  }
+
+  function draftsOf(account) {
+    const all = new Map(Object.entries(olderOf(account)).flatMap(([slice, drafts]) => (isData(drafts) ? Object.entries(drafts).map(([key, value]) => [ownKey(account, slice, key), { parts: ['drafts', slice, key], value }]) : [])))
+    for (const name of Object.keys(localStorage)) for (const slice of SLICES) {
+      const prefix = ownKey(account, slice, '')
+      if (!name.startsWith(prefix)) continue
+      const saved = parsed(name)
+      const key = name.slice(prefix.length)
+      const older = all.get(name)
+      if (!isData(saved) || (older && saved.over !== printOf(older.value))) continue
+      const value = saved[slice]?.[key]
+      if (value === undefined) all.delete(name)
+      else all.set(name, { parts: ['drafts', slice, key], value })
+    }
+    return [...all.values()]
   }
 
   function documentsOf(account) {
@@ -77,9 +106,12 @@
   function drop(account, place) {
     const [store, a, b] = JSON.parse(place)
     if (store === 'drafts') {
-      const saved = parsed(PREFIX + account)
-      delete saved[a][b]
-      put(PREFIX + account, saved, Object.values(saved).every(drafts => isData(drafts) && !Object.keys(drafts).length))
+      const saved = olderOf(account)
+      if (saved[a]?.[b] !== undefined) {
+        delete saved[a][b]
+        put(PREFIX + account, saved, Object.values(saved).every(drafts => isData(drafts) && !Object.keys(drafts).length))
+      }
+      localStorage.removeItem(ownKey(account, a, b))
     } else if (store === 'documents') {
       const saved = parsed(`${PREFIX}documents.${account}`)
       delete saved[a]
@@ -125,11 +157,15 @@
     const gone = places.filter(place => handed.has(`${account}\n${place}`) && handed.get(`${account}\n${place}`) === now.get(place))
     for (const place of gone) drop(account, place)
     for (const name of gone.length ? Object.keys(localStorage) : []) {
-      if (name !== TAKEN + account && !name.startsWith(`${TAKEN}${account}@`)) continue
-      const taken = parsed(name)
+      if (name !== TAKEN + account && !['@', '\n'].some(next => name.startsWith(TAKEN + account + next))) continue
+      const [notes, place] = name.split(/\n([^]*)/)
+      if (place !== undefined && gone.includes(place) && !parsed(notes)?.[place]) localStorage.removeItem(name)
+      const taken = place === undefined ? parsed(name) : null
       if (!isData(taken)) continue
-      for (const place of gone) delete taken[place]
-      put(name, taken, !Object.keys(taken).length)
+      if (name === TAKEN + account) {
+        for (const place of gone) delete taken[place]
+        put(name, taken, !Object.keys(taken).length)
+      } else for (const place of gone) if (place in taken) localStorage.setItem(`${name}\n${place}`, 'null')
     }
     return gone
   }
@@ -158,7 +194,7 @@
       const other = mark.slice(LEFT.length)
       if (other === account || (await locksOf(other))?.length !== 0) continue
       const own = [PREFIX + other, `${PREFIX}documents.${other}`]
-      for (const name of Object.keys(localStorage)) if (own.includes(name) || name.startsWith(`${PREFIX}changes.${other}.`)) localStorage.removeItem(name)
+      for (const name of Object.keys(localStorage)) if (own.includes(name) || [`${PREFIX}changes.${other}.`, `${PREFIX}one.${other}.`].some(prefix => name.startsWith(prefix))) localStorage.removeItem(name)
     }
   }
 

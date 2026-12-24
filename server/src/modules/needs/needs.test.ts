@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { pathToFileURL } from 'node:url'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Need } from '../../../../shared/index.ts'
+import type { Module } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { files } from '../files/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { runs, type RunsHandle } from '../runs/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { needs, type NeedsHandle } from './index.ts'
+
+let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; needs: NeedsHandle } | undefined
+const probe: Module = {
+  name: 'probe',
+  migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+  start(_platform, use) {
+    handles = { machines: use(machines), records: use(workspace), runs: use(runs), needs: use(needs) }
+    handles.machines.workSwitch(async () => null)
+    return {}
+  },
+}
+const { app, platform } = await testApp([identity, workspace, files, machines, runs, needs, probe])
+after(() => platform.close())
+setPollHold(platform, 0)
+const h = handles!
+
+const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.341', model: 'sonnet' }
+
+const settingsOf = (timeZone: string) => ({ value: { notifications: { draftReady: false, agentInput: false }, workspace: { fiscalMonth: 'January', timeZone, region: '' } } })
+
+async function person() {
+  const who = await testSignIn(app, platform)
+  const { accountId } = who
+  let writes = 0
+  const write = async (collection: string, id: string, data: Record<string, unknown>, op: 'put' | 'patch' | 'delete' = 'put') => {
+    const [result] = await h.records.mutate<string>(accountId, 'browser', [{ mutationId: `w-${++writes}`, collection, id, op, ...(op !== 'delete' && { data }) }])
+    assert.equal(result?.status, 'applied')
+  }
+  await write('storeValues', 'settings', settingsOf('Asia/Ho_Chi_Minh'))
+  const send = (method: string, path: string, body: unknown, token?: string) =>
+    app.request(path, { method, headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
+  const { code } = await h.machines.createPairingCode(accountId)
+  const { token } = (await (await send('POST', '/api/runner/pair', { code, name: 'Laptop', os: 'Ubuntu' })).json()) as { token: string }
+  const claim = async (): Promise<RunSpec> => {
+    const { commands } = (await (await send('POST', '/api/runner/poll', { agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION }, token)).json()) as { commands: RunnerCommand[] }
+    const spec = commands.flatMap(one => (one.type === 'run' ? [one.run] : []))[0]
+    if (!spec) throw new Error('nothing claimed')
+    return spec
+  }
+  const report = async (spec: RunSpec, event: Record<string, unknown>) =>
+    assert.equal((await send('POST', `/api/runner/runs/${spec.id}/events`, { leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }, token)).status, 200)
+  const start = (sessionId: string, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) =>
+    h.runs.start(accountId, { sessionId, agent: 'claude', title: `Chat ${sessionId}`, message: 'Tóm tắt hợp đồng', ...extra })
+  const ends = async (sessionId: string, event: Record<string, unknown>, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) => {
+    const run = await start(sessionId, extra)
+    const spec = await claim()
+    assert.equal(spec.id, run.id)
+    platform.clock.advance(1000)
+    await report(spec, event)
+    return run.id
+  }
+  const list = async (): Promise<Need[]> => {
+    const res = await app.request('/api/needs', { headers: who.headers })
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    return ((await res.json()) as { needs: Need[] }).needs
+  }
+  const ids = async () => (await list()).map(one => one.id).toSorted()
+  return { accountId, write, claim, report, start, ends, list, ids }
+}
+
+const DONE = { type: 'done', text: 'Ready.' }
+const ASKS = { type: 'question', text: 'Which year?' }
+const FAILS = { type: 'failed', error: 'Out of credit.' }
+
+test('one fact of each kind gives exactly those rows, newest first, with both notices switched off', async () => {
+  const p = await person()
+  const day = platform.clock.now().toISOString().slice(0, 10)
+  await p.write('issues', 'ADV-1', { title: 'Client alert', status: 'in-progress', project: 'launch', dueDate: '2020-01-05' })
+  await p.write('issues', 'ADV-2', { title: 'Later', status: 'todo', dueDate: '2099-01-01' })
+  await p.write('issues', 'ADV-3', { title: 'Finished work', status: 'done', dueDate: day })
+  const waiting = await p.ends('ses-waiting', ASKS, { issueId: 'ADV-1' })
+  const finished = await p.ends('ses-finished', DONE)
+  const failed = await p.ends('ses-failed', FAILS)
+  platform.clock.advance(1000)
+  const working = await p.start('ses-working')
+  await p.claim()
+  const rows = await p.list()
+  assert.deepEqual(rows.map(one => [one.id, one.reason, one.step]), [
+    [`working:${working.id}`, 'working', 'Working'],
+    [`failed:${failed}`, 'failed', 'See what went wrong'],
+    [`finished:${finished}`, 'finished', 'Check the result'],
+    [`waiting:${waiting}`, 'waiting', 'Answer Legan'],
+    ['due:ADV-1:2020-01-05', 'due', 'Finish it or move the date'],
+  ])
+  assert.deepEqual(rows.map(one => one.since), rows.map(one => one.since).toSorted().toReversed())
+  assert.deepEqual(rows.find(one => one.reason === 'waiting'), {
+    id: `waiting:${waiting}`, since: rows.find(one => one.reason === 'waiting')!.since, reason: 'waiting', product: 'office', title: 'Client alert', key: 'ADV-1', project: 'launch',
+    path: '/issue/ADV-1', step: 'Answer Legan', count: 1, issue: 'ADV-1', session: 'ses-waiting', run: waiting,
+  })
+  assert.deepEqual(rows.find(one => one.reason === 'due'), {
+    id: 'due:ADV-1:2020-01-05', since: '2020-01-04T17:00:00.000Z', reason: 'due', product: 'office', title: 'Client alert', key: 'ADV-1', project: 'launch',
+    path: '/issue/ADV-1', step: 'Finish it or move the date', count: 1, issue: 'ADV-1', session: null, run: null,
+  })
+  const chat = rows.find(one => one.reason === 'finished')!
+  assert.deepEqual([chat.title, chat.key, chat.path, chat.issue], ['Chat ses-finished', null, '/workbench/ses-finished', null])
+  assert.deepEqual(await h.records.list(p.accountId, 'inbox'), [])
+  assert.deepEqual(await p.list(), rows)
+})
+
+test('a result or a failure leaves when its chat was seen up to its end, and stays while only its start was seen', async () => {
+  const p = await person()
+  const before = platform.clock.now().toISOString()
+  const done = await p.ends('ses-done', DONE)
+  const failed = await p.ends('ses-failed', FAILS)
+  for (const id of ['ses-done', 'ses-failed']) await p.write('agentSessions', id, { seenAt: before }, 'patch')
+  assert.deepEqual(await p.ids(), [`failed:${failed}`, `finished:${done}`].toSorted())
+  for (const id of ['ses-done', 'ses-failed']) {
+    const activities = (await h.records.get(p.accountId, 'agentSessions', id))?.data?.activities
+    await p.write('agentSessions', id, { seenAt: activities?.at(-1)?.at }, 'patch')
+  }
+  assert.deepEqual(await p.ids(), [])
+})
+
+test('a question leaves when it is answered or its work is closed, not when it is only seen', async () => {
+  const p = await person()
+  await p.write('issues', 'ADV-1', { title: 'Client alert', status: 'todo' })
+  const run = await p.ends('ses-ask', ASKS, { issueId: 'ADV-1' })
+  await p.write('agentSessions', 'ses-ask', { seenAt: '2999-01-01T00:00:00.000Z' }, 'patch')
+  assert.deepEqual(await p.ids(), [`waiting:${run}`])
+  for (const status of ['done', 'canceled']) {
+    await p.write('issues', 'ADV-1', { status }, 'patch')
+    assert.deepEqual(await p.ids(), [])
+  }
+  await p.write('issues', 'ADV-1', { status: 'todo' }, 'patch')
+  for (const field of ['doneAt', 'archivedAt']) {
+    await p.write('agentSessions', 'ses-ask', { [field]: platform.clock.now().toISOString() }, 'patch')
+    assert.deepEqual(await p.ids(), [])
+    await p.write('agentSessions', 'ses-ask', { [field]: null }, 'patch')
+  }
+  const next = await h.runs.answer(p.accountId, run, { text: '2026' })
+  assert.deepEqual(await p.ids(), [`working:${next.id}`])
+})
+
+test('the same failure keeps its id over two calls, and a second failure gets a new one', async () => {
+  const p = await person()
+  const first = await p.ends('ses-fail', FAILS)
+  assert.deepEqual(await p.ids(), [`failed:${first}`])
+  assert.deepEqual(await p.ids(), [`failed:${first}`])
+  const again = await h.runs.rerun(p.accountId, first)
+  assert.deepEqual(await p.ids(), [`working:${again.id}`])
+  await p.report(await p.claim(), FAILS)
+  assert.deepEqual(await p.ids(), [`failed:${again.id}`])
+  assert.notEqual(again.id, first)
+})
+
+test('a run the person stopped gives no row, and one that stopped by itself or was lost is a failure', async () => {
+  const p = await person()
+  const queued = await p.start('ses-queued')
+  await h.runs.stop(p.accountId, queued.id)
+  const asked = await p.start('ses-asked')
+  const spec = await p.claim()
+  await h.runs.stop(p.accountId, asked.id)
+  assert.deepEqual((await p.list()).map(one => one.step), ['Stopping'])
+  await p.report(spec, { type: 'stopped' })
+  assert.deepEqual(await p.ids(), [])
+  const alone = await p.ends('ses-alone', { type: 'stopped' })
+  const lost = await p.start('ses-lost')
+  await p.report(await p.claim(), { type: 'started' })
+  platform.clock.advance(120_000)
+  await h.runs.sweep()
+  assert.deepEqual((await p.list()).map(one => [one.id, one.step]).toSorted(), [[`failed:${alone}`, 'Start it again'], [`failed:${lost.id}`, 'Check its computer']].toSorted())
+  await h.runs.stop(p.accountId, lost.id)
+  assert.deepEqual(await p.ids(), [`failed:${alone}`])
+})
+
+test('a queued run no computer can take waits for the person, under another id than a question of the same run', async () => {
+  const p = await person()
+  platform.clock.advance(120_000)
+  const run = await p.start('ses-offline')
+  const [row] = await p.list()
+  assert.deepEqual([row?.id, row?.reason, row?.step, row?.since], [`waiting:${run.id}:computer`, 'waiting', 'Wake up a computer', run.createdAt])
+  const spec = await p.claim()
+  assert.deepEqual(await p.ids(), [`working:${run.id}`])
+  await p.report(spec, ASKS)
+  assert.deepEqual(await p.ids(), [`waiting:${run.id}`])
+})
+
+test('a due date of today gives its row at 00:30 in Ho Chi Minh City, and not at 23:30 the evening before', async () => {
+  const p = await person()
+  const day = new Date(platform.clock.now().getTime() + 3 * 86_400_000).toISOString().slice(0, 10)
+  const midnight = Date.parse(day) - 7 * 3_600_000
+  for (const [id, extra] of Object.entries({ 'ADV-1': {}, 'ADV-2': { draft: true }, 'ADV-3': { status: 'canceled', declined: {} }, 'ADV-4': { status: 'done' }, 'ADV-5': { status: 'canceled' } }))
+    await p.write('issues', id, { title: id, status: 'todo', dueDate: day, ...extra })
+  const reach = (at: number) => platform.clock.advance(at - platform.clock.now().getTime())
+  reach(midnight - 30 * 60_000)
+  assert.deepEqual(await p.list(), [])
+  reach(midnight + 30 * 60_000)
+  const [row, ...rest] = await p.list()
+  assert.deepEqual([row?.id, row?.since, rest.length], [`due:ADV-1:${day}`, new Date(midnight).toISOString(), 0])
+  await p.write('issues', 'ADV-1', { dueDate: '2099-01-01' }, 'patch')
+  assert.deepEqual(await p.list(), [])
+})
+
+test('Factory chats, deleted chats and other people’s work give no Office row', async () => {
+  const p = await person()
+  await p.start('ses-factory', { factory: { record: null } })
+  await p.start('ses-gone')
+  await p.write('agentSessions', 'ses-gone', {}, 'delete')
+  assert.deepEqual(await p.list(), [])
+  assert.deepEqual(await (await person()).list(), [])
+  assert.equal((await app.request('/api/needs')).status, 401)
+})
+
+test('an account with much work costs the same four reads as one with little', async () => {
+  const p = await person()
+  const { query } = platform.db
+  const reads = async (rows: number) => {
+    let count = 0
+    platform.db.query = ((...args: Parameters<typeof query>) => { count++; return query.apply(platform.db, args) }) as typeof query
+    try {
+      assert.equal((await h.needs.list(p.accountId)).length, rows)
+    } finally {
+      platform.db.query = query
+    }
+    return count
+  }
+  await p.start('ses-0')
+  assert.equal(await reads(1), 4)
+  for (let i = 1; i <= 12; i++) await p.start(`ses-${i}`)
+  const issues = Array.from({ length: 40 }, (_, i) => ({ mutationId: `issue-${i}`, collection: 'issues' as string, id: `BIG-${i}`, op: 'put' as const, data: { title: `Issue ${i}`, status: 'todo', dueDate: '2020-01-01' } }))
+  await h.records.mutate(p.accountId, 'browser', issues)
+  assert.equal(await reads(53), 4)
+})

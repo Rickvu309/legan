@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
 import { Input, Textarea } from './Input.tsx'
 
 const meta = {
@@ -43,6 +43,23 @@ export const Multiline: Story = {
     await expect(field.scrollHeight).toBe(field.clientHeight)
     await userEvent.clear(field)
     await waitFor(() => expect(field.clientHeight).toBe(initial))
+  },
+}
+
+const typed = fn()
+
+export const EnterWhileComposing: Story = {
+  render: () => <div style={{ width: 'min(320px, 80vw)' }}><Input aria-label="Name" onKeyDown={e => typed(e.key)} /><Textarea aria-label="Note" onKeyDown={e => typed(e.key)} /></div>,
+  play: async ({ canvas }) => {
+    typed.mockClear()
+    for (const field of canvas.getAllByRole('textbox')) {
+      fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
+      fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 })
+      await expect(typed, 'the input method keeps this Enter').not.toHaveBeenCalled()
+      fireEvent.keyDown(field, { key: 'Enter' })
+      await expect(typed.mock.calls).toEqual([['Enter']])
+      typed.mockClear()
+    }
   },
 }
 

@@ -1,6 +1,7 @@
 import type { Blueprint, Criterion, SpecPin, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
+import { carries, lastingId } from '../lasting.ts'
 
-export type CriterionChange = { id: string; requirement: string; change: 'added' | 'changed' | 'removed'; before: string | null; after: string | null }
+export type CriterionChange = { id: string; of: string; criterion: string; requirement: string; change: 'added' | 'changed' | 'removed'; before: string | null; after: string | null }
 
 export type NewerRevision = {
   blueprint: { id: string; key: string; from: number; to: number; at: string }
@@ -26,27 +27,36 @@ export function newerRevision({ pins }: Pick<WorkOrder, 'pins'>, { blueprints, r
   return {
     blueprint: { id: blueprint.id, key: blueprint.key, from: pins.blueprint.revision, to: approved.revision, at: approved.at },
     requirements: compared.map(({ id, before, after, old, now }) => ({ id, key: (now ?? old)?.key ?? id, from: before?.revision ?? null, to: after?.revision ?? null })),
-    criteria: compared.flatMap(({ id, old, now }) => criteriaChanges((now ?? old)?.key ?? id, old?.criteria ?? [], now?.criteria ?? [])),
+    criteria: compared.flatMap(({ id, old, now }) => criteriaChanges(id, (now ?? old)?.key ?? id, old?.criteria ?? [], now?.criteria ?? [])),
   }
 }
 
-function criteriaChanges(requirement: string, before: readonly Criterion[], after: readonly Criterion[]): CriterionChange[] {
-  const kept = after.flatMap((now): CriterionChange[] => {
+function criteriaChanges(of: string, requirement: string, before: readonly Criterion[], after: readonly Criterion[]): CriterionChange[] {
+  const change = (criterion: string, old: string | null, now: string | null): CriterionChange =>
+    ({ id: `${of}:${criterion}`, of, criterion, requirement, change: old === null ? 'added' : now === null ? 'removed' : 'changed', before: old, after: now })
+  const kept = after.flatMap(now => {
     const old = before.find(one => one.id === now.id)
-    if (old?.text === now.text) return []
-    return [{ id: now.id, requirement, change: old ? 'changed' : 'added', before: old?.text ?? null, after: now.text }]
+    return old?.text === now.text ? [] : [change(now.id, old?.text ?? null, now.text)]
   })
-  const removed = before.filter(old => !after.some(now => now.id === old.id)).map((old): CriterionChange => ({ id: old.id, requirement, change: 'removed', before: old.text, after: null }))
-  return [...kept, ...removed]
+  return [...kept, ...before.filter(old => !after.some(now => now.id === old.id)).map(old => change(old.id, old.text, null))]
 }
 
+const sourceOf = ({ of, criterion }: CriterionChange, text: string) => ({ requirement: of, criterion: { id: criterion, text } })
+
+const heldBy = (own: readonly Criterion[], change: CriterionChange): Criterion | undefined => {
+  const { before } = change
+  return before === null ? undefined : own.find(one => carries(one, sourceOf(change, before)))
+}
+
+export const untouched = (own: readonly Criterion[], change: CriterionChange): boolean => change.change === 'added' || heldBy(own, change)?.text === change.before
+
 export function takeCriteria(own: readonly Criterion[], changes: readonly CriterionChange[], taken: ReadonlySet<string>): Criterion[] {
-  const chosen = changes.filter(change => taken.has(change.id))
-  const kept = own.flatMap(one => {
-    const change = chosen.find(c => c.id === one.id)
-    if (!change) return [one]
-    return change.after === null ? [] : [{ id: one.id, text: change.after }]
-  })
-  const added = chosen.flatMap(({ id, after }) => after !== null && !own.some(one => one.id === id) ? [{ id, text: after }] : [])
-  return [...kept, ...added]
+  return changes.filter(change => taken.has(change.id)).reduce<Criterion[]>((now, change) => {
+    const { after } = change
+    const held = heldBy(now, change)
+    if (after === null) return now.filter(one => one !== held)
+    if (held) return now.map(one => (one === held ? { id: one.id, text: after } : one))
+    const source = sourceOf(change, after)
+    return now.some(one => carries(one, source)) ? now : [...now, { id: lastingId(source), text: after }]
+  }, [...own])
 }

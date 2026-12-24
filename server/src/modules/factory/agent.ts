@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { HttpError, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
-import type { DataOf, FactoryRecordKind, FactorySuggestion } from '../../../../shared/index.ts'
+import type { Blueprint, DataOf, FactoryRecordKind, FactorySuggestion } from '../../../../shared/index.ts'
 import type { Factory, Lane } from './context.ts'
 import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
-import { blueprintWords, requirementWords, type Texts } from './specWords.ts'
 import { markOf } from './revisions.ts'
+import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { answerCall, readCall, toolNames, type ToolCall, type ToolDesk } from './agentTools.ts'
@@ -225,6 +225,16 @@ export function createAgentLane(factory: Factory): Lane {
       const mine = await suggestions.mine(tx, place)
       const rows = await rowsOf(tx, place.accountId, place.project)
       return () => shown(record, mine, rows, 200_000)
+    },
+    approval: async (tx, { id, data }) => {
+      const blueprint = data as unknown as Blueprint
+      if (!blueprint.approved) return null
+      const read = await Promise.all(blueprint.approved.requirements.map(pin => store.read(place.accountId, 'requirements', pin.id, tx)))
+      const pinned = read.flatMap(one => (one ? [one] : []))
+      const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
+      const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, place.accountId, place.project) })
+      const edited = textChanged ? blueprint.key : moved.length ? pinned.find(one => one.id === moved[0])?.data.key ?? 'A requirement' : null
+      return { revision: blueprint.approved.revision, edited }
     },
     version: async (tx, record) => versionOf(record, (await suggestions.mine(tx, place)).find(item => item.of === record.id && item.state === 'open') ?? null),
   })

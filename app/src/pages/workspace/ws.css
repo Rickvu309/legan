@@ -429,8 +429,6 @@
 .ws-bcard-date { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--muted); }
 .ws-bcard-foot { display: flex; width: 100%; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--body); }
 .ws-bcard-foot .avatar { margin-left: auto; }
-.ws-statusmenu .menu-search > .kbd:has(.ws-chord) { padding: 0; border: 0; background: none; }
-.ws-chord .kbd { min-width: 18px; height: 18px; }
 .ws-crumb { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-crumb > .ico, .ws-crumb > .avatar { flex: none; }
 .ws-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

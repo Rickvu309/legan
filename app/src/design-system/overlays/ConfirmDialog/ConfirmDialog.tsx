@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { composing } from '../../hooks/composing.ts'
 import { useDelayedPending } from '../../hooks/useDelayedPending.ts'
 import { Dialog } from '../Dialog/Dialog.tsx'
 import { openDialog } from '../OverlayHost/OverlayHost.tsx'
@@ -71,8 +72,8 @@ export function ConfirmDialog({
     if (mounted.current) onClose?.(true)
   }
 
-  function keydown(event: KeyboardEvent<HTMLDivElement> & { isComposing?: boolean }) {
-    if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented) return
+  function keydown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Enter' || composing(event) || event.defaultPrevented) return
     const command = event.metaKey || event.ctrlKey
     if (!command && (event.target as Element).closest?.(SELF_ACTIVATING)) return
     event.preventDefault()

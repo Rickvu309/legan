@@ -138,6 +138,9 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
   }
 }
 
+export const conversationGone = (sessionId, text) => !!sessionId
+  && [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`].some(words => text.includes(words))
+
 export function taskPaths(cwd) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd
   return {

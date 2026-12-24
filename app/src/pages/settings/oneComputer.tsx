@@ -14,7 +14,7 @@ import { useDates } from './channels.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { installedView } from './accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { ComputersPlace, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
+import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
 
@@ -54,14 +54,17 @@ function Use({ computer }: { computer: Computer }) {
   const chosen = chosenComputer(useStore(s => s.computer), list)?.id === computer.id
   const [paused, setPaused] = usePaused(computer)
   const online = computer.status === 'online'
+  const windows = isWindows(computer)
   const makeDefault = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
   return (
     <SettingsSection className="s-section" aria-label="New work">
       <SettingsCard flush>
-        <SettingsRow data-part="take" label="Take new work" description={paused ? 'Paused. Running work finishes. Nothing new starts here.' : online ? 'Work you start can run here.' : 'Work you start can run here once it’s online.'}>
-          <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
-        </SettingsRow>
-        {list.length > 1 && (
+        {windows ? <SettingsRow data-part="take" label={ON_WINDOWS} description={NOT_WINDOWS} /> : (
+          <SettingsRow data-part="take" label="Take new work" description={paused ? 'Paused. Running work finishes. Nothing new starts here.' : online ? 'Work you start can run here.' : 'Work you start can run here once it’s online.'}>
+            <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
+          </SettingsRow>
+        )}
+        {list.length > 1 && (chosen || !windows) && (
           <SettingsRow label="Default computer" description={chosen ? 'New work runs here unless you pick another computer.' : 'Run new work here unless you pick another computer.'}>
             {chosen ? <Badge size="sm">Default</Badge> : <Button onClick={makeDefault}>Make default</Button>}
           </SettingsRow>
@@ -81,7 +84,9 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   const account = useStore(s => s.agentAccounts?.find(a => a.machine === computer.id && a.agent === id))
   const online = computer.status === 'online'
   const problem = problemOf(computer, id)
-  const installed = installedView(computer, id, account ?? null, { builds, buildsHere: !isWindows(computer), ready: use(ComputersPlace).says?.ready })
+  const { says } = use(ComputersPlace)
+  const windows = isWindows(computer)
+  const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows, ready: windows ? () => '' : says?.ready })
   return (
     <SettingsRow className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
       description={problem ? readiness(computer, id).text : installed.note}>
@@ -174,20 +179,20 @@ function RepositoryRow({ repo }: { repo: MachineRepository }) {
 }
 
 function Repositories({ computer }: DetailProps) {
-  const { show, says } = use(ComputersPlace)
+  const { show } = use(ComputersPlace)
   const repos = problemsFirst(computer.repos ?? [])
   const [all, setAll] = useState(() => repos.findIndex(repo => `repository:${repo.key}` === show) >= SHOWN_REPOS)
   const hidden = repos.length - SHOWN_REPOS
+  if (isWindows(computer)) return null
   return (
     <DetailSection computer={computer} title="Repositories" description="Work orders build only in repositories you added on this computer. Legan can’t add one from here.">
       <SettingsCard flush>
-        {isWindows(computer) ? <SettingsRow label="Building isn’t available on Windows yet" description={says?.windowsRow ?? 'This computer still writes documents. Use a Mac or a Linux computer for work orders.'} />
-          : !computer.repos ? <SettingsRow data-part="update" label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
-            : <>
-              {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
-              {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
-              <Terminal code={leganCommand('repo add . --check "npm test"')}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}:</Terminal>
-            </>}
+        {!computer.repos ? <SettingsRow data-part="update" label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
+          : <>
+            {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
+            {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
+            <Terminal code={leganCommand('repo add . --check "npm test"')}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}:</Terminal>
+          </>}
       </SettingsCard>
     </DetailSection>
   )

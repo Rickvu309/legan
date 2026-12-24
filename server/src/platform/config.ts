@@ -31,6 +31,12 @@ const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])
 const origin = z.url({ protocol: /^https?$/, message: 'must be an address like https://legan.app' }).transform(url => new URL(url).origin)
 const isLocal = (url: string) => LOCAL.has(new URL(url).hostname)
 
+const workspaceIds = z
+  .string()
+  .default('')
+  .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
+  .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
+
 const schema = z.object({
   DATABASE_URL: secret,
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
@@ -38,11 +44,8 @@ const schema = z.object({
   SITE_ORIGIN: origin,
   TASK_ORIGIN: optionalText.pipe(origin.optional()),
   FACTORY_ORIGIN: optionalText.pipe(origin.optional()),
-  FACTORY_BUILDERS: z
-    .string()
-    .default('')
-    .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
-    .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them'),
+  FACTORY_BUILDERS: workspaceIds,
+  WINDOWS_TRIES: workspaceIds,
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -77,6 +80,8 @@ const schema = z.object({
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
     .default('in.legan.app'),
+  CHANNELS_WORK_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(20),
+  CHANNELS_CHAT_TURNS_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(60),
   TASK_EMAIL_FROM: z
     .string()
     .optional()
@@ -134,6 +139,7 @@ export type ChannelsConfig = {
   taskEmailFrom: string | null
   telegramApiUrl: string
   worker: boolean
+  perHour: { work: number; chat: number }
 }
 
 export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
@@ -154,6 +160,7 @@ export type Config = {
   taskOrigin: string
   ownOrigins: readonly string[]
   factoryBuilders: ReadonlySet<string>
+  windowsTries: ReadonlySet<string>
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   edgeSecret: Secret<string> | null
@@ -182,6 +189,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     taskOrigin: e.TASK_ORIGIN ?? e.SITE_ORIGIN,
     ownOrigins: [...new Set([e.SITE_ORIGIN, e.TASK_ORIGIN, e.FACTORY_ORIGIN].filter(own => own !== undefined))],
     factoryBuilders: e.FACTORY_BUILDERS,
+    windowsTries: e.WINDOWS_TRIES,
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,
     edgeSecret: e.EDGE_SECRET,
@@ -195,6 +203,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       taskEmailFrom: e.TASK_EMAIL_FROM,
       telegramApiUrl: 'https://api.telegram.org',
       worker: true,
+      perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
     s3:
