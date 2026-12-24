@@ -1,4 +1,5 @@
 import type { PullRequest, Requirement, TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
+import { comesToNothing } from '../fix.ts'
 import type { Change } from '../kit/change.ts'
 
 export const STATUSES = ['passed', 'failed', 'blocked', 'skipped', 'untested'] as const satisfies readonly TestStatus[]
@@ -94,6 +95,11 @@ export type Orders = ReadonlyMap<string, Fix>
 
 export const readyAgain = (result: TestResult | null, orders: Orders): boolean =>
   result?.status === 'failed' && !!result.workOrder && orders.get(result.workOrder)?.change.state === 'merged'
+
+export const isUnfixed = ({ workOrder }: Pick<TestResult, 'workOrder'>, orders: ReadonlyMap<string, WorkOrder>): boolean => {
+  const fix = workOrder ? orders.get(workOrder) : undefined
+  return !fix || comesToNothing(fix)
+}
 
 export function waitingFor(result: TestResult | null, orders: Orders): PullRequest | null {
   const change = result?.status === 'failed' && result.workOrder ? orders.get(result.workOrder)?.change : undefined

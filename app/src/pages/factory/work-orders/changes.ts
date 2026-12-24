@@ -4,6 +4,7 @@ import { currentSaveState, newRequestId, remote } from '../../../lib/remote/inde
 import { getState } from '../../../lib/store.ts'
 import { factoryApi, standIn } from '../api.ts'
 import { movedToast, shortly } from '../kit/movedToast.ts'
+import { stageIs } from '../kit/stages.ts'
 import { editRecord, recordSaved } from '../kit/useEdits.ts'
 import type { OrderGroup } from './arrange.ts'
 import { missingOf } from './missing.ts'
@@ -17,8 +18,6 @@ export type Places = { to: ReadonlyMap<string, number>; back: ReadonlyMap<string
 export type Drop = { do: (places?: Places) => void } | { refused: string }
 
 type Editable = Partial<Pick<WorkOrder, 'priority' | 'assignee' | 'phase' | 'labels' | 'type' | 'order'>>
-
-const BUILDING: ReadonlySet<WorkOrder['stage']> = new Set(['queued', 'running', 'needs_input'])
 
 export const editOrder = (id: string, fields: Editable): void => editRecord('workOrders', id, fields)
 
@@ -61,7 +60,7 @@ export function changeStage({ id, key, stage }: Pick<OrderRow, 'id' | 'key' | 's
   if (change !== 'cancel') return void send(id, change).then(done).catch(say)
   void confirmDialog({
     title: `Cancel ${key}?`,
-    body: BUILDING.has(stage) ? 'The build that is running stops. The work order stays in the list with its attempts and reviews.' : 'It stays in the list with its attempts and reviews. You can reopen it later.',
+    body: stageIs(stage, 'beingBuilt') ? 'The build that is running stops. The work order stays in the list with its attempts and reviews.' : 'It stays in the list with its attempts and reviews. You can reopen it later.',
     confirm: 'Cancel work order', cancel: 'Keep it', danger: true,
     onConfirm: () => send(id, 'cancel').then(done).catch(error => { throw new Error(refusalOf(error), { cause: error }) }),
   })
@@ -69,7 +68,7 @@ export function changeStage({ id, key, stage }: Pick<OrderRow, 'id' | 'key' | 's
 
 export function stageChanges({ stage, order }: Pick<OrderRow, 'stage' | 'order'>): { change: StageChange; label: string; missing: string | null }[] {
   if (stage === 'canceled') return [{ change: 'reopen', label: 'Reopen', missing: null }]
-  const cancel = stage === 'delivering' || stage === 'delivered' ? [] : [{ change: 'cancel' as const, label: 'Cancel…', missing: null }]
+  const cancel = stageIs(stage, 'cannotCancel') ? [] : [{ change: 'cancel' as const, label: 'Cancel…', missing: null }]
   if (stage === 'draft') return [{ change: 'ready', label: 'Mark ready', missing: missingOf(order) }, ...cancel]
   if (stage === 'ready') return [{ change: 'draft', label: 'Move back to draft', missing: null }, ...cancel]
   return cancel
@@ -85,6 +84,7 @@ const TO_WORKING: Partial<Record<WorkOrder['stage'], (key: string) => string>> =
   review: key => `Review ${key} first. It can be built again when you ask for changes.`,
   accepted: key => `${key} is accepted. Open it to deliver it.`,
   delivered: key => `${key} is already delivered.`,
+  closed: key => `Open ${key} and press Build again to start it.`,
   canceled: key => `Reopen ${key} first.`,
 }
 
@@ -94,7 +94,7 @@ function stageDrop(row: OrderRow, to: string): Drop {
   const byItself = ONLY_BY_ITSELF[to]
   if (byItself) return { refused: byItself(key) }
   if (to === 'Canceled') {
-    return stage === 'delivered' || stage === 'delivering' ? { refused: `${key} is ${stage === 'delivered' ? 'already delivered' : 'being delivered'}, so it can’t be canceled.` } : { do: () => changeStage(row, 'cancel') }
+    return stageIs(stage, 'cannotCancel') ? { refused: `${key} is ${stage === 'delivered' ? 'already delivered' : 'being delivered'}, so it can’t be canceled.` } : { do: () => changeStage(row, 'cancel') }
   }
   if (stage === 'canceled') {
     const back = order.attempts ? null : order.ready ? 'Ready' : 'Draft'

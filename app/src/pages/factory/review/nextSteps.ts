@@ -1,4 +1,5 @@
 import type { Blueprint, Criterion, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
+import { stageIs } from '../kit/stages.ts'
 import { newerRevision, takeCriteria, untouched, type CriterionChange } from '../work-orders/newer.ts'
 
 export type CriteriaMove = { criteria: Criterion[]; changes: CriterionChange[] }
@@ -16,8 +17,6 @@ export type NextStep =
   | { step: 'closed' }
   | { step: 'dismissed' }
 
-const OPEN: readonly WorkOrder['stage'][] = ['draft', 'ready', 'failed', 'review', 'changes_requested']
-
 export function nextStepOf(proposal: SpecProposal, order: WorkOrder, blueprint: Blueprint | undefined, revisions: readonly SpecRevision[]): NextStep {
   if (proposal.state === 'proposed') return { step: 'decide' }
   if (proposal.state === 'dismissed' || proposal.revision === null) return { step: 'dismissed' }
@@ -26,7 +25,7 @@ export function nextStepOf(proposal: SpecProposal, order: WorkOrder, blueprint: 
   const holds = (own: number | undefined, requirements: readonly { id: string; revision: number }[]) =>
     proposal.kind === 'blueprint' ? (own ?? 0) >= wanted : (requirements.find(pin => pin.id === proposal.of)?.revision ?? 0) >= wanted
   if (holds(order.pins.blueprint.revision, order.pins.requirements)) return { step: 'used', blueprint: order.pins.blueprint.revision }
-  if (!OPEN.includes(order.stage)) return { step: 'closed' }
+  if (!stageIs(order.stage, 'takesRevision') || stageIs(order.stage, 'beingBuilt')) return { step: 'closed' }
   const { approved } = blueprint
   if (!approved || !holds(approved.revision, approved.requirements)) return { step: 'approve', blueprint }
   const newer = newerRevision(order, { blueprints: [blueprint], revisions })

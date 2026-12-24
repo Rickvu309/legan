@@ -95,6 +95,29 @@ in complementary Factory: click link Home
 drawn
 see Look at 1 failed test
 shot e-home-failed
+note a fix that is canceled gives the failed test back
+go /test-run/TR-1?case=TC-1
+drawn
+click button Create work order
+server workOrders has "key":"WO-1"
+go /factory
+drawn
+see What’s next for
+see-no Look at 1 failed test
+go /work-order/WO-1
+drawn
+click button Work order options
+click menuitem Cancel work order…
+in alertdialog Cancel WO-1?: click button Cancel work order
+server workOrders has "stage":"canceled"
+go /test-run/TR-1?case=TC-1
+drawn
+see WO-1 was canceled
+find button Create work order
+shot e-fix-canceled
+go /factory
+drawn
+see Look at 1 failed test
 in complementary Factory: click link ~Feedback
 url /feedback
 drawn

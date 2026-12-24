@@ -10,7 +10,7 @@ import { revisionPath } from '../work-orders/links.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords, holdsKey, openedOf, waitingWords, type Opened } from './words.ts'
+import { failureWords, holdsKey, isLate, openedOf, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import './delivery.css'
 
@@ -18,12 +18,16 @@ type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[] }
 
 export function DeliveryProblem({ order, attempts, onBuildAgain }: SlotProps & { onBuildAgain?: () => void }) {
   const found = useDelivering(order, attempts)
-  if (!found) return null
+  const last = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery))
+  const late = last?.pullRequest && isLate(last) && order.stage !== 'delivering' && <Late delivery={last} pullRequest={last.pullRequest} stage={order.stage} computer={attempts.find(one => one.id === last.attempt)?.target.machineName ?? 'The computer'} />
+  if (!found) return late || null
   const { attempt, delivery } = found
   return (
     <>
-      {delivery && order.stage === 'delivery_failed' && <Failure delivery={delivery} attempt={attempt} {...(onBuildAgain && { onBuildAgain })} />}
-      {holdsKey(attempt) && order.stage !== 'delivered' && (
+      {late}
+      {order.stage === 'closed' && delivery?.pullRequest && <Closed pullRequest={delivery.pullRequest} />}
+      {delivery && order.stage === 'delivery_failed' && !late && <Failure delivery={delivery} attempt={attempt} {...(onBuildAgain && { onBuildAgain })} />}
+      {holdsKey(attempt) && order.stage !== 'delivered' && order.stage !== 'closed' && (
         <Callout tone="error" size="sm" title="These changes contain what looks like a key">
           <p>Delivering them publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
         </Callout>
@@ -41,6 +45,28 @@ export function DeliverySlot({ order, attempts }: SlotProps) {
       <Card key={attempt.id} order={order} attempt={attempt} delivery={delivery} />
       <Trace order={order} attempt={attempt} pullRequest={delivery?.pullRequest ?? null} />
     </Section>
+  )
+}
+
+function Closed({ pullRequest: { number, url } }: { pullRequest: PullRequest }) {
+  return (
+    <Callout tone="pending" size="sm" title={`Pull request #${number} was closed without a merge`}>
+      <p>Open it again on GitHub, then press Check GitHub below. Or build again. The new build needs its own review.</p>
+      <div className="fac-callout-acts"><Button size="sm" icon="openOut" href={url} target="_blank" rel="noreferrer">Open #{number} on GitHub</Button></div>
+    </Callout>
+  )
+}
+
+function Late({ delivery, pullRequest: { number, url }, stage, computer }: { delivery: WorkDelivery; pullRequest: PullRequest; stage: WorkOrder['stage']; computer: string }) {
+  const { title, text } = failureWords(delivery, { computer, os: '', repository: delivery.repository })
+  return (
+    <Callout tone="pending" size="sm" title={title}>
+      <p>{text}{stage === 'delivery_failed' && ' Deliver again if you want to use it.'}</p>
+      <div className="fac-callout-acts">
+        <Button size="sm" icon="openOut" href={url} target="_blank" rel="noreferrer">Open #{number} on GitHub</Button>
+        {stage !== 'delivery_failed' && <CheckAgain delivery={delivery} computer={computer} />}
+      </div>
+    </Callout>
   )
 }
 

@@ -7,6 +7,7 @@ import { branchFor } from './attempts.ts'
 import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { answersToPass } from './answers.ts'
 import { tooLong } from './prompt.ts'
+import { stopLater } from './unwanted.ts'
 
 const only = (specs: RunSpec[]): RunSpec => {
   const [spec, ...rest] = specs
@@ -440,4 +441,58 @@ test('a work order that is too long names the part that is long, and how to shor
   const { status, body } = await s.press('two')
   assert.deepEqual([status, body.error], [422, { code: 'too_much_text', message: 'WO-1 is too long for one build. What you asked for in earlier reviews is the longest part, and it can’t be shortened. Make a new work order with what is left.' }])
   assert.equal(tooLong('WO-1', { body: 5, requirements: 9, blueprint: 7 }).message, 'WO-1 is too long for one build. Its requirements are the longest part. Shorten them, approve the blueprint again, then use the new revision here.')
+})
+
+test('accepting the earlier attempt stops a later one whose computer was lost, and its late result changes nothing', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  await s.desk.report((await s.desk.claim())[0]!, [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  const decide = async (requestId: string, more: Record<string, unknown>) => (await s.settle(s.call<{ review: { id: string } }>(s.person, 'POST', `/factory/attempts/${s.id}:1/review`, { requestId, after: null, changesShown: true, acceptUnproved: true, ...more }))).body.review
+  const first = await decide('r1', { decision: 'changes_requested', note: 'Again' })
+  await s.press('two')
+  const [second] = await s.desk.claim()
+  await s.desk.report(second!, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  assert.equal((await s.attempt(2)).state, 'lost')
+  assert.ok(await decide('r2', { decision: 'accepted', after: first.id }))
+  const run = await s.runs.get(s.person.accountId, second!.id as Parameters<typeof s.runs.get>[1])
+  assert.deepEqual([(await s.order()).stage, run?.lostWhile], ['accepted', 'stopping'])
+  await s.desk.report(second!, [{ seq: 2, type: 'done', text: 'Late', evidence: evidence({ branch: branchOf(2) }) }])
+  assert.deepEqual([(await s.attempt(2)).state, (await s.order()).stage, (await s.order()).acceptedAttempt], ['done', 'accepted', `${s.id}:1`])
+})
+
+test('the same acceptance sent twice does not stop a build the person started in between, even while its computer is out of reach', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  const decide = async (requestId: string, more: Record<string, unknown>) => (await s.settle(s.call<{ review: { id: string } }>(s.person, 'POST', `/factory/attempts/${s.id}:1/review`, { requestId, changesShown: true, acceptUnproved: true, ...more }))).body.review
+  const accept = (after: string) => decide('accept', { decision: 'accepted', after })
+  const first = await decide('r1', { decision: 'changes_requested', note: 'Again', after: null })
+  await s.press('two')
+  const second = only(await s.desk.claim())
+  await s.desk.report(second, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  const accepted = await accept(first.id)
+  await decide('r3', { decision: 'changes_requested', note: 'Again', after: accepted.id })
+  assert.deepEqual(await s.desk.claim(), [])
+  const third = await s.press('three')
+  assert.equal(third.status, 200, JSON.stringify(third.body))
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'started' }])
+  await s.lose()
+  await accept(first.id)
+  const run = await s.runs.get(s.person.accountId, (await s.attempt(3)).run as Parameters<typeof s.runs.get>[1])
+  assert.deepEqual([run?.state, run?.lostWhile, (await s.order()).acceptedAttempt], ['lost', 'running', null])
+})
+
+test('a later attempt that is running again when the earlier one is accepted is stopped', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: { ...review(s.id, `${s.id}:1`, 'Again'), n: 1 } }))
+  await s.press('two')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'started' }])
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: { ...review(s.id, `${s.id}:1`, ''), id: 'review-2', n: 2, decision: 'accepted' } }))
+  assert.deepEqual([(await s.attempt(2)).state, (await s.order()).acceptedAttempt], ['running', `${s.id}:1`])
+  await s.settle(stopLater(s, s.person.accountId, { id: `${s.id}:1`, order: s.id }))
+  assert.equal((await s.attempt(2)).state, 'stopping')
 })

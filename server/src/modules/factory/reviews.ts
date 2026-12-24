@@ -7,6 +7,7 @@ import { factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { gapsOf } from './gaps.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, notFound } from './store.ts'
+import { isLastFinished, stopDelivery, stopLater } from './unwanted.ts'
 
 const verdict = z.object({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), note: z.string().trim().max(2000).optional() })
 const why = z.string().trim().min(1, 'Say why this should change.').max(5000)
@@ -44,7 +45,8 @@ const findingsOf = ({ decision, note, criteria: verdicts, change: proposed, less
   ...(lesson ? ['lesson' as const] : []),
 ]
 
-export function createReviews({ requireAccount, platform, records, store, revisions, orders }: Factory): Lane {
+export function createReviews(factory: Factory): Lane {
+  const { requireAccount, platform, records, store, revisions, orders } = factory
   const { clock } = platform
   const now = () => clock.now().toISOString()
   const id = (prefix: string) => newId(prefix, clock.now().getTime())
@@ -75,7 +77,7 @@ export function createReviews({ requireAccount, platform, records, store, revisi
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
     const closed = CLOSED[order.stage]
     if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
-    if (order.latestAttempt !== attempt.id) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Review that one.`)
+    if (order.latestAttempt !== attempt.id && !isLastFinished(attempt, await listed(records, tx, accountId, 'workAttempts'))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Review that one.`)
     if (attempt.state !== 'done') throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to review yet.`)
     if (attempt.review !== input.after) throw new HttpError(409, 'review_changed', `Attempt ${attempt.n} was reviewed meanwhile. Read that review, then decide.`)
     const known = new Set(attempt.criteria.map(item => item.id))
@@ -102,6 +104,9 @@ export function createReviews({ requireAccount, platform, records, store, revisi
     await orders.record(tx, accountId, { review: written })
     return written
   }
+
+  const stopUnwanted = (accountId: AccountId, { order, attempt, decision }: WorkReview): Promise<void> =>
+    decision === 'accepted' ? stopLater(factory, accountId, { id: attempt, order }) : stopDelivery(factory, accountId, order)
 
   const acceptProposal = async (tx: Tx, accountId: AccountId, proposal: SpecProposal, mark: string): Promise<SpecProposal> => {
     const { kind, of } = proposal
@@ -130,7 +135,9 @@ export function createReviews({ requireAccount, platform, records, store, revisi
         const accountId = await requireAccount(c)
         const attempt = c.req.param('id')
         const input = reviewBody.parse(await c.req.json())
-        return c.json({ review: await store.once(accountId, `review:${attempt}:${input.requestId}`, tx => review(tx, accountId, attempt, input)) })
+        const written = await store.once(accountId, `review:${attempt}:${input.requestId}`, tx => review(tx, accountId, attempt, input))
+        await stopUnwanted(accountId, written)
+        return c.json({ review: written })
       })
 
       app.post('/factory/proposals/:id/accept', async c => {
