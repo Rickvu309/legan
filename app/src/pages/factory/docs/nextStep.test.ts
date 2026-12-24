@@ -6,7 +6,7 @@ const order = (key: string, group: Parameters<typeof orderStep>[0][number]['grou
 
 test('a blueprint leads to the work order that matters, and says how many there are', () => {
   assert.deepEqual(orderStep([order('WO-3', 'Needs you'), order('WO-1', 'Delivered')]), { open: 'WO-3', words: '2 work orders, 1 needs you' })
-  assert.deepEqual(orderStep([order('WO-2', 'Working')]), { open: 'WO-2', words: '1 work order, being built' })
+  assert.deepEqual(orderStep([order('WO-2', 'Working')]), { open: 'WO-2', words: '1 work order, under way' })
   assert.deepEqual(orderStep([order('WO-4', 'Draft'), order('WO-5', 'Ready')]), { open: 'WO-4', words: '2 work orders' })
 })
 

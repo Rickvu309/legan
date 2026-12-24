@@ -1,4 +1,4 @@
-export const PUBLIC_SITES = ['https://design.legan.app', 'https://legan.app', 'https://task.legan.app', 'https://factory.legan.app']
+export const PUBLIC_SITES = ['https://design.legan.app', 'https://legan.app', 'https://task.legan.app', 'https://factory.legan.app', 'https://lab.legan.app']
 export const PAGES_PER_MACHINE = 20
 export const AUTO_MACHINES = 6
 

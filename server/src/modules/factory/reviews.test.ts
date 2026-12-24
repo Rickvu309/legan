@@ -26,7 +26,7 @@ async function built() {
   let presses = 0
   const attempt = async (extra: Partial<WorkAttempt> = {}) => t.inTx(async tx => {
     const { order, n, title, outOfScope, criteria, pins, repository } = await t.orders.startAttempt(tx, an.accountId, id)
-    const feedback = await feedbackFor(await list(), tx, an.accountId, id)
+    const { asked: feedback } = await feedbackFor(await list(), tx, an.accountId, id)
     const written: WorkAttempt = {
       id: `att-${n}`, order: order.id, project: order.project, n, run: `run-${n}`, session: `wo-${order.id}`, state: 'done', title, outOfScope, criteria, pins, repository,
       target: { machine: 'm1', machineName: 'Studio', account: 'a1', accountLabel: 'Claude', accountMachine: 'm1', accountMachineName: 'Studio', agent: 'claude', model: null },

@@ -5,7 +5,8 @@ import type { DataOf, FactoryRecordKind, FactorySuggestion } from '../../../../s
 import type { Factory, Lane } from './context.ts'
 import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
-import { specState } from './specWords.ts'
+import { blueprintWords, requirementWords, type Texts } from './specWords.ts'
+import { markOf } from './revisions.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { answerCall, readCall, toolNames, type ToolCall, type ToolDesk } from './agentTools.ts'
@@ -75,8 +76,8 @@ const numberOf = (key: string) => Number(key.split('-')[1]) || 0
 
 const rowText = ({ key, title, state, kind }: Row) => `${key} ${title} (${[NOUN[kind], state].filter(Boolean).join(', ')})`
 
-function rowOf(kind: FactoryRecordKind, id: string, data: DataOf<(typeof KINDS)[number][1]>): Row {
-  const state = 'stage' in data ? data.stage.replaceAll('_', ' ') : 'status' in data ? data.status : 'revision' in data ? specState(data) : ''
+function rowOf(kind: FactoryRecordKind, id: string, data: DataOf<(typeof KINDS)[number][1]>, texts: Texts): Row {
+  const state = 'stage' in data ? data.stage.replaceAll('_', ' ') : 'status' in data ? data.status : 'approved' in data ? blueprintWords(id, data, texts) : 'revision' in data ? requirementWords(data) : ''
   const text = (data.body ?? []).map(block => ('text' in block ? block.text ?? '' : '')).join(' ')
   return { kind, id, key: data.key, title: oneLine(data.title ?? ''), state, words: `${data.key} ${data.title} ${text}`.toLocaleLowerCase() }
 }
@@ -120,17 +121,19 @@ const linksOf = (record: OpenRecord, rows: readonly Row[]): string[] => {
 }
 
 export function createAgentLane(factory: Factory): Lane {
-  const { platform, records, store, runs, documents } = factory
+  const { platform, records, store, runs, documents, revisions } = factory
   const { db, clock } = platform
   const off = createSwitch(records)
   const suggestions = createSuggestions(factory)
 
   const rowsOf = async (tx: Tx, accountId: AccountId, project: string): Promise<Row[]> => {
-    const rows: Row[] = []
+    const found: { kind: FactoryRecordKind; id: string; data: DataOf<(typeof KINDS)[number][1]> }[] = []
     for (const [kind, collection] of KINDS) {
-      for (const { id, data, deleted } of await records.list(accountId, collection, { tx })) if (data && !deleted && data.project === project && !data.archivedAt) rows.push(rowOf(kind, id, data))
+      for (const { id, data, deleted } of await records.list(accountId, collection, { tx })) if (data && !deleted && data.project === project) found.push({ kind, id, data })
     }
-    return rows
+    const requirements = new Map(found.flatMap(({ kind, id, data }) => (kind === 'requirement' ? [[id, markOf(data)] as const] : [])))
+    const texts: Texts = { requirements, revisions: await revisions.marks(tx, accountId, project) }
+    return found.filter(({ data }) => !data.archivedAt).map(({ kind, id, data }) => rowOf(kind, id, data, texts))
   }
 
   const shown = async (record: OpenRecord, mine: readonly FactorySuggestion[], rows: readonly Row[], room = RECORD_CHARS): Promise<string> => {

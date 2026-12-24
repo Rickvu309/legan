@@ -3,6 +3,7 @@ import { factoryOn } from '../../../lib/available.ts'
 import { navigate } from '../../../lib/router.ts'
 import type { AppState } from '../../../lib/store.ts'
 import type { actions } from '../../../shell/actions.ts'
+import { blueprintState } from '../blueprints/state.ts'
 import { dayText, KINDS, recordPath, type DraftCollection, type DraftOf, type RecordKind } from '../kit/kinds.ts'
 import { specState } from '../kit/spec.ts'
 import type { FactoryModule } from './modules.ts'
@@ -45,7 +46,8 @@ type AnyRecord = DraftOf<DraftCollection>
 
 function wordsOf(one: AnyRecord, state: AppState, stageWords: StageWords): string {
   if ('stage' in one) return stageWords(one.stage, state.workAttempts?.find(attempt => attempt.id === one.latestAttempt)?.state)
-  if ('revisionMark' in one) return specState(one, state.factoryRevisions).words
+  if ('approved' in one) return blueprintState(one, state.requirements ?? [], state.factoryRevisions ?? []).words
+  if ('revisionMark' in one) return specState(one).words
   if ('cases' in one) return one.completedAt ? 'Completed' : 'In progress'
   return 'status' in one ? FEEDBACK_WORDS[one.status] : ''
 }

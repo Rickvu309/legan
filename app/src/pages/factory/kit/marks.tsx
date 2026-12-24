@@ -41,14 +41,16 @@ export const stageOf = (stage: WorkOrderStage, latestAttempt?: AttemptState): St
 
 export const StageMark = ({ stage, latestAttempt }: { stage: WorkOrderStage; latestAttempt?: AttemptState }) => <Mark>{stageOf(stage, latestAttempt).mark}</Mark>
 
-const SPEC: Record<SpecState['state'], ReactNode> = {
+type SpecMarkState = SpecState['state'] | 'approved'
+
+const SPEC: Record<SpecMarkState, ReactNode> = {
   draft: <StatusIcon status="backlog" />,
   approved: <Icon name="checkCircle" className="fac-good" />,
   frozen: null,
   edited: <Icon name="pencil" className="fac-edited" />,
 }
 
-export const SpecMark = ({ state, frozen }: { state: SpecState['state']; frozen?: ReactNode }) => {
+export const SpecMark = ({ state, frozen }: { state: SpecMarkState; frozen?: ReactNode }) => {
   const mark = SPEC[state] ?? frozen
   return mark ? <Mark>{mark}</Mark> : null
 }

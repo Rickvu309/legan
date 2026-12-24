@@ -7,6 +7,7 @@ import { agentLists, buildOf } from './agents.ts'
 
 const { workOrders, workAttempts, requirements, blueprints, factoryRevisions } = data()
 const facts = (changes: Partial<HomeFacts> = {}): HomeFacts => ({
+  every: { requirements, orders: changes.orders ?? workOrders, testRuns: [] }, lessons: [],
   project: 'invoices', requirements, blueprints, orders: workOrders, attempts: workAttempts, deliveries: [], revisions: factoryRevisions,
   proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], chats: [], documents: [], ...changes,
 })

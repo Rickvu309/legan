@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { stamp } from '../files.mjs'
 
 const FAKE = join(import.meta.dirname, 'fake-railway.mjs')
-export const DUMP = 'legan-20261218T101500Z.dump'
+export const DUMP = `legan-${stamp(new Date(Date.now() - 3_600_000))}.dump`
 export const CONTENT_MARK = 'planted-content-never-printed'
 const sha = body => createHash('sha256').update(body).digest('hex')
 

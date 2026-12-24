@@ -1,0 +1,16 @@
+[Unit]
+Description=Copy Legan %i to this computer
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=6h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/legan-ops
+EnvironmentFile=%h/.config/legan/backup.env
+ExecStart=/usr/bin/env node ci/ops.mjs backup %i
+UMask=0077
+TimeoutStartSec=2h
+Restart=on-failure
+RestartSec=30min

@@ -355,3 +355,15 @@ test('another person can’t undo a decision', async () => {
   assert.equal((await t.undo('mine', 'theirs', other)).status, 404)
   assert.deepEqual(text((await t.readRequirement()).body), ['Gọi khách hàng trước hạn nộp hồ sơ.'])
 })
+
+test('the agent reads the state of a blueprint that its page shows, also after an edit to a linked requirement', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const state = async () => /BP-1 Reminder job \(([^)]*)\)/.exec((await t.use(spec, 'find_records', { words: 'BP-1' })).text)?.[1]
+  assert.equal(await state(), 'blueprint, approved, revision 1')
+  const before = await t.readRequirement()
+  await t.type({ title: 'Remind every client' })
+  assert.equal(await state(), 'blueprint, edited since revision 1')
+  await t.type({ title: before.title, archivedAt: '2027-01-01T00:00:00.000Z' })
+  assert.equal(await state(), 'blueprint, approved, revision 1')
+})
