@@ -6,13 +6,13 @@ export type Origin = 'own' | 'outside' | 'legan'
 
 export type EntryFile = { name: string; fileId?: string }
 
-export type Words = { files: EntryFile[]; unread?: string }
+export type Words = { files: EntryFile[]; unread?: string; replies?: string[] }
 
 export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 
-export type Asked = { answers: Choice[] | null; card?: { id: string; version: number } }
+export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[] }
 
 type Said =
   | { kind: 'message'; text: string | null; content: Words }

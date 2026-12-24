@@ -49,7 +49,11 @@ test('connecting checks the token with getMe, points its webhook at a private ad
   const accountId = account()
   const bot = await s.handle.connectTelegram(accountId, `  ${BOT_TOKEN}\n`)
   assert.deepEqual(s.telegramCalls.map(c => [c.token, c.method]), [[BOT_TOKEN, 'getMe'], [BOT_TOKEN, 'setWebhook'], [BOT_TOKEN, 'setMyCommands']])
-  assert.deepEqual(s.telegramCalls[2]?.body['commands'], [{ command: 'new', description: 'Start a new task' }])
+  assert.deepEqual(s.telegramCalls[2]?.body['commands'], [
+    { command: 'new', description: 'Start a new task' },
+    { command: 'now', description: 'See what is going on' },
+    { command: 'stop', description: 'Stop what you started here' },
+  ])
   const set = s.telegramCalls[1]?.body ?? {}
   assert.match(String(set['url']), new RegExp(`^${TEST_SITE_ORIGIN.replaceAll('.', '\\.')}/api/channels/telegram/hook/[A-Za-z0-9_-]{32}$`))
   assert.match(String(set['secret_token']), /^[A-Za-z0-9_-]{43}$/)
