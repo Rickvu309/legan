@@ -1,4 +1,5 @@
 import { createAdmission } from './hub-callers.mjs'
+import { bornAt } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { LIMITS, createDoor } from './hub.mjs'
 import { withPort } from './tailscale.mjs'
@@ -21,6 +22,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
   const admit = createAdmission({ callers: lists.callers, network, limits, log, seen, wrong, fresh })
   const closing = new Set()
   let listening = null
+  let started = null
   let said = ''
   let timer = null
   let looking = null
@@ -46,10 +48,15 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
     })
   }
 
+  function tell(address) {
+    const now = store.live()
+    if (!now || now.pid === process.pid) store.setLive({ pid: process.pid, started, address })
+  }
+
   function shut(waitMs) {
     const { door } = listening
     listening = null
-    store.clearLive()
+    tell(null)
     const ended = door.close({ waitMs }).finally(() => closing.delete(ended))
     closing.add(ended)
   }
@@ -59,6 +66,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
     if (!port) return 'settings'
     const host = await network.address()
     if (!host) return 'tailscale'
+    started ??= await bornAt(process.pid)
     if (closed) return null
     const door = createDoor({ admit, accounts: lists.accounts, limits, log })
     onlyTailnet(door.server)
@@ -77,7 +85,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
     }
     door.server.on('error', error => log(`hub: ${error.message}`))
     listening = { door, host, address: withPort(host, port) }
-    store.setLive({ pid: process.pid, address: listening.address })
+    tell(listening.address)
     say(`hub: on, at ${listening.address} on Tailscale only.`)
     return null
   }
@@ -109,6 +117,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
         if (listening) shut(waitMs)
         await Promise.all(closing)
         seen.save()
+        store.clearLive()
       })()
       return closed
     },

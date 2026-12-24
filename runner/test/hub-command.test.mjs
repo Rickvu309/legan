@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -10,18 +12,18 @@ import test from 'node:test'
 import { Unreachable } from '../api.mjs'
 import { alive, legan } from '../home.mjs'
 import { hiddenBy, newAccount, readAddress, readKey, readLabel, readModels } from '../hub-accounts.mjs'
-import { GUIDE, createAsk, hubCommand, startService } from '../hub-command.mjs'
+import { GUIDE, createAsk, hubCommand, hubService } from '../hub-command.mjs'
+import { bornAt, hubServiceOf, isStill } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { secretFiles } from '../reach.mjs'
 import { tailnetOf } from '../tailscale.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
-import { eventually, pair } from './harness.mjs'
-import { ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+import { eventually, pair, sleep } from './harness.mjs'
+import { WITH_ME, ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
-const WITH_ME = `--import=data:text/javascript,${encodeURIComponent(`setInterval(() => { try { process.kill(${process.pid}, 0) } catch { process.exit() } }, 500).unref()`)}`
 const KEY = 'sk-planted-provider-key-0123456789abcdef'
 
 function status({ state = 'Running', self = {}, peers = {} } = {}) {
@@ -55,13 +57,14 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
   const home = legan(join(dir, 'home'))
   const env = { NODE_OPTIONS: WITH_ME, LEGAN_HOME: home.home, LEGAN_TAILSCALE: standInTailscale(dir, tailscale) }
   const { token } = await pair(backend, home)
+  const store = hubStore(home)
   const network = tailnetOf(backend.url, env.LEGAN_TAILSCALE)
   const run = async (args, { input = '' } = {}) => {
     const said = []
     const [typed, shown] = [new PassThrough(), new PassThrough()]
     shown.on('data', chunk => said.push(String(chunk).trimEnd()))
     typed.end(input)
-    const code = await hubCommand(home, args, line => said.push(line), { input: typed, output: shown, network, start: () => startService(home, { ...process.env, ...env }) })
+    const code = await hubCommand(home, args, line => said.push(line), { input: typed, output: shown, network, service: hubServiceOf(home, store, { userHome: join(dir, 'person'), env: { ...process.env, ...env } }) })
     return { code, said: `${said.join('\n')}\n` }
   }
   const cli = async (args, { input = '', extra } = {}) => {
@@ -74,11 +77,10 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
     const [code] = await once(child, 'close')
     return { code, said }
   }
-  const store = hubStore(home)
   t.after(async () => {
     const live = store.live()
     store.saveSettings({ on: false, port: null })
-    if (live && live.pid !== process.pid && alive(live.pid)) process.kill(live.pid, 'SIGKILL')
+    if (live && live.pid !== process.pid && await isStill(live)) process.kill(live.pid, 'SIGKILL')
     await backend.close()
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   })
@@ -239,7 +241,7 @@ test('a key never comes from the command or the environment, and a wrong answer 
 test('each reason that keeps a hub off has its own sentence', POSIX, async t => {
   const refused = async (here, options, words) => {
     const said = []
-    assert.equal(await hubCommand(here.home, ['on'], line => said.push(line), { start: () => assert.fail('the hub started'), ...options }), 1)
+    assert.equal(await hubCommand(here.home, ['on'], line => said.push(line), { service: { start: () => assert.fail('the hub started') }, ...options }), 1)
     assert.match(said.join('\n'), words)
     assert.equal(here.store.settings().on, false)
   }
@@ -265,7 +267,7 @@ test('two terminals that turn the hub on at once keep one port', POSIX, async t 
   const all = new Promise(ok => { together = ok })
   let arrived = 0
   const network = { async address() { if (++arrived === 3) together(); await all; return '127.0.0.1' } }
-  const on = () => hubCommand(here.home, ['on'], () => {}, { network, start, service: { start }, startMs: 0 })
+  const on = () => hubCommand(here.home, ['on'], () => {}, { network, service: { canTurnOn() {}, start }, startMs: 0 })
   await Promise.all([on(), on(), on()])
   assert.equal(ports.length, 3)
   assert.equal(new Set(ports).size, 1)
@@ -279,11 +281,11 @@ test('turning the hub on twice is one hub, and a file left by a crash fools nobo
   const { pid } = here.store.live()
   assert.match((await here.run(['on'])).said, /already on, at http:\/\/127\.0\.0\.1:\d+/)
   assert.equal(here.store.live().pid, pid)
-  assert.match((await here.run(['status'])).said, /The hub is on, at/)
+  assert.match((await here.run(['status'])).said, /The hub is on, at .* isn’t installed/)
 
   process.kill(pid, 'SIGKILL')
   await eventually(() => !alive(pid), 'the hub to die')
-  writeFileSync(join(here.store.folder, 'live.json'), JSON.stringify({ pid: process.pid, address: `127.0.0.1:${here.port()}` }))
+  writeFileSync(join(here.store.folder, 'live.json'), JSON.stringify({ pid: process.pid, started: 1000, address: `127.0.0.1:${here.port()}` }))
   const crashed = await here.run(['status'])
   assert.equal(crashed.code, 1)
   assert.match(crashed.said, /turned on, but it isn’t running/)
@@ -291,6 +293,84 @@ test('turning the hub on twice is one hub, and a file left by a crash fools nobo
   assert.equal((await here.run(['on'])).code, 0)
   await eventually(() => here.store.live().pid !== process.pid, 'the new hub to name itself')
   assert.equal(here.port(), port)
+  const left = here.store.live()
+  const next = here.cli(['service'])
+  await eventually(() => here.store.live()?.address && here.store.live().pid !== left.pid, 'the new hub to take the place of the one left behind')
+  assert.ok(!alive(left.pid))
+  assert.match((await here.run(['off'])).said, /The hub is off/)
+  assert.equal((await next).code, 0)
+})
+
+test('a number and a port that others have now are not a hub', POSIX, async t => {
+  const here = await desk(t)
+  const other = createServer().listen(0, '127.0.0.1')
+  t.after(() => other.close())
+  await once(other, 'listening')
+  const { port } = other.address()
+  const stale = { pid: process.ppid, started: 1000, address: `127.0.0.1:${port}` }
+  here.store.saveSettings({ on: true, port })
+  here.store.setLive(stale)
+  assert.match((await here.run(['status'])).said, /isn’t running/)
+  assert.match((await here.run(['allow', 'laptop'])).said, /isn’t running/)
+  const lines = []
+  let ended = null
+  const network = { ...tailnetOf(here.backend.url, here.env.LEGAN_TAILSCALE) }
+  const hub = hubService({ home: here.home, store: here.store, network, log: line => lines.push(line), lookMs: 10 }).then(code => { ended = code; return code })
+  await eventually(() => lines.some(line => /another program uses/.test(line)), 'the hub to find its port taken')
+  here.store.setLive(stale)
+  await sleep(200)
+  assert.equal(ended, null)
+  const from = Date.now()
+  assert.equal((await here.run(['off'])).code, 0)
+  assert.ok(Date.now() - from < 5000)
+  await hub
+  assert.equal(ended, 0)
+})
+
+test('a hub that waits for Tailscale is one hub that on, status and off know', POSIX, async t => {
+  const here = await desk(t, { tailscale: status({ state: 'Stopped' }) })
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  const hub = here.cli(['service'])
+  await eventually(() => here.store.live(), 'the hub to write itself down')
+  const { pid, address } = here.store.live()
+  assert.equal(address, null)
+  await eventually(() => /waiting for Tailscale/.test(here.log()), 'the hub to wait')
+  for (const command of [['status'], ['on']]) {
+    const { code, said } = await here.run(command)
+    assert.deepEqual([code, /waits for Tailscale/.test(said)], [1, true], `${command}: ${said}`)
+  }
+  assert.equal(here.store.live().pid, pid)
+  assert.equal((await here.run(['off'])).code, 0)
+  assert.ok(!alive(pid))
+  assert.equal((await hub).code, 0)
+  assert.equal(here.store.live(), null)
+})
+
+test('a hub that is stopped while it still waits for the one before it leaves cleanly and never opens its door', POSIX, async t => {
+  const here = await desk(t)
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  const slow = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => setTimeout(() => process.exit(), 1500)); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => slow.kill('SIGKILL'))
+  await once(slow.stdout, 'data')
+  here.store.setLive({ pid: slow.pid, started: await bornAt(slow.pid), address: null })
+  const hub = here.cli(['service'])
+  await eventually(() => here.store.live().pid !== slow.pid, 'the new hub to write itself down')
+  process.kill(here.store.live().pid, 'SIGTERM')
+  assert.equal((await hub).code, 0)
+  assert.equal(here.store.live(), null)
+  assert.doesNotMatch(here.log(), /hub: on, at/)
+})
+
+test('on and off change nothing when the service can’t be changed', POSIX, async t => {
+  const here = await desk(t)
+  const refuse = async () => { throw new Error('nothing was changed') }
+  const service = { canTurnOn: refuse, canTurnOff: refuse, start: refuse, remove: refuse }
+  const say = command => hubCommand(here.home, [command], () => {}, { network: { address: async () => '127.0.0.1' }, service })
+  assert.equal(await say('on'), 1)
+  assert.equal(existsSync(join(here.store.folder, 'hub.json')), false)
+  here.store.saveSettings({ on: true, port: 20_001 })
+  assert.equal(await say('off'), 1)
+  assert.equal(here.store.settings().on, true)
 })
 
 test('off lets an open answer finish, and takes no new request', POSIX, async t => {
@@ -311,7 +391,8 @@ test('off lets an open answer finish, and takes no new request', POSIX, async t 
   const res = await answered
   const whole = bytesOf(res)
   const off = here.run(['off'])
-  await eventually(() => !here.store.live(), 'the hub to close its door')
+  await eventually(() => here.store.live().address === null, 'the hub to close its door')
+  assert.equal(here.store.live().pid, pid)
   await assert.rejects(ask(here.port(), message(key)))
   assert.ok(alive(pid))
   finish()

@@ -1,0 +1,249 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { alive, legan } from '../home.mjs'
+import { bornAt, endLeft, hubLoop, hubServiceOf } from '../hub-service.mjs'
+import { hubStore } from '../hub-store.mjs'
+import { fakeAgent } from './fake-agents.mjs'
+import { WITH_ME } from './hub-provider.mjs'
+import { eventually } from './harness.mjs'
+
+const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const SECRETS = { ANTHROPIC_API_KEY: 'sk-planted-in-the-terminal', LEGAN_CODE: 'planted-code' }
+
+const shows = folder => `\targuments = {\n\t\t${folder}/node/bin/node\n\t\t${folder}/runner/current/cli.mjs\n\t\thub\n`
+
+function computer(t, { platform = 'linux', manager = true, linger = 'yes', name = 'home', installed = true, loaded = '' } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hubsvc-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = legan(join(dir, name))
+  if (installed) {
+    mkdirSync(join(home.home, 'runner', '1.0.0'), { recursive: true })
+    symlinkSync(join(home.home, 'runner', '1.0.0'), join(home.home, 'runner', 'current'))
+  }
+  mkdirSync(join(dir, 'tools'))
+  fakeAgent(join(dir, 'tools'), 'tailscale', '')
+  const calls = []
+  const launched = []
+  const run = async (command, args) => {
+    const line = [command, ...args].join(' ')
+    if (/show-environment/.test(line)) return { failed: !manager, stdout: '' }
+    if (line.startsWith('loginctl')) return { failed: false, stdout: `Linger=${linger}\n` }
+    if (/ show | print /.test(line)) return { failed: !loaded, stdout: loaded }
+    if (/is-active|is-enabled/.test(line)) return { failed: !loaded, stdout: '' }
+    calls.push(line)
+    if (!manager && command === 'systemctl') return { failed: true, stdout: '' }
+    if (/restart|bootstrap/.test(line)) loaded = shows(home.home)
+    if (/ stop |bootout/.test(line)) loaded = ''
+    return { failed: false, stdout: '' }
+  }
+  const store = hubStore(home)
+  const make = (env = {}) => hubServiceOf(home, store, { platform, userHome: join(dir, 'person'), run, tryMs: 1, launch: (...args) => launched.push(args), env: { PATH: `relative:${join(dir, 'tools')}:/usr/bin`, ...SECRETS, ...env } })
+  const options = { platform, userHome: join(dir, 'person'), run, tryMs: 1, env: {} }
+  return { dir, home, store, calls, launched, make, options, crash: () => { loaded = '' } }
+}
+
+for (const [platform, file, started, stopped] of [
+  ['linux', '.config/systemd/user/legan-hub.service', /systemctl --user restart legan-hub\.service/, /systemctl --user stop legan-hub\.service\n.*systemctl --user disable legan-hub\.service/],
+  ['darwin', 'Library/LaunchAgents/app.legan.hub.plist', /launchctl bootstrap gui\/\d+ .*app\.legan\.hub\.plist/, /launchctl bootout gui\/\d+\/app\.legan\.hub/],
+]) {
+  test(`the service on ${platform} is one, is written again when it was edited, and goes when the hub is turned off`, POSIX, async t => {
+    const here = computer(t, { platform })
+    const path = join(here.dir, 'person', file)
+    const service = here.make()
+    assert.equal(await service.current(), false)
+    await service.start()
+    const text = readFileSync(path, 'utf8')
+    assert.match(here.calls.join('\n'), started)
+    assert.equal(await service.current(), true)
+    assert.equal(await here.make({ PATH: `${join(here.dir, 'tools')}:/somewhere/else` }).current(), true)
+    assert.ok(text.includes(join(here.home.home, 'node/bin/node')) && text.includes(join(here.home.home, 'runner/current/cli.mjs')))
+    assert.ok(!text.includes('1.0.0'))
+    assert.ok(text.includes(join(here.dir, 'tools')) && !text.includes('relative'))
+    assert.ok(!text.includes('planted'))
+    writeFileSync(path, text.replace('45', '5'))
+    assert.equal(await here.make().current(), false)
+    await here.make().start()
+    assert.equal(readFileSync(path, 'utf8'), text)
+    here.crash()
+    assert.equal(await service.current(), false)
+    await service.remove()
+    assert.match(here.calls.join('\n'), stopped)
+    assert.equal(existsSync(path), false)
+    const before = here.calls.length
+    await service.remove()
+    assert.equal(here.calls.length, before)
+  })
+}
+
+test('a home folder with odd characters is written the way each service file asks', POSIX, async t => {
+  const name = 'a $c 100% <d> & e'
+  const linux = computer(t, { name })
+  await linux.make().start()
+  const unit = readFileSync(join(linux.dir, 'person/.config/systemd/user/legan-hub.service'), 'utf8')
+  assert.match(unit, /ExecStart=".*a \$c 100%% <d> & e\/node\/bin\/node" ".*a \$\$c 100%% <d> & e\/runner.*" "hub" "service"/)
+  assert.match(unit, /Environment="LEGAN_HOME=.*a \$c 100%% <d> & e"/)
+  const mac = computer(t, { name, platform: 'darwin' })
+  await mac.make().start()
+  assert.match(readFileSync(join(mac.dir, 'person/Library/LaunchAgents/app.legan.hub.plist'), 'utf8'), /a \$c 100% &lt;d&gt; &amp; e\/node/)
+})
+
+test('each computer says when its hub comes back', POSIX, async t => {
+  const says = options => computer(t, options).make().lasts()
+  assert.match(await says({}), /by itself after a restart/)
+  assert.match(await says({ linger: 'no' }), /stops when you log out\. .*run: loginctl enable-linger$/)
+  assert.match(await says({ platform: 'darwin' }), /by itself when you log in/)
+  assert.match(await says({ manager: false }), /no user service manager.*hub on$/)
+  assert.match(await says({ installed: false }), /isn’t installed.*hub on$/)
+})
+
+for (const platform of ['linux', 'darwin']) {
+  const place = here => join(here.dir, 'person', platform === 'linux' ? '.config/systemd/user/legan-hub.service' : 'Library/LaunchAgents/app.legan.hub.plist')
+
+  test(`a service on ${platform} that lost its file is still stopped, and nobody else’s is`, POSIX, async t => {
+    const here = computer(t, { platform })
+    await here.make().start()
+    rmSync(place(here))
+    here.calls.length = 0
+    await here.make().remove()
+    assert.match(here.calls.join('\n'), platform === 'linux' ? /stop legan-hub/ : /bootout/)
+    const other = computer(t, { platform, loaded: shows('/somewhere/else/.legan') })
+    await other.make().remove()
+    assert.deepEqual(other.calls, [])
+    await assert.rejects(other.make().start(), /Another Legan on this login/)
+    assert.deepEqual([other.calls, existsSync(place(other))], [[], false])
+  })
+
+  test(`the service on ${platform} of another Legan on the same login is never stopped, written over or deleted`, POSIX, async t => {
+    const first = computer(t, { platform })
+    await first.make().start()
+    const text = readFileSync(place(first), 'utf8')
+    const second = legan(join(first.dir, 'second', first.home.home))
+    mkdirSync(join(second.home, 'runner', '1.0.0'), { recursive: true })
+    symlinkSync(join(second.home, 'runner', '1.0.0'), join(second.home, 'runner', 'current'))
+    const service = hubServiceOf(second, hubStore(second), first.options)
+    first.calls.length = 0
+    await assert.rejects(service.canTurnOn(), /Another Legan on this login/)
+    await assert.rejects(service.start(), /Another Legan on this login/)
+    await service.canTurnOff()
+    await service.remove()
+    assert.deepEqual(first.calls, [])
+    assert.equal(readFileSync(place(first), 'utf8'), text)
+    assert.equal(await first.make().current(), true)
+    writeFileSync(place(first), '')
+    first.crash()
+    await service.start()
+    assert.ok(readFileSync(place(first), 'utf8').includes(second.home))
+  })
+}
+
+test('a terminal that can’t reach systemd changes nothing about a hub that runs there', POSIX, async t => {
+  const here = computer(t, { manager: false })
+  const file = join(here.dir, 'person/.config/systemd/user/legan-hub.service')
+  const reached = computer(t)
+  await reached.make().start()
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, readFileSync(join(reached.dir, 'person/.config/systemd/user/legan-hub.service'), 'utf8').replaceAll(reached.home.home, here.home.home))
+  here.store.saveAccounts([{ key: 'sk-made-up' }])
+  const service = here.make()
+  for (const change of [service.canTurnOn, service.canTurnOff, service.start, service.remove]) await assert.rejects(change(), /can’t reach it, so nothing was changed.*XDG_RUNTIME_DIR=\/run\/user\/\d+/)
+  assert.ok(existsSync(file) && existsSync(here.store.folder))
+  assert.deepEqual([here.calls, here.launched], [[], []])
+  assert.doesNotMatch(await service.lasts(), /no user service manager/)
+})
+
+test('a service that starts again is stopped by its own manager, and only what no manager holds is ended here', POSIX, async t => {
+  const here = computer(t)
+  await here.make().start()
+  const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => { console.log("ended"); process.exit() }); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => child.kill('SIGKILL'))
+  await once(child.stdout, 'data')
+  here.store.setLive({ pid: child.pid, started: await bornAt(child.pid), address: null })
+  let before = null
+  const { run } = here.options
+  here.options.run = (command, args) => {
+    if (args.includes('stop')) before = child.exitCode
+    return run(command, args)
+  }
+  const gone = once(child, 'exit')
+  await hubServiceOf(here.home, here.store, { ...here.options, env: { PATH: '/usr/bin' } }).start()
+  await gone
+  assert.deepEqual([before, child.exitCode], [null, 0])
+  assert.match(here.calls.join('\n'), /stop legan-hub[^]*restart legan-hub/)
+})
+
+test('without a service manager the hub gets a loop of its own, and a copy that is not installed gets a plain process', POSIX, async t => {
+  const loop = computer(t, { manager: false })
+  await loop.make().start()
+  const [command, { env }] = loop.launched[0]
+  assert.deepEqual(command.slice(-2), ['hub', 'background'])
+  assert.ok(!JSON.stringify(env).includes('planted'))
+  assert.equal(await loop.make().current(), false)
+  const plain = computer(t, { installed: false })
+  await plain.make().start()
+  assert.deepEqual(plain.launched[0][0].slice(-2), ['hub', 'service'])
+  assert.ok(!JSON.stringify(plain.launched[0][1]).includes('planted'))
+  assert.deepEqual([...loop.calls, ...plain.calls], [])
+})
+
+test('only the process that was written down is ended, never another that has its number now', POSIX, async t => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => child.kill('SIGKILL'))
+  const started = await bornAt(child.pid)
+  assert.ok(Math.abs(started - Date.now() / 1000) < 60)
+  await endLeft([{ pid: child.pid, started: started - 100 }, { pid: child.pid }, { pid: 1, started }, { pid: process.pid, started: await bornAt(process.pid) }], 100)
+  assert.equal(child.exitCode ?? child.signalCode, null)
+  const gone = once(child, 'exit')
+  await endLeft([{ pid: child.pid, started }], 5000)
+  assert.deepEqual(await gone, [null, 'SIGTERM'])
+})
+
+test('a slim Linux without ps still knows its own loop, so the hub stays one', { skip: process.platform !== 'linux' && 'only Linux can lack ps' }, async t => {
+  const here = computer(t, { manager: false })
+  here.store.setLoop({ pid: process.pid, started: await bornAt(process.pid) })
+  const path = process.env.PATH
+  t.after(() => { process.env.PATH = path })
+  process.env.PATH = join(here.dir, 'tools')
+  assert.equal(await here.make().current(), true)
+  here.store.setLoop({ pid: process.pid, started: 1000 })
+  assert.equal(await here.make().current(), false)
+})
+
+test('a hub that can’t even be started is tried again, and the loop leaves no file', POSIX, async t => {
+  const here = computer(t)
+  const lines = []
+  const loop = hubLoop({ home: here.home, store: here.store, againMs: 10, log: line => { lines.push(line); if (lines.length === 3) here.store.saveSettings({ on: false, port: null }) } })
+  await eventually(() => lines.length >= 3, 'three tries')
+  assert.equal(here.store.loop().pid, process.pid)
+  process.emit('SIGTERM')
+  assert.equal(await loop, 0)
+  assert.match(lines[0], /ENOENT/)
+  assert.equal(here.store.loop(), null)
+})
+
+test('the loop starts a hub that crashed again, and ends with its hub', POSIX, async t => {
+  const { home, store } = computer(t, { installed: false })
+  const port = 20_000 + (process.pid % 10_000)
+  store.saveSettings({ on: true, port })
+  const script = `import { hubLoop } from ${JSON.stringify(new URL('../hub-service.mjs', import.meta.url).href)}
+    import { hubStore } from ${JSON.stringify(new URL('../hub-store.mjs', import.meta.url).href)}
+    await hubLoop({ home: { home: ${JSON.stringify(home.home)} }, store: hubStore({ home: ${JSON.stringify(home.home)}, ensure() {} }), log: () => {}, againMs: 50 })`
+  home.writeConfig({ server: 'http://localhost', token: 'x' })
+  const tailscale = fakeAgent(join(home.home, '..', 'tools'), 'stand-in', `console.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: ['127.0.0.1'] } }))})`)
+  const loop = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit', env: { ...process.env, LEGAN_HOME: home.home, LEGAN_TAILSCALE: tailscale, NODE_OPTIONS: WITH_ME } })
+  t.after(() => loop.kill('SIGKILL'))
+  await eventually(() => store.live(), 'the first hub')
+  const { pid } = store.live()
+  assert.equal(store.loop().pid, loop.pid)
+  process.kill(pid, 'SIGKILL')
+  await eventually(() => store.live() && store.live().pid !== pid, 'the hub to come back')
+  const next = store.live().pid
+  const gone = once(loop, 'exit')
+  loop.kill('SIGTERM')
+  assert.deepEqual(await gone, [0, null])
+  assert.deepEqual([alive(next), store.live(), store.loop()], [false, null, null])
+})
