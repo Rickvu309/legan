@@ -1,0 +1,10 @@
+metadata:
+  purpose: The page at /app/unsent, where a person sees and copies text that stayed in this browser at an address the app moved away from.
+layer: feature
+public: [Unsent.tsx]
+dependencies:
+  - app/src/design-system#signin
+  - app/src/lib/docs
+  - app/src/lib/remote#auth
+  - app/src/lib/remote#left
+max_public_names: 2

@@ -6,12 +6,23 @@ export const LIST = 'server/src/platform/products.json'
 export const STAGES = ['Available', 'Beta', 'In development']
 export const REST = '*'
 
+const LEGAN = 'Legan'
+const NAMED = /\{([^{}]*)\}/g
+
 const WORD = /^[a-z][a-z-]*$/
 const repeated = words => words.filter((word, i) => words.indexOf(word) !== i)
 
 export const readList = root => JSON.parse(readFileSync(join(root, LIST), 'utf8'))
 
-export function problemsIn({ site, onForEveryone, products }) {
+export const stepsIn = ({ steps, products }) => {
+  const named = text => text.replace(NAMED, (_, key) => {
+    const product = products.find(item => item.key === key)
+    return product.open ? product.name : LEGAN
+  })
+  return steps.map(({ who, text }) => ({ who: named(who), text: named(text) }))
+}
+
+export function problemsIn({ site, onForEveryone, products, steps }) {
   const problems = []
   const host = URL.canParse(site) ? new URL(site).host : ''
   if (site !== `https://${host}`) problems.push(`site is not an address like https://legan.app: ${site}`)
@@ -23,6 +34,11 @@ export function problemsIn({ site, onForEveryone, products }) {
   for (const word of repeated(pages)) problems.push(`two products own the pages under /${word}`)
   for (const word of [...keys, ...pages]) if (!WORD.test(word)) problems.push(`${word} is not a lowercase word`)
   if (products.filter(product => product.pages === REST && product.open).length !== 1) problems.push(`exactly one open product takes every page no other product names, written "pages": "${REST}"`)
+  if (!steps?.length) problems.push('steps is empty')
+  for (const { who, text } of steps ?? []) {
+    if (!who || !text) problems.push('every step needs who and text')
+    for (const [name, key] of `${who} ${text}`.matchAll(NAMED)) if (!keys.includes(key)) problems.push(`a step names ${name}, which is not the key of a product`)
+  }
   for (const product of products) {
     const say = text => problems.push(`${product.key}: ${text}`)
     if (!product.name || !product.line) say('needs a name and a line')
@@ -42,11 +58,13 @@ export function problemsIn({ site, onForEveryone, products }) {
 const literal = value => JSON.stringify(value, null, 2)
 const table = values => `[\n${values.map(value => `  ${JSON.stringify(value)},\n`).join('')}]`
 
-const full = ({ site, onForEveryone, products }) => `export const SITE = ${JSON.stringify(site)}
+const full = ({ site, onForEveryone, products, steps }) => `export const SITE = ${JSON.stringify(site)}
 
 export const ON_FOR_EVERYONE = ${literal(onForEveryone)}
 
 export const PRODUCTS = ${literal(products.map(product => ({ ...product, note: product.note ?? null, parts: product.parts ?? [] })))}
+
+export const STEPS = ${literal(stepsIn({ steps, products }))}
 
 export const lineOf = (product, on = ON_FOR_EVERYONE) => (product.fullLine && on[product.setting] ? product.fullLine : product.line)
 

@@ -133,14 +133,15 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
   const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
   const heard = telegramHeard(payload)
   const typed = m && origin === 'own' && isOwner(hook, m) && (message?.kind === 'text' || message?.kind === 'reply') ? message.text : null
+  const writtenAt = m?.date ? new Date(m.date * 1000) : null
   const route = typed === null ? 'work' : await conversation.route(hook.accountId, typed)
   return platform.db.tx(async tx => {
     const { decision, effect } = await decide(tx, platform, conversation, hook, update, message, route)
     const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && { ...heard, origin })
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')
     if (result.stored && decision.accountId) {
-      if (decision.status === 'processed' || (route === 'needs_claude' && decision.kind === 'text')) await conversation.hear(tx, decision.accountId, result.id, route)
-      else if (origin === 'outside' && decision.status === 'accepted') await conversation.hear(tx, decision.accountId, result.id, 'work')
+      if (decision.status === 'processed' || (route === 'needs_claude' && decision.kind === 'text')) await conversation.hear(tx, decision.accountId, result.id, route, writtenAt)
+      else if (decision.status === 'accepted') await conversation.hear(tx, decision.accountId, result.id, 'work', writtenAt)
     }
     return result
   })

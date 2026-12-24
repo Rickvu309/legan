@@ -55,6 +55,7 @@ test('work without AI names no account', () => {
 
 test('a run from before the rule has no reason, and a removed computer has no name', () => {
   assert.deepEqual(whyOf({ agent: 'claude' }, DESK), { what: 'Claude Code on Desk.', why: '' })
+  assert.deepEqual(whyOf({ agent: 'claude', work: { action: 'deliver', order: 'o', key: 'WO-1', attempt: 1 } }, DESK), { what: 'Pull request.', why: '' })
   assert.deepEqual(whyOf({ agent: 'claude', choice: choice() }, 'removed'), { what: 'Claude Code, t•••@k•••.com on a computer you removed.', why: 'You set this account for documents and decks.' })
 })
 

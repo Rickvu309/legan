@@ -9,6 +9,7 @@
 @import "../../../app/src/design-system/components/primitives/Stack/Stack.css";
 @import "../../../app/src/design-system/components/actions/Button/Button.css";
 @import "../../../app/src/design-system/components/navigation/Tabs/Tabs.css";
+@import "../../../app/src/design-system/components/data-display/Badge/Badge.css";
 @import "../../../app/src/design-system/components/data-display/Kbd/Kbd.css";
 @import "../../../app/src/design-system/components/data-display/CodeBlock/CodeBlock.css";
 @import "../../../app/src/design-system/components/feedback/Callout/Callout.css";

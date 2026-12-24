@@ -107,8 +107,8 @@ body.docs-sidebar-open { overflow: hidden; }
 .docs-body > * + * { margin-top: 16px; }
 .docs-body p, .docs-body li { color: var(--body); }
 .docs-body strong { color: var(--heading); font-weight: var(--weight-semibold); }
-.docs-body a:not([class]) { color: var(--accent-text); font-weight: var(--weight-medium); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent-text) 40%, transparent); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: text-decoration-color var(--docs-fast); }
-.docs-body a:not([class]):hover { text-decoration-color: currentColor; }
+.docs-body a:is(:not([class]), .mdx-link-external) { color: var(--accent-text); font-weight: var(--weight-medium); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent-text) 40%, transparent); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: text-decoration-color var(--docs-fast); }
+.docs-body a:is(:not([class]), .mdx-link-external):hover { text-decoration-color: currentColor; }
 .docs-body ul:not([class]), .docs-body ol:not([class]) { padding-left: 22px; }
 .docs-body ul:not([class]) { list-style: disc; }
 .docs-body ol:not([class]) { list-style: decimal; }

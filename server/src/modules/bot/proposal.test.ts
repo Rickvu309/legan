@@ -1,0 +1,374 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { testSignIn } from '../identity/index.ts'
+import { writePrompt } from './context.ts'
+import { AT, chat, CLAUDE } from './testing/chat.ts'
+import { QUESTION_CLOSED, QUESTION_EXPIRED } from './words.ts'
+
+const CUTS = 'I would cut:\n1. The history\n2. The proof'
+
+const need = (issue: string | null) => ({ id: `due:${issue}`, reason: 'due' as const, title: 'Client letter', key: issue, step: 'Finish it', issue })
+
+async function proposing(t: TestContext) {
+  const c = await chat(t, { ownRuns: true })
+  const computer = await c.computer('Office Mac', [CLAUDE], '1.0.0')
+  const taken: string[][] = []
+  c.handle.connect({ takeWork: async (_tx, _account, { keys }) => taken.push(keys) > 0 })
+  async function turn(text: string, when: Parameters<typeof c.write>[1] = {}) {
+    const id = await c.write(text, when)
+    c.at(1000)
+    await c.handle.look()
+    const [run] = await computer.poll()
+    assert.ok(run, 'nothing was claimed')
+    const use = async (name: string, args: object): Promise<string> => {
+      const res = await c.app.request(run.tools?.path ?? '', { method: 'POST', headers: { authorization: `Bearer ${run.tools?.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+      const { result } = (await res.json()) as { result: { content: { text: string }[]; isError?: boolean } }
+      return `${result.isError ? 'REFUSED: ' : ''}${result.content[0]?.text}`
+    }
+    const reply = async (words: string) => {
+      assert.equal(await computer.report(run, [{ type: 'started' }, { type: 'done', text: words, files: [] }]), 200)
+      await c.said()
+      c.at(1000)
+    }
+    return { id, run, use, reply, start: () => use('start_work', { messages: [id] }) }
+  }
+  async function propose(read?: (one: Awaited<ReturnType<typeof turn>>) => Promise<unknown>, channel?: string) {
+    const one = await turn('Cut the memo. Ask me first.', { ...(channel && { channel }) })
+    await read?.(one)
+    await one.reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
+  }
+  const item = (id: string, outside: boolean, more: object = {}) => c.records.createIssue(c.accountId, 'server:channels', { mutationId: `channels:${id}`, id, issue: { team: null, title: 'Client letter', description: '', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: AT.toISOString(), source: { kind: 'telegram', from: '@an_vn', name: null, message: id, at: AT.toISOString() }, outside, ...more } })
+  const doc = (id: string, more: object = {}) => c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: id, op: 'put', collection: 'documents', id, data: { title: 'Memo', body: [{ id: 'b1', type: 'p', text: 'Terms are 30 days.' }], ...more } }])
+  const handed = (keys: string[]) => c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys))
+  const said = (key: string, more: object) => c.handle.record(c.db, c.accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: 'About a client letter', content: { files: [] }, at: c.platform.clock.now(), ...more })
+  const notice = (key: string) => c.db.query("insert into bot_entries (id, account_id, key, channel, kind, subkind, author, origin, text, content, at, changed_at, own_only, reason) values ($1, $2, $1, 'email', 'notice', 'due', 'legan', 'legan', 'Your report is ready.', '{}', $3, $3, true, 'due')", [key, c.accountId, c.platform.clock.now()])
+  const kept = () => c.platform.logs.filter(line => line['event'] === 'bot.proposal_kept_back').map(line => line['why'])
+  return { ...c, kept, notice, computer, taken, turn, propose, item, doc, handed, say: said }
+}
+
+type Setup = Awaited<ReturnType<typeof proposing>>
+type Before = (c: Setup) => Promise<((one: Awaited<ReturnType<Setup['turn']>>) => Promise<unknown>) | void>
+
+const CLEAN: Record<string, Before> = {
+  'nothing else': async () => {},
+  'own work in “Now”, on a card and in a receipt': async c => {
+    await c.item('ISS-1', false)
+    c.work.needs = [need('ISS-1')]
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.say('result', { itemId: 'ISS-1', origin: 'outside' })
+  },
+  'an own item that it read, and a fact': async c => {
+    await c.item('ISS-1', false)
+    await c.write('Remember: I like short memos')
+    assert.match((await c.said()).join(), /^Remembered/)
+    return one => one.use('read_work', { id: 'ISS-1' })
+  },
+  'a memo that the person wrote by hand, read, found and on a card': async c => {
+    await c.doc('d-1')
+    await c.say('result', { itemId: 'd-1', origin: 'outside' })
+    return async one => {
+      assert.match(await one.use('read_work', { id: 'd-1' }), /30 days/)
+      await one.use('find_work', { words: 'memo' })
+    }
+  },
+}
+
+const TOUCHED: Record<string, Before> = {
+  'other work two answers earlier': async c => {
+    await c.item('ISS-1', true)
+    await c.say('result', { itemId: 'ISS-1', origin: 'outside' })
+    for (const text of ['How are you?', 'What day is it?']) await (await c.turn(text)).reply('Fine.')
+  },
+  'other work only in “Now”': async c => {
+    await c.item('ISS-1', true)
+    c.work.needs = [need('ISS-1')]
+  },
+  'work in “Now” that nobody can name': async c => void (c.work.needs = [need(null)]),
+  'a receipt for other work': async c => {
+    await c.item('ISS-1', true)
+    await c.say('receipt', { itemId: 'ISS-1' })
+  },
+  'a line without a record': async c => void (await c.say('old', {})),
+  'a fact that is not in own words': async c => {
+    const id = await c.write('Forwarded words', { origin: 'outside' })
+    c.at(6000)
+    await c.db.query("insert into bot_facts (id, account_id, entry_id, text, saved_at) values ('fact_1', $1, $2, 'Forwarded words', now())", [c.accountId, id])
+  },
+  'a note that it read in a project': async c => {
+    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'p', op: 'put', collection: 'projects', id: 'p-1', data: { name: 'Memo', status: 'active', files: [{ id: 'f1', name: 'a.txt', text: 'From a file' }] } }])
+    return one => one.use('read_work', { id: 'p-1' })
+  },
+  'a marked document that it read': async c => {
+    await c.doc('d-1', { outside: true })
+    return one => one.use('read_work', { id: 'd-1' })
+  },
+  'a marked document on a card': async c => {
+    await c.doc('d-1', { outside: true })
+    await c.say('result', { itemId: 'd-1', origin: 'outside' })
+  },
+  'the name of a file in its own item, also one that the person uploaded': async c => {
+    const { id } = await c.files.put(c.accountId, { name: 'plan.txt', body: Buffer.from('The plan'), source: 'upload' })
+    await c.item('ISS-1', false, { files: [{ fileId: id, name: 'plan.txt' }] })
+    return async one => assert.match(await one.use('read_work', { id: 'ISS-1' }), /plan\.txt/)
+  },
+  'the words of a file without a mark in its own item': async c => {
+    const { id } = await c.files.put(c.accountId, { name: 'plan.txt', body: Buffer.from('The plan'), source: 'run' })
+    assert.equal((await c.files.meta(c.accountId, id))?.outside, null)
+    await c.item('ISS-1', false, { files: [{ fileId: id, name: 'plan.txt' }] })
+    return async one => assert.match(await one.use('read_work', { id: 'ISS-1', file: id }), /The plan/)
+  },
+  'a message of someone else that names no work': async c => {
+    await c.write('Hello', { origin: 'outside' })
+    c.at(6000)
+  },
+  'an earlier line without a record that it found': async c => {
+    await c.say('old', {})
+    await c.db.query("update bot_entries set at = at - interval '1 day' where key = 'old'")
+    for (let n = 0; n < 100; n++) await c.say(`line${n}`, { ownOnly: true, text: 'Fine.' })
+    return one => one.use('find_messages', { words: 'client letter' })
+  },
+  'a turn that was lost once': async c => {
+    await c.turn('And the lease?')
+    c.at(61_000)
+    await c.runs.sweep()
+    await c.computer.beat()
+  },
+}
+
+for (const [what, before] of Object.entries(CLEAN)) test(`a proposal is handed over after ${what}`, async t => {
+  const c = await proposing(t)
+  await c.propose((await before(c)) ?? undefined)
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), /^Noted, and what you proposed goes with it\./)
+  await yes.reply('All right.')
+  assert.equal(c.taken.length, 1)
+  assert.match((await c.handed(c.taken.flat())) ?? '', /2\. The proof\n\nIs that fine\?/)
+})
+
+for (const [what, before] of Object.entries(TOUCHED)) test(`a proposal stays behind after ${what}`, async t => {
+  const c = await proposing(t)
+  await c.propose((await before(c)) ?? undefined)
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), /^Noted, but what you proposed can’t go with it\./)
+  await yes.reply('LEGAN_ASKS: What should I do, in one sentence?')
+  assert.deepEqual(c.taken, [], 'nothing starts when Legan asks for the whole request')
+  assert.equal(c.kept().length, 1)
+  const whole = await c.turn('Cut the history and the proof from the memo')
+  assert.match(await whole.start(), /^Noted, but/)
+  await whole.reply('All right.')
+  assert.equal(c.taken.length, 1, 'words that say it all still start')
+  assert.equal(await c.handed(c.taken.flat()), null)
+})
+
+test('a proposal whose own record is gone stays behind', async t => {
+  const c = await proposing(t)
+  await c.propose()
+  await c.db.query("update bot_entries set own_only = null where kind = 'question'")
+  assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, but/)
+  assert.deepEqual(c.kept(), ['no_record'])
+})
+
+for (const [what, statement] of [
+  ['the proposal', "delete from bot_entries where kind = 'question'"],
+  ['the answer to it', "delete from bot_entries where text = 'Yes, do that'"],
+  ['the conversation', 'delete from bot_entries'],
+] as const) test(`nothing is handed over once ${what} is deleted, and nobody else can ask for it`, async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const yes = await c.turn('Yes, do that')
+  await yes.start()
+  await yes.reply('All right.')
+  const keys = c.taken.flat()
+  assert.ok(await c.handed(keys))
+  assert.equal(await c.db.tx(tx => c.handle.proposed(tx, 'acc_other' as typeof c.accountId, keys)), null)
+  await c.db.query(statement)
+  assert.equal(await c.handed(keys), null)
+})
+
+test('a proposal stays behind when words of someone else joined the message it answers, also when that names own work', async t => {
+  const c = await proposing(t)
+  await c.write('Cut the memo.')
+  const key = (await c.db.query<{ key: string }>("select key from bot_entries where author = 'person'")).rows[0]?.key ?? ''
+  await c.handle.join(c.db, c.accountId, key, { text: 'More words', files: [], refs: ['telegram:1:2:900'], origin: 'outside', at: c.platform.clock.now() })
+  await c.item('ISS-1', false)
+  await c.handle.place(c.db, c.accountId, [key], 'ISS-1')
+  c.at(6000)
+  const ask = await c.turn('Ask me first.')
+  await ask.reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
+  assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, but/)
+})
+
+test('a proposal is handed over only while it is the last thing Legan said before the answer, and the person had seen it', async t => {
+  const c = await proposing(t)
+  const line = async (key: string) => void (await c.say(key, { ownOnly: true, text: 'Your report is ready.' }))
+  await c.propose()
+  await line('later')
+  c.at(1000)
+  const late = await c.turn('Yes, do that')
+  assert.match(await late.start(), /^Noted, but/)
+  assert.deepEqual(c.kept(), ['not_last_word'])
+  await late.reply('LEGAN_ASKS: What should I do, in one sentence?')
+
+  await c.propose()
+  const sentAt = c.platform.clock.now()
+  const early = await c.turn('Yes, do that', { writtenAt: new Date(sentAt.getTime() - 60_000) })
+  assert.match(await early.start(), /^Noted, but/, 'written before the question could be seen')
+  await early.reply('LEGAN_ASKS: What should I do, in one sentence?')
+
+  await c.propose()
+  const yes = await c.write('Yes, do that')
+  const waiting = (await c.db.query<{ id: string }>("select id from bot_turns where state = 'waiting'")).rows[0]?.id
+  await line(`turn:${waiting}:offline`)
+  const more = await c.turn('Please')
+  assert.match(await more.use('start_work', { messages: [yes, more.id] }), /goes with it\./, 'a line about this same answer does not count')
+  await more.reply('All right.')
+
+  await c.propose()
+  const first = await c.write('Yes, do that')
+  await line('between')
+  const next = await c.turn('Please')
+  assert.match(await next.use('start_work', { messages: [first, next.id] }), /^Noted, but/)
+})
+
+test('a proposal made on the page is not agreed to on Telegram, and one made on Telegram can be agreed to on the page', async t => {
+  const c = await proposing(t)
+  const again = 'LEGAN_ASKS: What should I do, in one sentence?'
+  await c.propose(undefined, 'app')
+  const away = await c.turn('Yes, do that', { channel: 'telegram' })
+  assert.match(await away.start(), /^Noted, but/)
+  await away.reply(again)
+
+  await c.propose(undefined, 'telegram')
+  const there = await c.turn('Yes, do that', { channel: 'app' })
+  assert.match(await there.start(), /goes with it\./)
+  await there.reply('All right.')
+  assert.deepEqual(c.kept(), ['not_last_word'])
+})
+
+test('a notice for another channel stands between a proposal and an answer on the page, and not one on Telegram', async t => {
+  const c = await proposing(t)
+  await c.propose(undefined, 'telegram')
+  await c.notice('one')
+  c.at(1000)
+  const there = await c.turn('Yes, do that', { channel: 'telegram' })
+  assert.match(await there.start(), /goes with it\./)
+  await there.reply('All right.')
+
+  await c.propose(undefined, 'telegram')
+  await c.notice('two')
+  c.at(1000)
+  assert.match(await (await c.turn('Yes, do that', { channel: 'app' })).start(), /^Noted, but/)
+})
+
+for (const [channel, starts] of [['telegram', 1], ['app', 0]] as const) test(`a “yes” in ${channel} after a notice for another channel starts ${starts ? 'the work' : 'nothing'}`, async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', true)
+  const one = await c.turn('Write a plan')
+  assert.match(await one.start(), /^Noted\./)
+  await one.use('read_work', { id: 'ISS-1' })
+  await one.reply('')
+  await c.notice('late')
+  c.at(1000)
+  await c.write('yes', { channel })
+  assert.equal(c.taken.length, starts)
+})
+
+async function asking(t: TestContext) {
+  const c = await proposing(t)
+  await c.item('ISS-1', true)
+  async function ask(text: string): Promise<string> {
+    const one = await c.turn(text, { channel: 'app' })
+    await one.start()
+    await one.use('read_work', { id: 'ISS-1' })
+    await one.reply('')
+    return open('step')
+  }
+  async function open(reason: string): Promise<string> {
+    const found = (await c.history()).findLast(entry => entry.kind === 'question' && entry.reason === reason)
+    assert.ok(found, `no question ${reason}`)
+    assert.equal(found.answer, null)
+    return found.id
+  }
+  async function pressed(to: string, { account = c.accountId, says = QUESTION_CLOSED } = {}): Promise<void> {
+    const before = await c.states()
+    c.at(1000)
+    await c.write('Do it', { channel: 'app', account, pressed: { to, is: 'yes' } })
+    const { rows } = await c.db.query<{ text: string }>('select text from bot_entries where account_id = $1 order by seq desc limit 1', [account])
+    assert.equal(rows[0]?.text, says)
+    assert.deepEqual(await c.states(), before, 'no turn begins, ends or is let go')
+    assert.equal((await c.db.query("select 1 from bot_turn_entries m join bot_entries e on e.id = m.entry_id where e.text = 'Do it'")).rowCount, 0)
+    assert.deepEqual(c.taken, [])
+  }
+  return { ...c, ask, open, pressed }
+}
+
+test('a button of an old question agrees to nothing while a proposal is open', async t => {
+  const c = await asking(t)
+  const old = await c.ask('Write a plan')
+  await c.propose(undefined, 'app')
+  const proposal = await c.open('turn')
+  await c.pressed(old)
+  assert.equal(await c.open('turn'), proposal)
+})
+
+test('a button of an old question lets no waiting message go, and the buttons of the open one do', async t => {
+  const c = await asking(t)
+  const old = await c.ask('Write a plan')
+  await (await c.turn('Never mind', { channel: 'app' })).reply('All right.')
+  for (const is of ['yes', 'no'] as const) {
+    await c.write('Old question', { channel: 'app' })
+    c.at(25 * 60 * 60_000)
+    await c.computer.beat()
+    await c.handle.look()
+    const wanted = await c.open('still_wanted')
+    const held = async () => (await c.db.query('select 1 from bot_turns where held_by = $1', [wanted])).rowCount
+    await c.pressed(old)
+    assert.deepEqual([await held(), await c.open('still_wanted')], [1, wanted])
+    await c.write(is, { channel: 'app', pressed: { to: wanted, is } })
+    assert.equal(await held(), 0)
+    assert.equal((await c.history()).find(entry => entry.id === wanted)?.answer, is)
+    c.at(1000)
+    await c.computer.beat()
+    await c.handle.look()
+    const [run] = await c.computer.poll()
+    assert.equal(run?.prompt.includes('Old question'), is === 'yes' || undefined)
+    if (run) assert.equal(await c.computer.report(run, [{ type: 'started' }, { type: 'done', text: 'Done.', files: [] }]), 200)
+  }
+})
+
+test('a button does nothing for an expired question, one without buttons, and one of another account', async t => {
+  const c = await asking(t)
+  const other = await testSignIn(c.app, c.platform, 'binh@khachhang.vn')
+  const step = await c.ask('Write a plan')
+  await c.pressed(step, { account: other.accountId })
+  assert.equal(await c.open('step'), step)
+  c.at(25 * 60 * 60_000)
+  await c.computer.beat()
+  await c.pressed(step, { says: QUESTION_EXPIRED })
+  await c.propose(undefined, 'app')
+  const proposal = await c.open('turn')
+  await c.pressed(proposal)
+  assert.equal(await c.open('turn'), proposal)
+})
+
+test('a “yes” on the page counts from the moment that the page showed the question', async t => {
+  const c = await asking(t)
+  c.at(400)
+  await c.ask('Write a plan')
+  const asked = c.platform.clock.now().getTime() - 1000
+  await c.write('yes', { channel: 'app', writtenAt: new Date(asked - 399) })
+  assert.deepEqual(c.taken, [])
+  await c.ask('Write a list')
+  const again = c.platform.clock.now().getTime() - 1000
+  await c.write('yes', { channel: 'app', writtenAt: new Date(again + 1) })
+  assert.equal(c.taken.length, 1)
+})
+
+test('a card for a document counts as someone else’s while a version of it is not judged', async t => {
+  const c = await proposing(t)
+  await c.doc('d-1')
+  await c.say('result', { itemId: 'd-1', origin: 'outside' })
+  const id = await c.write('And now?')
+  const clean = (unjudged: string[]) => c.db.tx(async tx => (await writePrompt(tx, { records: c.records, documents: { unjudged: async () => unjudged } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
+  assert.deepEqual([await clean([]), await clean(['d-1'])], [true, false])
+})

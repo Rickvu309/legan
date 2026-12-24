@@ -9,6 +9,7 @@ import { machines } from '../machines/index.ts'
 import { runs, type RunSettled } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
+import { messageBody, receiveApp } from './app/receive.ts'
 import { startChannels, type Registry } from './channel.ts'
 import { openRawEmail } from './email/adapter.ts'
 import { createHeld } from './email/held.ts'
@@ -82,7 +83,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
     answerInChat(platform, bots, conversation)
     tellPeople(platform, kinds, conversation)
-    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records })
+    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents) })
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()
@@ -115,6 +116,12 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
         for (const [, channel] of kinds.all()) channel.adapter.routes(app)
 
         app.get('/channels', async ctx => ctx.json(await accounts.state(await signedIn.requireAccount(ctx))))
+
+        app.post('/channels/app/messages', async ctx => {
+          const accountId = await signedIn.requireAccount(ctx)
+          const { stored: isNew } = await receiveApp(platform, conversation, stored, accountId, messageBody.parse(await ctx.req.json()))
+          return ctx.json({ stored: isNew }, isNew ? 201 : 200)
+        })
 
         app.post('/channels/email/senders', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)

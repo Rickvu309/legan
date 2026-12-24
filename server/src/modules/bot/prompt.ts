@@ -5,6 +5,8 @@ import { clockTime, fit, safeTitle, tokens } from './words.ts'
 export const CAPS = { rules: 500, now: 500, recent: 4000, found: 1000, facts: 1000 } as const
 
 const SMALLEST_MESSAGE = 60
+const MOST_OPEN = 5
+const OPEN_TOKENS = 300
 
 export type Own = { is: 'own'; id: string; at: Date; text: string }
 
@@ -17,6 +19,7 @@ export type TurnContext = {
   zone: string | null
   mayRead: boolean
   answering: readonly Own[]
+  open: readonly Own[]
   recent: readonly Past[]
   now: { at: Date; needs: readonly Need[] } | null
   found: readonly Past[]
@@ -32,6 +35,8 @@ export const rulesOf = (questionPrefix: string, mayRead: boolean): string => [
   mayRead
     ? 'With find_work, read_work and find_messages you can look up the person’s work and this conversation. Look before you say what is in a piece of work. If you don’t have these tools, say that you can’t look now.'
     : 'You can’t open the person’s work or older messages, because the person turned that off in Legan’s settings. If you need it, say so.',
+  'To start new work, or to add to an open item, call start_work or continue_work with the ids of the person’s messages that ask for it. Do it only when they ask for work, not for an answer you can give here. Legan does it when your answer ends and tells the person, so never announce it yourself. If you must ask something first, ask, and call neither.',
+  'If the person asks you to remember something for later, call save_fact.',
   'Write no web or mail address that the person did not write. Legan takes it out.',
   `To ask the person something, end with one line that starts with ${questionPrefix} followed by your question.`,
 ].join('\n')
@@ -51,16 +56,9 @@ function newestThatFit(parts: readonly string[], cap: number): string[] {
   return kept
 }
 
-function firstThatFit(lines: readonly string[], cap: number): string {
-  const kept: string[] = []
-  let left = cap
-  for (const line of lines) {
-    left -= tokens(line) + 1
-    if (left < 0) break
-    kept.push(line)
-  }
-  return kept.join('\n')
-}
+const NO_YES = 'If a message under “Answer these now” does nothing but agree to one of your messages whose words are left out, don’t propose it again: ask the person to write what they want done in one full sentence. A question, or a request that says on its own what to do, you handle as always.'
+
+export const factLine = (fact: string): string => `- ${fact.split('\n').map(line => line.trim()).filter(Boolean).join('\n  ')}`
 
 export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
   const when = (at: Date) => clockTime(at, context.at, context.zone)
@@ -73,20 +71,21 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
   }
   const mostAnswered = Math.floor(CAPS.recent / SMALLEST_MESSAGE)
   const answered = context.answering.slice(-mostAnswered)
-  const share = Math.floor(CAPS.recent / Math.max(answered.length, 1)) - SMALLEST_MESSAGE / 2
+  const share = Math.floor((CAPS.recent - context.open.slice(-MOST_OPEN).length * (OPEN_TOKENS + SMALLEST_MESSAGE)) / Math.max(answered.length, 1)) - SMALLEST_MESSAGE / 2
   const answering = answered.map(said => own(said, share))
-  const left = CAPS.recent - answering.reduce((sum, part) => sum + tokens(part) + 1, 0)
+  const open = context.open.slice(-MOST_OPEN).map(said => own(said, OPEN_TOKENS))
+  const left = CAPS.recent - [...answering, ...open].reduce((sum, part) => sum + tokens(part) + 1, 0)
   const recent = newestThatFit(context.recent.map(past => shown(past, CAPS.recent / 4)), left)
   const found = newestThatFit(context.found.map(past => shown(past, CAPS.found / 4)), CAPS.found)
-  const facts = firstThatFit(context.facts.map(fact => `- ${fact}`), CAPS.facts)
   const now = context.now && nowWithin(context.now.needs, CAPS.now - SMALLEST_MESSAGE)
   const older = context.answering.length - answered.length
   return [
     rulesOf(context.questionPrefix, context.mayRead),
     context.now ? `Now, as of ${when(context.now.at)}:\n${mark('the person’s work', now || 'Nothing is working, and nothing waits for the person.')}` : 'Now: Legan can’t read the person’s work at the moment.',
-    facts && `What the person asked you to remember:\n${facts}`,
-    recent.length && `Earlier in this conversation, oldest first:\n${recent.join('\n')}`,
+    context.facts.length && `What the person asked you to remember, in their own words. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
+    recent.length && `Earlier in this conversation, oldest first:${context.recent.some(past => past.is === 'named') ? ` ${NO_YES}` : ''}\n${recent.join('\n')}`,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
+    open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
     `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}\n${answering.join('\n')}`,
   ].filter(Boolean).join('\n\n')
 }

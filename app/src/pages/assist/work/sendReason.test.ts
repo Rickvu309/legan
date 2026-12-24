@@ -28,6 +28,11 @@ test('uploads in flight block sending and are counted', () => {
   assert.deepEqual(hosted({ files: [{ state: 'uploading' }] }), { text: 'Uploading 1 file…', blocked: true })
 })
 
+test('work the server won’t start is blocked with its reason, and work that waits says why and can be sent', () => {
+  assert.deepEqual(hosted({ will: { waiting: null, refused: { text: 'That computer can’t use this account.' } } }), { text: 'That computer can’t use this account.', action: 'choose', blocked: true })
+  assert.deepEqual(hosted({ will: { waiting: { text: 'Studio Mac is paused.' }, refused: null } }), { text: 'Studio Mac is paused.', blocked: false })
+})
+
 test('a failed upload is named before uploads in flight', () => {
   assert.equal(hosted({ files: [{ state: 'uploading' }, { state: 'failed' }] })!.text, '1 file couldn’t upload. Remove it to send.')
 })

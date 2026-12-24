@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
+import { PRODUCTS } from '../products.mjs'
 
 export const TABS = [
   { id: 'docs', label: 'Docs', base: '/' },
@@ -123,7 +124,7 @@ export function buildTree(entries) {
         else add(item)
       }
       const index = folder.pages.get('index')
-      const title = folder.meta?.title ?? index?.frontmatter.title ?? titleCase(slug ?? tab.label)
+      const title = PRODUCTS.find(product => product.key === folder.meta?.product)?.name ?? folder.meta?.title ?? index?.frontmatter.title ?? titleCase(slug ?? tab.label)
       return { type: 'folder', name: slug ?? tab.id, title, depth, children }
     }
     const root = build(tab.id, 0)

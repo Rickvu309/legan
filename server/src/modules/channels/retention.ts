@@ -2,6 +2,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Platform } from '../../platform/index.ts'
 import { STRANGER_TOPIC } from './email/stranger.ts'
+import { clearInbound } from './forget.ts'
 import { HELD_DAYS, STORED_DAYS, STRANGER_ADDRESS_DAYS } from './limits.ts'
 import { NOTICE_TOPIC } from './process.ts'
 import { lockRawFile, RAW_MAIL_FOLDER, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
@@ -28,20 +29,7 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
       const { rows } = await tx.query<{ raw_file_key: string | null }>(`select raw_file_key from channels_inbound where id = $3 and ${EXPIRED} for update skip locked`, [heldBefore, storedBefore, id])
       const row = rows[0]
       if (!row) return null
-      let file = false
-      if (row.raw_file_key) {
-        await lockRawFile(tx, row.raw_file_key)
-        const shared = await tx.query('select 1 from channels_inbound where raw_file_key = $1 and id <> $2 limit 1', [row.raw_file_key, id])
-        if (!shared.rowCount) {
-          await files.remove(row.raw_file_key)
-          file = true
-        }
-      }
-      await tx.query(
-        `update channels_inbound set payload = '{}', raw_file_key = null, sender = null, fingerprint = null, outcome = outcome - 'notes', text_deleted_at = $2 where id = $1`,
-        [id, now],
-      )
-      return { file }
+      return clearInbound(tx, files, { id, ...row }, now)
     })
     if (!removed) return
     deleted.inbound++

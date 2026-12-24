@@ -1,5 +1,6 @@
 import type { SyncedKey } from '../../../../shared/index.ts'
 import { fromServer } from '../feed.ts'
+import { isData } from './stored.ts'
 import { FOLDS, MIRRORS, NEWEST_FIRST, ORDER, SYNCED, VALUES } from './keys.ts'
 
 export type Data = Record<string, unknown>
@@ -12,7 +13,7 @@ type Timed = { id: string; at?: unknown } & Data
 
 export const rk = (collection: string, id: string): string => `${collection}\u0000${id}`
 
-export const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
+export { isData } from './stored.ts'
 
 export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true

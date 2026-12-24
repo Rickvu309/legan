@@ -1,3 +1,5 @@
+import type { RichBlock } from './drawing.ts'
+
 export const TELEGRAM_DOWNLOAD_LIMIT = 20 * 1024 * 1024
 export const TELEGRAM_UPLOAD_LIMIT = 50 * 1024 * 1024
 
@@ -5,17 +7,21 @@ export class TelegramError extends Error {
   readonly definite: boolean
   readonly status: number | null
   readonly retryAfterMs: number | null
-  constructor(message: string, definite: boolean, status: number | null, retryAfterMs: number | null = null) {
+  readonly why: string | null
+  constructor(message: string, definite: boolean, status: number | null, retryAfterMs: number | null = null, why: string | null = null) {
     super(message)
     this.name = 'TelegramError'
     this.definite = definite
     this.status = status
     this.retryAfterMs = retryAfterMs
+    this.why = why
   }
 }
 
 export type TelegramApi = {
   sendMessage(chatId: number, text: string, replyTo: number | null): Promise<number>
+  sendBlocks(chatId: number, blocks: readonly RichBlock[], replyTo: number | null): Promise<number>
+  sendTyping(chatId: number): Promise<void>
   sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption: string, replyTo: number | null): Promise<number>
   getFile(fileId: string): Promise<{ path: string; size: number | null }>
   download(path: string): Promise<Uint8Array>
@@ -33,6 +39,8 @@ const retryAfterMs = (answer: Answer | null): number | null => {
   const seconds = answer?.parameters?.retry_after
   return typeof seconds === 'number' && seconds > 0 ? seconds * 1000 : null
 }
+
+const whyOf = (answer: Answer | null): string | null => answer?.description?.replace(/["“][^]*["”]/, '“…”').slice(0, 200) ?? null
 
 const reply = (replyTo: number | null) => (replyTo === null ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } })
 
@@ -52,12 +60,18 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
       throw new TelegramError(`Telegram ${method} ${timedOut ? 'did not answer' : 'could not be reached'}`, !timedOut && isRefused(error), null)
     }
     const answer = (await response.json().catch(() => null)) as Answer | null
-    if (!answer?.ok) throw new TelegramError(`Telegram ${method} refused with ${response.status}`, response.status < 500, response.status, retryAfterMs(answer))
+    if (!answer?.ok) throw new TelegramError(`Telegram ${method} refused with ${response.status}`, response.status < 500, response.status, retryAfterMs(answer), whyOf(answer))
     return answer.result
   }
   return {
     async sendMessage(chatId, text, replyTo) {
       return messageId(await call('sendMessage', JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...reply(replyTo) }), { 'content-type': 'application/json' }))
+    },
+    async sendBlocks(chatId, blocks, replyTo) {
+      return messageId(await call('sendRichMessage', JSON.stringify({ chat_id: chatId, rich_message: { blocks, skip_entity_detection: true }, ...reply(replyTo) }), { 'content-type': 'application/json' }))
+    },
+    async sendTyping(chatId) {
+      await call('sendChatAction', JSON.stringify({ chat_id: chatId, action: 'typing' }), { 'content-type': 'application/json' })
     },
     async sendDocument(chatId, file, caption, replyTo) {
       const form = new FormData()

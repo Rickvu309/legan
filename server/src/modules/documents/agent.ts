@@ -35,7 +35,7 @@ export const FILE_FOR: Readonly<Record<DocumentKind, string>> = { document: 'rep
 export const READ_BACK_FILES: readonly string[] = [FILE_FOR.document, FILE_FOR.deck, TEMPLATE_FILE]
 
 export const REFERENCE_LIMIT = 5
-const REFERENCE_FOLDER = 'reference'
+export const REFERENCE_FOLDER = 'reference'
 const REFERENCE_BYTES = LIMITS.deckJsonBytes
 const READ_BACK_BYTES: Readonly<Record<DocumentKind, number>> = { document: LIMITS.markdownBytes, deck: LIMITS.deckJsonBytes }
 const EXTENSION: Readonly<Record<DocumentKind, string>> = { document: '.md', deck: '.json' }
@@ -227,8 +227,12 @@ function firstTitle(content: VersionContent): string {
   return ''
 }
 
+export const fileText = async (content: Exclude<VersionContent, { design: unknown }>): Promise<string> => ('slides' in content ? deckToJson({ slides: content.slides }) : writeReport(content.body))
+
 const RUN_TIME = 'run_'.length + 10
-const startedAfter = (one: string, other: string): boolean => one.slice(0, RUN_TIME) > other.slice(0, RUN_TIME)
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+export const startOf = (runId: string): Date => new Date(Array.from(runId.slice('run_'.length, RUN_TIME)).reduce((time, digit) => time * 32 + CROCKFORD.indexOf(digit), 0))
+export const startedAfter = (one: string, other: string): boolean => one.slice(0, RUN_TIME) > other.slice(0, RUN_TIME)
 
 const wordsOf = (issue: Issue | null): string[] => [issue?.title, issue && 'description' in issue ? issue.description : null].filter(text => typeof text === 'string')
 
@@ -514,8 +518,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const textOf = async ({ content }: DocState): Promise<string> => {
-    if ('slides' in content) return deckToJson({ slides: content.slides })
-    if ('body' in content) return writeReport(content.body)
+    if (!('design' in content)) return fileText(content)
     const slides = (await decks.outline(content.design)).map(({ title, texts, notes }) => ({ title, texts, notes }))
     return JSON.stringify({ slides }, null, 2) + '\n'
   }

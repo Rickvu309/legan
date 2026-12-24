@@ -31,7 +31,7 @@ const cameAs = (m: Message): NonNullable<Notice['came']> => [
 const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex')
 
 const fingerprintOf = (m: Message, addressed: string | null): string =>
-  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, sha256(a.body)])])))
+  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
 
 export function newestInChat(db: Platform['db'], records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
   return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {
@@ -59,8 +59,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const paths = inputPaths(m.attachments.map(f => f.name))
     const out: Attached[] = []
     for (const [index, file] of m.attachments.entries()) {
-      const ref = await stored.put(claim.accountId, { name: file.name, body: file.body, source: 'channel', idempotencyKey: file.key })
-      out.push({ fileId: ref.id, name: ref.name, path: paths[index] ?? `inputs/${ref.name}` })
+      const { id: fileId, name } = 'fileId' in file ? { id: file.fileId, name: file.name } : await stored.put(claim.accountId, { name: file.name, body: file.body, source: 'channel', idempotencyKey: file.key })
+      out.push({ fileId, name, path: paths[index] ?? `inputs/${name}` })
     }
     return out
   }

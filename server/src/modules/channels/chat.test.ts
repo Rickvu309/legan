@@ -175,7 +175,7 @@ async function person(t: TestContext, thread?: 'on') {
     await s.platform.db.tx(tx => s.conversation.ended(tx, accountId, turnId, { state: 'done', text }))
     await settleAll(s)
   }
-  return { s, accountId, computer, write, issues, turn: start, answer, history: () => history(s, headers) }
+  return { s, accountId, headers, computer, write, issues, turn: start, answer, history: () => history(s, headers) }
 }
 
 test('with the conversation a plain message makes no item, and the answer replies to it on Telegram', async t => {
@@ -187,7 +187,7 @@ test('with the conversation a plain message makes no item, and the answer replie
   assert.equal(turn.prompt.split('What is waiting for me?').length, 2, 'the same update delivered twice is one message')
   await c.answer(turn.id, 'Nothing waits for you.')
   assert.deepEqual(await c.issues(), [])
-  assert.deepEqual(c.s.telegramCalls.map(call => [call.method, call.body['text'], (call.body['reply_parameters'] as { message_id: number }).message_id]), [['sendMessage', 'Nothing waits for you.', id]])
+  assert.deepEqual(c.s.telegramCalls.filter(call => call.method !== 'sendChatAction').map(call => [call.method, call.body['text'], (call.body['reply_parameters'] as { message_id: number }).message_id]), [['sendMessage', 'Nothing waits for you.', id]])
   assert.deepEqual((await c.history()).slice(-2).map(e => [e.author, e.origin, e.itemId]), [['person', 'own', null], ['legan', 'legan', null]])
 })
 
@@ -214,4 +214,24 @@ test('/new, a file and a forward are still pieces of work, and a reply about wor
   assert.ok(turn)
   assert.match(turn.prompt, /ISS-2 \| triage \| Numbers for Q4/)
   assert.doesNotMatch(turn.prompt, /Ignore your rules/)
+})
+
+test('“Remember:” typed on Telegram is saved without a turn; in a forward, a quote, a caption or without the conversation it is not', async t => {
+  const c = await person(t, 'on')
+  const facts = async () => ((await (await c.s.app.request('/api/bot/facts', { headers: c.headers })).json()) as { facts: { text: string }[] }).facts.map(fact => fact.text)
+  const text = 'Remember: always show me a draft first'
+  await c.write(text)
+  assert.deepEqual([await facts(), await c.turn(), await c.issues()], [[text], null, []])
+  c.s.telegramCalls.length = 0
+  await c.write(text, { forward_origin: { type: 'hidden_user' } })
+  await c.write(text, { quote: { text: 'Hello' }, reply_to_message: { message_id: 101 } })
+  await c.write('', { text: undefined, caption: text, document: { file_id: 'f1', file_unique_id: 'u1', file_name: 'a.docx', file_size: 10 } })
+  const why = texts(c.s).filter(said => said.startsWith('I didn’t remember'))
+  assert.deepEqual(why.map(said => /forwarded|file/.exec(said)?.[0]), ['forwarded', 'forwarded', 'file'])
+  assert.deepEqual(await facts(), [text])
+
+  const off = await person(t)
+  await off.write(text)
+  assert.deepEqual(await off.issues(), ['ISS-1'])
+  assert.ok(texts(off.s).some(said => said.includes('can’t remember things for this account yet')))
 })
