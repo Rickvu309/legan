@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { readCalls } from '../core/call-log.mjs'
 import { chatStep, doChat } from './chat.mjs'
 import { logCall, readTool, setMode } from './state.mjs'
 import { doWork, logTo, workStep } from './work.mjs'
 
 const PEOPLE = {
   owner: { email: 'owner@stock-room.test', orgId: '00000000-0000-4000-8000-000000000001', orgName: 'Stock Room', subscriptionType: 'max' },
+  partner: { email: 'partner@stock-room.test', orgId: '00000000-0000-4000-8000-000000000001', orgName: 'Stock Room', subscriptionType: 'max' },
   other: { email: 'someone.else@stock-room.test', orgId: '00000000-0000-4000-8000-000000000002', orgName: 'Another Shop', subscriptionType: 'pro' },
 }
 const home = process.env.STAND_IN_HOME
@@ -34,7 +35,7 @@ function auth(action) {
     process.exitCode = 1
     return
   }
-  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', ...PEOPLE[mode === 'changed' ? 'other' : 'owner'], loginExpiresAt: mode === 'expired' ? new Date(Date.now() - 3_600_000).toISOString() : null }, null, 2))
+  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', ...PEOPLE[mode === 'changed' ? 'other' : process.env.STAND_IN_PERSON || 'owner'], loginExpiresAt: mode === 'expired' ? new Date(Date.now() - 3_600_000).toISOString() : null }, null, 2))
 }
 
 function refused(prompt) {
@@ -74,7 +75,6 @@ function chat(step, prompt) {
 const OLD = '2.1.320'
 const VERSION = process.env.STAND_IN_CLAUDE_VERSION || '2.1.347'
 const stand = () => import('../../acceptance/agent.mjs')
-const logged = () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])
 
 if (args[0] === 'auth' && real) spawn(real, args, { stdio: 'inherit' }).on('close', code => process.exit(code ?? 1))
 else if (args[0] === 'auth') auth(args[1])
@@ -83,7 +83,7 @@ else {
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
   const prompt = Buffer.concat(chunks).toString('utf8')
-  const found = workStep(prompt, valueOf('--resume'), logged())
+  const found = workStep(prompt, valueOf('--resume'), readCalls(calls))
   if (mode === 'expired' || mode === 'signed_out') refused(prompt)
   else if (found) work(found, prompt)
   else if (chatStep(prompt)) await chat(chatStep(prompt), prompt)

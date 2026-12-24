@@ -2,7 +2,7 @@ import type { Need as Listed } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { safeTitle, short } from './words.ts'
+import { fit, safeTitle, short, tokens } from './words.ts'
 
 export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string }
 
@@ -45,4 +45,12 @@ function groupsOf(needs: readonly Need[], bullet: string, most: number): string[
 export function nowText(needs: readonly Need[] | null): string {
   if (!needs) return 'I can’t read your work right now. Open Legan to see it.'
   return groupsOf(needs, '•', MOST_SHOWN).join('\n\n') || 'Nothing is working, and nothing waits for you.'
+}
+
+export function nowWithin(needs: readonly Need[], cap: number): string {
+  for (let most = MOST_SHOWN; most > 1; most--) {
+    const text = groupsOf(needs, '-', most).join('\n')
+    if (tokens(text) <= cap) return text
+  }
+  return fit(groupsOf(needs, '-', 1).join('\n'), cap)
 }

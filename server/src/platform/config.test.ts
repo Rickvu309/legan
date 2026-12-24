@@ -65,9 +65,9 @@ test('an address without http or https is refused, because its origin reads as n
   }
 })
 
-test('jobs follow the one rule only when ROUTER says on, and a misspelt value is refused', () => {
-  assert.deepEqual([loadConfig(base).router, loadConfig({ ...base, ROUTER: 'on' }).router], [false, true])
-  assert.throws(() => loadConfig({ ...base, ROUTER: 'On' }), /ROUTER/)
+test('jobs follow the one rule unless ROUTER says off, and a misspelt value is refused', () => {
+  assert.deepEqual([loadConfig(base).router, loadConfig({ ...base, ROUTER: 'off' }).router], [true, false])
+  assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {
@@ -86,6 +86,14 @@ test('the workspaces that may build, those that may try Windows and those that m
       assert.throws(() => loadConfig({ ...base, [name]: wrong }), (error: Error) => error.message.includes(`${name}: must be workspace ids`) && !error.message.includes(wrong))
     }
   }
+})
+
+test('the conversation is off unless BOT_THREAD says so, its list holds workspace ids, and a wrong entry stops the server without showing it', () => {
+  const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  assert.deepEqual(loadConfig(base).bot, { thread: 'off', accounts: new Set() })
+  assert.deepEqual(loadConfig({ ...base, BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: ` ${one}, ${two},` }).bot, { thread: 'list', accounts: new Set([one, two]) })
+  assert.throws(() => loadConfig({ ...base, BOT_THREAD: 'On' }), /BOT_THREAD/)
+  assert.throws(() => loadConfig({ ...base, BOT_THREAD_ACCOUNTS: 'owner@example.com' }), (error: Error) => /BOT_THREAD_ACCOUNTS: must be workspace ids/.test(error.message) && !error.message.includes('owner@'))
 })
 
 const hub = (env: Record<string, string>) => {

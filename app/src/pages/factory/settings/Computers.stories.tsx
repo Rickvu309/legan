@@ -324,7 +324,7 @@ export const ReadyNoRepository: Story = {
     await expect(rowOf(ready(canvasElement), 'Safety sandbox')).toHaveTextContent('Not known yet on Studio Mac')
     await userEvent.click(ready(canvasElement).getByRole('button', { name: 'Add repository, Repository' }))
     const how = within(await screen.findByRole('dialog', { name: 'Add repository' }))
-    await expect(how.getByText(/repo add \. --online-check "npm ci" --check "npm test"/)).toBeInTheDocument()
+    await expect(how.getByText(/repo add \. --install "npm ci" --check "npm test"/)).toBeInTheDocument()
     await expect(how.queryByText(/Properties/)).toBeNull()
   },
 }

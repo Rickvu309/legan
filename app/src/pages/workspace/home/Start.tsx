@@ -4,6 +4,7 @@ import { documentMark } from '../../../lib/documentMark.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
+import { ConnectComputer } from '../../settings/lists.tsx'
 import { useDocumentView } from '../documents/index.ts'
 import { HomeSection } from './Section.tsx'
 
@@ -28,7 +29,6 @@ function SampleCard({ doc }: { doc: Doc }) {
 export function Start({ onHide }: { onHide: () => void }) {
   const documents = useStore(s => s.documents)
   const samples = documents.filter(doc => doc.sample).toSorted((a, b) => Number(a.kind === 'deck') - Number(b.kind === 'deck'))
-  const { ConnectComputer } = actions
   return (
     <HomeSection title="Get started" actions={<ActionMenu label="Open menu" size="md" align="end" width={180} items={[{ id: 'hide', label: 'Hide section', icon: 'homeHide', onSelect: onHide }]} />}>
       {!!samples.length && (
@@ -38,7 +38,7 @@ export function Start({ onHide }: { onHide: () => void }) {
           <DocumentCardGrid plain label="Samples" className="home-pins">{samples.map(doc => <SampleCard key={doc.id} doc={doc} />)}</DocumentCardGrid>
         </div>
       )}
-      {ConnectComputer && <ConnectComputer>{(connected, computer) => <>
+      <ConnectComputer>{(connected, computer) => <>
         <div className="home-start-part home-start-computer">
           <h3>{connected ? 'Your computer' : 'Connect your computer'}</h3>
           {computer}
@@ -50,7 +50,7 @@ export function Start({ onHide }: { onHide: () => void }) {
             <Button kind="primary" onClick={() => actions.newIssue?.()}>New issue<EmptyChord keys={['C']} /></Button>
           </div>
         )}
-      </>}</ConnectComputer>}
+      </>}</ConnectComputer>
     </HomeSection>
   )
 }

@@ -116,6 +116,11 @@ export type PlanItem = {
   state: string
 }
 
+export type PlanLimit = {
+  window?: string
+  resetsAt?: string
+}
+
 export type SessionRun = {
   id: string
   requestId?: string
@@ -129,6 +134,7 @@ export type SessionRun = {
   sessionId?: string
   error?: string
   reason?: string
+  limit?: PlanLimit
   costUsd?: number
   durationMs?: number
   agentDurationMs?: number
@@ -137,6 +143,7 @@ export type SessionRun = {
   notKept?: true
   unchecked?: true
   continued?: true
+  startedFrom?: string
   tokens?: unknown
 }
 

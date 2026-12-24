@@ -1,0 +1,184 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentSession, Block, Doc, DocumentVersion, SessionActivity, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
+import { update } from '../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+
+export default {
+  title: 'Pages/Result card checks',
+  id: 'pages-result-checks',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+type Story = StoryObj
+
+const MEMO = 'Harbor Point handover memo'
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+const block = (type: string, id: string, text: string) => ({ type, id, text }) as Block
+const TEXT = [block('h1', 'c1', 'Handover'), block('p', 'c2', 'The north building can open on 6 March. The lift certificate is the one open item.')]
+
+const DATE: VersionCheck = { says: 'Confirm the 6 March handover with the builder.', where: 'Next steps', source: 'Site message, 12 Jan', quote: 'We can hand over on 6 March if the lift passes.' }
+const COST: VersionCheck = { says: 'The two files give different totals for the lobby.', where: 'Costs', source: 'Budget.xlsx, row 14', quote: '' }
+const OWNER: VersionCheck = { says: 'No source says who pays for the move.', where: '', source: 'Not in the attached files', quote: '' }
+const EIGHT = [DATE, COST, OWNER, ...['the parking count', 'the tenant list', 'the insurance date', 'the cleaning contract', 'the opening hours'].map((what): VersionCheck => ({ says: `Check ${what} before sending.`, where: 'Appendix', source: 'Site notes', quote: '' }))]
+const VIETNAMESE: VersionCheck[] = [
+  { says: 'Xác nhận lại ngày bàn giao toà nhà phía bắc với đơn vị thi công, vì biên bản họp và thư của ban quản lý ghi hai ngày khác nhau.', where: 'Các bước tiếp theo và người chịu trách nhiệm', source: 'Biên bản họp ban quản lý toà nhà Harbor Point ngày 12 tháng 1', quote: 'Chúng tôi có thể bàn giao vào ngày 6 tháng 3 nếu thang máy được nghiệm thu đúng hạn và giấy chứng nhận được cấp trước cuối tháng 2.' },
+  { says: 'Tệp nguồn có tên rất dài và không có dấu cách.', where: '', source: 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKy2026.pdf', quote: '' },
+]
+
+function result(checks: VersionChecks | null, title = MEMO, body = TEXT) {
+  return page('/workbench/story-checks', {
+    setup: () => update(s => {
+      const run = 'run-checks', id = `doc-${run}`
+      const say = (type: 'prompt' | 'response', at: string, text: string): SessionActivity => ({ id: `${run}-${type}`, runId: run, at, type, body: text })
+      return {
+        documents: [{ id, title, body, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(1), updatedBy: 'legan' } as Doc, ...s.documents],
+        documentVersions: [{ id: `ver_${id}_1`, document: id, kind: 'document', n: 1, rev: 1, by: 'legan', run, reason: 'agent', applied: true, title, bytes: 900, restoredFrom: null, at: ago(1), checks } as DocumentVersion, ...(s.documentVersions ?? [])],
+        agentSessions: [{
+          id: 'story-checks', issue: null, document: id, documents: [id], project: null, title, creator: s.session.me, createdAt: ago(4), seenAt: ago(1), agent: 'claude', sessionId: null, plan: null, folder: 'work-checks',
+          activities: [say('prompt', ago(4), 'Write a memo on the handover for the board.'), say('response', ago(1), 'The memo is ready.')],
+          runs: [{ id: run, state: 'done', startedAt: ago(4), endedAt: ago(1), agent: 'claude', model: 'sonnet' }],
+        } satisfies AgentSession, ...s.agentSessions],
+      }
+    }),
+    beforeEach: () => localStorage.removeItem('legan.split.work-session'),
+  })
+}
+
+const ran = (...entries: VersionCheck[]): VersionChecks => ({ ran: true, entries })
+const cardIn = async (root: HTMLElement, title = MEMO) => within(root).findByRole('article', { name: new RegExp(`^${title}`) })
+const points = (card: HTMLElement) => [...card.querySelectorAll('.ses-checks > ul > li')]
+
+export const ThreeChecks: Story = {
+  ...result(ran(DATE, COST, OWNER)),
+  name: 'Result lists what to check, and shows the source text on request',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement), c = within(card)
+    await expect(c.getByRole('heading', { name: 'Check before sending' })).toBeVisible()
+    await expect(points(card)).toHaveLength(3)
+    await expect(c.queryByRole('button', { name: /^Show/ })).toBeNull()
+    await expect(c.getByText('Not in the attached files')).toBeVisible()
+    await expect(c.getByRole('button', { name: `Download ${MEMO}` })).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^Export/ })).toBeNull()
+    const source = c.getByRole('button', { name: 'Next steps: Site message, 12 Jan' })
+    await userEvent.click(source)
+    await expect(c.getByText(`“${DATE.quote}”`)).toBeVisible()
+    await expect(source).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(source)
+    await expect(c.queryByText(`“${DATE.quote}”`)).toBeNull()
+    await fireEvent.click(c.getByText(OWNER.says))
+    await expect(card).not.toHaveAttribute('aria-current')
+  },
+}
+
+export const OneCheck: Story = {
+  ...result(ran(COST)),
+  name: 'Result with one point to check',
+  play: async ({ canvasElement }) => {
+    await expect(points(await cardIn(canvasElement))).toHaveLength(1)
+  },
+}
+
+export const EightChecks: Story = {
+  ...result(ran(...EIGHT)),
+  name: 'Result shows three of eight points, then all of them',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement), c = within(card)
+    await expect(points(card)).toHaveLength(3)
+    await userEvent.click(c.getByRole('button', { name: 'Show all 8' }))
+    await expect(points(card)).toHaveLength(8)
+    await userEvent.click(c.getByRole('button', { name: 'Show fewer' }))
+    await expect(points(card)).toHaveLength(3)
+  },
+}
+
+export const NothingToFlag: Story = {
+  ...result(ran()),
+  name: 'Result says when the check found nothing',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement)
+    await expect(within(card).getByText('Legan found nothing to flag.')).toBeVisible()
+    await expect(points(card)).toHaveLength(0)
+  },
+}
+
+export const DidNotRun: Story = {
+  ...result({ ran: false }),
+  name: 'Result says when the check did not run',
+  play: async ({ canvasElement }) => {
+    const c = within(await cardIn(canvasElement))
+    await expect(c.getByText('The check didn’t run. Compare the file with your sources before sending.')).toBeVisible()
+    await expect(c.queryByText('Legan found nothing to flag.')).toBeNull()
+  },
+}
+
+export const ExportOff: Story = {
+  ...result(ran(DATE)),
+  name: 'Result with points to check offers no download when export is off',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement), c = within(card)
+    await expect(c.getByRole('button', { name: `Download ${MEMO}` })).toBeVisible()
+    update(s => ({ settings: { ...s.settings, features: { ...s.settings.features, documents: { ...s.settings.features?.documents, export: false } } } }))
+    await waitFor(() => expect(c.queryByRole('button', { name: `Download ${MEMO}` })).toBeNull())
+    await expect(points(card)).toHaveLength(1)
+  },
+}
+
+export const NoList: Story = {
+  ...result(null),
+  name: 'Result of ordinary work has no check list',
+  play: async ({ canvasElement }) => {
+    const c = within(await cardIn(canvasElement))
+    await expect(c.queryByRole('heading', { name: 'Check before sending' })).toBeNull()
+    await expect(c.getByRole('button', { name: `Export ${MEMO}` })).toBeVisible()
+  },
+}
+
+const VI_TITLE = 'Bản ghi nhớ bàn giao toà nhà Harbor Point'
+export const LongVietnamese: Story = {
+  ...result(ran(...VIETNAMESE), VI_TITLE, [block('p', 'v1', 'Toà nhà phía bắc có thể mở cửa vào ngày 6 tháng 3.')]),
+  name: 'Result with long Vietnamese points',
+  play: async ({ canvasElement }) => {
+    const c = within(await cardIn(canvasElement, VI_TITLE))
+    await userEvent.click(c.getByRole('button', { name: /^Các bước tiếp theo/ }))
+    await expect(c.getByText(/nghiệm thu đúng hạn/)).toBeVisible()
+  },
+}
+
+export const Dark: Story = { ...result(ran(DATE, COST, OWNER)), name: 'Result with points to check, dark', globals: { theme: 'dark' } }
+
+const narrow = (id: string, title: string, name: string): Story => ({
+  ...inFrame(id, 320, 'Result checks at 320px'),
+  name,
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, id, d => d.querySelector('.ses-checks'))
+    const card = await waitFor(() => cardIn(doc.body, title))
+    await expect(doc.documentElement.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(320)
+    const edge = card.getBoundingClientRect().right
+    for (const el of card.querySelectorAll<HTMLElement>('.ses-checks *')) {
+      if (win.getComputedStyle(el).display !== 'inline') await expect(el.getBoundingClientRect().right, el.textContent).toBeLessThanOrEqual(edge)
+    }
+  },
+})
+export const Phone: Story = narrow('pages-result-checks--eight-checks', MEMO, 'Result with points to check at 320px')
+export const PhoneVietnamese: Story = narrow('pages-result-checks--long-vietnamese', VI_TITLE, 'Result with long Vietnamese points at 320px')
+
+export const Keyboard: Story = {
+  ...result(ran(...EIGHT)),
+  name: 'Result points work with the keyboard',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement), c = within(card)
+    c.getByRole('button', { name: `Download ${MEMO}` }).focus()
+    const source = c.getByRole('button', { name: 'Next steps: Site message, 12 Jan' })
+    for (let step = 0; step < 4 && document.activeElement !== source; step++) await userEvent.tab()
+    await expect(source).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(c.getByText(`“${DATE.quote}”`)).toBeVisible()
+    await userEvent.tab()
+    await expect(c.getByRole('button', { name: 'Show all 8' })).toHaveFocus()
+    await userEvent.keyboard(' ')
+    await expect(points(card)).toHaveLength(8)
+    await expect(c.getByRole('button', { name: 'Show fewer' })).toHaveFocus()
+  },
+}

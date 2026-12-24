@@ -8,12 +8,15 @@ import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, type AgentOutcome } from './agent.ts'
+import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import type { DocumentBody } from './model.ts'
 import { createSamples } from './samples.ts'
+import { checkTool } from './tools.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
+import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
 
@@ -84,16 +87,22 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'] })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside } })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
-    const store = createStore(platform, records)
+    const wroteOutside = judgeOf(agentRuns)
+    const store = createStore(platform, records, wroteOutside)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
+    const { judgeAll } = createJudging(platform, records, wroteOutside)
+    const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
+    void judge()
+    platform.every(JUDGE_EVERY_MS, judge)
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
+    agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
     const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), markdown: body => writeReport(body as DocumentBody), blocks }

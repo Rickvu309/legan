@@ -162,7 +162,7 @@ export function createApi({ server, token, log = () => {} }) {
   return {
     origin,
     pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', answer => word(answer?.token) && word(answer.machineId), { json: { code, name, os, ...(previousToken && { previousToken }) } }),
-    me: () => send('GET', '/api/runner/me', answer => word(answer?.machineId)),
+    me: ({ timeout } = {}) => send('GET', '/api/runner/me', answer => word(answer?.machineId), { timeout }),
     forget: () => send('DELETE', '/api/runner/me', nothing),
     poll,
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
@@ -173,6 +173,11 @@ export function createApi({ server, token, log = () => {} }) {
       redeem: json => grant('redeem', json, answer => word(answer?.proof) && word(answer.agent)),
       beat: json => grant('beat', json, fine),
       finish: json => grant('finish', json, nothing),
+    },
+    hub: {
+      wanted: () => send('GET', '/api/runner/hub', answer => word(answer?.rev)),
+      offer: json => send('POST', '/api/runner/hub/offer', answer => word(answer?.state), { json }),
+      answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
     async input(runId, fileId, signal) {

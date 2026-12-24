@@ -15,7 +15,7 @@ const USED_STEP_MS = 15 * 60_000
 const MAX_ACCOUNTS = 50
 const MAX_CALLERS = 200
 
-const A_KEY = /\blg[a-z]_[\w-]{20}|\bsk-[\w-]{16}/
+const A_KEY = /(?<![A-Za-z0-9])(?:lg[a-z]_[\w-]{20}|sk-[\w-]{16})/
 const holdsKey = (value: unknown): boolean => A_KEY.test(JSON.stringify(value) ?? '')
 
 type JoinId = Id<'join'>
@@ -65,8 +65,8 @@ const chooseBody = z.object({ hub: z.string().max(64) })
 const offerBody = (loopback: boolean) => z.object({ join: joinId, hash: z.string().length(64).regex(/^[0-9a-f]+$/), address: deviceAddress(loopback) })
 const answerBody = z.union([z.object({ join: joinId, joined: z.literal(true) }), z.object({ join: joinId, refused: refusalReason })])
 
-const closed = () => new HttpError(403, 'hub_closed', 'Hubs are not open for this workspace yet.')
-const notFound = () => new HttpError(404, 'computer_not_found', 'This computer is not in your account.')
+export const closed = () => new HttpError(403, 'hub_closed', 'Hubs are not open for this workspace yet.')
+export const notFound = () => new HttpError(404, 'computer_not_found', 'This computer is not in your account.')
 const gone = () => new HttpError(404, 'hub_join_gone', 'This computer has no such request to use a hub. It may have been stopped in Legan.')
 const alreadyRefused = () => new HttpError(409, 'hub_join_refused', 'This request was refused. Choose the hub again in Legan to start a new one.')
 
@@ -104,6 +104,8 @@ type Hold = { accountId: AccountId; rev: string | null; news: string | null; cut
 export type HubHold = { signal: AbortSignal; news(): { hub?: string }; end(): void }
 
 const UNTOLD: HubHold = { signal: new AbortController().signal, news: () => ({}), end: () => {} }
+
+export type Hubs = ReturnType<typeof createHubs>
 
 export function createHubs({ platform, records, requireAccount, requireMachine }: PartContext) {
   const { db, clock, log, config } = platform
@@ -317,6 +319,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
   return {
     part,
     open,
+    fromMachine,
     hold,
     async lock(tx: Tx, machineId: MachineId) {
       const { rows } = await tx.query<Pick<JoinRow, 'hub_id'>>('select hub_id from machines_hub_joins where caller_id = $1 or hub_id = $1 order by id for update', [machineId])

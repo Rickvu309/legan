@@ -197,6 +197,14 @@ test('another account can’t change or start someone else’s work order, and t
   assert.equal((await t.edit(t.an, 'workOrders', t.id, { latestDelivery: 'x' }, 'm2'))?.status, 'refused')
 })
 
+test('a new work order keeps the computer and account the person picked, and has none when they picked none', async () => {
+  const t = await ready()
+  const made = async (requestId: string, more: object) => (await t.call<{ workOrder: WorkOrder }>(t.an, 'POST', '/factory/work-orders', { requestId, project: 'portal', title: 'x', ...more })).body.workOrder.target
+  const target = { machine: 'studio', account: 'claude', model: null }
+  assert.deepEqual(await made('with', { target }), target)
+  assert.equal(await made('without', {}), null)
+})
+
 test('an archived blueprint makes no new work order, and the ones made from it stay', async () => {
   const t = await ready()
   await t.edit(t.an, 'blueprints', t.blueprint.id, { archivedAt: AT }, 'm1')

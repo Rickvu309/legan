@@ -1,0 +1,79 @@
+[
+  {
+    "id": "client-memo",
+    "name": "Client memo from an email thread",
+    "result": "Word",
+    "kind": "document",
+    "template": "consulting-memo",
+    "inputs": [
+      { "id": "thread", "label": "Email thread", "example": "From: Mai, 12 Jan\nWe can deliver by 6 March.", "missing": "Paste the email thread or attach it.", "optional": false, "takes": ["text", "file"] },
+      { "id": "reader", "label": "Reader", "example": "Finance director", "missing": "Name the reader.", "optional": false, "takes": ["text"] },
+      { "id": "leave-out", "label": "What to leave out", "example": "Internal rates", "missing": null, "optional": true, "takes": ["text"] }
+    ],
+    "rules": [
+      "Write a short memo for the reader they name, who has not read the thread. Open with two lines on where things stand. Then: what was agreed, with the date of the message that agreed it; the open points, each with its owner; the next steps, each with its owner and date.",
+      "When a later message changes an earlier one, the later one counts. Keep the exact words of a commitment, a price or a date.",
+      "Leave out what the person asks to leave out, and do not hint at it in the memo. Leave out greetings and scheduling too.",
+      "An open point or a next step that nobody took has no owner: write that the owner is still to be named, and name nobody by guess."
+    ],
+    "checks": "each commitment, price and date in the memo, with the message it came from; dates or amounts that disagree between messages, with both; next steps with no owner"
+  },
+  {
+    "id": "one-page-brief",
+    "name": "One-page brief from a long file",
+    "result": "Word",
+    "kind": "document",
+    "template": null,
+    "inputs": [
+      { "id": "source", "label": "Source file", "example": null, "missing": "Attach the source file.", "optional": false, "takes": ["file"] },
+      { "id": "reader", "label": "Reader", "example": "Finance director", "missing": "Name the reader.", "optional": false, "takes": ["text"] },
+      { "id": "decision", "label": "Decision to make", "example": "Should we renew the lease?", "missing": "Describe the decision to make.", "optional": false, "takes": ["text"] }
+    ],
+    "rules": [
+      "Write one page, about 350 words at most with any table counted, for the reader they name. Cut the least useful point rather than run to a second page.",
+      "Open with the decision they must make and your recommendation. Then three to five short sections with headings: what the file shows, the options with their cost and timing when the file gives them, and the risk that matters most to this decision.",
+      "Read the whole file before you write. Take every figure and date from it, with its unit, and do not add facts from elsewhere.",
+      "Where the file does not support an answer, say in the brief what is not known, in one line."
+    ],
+    "checks": "each figure in the brief, with its page, slide or sheet row; each claim the file does not support or only half supports; anything the decision needs that the file does not say"
+  },
+  {
+    "id": "proposal",
+    "name": "Proposal from a template",
+    "result": "Word",
+    "kind": "document",
+    "template": null,
+    "inputs": [
+      { "id": "template", "label": "Document template", "example": null, "missing": "Choose a document template.", "optional": false, "takes": ["template"] },
+      { "id": "notes", "label": "Client notes", "example": "Two workshops for the regional teams", "missing": "Add the client notes.", "optional": false, "takes": ["text", "file"] },
+      { "id": "scope", "label": "Scope and limits", "example": "Include training. Exclude travel.", "missing": "Describe the scope and limits.", "optional": false, "takes": ["text"] },
+      { "id": "fees", "label": "Fees", "example": "$4,800 for both workshops", "missing": null, "optional": true, "takes": ["text"] }
+    ],
+    "rules": [
+      "Write the proposal for the client in the notes, ready to send once the person has checked it. Write only what changes for this client, and keep the template’s structure and its fixed wording.",
+      "The scope and limits they give win over the client’s notes. Do not offer or price anything outside them.",
+      "Use the fees exactly as given. If they gave none, write in the fees part that the fees are still to be agreed. Never work out or suggest a price.",
+      "Take names, dates and quantities from the notes, and leave open what the notes leave open."
+    ],
+    "checks": "the fees, each date and each part of the scope, with where it came from; missing fees; a place where the notes and the scope disagree; each template field that is still empty"
+  },
+  {
+    "id": "board-deck",
+    "name": "Board deck from a report",
+    "result": "PowerPoint",
+    "kind": "deck",
+    "template": null,
+    "inputs": [
+      { "id": "report", "label": "Report", "example": null, "missing": "Attach the report or choose a Legan document.", "optional": false, "takes": ["document", "file"] },
+      { "id": "slides", "label": "Number of slides", "example": "6", "missing": "Enter a whole number of slides from 1 to 30.", "optional": false, "takes": ["number"], "start": 6, "min": 1, "max": 30 },
+      { "id": "decisions", "label": "Decisions for the board", "example": "Approve the budget and opening date", "missing": "Add the decisions for the board.", "optional": false, "takes": ["text"] }
+    ],
+    "rules": [
+      "Make a deck for the board from the report, with exactly the number of slides they give, the cover included.",
+      "Lead with the result the board most needs to know, and close with the decisions they are asked to make, in the person’s words.",
+      "Give each slide one message, as its title, and presenter notes that say where in the report its figures stand.",
+      "Use the report’s figures as they are. Add nothing the report does not say, and mark an estimate as an estimate."
+    ],
+    "checks": "each figure on a slide that differs from the report, or that you worked out from it; each estimate; anything on a slide, or needed for a decision, that the report does not say"
+  }
+]

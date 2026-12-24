@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Block, Slide } from '../../../../shared/index.ts'
-import { coverOf, editedFrom, explains, outcomeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
+import { coverOf, editedFrom, explains, outcomeOf, previewLines, resultLine, placeOf, textVersion } from './resultCard.ts'
 
 const said = { changes: null, restorer: null }
 const doc = { id: 'doc-a', title: 'Q1 review', kind: 'document' as const }
@@ -87,4 +87,9 @@ test('a person’s own edits lead back to the version Legan made', () => {
 
 test('an edited deck names the version it shows', () => {
   assert.deepEqual(resultLine({ ...doc, kind: 'deck', n: 1, created: true, applied: true }, { ...said, edited: 2 }), ['Deck', 'Created', 'Version 1', 'Edited to version 2'])
+})
+
+test('a point to check names its place in the file and its source, whichever are known', () => {
+  assert.equal(placeOf({ says: 'x', where: 'Costs', source: 'Page 3', quote: '' }), 'Costs: Page 3')
+  assert.equal(placeOf({ says: 'x', where: '', source: 'Page 3', quote: '' }), 'Page 3')
 })

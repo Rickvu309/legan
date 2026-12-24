@@ -1,4 +1,4 @@
-import type { AgentId, RunState } from './agents.ts'
+import type { AgentId, PlanLimit, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
 import type { IssueFile, IssueFilter } from './work.ts'
@@ -126,7 +126,13 @@ export type WorkCheck = {
   durationMs: number | null
   log: string | null
   reason?: string
+  before?: 'failed' | 'passed' | 'not_run'
+  beforeNote?: string
 }
+
+export type TouchedFile = { path: string; how: 'added' | 'changed' | 'deleted' | 'switched_off' | 'decides' }
+
+export type WithoutChange = { result: 'fail' | 'pass' | 'none' | 'not_run'; log: string | null; note?: string }
 
 export type ChangedFile = {
   path: string
@@ -147,6 +153,8 @@ export type WorkEvidence = {
   redacted: boolean
   unchanged?: true
   checks: WorkCheck[]
+  touched?: TouchedFile[]
+  without?: WithoutChange
   packages?: { changed: string[] }
 }
 
@@ -193,6 +201,7 @@ export type WorkFailure =
   | 'proxy_off'
   | 'grant_refused'
   | 'account_expired'
+  | 'not_your_source'
   | 'account_signed_out'
   | 'account_changed'
   | 'account_disconnected'
@@ -251,6 +260,7 @@ export type WorkAttempt = {
   summary: string | null
   error: string | null
   reason: WorkFailure | string | null
+  limit?: PlanLimit | null
   review: string | null
   startedAt: string
   endedAt: string | null
@@ -268,6 +278,7 @@ export type ReviewGap =
   | { kind: 'checks' }
   | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
   | { kind: 'check_doubt'; name: string; reason: string }
+  | { kind: 'weak_tests' }
   | { kind: 'unseen'; files: string[] }
   | { kind: 'changes' }
   | { kind: 'criterion'; id: string; text: string; verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null }
@@ -341,6 +352,7 @@ export type MachineRepository = {
   defaultBranch: string | null
   host: 'github' | 'other'
   install?: string
+  tests?: string[]
   checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }

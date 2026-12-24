@@ -323,6 +323,19 @@ test('a message Legan gave up on, and told the person to send again, is not star
 const setStatus = (s: Setup, accountId: AccountId, status: string) =>
   s.records.mutate(accountId, 'browser', [{ mutationId: `status-${status}`, collection: 'issues', id: 'ISS-1', op: 'patch', data: { status } }])
 
+test('a request that stopped at a plan’s limit says so before the program’s own text, without a time, and never shows the name of a limit Legan does not know', async t => {
+  for (const [window, named] of [['five_hour', 'five-hour limit'], ['monthly', 'limit']] as const) {
+    await t.test(window, async each => {
+      const { s, computer, first } = await mailItem(each)
+      await computer.events(first, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'The program stopped.', reason: 'plan_limit', limit: { window, resetsAt: '2026-12-24T14:00:00.000Z' } }])
+      await drain(s)
+      const text = s.platform.mail.sent[0]?.text ?? ''
+      assert.match(text, new RegExp(`^Legan could not finish [^\\n]*\\. It stopped at your plan’s ${named}: The program stopped\\.\\n`))
+      assert.doesNotMatch(text, /14:00|2:00|monthly|five_hour/)
+    })
+  }
+})
+
 async function lostWhileWaiting(t: TestContext) {
   const item = await mailItem(t)
   await item.computer.events(item.first, [{ seq: 1, type: 'started' }])

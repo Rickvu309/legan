@@ -10,6 +10,7 @@ import { targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubs } from './hubs.ts'
+import { createHubUsage } from './hub-usage.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
@@ -57,7 +58,7 @@ export type MachinesHandle = {
   onPoll(handler: PollHandler): void
   list(accountId: AccountId): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
-  createPairingCode(accountId: AccountId): Promise<PairingCode>
+  createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
@@ -97,6 +98,8 @@ const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This compu
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
+const forPage = ({ owner: _owner, ...shown }: Computer) => shown
+
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
   migrations: new URL('./migrations/', import.meta.url),
@@ -121,7 +124,7 @@ export const machines: Module<MachinesHandle> = {
     const signIns = createAccounts(context)
     const permits = createGrants(context, signIns.now)
     const hubs = createHubs(context)
-    const parts: Part[] = [hubs.part, signIns.part, permits.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, permits.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep())
     const store = createStore(
       platform,
@@ -269,7 +272,7 @@ export const machines: Module<MachinesHandle> = {
       },
       list: accountId => store.list(accountId),
       get: (accountId, machineId) => store.get(accountId, machineId),
-      createPairingCode: accountId => store.createPairingCode(accountId),
+      createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
       sources: sourceFacts,
       account: signIns.now,
@@ -297,7 +300,7 @@ export const machines: Module<MachinesHandle> = {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => {
           const accountId = await accounts.requireAccount(c)
-          return c.json({ computers: await store.list(accountId), hubs: hubs.open(accountId) })
+          return c.json({ computers: (await store.list(accountId)).map(forPage), hubs: hubs.open(accountId) })
         })
         app.get('/machines/targets', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -317,7 +320,7 @@ export const machines: Module<MachinesHandle> = {
           const { paused } = pauseBody.parse(await c.req.json())
           const computer = machineId && (await store.setPaused(accountId, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer })
+          return c.json({ computer: forPage(computer) })
         })
         app.post('/machines/:id/look', async c => {
           const accountId = await accounts.requireAccount(c)

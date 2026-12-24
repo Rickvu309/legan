@@ -1,18 +1,23 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { ActionMenu, Button, Icon } from '../../design-system/index.ts'
+import { ActionMenu, Button, Icon, Stack, Text } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { SlideRow, documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
 import { fillFields } from './fillFields.ts'
-import { KIND, OUTCOME, coverOf, editedFrom, explains, outcomeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
+import { KIND, OUTCOME, coverOf, editedFrom, explains, outcomeOf, placeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
 import type { Cover, ResultItem } from './resultCard.ts'
-import type { Doc } from '../../../../shared/index.ts'
+import type { Doc, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 
 const EXPORTS: ReadonlySet<string> = new Set(['word', 'pdf', 'powerpoint'])
 
 const exportsOf = (doc: Pick<Doc, 'id' | 'kind'>) => documentMenuItems(doc, { onFill: () => fillFields(doc.id), onPrint: () => navigate(`/document/${doc.id}?view=layout&print=1`) })
   .filter(item => 'id' in item && EXPORTS.has(item.id ?? ''))
+
+function download(doc: Pick<Doc, 'id' | 'kind'>) {
+  const file = exportsOf(doc)[0]
+  if (file && 'onSelect' in file) file.onSelect?.()
+}
 
 function useRestorer(item: ResultItem) {
   return useStore(s => {
@@ -60,7 +65,37 @@ function Preview({ doc }: { doc: Doc }) {
   return lines.length > 0 && <div className="ses-doc-page"><div className="ses-doc-sheet"><div className="ses-doc-text">{lines.map((line, i) => <p key={i} data-as={line.as}>{line.text}</p>)}</div></div></div>
 }
 
-const fromControl = (event: MouseEvent) => event.target instanceof Element && !!event.target.closest('button, a, [role="menu"], .action-menu-layer')
+const FEW = 3
+
+function Check({ check }: { check: VersionCheck }) {
+  const [open, setOpen] = useState(false)
+  const place = placeOf(check)
+  return (
+    <Stack as="li" gap={0.5}>
+      <Text>{check.says}</Text>
+      {check.quote
+        ? <Button kind="ghost" size="sm" className="ses-source" aria-expanded={open} onClick={() => setOpen(!open)}><span>{place}</span><Icon name={open ? 'chevronUp' : 'chevronDown'} /></Button>
+        : <Text size="xs" tone="muted">{place}</Text>}
+      {open && <Text as="blockquote" tone="muted">“{check.quote}”</Text>}
+    </Stack>
+  )
+}
+
+function Checks({ checks }: { checks: VersionChecks }) {
+  const [all, setAll] = useState(false)
+  const entries = checks.ran ? checks.entries : []
+  return (
+    <Stack className="ses-checks" gap={2}>
+      <Text as="h3" size="sm" weight="medium" tone="heading">Check before sending</Text>
+      {!checks.ran && <Text>The check didn’t run. Compare the file with your sources before sending.</Text>}
+      {checks.ran && !entries.length && <Text>Legan found nothing to flag.</Text>}
+      {entries.length > 0 && <Stack as="ul" gap={2}>{entries.slice(0, all ? undefined : FEW).map((check, i) => <Check key={i} check={check} />)}</Stack>}
+      {entries.length > FEW && <Button size="sm" kind="ghost" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${entries.length}`}</Button>}
+    </Stack>
+  )
+}
+
+const fromControl = (event: MouseEvent) => event.target instanceof Element && !!event.target.closest('button, a, .ses-checks, [role="menu"], .action-menu-layer')
 
 export function ResultCard({ item, open = false, onOpen, again = null, refused = null, className = '' }: { item: ResultItem; open?: boolean; onOpen: (id: string) => void; again?: (() => void) | null; refused?: string | null; className?: string }) {
   const id = useId()
@@ -93,7 +128,8 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
         aria-labelledby={`${id}-title ${id}-line`} aria-current={open || undefined} onClick={press}>
         <CardHead id={id} icon={KIND[item.kind].icon} title={title} line={resultLine(item, { changes, restorer, edited })} why={why}>
           <Button size="sm" aria-label={`Open ${title}`} onClick={openIt}>Open</Button>
-          {exportable && (
+          {exportable && item.checks && <Button size="sm" aria-label={`Download ${title}`} onClick={() => download(doc)}>Download</Button>}
+          {exportable && !item.checks && (
             <ActionMenu label={`Export ${title}`} align="end" width={232} items={() => exportsOf(doc)}>
               {props => <Button {...props} size="sm" aria-label={`Export ${title}`}>Export</Button>}
             </ActionMenu>
@@ -102,6 +138,7 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
         </CardHead>
         {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
         {current && doc && <Preview doc={doc} />}
+        {item.checks && <Checks checks={item.checks} />}
       </article>
       {why && <Button size="sm" kind="ghost" className="ses-doc-act" onClick={compare}>Compare with the current text</Button>}
     </>

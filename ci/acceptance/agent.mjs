@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { readCalls } from '../verify/core/call-log.mjs'
 
 const calls = process.env.ACCEPTANCE_AGENT_CALLS
 const realClaude = process.env.ACCEPTANCE_REAL_CLAUDE || ''
@@ -90,13 +91,13 @@ const write = (id, path, content) => {
 }
 
 function markerOfFolder() {
-  if (!calls || !existsSync(calls)) return null
-  return readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).find(c => c.cwd === process.cwd() && c.marker)?.marker ?? null
+  if (!calls) return null
+  return readCalls(calls).find(c => c.cwd === process.cwd() && c.marker)?.marker ?? null
 }
 
 function seenBefore(marker) {
-  if (!calls || !existsSync(calls)) return 0
-  return readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(c => c.marker === marker && c.cwd === process.cwd() && c.pid !== process.pid && !c.ended).length
+  if (!calls) return 0
+  return readCalls(calls).filter(c => c.marker === marker && c.cwd === process.cwd() && c.pid !== process.pid && !c.ended).length
 }
 
 function standIn(marker, prompt) {

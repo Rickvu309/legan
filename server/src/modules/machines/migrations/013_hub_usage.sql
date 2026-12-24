@@ -1,0 +1,20 @@
+create table machines_hub_usage (
+  hub_id text not null references machines_computers (id) on delete cascade,
+  day date not null,
+  ledger text not null,
+  caller text not null,
+  account text not null,
+  model text not null,
+  kind text not null default '',
+  account_id text not null,
+  caller_machine text,
+  caller_name text,
+  account_name text,
+  fresh bigint not null check (fresh >= 0),
+  cached bigint not null check (cached >= 0),
+  written bigint not null check (written >= 0),
+  output bigint not null check (output >= 0),
+  requests bigint not null check (requests >= 0),
+  not_counted bigint not null check (not_counted >= 0),
+  primary key (hub_id, day, ledger, caller, account, model, kind)
+);

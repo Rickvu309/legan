@@ -149,7 +149,7 @@ const without = key => async function* (pieces) {
   yield Buffer.from(held, 'latin1')
 }
 
-export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs }) {
+export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, count = null }) {
   const { label, key } = account
   const fail = async (status, outcome, message) => {
     await refuse(res, route.form, status, message)
@@ -181,11 +181,13 @@ export async function forward({ req, res, prompt, route, search = '', account, c
     if (cleaned && (answer.headers['content-encoding'] ?? 'identity') !== 'identity') return await fail(status, 'refused', `The provider of the account ${label} on the hub answered with the error ${status}.`)
     const headers = passed(answer.headers, name => name === 'set-cookie' || (cleaned && name === 'content-length'))
     if (key) for (const [name, value] of Object.entries(headers)) headers[name] = String(value).replaceAll(key, MARK)
-    prompt.body = null
     res.writeHead(status, headers)
     res.flushHeaders()
     try {
-      await pipeline(cleaned ? [answer, without(key), res] : [answer, res])
+      const sending = pipeline(cleaned ? [answer, without(key), res] : [answer, res])
+      if (status < 300) count?.begin(answer, prompt.body)
+      prompt.body = null
+      await sending
       return { status, outcome: 'done' }
     } catch {
       return { status, outcome: ended ?? 'left' }
