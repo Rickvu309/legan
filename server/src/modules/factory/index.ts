@@ -1,4 +1,5 @@
-import type { Module } from '../../platform/index.ts'
+import type { Need } from '../../../../shared/index.ts'
+import type { AccountId, Module } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -11,6 +12,7 @@ import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
 import { createCustomerFeedback } from './customerFeedback.ts'
 import { createDeliveries } from './deliveries.ts'
+import { createNeeds, type Known } from './needs.ts'
 import { createRequirements } from './requirements.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
@@ -20,7 +22,7 @@ import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './s
 import { createTests } from './tests.ts'
 import { createOrders, createWorkOrders } from './workOrders.ts'
 
-export type FactoryHandle = object
+export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]> }
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
 const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
@@ -68,6 +70,7 @@ export const factory: Module<FactoryHandle> = {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })
     return {
+      needs: createNeeds(platform, records),
       routes(app) {
         for (const lane of lanes) lane.routes(app)
       },

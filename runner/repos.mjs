@@ -197,7 +197,7 @@ export async function repo(home, argv, print) {
     if (command === 'list' && !target) return await list(home, print)
     if (command === 'remove' && target && !extra.length) return remove(home, target, print)
     if (command === 'add' && target && !extra.length) {
-      if (process.platform === 'win32') throw new Error('Legan builds in repositories on Linux and macOS. On Windows it does document work only.')
+      if (process.platform === 'win32') throw new Error('Legan builds in repositories on Linux and macOS.')
       return await add(home, target, { ...values, asked }, print)
     }
   } catch (error) {

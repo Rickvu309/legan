@@ -1,5 +1,5 @@
 import type { Blueprint, Requirement } from '../../../../shared/index.ts'
-import { approvalOf } from './approval.ts'
+import { approvalOf, type Approval } from './approval.ts'
 import { markOf, revisionId } from './revisions.ts'
 
 type Text = Pick<Requirement, 'title' | 'body'>
@@ -13,13 +13,19 @@ export function requirementWords(data: Partial<Text & Pick<Requirement, 'criteri
   return markOf(data) === data.revisionMark ? `revision ${revision}` : `edited since revision ${revision}`
 }
 
-export function blueprintWords(id: string, data: Partial<Text> & Kept & Pick<Blueprint, 'approved' | 'requirements'>, { requirements, revisions }: Texts): string {
-  const { state } = approvalOf(data, {
+type Drafted = Partial<Text> & Kept & Pick<Blueprint, 'approved' | 'requirements'>
+
+export function blueprintApproval(id: string, data: Drafted, { requirements, revisions }: Texts): Approval {
+  return approvalOf(data, {
     text: markOf(data),
     keptText: revision => revision === data.revision ? data.revisionMark : revisions.get(revisionId(id, revision)),
     requirement: one => requirements.get(one) ?? null,
     keptRequirement: (one, revision) => revisions.get(revisionId(one, revision)),
   })
+}
+
+export function blueprintWords(id: string, data: Drafted, texts: Texts): string {
+  const { state } = blueprintApproval(id, data, texts)
   if (state === 'draft') return 'draft'
   return state === 'approved' ? `approved, revision ${data.approved!.revision}` : `edited since revision ${data.approved!.revision}`
 }

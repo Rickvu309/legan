@@ -1,7 +1,8 @@
-import type { AccountId, Platform, Tx } from '../../../platform/index.ts'
+import type { Platform, Tx } from '../../../platform/index.ts'
 import type { Hook } from './bots.ts'
 import { sameSecret } from '../crypto.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
+import { SAY_TOPIC, type Say } from './say.ts'
 import { classify, type Classified, type TelegramUpdate } from './telegram.ts'
 
 export type TelegramPayload = {
@@ -14,10 +15,6 @@ export type TelegramPayload = {
   message: Classified | null
 }
 
-export const SAY_TOPIC = 'channels.telegram.say'
-
-export type Say = { accountId: AccountId; botId: number; chatId: number; what: 'linked' | 'unlinked' | 'private' | 'armed' }
-
 export const ARMED_MS: number = 30 * 60_000
 
 type Effect = (tx: Tx) => Promise<boolean>
@@ -29,8 +26,8 @@ async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUp
   if (!m || !message) return { decision: { status: 'ignored', reason: 'unsupported', accountId: null, kind: 'other', continuesItemId: null } }
   if (!m.from || m.from.is_bot) return { decision: held('not_private', message.kind) }
   const accountId = hook.accountId
-  const say = (what: Say['what'], key: string): Effect => async t => {
-    await platform.outbox.add(t, SAY_TOPIC, `${hook.botId}:${hook.connectedAt.getTime()}:${key}`, { accountId, botId: hook.botId, chatId: m.chat.id, what } satisfies Say)
+  const say = (what: Say['what'], key: string, replyTo: number | null = null): Effect => async t => {
+    await platform.outbox.add(t, SAY_TOPIC, `${hook.botId}:${hook.connectedAt.getTime()}:${key}`, { accountId, botId: hook.botId, chatId: m.chat.id, what, replyTo } satisfies Say)
     return true
   }
   const owner = hook.chatId !== null && m.chat.type === 'private' && m.chat.id === hook.chatId
@@ -54,6 +51,12 @@ async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUp
     return { decision: held(reason, message.kind), effect: say(hook.chatId === null ? 'unlinked' : 'private', String(m.chat.id)) }
   }
 
+  if (message.kind === 'unsupported') {
+    return {
+      decision: { status: 'ignored', reason: 'unsupported', accountId, kind: message.kind, continuesItemId: null },
+      effect: say(message.what, `${message.what}:${m.media_group_id ?? update.update_id}`, m.message_id),
+    }
+  }
   if (message.kind === 'other' || message.kind === 'start') return { decision: { status: 'ignored', reason: 'empty', accountId, kind: message.kind, continuesItemId: null } }
 
   const now = platform.clock.now()
@@ -113,9 +116,10 @@ export async function receiveTelegram(platform: Platform, hook: Hook, update: Te
     messageId: m?.message_id ?? null,
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
   }
+  const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
   return platform.db.tx(async tx => {
     const { decision, effect } = await decide(tx, platform, hook, update, message)
-    const result = await storeInbound(tx, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now() }, decision)
+    const result = await storeInbound(tx, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision)
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')
     return result
   })

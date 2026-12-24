@@ -24,6 +24,11 @@ const CLEAR_BATCH = 500
 
 type Claimed = { id: string; topic: string; key: string; payload: unknown; attempts: number }
 
+function toldToWait(error: unknown): number | null {
+  const ms = error instanceof Error && 'retryAfterMs' in error ? error.retryAfterMs : null
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : null
+}
+
 export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000 }: OutboxOptions): Outbox {
   const handlers = new Map<string, OutboxHandler>()
   let running: Promise<number> | null = null
@@ -57,7 +62,7 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
           await db.query('update platform_outbox set delivered_at = $2, last_error = null where id = $1', [row.id, clock.now()])
           delivered++
         } catch (error) {
-          const retryMs = Math.min(1000 * 2 ** row.attempts, 10 * 60_000)
+          const retryMs = toldToWait(error) ?? Math.min(1000 * 2 ** row.attempts, 10 * 60_000)
           const message = error instanceof Error ? error.message : String(error)
           await db.query('update platform_outbox set next_attempt_at = $2, last_error = $3 where id = $1', [row.id, at(retryMs), message])
           log.warn('outbox.handler_failed', { topic: row.topic, outboxKey: row.key, attempt: row.attempts, retryMs, error })

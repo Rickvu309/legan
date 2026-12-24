@@ -150,8 +150,9 @@ export function createProcessor({ platform, records, stored, work, queue, channe
       `select id from channels_inbound
        where account_id = $1 and work_item_id = $2 and status = 'processed' and outcome->>'bare' = 'true'
          and seq > coalesce((select max(i.seq) from channels_runs r join channels_inbound i on i.id = r.inbound_id where r.account_id = $1 and r.work_item_id = $2), 0)
+         and seq < (select seq from channels_inbound where id = $3)
        order by seq`,
-      [claim.accountId, itemId],
+      [claim.accountId, itemId, claim.id],
     )
     const kept: Kept[] = []
     for (const { id } of rows) {
@@ -241,7 +242,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const { message: m, notes } = await adapter.read(claim)
     const columns = adapter.columns(m.thread)
     let itemId = claim.continuesItemId && (await liveIssue(claim.accountId, claim.continuesItemId)) ? claim.continuesItemId : null
-    const repeat = await repeatOf(claim, m, itemId)
+    const repeat = adapter.repeats === 'always' || m.attachments.length ? await repeatOf(claim, m, itemId) : null
     if (repeat) return finishRepeat(claim, repeat)
     let joined: Joined | null = itemId ? 'reply' : null
     let instead: string | null = null

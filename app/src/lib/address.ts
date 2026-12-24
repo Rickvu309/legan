@@ -15,9 +15,8 @@ export function workspaceAddress(slug: string | null | undefined, { pathname = '
   return basePath(slug) + (tail ? '/' + tail : '') + search + hash
 }
 
-export function loginAddress({ pathname = '/', search = '', hash = '' }: Where = {}): string {
-  const here = pathname + search + hash
-  return pathname === '/' || pathname === LOGIN ? LOGIN : `${LOGIN}?next=${encodeURIComponent(here)}`
+export function loginAddress({ pathname = '/', search = '' }: Where = {}): string {
+  return pathname === '/' || pathname === LOGIN ? LOGIN : `${LOGIN}?next=${encodeURIComponent(pathname + search)}`
 }
 
 export const slugText = (text: unknown): string =>

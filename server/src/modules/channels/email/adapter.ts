@@ -4,7 +4,7 @@ import { HttpError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, t
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
-import { replySubject, stripQuoted } from '../text.ts'
+import { replySubject, stripQuoted, titleFrom } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
 import { quotesLegan, saysSomething } from './words.ts'
@@ -44,6 +44,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
     return {
       confirmsEveryMessage: false,
+      repeats: 'always',
 
       async read(claim) {
         const parsed = claim.payload.parsed
@@ -88,6 +89,24 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       columns: a => ({ ...NO_THREAD, emailTo: a.to, emailSubject: a.subject, emailLastMessageId: a.lastMessageId, emailReferences: a.references }),
       address: row => ({ to: row.emailTo, subject: row.emailSubject, lastMessageId: row.emailLastMessageId, references: row.emailReferences }),
+
+      about: payload => titleFrom(payload.parsed?.subject ?? null, payload.parsed?.text ?? '', '') || null,
+
+      async tell({ payload, key }, text) {
+        const parsed = payload.parsed
+        if (!c.taskEmailFrom || !parsed?.from) {
+          log.warn('channels.email_tell_unconfigured', { key })
+          return
+        }
+        await platform.mail.send({
+          to: parsed.from.address,
+          from: c.taskEmailFrom,
+          subject: replySubject(parsed.subject),
+          text,
+          headers: parsed.messageId ? { 'In-Reply-To': parsed.messageId, References: [...parsed.references, parsed.messageId].slice(-MAX_REFERENCES).join(' ') } : {},
+          idempotencyKey: key,
+        })
+      },
 
       async send(key, thread, outgoing) {
         const to = thread.address.to

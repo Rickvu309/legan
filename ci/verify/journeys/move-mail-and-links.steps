@@ -20,7 +20,7 @@ click button ~Workspace menu
 click menuitem ~Log out
 url {old}/login
 signed-out old
-note A login page left open at the old address still sends a link to the old address, and that link signs in at the new one
+note A login page left open at the old address still sends a link to the old address, and that link asks first and signs in at the new one
 move on
 mail-later
 fill textbox Email address = {email}
@@ -29,6 +29,8 @@ find textbox Sign-in code
 mail-link Sign in at old
 tab B
 open {link}
+find heading ~Log in as
+click button Log in
 url {new}/
 drawn
 address new
@@ -44,6 +46,8 @@ find textbox Sign-in code
 mail-link Sign in at new
 tab C
 open {link}
+find heading ~Log in as
+click button Log in
 url {new}/
 drawn
 note A request by email and one by Telegram come back with a link that opens at the new address
