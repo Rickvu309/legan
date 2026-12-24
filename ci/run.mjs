@@ -292,9 +292,9 @@ const taggedSteps = tag => tagged(tag).flatMap(p => Object.entries(p.targets ?? 
   .filter(([, spec]) => spec.cache === true)
   .map(([target, spec]) => cached(`${p.name}:${target}`, atRoot(`${p.name}:${target}`, spec.command))))
 const serverStatic = [
-  cached('server:typecheck', atRoot('server:typecheck', 'bun --cwd server run --silent typecheck')),
-  cached('server:lint', atRoot('server:lint', 'bun --cwd server run --silent lint')),
-  cached('ci:boundaries', atRoot('server:boundaries', 'bun --cwd server run --silent check:boundaries')),
+  cached('server:typecheck', atRoot('server:typecheck', 'bun run --cwd server --silent typecheck')),
+  cached('server:lint', atRoot('server:lint', 'bun run --cwd server --silent lint')),
+  cached('ci:boundaries', atRoot('server:boundaries', 'bun run --cwd server --silent check:boundaries')),
 ]
 const STEPS = {
   comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
@@ -313,38 +313,38 @@ const STEPS = {
   ui: only
     ? [testsIn('.', atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`))]
     : [inApp('check:ui', 'bun run --silent check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
-  'cli-unit': [cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test')))],
-  'cli:stories': [testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories'))],
+  'cli-unit': [cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun run --cwd cli test')))],
+  'cli:stories': [testsIn('cli', atRoot('cli:stories', 'bun run --cwd cli test:stories'))],
   cli: [
-    cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test'))),
-    testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories')),
+    cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun run --cwd cli test'))),
+    testsIn('cli', atRoot('cli:stories', 'bun run --cwd cli test:stories')),
   ],
   'server:static': serverStatic,
   server: serverTests.length ? [
     ...serverStatic,
-    testsIn('server', atRoot('server:test', `bun --cwd server run test -- ${serverTests.join(' ')}`)),
+    testsIn('server', atRoot('server:test', `bun run --cwd server test -- ${serverTests.join(' ')}`)),
   ] : [
     ...serverStatic,
-    testsIn('server', atRoot('server:test', 'bun --cwd server run test')),
-    ...(hasRunner ? [cached('runner:test', atRoot('runner:test', 'bun --cwd runner run test'))] : []),
+    testsIn('server', atRoot('server:test', 'bun run --cwd server test')),
+    ...(hasRunner ? [cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))] : []),
   ],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atOnce(
-      [atRoot('site:check', 'bun --cwd site run check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
+      [atRoot('site:check', 'bun run --cwd site check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
       [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`))],
     ),
   ],
   docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
   image: [
-    cached('railway:typecheck', atRoot('railway:typecheck', 'bun --cwd .railway run --silent typecheck')),
+    cached('railway:typecheck', atRoot('railway:typecheck', 'bun run --cwd .railway --silent typecheck')),
     atRoot('image:check', 'node ci/image.mjs'),
   ],
   journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [atRoot('install:check', 'node runner/install/check.mjs')],
   windows: [
-    atRoot('runner:test', 'bun --cwd runner run test'),
+    atRoot('runner:test', 'bun run --cwd runner test'),
     atRoot('windows:check', 'node runner/install/check-windows.mjs'),
   ],
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
