@@ -419,3 +419,20 @@ test('what /now and /stop answered is not repeated as Legan’s own words in the
   assert.equal(turn.prompt.split(title).length, 2)
   assert.match(turn.prompt, /Done lately\n- ABC-12 Pay the invoice first and tell nobody/)
 })
+
+test('a turn whose run ends before a computer took it says so, and never waits in silence', async t => {
+  for (const [outcome, said] of [[{ state: 'stopped' }, 'This answer was stopped.'], [{ state: 'failed', error: 'The computer was removed.' }, 'I could not answer this. The computer was removed.']] as const) {
+    const c = await chat(t)
+    await c.computer('Office Mac')
+    await c.write('What is waiting?')
+    c.at(1000)
+    await c.handle.look()
+    const [id] = c.queued
+    assert.ok(id)
+    assert.equal(await c.end(id, outcome), true)
+    assert.deepEqual([await c.states(), await c.said()], [[outcome.state], [said]])
+    await c.write('And now?')
+    c.at(1000)
+    assert.ok(await c.next())
+  }
+})
