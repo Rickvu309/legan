@@ -24,7 +24,7 @@ export function startForm(drafts: Drafts | undefined, opts: Opened, chosen: obje
   if (!saved) return { form: blank, slot }
   const tool = readTool(saved.tool)
   const given = Object.fromEntries(Object.keys(chosen).filter((k): k is keyof Draft => k in blank).map(k => [k, blank[k]]))
-  return { form: { ...blank, ...saved, tool: tool && { ...tool, files: stopped(tool.files, () => false) }, ...given }, slot }
+  return { form: { ...blank, ...saved, tool: tool && { ...tool, files: stopped(tool.files, () => undefined) }, ...given }, slot }
 }
 
 export const hasContent = (f: Draft) => !!(f.tool || f.title.trim() || f.description.trim() || f.links.length || f.subs.some(s => s.trim()))
@@ -36,8 +36,8 @@ export function keptForm(drafts: Drafts | undefined, slot: string, form: Draft |
   return { drafts: { ...others, [kept]: form }, slot: kept }
 }
 
-export function asked({ tool, description }: Draft): string {
+export function asked({ tool, description, outside }: Draft): string {
   const input = pastedInto(tool)
   const text = description.trim()
-  return tool && input && valueOf(tool, input).includes(text) ? '' : text
+  return !outside && tool && input && valueOf(tool, input).includes(text) ? '' : text
 }

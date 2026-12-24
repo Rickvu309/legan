@@ -163,7 +163,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
   const work = useIssueWork(id)
   const making = tooled && work.busy
-  const { office, formOpen, startTool, cancelTool, toolMenu, openTool } = useIssueTool(issue, tooled && !work.busy, buildChoice)
+  const { office, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [room, setRoom] = useState(0)
@@ -396,7 +396,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
               <OfficeInputs office={office} />
               <Inline justify="end" gap={2}>
                 <Button kind="ghost" onClick={cancelTool}>Cancel</Button>
-                <Button kind="primary" onClick={startTool}>{work.refused === null ? 'Start' : 'Try again'}</Button>
+                <Button ref={start} kind="primary" onClick={startTool}>{work.refused === null ? 'Start' : 'Try again'}</Button>
               </Inline>
             </Stack>
           ) : <>
@@ -418,7 +418,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
           {making && (
             <Inline className="iss-working" role="status" gap={2} wrap>
               <Spinner size="sm" /><Text>Legan is working on this issue.</Text>
-              <Button size="sm" onClick={() => work.id && stopWork(work.id)}>Stop</Button>
+              <Button ref={stop} size="sm" onClick={() => work.id && stopWork(work.id)}>Stop</Button>
             </Inline>
           )}
           <div className="iss-desc-tools">
@@ -523,22 +523,35 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   )
 }
 
-function useIssueTool(issue: Issue, open: boolean, choice: ReturnType<typeof runModel>) {
+const NO_DOCUMENTS: Doc[] = []
+
+function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: ReturnType<typeof runModel>) {
   const key = toolDraftKey(issue.id)
   const [saved, save] = useDraft(key)
   const draft = useMemo(() => parseTool(saved), [saved])
   const state = getState()
+  const documents = useStore(s => s.documents)
   const toolMenu = usePopover<HTMLButtonElement>()
   const office = useOffice(draft, change => {
     const next = change(parseTool(getState().composerDrafts[key] ?? ''))
     save(next ? JSON.stringify(next) : '')
-  }, useStore(s => s.documents).filter(doc => !doc.kind && agentDocument(state, doc)))
+  }, draft ? documents.filter(doc => !doc.kind && agentDocument(state, doc)) : NO_DOCUMENTS)
   const openTool = (tool: string, text: string) => {
     const files = (issue.files ?? []).map((file): ToolFile => ({ ...file, key: file.fileId, state: 'ready', progress: 0 }))
-    office.open(tool, { text, files })
+    office.open(tool, { text, files, outside: isOutside(issue) })
   }
+  const formOpen = open && !!office.tool
+  const start = useRef<HTMLButtonElement>(null), stop = useRef<HTMLButtonElement>(null)
+  const follows = useRef(false)
+  const { ref: use } = toolMenu
+  useEffect(() => {
+    if (!follows.current) return
+    follows.current = making
+    if (!document.activeElement || document.activeElement === document.body) (making ? stop : formOpen ? start : use).current?.focus()
+  }, [making, formOpen, use])
   const cancelTool = () => {
     const typed = getState().composerDrafts[key] ?? ''
+    follows.current = true
     office.close()
     toast('Inputs discarded', { action: 'Undo', onAction: () => save(typed) })
   }
@@ -546,9 +559,10 @@ function useIssueTool(issue: Issue, open: boolean, choice: ReturnType<typeof run
     if (!office.check()) return
     if (office.uploads.uploading) return toast('Wait for the files to finish uploading.')
     if (!canStartWork()) return
+    follows.current = true
     if (!startWork({ issue: issue.id, agent: choice.agent, model: choice.model, touched: touched(choice), ...office.start() })) toast('Legan doesn’t have access here')
   }
-  return { office, formOpen: open && !!office.tool, startTool, cancelTool, toolMenu, openTool }
+  return { office, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
 }
 
 function LinkChip({ name, icon, onOpen }: { name: string; icon: string; onOpen: () => void }) {

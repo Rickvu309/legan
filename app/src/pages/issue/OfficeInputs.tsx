@@ -4,7 +4,7 @@ import { useStore } from '../../lib/store.ts'
 import { useUploads } from '../../lib/uploads/uploads.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { Doc } from '../../../../shared/index.ts'
-import { chosenName, isGone, openTool, problems, stopped, takes, toolOf, toolStart, valueOf, type Choices, type ToolDraft, type ToolFile } from './office.ts'
+import { chosenName, isGone, openTool, pointsToIssue, problems, sendingFiles, takes, toolOf, toolStart, valueOf, type Choices, type ToolDraft, type ToolFile } from './office.ts'
 import { OFFICE_TOOLS, type OfficeToolInput } from './officeTools.ts'
 
 export type ChipData = { key: string; label: string; icon: string; state?: string; progress?: number; error?: string | undefined; rm: () => void }
@@ -13,20 +13,18 @@ export const toolItems = (onSelect: (id: string) => void) => OFFICE_TOOLS.map(to
   id: tool.id, label: tool.name, icon: tool.result === 'PowerPoint' ? 'deck' : 'docRow', trail: tool.result, onSelect: () => onSelect(tool.id),
 }))
 
-const sending = new Set<string>()
+const sending = sendingFiles()
 
 export function useOffice(draft: ToolDraft | null, keep: (change: (draft: ToolDraft | null) => ToolDraft | null) => void, documents: readonly Doc[]) {
   const templates = useStore(s => s.documentTemplates)
   const choices: Choices = { templates, documents: documents.map(doc => ({ id: doc.id, name: doc.title })) }
   const [asked, setAsked] = useState(false)
   const root = useRef<HTMLElement>(null)
-  const files = stopped(draft?.files ?? [], key => sending.has(key))
-  const changeFiles = (fn: (list: ToolFile[]) => ToolFile[]) => keep(now => {
-    if (!now) return now
-    const next = fn(stopped(now.files, key => sending.has(key)))
-    for (const file of next) if (file.state === 'uploading') sending.add(file.key)
-    return { ...now, files: next }
-  })
+  const files = sending.now(draft?.files ?? [])
+  const changeFiles = (fn: (list: ToolFile[]) => ToolFile[], key?: string) => {
+    if (key) sending.settle(key, fn)
+    keep(now => now && { ...now, files: sending.change(now.files, fn) })
+  }
   const uploads = useUploads({ kept: { files, change: changeFiles } })
   const current = draft && { ...draft, files }
   const found = current ? problems(current, choices) : {}
@@ -46,6 +44,7 @@ export function useOffice(draft: ToolDraft | null, keep: (change: (draft: ToolDr
     draft: current, tool: toolOf(draft), documents, choices, root, uploads,
     open: (tool: string, given?: Parameters<typeof openTool>[2]) => { opened.current = true; setAsked(false); keep(now => openTool(now, tool, given)) },
     close: () => { setAsked(false); keep(() => null) },
+    dropIssueText: () => keep(now => { const { issueText: _dropped, ...rest } = now ?? {}; return now && (rest as ToolDraft) }),
     set: (key: string, value: string) => keep(now => now && { ...now, values: { ...now.values, [key]: value } }),
     problem: (key: string) => (asked || isGone(found[key]) ? found[key] : undefined),
     check: () => {
@@ -81,7 +80,7 @@ export function OfficeInputs({ office }: { office: Office }) {
 }
 
 function OfficeInput({ office, input, onAttach }: { office: Office; input: OfficeToolInput; onAttach: () => void }) {
-  const { draft, choices, documents, uploads, set, problem } = office
+  const { draft, choices, documents, uploads, set, dropIssueText, problem } = office
   if (!draft) return null
   const label = input.optional ? `${input.label} (optional)` : input.label
   const error = problem(input.id)
@@ -94,7 +93,8 @@ function OfficeInput({ office, input, onAttach }: { office: Office; input: Offic
           {takes(input, 'number') ? <Input {...field} type="number" inputMode="numeric" min={input.min} max={input.max} />
             : <Textarea {...field} bordered autoSize rows={takes(input, 'file') ? 2 : 1} placeholder={input.example ?? undefined} />}
         </Field>
-        {takes(input, 'file') && <Inline wrap gap={1.5}><Button size="sm" icon="attach" onClick={onAttach}>Attach file</Button><SourceFiles uploads={uploads} /></Inline>}
+        {takes(input, 'file') && <Inline wrap gap={1.5}><Button size="sm" icon="attach" onClick={onAttach}>Attach file</Button>
+          {pointsToIssue(draft, input) && <FileChip c={{ key: 'issue-text', label: 'This issue’s text', icon: 'isNwIssue', rm: dropIssueText }} />}<SourceFiles uploads={uploads} /></Inline>}
       </Stack>
     )
   }

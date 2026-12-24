@@ -14,10 +14,11 @@ import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
 import { me, stamp, dueFields, nextIssueId } from './lib.ts'
 import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './OfficeInputs.tsx'
-import { toolOf } from './office.ts'
+import { isOutside } from './lifecycle.ts'
+import { hasInputs, toolOf } from './office.ts'
 import { asked, hasContent, keptForm, startForm, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
-import type { ActivityItem, IssueTemplate, Team } from '../../../../shared/index.ts'
+import type { ActivityItem, Doc, IssueTemplate, Team } from '../../../../shared/index.ts'
 
 type Opts = NonNullable<Parameters<NonNullable<typeof actions.newIssue>>[0]>
 type Mode = NonNullable<Opts['mode']>
@@ -30,6 +31,8 @@ type ModelPick = { agent: string; model: string | null }
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
 const opened = (o: Defaults): o is Opened => !!o.team
+
+const NO_DOCUMENTS: Doc[] = []
 
 let isOpen = false
 
@@ -81,13 +84,13 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   const fileChips: ChipData[] = localFiles
     ? files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) }))
     : uploads.files.map(f => ({ key: f.key, label: f.name, icon: 'attach', state: f.state, progress: f.progress, error: f.error, rm: () => uploads.remove(f.key) }))
-  const stillUploading = () => {
-    if (!(d.tool ? office.uploads : uploads).uploading) return false
+  const stillUploading = (sent: { uploading: boolean }) => {
+    if (!sent.uploading) return false
     toast('Wait for the files to finish uploading.')
     return true
   }
   const [error, setError] = useState(false)
-  const office = useOffice(d.tool ?? null, change => setD(o => ({ ...o, tool: change(o.tool ?? null) })), allDocuments.filter(doc => !doc.kind && agentDocument(state, doc)))
+  const office = useOffice(d.tool ?? null, change => setD(o => ({ ...o, tool: change(o.tool ?? null) })), d.tool ? allDocuments.filter(doc => !doc.kind && agentDocument(state, doc)) : NO_DOCUMENTS)
   const title = useRef<HTMLInputElement>(null), desc = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), moreChip = useRef<HTMLButtonElement>(null), subRefs = useRef<(HTMLInputElement | null)[]>([])
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD(o => ({ ...o, [k]: v }))
   const team = teams.find(t => t.id === d.team)
@@ -112,7 +115,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   const create = (build: boolean) => {
     if (!d.title.trim()) { setError(true); title.current?.focus(); return }
     if (d.tool && !office.check()) return
-    if (stillUploading()) return
+    if (stillUploading(d.tool ? office.uploads : uploads)) return
     const work = d.tool ? office.start() : null
     if (work && actions.canStartWork?.() === false) return
     const ready = d.tool ? office.uploads.ready : localFiles ? [] : uploads.ready
@@ -164,9 +167,9 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   }
 
   const openTool = (toolId: string) => {
-    if (!d.tool && uploads.uploading) return void stillUploading()
+    if (!d.tool && stillUploading(uploads)) return
     const named = !d.title.trim() || d.title === office.tool?.name
-    office.open(toolId, { text: d.description, files: uploads.files.filter(f => f.state === 'ready') })
+    office.open(toolId, { text: d.description, outside: isOutside(d), files: uploads.files.filter(f => f.state === 'ready') })
     setD(o => ({ ...o, ...(named && { title: toolOf({ id: toolId, values: {}, files: [] })!.name }) }))
     setError(false)
   }
@@ -174,7 +177,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     const { title: named, tool } = d
     if (named === office.tool?.name) set('title', '')
     office.close()
-    if (tool && (tool.files.length || Object.values(tool.values).some(value => value.trim()))) toast('Inputs discarded', { action: 'Undo', onAction: () => setD(o => ({ ...o, tool, title: o.title || named })) })
+    if (hasInputs(tool)) toast('Inputs discarded', { action: 'Undo', onAction: () => setD(o => ({ ...o, tool, title: o.title || named })) })
     setTimeout(() => title.current?.focus(), 0)
   }
 
@@ -364,7 +367,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   const send = (): ReturnType<typeof toast> | void => {
     const t = text.trim()
     if (!t) { prompt.current?.focus(); return }
-    if (stillUploading()) return
+    if (stillUploading(uploads)) return
     const context = { project, sources, files: localFiles ? files : uploads.ready.map(f => ({ fileId: f.fileId })), connection }
     if (mode === 'chat') {
       if (!actions.askLegan?.(t, { type: 'compose', ...context } as AgentContext)) return
@@ -401,10 +404,14 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
 
   const teamList = teams.filter(availableTeam)
   const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
-  const applyTemplate = (t: IssueTemplate) => setD(o => ({
-    ...o, ...(t.team && t.team !== o.team && { team: t.team, project: null }),
-    title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '', tool: null,
-  }))
+  const applyTemplate = (t: IssueTemplate) => {
+    const { team: was, project: held, title: named, description, tool } = d
+    if (hasInputs(tool)) toast('Inputs discarded', { action: 'Undo', onAction: () => setD(o => ({ ...o, team: was, project: held, title: named, description, tool })) })
+    setD(o => ({
+      ...o, ...(t.team && t.team !== o.team && { team: t.team, project: null }),
+      title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '', tool: null,
+    }))
+  }
   const templateGroups = [...teamList.filter(t => t === team), ...teamList.filter(t => t !== team), null].flatMap((g: Team | null): MenuItem[] => {
     const list = issueTemplates.filter(t => g ? t.team === g.id : !t.team)
     return list.length ? [{ header: g ? g.name : 'Workspace' }, ...list.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate', onSelect: () => applyTemplate(t) }))] : []

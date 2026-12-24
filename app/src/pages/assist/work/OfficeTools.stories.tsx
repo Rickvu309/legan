@@ -36,7 +36,7 @@ const VI_READER = 'Giám đốc tài chính và các thành viên hội đồng 
 const accepts = async (): Promise<unknown> => ({ id: 'run-story-office', state: 'queued' })
 const refuses = () => Promise.reject(Object.assign(new Error(OFFLINE), { code: 'machine_offline', status: 409 }))
 
-let server: { starts: Input[]; stops: string[]; answer: () => Promise<unknown>; uploads: number }
+let server: { starts: Input[]; stops: string[]; answer: () => Promise<unknown>; uploads: number; uploaded: Promise<void> }
 
 const story = (name: string, path: string, play: Story['play'], setup: () => void = () => {}): Story => ({
   ...page(path, {
@@ -46,7 +46,7 @@ const story = (name: string, path: string, play: Story['play'], setup: () => voi
       setup()
     },
     beforeEach: () => {
-      server = { starts: [], stops: [], answer: accepts, uploads: 0 }
+      server = { starts: [], stops: [], answer: accepts, uploads: 0, uploaded: Promise.resolve() }
       scriptLocks(null)
       scriptRuns({
         start: (input: Input) => { server.starts.push(input); return server.answer() },
@@ -54,7 +54,7 @@ const story = (name: string, path: string, play: Story['play'], setup: () => voi
       } as unknown as Scripted)
       const files = api().files
       const upload = files.upload
-      files.upload = async (file: Blob) => ({ id: `file-${++server.uploads}`, name: (file as File).name, size: file.size, text: { status: 'ok', lineCount: 1 } })
+      files.upload = async (file: Blob) => (await server.uploaded, { id: `file-${++server.uploads}`, name: (file as File).name, size: file.size, text: { status: 'ok', lineCount: 1 } })
       return () => { scriptRuns(null); scriptLocks(undefined); files.upload = upload }
     },
   }),
@@ -80,7 +80,7 @@ async function composeWith(canvasElement: HTMLElement, tool: string): Promise<Sc
   return dialog
 }
 
-async function useOn(canvasElement: HTMLElement, tool: string): Promise<Scope> {
+async function openOn(canvasElement: HTMLElement, tool: string): Promise<Scope> {
   await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Use a tool' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(tool) }))
   return within(await within(canvasElement).findByRole('group', { name: tool }))
@@ -98,9 +98,10 @@ const attach = async (scope: Scope, name: string) => {
   await scope.findByRole('button', { name: `Remove ${name}` })
 }
 const chooseModel = async (canvasElement: HTMLElement, name: string) => {
-  await userEvent.click(within(canvasElement).getByRole('button', { name: /^Build model/ }))
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: /^Build model/ }))
   await userEvent.click(await screen.findByRole('menuitemradio', { name }))
 }
+const tryAgain = async (canvasElement: HTMLElement) => userEvent.click(await within(await within(canvasElement).findByRole('group', { name: MEMO })).findByRole('button', { name: 'Try again' }))
 const create = (dialog: Scope) => userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
 const working = (canvasElement: HTMLElement) => within(canvasElement).findByText('Legan is working on this issue.')
 
@@ -120,6 +121,12 @@ function reloadPage() {
   reset()
   update(s => ({ session: { ...s.session, signedIn: true }, issues, documents, computer, composerDrafts, issueDrafts, agentSessions: s.agentSessions.filter(x => x.issue !== ISSUE) }))
 }
+
+export const Choose = story('New issue, the four tools above the issue templates', LIST, async ({ canvasElement }) => {
+  await compose(canvasElement)
+  await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
+  for (const tool of [MEMO, BRIEF, PROPOSAL, DECK]) await waitFor(() => expect(screen.getByRole('menuitem', { name: new RegExp(tool) })).toBeVisible())
+})
 
 export const Memo = story('New issue, a client memo from a pasted thread', LIST, async ({ canvasElement }) => {
   const dialog = await compose(canvasElement)
@@ -210,7 +217,7 @@ export const TemplateGone = story('Issue, the picked template was deleted', PAGE
 
 export const Refused = story('Issue, a refused start keeps the inputs and tries again', PAGE, async ({ canvasElement }) => {
   server.answer = refuses
-  let form = await useOn(canvasElement, MEMO)
+  let form = await openOn(canvasElement, MEMO)
   await fill(form, 'Email thread', THREAD)
   await fill(form, 'Reader', 'Finance director')
   await attach(form, 'Costs.xlsx')
@@ -233,17 +240,21 @@ export const Refused = story('Issue, a refused start keeps the inputs and tries 
 
 export const Picked = story('Issue, a tool uses the model chosen on the issue, and the setting when none is chosen', PAGE, async ({ canvasElement }) => {
   server.answer = refuses
-  const form = await useOn(canvasElement, MEMO)
-  await fill(form, 'Email thread', THREAD)
-  await fill(form, 'Reader', 'Finance director')
-  await userEvent.click(form.getByRole('button', { name: 'Start' }))
-  await userEvent.click(await form.findByRole('button', { name: 'Try again' }))
+  const memo = async () => {
+    const form = await openOn(canvasElement, MEMO)
+    await fill(form, 'Email thread', THREAD)
+    await fill(form, 'Reader', 'Finance director')
+    await userEvent.click(form.getByRole('button', { name: /^(Start|Try again)$/ }))
+  }
+  await memo()
+  await tryAgain(canvasElement)
   await waitFor(() => expect(server.starts).toHaveLength(2))
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Cancel' }))
   await chooseModel(canvasElement, 'Claude Haiku')
-  await userEvent.click(await form.findByRole('button', { name: 'Try again' }))
+  await memo()
   await waitFor(() => expect(server.starts).toHaveLength(3))
   server.answer = accepts
-  await userEvent.click(await form.findByRole('button', { name: 'Try again' }))
+  await tryAgain(canvasElement)
   await working(canvasElement)
   const chosen = { agent: 'claude', model: 'haiku' }
   await expect(server.starts.map(sent => sent.pick)).toEqual([undefined, undefined, chosen, chosen])
@@ -288,16 +299,18 @@ export const OwnText = story('New issue from a comment shows its text, and the s
 export const OnIssue = story('Issue, cancel gives the page back, and Stop ends the work', PAGE, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const before = getState().issues.find(issue => issue.id === ISSUE)!
-  let form = await useOn(canvasElement, MEMO)
+  let form = await openOn(canvasElement, MEMO)
   await fill(form, 'Email thread', THREAD)
   await userEvent.click(form.getByRole('button', { name: 'Cancel' }))
   await expect(await c.findByRole('textbox', { name: 'Description' })).toHaveValue(before.description ?? '')
+  await waitFor(() => expect(c.getByRole('button', { name: 'Use a tool' })).toHaveFocus())
   await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
   form = within(await c.findByRole('group', { name: MEMO }))
   await expect(form.getByLabelText('Email thread')).toHaveValue(THREAD)
   await fill(form, 'Reader', 'Finance director')
   await userEvent.keyboard('{Control>}{Enter}{/Control}')
   await working(canvasElement)
+  await waitFor(() => expect(c.getByRole('button', { name: 'Stop' })).toHaveFocus())
   await expect(c.queryByRole('button', { name: 'Use a tool' })).toBeNull()
   await expect(server.starts).toHaveLength(1)
   await expect(c.queryByRole('button', { name: 'Build' })).toBeNull()
@@ -308,15 +321,15 @@ export const OnIssue = story('Issue, cancel gives the page back, and Stop ends t
 })
 
 export const AfterWork = story('Issue, a tool continues the conversation it already has', PAGE, async ({ canvasElement }) => {
-  const form = await useOn(canvasElement, MEMO)
+  await chooseModel(canvasElement, 'Claude Haiku')
+  const form = await openOn(canvasElement, MEMO)
   await fill(form, 'Email thread', THREAD)
   await fill(form, 'Reader', 'Finance director')
-  await chooseModel(canvasElement, 'Claude Haiku')
   server.answer = refuses
   await userEvent.click(form.getByRole('button', { name: 'Start' }))
-  const again = await form.findByRole('button', { name: 'Try again' })
+  await waitFor(() => expect(server.starts).toHaveLength(1))
   server.answer = accepts
-  await userEvent.click(again)
+  await tryAgain(canvasElement)
   await working(canvasElement)
   const sent = [SESSION, { id: 'client-memo' }, { agent: 'claude', model: 'haiku' }]
   await expect(server.starts.map(({ sessionId, tool, pick }) => [sessionId, tool, pick])).toEqual([sent, sent])
@@ -328,6 +341,154 @@ export const AfterWork = story('Issue, a tool continues the conversation it alre
     activities: [{ id: SESSION + '-end', runId: SESSION + '-r1', at: '2026-12-16T09:20:00.000Z', type: 'response', body: 'The lease ends in June.' }],
   }, ...s.agentSessions],
 })))
+
+const lost = () => Promise.reject(Object.assign(new Error('Legan can’t reach the server.'), { network: true }))
+const arrives = (state: string, start: Input, more: object = {}) => update(s => {
+  const run = { id: 'run-' + start.requestId, requestId: start.requestId, state, startedAt: new Date().toISOString(), agent: 'claude', ...more }
+  const session = s.agentSessions.find(x => x.id === start.sessionId) ?? { id: start.sessionId, issue: ISSUE, document: null, documents: [], project: null, title: 'Lease', creator: s.session.me, createdAt: run.startedAt, agent: 'claude', sessionId: null, plan: null, sources: [], runs: [], activities: [] }
+  return { agentSessions: [{ ...session, runs: [...session.runs.filter(old => old.id !== run.id), run] }, ...s.agentSessions.filter(x => x.id !== start.sessionId)] } as Partial<ReturnType<typeof getState>>
+})
+const memoForm = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('group', { name: MEMO }))
+const startMemo = async (canvasElement: HTMLElement) => {
+  const form = await openOn(canvasElement, MEMO)
+  await fill(form, 'Email thread', THREAD)
+  await fill(form, 'Reader', 'Finance director')
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+}
+
+export const SameAgain = story('Issue, the same tool with the same inputs starts again once the first is done', PAGE, async ({ canvasElement }) => {
+  await startMemo(canvasElement)
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  arrives('done', server.starts[0]!)
+  await startMemo(canvasElement)
+  await waitFor(() => expect(server.starts).toHaveLength(2))
+  arrives('done', server.starts[1]!)
+  await startMemo(canvasElement)
+  await waitFor(() => expect(server.starts).toHaveLength(3))
+  await expect(new Set(server.starts.map(sent => sent.requestId)).size).toBe(3)
+})
+
+export const LostStart = story('Issue, inputs edited after a lost start stay when that start turns out to have arrived', PAGE, async ({ canvasElement }) => {
+  server.answer = lost
+  await startMemo(canvasElement)
+  let form = await memoForm(canvasElement)
+  await form.findByRole('button', { name: 'Try again' })
+  await fill(form, 'Reader', 'The board')
+  arrives('running', server.starts[0]!)
+  await working(canvasElement)
+  arrives('done', server.starts[0]!)
+  form = await memoForm(canvasElement)
+  await expect(form.getByLabelText('Reader')).toHaveValue('The board')
+  await userEvent.click(form.getByRole('button', { name: /^(Start|Try again)$/ }))
+  await waitFor(() => expect(server.starts).toHaveLength(2))
+  arrives('done', server.starts[1]!)
+  await waitFor(() => expect(getState().composerDrafts[`comment:${ISSUE}:tool`] ?? '').toBe(''))
+  await expect(within(canvasElement).queryByRole('group', { name: MEMO })).toBeNull()
+})
+
+export const StopOnce = story('Issue, one press of Stop ends a lost start, also after changed inputs were sent', PAGE, async ({ canvasElement }) => {
+  server.answer = lost
+  await startMemo(canvasElement)
+  await fill(await memoForm(canvasElement), 'Reader', 'The board')
+  server.answer = () => Promise.reject(Object.assign(new Error('Legan is still working on this.'), { code: 'session_busy', status: 409 }))
+  await tryAgain(canvasElement)
+  await waitFor(() => expect(server.starts).toHaveLength(2))
+  await (await memoForm(canvasElement)).findByRole('alert')
+  arrives('running', server.starts[0]!)
+  const line = (await working(canvasElement)).closest<HTMLElement>('[role=status]')!
+  await userEvent.click(within(line).getByRole('button', { name: 'Stop' }))
+  await waitFor(() => expect(server.stops).toEqual(['run-' + server.starts[0]!.requestId]))
+  arrives('stopped', server.starts[0]!)
+  await expect((await memoForm(canvasElement)).getByLabelText('Reader')).toHaveValue('The board')
+})
+
+export const TemplateUndo = story('New issue, an issue template gives a tool’s inputs back on Undo', LIST, async ({ canvasElement }) => {
+  const template = getState().templates.find(t => t.type === 'issue' && !t.team) ?? getState().templates.find(t => t.type === 'issue')!
+  const dialog = await composeWith(canvasElement, MEMO)
+  await fill(dialog, 'Issue title', 'Lift dates')
+  await fill(dialog, 'Email thread', THREAD)
+  await attach(dialog, 'Costs.xlsx')
+  await userEvent.click(dialog.getByRole('button', { name: 'Templates' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: template.name }))
+  await expect(await dialog.findByRole('textbox', { name: 'Description' })).toHaveValue(template.body)
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await expect(await dialog.findByLabelText('Email thread')).toHaveValue(THREAD)
+  await expect(dialog.getByRole('button', { name: 'Remove Costs.xlsx' })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Lift dates')
+})
+
+export const ChatFile = story('New issue, a chat does not wait for the file of an open tool', LIST, async ({ canvasElement }) => {
+  const dialog = await composeWith(canvasElement, MEMO)
+  let uploaded = () => {}
+  server.uploaded = new Promise(done => { uploaded = done })
+  await attach(dialog, 'Thread.eml')
+  await create(dialog)
+  await expect(server.starts).toHaveLength(0)
+  await userEvent.click(dialog.getByRole('tab', { name: 'Chat' }))
+  await userEvent.click(await dialog.findByLabelText('Ask about your work…'))
+  await userEvent.paste('What does the lease say?')
+  await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New issue' })).toBeNull())
+  uploaded()
+})
+
+export const UndoUpload = story('Issue, a file sent while its inputs were discarded comes back ready', PAGE, async ({ canvasElement }) => {
+  let form = await openOn(canvasElement, MEMO)
+  await fill(form, 'Reader', 'Finance director')
+  let uploaded = () => {}
+  server.uploaded = new Promise(done => { uploaded = done })
+  await attach(form, 'Thread.eml')
+  await userEvent.click(form.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(within(canvasElement).queryByRole('group', { name: MEMO })).toBeNull())
+  uploaded()
+  await new Promise(resolve => setTimeout(resolve, 50))
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  form = await memoForm(canvasElement)
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(server.starts.map(sent => sent.files?.map(file => file.fileId))).toEqual([['file-1']]))
+})
+
+export const AfterBuild = story('Issue, a tool opens clean after a Build that did not start', PAGE, async ({ canvasElement }) => {
+  const form = await openOn(canvasElement, MEMO)
+  await expect(form.queryByRole('alert')).toBeNull()
+  await expect(form.getByRole('button', { name: 'Start' })).toBeVisible()
+}, () => update({ pendingWork: { 'ses-build': { input: { requestId: 'req-build', sessionId: 'ses-build', issueId: ISSUE, message: null }, at: new Date().toISOString(), error: OFFLINE } } } as Partial<ReturnType<typeof getState>>))
+
+const MAIL = 'From: Mai Tran, 12 Jan\nThe lift certificate is late. We can deliver by 6 March.'
+export const Mail = story('Issue that came by mail, the tool points to its text', PAGE, async ({ canvasElement }) => {
+  const form = await openOn(canvasElement, MEMO)
+  await expect(form.getByLabelText('Email thread')).toHaveValue('')
+  await userEvent.click(form.getByRole('button', { name: 'Remove This issue’s text' }))
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await expect(await form.findByText('Paste the email thread or attach it.')).toBeVisible()
+  await userEvent.click(form.getByRole('button', { name: 'Cancel' }))
+  const again = await openOn(canvasElement, MEMO)
+  await expect(again.getByText('This issue’s text')).toBeVisible()
+  await waitFor(() => expect(again.getByLabelText('Reader')).toHaveFocus())
+  await fill(again, 'Reader', 'Finance director')
+}, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
+
+export const MailStart = story('Issue that came by mail, the start holds none of the mail’s words', PAGE, async context => {
+  await Mail.play!(context)
+  await userEvent.click((await memoForm(context.canvasElement)).getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(server.starts.map(sent => sent.message)).toEqual([`${MEMO}\n\nEmail thread: the text of this issue\n\nReader: Finance director`]))
+}, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
+
+export const FromMail = story('New issue from someone else’s comment, the text stays the issue’s own', LIST, async ({ canvasElement }) => {
+  await compose(canvasElement)
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New issue' })).toBeNull())
+  actions.newIssue!({ team: 'mkt', description: MAIL, outside: true })
+  const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Templates' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(MEMO) }))
+  await expect(await dialog.findByText('This issue’s text')).toBeVisible()
+  await fill(dialog, 'Reader', 'Finance director')
+  await create(dialog)
+  const sent = await startedFrom(canvasElement)
+  await expect(sent.message).not.toContain('lift certificate')
+  await expect(getState().issues.find(issue => issue.id === sent.issueId)).toMatchObject({ description: MAIL, outside: true })
+})
 
 export const Keyboard = story('New issue, a tool from start to finish with the keyboard', LIST, async ({ canvasElement }) => {
   const dialog = await compose(canvasElement)
@@ -354,7 +515,7 @@ export const Vietnamese = story('New issue, a tool with long Vietnamese text', L
   await vietnamese(await composeWith(canvasElement, MEMO))
 })
 export const VietnameseIssue = story('Issue, a tool with long Vietnamese text', PAGE, async ({ canvasElement }) => {
-  await vietnamese(await useOn(canvasElement, MEMO))
+  await vietnamese(await openOn(canvasElement, MEMO))
 })
 
 export const Dark: Story = { ...Missing, name: 'New issue, missing inputs, dark', globals: { theme: 'dark' } }

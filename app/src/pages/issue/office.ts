@@ -2,7 +2,7 @@ import type { useUploads } from '../../lib/uploads/uploads.ts'
 import { OFFICE_TOOLS, type OfficeTool, type OfficeToolInput } from './officeTools.ts'
 
 export type ToolFile = ReturnType<typeof useUploads>['files'][number]
-export type ToolDraft = { id: string; values: Record<string, string>; files: ToolFile[] }
+export type ToolDraft = { id: string; values: Record<string, string>; files: ToolFile[]; issueText?: true }
 type Named = { id: string; name: string }
 export type Choices = { templates: readonly Named[]; documents: readonly Named[] }
 type ToolStart = { prompt: string; tool: { id: string; template?: string }; files: { fileId: string; name: string }[]; sources: string[] }
@@ -19,16 +19,21 @@ export const valueOf = (draft: ToolDraft, input: OfficeToolInput): string => dra
 
 export const pastedInto = (draft: ToolDraft | null | undefined): OfficeToolInput | undefined => toolOf(draft)?.inputs.find(input => takes(input, 'text') && takes(input, 'file'))
 
-export function openTool(before: ToolDraft | null, id: string, { text = '', files = [] }: { text?: string; files?: ToolFile[] } = {}): ToolDraft {
-  const draft = { id, values: before?.values ?? {}, files: before?.files.length ? before.files : files }
+export const pointsToIssue = (draft: ToolDraft, input: OfficeToolInput): boolean => !!draft.issueText && pastedInto(draft)?.id === input.id
+export const hasInputs = (draft: ToolDraft | null | undefined): draft is ToolDraft => !!draft && (draft.files.length > 0 || Object.values(draft.values).some(value => value.trim()))
+
+export function openTool(before: ToolDraft | null, id: string, { text = '', files = [], outside = false }: { text?: string; files?: ToolFile[]; outside?: boolean } = {}): ToolDraft {
+  const points = before ? before.issueText : outside && text.trim() ? true : undefined
+  const draft = { id, values: before?.values ?? {}, files: before?.files.length ? before.files : files, ...(points && { issueText: points }) }
+  if (outside) return draft
   const pasted = pastedInto(draft)
   return pasted && text.trim() && !draft.values[pasted.id]?.trim() ? { ...draft, values: { ...draft.values, [pasted.id]: text } } : draft
 }
 
 export function readTool(saved: unknown): ToolDraft | null {
-  const { id, values, files } = (saved && typeof saved === 'object' ? saved : {}) as Partial<ToolDraft>
+  const { id, values, files, issueText } = (saved && typeof saved === 'object' ? saved : {}) as Partial<ToolDraft>
   if (typeof id !== 'string' || !values || typeof values !== 'object' || !Array.isArray(files)) return null
-  const draft = { id, values: Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string')), files: files.filter(file => typeof file?.key === 'string' && typeof file.name === 'string') }
+  const draft = { id, values: Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string')), files: files.filter(file => typeof file?.key === 'string' && typeof file.name === 'string'), ...(issueText === true && { issueText }) }
   return toolOf(draft) ? draft : null
 }
 
@@ -40,7 +45,26 @@ export function parseTool(saved: string): ToolDraft | null {
   }
 }
 
-export const stopped = (files: ToolFile[], going: (key: string) => boolean): ToolFile[] => files.map(file => (file.state === 'uploading' && !going(file.key) ? { ...file, state: 'failed', error: UNFINISHED } : file))
+export const stopped = (files: ToolFile[], going: (key: string) => ToolFile | undefined): ToolFile[] => files.map(file => (file.state === 'uploading' ? going(file.key) ?? { ...file, state: 'failed', error: UNFINISHED } : file))
+
+export function sendingFiles() {
+  const going = new Map<string, ToolFile>()
+  const now = (files: ToolFile[]) => stopped(files, key => going.get(key))
+  return {
+    now,
+    change: (files: ToolFile[], fn: (list: ToolFile[]) => ToolFile[]): ToolFile[] => {
+      const next = fn(now(files))
+      for (const file of next) if (file.state === 'uploading') going.set(file.key, file)
+      return next
+    },
+    settle: (key: string, fn: (list: ToolFile[]) => ToolFile[]) => {
+      const was = going.get(key)
+      const [next] = was ? fn([was]) : []
+      if (next) going.set(key, next)
+      else going.delete(key)
+    },
+  }
+}
 
 function chosen(draft: ToolDraft, input: OfficeToolInput, choices: Choices): { kind: 'template' | 'document'; name: string | undefined } | null {
   const kind = takes(input, 'template') ? 'template' : takes(input, 'document') ? 'document' : null
@@ -56,7 +80,7 @@ function problemOf(draft: ToolDraft, input: OfficeToolInput, choices: Choices): 
   const value = valueOf(draft, input).trim()
   const missing = input.missing ?? ''
   if (takes(input, 'number')) return /^\d+$/.test(value) && Number(value) >= (input.min ?? 0) && Number(value) <= (input.max ?? Infinity) ? null : missing
-  const given = (takes(input, 'text') && value) || (takes(input, 'file') && draft.files.some(file => file.state !== 'failed'))
+  const given = pointsToIssue(draft, input) || (takes(input, 'text') && value) || (takes(input, 'file') && draft.files.some(file => file.state !== 'failed'))
   return given || input.optional ? null : missing
 }
 
@@ -76,7 +100,7 @@ export function toolMessage(draft: ToolDraft, choices: Choices): string {
   const files = sentFiles(draft).map(file => file.name).join(', ')
   return [tool.name, ...tool.inputs.flatMap(input => {
     const picks = takes(input, 'template') || takes(input, 'document')
-    const said = [picks ? chosenName(draft, input, choices) : valueOf(draft, input).trim(), takes(input, 'file') && files].filter(Boolean).join('\n')
+    const said = [pointsToIssue(draft, input) && 'the text of this issue', picks ? chosenName(draft, input, choices) : valueOf(draft, input).trim(), takes(input, 'file') && files].filter(Boolean).join('\n')
     return said ? [`${input.label}:${said.includes('\n') ? '\n' : ' '}${said}`] : []
   })].join('\n\n')
 }

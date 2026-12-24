@@ -34,7 +34,7 @@ export function useIssueWork(issueId: string): { id: string | null; busy: boolea
   const reply = usePendingReply(session)
   const id = session?.id ?? startId
   const going = !!start && !failed(start) && !start.stoppedAt
-  const refused = start && failed(start) ? start.error ?? ''
+  const refused = start && failed(start) ? (start.input as { tool?: object }).tool ? start.error ?? '' : null
     : reply?.state === 'failed' && reply.with?.tool ? reply.note ?? REPLY_REASON[reply.reason as keyof typeof REPLY_REASON] ?? REPLY_REASON.problem : null
   return { id, busy: going || isLive(session && latestRun(session)) || replyInFlight(session, reply), refused }
 }

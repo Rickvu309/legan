@@ -386,6 +386,7 @@ export function retryStart(id: string, reply?: Reply): Promise<RunReply | boolea
   const before = inputOf(pending).requestId
   const tried = input.requestId === before ? pending.tried : [...(pending.tried ?? []), { requestId: before, added: reply }]
   setPending(id, p => ({ ...p, input, error: null, ...(tried && { tried }) }))
+  toolSent(input, before)
   return queue(id, input)
 }
 
@@ -453,7 +454,8 @@ function putBack(session: AgentSession, tried: NonNullable<Start['tried']>): voi
   const from = tried.findLastIndex(({ requestId }) => session.runs.some(run => run.requestId === requestId))
   if (from < 0) return
   const draft = replyDraftKey(session.id)
-  const late = tried.slice(from).map(({ added }) => added as Reply)
+  const late = tried.slice(from).flatMap(({ added }) => (added ? [added as Reply] : []))
+  if (!late.length) return clearPending(session.id)
   const held = extrasOf(draft)
   const typed = getState().composerDrafts?.[draft] ?? ''
   const quotes = [...late.map(reply => reply.quote), held.quote].filter(quote => !!quote)
@@ -581,7 +583,7 @@ function tendReplies(): void {
     const session = sessionById(state, id)
     if (session && arrived(session, reply)) {
       forgetReply(id)
-      toolTaken({ issueId: session.issue, tool: reply.with?.tool })
+      toolTaken({ issueId: session.issue, requestId: reply.requestId, tool: reply.with?.tool })
     }
     else if (!watched.has(reply.requestId) && !state.pendingReplies?.[id]) watchKept(reply.requestId)
   }
@@ -597,25 +599,46 @@ tend()
 export const canUseTools = (): boolean => hostedRuns() !== null
 export const toolDraftKey = (issueId: string): DraftKey => `comment:${issueId}:tool`
 
-function toolTaken({ issueId, tool }: { issueId?: string | null | undefined; tool?: WorkTool | null | undefined }): void {
-  if (tool && issueId) saveDraft(toolDraftKey(issueId), '')
+type SentTool = { issueId?: string | null | undefined; requestId: string; tool?: WorkTool | null | undefined }
+
+function sentDraft(issueId: string): { sentAs?: string } | null {
+  try {
+    return JSON.parse(getState().composerDrafts?.[toolDraftKey(issueId)] || 'null')
+  } catch {
+    return null
+  }
+}
+
+function toolSent({ issueId, requestId, tool }: SentTool, before?: string): void {
+  const draft = tool && issueId ? sentDraft(issueId) : null
+  if (draft && (!before || draft.sentAs === before)) saveDraft(toolDraftKey(issueId!), JSON.stringify({ ...draft, sentAs: requestId }))
+}
+
+function toolTaken({ issueId, requestId, tool }: SentTool): void {
+  if (tool && issueId && sentDraft(issueId)?.sentAs === requestId) saveDraft(toolDraftKey(issueId), '')
 }
 
 type ToolAsk = { ask: string; files: unknown[]; sources: string[]; tool: WorkTool; touched: Touched | null }
 
 function startToolAgain([id, start]: [string, Start], next: StartInput): string {
   const before = inputOf(start)
-  const input = sameWork(before, next) ? before : next
+  const same = sameWork(before, next)
+  const input = same ? before : next
+  const tried = same ? start.tried : [...(start.tried ?? []), { requestId: before.requestId, added: null }]
   if (getState().stoppedWork?.[id]) update(restartStart(id, now()))
-  setPending(id, () => ({ input, at: now(), error: null }))
+  setPending(id, () => ({ input, at: now(), error: null, ...(tried && { tried }) }))
+  toolSent(input)
   void queue(id, input)
   return id
 }
 
 function followUpTool(session: AgentSession, { ask, files, sources, tool, touched }: ToolAsk): boolean {
-  const failed: { requestId: string; text: string; with?: Added | undefined } | null = getState().pendingReplies?.[session.id] ?? unsentReply(session.id)
-  const again = failed && sameWork({ ...failed.with, message: failed.text, pick: startPick(failed.with?.touched) }, { message: ask, files, sources, tool, pick: startPick(touched) })
-  return followUpRemote(session, ask, undefined, null, { tool, files, sources, touched, requestId: again ? failed.requestId : undefined })
+  const failed = (getState().pendingReplies?.[session.id] ?? unsentReply(session.id)) as ReturnType<typeof unsentReply>
+  const again = failed?.state === 'failed' && !arrived(session, failed) && sameWork({ ...failed.with, message: failed.text, pick: startPick(failed.with?.touched) }, { message: ask, files, sources, tool, pick: startPick(touched) })
+  const requestId = again ? failed.requestId : newRequestId()
+  if (!followUpRemote(session, ask, undefined, null, { tool, files, sources, touched, requestId })) return false
+  toolSent({ issueId: session.issue, requestId, tool })
+  return true
 }
 
 function startRemote({ issue, ask, project, document, agent, model, touched, sources, files, factory, tool }: RemoteStart): string | null {
@@ -645,6 +668,7 @@ function startRemote({ issue, ask, project, document, agent, model, touched, sou
   if (touched && s.workView?.runWith) update(({ workView: { runWith: _used, ...workView } }) => ({ workView }))
   if (held) return startToolAgain(held, input)
   setPending(id, () => ({ input, at: now(), error: null }))
+  toolSent(input)
   if (issue) delegate(issue, id)
   queue(id, input)
   return id

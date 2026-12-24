@@ -50,4 +50,5 @@ test('the issue leaves its description out only when the tool’s input holds th
   assert.equal(asked({ ...working, description: 'The lift is late' }), 'The lift is late')
   assert.equal(asked({ ...working, description, tool: { ...memo, id: 'one-page-brief' } }), description)
   assert.equal(asked({ ...blank, description }), description)
+  assert.equal(asked({ ...working, description, outside: true }), description)
 })
