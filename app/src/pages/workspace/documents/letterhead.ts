@@ -19,6 +19,8 @@ export function longVietnameseDate(value: string): string {
 
 const LEFT_SHARE = 0.42
 
+const aboutLine = (subject: string): string => (!subject.trim() || /^(?:v\/v|về việc)(?!\p{L})/iu.test(subject.trim()) ? subject.trim() : `V/v ${subject.trim()}`)
+
 export function letterhead(setup: PageSetup, { template, title, fields = {}, guidelines = [] }: {
   template: Pick<DocumentTemplate, 'id' | 'layout' | 'format'>
   title: string
@@ -45,7 +47,7 @@ export function letterhead(setup: PageSetup, { template, title, fields = {}, gui
             line(f('org'), { ...center, size: 13, bold: true, caps: true }),
             line('', { rule: 0.4 }),
             line(`Số: ${f('number')}`, { ...center, size: 13, before: 6 }),
-            line(f('subject'), { ...center, size: 12, before: 6 }),
+            line(aboutLine(f('subject')), { ...center, size: 12, before: 6 }),
           ], [
             line('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { ...center, size: 12, bold: true }),
             line('Độc lập - Tự do - Hạnh phúc', { ...center, size: 13, bold: true }),
@@ -57,7 +59,7 @@ export function letterhead(setup: PageSetup, { template, title, fields = {}, gui
             : stack(line(`Kính gửi: ${to[0] ?? ''}`, { ...center, before: 12, after: 12 }))),
         ],
         after: [columns(0.45, [
-          line('Nơi nhận:', { size: 12, bold: true, italic: true, before: 6 }),
+          ...(lines('cc').length ? [line('Nơi nhận:', { size: 12, bold: true, italic: true, before: 6 })] : []),
           ...lines('cc').map(name => line(`- ${name}`, { size: 11 })),
         ], [
           line(f('signerTitle'), { ...center, size: 14, bold: true, caps: true, before: 6 }),

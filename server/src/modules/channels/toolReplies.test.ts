@@ -223,6 +223,9 @@ test('a list names its sources and quotes nothing from them', () => {
   assert.equal(listOf(check('Don’t miss the lenders’ fee for the 5" pipe.')), '\n\nCheck before sending:\n- Don’t miss the lenders’ fee for the 5" pipe.\n  Mai, 12 Jan')
   assert.equal(listOf(check('Is the date right?', { where: 'Next steps', source: 'Lease.pdf: the landlord may end it' })), '\n\nCheck before sending:\n- Is the date right?\n  Next steps: Lease.pdf')
   assert.equal(listOf(check('Is the date right?', { source: '“The landlord may end it”' })), '\n\nCheck before sending:\n- Is the date right?')
+  const row = 'Mill Gate | 2023-01-20 | | 142 | 6'
+  for (const said of [row, 'Mill Gate 2023-01-20 142 6'])
+    assert.equal(listOf(check(`Is the row ${said} right?`, { quote: row, where: `Slide 4, ${said}` })), '\n\nCheck before sending:\n- Is the row “…” right?\n  Slide 4, “…”: Mai, 12 Jan', said)
   assert.equal(listOf(check('“The landlord may end it”')), '\n\nCheck before sending: 1 point in Legan.')
 })
 
