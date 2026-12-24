@@ -6,6 +6,7 @@ import { viteSingleFile } from 'vite-plugin-singlefile'
 import { leganWorker } from './worker/legan-worker.mjs'
 import { pageRoutes } from './scripts/page-routes.mjs'
 import { bootFrame } from './scripts/boot-frame.mjs'
+import { PACKAGE_LIST, licences } from './scripts/licences.mjs'
 
 const server = { port: 5173, strictPort: true, proxy: { '/api': env.LEGAN_API || 'http://localhost:8787' } }
 
@@ -24,12 +25,12 @@ const unusedPart = /[\\/]design-system[\\/](?:components|layout|overlays|templat
 const appDir = fileURLToPath(new URL('.', import.meta.url))
 
 const product = {
-  plugins: [react(), withoutInlineScripts, bootFrame(appDir, { product: true }), pageRoutes(appDir)],
+  plugins: [react(), withoutInlineScripts, bootFrame(appDir, { product: true }), pageRoutes(appDir), licences(appDir)],
   resolve: { alias: [{ find: /^\.\/pagePacks\.ts$/, replacement: fileURLToPath(new URL('src/pagePacks.lazy.ts', import.meta.url)) }] },
   base: '/assets/app/',
   define: { 'import.meta.env.VITE_LEGAN_REMOTE': JSON.stringify('1') },
   build: {
-    outDir: 'dist/product', assetsDir: '',
+    outDir: 'dist/product', assetsDir: '', license: { fileName: PACKAGE_LIST },
     rolldownOptions: {
       treeshake: { moduleSideEffects: [{ test: unusedPart, sideEffects: false }] },
       input: { index: fileURLToPath(new URL('index.html', import.meta.url)), login: fileURLToPath(new URL('login.html', import.meta.url)), choose: fileURLToPath(new URL('choose.html', import.meta.url)) },
