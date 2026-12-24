@@ -35,6 +35,7 @@ export type Standard<A> = {
   subject: string | null
   at: Date
   attachments: Attachment[]
+  bare?: boolean
   thread: A
 }
 

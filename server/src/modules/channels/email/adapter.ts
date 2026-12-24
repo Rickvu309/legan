@@ -2,11 +2,12 @@ import type { Readable } from 'node:stream'
 import PostalMime from 'postal-mime'
 import { HttpError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
-import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Descriptor, type Outgoing } from '../channel.ts'
+import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
 import { replySubject, stripQuoted } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
+import { quotesLegan, saysSomething } from './words.ts'
 
 export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by email' }
 
@@ -34,14 +35,22 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
     const c = platform.config.channels
     const { db, log } = platform
 
+    async function answersLegan(claim: Claim<EmailPayload>): Promise<boolean> {
+      if (claim.kind !== 'reply' || !claim.payload.parsed) return false
+      const { inReplyTo, text } = claim.payload.parsed
+      const { rowCount } = await db.query('select 1 from channels_outbound where account_id = $1 and channel = $2 and email_message_id = any($3) limit 1', [claim.accountId, id, inReplyTo])
+      return rowCount > 0 || quotesLegan(text, c.taskEmailDomain)
+    }
+
     return {
       confirmsEveryMessage: false,
 
       async read(claim) {
         const parsed = claim.payload.parsed
         const raw = parsed?.text ?? ''
-        const quoted = claim.kind === 'reply' || (parsed?.inReplyTo.length ?? 0) > 0
         const from = parsed?.from?.address ?? ''
+        const name = parsed?.from?.name || null
+        const text = (await answersLegan(claim)) ? stripQuoted(raw) : raw.trim()
         const notes: string[] = []
         const attachments: Attachment[] = []
         if (parsed?.attachments.length) {
@@ -59,11 +68,12 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           message: {
             channel: id,
             from,
-            name: parsed?.from?.name || null,
-            text: quoted ? stripQuoted(raw) : raw.trim(),
+            name,
+            text,
             subject: parsed?.subject ?? null,
             at: claim.receivedAt,
             attachments,
+            bare: !saysSomething({ text: raw, subject: parsed?.subject ?? '', name, files: attachments.map(a => a.name) }),
             thread: {
               to: from,
               subject: parsed?.subject ?? null,
