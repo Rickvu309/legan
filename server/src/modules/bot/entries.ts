@@ -1,5 +1,5 @@
 import type { BotEntry, BotPage } from '../../../../shared/index.ts'
-import { newId, type AccountId, type Queryable } from '../../platform/index.ts'
+import { newId, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
 
 export const PAGE = 50
 
@@ -9,13 +9,13 @@ export type Origin = 'own' | 'outside' | 'legan'
 
 export type EntryFile = { name: string; fileId?: string }
 
-export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; items?: string[] }
+export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[] }
 
 export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 
-export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; items?: string[] }
+export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[] }
 
 type Said =
   | { kind: 'message'; text: string | null; content: Words }
@@ -196,6 +196,10 @@ export async function shownAt(db: Queryable, accountId: AccountId, id: string): 
   return rows[0]?.at ?? null
 }
 
+export async function hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean> {
+  return (await tx.query('select 1 from bot_entries where account_id = $1 and key = $2 for key share', [accountId, key])).rowCount === 1
+}
+
 export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void> {
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
 }
@@ -218,6 +222,22 @@ export async function answer(tx: Queryable, accountId: AccountId, question: stri
   if (!row) return { taken: false, why: 'unknown', answer: null }
   if (row.answer !== null) return { taken: false, why: 'answered', answer: row.answer }
   return { taken: false, why: row.expires_at <= at ? 'expired' : 'not_allowed', answer: null }
+}
+
+export type Left = { id: string; key: string }
+
+export async function withReplies(tx: Queryable, accountId: AccountId, ids: readonly string[], keys: readonly string[]): Promise<Left[]> {
+  const { rows } = await tx.query<Left>(
+    `with recursive gone as (
+       select id, key from bot_entries where account_id = $1 and (id = any($2) or key = any($3))
+       union
+       select said.id, said.key from gone join bot_entries said on said.account_id = $1 and said.author = 'legan' and (
+         said.belongs_to = gone.id or said.content->'replies' ? gone.id or said.content->'quotes' ? gone.id
+         or (said.key like 'turn:%' and exists (select 1 from bot_turn_entries m where m.entry_id = gone.id and m.turn_id = split_part(said.key, ':', 2)))))
+     select id, key from gone`,
+    [accountId, ids, keys],
+  )
+  return rows
 }
 
 export const saidLater = (channel: string): string => `later.account_id = q.account_id and later.author = 'legan' and later.kind <> 'card'

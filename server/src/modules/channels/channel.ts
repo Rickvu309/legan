@@ -67,10 +67,10 @@ export type Drawn = { quoted: string[]; blocks: Block[] }
 
 export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn }
 
-export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown'
+export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted'
 
 export type SendKit = {
-  intent<P>(key: string, thread: Thread<unknown>, payload: P): Promise<{ status: 'new' | 'sending' | 'sent'; payload: P }>
+  intent<P>(said: string, part: string, thread: Thread<unknown>, payload: P): Promise<{ status: 'new' | 'sending' | 'sent' | 'deleted'; payload: P }>
   sent(key: string): Promise<void>
   fitFiles(accountId: AccountId, files: Outgoing['files'], budget: number, single: boolean): Promise<{ fit: Outgoing['files']; left: string[] }>
   tooLarge(names: string[]): string

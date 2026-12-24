@@ -131,7 +131,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
     start(platform, use) {
       const record = use(conversation)
       const deps = { platform, lookup: use(identity), bots: createBots(platform), conversation: record, stored: use(files), records: use(workspace), newestInChat: async () => null }
-      const kinds = startChannels(CHANNELS, { ...deps, kit: createSendKit(platform, deps.stored, createQueue(platform, record)) })
+      const kinds = startChannels(CHANNELS, { ...deps, kit: createSendKit(platform, deps.stored, createQueue(platform, record), record) })
       handles = { conversation: record, sender: createSender(platform, record, kinds), copy: createCopy(platform, record, kinds), handle: use(channels), records: use(workspace), runs: use(runs), files: use(files), machines: use(machines) }
       return {}
     },
