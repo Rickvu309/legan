@@ -1,0 +1,62 @@
+import { useState } from 'react'
+import type { Computer } from '../../../../shared/index.ts'
+import { useStore } from '../../lib/store.ts'
+import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
+import { leganCommand } from '../../lib/agent/fixes.ts'
+import { Button, CodeBlock, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
+import { sourcesOf, type Source } from './accountStates.ts'
+import { AllOn, useAccountChoice } from './accounts.tsx'
+import { State } from './computerList.tsx'
+import { problemOf } from './computerFacts.ts'
+import { RowMenu } from './kit.tsx'
+import './computer.css'
+
+function SourceRow({ source, choice }: { source: Source; choice: ReturnType<typeof useAccountChoice> }) {
+  const { agent, label, lines, state, tone, connect, connectHere, disconnect } = source
+  const items = [
+    ...connectHere.map(held => ({ id: `connect:${held.account.id}`, label: `Connect on ${held.computer.name}`, icon: 'check', onSelect: () => choice.connect([held]) })),
+    ...(disconnect.length === 1 ? [{ id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, onSelect: () => choice.disconnect(disconnect[0]!) }] : []),
+    ...(disconnect.length > 1 ? [{ id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, submenu: disconnect.map(held => ({ id: held.account.id, label: held.computer.name, onSelect: () => choice.disconnect(held) })) }] : []),
+  ]
+  const where = connect.map(({ computer }) => computer.name).join(', ')
+  return (
+    <SettingsRow className="pc-row" data-part={`source:${agent}`} label={label} description={lines.map(line => <span key={line} className="pc-line">{line}</span>)}>
+      <State tone={tone}>{state}</State>
+      {connect.length > 0 && <Button size="sm" loading={choice.busy} onClick={() => choice.connect(connect)} aria-label={`Connect ${label} on ${where}`}>Connect</Button>}
+      {items.length > 0 && <RowMenu label={`Actions for the ${label} account`} items={items} />}
+    </SettingsRow>
+  )
+}
+
+function SignIn({ computer, title }: { computer: Computer; title: string }) {
+  const agents = AGENT_IDS.filter(id => problemOf(computer, id) !== 'missing')
+  return (
+    <SettingsCard flush>
+      <SettingsRow className="pc-row" label={title}
+        description={agents.length ? `Open Terminal on ${computer.name} and run the command for your program.` : `Install Claude Code or Codex on ${computer.name} first.`} />
+      {agents.map(id => <div key={id} className="pc-terminal"><CodeBlock filename={AGENTS[id].label} code={leganCommand(`account login ${id}`, computer.os)} showCopy /></div>)}
+    </SettingsCard>
+  )
+}
+
+export function MySources() {
+  const computers = useStore(s => s.computers) ?? []
+  const accounts = useStore(s => s.agentAccounts) ?? []
+  const choice = useAccountChoice()
+  const [asked, setAsked] = useState(false)
+  const sources = sourcesOf(computers, accounts.map(choice.current))
+  const signedOut = sources.every(source => source.signIn)
+  const seen = computers.filter(computer => computer.lastSeenAt)
+  const online = seen.filter(computer => computer.status === 'online')
+  const signsIn = signedOut && online.length ? online : asked ? seen : []
+  return (
+    <SettingsSection className="s-section" title="My AI" actions={!(signedOut && online.length) && seen.length > 0 && (
+      <Button ref={choice.control} size="sm" aria-expanded={asked} onClick={() => setAsked(!asked)}>{asked ? 'Hide commands' : 'Sign-in commands'}</Button>
+    )}>
+      {sources.length > 0 && <AllOn accounts={accounts} />}
+      {sources.length > 0 && <SettingsCard flush>{sources.map(source => <SourceRow key={source.key} source={source} choice={choice} />)}</SettingsCard>}
+      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label="No account found" description="Your sign-ins show here once a computer is online." /></SettingsCard>}
+      {signsIn.map(computer => <SignIn key={computer.id} computer={computer} title={signedOut && signsIn.length === 1 ? 'Choose a program' : computer.name} />)}
+    </SettingsSection>
+  )
+}

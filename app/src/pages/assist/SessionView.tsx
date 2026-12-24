@@ -592,7 +592,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
     case 'error': return (
       <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
         <p>{a.body}</p>
-        {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate('/settings/agents/computer')}>Fix in This computer</Button>}
+        {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Fix in Router</Button>}
       </Callout>
     )
     case 'elicitation': return answered

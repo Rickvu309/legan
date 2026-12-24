@@ -1,4 +1,5 @@
 import type { AgentAccount, AgentId, Computer, ComputerAgent } from '../../../../shared/index.ts'
+import { AGENTS } from '../../lib/agent/computer.ts'
 
 type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
@@ -44,6 +45,8 @@ const STATES = {
 } satisfies Record<string, { tone: Tone; state: string }>
 
 type Situation = keyof typeof STATES
+
+const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'outdated', 'sandbox', 'missing', 'unchecked', 'not_found', 'offline']
 
 const FIXED_ON_AGENT: readonly Situation[] = ['missing', 'outdated', 'sandbox']
 
@@ -105,6 +108,74 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
   const connects = situation === 'different_sign_in' || situation === 'disconnected'
   const connected = !!account?.connectedAt && account.state !== 'disconnected'
   return { ...STATES[situation], plan: planName(account?.plan), lines, help, action: connects ? 'connect' : connected ? 'disconnect' : null }
+}
+
+type Held = { computer: Computer; account: AgentAccount }
+
+export type Source = {
+  key: string
+  agent: AgentId
+  label: string
+  tone: Tone
+  state: string
+  lines: string[]
+  signIn: boolean
+  connect: Held[]
+  connectHere: Held[]
+  disconnect: Held[]
+}
+
+const PAID_BY_USE: ReadonlySet<string> = new Set(['api_key', 'apikey', 'api_key_helper', 'third_party'])
+
+function priceOf(account: AgentAccount): string | null {
+  if (account.address?.custom) return null
+  if (PAID_BY_USE.has(account.method)) return 'Your provider charges per use.'
+  if (!PEOPLE.has(account.method)) return 'Legan can’t see whether it costs money per use.'
+  const plan = planName(account.plan)
+  return plan ? `Included in your ${plan} plan.` : 'Included in your plan.'
+}
+
+const listed = (held: readonly Held[]): string => new Intl.ListFormat('en').format(held.map(({ computer }) => computer.name))
+
+const nowOn = ({ computer, account }: Held): Situation => situationOf({ ...computer, status: 'online' }, account.agent, account)
+
+function sourceOf(key: string, held: readonly Held[]): Source {
+  const by = USED_FIRST.map(situation => ({ situation, held: held.filter(one => nowOn(one) === situation) })).filter(group => group.held.length)
+  const [{ situation, held: here }, ...others] = by as [typeof by[number], ...typeof by]
+  const { account } = here[0]!
+  const agent = AGENTS[account.agent].label
+  const name = nameOf(account)
+  const custom = account.address?.custom
+  const shown = here.some(({ computer }) => computer.status === 'online') ? situation : 'offline'
+  const doing = (action: AccountView['action'], among: readonly Held[]) => among.filter(one => accountView(one.computer, one.account.agent, one.account).action === action)
+  return {
+    key,
+    agent: account.agent,
+    label: custom ? name : agent,
+    ...STATES[shown],
+    lines: [
+      [`${custom ? agent : name.replace(/ on this computer$/, '')} on ${listed(here)}.`, 'Only you.', priceOf(account)].filter(Boolean).join(' '),
+      situation === 'different_sign_in' ? 'Connect it if Legan may use it.' : null,
+      ...others.map(group => `${STATES[group.situation].state} on ${listed(group.held)}.`),
+      addressLine(account),
+    ].filter(line => line !== null),
+    signIn: situation === 'signed_out' || situation === 'expired',
+    connect: doing('connect', here),
+    connectHere: doing('connect', others.flatMap(group => group.held)),
+    disconnect: doing('disconnect', held),
+  }
+}
+
+export function sourcesOf(computers: readonly Computer[], accounts: readonly AgentAccount[]): Source[] {
+  const groups = new Map<string, Held[]>()
+  for (const computer of computers) {
+    for (const account of accounts) {
+      if (account.machine !== computer.id) continue
+      const key = account.source ?? account.id
+      groups.set(key, [...groups.get(key) ?? [], { computer, account }])
+    }
+  }
+  return [...groups].map(([key, held]) => sourceOf(key, held)).sort((a, b) => Number(a.agent > b.agent) - Number(a.agent < b.agent))
 }
 
 const signInFails = (account: AgentAccount | null): boolean =>

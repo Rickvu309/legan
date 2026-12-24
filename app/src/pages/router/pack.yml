@@ -1,0 +1,9 @@
+metadata:
+  purpose: Router's home, with the person's AI accounts, their computers and the jobs that run there.
+layer: feature
+public: [index.tsx]
+dependencies:
+  - app/src/design-system#runtime
+  - app/src/lib
+  - app/src/lib/remote
+  - app/src/shell

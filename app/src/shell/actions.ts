@@ -80,6 +80,8 @@ type FactoryAgent = {
 }
 
 type ComputersAt = {
+  part?: 'computers' | 'ai' | 'models'
+  jobs?: (computer: string) => readonly ReactNode[]
   list: string
   one: (id: string) => string
   sub?: { list: string; one: string }
