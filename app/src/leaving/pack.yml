@@ -1,0 +1,8 @@
+metadata:
+  purpose: The question before logging out. It names what isn't sent or saved, for the workspace and for the page where a person chooses a product.
+layer: feature
+public: [Leaving.tsx]
+dependencies:
+  - app/src/design-system#dialog
+  - app/src/lib
+max_public_names: 1

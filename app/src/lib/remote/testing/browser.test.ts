@@ -138,7 +138,7 @@ export class Browser {
   storage = this.at(HOME).storage
   copies = this.at(HOME).copies
   locks = this.at(HOME).locks
-  blocked = false
+  blocked: boolean | string = false
   pages: Page[] = []
   private transactions: { page: Page; begun: boolean; begin: Work }[] = []
   cookie = true
@@ -165,6 +165,11 @@ export class Browser {
   }
   async open(origin = HOME): Promise<Page> {
     const page = new Page(this, 'app', origin)
+    await page.load()
+    return page
+  }
+  async openHub(origin = HOME): Promise<Page> {
+    const page = new Page(this, 'hub', origin)
     await page.load()
     return page
   }
@@ -268,7 +273,7 @@ class Field {
 
 export class Page {
   browser: Browser
-  kind: 'app' | 'login' | 'kept'
+  kind: 'app' | 'hub' | 'login' | 'kept'
   origin: string
   readonly device: Device
   frames: Page[] = []
@@ -284,8 +289,11 @@ export class Page {
   private remote!: typeof import('../index.ts')
   private store!: typeof import('../../store.ts')
   started = false
+  private hub: ReturnType<typeof import('../leaveHub.ts').leaveHub> | null = null
+  private asks: import('../../store.ts').AppState['leaving'] = null
+  failures = 0
   private tags: Record<string, string>
-  constructor(browser: Browser, kind: 'app' | 'login' | 'kept', origin = HOME) {
+  constructor(browser: Browser, kind: 'app' | 'hub' | 'login' | 'kept', origin = HOME) {
     this.origin = origin
     this.device = browser.at(origin)
     this.browser = browser
@@ -402,7 +410,7 @@ export class Page {
   }
   private append(frame: Json) {
     const { origin } = new URL(String(frame['src']))
-    if (this.browser.blocked) return
+    if (this.browser.blocked === true || this.browser.blocked === origin) return
     const kept = new Page(this.browser, 'kept', origin)
     kept.tags = { 'legan-places': this.browser.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
     this.frames.push(kept)
@@ -452,6 +460,13 @@ export class Page {
       })
       return
     }
+    if (this.kind === 'hub') {
+      const { leaveHub } = await import(at('leaveHub.ts')) as typeof import('../leaveHub.ts')
+      this.hub = leaveHub({ account: ACCOUNT, show: next => { this.asks = next }, leave: path => this.leave(path), failed: () => { this.failures++ } })
+      this.hub.warm()
+      this.started = true
+      return
+    }
     this.remote = await import(at('index.ts')) as typeof import('../index.ts')
     this.store = await import(at('../store.ts')) as typeof import('../../store.ts')
     this.store.startStore([])
@@ -461,7 +476,7 @@ export class Page {
   set(key: string, text: string) { if (text) this.store.update(({ composerDrafts }) => ({ composerDrafts: { ...composerDrafts, [key]: text } })); else this.clear(key) }
   draft(key: string): string | undefined { return this.store.getState().composerDrafts?.[key] }
   shows(token: string): boolean { return !this.closed && JSON.stringify(this.store.getState().composerDrafts).includes(token) }
-  get leaving() { return this.closed ? null : this.store.getState().leaving ?? null }
+  get leaving() { return this.closed ? null : this.hub ? this.asks : this.store.getState().leaving ?? null }
   type(kind: Kind, token: string): boolean {
     if (this.closed || this.frozen || !this.started || this.leaving || !this.store.getState().documents?.length) return false
     const entry: Typed = { token, kind, window: this, committed: false, at: this.browser.clock.now }
@@ -498,16 +513,17 @@ export class Page {
     this.pressedAt = this.browser.clock.now
     this.leaveField()
     for (const token of this.unsentSlides) this.sendSlide(token)
-    return this.remote.signOut()
+    return this.hub ? this.hub.press() : this.remote.signOut()
   }
-  stay() { void this.remote.signOut('stay') }
+  stay() { void this.hub?.stay(); if (!this.hub) void this.remote.signOut('stay') }
   lose() {
     const named = new Set(this.leaving?.left.map(item => `${item.collection}/${item.id}`) ?? [])
     const allow = (typed: Typed[]) => { for (const { token, kind } of typed) if (named.has('tabs/other') || named.has(placeOf(token, kind))) this.browser.allowed.add(token) }
     const before = this.browser.typed.length
     allow(this.browser.typed)
     this.browser.clock.at(1000, () => allow(this.browser.typed.slice(before)))
-    void this.remote.signOut('lose')
+    if (this.hub) void this.hub.lose()
+    else void this.remote.signOut('lose')
   }
   freeze(frozen: boolean, hears = false) {
     this.hears = hears

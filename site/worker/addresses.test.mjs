@@ -300,13 +300,13 @@ test('an app page may ask a product that opens while it is open, and nothing els
   assert.ok(!(await ask(TASK + '/acme/issues', { cookie: 'site-token', env: settings('split') })).headers.get('content-security-policy').includes(OFFICE), 'office. is asked only from ready on')
 })
 
-test('split: every app page and the page that offers the apps say where each app lives, the apps alone name the addresses their text may be at, and no other state says it', async () => {
+test('split: every app page and the page that offers the apps say where each app lives, each names the addresses its text may be at, and no other state says it', async () => {
   const tag = `<meta name="legan-places" content="task=${TASK} factory=${FACTORY}">\n`
-  for (const [page, body, others] of [[FACTORY + '/acme/factory', SHELL, `${SITE} ${TASK}`], [TASK + '/acme/issues', SHELL, SITE], [TASK + '/acme', SHELL, SITE], [SITE + '/acme', CHOOSE, null]]) {
+  for (const [page, body, others] of [[FACTORY + '/acme/factory', SHELL, `${SITE} ${TASK}`], [TASK + '/acme/issues', SHELL, SITE], [TASK + '/acme', SHELL, SITE], [SITE + '/acme', CHOOSE, `${TASK} ${FACTORY}`]]) {
     const res = await ask(page, { cookie: 'site-token', env: settings('split') })
-    assert.equal(await res.text(), body.replace('</head>', (others ? `<meta name="legan-other-address" content="${others}">\n` : '') + tag + '</head>'), page)
+    assert.equal(await res.text(), body.replace('</head>', `<meta name="legan-other-address" content="${others}">\n${tag}</head>`), page)
     const framed = [...ALL.filter(origin => origin !== new URL(page).origin), ...CLOSED].join(' ')
-    assert.equal(res.headers.get('content-security-policy'), others ? `${APP_CSP}; frame-src 'self' ${framed}` : APP_CSP, 'each app asks the other one before a logout')
+    assert.equal(res.headers.get('content-security-policy'), `${APP_CSP}; frame-src 'self' ${framed}`, 'each page with a Log out asks every app first')
     assert.equal(res.headers.get('x-robots-tag'), 'noindex')
     assert.match(res.headers.get('cache-control'), /no-store/)
   }
@@ -450,6 +450,21 @@ test('going back sends everyone to task. again, and the text left at office. is 
   assert.ok(shell.headers.get('content-security-policy').endsWith(`frame-src 'self' ${[SITE, FACTORY, OFFICE, ...CLOSED].join(' ')}`))
   assert.equal((await ask(OFFICE + '/kept', { env })).status, 200)
   assert.equal((await ask(OFFICE + UNSENT_PAGE, { env })).status, 200)
+})
+
+test('the page that offers the apps may ask every address that can hold unsent text, before the switch, after it and on the way back', async () => {
+  for (const [value, others] of [[undefined, [TASK, FACTORY]], ['on', [OFFICE, FACTORY, TASK]], ['back', [TASK, FACTORY, OFFICE]]]) {
+    const env = settings('split', next(value))
+    const res = await ask(SITE + '/acme?choose', { cookie: 'site-token', env })
+    const [, framed] = res.headers.get('content-security-policy').split("; frame-src 'self' ")
+    assert.deepEqual(framed.split(' ').sort(), [...others, ...CLOSED].sort(), value)
+    const [, named] = /<meta name="legan-other-address" content="([^"]*)">/.exec(await res.text())
+    assert.deepEqual(named.split(' ').sort(), [...others].sort(), value)
+    for (const origin of others) {
+      const parents = (await ask(origin + '/kept', { env })).headers.get('content-security-policy').split('; ').find(part => part.startsWith('frame-ancestors '))
+      assert.ok(parents.split(' ').includes(SITE), `${origin}/kept lets legan.app ask, ${value}`)
+    }
+  }
 })
 
 test('a sign-in that began at task. for the text left there ends there after the switch, and every other one ends at office.', async () => {

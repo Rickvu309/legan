@@ -1,5 +1,13 @@
 sign-in ann@verify-legan.test
 feature factory on
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the beans
+click button Create issue
+find-no dialog New issue
+server issues has Count the beans
 note After the split a comment is typed in the Factory and not sent
 go /projects
 drawn
@@ -41,6 +49,55 @@ shot the-question-names-the-factory
 click button Stay logged in
 find-no alertdialog 1 draft isn’t sent yet
 unsent factory has Ask the owner how many cups are enough
+go /issues
+drawn
+click button Count the beans
+url /issue/
+drawn
+fill textbox Leave a comment… = Ask the roaster on Monday
+unsent task has Ask the roaster on Monday
+note With no app open, logging out where the products are chosen names both, and staying keeps both
+click button ~Workspace menu
+click menuitem ~Switch product
+url {site}/
+url ?choose
+address site
+find heading Choose a product
+click button Log out
+find alertdialog 2 drafts aren’t sent yet
+see in Task
+see A comment in the Factory
+shot the-question-names-both-products
+click button Stay logged in
+find-no alertdialog 2 drafts aren’t sent yet
+unsent factory has Ask the owner how many cups are enough
+unsent task has Ask the roaster on Monday
+note Losing them ends every sign-in and leaves nothing at either address
+click button Log out
+find alertdialog 2 drafts aren’t sent yet
+click button Log out and lose them
+url {site}/login
+find textbox Email address
+signed-out site
+signed-out task
+signed-out factory
+unsent factory has no Ask the owner how many cups are enough
+unsent task has no Ask the roaster on Monday
+workspace-copy task has no Count the beans
+workspace-copy factory has no Show what to reorder
+note The same from inside an app, after a new sign-in
+address factory
+go /requirement/REQ-1
+url {site}/login?app=factory
+sign-in-here ann@verify-legan.test
+url /requirement/REQ-1
+drawn
+click button Comments
+fill textbox Comment on the document = Ask the owner how many cups are enough
+unsent factory has Ask the owner how many cups are enough
+address task
+go /issues
+drawn
 note Losing it ends both apps and leaves nothing at either address
 click button ~Workspace menu
 click menuitem ~Log out

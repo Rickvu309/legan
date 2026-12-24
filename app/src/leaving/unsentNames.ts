@@ -1,7 +1,7 @@
-import type { AppState } from '../../lib/store.ts'
+import type { AppState } from '../lib/store.ts'
 
 type Unsaved = NonNullable<AppState['leaving']>['left'][number]
-type Known = Pick<AppState, 'documents' | 'issues' | 'projects'> & Partial<Record<(typeof FACTORY)[number], readonly { id: string; key: string }[]>>
+export type Known = Pick<AppState, 'documents' | 'issues' | 'projects'> & Partial<Record<(typeof FACTORY)[number], readonly { id: string; key: string }[]>>
 
 const FACTORY = ['requirements', 'blueprints', 'workOrders', 'testCases', 'testRuns', 'feedback', 'feedbackThemes'] as const
 
@@ -30,9 +30,15 @@ export function unsentName(item: Unsaved, state: Known): string | null {
 }
 
 function nameOf({ collection, id }: Unsaved, state: Known): string | null {
-  if (collection === 'documents') return quoted(state.documents.find(d => d.id === id)?.title)
+  if (collection === 'documents') {
+    const document = state.documents.find(d => d.id === id)
+    return document ? quoted(document.title) : 'A document'
+  }
   if (collection === 'issues') return `${id} ${state.issues.find(i => i.id === id)?.title ?? ''}`.trim()
-  if (collection === 'projects') return quoted(state.projects.find(p => p.id === id)?.name)
+  if (collection === 'projects') {
+    const project = state.projects.find(p => p.id === id)
+    return project ? quoted(project.name) : 'A project'
+  }
   if (collection === 'messages') return 'A message to Legan'
   if (collection === 'unsent') return draftName(id, state)
   if (collection === 'stops') return 'A stop for a run'

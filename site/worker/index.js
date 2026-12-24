@@ -351,7 +351,8 @@ async function choose(request, env, url, at) {
   if (!hasSession(request)) return redirect(url, '/login?next=' + encodeURIComponent('/' + url.pathname.split('/')[1] + (url.searchParams.has('choose') ? '?choose' : '')))
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'choose', url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
-  return withPreloads(page, { ...APP_HEADERS, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', placesTag(at.places) + '\n')
+  const headers = appHeadersFraming([...at.others, ...notOpenYet(env)].join(' '))
+  return withPreloads(page, { ...headers, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-other-address" content="${at.others.join(' ')}">\n${placesTag(at.places)}\n`)
 }
 
 async function unsent(request, env, url, at) {
