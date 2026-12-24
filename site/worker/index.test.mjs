@@ -39,6 +39,17 @@ test('/ serves the landing page from static assets', async () => {
   assert.equal(await res.text(), 'asset /')
 })
 
+test('/privacy and /terms are the same page signed out and signed in, and ask the backend nothing', async () => {
+  for (const path of ['/privacy', '/terms']) {
+    for (const headers of [{}, { cookie: '__Host-legan_session=abc' }]) {
+      const res = await worker.fetch(new Request(`https://legan.app${path}`, { headers }), env('https://api.example.test'))
+      assert.equal(res.status, 200)
+      assert.equal(await res.text(), `asset ${path}`)
+    }
+  }
+  assert.deepEqual(upstream, [])
+})
+
 test('/api/* passes method, headers, body and query to the backend', async () => {
   const req = new Request('https://legan.app/api/runs?limit=5', {
     method: 'POST',

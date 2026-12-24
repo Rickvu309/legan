@@ -105,6 +105,16 @@ To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so
 
 The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
 
+## Open or close a page of the site
+
+Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `legal` is `/privacy` and `/terms`.
+
+- To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
+- To take it back, change the line to `false` and deploy.
+- While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships.
+- A page with an unfilled place, such as `[OWNER: date]`, cannot be opened: the build stops and names it.
+- `site/scripts/times.mjs` reads every time on the Privacy page from the code. A place such as `[LEG-373: days]` fills itself when that issue's file is on `main`.
+
 ## Deploy the Lab
 
 The page at `lab.legan.app` deploys on its own. It never changes `legan.app`, and the deploy of `legan.app` never changes it. The build writes its own date after "Nothing to try yet, as of", so deploy the Lab whenever you deploy the docs.

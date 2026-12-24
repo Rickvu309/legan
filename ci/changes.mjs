@@ -22,7 +22,7 @@ const STATIC_ROOTS = staticRoots(existsSync(REGISTRY) ? JSON.parse(readFileSync(
 const ROWS = [
   {
     name: 'workspace address',
-    match: p => ['address.json', 'address.ts', 'testing/address.ts'].some(f => p === 'server/src/modules/identity/' + f),
+    match: p => /^server\/src\/modules\/(identity\/(address\.json|(testing\/)?address\.ts|(handover|index|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json)$/.test(p),
     selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
   },
   {
