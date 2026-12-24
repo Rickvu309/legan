@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, ProgressRing, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
 import { useStore, getState, insert, update, uid, type AppState } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from '../assist/access.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
-import { useUploads } from '../../lib/uploads/uploads.ts'
+import { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
 import { documentRole } from '../workspace/documents/documentState.ts'
 import { issueDefaults } from './creation.ts'
 import { actions } from '../../shell/actions.ts'
@@ -50,11 +50,11 @@ function startForm(state: AppState, opts: Opened, chosen: Opts): Draft {
   return draft ? { ...blank, ...draft, ...Object.fromEntries(Object.keys(chosen).filter((k): k is keyof Draft => k in blank).map(k => [k, blank[k]])) } : blank
 }
 const hasContent = (f: Draft) => !!(f.title.trim() || f.description.trim() || f.links.length || f.subs.some(s => s.trim()))
-function keepDraft(opened: string, f: Draft, created: boolean) {
+function keepDraft(from: string, f: Draft, kept: boolean) {
   update(s => {
     const drafts = { ...s.issueDrafts }
-    delete drafts[opened]
-    if (!created && hasContent(f)) drafts[f.team] = f
+    delete drafts[from]
+    if (kept) drafts[f.team] = f
     return { issueDrafts: drafts }
   })
 }
@@ -82,15 +82,21 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     const start = startForm(getState(), opts, chosen)
     return seed && !start.title ? { ...start, title: seed } : start
   })
-  const form = useRef(d)
-  form.current = d
+  const [place, setPlace] = useState(opts.team)
+  const uploads = useKeptUploads(`issue:${place}`)
+  const { moveTo } = uploads
   const created = useRef(false)
-  useEffect(() => () => keepDraft(opts.team, form.current, created.current), [opts.team])
-  useEffect(() => { keepDraft(opts.team, d, created.current) }, [opts.team, d])
+  const unsent = hasContent(d) || uploads.files.length > 0
+  useLayoutEffect(() => {
+    if (created.current) return
+    keepDraft(place, d, unsent)
+    if (!unsent || place === d.team) return
+    moveTo(`issue:${d.team}`)
+    setPlace(d.team)
+  }, [place, d, unsent, moveTo])
   const [pop, setPop] = useState<Pop | null>(null)
   const [files, setFiles] = useState<string[]>([])
   const localFiles = available('localFiles')
-  const uploads = useUploads()
   const fileChips: ChipData[] = localFiles
     ? files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) }))
     : uploads.files.map(f => ({ key: f.key, label: f.name, icon: 'attach', state: f.state, progress: f.progress, error: f.error, rm: () => uploads.remove(f.key) }))
@@ -147,7 +153,8 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id })
     toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
-    keepDraft(opts.team, d, true)
+    keepDraft(place, d, false)
+    uploads.clear()
     onCreated()
   }
 
@@ -347,12 +354,15 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
     if (stillUploading()) return
     const context = { project, sources, files: localFiles ? files : uploads.ready.map(f => ({ fileId: f.fileId })), connection }
     if (mode === 'chat') {
-      if (actions.askLegan?.(t, { type: 'compose', ...context } as AgentContext)) close()
+      if (!actions.askLegan?.(t, { type: 'compose', ...context } as AgentContext)) return
+      uploads.clear()
+      close()
     } else {
       if (actions.canStartWork?.() === false) return
       const { agent, model } = actions.modelChoice?.(getState().computer ?? undefined, getState().computers, chosenModel) as { agent?: string; model?: string | null } | undefined ?? {}
       const run = actions.startWork?.({ prompt: t, ...context, agent, model })
       if (!run) return toast('Legan doesn’t have access here')
+      uploads.clear()
       close()
       navigate('/workbench/' + (run as string))
     }
