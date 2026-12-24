@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { userEvent, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 
 const meta = { title: 'Pages/Router', id: 'pages-router', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -30,3 +31,12 @@ export const Dark: Story = { ...page('/router'), globals: { theme: 'dark' } }
 export const ChangedSignInAndOff: Story = page('/router?demo=accounts')
 export const ComputerFull: Story = page('/router?demo=full')
 export const JobReasons: Story = page('/router?demo=reasons')
+export const TwoAccounts: Story = {
+  ...page('/router?demo=two'),
+  play: async ({ canvasElement }) => {
+    const menu = await within(canvasElement).findByRole('button', { name: /^Documents and decks:/ })
+    menu.scrollIntoView({ block: 'center' })
+    await userEvent.click(menu)
+  },
+}
+export const AccountSwitches: Story = page('/router/computer/laptop?demo=accounts')

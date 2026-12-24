@@ -21,7 +21,7 @@ export function fleet(demo: string) {
   const names = demo === 'long'
     ? ['Design team laptop for the winter catalogue and the spring collection', 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces', 'Studio']
     : ['Laptop', 'Desktop', 'Studio']
-  names.slice(0, one ? 1 : 3).forEach((name, i) => {
+  names.slice(0, one ? 1 : demo === 'two' ? 2 : 3).forEach((name, i) => {
     const id = ['laptop', 'desktop', 'studio'][i]!
     const offline = demo === 'offline' || i === 2 || (demo === 'waiting' && i === 1)
     const agents: Computer['agents'] = []
@@ -29,11 +29,11 @@ export function fleet(demo: string) {
       const signedOut = demo === 'sign-in' || (!one && agent === 'codex' && i === 0)
       const claude = agent === 'claude'
       const custom = demo === 'address' && i === 1 && claude
-      agents.push({ id: agent, name: claude ? 'Claude Code' : 'Codex', version: claude ? '2.1.4' : '0.177.3', model: null, ...signedOut && { problem: 'signed_out' } })
+      agents.push({ id: agent, name: claude ? 'Claude Code' : 'Codex', version: claude ? '2.1.347' : '0.177.3', model: null, ...signedOut && { problem: 'signed_out' } })
       if (signedOut) continue
       agentAccounts.push({
         id: `${id}-${agent}`, machine: id, agent, state: demo === 'accounts' ? claude ? 'changed' : 'disconnected' : 'ready', plan: custom ? null : claude ? 'Max' : 'Plus',
-        label: custom ? 'models.example.com' : 'a…@studio.example', method: custom ? 'api_key' : claude ? 'claude.ai' : 'chatgpt',
+        label: custom ? 'models.example.com' : claude ? 'a…@ai.test' : 'b…@demo.test', method: custom ? 'api_key' : claude ? 'claude.ai' : 'chatgpt',
         connectedAt: demo === 'accounts' ? null : ago(8000), checkedAt: ago(offline ? 85 : 0), expiresAt: null,
       })
     }
@@ -47,7 +47,7 @@ export function fleet(demo: string) {
   return { computers, agentAccounts }
 }
 
-export function installDemoMachines(demo: string) {
+export function installDemoMachines(demo: string, stopLaptopJobs: () => void) {
   const before = getState()
   const machines = api().machines
   const previous = { ...machines }
@@ -62,7 +62,10 @@ export function installDemoMachines(demo: string) {
     return computers.find(c => c.id === id)!
   }
   machines.remove = async id => update(s => ({ computers: s.computers!.filter(c => c.id !== id), agentAccounts: s.agentAccounts!.filter(a => a.machine !== id) }))
-  machines.disconnectAccount = async (_, id) => update(s => ({ agentAccounts: s.agentAccounts!.map(a => a.id === id ? { ...a, state: 'disconnected', connectedAt: null } : a) }))
+  machines.disconnectAccount = async (_, id) => {
+    if (id === 'laptop-claude') stopLaptopJobs()
+    update(s => ({ agentAccounts: s.agentAccounts!.map(a => a.id === id ? { ...a, state: 'disconnected', connectedAt: null } : a) }))
+  }
   machines.connectAccount = async (id, input) => {
     const account = getState().agentAccounts!.find(a => a.machine === id && a.agent === input.agent)!
     const connected = { ...account, state: 'ready' as const, connectedAt: ago(0) }

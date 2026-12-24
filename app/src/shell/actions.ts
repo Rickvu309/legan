@@ -80,6 +80,7 @@ type FactoryAgent = {
 }
 
 type ComputersAt = {
+  router?: { limit: ReactNode }
   list: string
   one: (id: string) => string
   sub?: { list: string; one: string }

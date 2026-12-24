@@ -11,7 +11,7 @@ import { agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './channels.ts'
-import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
+import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { installedView } from './accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
 import { ComputersPlace, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
@@ -50,6 +50,7 @@ function usePaused(computer: Computer): [boolean, (paused: boolean) => void] {
 }
 
 function Use({ computer }: { computer: Computer }) {
+  const { router } = use(ComputersPlace)
   const list = useStore(s => s.computers) ?? NONE
   const chosen = chosenComputer(useStore(s => s.computer), list)?.id === computer.id
   const [paused, setPaused] = usePaused(computer)
@@ -61,7 +62,8 @@ function Use({ computer }: { computer: Computer }) {
         <SettingsRow data-part="take" label="Take new work" description={paused ? 'Paused. Running work finishes. Nothing new starts here.' : online ? 'Work you start can run here.' : 'Work you start can run here once it’s online.'}>
           <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
         </SettingsRow>
-        {list.length > 1 && (
+        {router?.limit}
+        {!router && list.length > 1 && (
           <SettingsRow label="Default computer" description={chosen ? 'New work runs here unless you pick another computer.' : 'Run new work here unless you pick another computer.'}>
             {chosen ? <Badge size="sm">Default</Badge> : <Button onClick={makeDefault}>Make default</Button>}
           </SettingsRow>
@@ -81,10 +83,13 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   const account = useStore(s => s.agentAccounts?.find(a => a.machine === computer.id && a.agent === id))
   const online = computer.status === 'online'
   const problem = problemOf(computer, id)
-  const installed = installedView(computer, id, account ?? null, { builds, buildsHere: !isWindows(computer), ready: use(ComputersPlace).says?.ready })
+  const { router, says } = use(ComputersPlace)
+  const installed = installedView(computer, id, account ?? null, { builds, buildsHere: !isWindows(computer), ready: says?.ready })
   return (
     <SettingsRow className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-      description={problem ? readiness(computer, id).text : installed.note}>
+      description={router && problem === 'signed_out'
+        ? <>Sign in on {computer.name}.<span className="pc-run"><CopyChip text={leganCommand(`account login ${id}`, computer.os)} /></span></>
+        : problem ? readiness(computer, id).text : router ? `Version ${computer.agents.find(a => a.id === id)?.version}` : installed.note}>
       {problem
         ? <State tone={online ? 'pending' : 'neutral'}>{problemWords(problem)}</State>
         : <State tone={installed.tone}>{installed.state}</State>}
@@ -174,12 +179,12 @@ function RepositoryRow({ repo }: { repo: MachineRepository }) {
 }
 
 function Repositories({ computer }: DetailProps) {
-  const { show, says } = use(ComputersPlace)
+  const { show, says, router } = use(ComputersPlace)
   const repos = problemsFirst(computer.repos ?? [])
   const [all, setAll] = useState(() => repos.findIndex(repo => `repository:${repo.key}` === show) >= SHOWN_REPOS)
   const hidden = repos.length - SHOWN_REPOS
   return (
-    <DetailSection computer={computer} title="Repositories" description="Work orders build only in repositories you added on this computer. Legan can’t add one from here.">
+    <DetailSection computer={computer} title="Repositories" description={router ? `Builds use only repositories you added on ${computer.name}.` : 'Work orders build only in repositories you added on this computer. Legan can’t add one from here.'}>
       <SettingsCard flush>
         {isWindows(computer) ? <SettingsRow label="Building isn’t available on Windows yet" description={says?.windowsRow ?? 'This computer still writes documents. Use a Mac or a Linux computer for work orders.'} />
           : !computer.repos ? <SettingsRow data-part="update" label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
@@ -194,13 +199,14 @@ function Repositories({ computer }: DetailProps) {
 }
 
 function Sharing({ computer }: DetailProps) {
+  const { router } = use(ComputersPlace)
   if (isWindows(computer) || !computer.repos) return null
   const on = !!computer.proxy
   const online = computer.status === 'online'
   return (
     <DetailSection computer={computer} title="Use its accounts from your other computers" description="Your other computers send the work here over Tailscale. Only yours can, and Legan checks every build first.">
       <SettingsCard flush>
-        <SettingsRow label={on ? 'On' : 'Off'} description={on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards.' : 'The accounts on this computer work only for builds here.'}>
+        <SettingsRow label={on ? 'On' : 'Off'} description={on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards.' : router ? `Other computers can’t use the accounts on ${computer.name}.` : 'The accounts on this computer work only for builds here.'}>
           <State tone={on && online ? 'review' : 'neutral'}>{!on ? 'Not shared' : online ? 'Shared' : 'Was shared'}</State>
         </SettingsRow>
         <Terminal code={leganCommand(on ? 'proxy off' : 'proxy on')}>{on ? 'Turn it off' : 'Turn it on'}, on {computer.name}:</Terminal>
@@ -267,8 +273,8 @@ function Freshness({ computer }: { computer: Computer }) {
 export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computer = useStore(s => s.computers?.find(c => c.id === id))
   const name = computer?.name
-  const { list, sub, ready } = use(ComputersPlace)
-  const crumbs = { to: list, label: 'Computers' }
+  const { list, sub, ready, router } = use(ComputersPlace)
+  const crumbs = { to: list, label: router ? 'My computers' : 'Computers' }
   const known = useRef<string | null>(null)
   const leaving = useRef(false)
   useEffect(() => {
@@ -285,8 +291,9 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   return (
     <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
       <Use computer={computer} />
-      {computer.lastSeenAt && builds && ready?.(computer.id)}
+      {computer.lastSeenAt && (builds || router) && ready?.(computer.id)}
       {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}
+      {computer.lastSeenAt && router && !builds && <ComputerAccounts computer={computer} />}
       {computer.lastSeenAt && builds && BUILD_SECTIONS.map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}
       <SettingsSection className="s-section" aria-label="Remove computer">
         <SettingsCard flush>

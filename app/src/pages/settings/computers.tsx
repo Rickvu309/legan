@@ -81,8 +81,14 @@ export function Computers() {
   const computer = useStore(s => s.computer)
   const builds = useStore(factoryOn)
   const chosen = chosenComputer(computer, list)
-  const { sub, add, ready } = use(ComputersPlace)
+  const { sub, add, ready, router } = use(ComputersPlace)
   const none = list.length === 0
+  if (router) return (
+    <Page title="Models and permissions">
+      <Defaults off={none} list={list} />
+      <Permissions builds={builds} />
+    </Page>
+  )
   return (
     <Page title="Computers" docs="connectComputer" sub={sub?.list ?? 'Legan does your work on these computers, with Claude Code or Codex.'} actions={!(none && ready) && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
       {none ? !ready && (
