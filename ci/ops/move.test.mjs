@@ -1016,6 +1016,14 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       }
       const back = (at, wait) => at.call(rollbackRun, '--to', at.without, ...LOSE, '--poll', '0.02', '--wait', wait)
 
+      test('move next and rollback wait for 24 answers in a row, 5s apart, unless told otherwise', async t => {
+        const { platform, repo, fakes, call, without } = await stage(t, { secrets: SET })
+        for (const value of ['ready', 'on', 'back']) assert.match((await call(run, 'next', value, '--dry-run')).text, /^Plan: .* wait for 24 answers in a row 5s apart /m, value)
+        const out = collect(repo.work, fakes.env)
+        await rollbackRun(['--site-url', platform.site, '--to', without, '--dry-run', ...LOSE, ...ROLLBACK], out.io, { longLook: LONG_LOOK })
+        assert.match(out.text(), /^Plan: site, then backend .*The backend waits until 24 answers in a row, 5s apart, lead nobody there/m)
+      })
+
       test('a second run does not touch the backend while old answers still lead people away, although the site already names the older commit', async t => {
         const at = await stage(t, { switch: 'on', secrets: SET })
         const { platform, call, without } = at
@@ -1038,6 +1046,86 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         assert.ok(controls.includes('lapse') && controls.indexOf('lapse') < controls.indexOf('rollback'), `one old answer starts the count again: ${controls} ${text}`)
         assert.match(text, /^ok {6}every answer from .* says nobody is led to .*, 24 looks in a row/m)
         assert.deepEqual([platform.state.backend, code], [without, 0], text)
+      })
+
+      test('a second run to an older commit than the live site waits the same way, whichever part goes first', async t => {
+        for (const files of [{}, { 'runner/package.json': JSON.stringify({ version: '0.2.3' }) }]) {
+          const { platform, repo, call, without } = await stage(t, { switch: 'on', secrets: SET })
+          const live = repo.commit({ ...listed(platform), 'app/src/App.jsx': 'export const a = 5\n', ...files })
+          const both = repo.commit({ ...listed(platform, { next: 'known' }), 'server/src/main.ts': 'export const s = 5\n' })
+          platform.seed([without, both])
+          Object.assign(platform.state, { site: { commit: live, dirty: false }, runner: files['runner/package.json'] ? '0.2.3' : null })
+          const leading = await call(rollbackRun, '--to', without, ...LOSE, ...ROLLBACK)
+          assert.equal(leading.code, 1, leading.text)
+          assert.match(leading.text, /^refuse {2}the live site does not know .* still leads there .*wait, then this again$/m)
+          assert.deepEqual(platform.state.controls, [])
+          platform.state.switch = 'never'
+          const { code, text } = await call(rollbackRun, '--to', without, ...LOSE, ...ROLLBACK)
+          assert.match(text, files['runner/package.json'] ? /^Plan: backend, then site/m : /^Plan: site, then backend/m)
+          assert.match(text, /^note {4}the backend waits until 24 answers in a row/m)
+          assert.ok(text.indexOf('24 looks in a row') > 0 && text.indexOf('24 looks in a row') < text.indexOf('the backend answers'), text)
+          assert.deepEqual([platform.state.site.commit, platform.state.backend, code], [without, without, 0], text)
+        }
+      })
+
+      test('on the first run of both parts one old answer, or one from the newer site, starts the 24 looks again', async t => {
+        for (const [change, sign, state] of [[{ lapseAt: 12 }, 'lapse', / 302 to /], [{ staleAt: 14 }, 'stale', /the site serves \w{7} x1/]]) {
+          const at = await broken(t)
+          Object.assign(at.platform.state, change)
+          const { code, text } = await back(at, '60')
+          const { controls } = at.platform.state
+          assert.ok(controls.indexOf('site') < controls.indexOf(sign) && controls.indexOf(sign) < controls.indexOf('rollback'), `${sign}: ${controls} ${text}`)
+          const settled = text.split('\n').find(line => line.includes('24 looks in a row'))
+          assert.match(settled ?? '', state, text)
+          assert.equal(code, 0, text)
+        }
+      })
+
+      test('a computer that cannot reach the old address stops before the backend and says to try another network', async t => {
+        const first = await broken(t)
+        const second = await stage(t, { secrets: SET })
+        second.platform.state.site = { commit: second.without, dirty: false }
+        for (const at of [first, second]) {
+          const { backend } = at.platform.state
+          at.platform.state.taskUp = false
+          const { code, text } = await back(at, '1')
+          assert.equal(code, 1, text)
+          assert.match(text, /^note {4}127\.0\.0\.1:\d+ does not answer this computer at all, .*Try from another network$/m)
+          assert.equal(at.platform.state.backend, backend)
+        }
+        assert.doesNotMatch((await back(await broken(t).then(at => { at.platform.state.broken = 'everything'; return at }), '1')).text, /another network/)
+      })
+
+      test('a site that cannot be read beside a backend older than it is asked by the pair on main, so the switch can be turned back', async t => {
+        const { platform, repo, call, move, without } = await stage(t, { switch: 'on', secrets: SET })
+        const older = repo.commit({ ...listed(platform, { before: false }), 'server/src/main.ts': 'export const s = 7\n' })
+        repo.commit({ ...listed(platform, { next: 'known', before: false }), 'server/src/main.ts': 'export const s = 8\n' })
+        platform.seed([without, older])
+        platform.state.site = { commit: 'f'.repeat(40), dirty: false }
+        for (const flags of [[], LOSE]) {
+          const { code, text } = await call(rollbackRun, '--to', without, '--dry-run', ...flags, ...ROLLBACK)
+          assert.equal(code, 1, text)
+          assert.match(text, /^refuse .*Run node ci\/ops\.mjs move next back first, then this again$/m)
+        }
+        repo.commit(listed(platform, { next: 'main', before: false }))
+        const past = await call(rollbackRun, '--to', without, '--dry-run', ...LOSE, ...ROLLBACK)
+        assert.match(past.text, /^refuse .*rollback --to <the newest commit whose list has it as the next address> first, then node ci\/ops\.mjs move next back, then this again$/m)
+        assert.ok(!past.text.includes(`--to ${older}`), past.text)
+        await move('next', 'back')
+        assert.equal(platform.state.switch, 'back')
+      })
+
+      test('while part 3 may be live and cannot be read, a rollback past part 2 names part 2 first, and that goes through', async t => {
+        const { platform, repo, call, without, commit } = await stage(t, { switch: 'on', secrets: SET })
+        repo.commit(listed(platform, { next: 'main' }))
+        platform.state.site = { commit: 'f'.repeat(40), dirty: false }
+        const { code, text } = await call(rollbackRun, '--to', without, '--dry-run', ...LOSE, ...ROLLBACK)
+        assert.equal(code, 1, text)
+        assert.match(text, new RegExp(`^refuse .*Run node ci/ops\\.mjs rollback --to ${commit} first, then node ci/ops\\.mjs move next back, then this again$`, 'm'))
+        assert.doesNotMatch(text, /move next back first/)
+        const out = await call(rollbackRun, '--to', commit, '--dry-run', ...ROLLBACK)
+        assert.equal(out.code, 0, out.text)
+        assert.match(out.text, /^Plan: site\./m)
       })
 
       test('while part 3 is on main and not live, what cannot be read goes by the live backend, then by Railway, and only last by main', async t => {
@@ -1245,6 +1333,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     describe('a value of the switch from before', { concurrency: 4 }, () => {
       const SET = { NEXT_ADDRESS: 'x' }
       const SETTLE = ['--wait', '60', '--poll', '0.02', '--settle-answers', '3', '--settle-gap', '0.02']
+      const BACKUP = ['--backup-taken', 'legan-20261223T110000Z.dump']
       const puts = changes => changes().filter(line => line.includes('secret put'))
       const older = async (t, change = {}, options) => {
         const stage = await known(t, options)
@@ -1278,6 +1367,37 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           assert.deepEqual([platform.state.site.commit, platform.state.backend, code], [newer, newer, 0], text)
         })
       }
+
+      for (const [how, flags, files] of [['the site alone', ['--site'], {}], ['the runner changed', [], { 'runner/package.json': JSON.stringify({ version: '0.2.3' }) }]]) {
+        test(`a site that cannot be read, a stored value and an older backend: the backend goes first, and that way works: ${how}`, async t => {
+          for (const [options, why] of [[{}, 'NEXT_ADDRESS is stored'], [{ tools: { secretListFails: true } }, 'Cloudflare did not say whether NEXT_ADDRESS is stored']]) {
+            const { platform, repo, call, changes, without } = await older(t, { site: { commit: 'f'.repeat(40), dirty: false }, withoutSwitch: null }, options)
+            const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n', 'server/src/main.ts': 'export const s = 2\n', ...files })
+            for (const backend of [without, 'f'.repeat(40)]) {
+              platform.state.backend = backend
+              const { code, text } = await call(deployRun, ...flags, ...BACKUP)
+              assert.equal(code, 1, text)
+              assert.match(text, new RegExp(`^refuse {2}the live site's commit cannot be read, and ${why}, so this site may send people to .*Deploy the backend first: node ci/ops\\.mjs deploy --backend$`, 'm'))
+            }
+            assert.deepEqual(changes(), [])
+            platform.state.backend = without
+            const first = await call(deployRun, '--backend', ...BACKUP, ...SETTLE)
+            assert.doesNotMatch(first.text, /^refuse/m)
+            assert.equal(platform.state.backend, newer, first.text)
+            const then = await call(deployRun, '--site', ...SETTLE)
+            assert.equal(platform.state.site.commit, newer, then.text)
+          }
+        })
+      }
+
+      test('the runner rule still sends the backend back to the site when no value is stored', async t => {
+        const { repo, call } = await older(t, { site: { commit: 'f'.repeat(40), dirty: false }, switch: 'never', secrets: {} })
+        repo.commit({ 'server/src/main.ts': 'export const s = 2\n', 'runner/package.json': JSON.stringify({ version: '0.2.3' }) })
+        const { code, text } = await call(deployRun, '--backend', '--dry-run')
+        assert.equal(code, 1, text)
+        assert.match(text, /^refuse {2}the runner changed and the Worker does not serve origin\/main yet/m)
+        assert.equal((await call(deployRun, '--dry-run', ...BACKUP)).code, 0)
+      })
 
       test('nothing goes out when back cannot be stored, or when Cloudflare does not say whether a value is stored', async t => {
         const failing = await older(t, {}, { tools: { secretFails: true } })

@@ -91,7 +91,7 @@ export function liveAddresses(root, live) {
   const { newest, missing } = newestCommit(root)
   const why = `the live site's commit is ${commit ? `${commit.slice(0, 12)}, which this checkout does not know` : `unknown: ${problem}`}`
   for (const [one, runs] of [[live.backend?.commit, 'the live backend runs'], [live.deployed, 'Railway deployed last']]) {
-    if (knowsCommit(root, one)) return { known: false, isGuess: false, why, problem: `${why}. This goes by ${one.slice(0, 7)}, which ${runs}`, apps: addressesAt(root, one) }
+    if (knowsCommit(root, one)) return { known: false, isGuess: false, by: one, why, problem: `${why}. This goes by ${one.slice(0, 7)}, which ${runs}`, apps: addressesAt(root, one) }
   }
   return { known: false, isGuess: true, why, problem: `${why}${missing ? `, and ${missing}` : ''}. No other live commit can be read either, so this guesses with ${newest.slice(0, 7)}, the newest commit on main`, apps: addressesAt(root, newest) }
 }
@@ -205,11 +205,12 @@ export async function nextOnce({ address, next }, { timeout } = {}) {
   const says = `${hostOf(address)}/ ${answerOf(home)}, ${hostOf(next)}/ ${answerOf(ahead)}`
   const leads = home.location === `${next}/`
   const returns = ahead.location === `${address}/`
-  if (leads) return { state: returns ? 'changing' : 'on', says, leads }
-  const isHome = home.status > 0 && home.status < 500 && !(isRedirect(home.status) && new URL(home.location, address).origin !== address)
-  if (!isHome || [ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says, isHome }
-  if (ahead.status && !returns) return { state: 'changing', says, isHome }
-  return { state: framersOf(kept).includes(next) ? 'back' : 'never', says, isHome }
+  const isReached = home.status > 0
+  if (leads) return { state: returns ? 'changing' : 'on', says, leads, isReached }
+  const isHome = isReached && home.status < 500 && !(isRedirect(home.status) && new URL(home.location, address).origin !== address)
+  if (!isHome || [ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says, isHome, isReached }
+  if (ahead.status && !returns) return { state: 'changing', says, isHome, isReached }
+  return { state: framersOf(kept).includes(next) ? 'back' : 'never', says, isHome, isReached }
 }
 
 export async function readNext(apps, { samples = 3, gapMs = 0, timeout } = {}) {

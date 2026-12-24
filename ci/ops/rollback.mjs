@@ -137,7 +137,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   }
 
   const { newest, missing } = newestCommit(root)
-  const { known: siteKnown, isGuess, problem: siteProblem, apps, listed, next, move } = await readApps({ root, site: siteUrl, live })
+  const { known: siteKnown, isGuess, by, problem: siteProblem, apps, listed, next, move } = await readApps({ root, site: siteUrl, live })
   let seen
   const everSplit = async () => (seen === undefined ? (seen = await splitSeen({ root, env, wrangler: config.wrangler })) : seen)
   const mayKnow = (knows, commit) => !knowsCommit(root, commit) || knows(root, commit)
@@ -153,7 +153,11 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   const lose = values['lose-new-address'] === true
   const accept = 'Pass --lose-new-address if you accept that'
   const lost = places.filter(place => !placesAfter.some(after => after.address === place.address))
-  const goBack = 'Run node ci/ops.mjs move next back first, then this again'
+  const mayNameNext = !siteKnown && next.next && addressesAt(root, newest)[0]?.address === next.next
+  const hasBoth = by && addressesAt(root, by)[0]?.next === next.next
+  const goBack = mayNameNext
+    ? `The live site may already name ${hostOf(next.next)} itself, and then move next back alone does not help. Run node ci/ops.mjs rollback --to ${hasBoth ? by : '<the newest commit whose list has it as the next address>'} first, then node ci/ops.mjs move next back, then this again`
+    : 'Run node ci/ops.mjs move next back first, then this again'
   const andText = 'with any sign-ins and unsent text people have there'
   const orAccept = (loss, why = '') => {
     if (lose) io.out(`note    ${loss}, ${andText}${why}`)
@@ -236,11 +240,12 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
     else io.out(`note    ${loss}. Nobody is sent there before the split`)
   }
 
-  const left = plans.backend?.target && !plans.site?.target ? pairOf(addressesAt(root, plans.backend.live)[0]) : null
+  const left = plans.backend?.target ? pairOf(addressesAt(root, plans.backend.live)[0]) : null
   if (left && !places.some(place => place.address === left.next) && !backendLists(root, plans.backend.target, left.next) && (await isStored()) !== false) {
     guarded = left
     const { leads, detail } = await readNext([left])
     if (leads) refusals.push(`the live site does not know ${hostOf(left.next)}, but an answer of ${hostOf(left.address)} still leads there (${detail}), and the backend at ${short(plans.backend.target)} does not know it, so nobody could sign in. An old answer goes away within minutes: wait, then this again`)
+    else io.out(`note    the backend waits until ${SETTLE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody to ${hostOf(left.next)}: the live site does not know it any more, but an answer can still be an old one`)
   }
 
   const targets = [...new Set(parts.map(name => plans[name].target))]
@@ -323,7 +328,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   }
   const reason = parts.length === 2
     ? siteFirst
-      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that. The backend waits until ${SETTLE.answers} answers in a row lead nobody there)`
+      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that. The backend waits until ${SETTLE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there)`
       : runnerChanged
       ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
       : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'
@@ -389,7 +394,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
       return !runnerVersion || waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion)
     },
     backend: async sha => {
-      const old = plans.site?.target ?? live.site.commit
+      const old = (order[0] === 'site' && plans.site?.target) || live.site.commit
       const look = async () => {
         const [{ site }, { leads, isHome, says }] = await Promise.all([readLive(siteUrl), nextOnce(guarded)])
         return leads || !isHome ? says : site.commit === old ? 'home' : `the site serves ${site.commit?.slice(0, 7) ?? 'an unknown commit'}`
@@ -448,6 +453,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   if (stopped) {
     const state = asked.map(name => `the ${name} serves ${serves(name)}${done.includes(name) ? ' (rolled back)' : plans[name].target ? ` (not rolled back, ${short(plans[name].target)} was wanted)` : ''}`).join('; ')
     io.out(`Rollback stopped at the ${stopped}: ${state}. Logs are in ${logs}.`)
+    if (guarded && !done.includes('backend') && !(await nextOnce(guarded)).isReached) io.out(`note    ${hostOf(guarded.address)} does not answer this computer at all, so it cannot see whether people are still led to ${hostOf(guarded.next)}. Try from another network`)
     io.out(`Run the same command again to finish: parts already rolled back are skipped.`)
     return 1
   }
