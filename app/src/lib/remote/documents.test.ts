@@ -662,7 +662,7 @@ async function openedOn(places: Record<string, object>, { locks = null, setItem 
   const saver = createSaver({ client, api: { documents: { save: async (_id, input) => (sent.push(input), never) } }, storage, account: 'a1', tab: 'mine', locks, ...fakeTimers() })
   void saver.restore()
   await new Promise(resolve => setTimeout(resolve, 200))
-  const places2 = () => Object.fromEntries(Array.from({ length: storage.length }, (_, i) => storage.key(i)!).map(key => [key.slice(PLACES.length), Object.keys(JSON.parse(storage.getItem(key)!))]))
+  const places2 = () => Object.fromEntries(Array.from({ length: storage.length }, (_, i) => storage.key(i)!).map(key => [key.slice(PLACES.length), Object.keys(JSON.parse(storage.getItem(key)!)).sort()]))
   return { shown: client.held('documents', 'd')?.fields['body'], places: places2(), saver }
 }
 
@@ -692,7 +692,7 @@ test('a browser without locks takes every text it finds, as before', async () =>
 test('two texts for one document from two closed tabs are both kept, the newest first', async () => {
   for (const [one, two] of [['.a', '.b'], ['.b', '.a']]) {
     const { shown, places } = await openedOn({ [one!]: { d: leftText('old', 'older', 1) }, [two!]: { d: leftText('new', 'newer', 2) } })
-    assert.deepEqual([shown, places], [['newer'], { '.mine': ['d\nold'] }])
+    assert.deepEqual([shown, places], [['newer'], { '.mine': ['d', 'd\nold'] }])
   }
 })
 

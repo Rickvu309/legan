@@ -7,7 +7,7 @@ export type RecentResult = { id: string; session: string; title: string; kind: '
 
 type Made = Pick<AgentSession, 'id' | 'runs' | 'document' | 'activities'> & { documents?: readonly string[] | undefined }
 
-type Listed = Pick<Doc, 'id' | 'title' | 'kind'> & Parameters<typeof readableDocuments>[0][number]
+type Listed = Pick<Doc, 'id' | 'title' | 'kind' | 'sample'> & Parameters<typeof readableDocuments>[0][number]
 
 export function recentResults(sessions: readonly Made[], documents: readonly Listed[], me: string | null | undefined, most = 3): RecentResult[] {
   const byId = new Map(readableDocuments(documents, me).map(doc => [doc.id, doc]))
@@ -18,7 +18,7 @@ export function recentResults(sessions: readonly Made[], documents: readonly Lis
     if (!at) continue
     for (const id of sessionDocumentIds(session)) {
       const doc = byId.get(id)
-      if (!doc || (latest.get(id)?.at ?? '') >= at) continue
+      if (!doc || doc.sample || (latest.get(id)?.at ?? '') >= at) continue
       latest.set(id, { id, session: session.id, title: doc.title || 'Untitled', kind: doc.kind === 'deck' ? 'deck' : 'document', at })
     }
   }
