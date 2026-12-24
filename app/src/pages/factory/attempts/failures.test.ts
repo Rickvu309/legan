@@ -20,7 +20,9 @@ test('a stopped build says who stopped it and what is left', () => {
   assert.equal(stoppedLine(attempt('stopped', null), { began: false, byYou: true }), 'You stopped this build before it started, so nothing was written.')
   assert.doesNotMatch(stoppedLine(attempt('stopped', null), { began: true, byYou: false })!, /You stopped/)
   assert.equal(stoppedLine(attempt('failed', null), { began: true, byYou: true }), null)
+  assert.doesNotMatch(stoppedLine(attempt('stopped', 'build_not_open'), { began: false, byYou: true })!, /You stopped/)
   assert.match(stoppedLine(attempt('stopped', 'factory_off'), { began: false, byYou: false })!, /because the software factory was turned off/)
+  assert.equal(stoppedLine(attempt('stopped', 'build_not_open'), { began: false, byYou: false }), 'This build stopped before it started. Building isn’t open for your account yet.')
 })
 
 test('a computer or account reason names it and carries its own way out', () => {

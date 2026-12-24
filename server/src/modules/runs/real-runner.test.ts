@@ -23,7 +23,7 @@ const SESSION = 'b5a0c2d4-0000-4000-8000-000000000001'
 function agentScript(calls: string): string {
   return `#!${process.execPath}
 const fs = require('node:fs')
-if (process.argv.includes('--version')) { console.log('2.1.0 (Claude Code)'); process.exit(0) }
+if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ resume, cwd: process.cwd(), pid: process.pid }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
@@ -32,6 +32,10 @@ const say = text => out({ type: 'assistant', message: { model: 'claude-haiku-5-5
 const result = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.001, duration_ms: 900 })
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  if (resume && prompt.includes('[gone]')) {
+    out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: ' + resume], total_cost_usd: 0, duration_ms: 0 })
+    process.exitCode = 1; return
+  }
   init()
   if (prompt.includes('[wait]')) { say('Working on it.'); setInterval(() => {}, 1000); return }
   if (prompt.includes('[ask]')) { result('I need one thing.\\nLEGAN_QUESTION: Which year?'); return }
@@ -141,6 +145,13 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   assert.equal(answered?.text, 'The answer is noted: 2025')
   const resumes = readFileSync(calls, 'utf8').trim().split('\n').map(line => (JSON.parse(line) as { resume: string | null }).resume)
   assert.equal(resumes.at(-1), SESSION)
+
+  const kept = await post('/api/runs', { requestId: 'real-kept', sessionId: 'ses-gone', agent: 'claude', message: 'The city is Hue.' })
+  await settled(kept.id, ['done', 'failed'])
+  const old = await post('/api/runs', { requestId: 'real-gone', sessionId: 'ses-gone', agent: 'claude', message: '[gone] a month later' })
+  await settled(old.id, ['done', 'failed'])
+  assert.equal((await handle.get(accountId, old.id))?.text, 'The answer is noted: [gone] a month later', runner.output())
+  assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').slice(-2).map(line => (JSON.parse(line) as { resume: string | null }).resume), [SESSION, null])
 
   const slow = await post('/api/runs', { requestId: 'real-4', sessionId: 'ses-stop', agent: 'claude', message: '[wait] forever' })
   await until(async () => ((await handle.events(accountId, slow.id))?.events.length ?? 0) >= 2, 'the slow run to start')

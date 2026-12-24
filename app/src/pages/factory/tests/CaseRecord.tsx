@@ -33,10 +33,10 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const waiting = waitingFor(last, orders)
   useFreshPulls(last?.status === 'failed' && last.workOrder ? [last.workOrder] : NONE)
   const fix = last?.workOrder ? orders.get(last.workOrder) : null
-  const inRuns = runs.filter(run => run.project === testCase.project && !run.archivedAt && (run.cases.includes(testCase.id) || results.run(run.id).has(testCase.id))).toReversed()
-  const openRun = inRuns.find(run => !run.completedAt)
+  const inRuns = runs.filter(run => run.project === testCase.project && (run.cases.includes(testCase.id) || results.run(run.id).has(testCase.id))).toReversed()
+  const openRun = inRuns.find(run => !run.completedAt && !run.archivedAt)
   const open = testCase.steps.filter(one => !one.expected.trim()).length
-  const past = inRuns.map(run => ({ run, result: resultIn(results, run.id, testCase.id) })).filter(one => one.result || !one.run.completedAt)
+  const past = inRuns.map(run => ({ run, result: resultIn(results, run.id, testCase.id) })).filter(one => one.result || (!one.run.completedAt && !one.run.archivedAt))
   const test = openRun
     ? <Button kind={again ? 'primary' : 'secondary'} icon="tstRuns" onClick={() => navigate(runPath(openRun, testCase))}>{again ? 'Test again' : `Test in ${openRun.key}`}</Button>
     : <Button kind={again ? 'primary' : 'secondary'} icon="tstRuns" onClick={() => openNewTestRun({ project: testCase.project, cases: [testCase.id] })}>Start a test run</Button>
@@ -85,7 +85,7 @@ function RunLine({ run, testCase, result, orders }: { run: TestRun; testCase: Te
   return (
     <li>
       <a className="tst-line" href={hrefTo(runPath(run, testCase))}>
-        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result ? whenOf(result) : run.createdAt), result && tester(result).name, fix?.key].filter(Boolean).join(', ')}</span></span>
+        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result ? whenOf(result) : run.createdAt), result && tester(result).name, fix?.key, run.archivedAt && 'archived'].filter(Boolean).join(', ')}</span></span>
         <ResultTag status={result?.status ?? 'untested'} />
       </a>
     </li>

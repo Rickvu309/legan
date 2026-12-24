@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+import { parseId } from './ids.ts'
 
 export const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version
 
@@ -30,6 +31,12 @@ const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])
 const origin = z.url({ protocol: /^https?$/, message: 'must be an address like https://legan.app' }).transform(url => new URL(url).origin)
 const isLocal = (url: string) => LOCAL.has(new URL(url).hostname)
 
+const workspaceIds = z
+  .string()
+  .default('')
+  .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
+  .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
+
 const schema = z.object({
   DATABASE_URL: secret,
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
@@ -37,6 +44,8 @@ const schema = z.object({
   SITE_ORIGIN: origin,
   TASK_ORIGIN: optionalText.pipe(origin.optional()),
   FACTORY_ORIGIN: optionalText.pipe(origin.optional()),
+  FACTORY_BUILDERS: workspaceIds,
+  WINDOWS_TRIES: workspaceIds,
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -147,6 +156,8 @@ export type Config = {
   siteOrigin: string
   taskOrigin: string
   ownOrigins: readonly string[]
+  factoryBuilders: ReadonlySet<string>
+  windowsTries: ReadonlySet<string>
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   edgeSecret: Secret<string> | null
@@ -174,6 +185,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     siteOrigin: e.SITE_ORIGIN,
     taskOrigin: e.TASK_ORIGIN ?? e.SITE_ORIGIN,
     ownOrigins: [...new Set([e.SITE_ORIGIN, e.TASK_ORIGIN, e.FACTORY_ORIGIN].filter(own => own !== undefined))],
+    factoryBuilders: e.FACTORY_BUILDERS,
+    windowsTries: e.WINDOWS_TRIES,
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,
     edgeSecret: e.EDGE_SECRET,

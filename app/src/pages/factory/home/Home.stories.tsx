@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
+import { data } from '../demo.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { NO_RECORDS, smallProject } from './storyRecords.ts'
 
@@ -15,6 +16,8 @@ const HOME = '/factory/invoices'
 const LONG = 'Khi nhân viên kiểm kê cuối ngày, danh sách hàng sắp hết phải hiện đầy đủ tên, số lượng, ngưỡng đặt lại và nhà cung cấp'
 const UNBROKEN = 'Danh_sách_không_có_khoảng_trắng_nào_cả_để_ngắt_dòng_dù_màn_hình_chỉ_rộng_ba_trăm_hai_mươi_điểm_ảnh'
 
+const READY = data().workOrders.find(one => one.key === 'WO-2')!
+
 const box = (root: HTMLElement) => within(root).findByRole<HTMLTextAreaElement>('textbox', { name: 'Ask Legan about this project' })
 
 export const NeedsYou: Story = {
@@ -22,9 +25,45 @@ export const NeedsYou: Story = {
   name: 'What needs you says the next step',
   play: async ({ canvasElement }) => {
     const part = within(await within(canvasElement).findByRole('region', { name: 'Needs you' }))
-    await expect(part.getAllByRole('link').map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWO-1Build it again', 'Late payment reportBP-2Approve revision 2'])
+    await expect(part.getAllByRole('link').map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWO-1Build it again', `${READY.title}WO-2Build it`, 'Late payment reportBP-2Approve revision 2'])
     await userEvent.keyboard('j{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
+  },
+}
+
+export const NothingIsForgotten: Story = {
+  ...page(HOME, { setup: () => {
+    smallProject()
+    const { testCases, testRuns, testResults, workOrders } = data()
+    const fix = workOrders.find(one => one.key === 'WO-25')!
+    update(s => ({
+      blueprints: [], testCases, testRuns: testRuns.map(one => ({ ...one, completedAt: one.createdAt })), testResults,
+      workOrders: [...s.workOrders!.map(one => one.key === 'WO-1' ? { ...one, stage: 'failed' as const } : one), { ...fix, stage: 'canceled' as const }],
+      workAttempts: s.workAttempts!.map(one => ({ ...one, state: 'stopped' as const, evidence: null })),
+      guidanceNotes: [{ id: 'note', project: 'invoices', text: 'Send no email from a test.', order: 'wor-1', attempt: 'wor-1:1', review: 'rvw', state: 'proposed', at: '2027-01-13T09:00:00.000Z', decidedAt: null }],
+    }))
+  } }),
+  name: 'A stop, a ready work order, a canceled fix and a lesson all wait for you',
+  play: async ({ canvasElement }) => {
+    const part = within(await within(canvasElement).findByRole('region', { name: 'Needs you' }))
+    for (const step of ['You stopped it. Build it again', 'Build it', 'Look at 1 failed test', 'Keep this lesson?']) await expect(part.getByText(step)).toBeVisible()
+    await userEvent.click(part.getByRole('link', { name: /Keep this lesson/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1/review'))
+  },
+}
+
+export const WaitingIsNotBuilding: Story = {
+  ...page(HOME, { setup: () => {
+    smallProject()
+    update(s => ({ blueprints: [], workOrders: s.workOrders!.map(one => ({ ...one, stage: one.key === 'WO-1' ? 'queued' as const : 'delivering' as const })) }))
+  } }),
+  name: 'A work order that waits for a computer is not being built',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Nothing needs you right now.')).toBeVisible()
+    const part = within(canvas.getByRole('region', { name: 'Under way' }))
+    await expect(part.getByText('Waiting for a computer')).toBeVisible()
+    await expect(part.getByText('Opening the pull request')).toBeVisible()
   },
 }
 

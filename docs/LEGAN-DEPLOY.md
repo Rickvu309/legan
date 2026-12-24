@@ -6,11 +6,12 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 
 | Fact | Value |
 | --- | --- |
-| Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; run `node ci/ops.mjs backup`) |
+| Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; a timer runs `node ci/ops.mjs backup`, see section 4) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
 | Cloudflare Worker | `legan-web` on `legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
+| Lab Worker | `legan-lab` on `lab.legan.app` (custom domain), static assets from `site/dist-lab` and no Worker code, configured in `site/lab.wrangler.jsonc` |
 
 ## Tools
 
@@ -24,6 +25,8 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app`. Install commands and Telegram hooks use it | no |
 | `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. The second address the server accepts changes from, and the one that links in emails and Telegram messages open. When it is not set, it equals `SITE_ORIGIN` | no |
 | `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. The third address the server accepts changes from. When it is not set, nobody can save there | no |
+| `FACTORY_BUILDERS` | Set by hand on `api`: the ids of the workspaces that may build in the software factory, with commas between them. Not set or empty, nobody may build. A value that is not an id stops the server from starting. The server reads it when it starts, and a build that still waits for a workspace taken off the list is stopped. Never write the value in this repository | no |
+| `WINDOWS_TRIES` | Set by hand on `api`, only for a try by hand: the ids of the workspaces whose Windows computers get documents and chats, with commas between them. Not set or empty, no Windows computer gets them, and the work waits and says why. A value that is not an id stops the server from starting. The server reads it when it starts. The app goes on saying that no work starts on Windows. Never write the value in this repository | no |
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
@@ -103,13 +106,50 @@ To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so
 
 The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
 
+## Deploy the Lab
+
+The page at `lab.legan.app` deploys on its own. It never changes `legan.app`, and the deploy of `legan.app` never changes it. The build writes its own date after "Nothing to try yet, as of", so deploy the Lab whenever you deploy the docs.
+
+**Before the first deploy**, the word `lab` must be reserved on the live server (LEG-381), and nobody may open the address. A computer that asks too early can remember "not found" for 30 minutes. The deploy creates the name and its certificate, so wait until Cloudflare lists the custom domain as active before you open it.
+
+1. Use a clean checkout of green `main`. Run `bun install --frozen-lockfile --cwd app`. The build reads the tokens and icons there, but does not build the app.
+2. Write down the commit of the main site: `curl -s https://legan.app/version.json`.
+3. In `site/`, run `bun run deploy:lab`. It builds `dist-lab`, runs the Lab's unit test, then runs Wrangler with `--config lab.wrangler.jsonc`.
+4. Check the Lab: `curl -s https://lab.legan.app/version.json` names your commit with `"dirty":false`, `curl -sI https://lab.legan.app/` answers 200, and `curl -sI https://lab.legan.app/missing` answers 404.
+5. Check that `https://legan.app/version.json` still names the commit from step 2.
+6. Take the pictures on CI: `node ci/dev.mjs remote drive --site https://lab.legan.app 'width 390' 'open /' 'shot lab-390' 'width 1440' 'open /' 'shot lab-1440'`.
+
+To roll back, run `npx --yes wrangler@4.173.1 rollback --config lab.wrangler.jsonc` in `site/`. The first release has nothing to go back to: remove the custom domain from the `legan-lab` Worker in Cloudflare instead.
+
+To add an experiment, add an entry to `site/src/lab-entries.json` and deploy again. `site/scripts/lab.mjs` holds the fields and what each stage needs, and an entry that breaks them stops the build. The Lab's product names and addresses are in the same file.
+
 ## 3. Roll back
 
 Run `node ci/ops.mjs rollback --to <commit>`. Rollbacks fail closed if a destructive migration ran since the target commit; restore from backup instead (section 4.4).
 
 ## 4. Back up and restore
 
-Run `node ci/ops.mjs backup db` and `node ci/ops.mjs drill` (Railway Hobby has no automatic backups).
+Railway Hobby has no automatic backups. A timer on the build computer copies the files and the database into `~/legan-backups` every day, readable only by its owner. Run `node ci/ops.mjs backup check` before every release: it prints the age of the newest copy of each and fails when one is missing or older than two days. Nothing else tells you about a missed copy.
+
+- A copy gets its final name only when every file or the whole dump matches its hash. A failed one keeps `.partial` or `.mismatch` in its name, never counts as the newest, and goes after 7 days.
+- Each run first deletes every copy older than 30 days, also when the new copy then fails. The database volume keeps the newest 7 dumps, none older than 30 days. While no run happens at all, nothing is deleted.
+- Raw mail (`channels/email/`) is not copied. What a mail became is in the database and the account's files.
+- By hand: `node ci/ops.mjs backup db`, `node ci/ops.mjs backup files`, `node ci/ops.mjs backup check <files folder>` (every hash of one copy) and `node ci/ops.mjs drill`.
+
+### 4.1 Install the timer
+
+The units are in `ci/ops/timer/`. They run from a checkout of their own, so no other work changes what they run.
+
+1. `git clone https://github.com/rickvu309/legan ~/legan-ops`
+2. In `~/legan-ops`: `railway link --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production`. The computer must be signed in to Railway.
+3. Tell the timer where `node` 24 and `railway` are: `mkdir -p ~/.config/legan && echo "PATH=$(dirname "$(command -v node)"):$(dirname "$(command -v railway)"):/usr/bin:/bin" > ~/.config/legan/backup.env`. Run it in a shell where `command -v` finds both.
+4. `mkdir -p ~/.config/systemd/user && cp ~/legan-ops/ci/ops/timer/legan-backup@.* ~/.config/systemd/user/ && systemctl --user daemon-reload`
+5. Dry run, before any timer is on: `systemctl --user start legan-backup@db.service && systemctl --user start legan-backup@files.service`, then `node ci/ops.mjs backup check`. The first run deletes local copies older than 30 days.
+6. Turn it on: `systemctl --user enable --now legan-backup@db.timer legan-backup@files.timer`. The timers run only while the computer is on; `loginctl enable-linger` keeps them running after a logout. A missed run starts when the computer is back.
+
+See that it ran: `systemctl --user list-timers 'legan-backup@*'` and `journalctl --user -u 'legan-backup@*' --since yesterday`. The log holds counts, sizes and hashes, no names of files.
+
+Way back: `systemctl --user disable --now legan-backup@db.timer legan-backup@files.timer`. The copies stay, and nothing deletes them by age from then on. When `ci/ops/backup.mjs`, `ci/ops/data/` or `.railway/pg-backup.sh` changes on `main`, run `git -C ~/legan-ops pull --ff-only`; when a unit changes, repeat step 4.
 
 ### 4.4 Restore the database
 

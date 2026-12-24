@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer } from '../../../../shared/index.ts'
+import { chosenComputer } from '../../lib/agent/computer.ts'
 import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
 
-const claude = { id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }
+const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
 const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
 const repo = (key: string, problem?: string) => ({ key, name: key.split('/').at(-1)!, defaultBranch: 'main', host: 'github' as const, checks: [], ...(problem && { problem }) })
 const mac: Computer = {
@@ -18,12 +19,30 @@ test('with builds on, the line says what a work order needs', () => {
   assert.equal(line({ repos: [] }), 'macOS 16.2, no repositories yet, no account connected')
   assert.equal(line({ commands: false }), 'macOS 16.2, 1 repository, no account connected, can’t run commands')
   assert.equal(line({ repos: null }), 'macOS 16.2, needs a Legan update before it can build')
-  assert.equal(line({ os: 'Windows 11' }), 'Windows 11. Writes documents. Can’t build work orders on Windows yet.')
 })
 
 test('with builds off, the line never mentions repositories or work orders', () => {
   assert.equal(line({}, false, [account]), 'macOS 16.2, Claude Code and Codex ready')
-  assert.equal(line({ os: 'Windows 11', agents: [claude, { ...codex, problem: 'signed_out' }] }, false), 'Windows 11, Claude Code ready, Codex not signed in')
+  assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, { ...codex, problem: 'signed_out' }] }, false), 'Ubuntu 24.04, Claude Code ready, Codex not signed in')
+})
+
+test('a Windows computer says that no work starts on it, with builds on or off, and has no green mark', () => {
+  for (const builds of [true, false]) assert.equal(line({ os: 'Windows 11' }, builds, [account]), 'Windows 11. Legan doesn’t start work on Windows yet.')
+  assert.equal(line({ os: 'Windows 11', status: 'offline' }), 'Last seen 2 days ago. Wake it, or start Legan on it again.')
+  const { tone, label } = computerMark({ ...mac, os: 'Windows 11' })
+  assert.deepEqual([tone, label], ['neutral', 'Online'])
+})
+
+test('new work goes to the computer the person chose, and otherwise to one that is online and not Windows', () => {
+  const pc = { ...mac, id: 'mach_pc', os: 'Windows 11' }
+  const linux = { ...mac, id: 'mach_linux', os: 'Ubuntu 24.04' }
+  const pick = (machine: string | undefined, list: Computer[]) => chosenComputer(machine ? { machine } : null, list)?.id ?? null
+  assert.equal(pick(undefined, [pc, mac, linux]), 'mach_a')
+  assert.equal(pick(undefined, [pc, { ...mac, status: 'offline' }, linux]), 'mach_linux')
+  assert.equal(pick('mach_pc', [pc, mac]), 'mach_pc')
+  assert.equal(pick(undefined, [pc, { ...mac, status: 'offline' }]), 'mach_pc')
+  assert.equal(pick(undefined, [{ ...pc, status: 'offline' }, { ...mac, status: 'offline' }]), 'mach_pc')
+  assert.equal(pick(undefined, []), null)
 })
 
 test('an account on another computer, or one that is signed out, is not counted', () => {

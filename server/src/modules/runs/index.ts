@@ -11,6 +11,7 @@ import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { inputPath, type RunFile } from './context.ts'
+import { latestRuns, type SessionLatest } from './latest.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   ACCOUNT_ENDED_TOPIC,
@@ -20,6 +21,7 @@ import {
   SESSIONS_COLLECTION,
   type AccountEnded,
   type Agent,
+  type BuildGate,
   type EventPage,
   type IncomingEvent,
   type PromptRules,
@@ -35,6 +37,7 @@ import {
   type WorkGrants,
   type WorkRunChanged,
   WORK_TOPIC,
+  neverOpen,
 } from './store.ts'
 import { createWake } from './wake.ts'
 
@@ -57,6 +60,7 @@ export type RunsHandle = {
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   workGrants(grants: WorkGrants): void
+  buildGate(gate: BuildGate): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -69,6 +73,7 @@ export type RunsHandle = {
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
+  latest(accountId: AccountId): Promise<SessionLatest[]>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
 }
@@ -210,7 +215,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null } = { providers: [], tools: [], slidesReady: null, keeper: false, grants: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate } = { providers: [], tools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -383,6 +388,9 @@ export const runs: Module<RunsHandle> = {
       workGrants(grants) {
         rules.grants = grants
       },
+      buildGate(gate) {
+        rules.buildGate = gate
+      },
       onWorkChange(handler) {
         platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async ({ payload }) => {
           const run = await store.find(payload.accountId, payload.runId)
@@ -394,6 +402,7 @@ export const runs: Module<RunsHandle> = {
       session,
       linkDocument,
       latestForIssue,
+      latest: accountId => latestRuns(platform.db, accountId),
       keepResults() {
         rules.keeper = true
       },

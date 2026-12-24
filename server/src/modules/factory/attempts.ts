@@ -8,15 +8,16 @@ import { answersToPass } from './answers.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { quiet } from './githubText.ts'
-import { factIn, feedbackFor, keptGuidance } from './feedback.ts'
-import { MAX_PROMPT_CHARS, buildPrompt, type Earlier } from './prompt.ts'
+import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
+import { buildPrompt, tooLong, type Earlier } from './prompt.ts'
+import { requireOn } from './switch.ts'
 
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 
 const startBody = z.object({ requestId, machine: recordId, account: recordId, model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish() })
 
-const tooLong = (key: string) => new HttpError(422, 'too_much_text', `${key} is too long for one build. Shorten its acceptance criteria and what is out of scope, or split the work order.`)
+const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
 export const attemptId = (order: string, n: number): string => `${order}:${n}`
 
@@ -40,7 +41,7 @@ const outcomeOf = (run: RunView): Outcome => ({
   run: run.id, state: run.state, evidence: run.evidence, summary: run.text?.slice(0, MAX_SUMMARY) ?? null, error: run.error, reason: run.reason, endedAt: run.endedAt,
 })
 
-export function createAttempts({ requireAccount, platform, records, documents, machines, runs, store, orders, attempts }: Factory): Lane {
+export function createAttempts({ requireAccount, platform, records, files, documents, machines, runs, store, orders, attempts, buildGate }: Factory): Lane {
   const lastReviewed = async (tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; review: WorkReview; gone: boolean } | null> => {
     const failure = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data : null
     let gone = failure?.reason === 'commit_missing'
@@ -53,34 +54,40 @@ export function createAttempts({ requireAccount, platform, records, documents, m
     return null
   }
 
-  const earlierFor = async (tx: Tx, accountId: AccountId, order: WorkOrder, target: WorkTarget): Promise<Earlier | null> => {
+  const earlierFor = async (tx: Tx, accountId: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>): Promise<Earlier | null> => {
     const last = await lastReviewed(tx, accountId, order)
     if (!last) return null
     const { attempt, review, gone } = last
     const head = attempt.evidence?.head
     const reachable = head && !gone && attempt.target.machine === target.machine
-    return { attempt: attempt.n, accepted: review.decision === 'accepted', summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, head: reachable ? head : null }
+    const accepted = review.decision === 'accepted'
+    return { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: reachable ? head : null }
   }
 
-  const start = async (tx: Tx, accountId: AccountId, id: string, asked: z.output<typeof startBody>): Promise<WorkAttempt> => {
+  const earlierLogs = async (accountId: AccountId, id: string): Promise<ReadonlyMap<string, string>> => {
+    const order = await store.read(accountId, 'workOrders', id)
+    const last = order && await platform.db.tx(tx => lastReviewed(tx, accountId, order.data as WorkOrder))
+    return last ? readLogs(files, accountId, last.attempt) : new Map()
+  }
+
+  const start = async (tx: Tx, accountId: AccountId, id: string, asked: z.output<typeof startBody>, logs: ReadonlyMap<string, string>): Promise<WorkAttempt> => {
     const inputs = await orders.startAttempt(tx, accountId, id)
+    await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
     const model = asked.model ?? null
     const answer = await machines.target(tx, accountId, { machine: asked.machine, account: asked.account, repository, model })
     if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
     const { target } = answer
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
-    const listed = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
-    const checks = listed.map(({ name, command }) => ({ name, command }))
-    const feedback = await feedbackFor(records, tx, accountId, id)
+    const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
+    const { asked: feedback, open } = await feedbackFor(records, tx, accountId, id)
     const answers = answersToPass(await runs.answersOf(tx, accountId, id))
-    const earlier = await earlierFor(tx, accountId, order, target)
+    const earlier = await earlierFor(tx, accountId, order, target, logs)
     const from = earlier?.head ?? null
     const prompt = await buildPrompt(
-      { inputs, feedback, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix },
+      { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix },
       blocks => documents.markdown(blocks),
     )
-    if (prompt.length > MAX_PROMPT_CHARS) throw tooLong(order.key)
     const session = `wo-${id}`
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: `${order.key} ${title}`.slice(0, 200), message: `Attempt ${n}`, prompt,
@@ -88,10 +95,10 @@ export function createAttempts({ requireAccount, platform, records, documents, m
       work: { action: 'build', order: id, key: order.key, attempt: n, title: quiet(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
-      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks, feedback, answers,
+      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
-    if (Buffer.byteLength(JSON.stringify(attempt)) > MAX_INPUT_BYTES) throw tooLong(order.key)
+    if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
     await tx.query('insert into factory_attempts (account_id, id, body) values ($1, $2, $3)', [accountId, attempt.id, JSON.stringify(body)])
     await orders.record(tx, accountId, { attempt })
     return attempt
@@ -120,7 +127,8 @@ export function createAttempts({ requireAccount, platform, records, documents, m
         const accountId = await requireAccount(c)
         const id = c.req.param('id')
         const input = startBody.parse(await c.req.json())
-        return c.json({ attempt: await store.once(accountId, `attempt:${id}:${input.requestId}`, tx => start(tx, accountId, id, input)) })
+        const logs = await earlierLogs(accountId, id)
+        return c.json({ attempt: await store.once(accountId, `attempt:${id}:${input.requestId}`, tx => start(tx, accountId, id, input, logs)) })
       })
       app.get('/factory/attempts/:id', async c => {
         const accountId = await requireAccount(c)

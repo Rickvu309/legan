@@ -28,7 +28,7 @@ const removable: Removable = navigator
 
 const seen = '2027-01-15T09:12:00.000Z'
 const ready: ComputerAgent[] = [
-  { id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' },
+  { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' },
   { id: 'codex', name: 'Codex', version: '0.177.3', model: null },
 ]
 const STUDIO: Computer = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
@@ -184,6 +184,19 @@ export const AddComputerReady: Story = {
   },
 }
 
+export const AddComputerWindowsJoins: Story = {
+  ...computersPage([STUDIO]),
+  name: 'Add computer, a Windows computer connects',
+  decorators: [opened({ ...UBUNTU, id: 'mach_pc', name: 'Front desk', os: 'Windows 11 Pro' }), ...pairing(), Story => <OnWindows Story={Story} />],
+  play: async () => {
+    const { dialog } = await openDialog()
+    await waitFor(() => expect(dialog.getByText('Connected')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Legan doesn’t start work on Windows yet. Use a Mac or a Linux computer.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
+    await expect(getState().computer.machine).not.toBe('mach_pc')
+  },
+}
+
 export const AddComputerAgentMissing: Story = {
   ...computersPage([]),
   name: 'Add computer, connected, Codex missing',
@@ -260,7 +273,7 @@ export const AddComputerWindows: Story = {
     const { dialog } = await openDialog()
     await expect(dialog.getByRole('radio', { name: 'Windows' })).toBeChecked()
     await waitFor(() => expect(dialog.getByText(/\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/)).toBeVisible())
-    await waitFor(() => expect(dialog.getByText('Paste into PowerShell and press Enter. Open it normally, not as administrator.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Paste into PowerShell and press Enter. Open it normally, not as administrator. Legan doesn’t start work on Windows yet.')).toBeVisible())
     await userEvent.click(dialog.getByRole('radio', { name: 'macOS / Linux' }))
     await waitFor(() => expect(dialog.getByText('Paste into Terminal and press Enter.')).toBeVisible())
     await expect(dialog.queryByText(/not as administrator/)).toBeNull()

@@ -10,7 +10,7 @@ import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
-import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
 import type { EmailPayload } from '../email/receive.ts'
@@ -138,7 +138,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   return { app, platform, ...handles, telegramCalls, telegramAnswer, webhooks, rejected }
 }
 
-export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
+export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 
 export type Runner = {
   machineId: MachineId
@@ -170,7 +170,7 @@ export async function runner(s: Setup, accountId: AccountId): Promise<Runner> {
   return {
     machineId,
     async claim(running = []) {
-      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents: [CLAUDE], running }) })
+      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents: [CLAUDE], running, version: LATEST_RUNNER_VERSION }) })
       const { commands } = (await res.json()) as { commands: Array<{ type: string; run?: RunSpec }> }
       return commands.flatMap(c => (c.type === 'run' && c.run ? [c.run] : []))
     },

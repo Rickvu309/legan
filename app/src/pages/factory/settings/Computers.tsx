@@ -23,8 +23,6 @@ const MAY: ComputersAt['may'] = [
 
 const SAYS: ComputersAt['says'] = {
   ready: (agent, builds) => agent === 'claude' ? builds ? 'Ready for chats and work orders.' : 'Ready for chats.' : builds ? 'Ready for work orders.' : '',
-  windowsLine: 'Runs chats. Can’t build work orders on Windows yet.',
-  windowsRow: 'This computer can still run chats. Use a Mac or a Linux computer for work orders.',
 }
 
 export function Computers({ project, computer }: { project: Project; computer: string | null }) {

@@ -19,6 +19,7 @@ const MutationBody = z.object({
         op: z.string(),
         data: z.record(z.string(), z.unknown()).optional(),
         baseRev: z.number().optional(),
+        from: z.record(z.string(), z.unknown()).optional(),
       }),
     )
     .max(LIMITS.mutationsPerBatch, `Send at most ${LIMITS.mutationsPerBatch} mutations at once.`),

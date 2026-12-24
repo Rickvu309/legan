@@ -73,6 +73,46 @@ test('a request id is returned on success too and matches the log line', async t
   assert.equal(line?.['status'], 201)
 })
 
+test('every answer to a runner is signed as Legan’s: a yes, a stream, a refusal, a crash and an unknown path', async t => {
+  const runner: Module = {
+    ...notes,
+    name: 'runner',
+    start: () => ({
+      routes(app) {
+        app.get('/runner/yes', c => c.json({}))
+        app.delete('/runner/gone', c => c.body(null, 204))
+        app.get('/runner/file', () => new Response(new Uint8Array(2048).fill(7), { headers: { 'content-type': 'application/octet-stream' } }))
+        app.get('/runner/large', c => c.json({ text: 'hello world '.repeat(500) }))
+        app.get('/runner/removed', () => {
+          throw new HttpError(401, 'device_unauthorized', 'This computer was removed.')
+        })
+        app.get('/runner/crash', () => {
+          throw new Error('secret internals')
+        })
+        app.post('/runner/body', async c => c.json(await c.req.json()))
+      },
+    }),
+  }
+  const { app, platform } = await testApp([notes, runner], { edgeSecret: 'edge-secret-for-signed-answers' })
+  t.after(() => platform.close())
+  const edge = { 'x-legan-edge': 'edge-secret-for-signed-answers' }
+  const signed = async (path: string, init: RequestInit = {}) => {
+    const response = await app.request(path, { ...init, headers: { ...edge, 'accept-encoding': 'br', ...init.headers } })
+    return [response.status, response.headers.get('x-legan-answer')]
+  }
+  assert.deepEqual(await signed('/api/runner/yes'), [200, '1'])
+  assert.deepEqual(await signed('/api/runner/gone', { method: 'DELETE' }), [204, '1'])
+  assert.deepEqual(await signed('/api/runner/file'), [200, '1'])
+  assert.deepEqual(await signed('/api/runner/large'), [200, '1'])
+  assert.deepEqual(await signed('/api/runner/removed'), [401, '1'])
+  assert.deepEqual(await signed('/api/runner/crash'), [500, '1'])
+  assert.deepEqual(await signed('/api/runner/body', { method: 'POST', body: '{not json', headers: { 'content-type': 'application/json' } }), [400, '1'])
+  assert.deepEqual(await signed('/api/runner/body', { method: 'POST', body: '{}', headers: { origin: 'https://elsewhere.example', 'content-type': 'application/json' } }), [403, '1'])
+  assert.deepEqual(await signed('/api/runner/nothing-here'), [404, '1'])
+  assert.deepEqual(await signed('/api/runner/yes', { headers: { 'x-legan-edge': 'wrong' } }), [404, '1'])
+  assert.deepEqual(await signed('/api/notes/missing'), [404, null])
+})
+
 test('a browser mutation from another origin, or without JSON, is refused', async t => {
   const { app } = await setup(t)
   await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: 'https://evil.example' })), 403, 'origin_refused')

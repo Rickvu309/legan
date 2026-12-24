@@ -82,6 +82,16 @@ export const CaseOverTheList: Story = {
   },
 }
 
+export const ArchivedRunKeepsItsResult: Story = {
+  ...page('/test-case/TC-1', { setup: () => update(s => ({ testRuns: s.testRuns!.map(one => ({ ...one, archivedAt: one.createdAt })) })) }),
+  name: 'A case tested only in archived runs lists those results',
+  play: async ({ canvasElement }) => {
+    const results = within(await within(canvasElement).findByRole('region', { name: 'Results' }))
+    await expect(results.getAllByRole('link').map(one => /, archived/.test(one.textContent!))).toEqual([true, true])
+    await expect(results.queryByText('Not tested yet.')).toBeNull()
+  },
+}
+
 export const CommentOnACase: Story = {
   ...page('/test-run/TR-2?case=TC-3'),
   name: 'A comment made during a run stays with the test case',

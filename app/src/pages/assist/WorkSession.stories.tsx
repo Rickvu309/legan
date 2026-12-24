@@ -539,6 +539,24 @@ export const SessionRecovered: Story = {
   },
 }
 
+const continued = () => {
+  const session = codeSession({ runs: 2 })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, continued: true as const } : r) } : x) }))
+  return session
+}
+
+export const SessionContinuedFromText: Story = {
+  ...page('/workbench', { setup: () => continued() }),
+  name: 'Session continued from the saved text',
+  play: async ({ canvasElement }) => {
+    const root = thread(canvasElement)
+    const line = await within(root).findByText('Continued from the saved text.')
+    const asked = within(root).getByText(/^Add a short Risks section/)
+    await expect(asked.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await noFailure(root)
+  },
+}
+
 export const SessionRecoveredDark: Story = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered: Story = {
@@ -980,7 +998,7 @@ const START = { id: 'ses-story-start', requestId: 'req-story-start', run: 'run-s
 
 function hostedStart() {
   update(s => ({
-    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.4', model: 'sonnet' })] })],
+    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.347', model: 'sonnet' })] })],
     pendingWork: {
       ...s.pendingWork,
       [START.id]: {
@@ -1293,7 +1311,7 @@ export const SessionRequestedModel: Story = {
 }
 
 const BOTH_AGENTS: Computer = { id: 'mach-story-both', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: '2027-01-15T09:12:00.000Z', runnerVersion: '0.2.0', updateAvailable: false,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }] }
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }] }
 
 export const SessionRecordedModelId: Story = {
   ...page('/workbench', {
@@ -1702,7 +1720,7 @@ export const SessionResultSavedAnnounced = savingStory('Session result saving an
 
 function claimStory(queued: Partial<AgentRun> = {}) {
   update(s => ({
-    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.4', model: 'sonnet' })] })],
+    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.347', model: 'sonnet' })] })],
     agentRuns: [fixture<AgentRun>({ id: START.run, session: START.id, state: 'queued', agent: 'claude', requestedMachine: null, machine: null, events: 0, ...queued })],
     agentSessions: [emptyRecord(s), ...s.agentSessions],
   }))

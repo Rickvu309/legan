@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Blueprint } from '../../../../../shared/index.ts'
+import type { Blueprint, Requirement } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, Menu, PropertyRow, PropertySection, SplitButton, toast, usePopover } from '../../../design-system/index.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { navigate } from '../../../lib/router.ts'
@@ -14,12 +14,11 @@ import { blueprintSection } from '../kit/fields.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { RecordNotFound, RefRow, Section } from '../kit/RecordPage.tsx'
-import { recordSaved, useEdits, useRecords, type Edits } from '../kit/useEdits.ts'
+import { recordSaved, useEdits, useEvery, useRecords, type Edits } from '../kit/useEdits.ts'
 import { useApprove } from './approve.ts'
 import { eventsOf } from './events.ts'
 import { openRevisions } from './Revisions.tsx'
 import { MAX_LINKS, blueprintState, changedSentence, freezesSentence, marksOf, toggleLink, type BlueprintState, type LinkedRequirement } from './state.ts'
-import { useRequirements } from './useRequirements.ts'
 
 export function BlueprintPage({ params, query }: { params: Record<string, string>; query: Record<string, string> }) {
   const key = params['id'] ?? ''
@@ -35,7 +34,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   const blueprint = edits.value
   const { id, key, approved } = blueprint
   const project = useStore(s => s.projects.find(p => p.id === blueprint.project))
-  const requirements = useRequirements(blueprint.project)
+  const requirements = useEvery('requirements', blueprint.project)
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
   const workOrders = useRecords('workOrders', blueprint.project).filter(o => o.pins?.blueprint.id === id)
   const state = blueprintState(blueprint, requirements, revisions)
@@ -98,7 +97,7 @@ function noteOf({ approved }: Blueprint, state: BlueprintState, blocked: string 
   return freezesSentence(state.linked)
 }
 
-type RequirementsProps = { blueprint: Blueprint; edits: Edits<'blueprints'>; linked: readonly LinkedRequirement[]; all: ReturnType<typeof useRequirements> }
+type RequirementsProps = { blueprint: Blueprint; edits: Edits<'blueprints'>; linked: readonly LinkedRequirement[]; all: readonly Requirement[] }
 
 function Requirements({ blueprint, edits, linked, all }: RequirementsProps) {
   const menu = usePopover<HTMLElement>()

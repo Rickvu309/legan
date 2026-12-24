@@ -30,7 +30,7 @@ const repo = (name: string, changes: Partial<MachineRepository> = {}): MachineRe
 })
 const STUDIO: Computer = {
   id: ID, name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: ago(1), detailsOld: false, pausedAt: null,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
   repos: [repo('kestrel/client-portal'), repo('kestrel/handbook', { checks: [], defaultBranch: 'trunk' })], commands: true, proxy: { address: '100.64.0.7:7777', name: 'studio' },
   runnerVersion: '0.3.0', updateAvailable: false,
 }
@@ -40,6 +40,8 @@ const account = (id: string, machine: string): AgentAccount => ({ id, machine, a
 const shows = (changes: Partial<Computer>, others: Computer[] = [], path = PATH) => page(path, { setup: () => update({ computers: [{ ...STUDIO, ...changes }, ...others] }) })
 const region = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
 const rowOf = (c: ReturnType<typeof within>, label: string) => c.getByText(label).closest('.setlist-row') as HTMLElement
+const NO_WORK = 'Legan doesn’t start work on Windows yet'
+const noWork = async (c: ReturnType<typeof within>) => { await c.findByText(NO_WORK); return NO_WORK }
 const greenMarks = (root: Element) => [...root.querySelectorAll('.pc-state')].filter(state => /^(Ready|Online|Shared|Connected)$/.test(state.textContent))
 const noAddress = (root: HTMLElement) => expect(root.textContent).not.toContain('100.64')
 
@@ -83,7 +85,7 @@ export const ComputerWithAccount: Story = {
   name: 'One computer, one account connected and one expired',
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')
-    await expect(rowOf(run, 'Claude Code')).toHaveTextContent('Version 2.1.4. Ready for documents and chats.')
+    await expect(rowOf(run, 'Claude Code')).toHaveTextContent('Version 2.1.347. Ready for documents and chats.')
     await expect(rowOf(run, 'Claude Code')).not.toHaveTextContent('Work orders need')
     await expect(rowOf(run, 'Codex')).toHaveTextContent('Its sign-in doesn’t work now. See Accounts, below.')
     await expect(rowOf(run, 'Codex')).not.toHaveTextContent('Ready')
@@ -234,7 +236,13 @@ export const ComputerWindows: Story = {
   name: 'One computer, Windows',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect((await region(canvasElement, 'Repositories')).getByText('Building isn’t available on Windows yet')).toBeVisible()
+    await expect(rowOf(c, await noWork(c))).toHaveTextContent('Use a Mac or a Linux computer.')
+    await expect(c.queryByRole('switch', { name: 'Take new work' })).toBeNull()
+    const run = await region(canvasElement, 'What it can run')
+    for (const label of ['Claude Code', 'Codex']) await expect(rowOf(run, label)).toHaveTextContent(/Version [0-9.]+\.\s*Installed$/)
+    await expect(greenMarks(canvasElement)).toHaveLength(0)
+    await expect(c.queryByRole('region', { name: 'Repositories' })).toBeNull()
+    await expect(canvasElement.textContent).not.toMatch(/Ready for|Work you start can run here/)
     await expect(c.queryByText('Run commands')).toBeNull()
     await expect(c.queryByText(/legan repo add/)).toBeNull()
     await expect(c.queryByRole('region', { name: 'Use its accounts from your other computers' })).toBeNull()
@@ -320,6 +328,26 @@ const fits = (id: string, heading: string): Story['play'] => async ({ canvasElem
   }
 }
 
+function WindowsWithoutFactory() {
+  useState(() => update({ computers: [{ ...STUDIO, os: 'Windows 11', name: 'Front desk' }, LINUX] }))
+  return <ComputerPage id={ID} builds={false} />
+}
+
+export const ComputerWindowsWithoutFactory: Story = {
+  render: () => <WindowsWithoutFactory />,
+  name: 'One computer, Windows, the software factory is off',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(rowOf(c, await noWork(c))).toHaveTextContent('Use a Mac or a Linux computer.')
+    await expect(c.queryByRole('switch', { name: 'Take new work' })).toBeNull()
+    const run = await region(canvasElement, 'What it can run')
+    for (const label of ['Claude Code', 'Codex']) await expect(rowOf(run, label)).toHaveTextContent(/Version [0-9.]+\.\s*Installed$/)
+    await expect(greenMarks(canvasElement)).toHaveLength(0)
+    await expect(c.queryByRole('button', { name: 'Make default' })).toBeNull()
+    await expect(canvasElement.textContent).not.toMatch(/Ready|Work you start can run here|repositor|work order/i)
+  },
+}
+
 export const ComputerWorstCaseAt320: Story = { ...inFrame('pages--computer-worst-case', 320, 'One computer at 320 pixels'), name: 'One computer, worst case at 320 px', play: fits('pages--computer-worst-case', LONG) }
 
 export const ComputersList: Story = {
@@ -342,7 +370,9 @@ export const ComputersList: Story = {
     }
     await line('Studio Mac', 'Online', 'macOS 16.2, 2 repositories, 1 account connected')
     await line('Build box', 'Online', 'Ubuntu 24.04, no repositories yet, no account connected')
-    await line('Front desk', 'Online', 'Windows 11. Writes documents. Can’t build work orders on Windows yet.')
+    await line('Front desk', 'Online', 'Windows 11. Legan doesn’t start work on Windows yet.')
+    await expect((await c.findByRole('link', { name: /^Front desk/ })).querySelectorAll('.pc-state .tone-review')).toHaveLength(0)
+    await expect((await c.findByRole('link', { name: /^Build box/ })).querySelectorAll('.pc-state .tone-review')).toHaveLength(1)
     await line('Máy của Tuấn', 'Offline', 'Last seen 2 hours ago. Wake it, or start Legan on it again.')
     await line('Meeting room', 'Paused', 'Paused. Running work finishes. Nothing new starts here.')
     await line('Laptop', 'Not ready', 'Ubuntu 24.04, Claude Code not installed, Codex not signed in')
@@ -353,6 +383,7 @@ export const ComputersList: Story = {
     await expect(rowOf(may, 'Change your own working folder')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Read files outside the repository during a build')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only checks you allowed on that computer')
+    await expect(rowOf(may, 'Open files outside the issue’s folder')).toHaveTextContent('With Claude Code, a document or chat you start in the app reaches only its own folder, and the web.')
     await expect(c.queryByText('Not allowed in the beta')).toBeNull()
     await userEvent.click(c.getByRole('link', { name: /^Studio Mac/ }))
     await waitFor(() => expect(getRoute().path).toBe(PATH))
@@ -375,8 +406,22 @@ export const ComputerWithoutFactory: Story = {
     await expect(c.getByRole('button', { name: 'Remove' })).toBeVisible()
     await expect(canvasElement.textContent).not.toMatch(/repositor|work order|proxy|Tailscale|sandbox/i)
     await expect(rowOf(c, 'Run commands for documents and chats')).toHaveTextContent('Blocked')
+    await expect(rowOf(c, 'Open files outside the issue’s folder')).toHaveTextContent('With Claude Code, work you start in the app reaches only its own folder, and the web.')
   },
 }
+
+const mayDo = (builds: boolean, reach: string): Story => ({
+  render: () => <SettingsPage className="s-page"><Permissions builds={builds} /></SettingsPage>,
+  play: async ({ canvasElement }) => {
+    const row = rowOf(await region(canvasElement, 'What Legan may do'), 'Open files outside the issue’s folder')
+    await expect(row).toHaveTextContent(reach)
+    await expect(row).toHaveTextContent('Blocked')
+  },
+})
+
+export const WhatLeganMayDo: Story = { ...mayDo(true, 'With Claude Code, a document or chat you start in the app reaches only its own folder, and the web.'), name: 'What Legan may do' }
+
+export const WhatLeganMayDoWithoutFactory: Story = { ...mayDo(false, 'With Claude Code, work you start in the app reaches only its own folder, and the web.'), name: 'What Legan may do, the software factory is off' }
 
 const expectedErrors = () => {
   const before = console.error
@@ -385,7 +430,7 @@ const expectedErrors = () => {
 }
 const unreadable = { repos: { length: Symbol('broken') } as never }
 export const ComputersOneUnreadable: Story = {
-  ...page(HOME, { setup: () => update({ computers: [{ ...STUDIO, ...unreadable }, { ...LINUX, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null, problem: 'constructor' }] }] }), beforeEach: expectedErrors }),
+  ...page(HOME, { setup: () => update({ computers: [{ ...STUDIO, ...unreadable }, { ...LINUX, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null, problem: 'constructor' }] }] }), beforeEach: expectedErrors }),
   name: 'Computers, one reports something Legan can’t read',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)

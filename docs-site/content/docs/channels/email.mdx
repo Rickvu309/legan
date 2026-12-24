@@ -16,7 +16,7 @@ Everyone sends to the same address. Legan tells requests apart by who sent them,
 
 ## Choose who may send
 
-The address you sign in to Legan with is allowed from the start. To send from another address, such as a work account, add it.
+The address you sign in to Legan with is allowed from the start. To send from another address, such as a work account, add it. Add only your own addresses, because work from these runs on your AI plan.
 
 <Steps>
 <Step title="Add the address">
@@ -40,11 +40,14 @@ Write to `task@in.legan.app` as you would to a colleague, or forward an email th
 
 - The **subject** becomes the issue’s title. With no subject, the first sentence of the body does.
 - The **body** is the request. Say what you want back and in what form, for example "a one-page memo as a Word file".
+- A **forwarded email** keeps the whole text you forward, also when your mail app sends it as HTML. Write what you want above it.
 - **Attachments** are saved on the issue, and the agent can read them. Legan keeps up to 20 attachments from one email.
 
 An email can be up to 20 MB in total. A larger email is refused, and your mail app shows a message that says so. Send smaller files, or upload them in the Legan app.
 
 The new issue lands in your team's Triage. Your computer starts on it once it is online.
+
+If you forward an email or send a file without a word of your own, Legan saves it as an issue and starts nothing. It replies to ask what to do with it. Answer that email, for example with "Summarise it", and the work starts.
 
 ## Get the result
 
@@ -63,7 +66,7 @@ If your request cannot start yet, for example because no computer is online, Leg
 
 ## Continue the thread
 
-Reply to any email from Legan to add to that issue. Your reply, and any files you attach, go to the same issue, and the agent picks up where it left off.
+Reply to any email from Legan to add to that issue. Your reply, and any files you attach, go to the same issue, and the agent picks up where it left off. Legan leaves out the quoted copy of its own email and keeps every other quote.
 
 If Legan is still working when you reply, your message is saved on the issue, and Legan tells you so. Reply again after the current work finishes for Legan to act on it.
 
@@ -79,7 +82,7 @@ Legan holds some mail back instead of making an issue:
 
 Held mail from the last 7 days is listed under **Held mail** on the **Email** page, with the reason. If it came from someone you know, select **Allow this sender**.
 
-Out-of-office replies and other automatic mail are ignored, and Legan never answers them. When an unknown address writes to `task@in.legan.app`, Legan answers it at most once a day to say the address must be added first.
+Out-of-office replies and other automatic mail are ignored, and Legan never answers them. When an unknown address writes to `task@in.legan.app`, Legan answers it at most once a day to say the address must be added first. If a rule in your mailbox passes on mail that was sent to you, its sender gets no answer.
 
 <Callout tone="neutral" title="Your agent still runs on your computer">
 Email only carries the request and the result. The work itself runs with Claude Code or Codex on your own computer. See [What runs where](/your-computer/what-runs-where).

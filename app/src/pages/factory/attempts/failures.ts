@@ -1,6 +1,8 @@
 import type { WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
 import { repositoryName } from '../kit/repository.ts'
+import { NOT_OPEN } from '../target/notOpen.ts'
 import { explainBlock, type Fix, type TargetNames, type TargetReason } from '../target/target.ts'
+import { stoppedByServer } from './stops.ts'
 
 type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'error' | 'target' | 'repository'>
 
@@ -66,6 +68,7 @@ export function reasonOf(attempt: Attempt): string {
 export function stoppedLine({ state, reason, target }: Pick<WorkAttempt, 'state' | 'reason' | 'target'>, { began, byYou }: { began: boolean; byYou: boolean }): string | null {
   if (state !== 'stopped') return null
   if (reason === 'factory_off') return 'This build stopped because the software factory was turned off. Build again when you’re ready.'
-  if (!byYou) return 'This build stopped before it finished. Build again when you’re ready.'
+  if (reason === 'build_not_open') return `This build stopped before it started. ${NOT_OPEN}`
+  if (!byYou || stoppedByServer({ reason })) return 'This build stopped before it finished. Build again when you’re ready.'
   return began ? `You stopped this build. What it had written is kept on ${target.machineName}.` : 'You stopped this build before it started, so nothing was written.'
 }

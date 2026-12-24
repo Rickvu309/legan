@@ -10,7 +10,7 @@ Most problems show up on the **Computers** page or on the issue itself, in Legan
 
 | What you see | Likely cause | Fix |
 | --- | --- | --- |
-| The computer shows **Offline** | The computer is asleep, off, or the runner stopped | See [Computer and runner](#computer-and-runner) |
+| The computer shows **Offline** | The computer is asleep, off, behind a network's sign-in page, or the runner stopped | See [Computer and runner](#computer-and-runner) |
 | Work has not started yet | No computer is online, or the agent is not ready | See [Work and results](#work-and-results) |
 | An agent shows **is not signed in.** | Claude Code or Codex was signed out | Run the command shown on that computer |
 | The work failed | The agent or the runner hit an error | See [Work and results](#work-and-results) |
@@ -22,7 +22,7 @@ Most problems show up on the **Computers** page or on the issue itself, in Legan
 The **Computers** page shows **Offline** and **Last seen** with a time. The runner is not reaching Legan.
 
 1. Wake the computer and log in to your user account. The runner starts by itself when you log in.
-2. Check that the computer is online.
+2. Check that the computer is online. In a hotel or an office, open a browser on it and sign in to the network if it asks. The runner then reconnects by itself and continues its work.
 3. If it still shows **Offline**, start the runner again on that computer with `~/.legan/bin/legan restart` on macOS and Linux, or `%USERPROFILE%\.legan\bin\legan.cmd restart` on Windows.
 4. If that does not help, copy a fresh command from **Settings**, **Computers**, **Add computer** and run it again. This keeps your task folders.
 </Accordion>
@@ -73,7 +73,7 @@ Common causes:
 
 - **is not installed on this computer**: install the agent, or switch the **Default agent**.
 - **Another run is still working in this session's folder**: wait for it to finish, then run again.
-- **Couldn't get the input files** or **Couldn't send the result files**: the computer lost its connection to Legan. Check the connection and run again.
+- **Couldn't get the input files** or **Couldn't send the result files**: the files kept failing on their way, although the computer could reach Legan. Check whether something on its network blocks files, then run again.
 - An error from Claude Code or Codex itself, such as a usage limit on your plan: fix it in the agent, then run again.
 </Accordion>
 

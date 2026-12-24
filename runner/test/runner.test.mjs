@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
@@ -294,6 +294,36 @@ test('a question ends the run, and the answer resumes the same agent session', a
   assert.deepEqual(answer.uploads.map(u => u.path).sort(), ['draft.md', 'note.md'])
 })
 
+test('a saved conversation that is gone is reported as its own reason, wherever the program says so, and any other failure is not', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const id = 'b5a0c2d4-0000-4000-8000-000000000009'
+  const said = `No conversation found with session ID: ${id}`
+  const cases = [
+    { prompt: '[gone]', error: said, reason: 'conversation_gone' },
+    { prompt: '[gone-stderr]', error: said, reason: 'conversation_gone' },
+    { prompt: '[gone]', agent: 'codex', error: `Error: thread/resume: thread/resume failed: no rollout found for thread id ${id} (code -32600)`, reason: 'conversation_gone' },
+    { prompt: '[fail]', error: 'boom: the agent fell over' },
+  ]
+  for (const [i, { error, reason, ...spec }] of cases.entries()) {
+    const run = backend.queueRun({ ...spec, folder: `gone-${i}`, resumeSessionId: id })
+    await backend.settled(run.id)
+    const last = backend.events(run.id).at(-1)
+    assert.deepEqual([last.type, last.error, last.reason], ['failed', error, reason], JSON.stringify(spec))
+    if (reason) assert.deepEqual(types(backend.events(run.id)), ['failed'])
+  }
+})
+
+test('a run whose saved conversation is gone is off the list of running ones at once, so the server can give it out again', async t => {
+  const { backend, start } = await setup(t, { backend: { holdMs: 60_000 } })
+  start()
+  await eventually(() => backend.pollTimes.length, 'the first poll')
+  const run = backend.queueRun({ prompt: '[gone]', folder: 'again', resumeSessionId: 'b5a0c2d4-0000-4000-8000-000000000009' })
+  await backend.settled(run.id)
+  const [machine] = backend.machines.values()
+  await eventually(() => !machine.running.includes(run.id), 'a poll without the ended run', 5000)
+})
+
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {
   const { backend, start } = await setup(t)
   start({ heartbeatMs: 60000 })
@@ -487,6 +517,8 @@ test('Claude Code starts without the person’s own setup, asked through its env
 })
 
 const DECK_TOOLS = { path: '/api/decks/tools', token: 'deck_only-this-run', allow: ['mcp__legan__airdesign_execute'] }
+const IN_FOLDER = { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true }
+const settingsOf = call => JSON.parse(call.args[call.args.indexOf('--settings') + 1])
 
 test('a deck run reaches Legan’s deck tools and nothing of the person’s own setup, and its token stays off the command line, the log and the disk', async t => {
   const { backend, start, dir, home } = await setup(t)
@@ -498,7 +530,7 @@ test('a deck run reaches Legan’s deck tools and nothing of the person’s own 
   assert.deepEqual([call.safeMode, call.noMemory], [null, '1'])
   assert.deepEqual(call.tools, { url: `${backend.url}/api/decks/tools`, token: DECK_TOOLS.token })
   assert.deepEqual(Object.keys(JSON.parse(after('--mcp-config')).mcpServers), ['legan'])
-  assert.deepEqual(JSON.parse(after('--settings')), { disableAllHooks: true })
+  assert.deepEqual(settingsOf(call), { disableAllHooks: true, permissions: IN_FOLDER })
   for (const flag of ['--strict-mcp-config', '--disable-slash-commands']) assert.ok(call.args.includes(flag), flag)
   assert.ok(after('--allowedTools').split(' ').includes('mcp__legan__airdesign_execute'))
   assert.ok(!after('--allowedTools').includes('*'))
@@ -546,39 +578,61 @@ test('Codex, and tools this runner does not know, start as if no tools were give
   assert.ok(!call.args.includes('--mcp-config'))
 })
 
-test('a Claude Code without safe mode starts without the person’s own setup through the switches its version has', async t => {
-  const { backend, start, dir, commands } = await setup(t)
-  for (const [version, skills] of [['2.1.168', true], ['2.0.60', true], ['2.0.59', false], ['2.0.31', false]]) {
-    const { runner } = start({ commands: { ...commands, claude: fakeOldClaude(dir, version) } })
-    for (const tools of [undefined, DECK_TOOLS]) {
-      const run = backend.queueRun({ prompt: 'write a note', folder: `old-${version}-${tools ? 'deck' : 'plain'}`, tools })
-      await backend.settled(run.id)
-      assert.deepEqual([run.status, backend.events(run.id).at(-1).error], ['done', undefined], version)
-      const call = calls(dir).at(-1)
-      assert.deepEqual(JSON.parse(call.args[call.args.indexOf('--settings') + 1]), { disableAllHooks: true })
-      assert.equal(call.args.filter(arg => arg === '--settings').length, 1)
-      assert.deepEqual([call.noMemory, call.args.includes('--disable-slash-commands')], ['1', skills], version)
-      assert.equal(call.args.includes('--mcp-config'), !!tools)
-    }
-    await runner.close()
-  }
-})
-
-test('a Claude Code with safe mode, or one whose owner turned safe mode off, starts with no other switch', async t => {
-  const { backend, start, dir, commands } = await setup(t)
+test('every Claude Code run starts held inside its folder, and one whose owner turned safe mode off gets no other switch', async t => {
+  const { backend, start, dir } = await setup(t)
   const plain = async folder => {
     const run = backend.queueRun({ prompt: 'write a note', folder })
     await backend.settled(run.id)
     const call = calls(dir).at(-1)
-    assert.deepEqual([run.status, call.noMemory, call.args.includes('--settings'), call.args.includes('--disable-slash-commands')], ['done', null, false, false])
+    assert.deepEqual([run.status, call.noMemory, call.args.includes('--disable-slash-commands')], ['done', null, false])
+    assert.deepEqual(settingsOf(call), { permissions: IN_FOLDER })
+    assert.equal(call.args.filter(arg => arg === '--settings').length, 1)
+    assert.equal(call.args[call.args.indexOf('--setting-sources') + 1], 'user')
     return call.safeMode
   }
-  const { runner } = start({ commands: { ...commands, claude: fakeOldClaude(dir, '2.1.169') } })
+  const { runner } = start()
   assert.equal(await plain('safe-2'), '1')
   await runner.close()
   withEnv(t, { CLAUDE_CODE_SAFE_MODE: '0' })
-  start({ commands: { ...commands, claude: fakeOldClaude(dir) } })
+  start()
   assert.equal(await plain('own-1'), '0')
+})
+
+test('a Claude Code older than 2.1.319 starts no run and says what to update', async t => {
+  const { backend, start, dir, commands } = await setup(t)
+  start({ commands: { ...commands, claude: fakeOldClaude(dir, '2.1.318') } })
+  for (const tools of [undefined, DECK_TOOLS]) {
+    const run = backend.queueRun({ prompt: 'write a note', folder: `old-${tools ? 'deck' : 'plain'}`, tools })
+    await backend.settled(run.id)
+    assert.deepEqual(backend.events(run.id).map(event => [event.type, event.error]), [['failed', 'Claude Code 2.1.318 is too old to be kept inside the folder of its work. Update it to 2.1.319 or newer on this computer.']])
+  }
+  assert.deepEqual(calls(dir), [])
+})
+
+test('a folder the person added to their own Claude Code is denied to a run, and one Legan can’t deny stops the run before it starts', async t => {
+  const { backend, start, dir, home } = await setup(t)
+  const own = folders => {
+    mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
+    writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: folders } }))
+  }
+  const ran = async folder => {
+    const run = backend.queueRun({ prompt: 'write a note', folder })
+    await backend.settled(run.id)
+    return backend.events(run.id).at(-1)
+  }
+  start()
+  if (process.platform !== 'win32') {
+    own(['/srv/shared'])
+    assert.equal((await ran('held-1')).type, 'done')
+    assert.deepEqual(settingsOf(calls(dir).at(-1)).permissions, { ...IN_FOLDER, deny: ['Read(//srv/shared/**)', 'Edit(//srv/shared/**)'] })
+  }
+  const started = calls(dir).length
+  for (const [at, folder] of ['../notes', home.tasks].entries()) {
+    own([folder])
+    const last = await ran(`unheld-${at}`)
+    assert.deepEqual([last.type, last.error], ['failed', `Your own Claude Code settings on this computer add the folder ${folder}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.`])
+  }
+  assert.equal(calls(dir).length, started)
 })
 
 test('an input with the longest name a folder allows comes down', async t => {

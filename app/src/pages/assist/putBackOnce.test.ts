@@ -53,3 +53,17 @@ test('a device that cannot store it leaves no mark, so the other tab puts it bac
   await putBackOnce('req-full', [], full('two'))
   assert.deepEqual(did, ['one put', 'two put'])
 })
+
+test('a draft under its own key counts before the old shared value, also when only the note of its sending is left', () => {
+  const old = { 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { [KEY]: 'Sent before' } }) }
+  const own = `legan.drafts.one.acct_1.composerDrafts.${KEY}`
+  for (const entries of [{ ...old, [own]: '{"over":"1.2.3"}' }, { [own]: '{"over":"1.2.3"}', ...old }]) {
+    device(entries)
+    assert.equal(storedDraft(KEY), null)
+  }
+  device({ ...old, [own]: JSON.stringify({ composerDrafts: { [KEY]: 'Typed now' } }) })
+  assert.equal(storedDraft(KEY), 'Typed now')
+  assert.equal(storedDraft('ses-1'), null)
+  device(old)
+  assert.equal(storedDraft(KEY), 'Sent before')
+})

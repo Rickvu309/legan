@@ -8,7 +8,7 @@ import { ago } from '../../../lib/triage.ts'
 import { actions } from '../../../shell/actions.ts'
 import { ModulePanel } from '../frame/ModulePanel.tsx'
 import { visits } from '../frame/recent.ts'
-import { buildingNow, leftOff, needsYou, starters, summary, thingsIn, tracks, type HomeFacts, type HomeRow } from './home.ts'
+import { buildingNow, buildsIn, leftOff, needsYou, starters, summary, thingsIn, tracks, type HomeFacts, type HomeRow } from './home.ts'
 import { Mark } from './Mark.tsx'
 import { NEEDS_YOU } from './toNeeds.ts'
 import { useFacts } from './useFacts.ts'
@@ -38,11 +38,11 @@ export function Home({ project }: { project: Project }) {
       <div className="fac-home" ref={list}>
         <header className="fac-home-head">
           <h1 tabIndex={-1}>What’s next for <span>{project.name}?</span></h1>
-          <p>{facts.requirements.length ? summary(thingsIn(waiting), building.length) : 'Say what it should do. Legan drafts it, and you decide what stays.'}</p>
+          <p>{facts.requirements.length ? summary(thingsIn(waiting), buildsIn(building)) : 'Say what it should do. Legan drafts it, and you decide what stays.'}</p>
         </header>
         {!talking && <Ask project={project.id} facts={facts} />}
         {!!waiting.length && <Section title="Needs you" id={NEEDS_YOU}><Rows rows={waiting} strong /></Section>}
-        {!!building.length && <Section title="Building now"><Rows rows={building} /></Section>}
+        {!!building.length && <Section title="Under way"><Rows rows={building} /></Section>}
         {!!left.length && <Section title="Where you left off"><Rows rows={left} timed /></Section>}
         {!!lines.length && <Section title="From requirement to pull request"><Tracks tracks={lines} /></Section>}
       </div>

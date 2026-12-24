@@ -1,6 +1,5 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { newer } from '../update.mjs'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
@@ -17,7 +16,8 @@ export function fakeAgent(dir, name, script) {
   writeFileSync(shim, `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\nSET "_prog=node"\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${name}.js" %*\r\n`)
   return shim
 }
-export const fixture = name => readFileSync(new URL(`../fixtures/${name}.jsonl`, import.meta.url), 'utf8')
+export const fixture = (name, kind = 'jsonl') => readFileSync(new URL(`../fixtures/${name}.${kind}`, import.meta.url), 'utf8')
+const goneWords = (name, kind) => `${JSON.stringify(fixture(name, kind))}.replaceAll('00000000-0000-0000-0000-000000000000', resume)`
 
 const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
   if (!dir) return
@@ -45,6 +45,11 @@ const result = text => out({ type: 'result', subtype: 'success', is_error: false
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync('.prompt', prompt)
+  if (resume && prompt.includes('[gone')) {
+    if (!prompt.includes('[gone-stderr]')) process.stdout.write(${goneWords('missing-session')})
+    process.stderr.write(${goneWords('missing-session', 'stderr.txt')})
+    process.exitCode = 1; return
+  }
   if (prompt.includes('[wait]')) {
     if (prompt.includes('[ignore-term]')) for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => {})
     if (prompt.includes('[grandchild]')) {
@@ -212,14 +217,9 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `)
 }
 
-const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume', '--settings', '--mcp-config']
-
-export function fakeOldClaude(dir, version = '2.1.168') {
-  const options = [...OLD_OPTIONS, ...(newer('2.0.60', version) ? [] : ['--disable-slash-commands'])]
+export function fakeOldClaude(dir, version) {
   const claude = fakeClaude(dir)
   return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('${version} (Claude Code)'); process.exit(0) }
-const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(options)}.includes(a))
-if (unknown) { console.error("error: unknown option '" + unknown + "'"); process.exit(1) }
 require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)
 }
@@ -266,7 +266,9 @@ if (process.argv.includes('sandbox')) {
 }
 fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
 let prompt = ''
+const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
     fs.writeFileSync('late-1.md', '# Late\\n')
     setTimeout(() => { fs.writeFileSync('.exited', String(Date.now())); process.exit(0) }, 1000)

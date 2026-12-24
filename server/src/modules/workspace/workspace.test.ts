@@ -113,6 +113,35 @@ test('a resent batch changes nothing and returns the first results, and a half-n
 
 const probed = (m: Mutation): Mutation => ({ ...m, baseRev: m.op === 'put' ? 0 : 999 })
 const titleOf = async (a: AccountId, id: string) => (await ws.get(a, 'issues', id))?.data?.['title']
+test('a change that says the value it was made on is turned down only when somebody changed that field to something else', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Old', status: 'todo' })])
+  const late = patch('issues', 'i-1', { title: 'Late' }, { from: { title: 'Old' } })
+  await ws.mutate(a, 'browser', [patch('issues', 'i-1', { title: 'Newer' })])
+  const [turnedDown] = await ws.mutate(a, 'browser', [late])
+  assert.deepEqual([turnedDown?.status, turnedDown?.status === 'conflict' && turnedDown.record?.data?.['title'], await titleOf(a, 'i-1')], ['conflict', 'Newer', 'Newer'])
+
+  const quick = [
+    patch('issues', 'i-1', { title: 'One' }, { from: { title: 'Newer' } }),
+    patch('issues', 'i-1', { title: 'Two' }, { from: { title: 'One' } }),
+    patch('issues', 'i-1', { status: 'done' }, { from: { status: 'todo' } }),
+    patch('issues', 'i-1', { title: 'Two' }, { from: { title: 'Old' } }),
+    patch('issues', 'i-1', { assignee: 'u-1' }, { from: { assignee: null } }),
+    patch('issues', 'i-1', { title: 'From an old tab' }),
+  ]
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', quick)), quick.map(() => 'applied'))
+  assert.deepEqual((await ws.get(a, 'issues', 'i-1'))?.data, { title: 'From an old tab', status: 'done', assignee: 'u-1' })
+})
+
+test('a whole record written back keeps a newer value in a field its writer did not touch, and is turned down for one it did', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Newer', status: 'todo', due: 'Friday' })])
+  const [kept] = await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Old', status: 'todo' }, { from: { title: 'Old', status: 'todo' } })])
+  assert.deepEqual([kept?.status, kept?.status === 'applied' && kept.record.data], ['applied', { title: 'Newer', status: 'todo' }])
+  const [asked] = await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Mine', status: 'todo' }, { from: { title: 'Old', status: 'todo' } })])
+  assert.deepEqual([asked?.status, await titleOf(a, 'i-1')], ['conflict', 'Newer'])
+})
+
 const waited = async (work: Promise<unknown>) => (await Promise.race([work.then(() => 'answered'), new Promise(resolve => setTimeout(() => resolve('waiting'), 150))])) === 'waiting'
 
 test('a conflict is remembered under its ID, so the first request changes nothing when it arrives late', async () => {
@@ -405,6 +434,9 @@ test('get and list read one record or one collection of live records, for one ac
   assert.equal(await ws.get(b, 'issues', 'i-1'), null)
   assert.deepEqual((await ws.list(a, 'issues')).map(r => [r.id, r.data]), [['i-1', { t: 11 }], ['i-2', { t: 2 }]])
   assert.deepEqual(await ws.list(b, 'issues'), [])
+  assert.deepEqual((await ws.list(a, 'issues', { ids: ['i-2', 'gone'] })).map(r => r.id), ['i-2'])
+  assert.deepEqual((await ws.list<string>(a, 'issues', { ids: ['i-1'], fields: ['t', 'title'] })).map(r => r.data), [{ t: 11 }])
+  assert.deepEqual((await ws.list<string>(a, 'issues', { fields: ['title'] })).map(r => r.data), [{}, {}])
   assert.deepEqual(await ws.list(a, 'nothing'), [])
 })
 

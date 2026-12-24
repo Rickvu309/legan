@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AccountId, MachineId } from '../../platform/index.ts'
+import type { AccountId, FileId, MachineId } from '../../platform/index.ts'
 import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
-import { setPollHold, type RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, setPollHold, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
@@ -10,7 +10,7 @@ import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setu
 const REPO = 'github.com/acme/app'
 const BASE = 'a'.repeat(40)
 const HEAD = 'b'.repeat(40)
-const BUILDER = { version: '0.2.18', commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
+const BUILDER = { version: LATEST_RUNNER_VERSION, commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
 
 const build = (attempt = 1): WorkSpec => ({ action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Add the job', repository: REPO, from: null, account: 'agac_1', proxy: null })
 const deliver: WorkSpec = { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1-attempt-1', base: BASE, head: HEAD, title: 'Add the job', body: '', pullRequest: null }
@@ -167,6 +167,43 @@ test('lost contact is not an end: the computer can come back and finish, until a
   assert.deepEqual([late.status, await errorCode(late)], [409, 'lease_lost'])
   assert.deepEqual([await s.state(first), await s.state(second)], ['lost', 'queued'])
   assert.equal((await s.runs.get(s.accountId, first.id))?.evidence, null)
+})
+
+test('a build whose computer was away for two minutes arrives as finished with its files, and once however often it is sent', async () => {
+  const s = await bench()
+  const run = await s.start(work(s.laptop.machineId))
+  const { leaseToken } = only(await s.claim(s.laptop.token))
+  await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'started' }])
+  s.platform.clock.advance(120_000)
+  await s.runs.sweep()
+  assert.equal(await s.state(run), 'lost')
+  const form = new FormData()
+  form.set('leaseToken', leaseToken)
+  form.set('path', 'changes.patch')
+  form.set('file', new Blob(['diff']), 'changes.patch')
+  const sent = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${s.laptop.token}` }, body: form })
+  assert.equal(sent.status, 200)
+  const { fileId: patch } = (await sent.json()) as { fileId: FileId }
+  const finish = [{ seq: 2, type: 'done', text: 'Added it.', files: [], evidence: evidence({ patch }) }]
+  assert.equal((await s.report(s.laptop.token, run.id, leaseToken, finish)).status, 200)
+  await s.platform.outbox.drain()
+  const told = s.changed.length
+  assert.equal((await s.report(s.laptop.token, run.id, leaseToken, finish)).status, 200)
+  await s.platform.outbox.drain()
+  assert.equal(s.changed.length, told)
+  const done = await s.runs.get(s.accountId, run.id)
+  assert.deepEqual([done?.state, done?.evidence?.patch], ['done', patch])
+})
+
+test('a note on a check that is too long is shortened, and the build still counts as finished', async () => {
+  const s = await bench()
+  const run = await s.start(work(s.laptop.machineId))
+  const { leaseToken } = only(await s.claim(s.laptop.token))
+  const [check] = evidence().checks
+  assert.ok(check)
+  await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: evidence({ checks: [{ ...check, reason: 'n'.repeat(5000) }] }) }])
+  const done = await s.runs.get(s.accountId, run.id)
+  assert.deepEqual([done?.state, done?.evidence?.checks[0]?.reason], ['done', `${'n'.repeat(1999)}…`])
 })
 
 test('a stop that races a finish keeps what the computer reports: finished if it finished, stopped if it stopped', async () => {
