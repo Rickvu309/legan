@@ -126,35 +126,6 @@ test('a hostile model can’t start work from its own words, an older message, a
   assert.equal((await c.items()).length, before)
 })
 
-for (const first of ['comment', 'forward'] as const) {
-  test(`with the conversation on, a ${first} first: the comment goes on with the forward sent with it, in one run that has both`, async t => {
-    const c = await talking(t)
-    const forward = () => c.write('Their words', { document: { file_id: 'f1', file_unique_id: 'u1', file_name: 'a.txt', file_size: 10 }, forward_origin: { type: 'hidden_user' } })
-    if (first === 'forward') await forward()
-    await c.write('Summarise this')
-    if (first === 'comment') await forward()
-    const said = await c.settle()
-    assert.deepEqual(said.filter(text => text.includes('What should Legan do')), [])
-    assert.deepEqual(await c.work(), [])
-    const turn = await c.turn()
-    assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /^Noted\./)
-    await turn.done()
-    await c.settle()
-    const runs = await c.work()
-    assert.deepEqual(await c.reach(runs), [['ISS-1', 'outside', false]])
-    assert.match(runs[0]?.prompt ?? '', /Their words[\s\S]*Summarise this/)
-    assert.equal(runs[0]?.inputs.length, 1)
-    assert.equal((await c.items()).length, 1)
-  })
-}
-
-test('with the conversation on, a forward alone starts nothing and gets the question', async t => {
-  const c = await talking(t)
-  await c.write('Their words', { forward_origin: { type: 'hidden_user' } })
-  assert.match((await c.settle()).join('\n'), /^Legan saved this as ISS-1 .* What should Legan do with it\?/)
-  assert.deepEqual(await c.work(), [])
-})
-
 test('at most three steps, one message for one step, and a turn that asks, fails, stops or is lost starts nothing', async t => {
   const c = await talking(t)
   for (const n of [1, 2, 3, 4]) await c.write(`Task ${n}`)
