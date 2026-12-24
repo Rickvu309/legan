@@ -490,6 +490,14 @@ describe('reading files', () => {
     assert.equal((await handle.meta(account, ref.id))?.text.status, 'ok')
   })
 
+  test('asking where a file came from leaves its pending text for a later read', async () => {
+    const { account, ref } = await putAndRead('plan.md')
+    await platform.db.query(`update files_files set text_status = 'pending', text_claimed_at = null where id = $1`, [ref.id])
+    assert.deepEqual(await handle.origins(account, [ref.id]), [{ id: ref.id, name: ref.name, source: 'upload', outside: false }])
+    const { rows } = await platform.db.query('select text_status, text_claimed_at from files_files where id = $1', [ref.id])
+    assert.deepEqual(rows, [{ text_status: 'pending', text_claimed_at: null }])
+  })
+
   test('put extracts text without re-opening the file from object storage', async () => {
     let opens = 0
     const spyPlatform = {

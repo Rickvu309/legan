@@ -73,6 +73,7 @@ export function toRef(meta: FileMeta): FileRef {
 export type FileFunctions = {
   put(accountId: AccountId, input: PutInput): Promise<FileMeta>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
+  origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
@@ -205,6 +206,11 @@ export function fileStore(platform: Platform): FileFunctions {
     return row ? toMeta(await settled(row)) : null
   }
 
+  async function origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
+    if (!fileIds.length) return []
+    return (await db.query<Pick<FileRow, 'id' | 'name' | 'source' | 'outside'>>('select id, name, source, outside from files_files where account_id = $1 and id = any($2)', [accountId, fileIds])).rows
+  }
+
   async function open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null> {
     const found = await meta(accountId, fileId)
     return found ? { meta: found, stream: files.open(`${accountId}/${found.id}`) } : null
@@ -222,5 +228,5 @@ export function fileStore(platform: Platform): FileFunctions {
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, meta, open, text, remove }
+  return { put, meta, origins, open, text, remove }
 }
