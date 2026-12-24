@@ -391,7 +391,7 @@ export function createRunner({
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
       return start(options)
     }
-    const limited = ended => needsAgentHere(run) && !source ? limitNow(agent, { command: commands[agent], home }) : ended.limit
+    const limited = ended => needsAgentHere(run) && !source ? limitNow(agent, { command: commands[agent], home, signal: run.work.signal }) : ended.limit
     if (!job.proxy) return { runAgent: runLocal, limited, onLimits: source ? undefined : accounts.hears(agent), agentEnded: error => agentEnded(run, error, source) }
     return {
       onLimits: needsAgentHere(run) ? accounts.hears(agent) : undefined,
@@ -594,7 +594,7 @@ export function createRunner({
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
       run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
       const known = run.gone || run.overdue || refused || outcome?.reason
-      if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home })))
+      if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home, signal: (run.asking = new AbortController()).signal })))
       dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
@@ -727,6 +727,7 @@ export function createRunner({
 
   function kill(run) {
     if (run.job) return run.work.abort()
+    run.asking?.abort()
     run.stop?.()
   }
 
