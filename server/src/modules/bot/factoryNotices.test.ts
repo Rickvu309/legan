@@ -82,7 +82,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
 
   const said: string[] = []
   conversation.connect({
-    reach: async () => ({ telegram: { name: 'Telegram', connected: true, linkedAt: new Date('2026-12-16T09:00:00.000Z'), carriesNotices: true } }),
+    reach: async () => ({ telegram: { name: 'Telegram', chats: true, connected: true, linkedAt: new Date('2026-12-16T09:00:00.000Z'), carriesNotices: true } }),
     speak: async ({ text }) => void said.push(text),
   })
   const settle = async () => {
@@ -118,7 +118,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
     const res = await app.request('/api/bot/history', { headers })
     return ((await res.json()) as { entries: Entry[] }).entries.filter(one => one.kind === 'notice').toReversed()
   }
-  return { platform, runner, accountId, machineId, send, write, claim, builds, report, stage, settle, notices, said }
+  return { platform, conversation, runner, accountId, machineId, send, write, claim, builds, report, stage, settle, notices, said }
 }
 
 test('a build that asks, fails and waits for its review tells the person once each, with the Factory’s own address', async t => {
@@ -210,4 +210,21 @@ test('a pull request that could not be opened is told as not delivered, unless t
     await s.settle()
     assert.deepEqual(s.said.slice(1), told ? [`Legan: WO-1 Add the reminder job was not delivered: The branch is protected.${LINK}`] : [])
   }
+})
+
+test('a notice that BOT_NOTICES holds back at the last moment makes no unsubscribe link', async t => {
+  const s = await atFactory(t)
+  const made = async () => (await s.platform.db.query('select 1 from bot_notice_stops')).rowCount
+  s.conversation.connect({ speak: async ({ notice }) => void await notice?.stop() })
+  for (const [notices, links] of [[true, 1], [false, 1]] as const) {
+    const { spec } = await s.builds()
+    await s.report(spec, { type: 'failed', error: 'The disk is full.' })
+    await s.platform.outbox.drain()
+    s.platform.clock.advance(30_000)
+    await s.conversation.lookAtNotices()
+    s.platform.config.bot.notices = notices
+    await s.platform.outbox.drain()
+    assert.equal(await made(), links, `BOT_NOTICES ${notices}`)
+  }
+  assert.deepEqual((await s.notices()).map(one => one.channel), ['telegram', 'app'])
 })

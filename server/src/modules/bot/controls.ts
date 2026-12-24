@@ -6,9 +6,9 @@ import { APP } from './entries.ts'
 export const KINDS = ['needs_you', 'finished', 'failed', 'due'] as const
 export type Kind = (typeof KINDS)[number]
 export type Mode = 'at_once' | 'morning' | 'off'
-export type Way = { name: string; connected: boolean; linkedAt: Date | null; carriesNotices: boolean }
+export type Way = { name: string; connected: boolean; chats: boolean; linkedAt: Date | null; carriesNotices: boolean }
 export type Reached = Readonly<Record<string, Way>>
-export type Held = 'kind_off' | 'mail_not_ready' | 'morning_only' | 'paused' | 'quiet_hours' | 'daily_limit'
+export type Held = 'kind_off' | 'not_connected' | 'mail_not_ready' | 'morning_only' | 'paused' | 'quiet_hours' | 'daily_limit'
 export type Verdict = { channel: string; heldBack: Held | null; until: 'morning' | 'evening' | null }
 
 export type Person = Record<Kind, Mode> & {
@@ -64,7 +64,7 @@ export function verdictOn(kind: Kind, person: Person, reached: Reached, local: L
   if (person[kind] === 'off') return held('kind_off', null)
   if (silent) return { channel: APP, heldBack: null, until: null }
   if (destination !== APP && !carried) return held('mail_not_ready', null)
-  if (!carried) return { channel, heldBack: null, until: null }
+  if (!carried) return person.destination && person.destination !== APP ? held('not_connected', null) : { channel, heldBack: null, until: null }
   if (isPaused(person, now)) return held('paused')
   if (inMessage) return { channel, heldBack: null, until: null }
   if (person[kind] === 'morning') return held('morning_only')
@@ -132,9 +132,9 @@ export function shown(person: Person, reached: Reached, workspace: string | null
   }
 }
 
-const PLURAL: Record<Kind, string> = { needs_you: '“Needs you” notices', finished: '“Finished” notices', failed: '“Failed” notices', due: '“Due” notices' }
+export const KIND_WORDS: Record<Kind, string> = { needs_you: '“Needs you” notices', finished: '“Finished” notices', failed: '“Failed” notices', due: '“Due” notices' }
 
-export const lessText = (kind: Kind, now: Mode): string => (now === 'off' ? `${PLURAL[kind]} are off now. You can turn them on again in the Bot settings.` : `${PLURAL[kind]} now come only in the morning message.`)
+export const lessText = (kind: Kind, now: Mode): string => (now === 'off' ? `${KIND_WORDS[kind]} are off now. You can turn them on again in the Bot settings.` : `${KIND_WORDS[kind]} now come only in the morning message.`)
 
 export async function less(tx: Tx, accountId: AccountId, entryId: string, now: Date): Promise<{ kind: Kind; now: Mode; first: boolean; shown: boolean } | null> {
   const person = await lockPerson(tx, accountId, now)

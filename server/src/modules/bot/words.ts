@@ -8,6 +8,8 @@ const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp
 
 export const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
 
+export const SUBJECT_CHARS = 150
+
 export const short = (text: string, chars: number): string => (text.length > chars ? `${whole(text.slice(0, chars - 1)).trimEnd()}…` : text)
 
 export const safeTitle = (title: string): string => short(oneLine(withoutAddresses(oneLine(title), () => false, '[link]')), TITLE_CHARS)
