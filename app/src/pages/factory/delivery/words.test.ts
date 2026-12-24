@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failureWords, isLate, openedOf, waitingWords, type Place } from './words.ts'
+import { branchPlace, failureWords, isLate, openedOf, pullTrouble, type Place, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -50,6 +50,21 @@ test('a delivery that waits says for what, and one that runs says nothing', () =
   assert.equal(waitingWords({ ...run, state: 'running' }, 'Studio Mac', 'x'), null)
 })
 
+test('a pull request that is closed or lost its accepted commit says the way on for the state it is in', () => {
+  const pull = (state: 'open' | 'closed' | 'merged', lost?: true) => pullTrouble({ number: 7, state, ...(lost && { lost }) }, 'c70d2e94b1f0')
+  assert.equal(pull('open'), null)
+  assert.equal(pull('merged'), null)
+  assert.match(pull('closed')!.text.join(' '), /^Reopen pull request #7 .*build again/)
+  assert.deepEqual(pull('open', true), { title: 'The accepted commit is no longer in this pull request', text: ['Restore commit c70d2e9 on the branch, then choose Check GitHub.'], tone: 'error', check: true })
+  assert.match(pull('closed', true)!.text.join(' '), /Reopen pull request #7.*Restore commit c70d2e9/)
+  assert.deepEqual(pull('merged', true), { title: 'This pull request was merged without the accepted commit', text: [], tone: 'error', check: false })
+})
+
+test('a repository outside GitHub leads to the branch, first where it is and then why', () => {
+  assert.equal(branchPlace('legan/wo-1-attempt-2', 'Studio Mac'), 'The branch legan/wo-1-attempt-2 is on Studio Mac. Legan opens pull requests only on github.com.')
+  assert.equal(branchPlace(undefined, 'Studio Mac'), 'Legan opens pull requests only on github.com.')
+})
+
 test('a repository that is not on GitHub is named with its host', () => {
   const { title } = failureWords({ reason: 'not_github', error: null }, { ...place, repository: 'github.com.example/kestrel/client-portal' })
   assert.equal(title, 'github.com.example/kestrel/client-portal isn’t on GitHub')
@@ -77,7 +92,8 @@ test('a delivery that was cut off says what is not known and what to do', () => 
 test('a pull request that is open against the decision is named by its own number, whatever the error says', () => {
   const pull = (state: 'open' | 'closed' | 'merged') => ({ url: '', number: 7, title: '', branch: '', head: '', state, seenAt: '' })
   const said = (state: 'open' | 'closed' | 'merged') => failureWords({ reason: 'opened_late', error: 'Reworded.', pullRequest: pull(state) }, { computer: 'Desk', os: '', repository: 'github.com/k/p' })
-  assert.deepEqual([said('open').title, said('open').act], ['Pull request #7 is open, though you decided against this work', 'deliver'])
+  assert.deepEqual([said('open').title, said('open').act], ['Pull request #7 is still open', 'deliver'])
+  assert.match(said('open').text, /^Desk was out of reach/)
   assert.deepEqual([said('closed').title, said('closed').act], ['Pull request #7 is closed', 'either'])
   assert.deepEqual([said('merged').title, said('merged').act], ['Pull request #7 was merged', 'deliver'])
   for (const state of ['closed', 'merged'] as const) assert.doesNotMatch(said(state).text, /Close it|decided/)

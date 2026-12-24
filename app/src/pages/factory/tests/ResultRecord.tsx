@@ -187,7 +187,7 @@ function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase
           {fix && <div className="fac-refs"><RefRow kind="workOrder" record={fix} mark={<StageMark stage={fix.stage} />} end={stageOf(fix.stage).words} /></div>}
           {isUnfixed(result, orders) && (
             <div className="tst-make">
-              <Button icon="facWorkOrders" loading={busy} onClick={() => void make({ repository })}>Create work order</Button>
+              <Button icon="facWorkOrders" loading={busy} onClick={() => void make({ repository })}>{fix ? 'Create a new fix' : 'Create work order'}</Button>
               {open.length > 0 && <Button ref={menu.ref} kind="ghost" disabled={busy} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>Link existing</Button>}
               {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} label="Work order" search width={360} items={open.map(one => ({ id: one.id, label: one.title, trail: one.key, iconNode: <StageMark stage={one.stage} />, onSelect: () => void make({ workOrder: one.id }) }))} />}
               <p className="tst-hint">{fix && `${fix.key} ${ENDED[fix.stage] ?? 'was archived'}, so this test needs a new fix. `}It takes the steps, the reason and the names of the evidence files with it.</p>
