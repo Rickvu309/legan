@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createClient } from './client.ts'
 import type { ClientOptions, Mutation, Outcome, SnapshotStore } from './client.ts'
+import { fingerprint } from './fingerprint.ts'
 import { forgetDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
 import type { AppState } from '../store.ts'
@@ -31,8 +32,8 @@ function makeServer() {
     if (m.baseRev !== undefined && m.baseRev !== (row?.rev ?? 0)) return { status: 'conflict', record: record(m) }
     if (m.op === 'patch' && (!row || row.deleted)) return { status: 'refused', reason: row ? 'deleted' : 'not_found' }
     const data: Data = m.op === 'patch' ? { ...row!.data, ...m.data } : m.op === 'put' ? { ...m.data } : {}
-    if (row && !row.deleted && m.op !== 'delete') for (const [f, from] of Object.entries(m.from ?? {})) {
-      const [now, next] = [row.data[f] ?? null, m.data[f] ?? null].map(x => JSON.stringify(x))
+    if (row && !row.deleted && m.op !== 'delete') for (const [f, from] of Object.entries({ ...m.from, ...Object.fromEntries(Object.entries(m.fromLong ?? {}).map(([f, print]) => [f, { print }])) })) {
+      const [now, next] = [row.data[f] ?? null, m.data[f] ?? null].map(x => JSON.stringify(m.fromLong?.[f] && typeof x === 'string' ? { print: fingerprint(x) } : x))
       if (next === JSON.stringify(from)) data[f] = row.data[f]
       else if (now !== JSON.stringify(from) && now !== next) return { status: 'conflict', record: record(m) }
     }
@@ -839,4 +840,107 @@ test('an edit that clears another field never puts back an older title, and its 
   page.change('issues', 'ISS-1', { status: 'done', due: undefined })
   await turn(30)
   assert.deepEqual([server.get('issues', 'ISS-1')?.['status'], server.get('issues', 'ISS-1')?.['due'], page.questions().map(q => [q.mine, q.theirs?.['status']])], ['todo', undefined, [[{ status: 'done' }, 'todo']]])
+})
+
+const LONG = 'A paragraph somebody wrote on a train. '.repeat(2000)
+
+async function offline(change: (page: Page) => void, { before = () => {}, meanwhile = () => {} }: { before?: (server: Server) => void; meanwhile?: (server: Server, late: () => void) => void } = {}) {
+  const server = seeded()
+  server.theirs('issues', 'ISS-1', { description: 'Old text', priority: 'none', assignee: null })
+  before(server)
+  const browser = makeBrowser()
+  const first = await openPage(server, browser)
+  first.net.offline = true
+  change(first)
+  await turn()
+  first.close()
+  const list = browser.keep().map(([, text]) => text).join('')
+  meanwhile(server, () => { for (const send of first.late) send() })
+  const next = await openPage(server, browser)
+  await turn(40)
+  return { server, browser, first, next, list }
+}
+
+test('a description typed offline comes back once after a reload, for a new work item and for one that existed', async () => {
+  for (const late of [false, true]) {
+    const old = await offline(page => page.change('issues', 'ISS-1', { description: LONG }), { meanwhile: (_, land) => { if (late) land() } })
+    assert.deepEqual([old.server.get('issues', 'ISS-1')?.['description'] === LONG, old.next.find('issues', 'ISS-1')?.['description'] === LONG], [true, true])
+    assert.equal(old.server.log.filter(e => e.k === 'issues/ISS-1' && e.data['description'] === LONG).length, 1)
+    assert.deepEqual([old.next.questions(), old.next.client.pendingCount()], [[], 0])
+
+    const made = await offline(page => {
+      page.add('issues', { id: 'ISS-2', title: 'Made', description: '', status: 'backlog', priority: 'none', assignee: null })
+      page.change('issues', 'ISS-2', { description: 'Typed after it was made' })
+    }, { meanwhile: (_, land) => { if (late) land() } })
+    assert.deepEqual(made.server.log.filter(e => e.k === 'issues/ISS-2').map(e => [e.data['title'], e.data['description']]), [['Made', ''], [undefined, 'Typed after it was made']])
+    assert.deepEqual([made.next.find('issues', 'ISS-2')?.['description'], made.next.questions(), made.next.client.pendingCount()], ['Typed after it was made', [], 0])
+  }
+})
+
+test('a priority and an assignee changed offline come back after a reload', async () => {
+  const { server, next } = await offline(page => {
+    page.change('issues', 'ISS-1', { priority: 'high' })
+    page.change('issues', 'ISS-1', { assignee: 'mv' })
+  })
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['priority'], server.get('issues', 'ISS-1')?.['assignee'], next.questions()], ['high', 'mv', []])
+})
+
+test('somebody else’s newer description stays and the person is asked, also when the first request arrives late', async () => {
+  for (const late of [false, true]) for (const use of [false, true]) {
+    const { server, next } = await offline(page => page.change('issues', 'ISS-1', { description: 'Mine' }), { meanwhile: (server, land) => {
+      server.theirs('issues', 'ISS-1', { description: 'Theirs' })
+      if (late) land()
+    } })
+    assert.deepEqual([server.get('issues', 'ISS-1')?.['description'], next.questions().map(q => [q.kind, q.mine, q.theirs?.['description']])], ['Theirs', [['changed', { description: 'Mine' }, 'Theirs']]])
+    next.answer(next.questions()[0]!.id, use)
+    await turn(30)
+    assert.deepEqual([server.get('issues', 'ISS-1')?.['description'], next.questions()], [use ? 'Mine' : 'Theirs', []])
+  }
+})
+
+test('a long description written many times offline is on the device once, and which of its requests had landed does not matter', async () => {
+  const drafts = Array.from({ length: 12 }, (_, i) => `${LONG}${i}`)
+  for (const landed of [0, 1, 5, 12]) {
+    const { server, list, next } = await offline(page => { for (const description of drafts) page.change('issues', 'ISS-1', { description }) }, {
+      before: server => server.theirs('issues', 'ISS-1', { description: `${LONG}old` }),
+      meanwhile: server => { for (const description of drafts.slice(0, landed)) server.theirs('issues', 'ISS-1', { description }) },
+    })
+    assert.ok(list.length < LONG.length + 1500, `${list.length} characters for a text of ${LONG.length}`)
+    assert.deepEqual([landed, server.get('issues', 'ISS-1')?.['description'] === drafts.at(-1), next.questions()], [landed, true, []])
+  }
+})
+
+test('a request names a long older description by its fingerprint, and a newer one is still asked about', async () => {
+  for (const theirs of [null, `${LONG}theirs`, 'Short']) {
+    const server = seeded()
+    server.theirs('issues', 'ISS-1', { description: `${LONG}old` })
+    const page = await openPage(server, makeBrowser())
+    if (theirs) server.theirs('issues', 'ISS-1', { description: theirs })
+    page.change('issues', 'ISS-1', { description: 'Mine' })
+    await turn(30)
+    const sent = page.posts.flat().find(m => m.id === 'ISS-1')!
+    assert.deepEqual([sent.from, sent.fromLong], [{}, { description: fingerprint(`${LONG}old`) }])
+    assert.ok(JSON.stringify(sent).length < 400)
+    assert.deepEqual([server.get('issues', 'ISS-1')?.['description'] === (theirs ?? 'Mine'), page.questions().length], [true, theirs ? 1 : 0])
+  }
+})
+
+test('the server knows a long text by the same fingerprint', () => {
+  assert.deepEqual([fingerprint('a'.repeat(201)), fingerprint('Xin chào 👋 '.repeat(30))], ['201.1r3gqdc.3uo5s6', '360.3dq4id.1j43elv'])
+})
+
+test('when a description does not fit on the device, the changes that do are still kept', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser)
+  first.net.offline = true
+  browser.full.at = 2000
+  first.change('issues', 'ISS-1', { description: LONG })
+  first.change('issues', 'ISS-1', { title: 'Mine' })
+  await turn()
+  assert.equal(first.client.pendingCount(), 2)
+  first.close()
+  await openPage(server, browser)
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], server.get('issues', 'ISS-1')?.['description']], ['Mine', undefined])
 })
