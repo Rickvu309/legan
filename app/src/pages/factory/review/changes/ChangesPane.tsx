@@ -159,9 +159,11 @@ const File = memo(function File({ id, entry, layout, top, from, to, onToggle, on
 
 export type { PatchSource } from './useChanges.ts'
 
-export type ChangesPaneProps = ChangesInput & { machine: string; branch: string; onShown?: (whole: boolean | null) => void }
+export type Seek = { path: string }
 
-export function ChangesPane({ machine, branch, onShown, ...input }: ChangesPaneProps) {
+export type ChangesPaneProps = ChangesInput & { machine: string; branch: string; seek?: Seek | null; onShown?: (whole: boolean | null) => void }
+
+export function ChangesPane({ machine, branch, seek = null, onShown, ...input }: ChangesPaneProps) {
   const state = useChanges(input)
   const shownWhole = state.patch === 'loading' ? null : state.whole
   useEffect(() => onShown?.(shownWhole), [onShown, shownWhole])
@@ -177,6 +179,13 @@ export function ChangesPane({ machine, branch, onShown, ...input }: ChangesPaneP
   const [view, setView] = useState<View>({ top: 0, bottom: 1200 })
   const [focused, setFocused] = useState<string | null>(null)
   const [whole, setWhole] = useState<WholeLine | null>(null)
+  const sought = useRef<Seek | null>(null)
+  useEffect(() => {
+    if (!seek || sought.current === seek) return
+    sought.current = seek
+    const entry = entries.find(({ path, from }) => path === seek.path || from === seek.path)
+    if (entry) go(entry.key, { open: true })
+  }, [seek, entries, go])
   const listed = entries.length > 0 && state.patch !== 'loading'
   const layout = useMemo(() => layoutChanges(entries, isOpen, width), [entries, isOpen, width])
 
@@ -226,7 +235,7 @@ export function ChangesPane({ machine, branch, onShown, ...input }: ChangesPaneP
   }, [update, layout, entries, setActive, stickyTop, width])
 
   useLayoutEffect(() => {
-    if (!request || handled.current === request) return
+    if (!request || handled.current === request || !width || !root.current?.clientWidth) return
     handled.current = request
     const index = entries.findIndex(entry => entry.key === request.key)
     const now = update()
@@ -238,7 +247,7 @@ export function ChangesPane({ machine, branch, onShown, ...input }: ChangesPaneP
       update()
     }
     if (request.focus) document.getElementById(`${id}-${index}`)?.focus({ preventScroll: true })
-  }, [request, entries, layout, id, stickyTop, update])
+  }, [request, entries, layout, id, stickyTop, update, width])
 
   const step = (by: number) => {
     const at = entries.findIndex(entry => entry.key === active)
