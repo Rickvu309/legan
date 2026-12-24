@@ -65,3 +65,12 @@ test('new decks come from the new engine unless the setting says off, and a miss
   assert.equal(loadConfig({ ...base, DECK_ENGINE: 'off' }).decks.on, false)
   assert.throws(() => loadConfig({ ...base, DECK_ENGINE: 'Off' }), /DECK_ENGINE/)
 })
+
+test('the workspaces that may build are the ids in FACTORY_BUILDERS, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
+  const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  for (const none of [undefined, '', ' ', ',']) assert.deepEqual([...loadConfig({ ...base, FACTORY_BUILDERS: none }).factoryBuilders], [])
+  assert.deepEqual([...loadConfig({ ...base, FACTORY_BUILDERS: ` ${one}, ${two},${one}` }).factoryBuilders], [one, two])
+  for (const wrong of ['owner@example.com', '*', `${one} ${two}`, `${one};${two}`]) {
+    assert.throws(() => loadConfig({ ...base, FACTORY_BUILDERS: wrong }), (error: Error) => /FACTORY_BUILDERS: must be workspace ids/.test(error.message) && !error.message.includes(wrong))
+  }
+})
