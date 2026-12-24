@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { SIDEBARS } from '../src/shell/home.ts'
 import { readPackRoutes, readPageRoutes, routePreloads, specificity } from './page-routes.mjs'
 
 const APP = fileURLToPath(new URL('..', import.meta.url))
@@ -53,13 +54,20 @@ test('a page entry written in TypeScript is read the same way, through satisfies
   assert.deepEqual(readPackRoutes('index.tsx', "export const routes = [{ path: '/x', area: 'home', layout: 'home', Component: X }] as const", null), route)
 })
 
-test('a page has its product’s frame exactly when the product is open and the product list gives it the page’s first segment', () => {
-  const { products } = JSON.parse(readFileSync(APP + '../server/src/platform/products.json', 'utf8'))
-  const first = route => route.path.split('/')[1]
+const { products } = JSON.parse(readFileSync(APP + '../server/src/platform/products.json', 'utf8'))
+const own = products.filter(product => product.pages !== '*')
+const first = route => route.path.split('/')[1]
+
+test('a page carries no other product’s layout, and every page of an open product carries its own', () => {
   const routes = readPageRoutes(APP)
-  for (const { key, pages, open } of products.filter(product => product.pages !== '*')) {
-    const framed = [...new Set(routes.filter(route => route.layout === key).map(first))].sort()
-    assert.deepEqual(framed, open ? [...pages].sort() : [], key)
-    assert.deepEqual(routes.filter(route => open && route.layout !== key && pages.includes(first(route))), [], key)
+  for (const { key, pages, open } of own) {
+    assert.deepEqual(routes.filter(route => route.layout === key && !pages.includes(first(route))), [], key)
+    if (!open) continue
+    assert.deepEqual([...new Set(routes.filter(route => route.layout === key).map(first))].sort(), [...pages].sort(), key)
+    assert.deepEqual(routes.filter(route => route.layout !== key && pages.includes(first(route))), [], key)
   }
+})
+
+test('every open product with pages of its own has a sidebar size, so the first paint leaves room for it', () => {
+  for (const { key } of own.filter(product => product.open)) assert.equal(SIDEBARS[key]?.id, key)
 })
