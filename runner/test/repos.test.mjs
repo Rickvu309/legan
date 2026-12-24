@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { gitSaid } from '../git.mjs'
 import { legan } from '../home.mjs'
 import { redact, redactAll } from '../redact.mjs'
-import { mayOpen, toolFolders } from '../reach.mjs'
+import { installOf, mayOpen, toolFolders } from '../reach.mjs'
 import { allowOnline, repo, reportRepos, repositoryKey } from '../repos.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
-import { setup } from './harness.mjs'
+import { setup, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Windows keeps document work only' }
 
@@ -84,6 +84,27 @@ test('a folder that is home, holds a sign-in or sits inside one is never opened 
   symlinkSync(join(dir, '.ssh'), join(dir, '.pyenv'))
   assert.deepEqual(toolFolders([join(dir, 'work')]).map(path => path.slice(dir.length + 1)), ['.nvm', '.local/bin', 'work'])
   for (const path of [dir, '/', join(dir, '.local'), join(dir, '.local/share'), join(dir, '.ssh/keys'), join(dir, '.pyenv'), join(dir, 'gone')]) assert.equal(mayOpen(path), null, path)
+})
+
+test('a run may read the folder of a Codex that lives under its own home, and nothing beside or above it', UNIX, t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-install-')))
+  const { HOME } = process.env
+  t.after(() => {
+    process.env.HOME = HOME
+    rmSync(dir, { recursive: true, force: true })
+  })
+  withEnv(t, { CODEX_HOME: join(dir, '.codex') })
+  process.env.HOME = dir
+  const release = join(dir, '.codex/packages/standalone/releases/0.177.3/bin')
+  for (const folder of [release, join(dir, '.local/bin')]) mkdirSync(folder, { recursive: true })
+  const at = path => {
+    writeFileSync(path, '')
+    rmSync(join(dir, '.local/bin/codex'), { force: true })
+    symlinkSync(path, join(dir, '.local/bin/codex'))
+    return installOf(join(dir, '.local/bin/codex'))
+  }
+  assert.deepEqual(at(join(release, 'codex')), [release])
+  for (const path of ['.codex/packages/codex', '.codex/codex']) assert.deepEqual(at(join(dir, path)), [], path)
 })
 
 test('a repository Legan cannot build is refused when it is added, and says why', UNIX, async t => {

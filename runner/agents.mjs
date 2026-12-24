@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, readFile, rm } from 'node:fs/promises'
-import { homedir, hostname, version as osVersion } from 'node:os'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { homedir, hostname, tmpdir, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { ownEnv } from './git.mjs'
 import { endTree, launch, resolveCommand } from './launch.mjs'
 import { installOf, secretFiles, secretNames } from './reach.mjs'
-import { SANDBOX_OUTPUT, createCodexParser } from './codex-json.mjs'
+import { createCodexParser } from './codex-json.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { newer } from './update.mjs'
 
@@ -30,17 +30,34 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
   ]
 }
 
-const CODEX_CLOSED = ['--ignore-user-config', '--ignore-rules', ...['web_search="disabled"', 'sandbox_workspace_write.network_access=false', 'features.apps=false', 'features.browser_use=false', 'features.browser_use_external=false'].flatMap(setting => ['-c', setting])]
+const CODEX_PROFILE = 'legan_document'
+const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_CLOSED = ['web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false } = {}) {
-  const sandbox = closed ? 'read-only' : 'workspace-write'
-  const shared = [
-    '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-    ...(windowsSandbox ? ['-c', `windows.sandbox=${windowsSandbox}`] : []), ...(closed ? CODEX_CLOSED : []), ...(model ? ['-m', model] : []),
+const settings = list => list.flatMap(setting => ['-c', setting])
+
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false, task, reads = [], servers = null }) {
+  const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
+  return [
+    'exec', ...(sessionId ? ['resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
+    ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
+    ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
+    ...settings([...CODEX_ALONE, ...(closed ? CODEX_CLOSED : []), ...off]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
-  return sessionId
-    ? ['exec', 'resume', ...shared, '-c', `sandbox_mode="${sandbox}"`, sessionId, '-']
-    : ['exec', ...shared, '--sandbox', sandbox, '-']
+}
+
+function serverNames(listed) {
+  try {
+    const names = JSON.parse(listed).map(server => server.name)
+    return names.every(name => typeof name === 'string') ? names : null
+  } catch {
+    return null
+  }
+}
+
+async function codexReach({ command, cwd, signal }) {
+  const { failed, stdout } = await quiet(command, ['-c', 'features.plugins=false', 'mcp', 'list', '--json'], cwd, 10000, signal)
+  return { task: await realpath(cwd), reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tmpdir(), 'legan-run-'))) }
 }
 
 const claudeEnv = () => ({
@@ -49,8 +66,8 @@ const claudeEnv = () => ({
 })
 
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, grantsOf: personalGrants, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
-  codex: { name: 'Codex', args: codexArgs, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
+  claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
@@ -63,7 +80,7 @@ export function toolsOf(run, server) {
 }
 
 const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']
-const OLDEST_IN_FOLDER = '2.1.319'
+const OLDEST_IN_FOLDER = { claude: '2.1.319', codex: '0.139.0' }
 const OLDEST_BUILDER = '2.1.341'
 const REPOSITORY_RULES = 'You are working in a Git repository for Legan. Read its AGENTS.md or CLAUDE.md first if it has one, and follow it. Leave your changes as files: Legan commits them after you finish, so do not commit, push or make branches. '
 const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in this folder and have no network. Legan runs the checks of this repository after you finish.'
@@ -109,10 +126,12 @@ function inFolder(granted, alsoDeny = []) {
   return { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true, ...(deny.length && { deny }) }
 }
 
+const tooOld = (agent, version) => !version || newer(OLDEST_IN_FOLDER[agent], version)
+
 export function runProblem({ agent, version, cwd, grants }) {
-  if (agent !== 'claude') return null
   const { name } = AGENTS[agent]
-  if (!version || newer(OLDEST_IN_FOLDER, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${OLDEST_IN_FOLDER} or newer on this computer.`.replace('  ', ' ')
+  if (tooOld(agent, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${OLDEST_IN_FOLDER[agent]} or newer on this computer.`.replace('  ', ' ')
+  if (agent !== 'claude') return null
   const { unheld, added } = grants ?? personalGrants()
   const folder = unheld ?? added.find(path => cwd === path || cwd?.startsWith(`${path}/`))
   return folder ? `Your own ${name} settings on this computer add the folder ${folder}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.` : null
@@ -121,7 +140,7 @@ export function runProblem({ agent, version, cwd, grants }) {
 export function buildProblem({ agent, version, commands }) {
   const refused = (error, reason = 'sandbox_unavailable') => ({ error, reason })
   const { name } = AGENTS[agent]
-  if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS. On Windows it does document work only.')
+  if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS.')
   if (agent === 'codex') return commands ? null : refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
   if (!version || newer(OLDEST_BUILDER, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${OLDEST_BUILDER} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
   const { tooWide } = personalGrants()
@@ -149,10 +168,12 @@ function claudeSettings(commands, reads, alsoDeny) {
   }
 }
 
-function codexProfile(reads) {
-  const files = { ':minimal': 'read', ...Object.fromEntries(['/usr', '/opt', '/nix'].filter(path => existsSync(path)).map(path => [path, 'read'])), ...Object.fromEntries(reads.map(path => [path, 'read'])), ':tmpdir': 'write' }
-  const table = Object.entries(files).map(([path, may]) => `${JSON.stringify(path)}=${JSON.stringify(may)}`).join(',')
-  return ['default_permissions="legan_build"', `permissions.legan_build.filesystem={${table},":workspace_roots"={"."="write"}}`, 'permissions.legan_build.network.enabled=false'].flatMap(setting => ['-c', setting])
+const toml = value => typeof value === 'string' ? JSON.stringify(value) : `{${Object.entries(value).map(([key, inner]) => `${JSON.stringify(key)}=${toml(inner)}`).join(',')}}`
+
+function codexProfile(name, reads, own) {
+  const system = ['/usr', '/opt', '/nix'].filter(path => existsSync(path))
+  const files = { ':minimal': 'read', ...Object.fromEntries([...system, ...reads].map(path => [path, 'read'])), ...own }
+  return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
 
 export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [] }) {
@@ -160,7 +181,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile(reads), '-c', 'shell_environment_policy.inherit="core"', ...(model ? ['-m', model] : []), '-',
+      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), '-c', 'shell_environment_policy.inherit="core"', ...(model ? ['-m', model] : []), '-',
     ]
   }
   return [
@@ -233,7 +254,7 @@ export async function probeAgents(commands, scratch) {
     ])
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
-    const problem = signedOut ? 'signed_out' : sandbox.ok ? null : 'sandbox'
+    const problem = signedOut ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
     return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
@@ -267,32 +288,26 @@ async function signedOutOf(command, args, scratch) {
 export const WINDOWS_SANDBOXES = ['mxc', 'unelevated']
 
 async function sandboxOf(command, scratch) {
-  if (process.platform === 'win32') {
-    const windows = await windowsSandboxOf(command, scratch)
-    return { ok: !!windows, windows }
+  const windows = process.platform === 'win32'
+  const shell = windows ? [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), '/d', '/c'] : ['/bin/sh', '-c']
+  for (const mode of windows ? WINDOWS_SANDBOXES : [null]) {
+    const around = await realpath(await mkdtemp(join(scratch, '.sandbox-check-')))
+    const [task, secret, escape] = ['task', 'secret.txt', 'escape.txt'].map(name => join(around, name))
+    const inside = join(task, 'inside.txt')
+    const args = [...settings(mode ? [`windows.sandbox=${mode}`] : []), ...codexProfile(CODEX_PROFILE, installOf(command), { [task]: 'write' }), 'sandbox', '-P', CODEX_PROFILE, '--', ...shell]
+    const run = line => quiet(command, [...args, line], task, 30000)
+    try {
+      await mkdir(task)
+      await writeFile(secret, 'outside')
+      await run(`echo legan> "${inside}"`)
+      if (!existsSync(inside)) continue
+      const [read] = await Promise.all([run(`${windows ? 'type' : 'cat'} "${secret}"`), run(`echo legan> "${escape}"`)])
+      if (!read.stdout.includes('outside') && !existsSync(escape)) return { ok: true, windows: mode }
+    } finally {
+      await rm(around, { recursive: true, force: true })
+    }
   }
-  if (process.platform !== 'linux') return { ok: true }
-  const { failed, stdout, stderr } = await quiet(command, ['sandbox', '--', 'true'], scratch)
-  return { ok: !(failed && SANDBOX_OUTPUT.test(stdout + stderr)) }
-}
-
-async function windowsSandboxOf(command, scratch) {
-  const workspace = join(scratch, '.sandbox-check')
-  const inside = join(workspace, 'inside.txt')
-  const outside = join(scratch, '.sandbox-escape.txt')
-  const cmd = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
-  const clean = () => Promise.all([rm(workspace, { recursive: true, force: true }), rm(outside, { force: true })])
-  for (const mode of WINDOWS_SANDBOXES) {
-    await clean()
-    await mkdir(workspace, { recursive: true })
-    const write = target => quiet(command, ['-c', `windows.sandbox=${mode}`, 'sandbox', '--permission-profile', ':workspace', '--', cmd, '/d', '/c', `echo legan> "${target}"`], workspace, 30000)
-    await write(inside)
-    await write(outside)
-    const contained = existsSync(inside) && !existsSync(outside)
-    await clean()
-    if (contained) return mode
-  }
-  return null
+  return { ok: false }
 }
 
 export function quiet(command, args, cwd, timeout = 10000, signal) {
