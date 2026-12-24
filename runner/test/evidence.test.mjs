@@ -87,11 +87,11 @@ test('a check whose script the agent rewrote says so', UNIX, async t => {
   assert.deepEqual(evidence.checks.map(({ status, reason }) => [status, reason]), [['passed', 'The agent changed package.json, which this check runs.'], ['passed', undefined]])
 })
 
-test('a check whose command a build cannot find says how to open its folder', UNIX, async t => {
+test('a check whose command a build cannot find says how to install it or open its folder', UNIX, async t => {
   const b = await builder(t, { checks: ['no-such-tool --all'] })
   const [check] = (await b.last(b.order(FIX))).evidence.checks
   assert.deepEqual([check.status, check.exitCode], ['failed', 127])
-  assert.match(check.reason, /--tools <folder>/)
+  assert.match(check.reason, /--install "<command>".*--tools <folder>/)
 })
 
 test('a check that failed for want of the internet says how to allow it, and only the checks the owner chose go online', UNIX, async t => {

@@ -147,7 +147,10 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   else assert.ok(alive(pid), 'the agent outlived its runner')
   const restarted = cli(envOf(ctx), ['start'])
   t.after(() => restarted.child.kill('SIGKILL'))
-  await backend.settled(run.id)
+  await backend.settled(run.id).catch(({ message }) => {
+    const { exitCode, signalCode } = restarted.child
+    throw new Error(`${message}. The restarted runner ${exitCode ?? signalCode ? `had ended with ${exitCode ?? signalCode}` : 'was still running'} and printed:\n${restarted.output() || 'nothing'}`)
+  })
   const events = backend.events(run.id)
   assert.equal(events.at(-1).type, 'failed')
   assert.equal(events.at(-1).reason, 'runner_restarted')

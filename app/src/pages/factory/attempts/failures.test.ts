@@ -52,6 +52,7 @@ test('a build that never got the code says so, and which computer to look at', (
   assert.match(away.text, /^Git on Studio Mac can’t reach the remote.*git fetch/)
   const gone = 'github.com/kestrel/client-portal no longer has a branch named main. Add the repository again.'
   assert.equal(failureOf(attempt('failed', 'fetch_failed', gone))?.text, gone)
+  assert.equal(failureOf(attempt('failed', 'install_failed'))?.title, 'The install command failed on Studio Mac')
   assert.equal(failureOf(attempt('failed', 'commit_missing'))?.title, 'The attempt this one builds on isn’t on Studio Mac any more')
 })
 

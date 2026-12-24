@@ -192,7 +192,7 @@ export function createRunner({
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
-        if (answer?.stop) dispatch(run, { type: 'stop' })
+        if (answer?.stop) dispatch(run, { type: 'stop', working: jobs.has(run) })
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
       }
     } finally {
@@ -853,7 +853,7 @@ export function createRunner({
         else if (command?.type === 'look') void lookNow({ answer: true })
         else if (command?.type === 'stop') {
           const run = runs.get(command.runId)
-          if (run) dispatch(run, { type: 'stop' })
+          if (run) dispatch(run, { type: 'stop', working: jobs.has(run) })
         } else log(`Ignored a command the runner doesn't know: ${command?.type}`)
       }
       if (answer?.newestRunner) onNewest(answer.newestRunner)
@@ -871,7 +871,7 @@ export function createRunner({
       if (agents) probing = first.finally(() => { probing = null })
       else await first
       agents ??= []
-      setInterval(() => void lookNow(), probeEveryMs).unref()
+      setInterval(() => { if (!seeing) void lookNow() }, probeEveryMs).unref()
       log(`Polling ${api.origin} for work.`)
       const tidy = () => tidyWork().catch(error => log(`Couldn't tidy the build folders: ${error.message}`))
       void tidy()
@@ -894,7 +894,7 @@ export function createRunner({
       const children = [...runs.values()].map(r => r.child).filter(c => c && c.exitCode === null && c.signalCode === null)
       stop('closed')
       for (const run of runs.values()) { clearInterval(run.beat); kill(run) }
-      await Promise.all([...children.map(c => new Promise(ok => c.once('close', ok))), ...[...runs.values()].map(r => r.working), host.close()])
+      await Promise.all([...children.map(c => new Promise(ok => c.once('close', ok))), ...[...runs.values(), ...jobs].map(r => r.working), host.close()])
       if (saveTimer) saveAll()
       journals.closeAll()
     },
