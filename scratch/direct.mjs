@@ -20,7 +20,7 @@ const totals = { stopped: 0, late: 0, kills: {}, longest: 0 }
 let next = 0
 let tick = performance.now()
 const gaps = []
-setInterval(() => { const now = performance.now(); if (now - tick > 600) gaps.push([tick, now]); tick = now }, 50).unref()
+setInterval(() => { const now = performance.now(); if (now - tick > 300) gaps.push([tick, now]); tick = now }, 50).unref()
 async function one(i) {
   const mark = join(dir, `mark-${i}`)
   const stop = new AbortController()
@@ -41,10 +41,13 @@ async function one(i) {
   totals.longest = Math.max(totals.longest, took)
   const codes = calls.get(mine)?.codes.join(' ')
   totals.kills[codes] = (totals.kills[codes] ?? 0) + 1
-  if (gaps.some(([start, end]) => end >= from && start <= from + took)) totals.stalled = (totals.stalled ?? 0) + 1
-  else if (took > 1500) {
+  const now = performance.now()
+  const stall = Math.max(now - tick, 0, ...gaps.filter(([start, end]) => end >= from && start <= now).map(([start, end]) => end - start))
+  if (took > 1500) {
     totals.late++
-    if (totals.late <= 12) console.log(`stop ${i}, ${wait} ms after the mark: ended after ${(took / 1000).toFixed(1)} s, kills ${codes}; ${left.join(' | ') || 'the group was empty after 1.5 s'}`)
+    if (left.length) totals.left = (totals.left ?? 0) + 1
+    if (took - stall < 1500) totals.explainedByStall = (totals.explainedByStall ?? 0) + 1
+    if (totals.late <= 40) console.log(`stop ${i}: ended after ${(took / 1000).toFixed(1)} s, longest stall of this process ${(stall / 1000).toFixed(1)} s, kills ${codes}; ${left.join(' | ') || 'the group was empty'}`)
   }
   rmSync(mark, { force: true })
 }

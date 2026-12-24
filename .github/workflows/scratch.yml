@@ -12,9 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: main, ref: da5ee90e5e3f596d0515fc925c4d6be06bc8a19e }
-          - { name: pr, ref: 51047673cb791779fa4fb32fe11b1f124912571b }
-          - { name: change, ref: da5ee90e5e3f596d0515fc925c4d6be06bc8a19e }
+          - { name: change, ref: 1d02258dd45683c44c3a85ebfcabd2a16bc71460 }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -28,7 +26,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with: { bun-version-file: tree/.bun-version }
       - run: bun install --frozen-lockfile --cwd tree/server
-      - run: node tools/scratch/direct.mjs tree 3000
+      - run: node tools/scratch/direct.mjs tree 1000
         timeout-minutes: 8
         env: { WATCH_OUT: /dev/null }
       - if: always()
