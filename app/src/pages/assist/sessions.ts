@@ -611,7 +611,7 @@ function sentDraft(issueId: string): { sentAs?: string } | null {
 
 function toolSent({ issueId, requestId, tool }: SentTool, before?: string): void {
   const draft = tool && issueId ? sentDraft(issueId) : null
-  if (draft && (!before || draft.sentAs === before)) saveDraft(toolDraftKey(issueId!), JSON.stringify({ ...draft, sentAs: requestId }))
+  if (draft && (!before || draft.sentAs === before)) saveDraft(toolDraftKey(issueId!), JSON.stringify({ ...draft, sentAs: requestId, tried: true }))
 }
 
 function toolTaken({ issueId, requestId, tool }: SentTool): void {

@@ -27,6 +27,7 @@ export type Tool = {
   kind: DocumentKind
   template: string | null
   inputs: ToolInput[]
+  fits: string[]
   rules: string[]
   checks: string
 }
@@ -34,6 +35,8 @@ export type Tool = {
 export const TOOLS: readonly Tool[] = list as Tool[]
 
 export const toolOf = (asked: Asked | null): Tool | null => TOOLS.find(tool => tool.id === asked?.id) ?? null
+
+export const toolsFor = (came: readonly string[]): string[] => TOOLS.filter(tool => tool.fits.some(kind => came.includes(kind))).map(tool => tool.name)
 
 const templateInput = (tool: Tool): ToolInput | undefined => tool.inputs.find(input => input.takes.includes('template'))
 

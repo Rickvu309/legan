@@ -83,5 +83,6 @@ test('saved inputs come back after a reload, an unfinished upload asks for the f
   assert.deepEqual(back, kept)
   assert.deepEqual(stopped(back!.files, () => undefined).map(f => [f.state, f.error]), [['ready', undefined], ['failed', 'Didn’t finish uploading. Attach it again.']])
   assert.deepEqual(stopped(back!.files, () => kept.files[1]), kept.files)
+  assert.equal(parseTool(JSON.stringify({ ...kept, tried: true, sentAs: 'req-1' }))?.tried, true)
   for (const wrong of ['', 'text', '{}', '[]', '{"id":"gone","values":{},"files":[]}']) assert.equal(parseTool(wrong), null, wrong)
 })
