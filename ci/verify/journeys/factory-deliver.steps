@@ -20,7 +20,6 @@ click button Done
 second-computer proxy-on
 click link ~Second computer
 drawn
-click button Connect Claude Code
 find button ~Actions for the Claude Code account
 server agentAccounts has "state":"ready"
 shot a-second-computer
