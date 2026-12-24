@@ -21,7 +21,7 @@ async function projectName(accountId: AccountId, records: WorkspaceHandle, id: u
 }
 
 async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody, sharedOnly: boolean): Promise<{ body: DocumentBody; outside: boolean }> {
-  const refs = new Map<string, { collection: string; ref: string }>()
+  const refs = new Map<string, { collection: typeof ISSUES | typeof DOCUMENTS_COLLECTION; ref: string }>()
   for (const block of body) {
     if (block.type === 'issue') refs.set(`${ISSUES}\n${block.ref}`, { collection: ISSUES, ref: block.ref })
     else if (block.type === 'doc') refs.set(`${DOCUMENTS_COLLECTION}\n${block.ref}`, { collection: DOCUMENTS_COLLECTION, ref: block.ref })
@@ -29,14 +29,11 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   const titles = new Map<string, string>()
   let outside = false
   const linked = await Promise.all(
-    [...refs.entries()].map(async ([key, { collection, ref }]) => {
-      const record = await records.get(accountId, collection, ref)
-      const about = collection === ISSUES ? ref : record?.data?.['issue']
-      return { key, record, about: typeof about === 'string' ? about : null }
-    }),
+    [...refs.entries()].map(async ([key, { collection, ref }]) => ({ key, collection, ref, record: await records.get(accountId, collection, ref) })),
   )
-  const closed = sharedOnly ? await records.closedIssues(accountId, linked.flatMap(({ about }) => about ?? [])) : new Set<string>()
-  const hidden = new Set(linked.filter(({ about }) => about && closed.has(about)).map(({ key }) => key))
+  const refsTo = (wanted: string) => linked.filter(({ collection }) => collection === wanted).map(({ ref }) => ref)
+  const closed = { [ISSUES]: sharedOnly ? await records.closedIssues(accountId, refsTo(ISSUES), { onlyKnown: true }) : null, [DOCUMENTS_COLLECTION]: sharedOnly ? await records.closedDocuments(accountId, refsTo(DOCUMENTS_COLLECTION)) : null }
+  const hidden = new Set(linked.filter(({ collection, ref }) => closed[collection]?.has(ref)).map(({ key }) => key))
   for (const { key, record } of linked) {
     if (hidden.has(key)) continue
     const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''

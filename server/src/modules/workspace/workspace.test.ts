@@ -726,6 +726,14 @@ test('an issue is closed to Legan when nothing is left to say otherwise, so its 
   assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1'], { onlyKnown: true }))], ['GONE-1'])
 })
 
+test('a document with an empty issue is of none, and another account’s documents are not looked at', async () => {
+  const [a, other] = [account(), account()]
+  await ws.mutate(a, 'browser', [put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true }), put('documents', 'doc-1', { title: 'Memo', issue: 'SHUT-1' }), put('documents', 'doc-2', { title: 'Memo', issue: '' })])
+  await ws.mutate(other, 'browser', [put('documents', 'doc-2', { title: 'Theirs', issue: 'SHUT-1' })])
+  assert.deepEqual([...(await ws.closedDocuments(a, ['doc-1', 'doc-2']))], [['doc-1', ['SHUT-1']]])
+  assert.deepEqual([...(await ws.closedDocuments(other, ['doc-1']))], [])
+})
+
 test('an issue shared at the moment it is deleted is judged by the share', async () => {
   const a = account()
   await ws.mutate(a, 'browser', [put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true })])

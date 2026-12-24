@@ -461,6 +461,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
     const written = read.ok ? (chosen ? await titleBesideTemplate(records, accountId, chosen.template, read.content) : read.title) : ''
     const checks = await checksOf(accountId, run)
+    const given = await runs.givenTo(accountId, run.id)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
@@ -479,7 +480,11 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
         const about = issue?.id ?? (run.issueId && (await records.closedIssues(accountId, [run.issueId], { tx })).has(run.issueId) ? run.issueId : null)
-        const place = { issue: about, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
+        const { rows: handed } = await tx.query<{ id: string }>('select document_id as id from documents_runs where account_id = $1 and session_id = $2', [accountId, run.sessionId])
+        const madeFrom = [...given, ...handed.map(({ id }) => id)]
+        const closed = [...(await records.closedIssues(accountId, given, { onlyKnown: true, tx })), ...[...(await records.closedDocuments(accountId, madeFrom, { tx })).values()].flat()]
+        const copiedFor = [...new Set(closed)].filter(id => id !== about)
+        const place = { issue: about, ...(copiedFor.length && { copiedFor }), project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
           ? { kind: 'deck' as const, title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }

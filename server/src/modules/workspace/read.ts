@@ -129,6 +129,22 @@ export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: 
   return new Set(asked.filter(isClosed))
 }
 
+export async function readClosedDocuments(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<ReadonlyMap<string, string[]>> {
+  if (!ids.length) return new Map()
+  const { rows } = await q.query<{ id: string; deleted: boolean; issue: unknown; copiedFor: unknown }>(
+    `select id, deleted, data -> 'issue' as issue, data -> 'copiedFor' as "copiedFor"
+     from workspace_records where account_id = $1 and collection = 'documents' and id = any($2::text[])`,
+    [accountId, ids],
+  )
+  const last = await readLastData(q, accountId, 'documents', rows.filter(row => row.deleted).map(row => row.id))
+  const behind = rows.map((row): [string, string[]] => {
+    const { issue, copiedFor } = last.get(row.id) ?? row
+    return [row.id, [issue, ...(Array.isArray(copiedFor) ? copiedFor : [])].filter(one => typeof one === 'string' && one !== '')]
+  })
+  const closed = await readClosedIssues(q, accountId, behind.flatMap(([, issues]) => issues))
+  return new Map(behind.map(([id, issues]): [string, string[]] => [id, issues.filter(issue => closed.has(issue))]).filter(([, issues]) => issues.length))
+}
+
 export async function readIds(q: Queryable, accountId: AccountId, collection: string): Promise<string[]> {
   const { rows } = await q.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2', [accountId, collection])
   return rows.map(row => row.id)

@@ -21,7 +21,7 @@ export type Reader = {
   hidden(accountId: AccountId, ids: readonly string[]): Promise<ReadonlySet<string>>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean }
 type Named = { id: string; name: string }
@@ -68,8 +68,10 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
   }
 
   async function openIssue(accountId: AccountId, issue: Issue): Promise<Opened> {
-    const placed = (await own<ActivityItem>(accountId, 'activity', { fields: ['issue', 'kind'] })).filter(entry => entry.issue === issue.id && entry.kind === 'comment')
-    const comments = placed.length ? (await own<ActivityItem>(accountId, 'activity', { ids: placed.map(entry => entry.id) })).toSorted((a, b) => (a.at ?? '').localeCompare(b.at ?? '')) : []
+    const placed = (await own<ActivityItem>(accountId, 'activity', { fields: ['issue', 'kind', 'document'] })).filter(entry => entry.issue === issue.id && entry.kind === 'comment')
+    const hidden = await hiddenAmong(records, accountId, placed.flatMap(entry => entry.document ?? []))
+    const readable = placed.filter(entry => !entry.document || !hidden.has(entry.document)).map(entry => entry.id)
+    const comments = readable.length ? (await own<ActivityItem>(accountId, 'activity', { ids: readable })).toSorted((a, b) => (a.at ?? '').localeCompare(b.at ?? '')) : []
     const shown = comments.slice(-COMMENTS)
     const attached = [...filesOf(issue.files), ...shown.flatMap(comment => [comment, ...(comment.replies ?? [])]).flatMap(said => filesOf(said.attach))]
     return {

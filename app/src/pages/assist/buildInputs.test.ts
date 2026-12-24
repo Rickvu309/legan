@@ -17,6 +17,7 @@ const state = asState({
   ] }],
   documents: [
     doc('outline', 'Report outline', { issue: 'ADV-87', project: null }),
+    doc('copy', 'Report outline copy', { copiedFor: ['ADV-87'], project: null }),
     doc('voice', 'House style guide', { issue: null, project: null }),
     doc('plan', 'Report plan', { issue: null, project: 'report' }),
     doc('elsewhere', 'Webinar plan', { issue: null, project: 'other' }),
