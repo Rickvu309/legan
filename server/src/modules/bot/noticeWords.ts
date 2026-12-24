@@ -39,7 +39,7 @@ export function noticeText(kind: Kind, need: Need, run: RunView): string {
 
 const HIDDEN = 'Work on one of your issues'
 
-export const hiddenText = (kind: Kind): string => `${HIDDEN} ${kind === 'finished' ? 'is finished' : kind === 'failed' ? 'did not finish' : 'needs you'}. Open Legan to see it.`
+export const hiddenText = (kind: Kind): string => `${kind === 'due' ? 'One of your issues is due' : `${HIDDEN} ${kind === 'finished' ? 'is finished' : kind === 'failed' ? 'did not finish' : 'needs you'}`}. Open Legan to see it.`
 
 export function dueText(need: Need, now: Date, zone: string): string {
   const { day, said } = dueOf(need, now, zone)

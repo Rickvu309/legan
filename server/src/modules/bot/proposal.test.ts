@@ -373,6 +373,18 @@ test('a card for a document counts as someone else’s while a version of it is 
   assert.deepEqual([await clean([]), await clean(['d-1'])], [true, false])
 })
 
+test('a daily message counts as someone else’s when one of the work it names is', async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', false)
+  await c.item('ISS-2', true)
+  const id = await c.write('And now?')
+  const clean = async (key: string, items: string[]) => {
+    await c.say(key, { origin: 'outside', content: { files: [], items } })
+    return c.db.tx(async tx => (await writePrompt(tx, { records: c.records, documents: { unjudged: async () => [] } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
+  }
+  assert.deepEqual([await clean('monday', ['ISS-1']), await clean('tuesday', ['ISS-1', 'ISS-2'])], [true, false])
+})
+
 for (const [where, needs, answer] of [['stays out of', [], /^Noted, and what you proposed goes with it\./], ['is in', [{ ...need(null), title: 'Reminder job' }], /^Noted, but/]] as const) test(`after a Factory notice whose title ${where} the prompt, a short “yes” ${needs.length ? 'does not take' : 'takes'} the proposal`, async t => {
   const c = await proposing(t)
   await c.say('notice', { origin: 'outside', text: 'WO-1 Reminder job is finished.' })
