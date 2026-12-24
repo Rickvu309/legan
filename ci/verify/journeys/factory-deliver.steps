@@ -23,6 +23,22 @@ drawn
 find button ~Actions for the Claude Code account
 server agentAccounts has "state":"ready"
 shot a-second-computer
+note a kind of work set to the second account goes there and says it was the person's setting
+go /router
+drawn
+click button Issues, chats and tools: Default (Claude Code)
+click menuitemradio ~Claude Code, p•••
+find button ~Model for Issues, chats and tools
+server settings has "source":"claude/mark/
+shot a-what-goes-where of region What goes where
+go /workbench
+drawn
+click textbox Message Legan
+type [stand-in:report] Write a short note on stock counts
+press Enter
+url /workbench/
+wait run settled done
+server new agentRuns has "reason":"your_setting"
 go /projects
 drawn
 click button New project
