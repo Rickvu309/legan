@@ -26,7 +26,7 @@ const SERVES = {
   moved: { home: movedHome, login: move, logout, kept, unsent, app: move, workspace: move, file: siteFile },
   app: { home: appHome, login, logout, kept, unsent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
   hub: { home: landing, login, logout, kept, unsent, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
-  waiting: { home: move, login: move, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), app: move, workspace: move, file: move },
+  waiting: { home: move, login: moveLogin, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), app: move, workspace: move, file: move },
 }
 
 export default {
@@ -130,6 +130,13 @@ const leaveLogin = (url, path) => redirect(url, path.includes('#') ? path : path
 function move(request, env, url, at, kind) {
   return moveTo((kind === 'workspace' && elsewhere(at, url.origin, url.pathname)) || at.other, url, kind)
 }
+
+function moveLogin(request, env, url, at, kind) {
+  const failed = url.searchParams.has('here') && isTextLeft(url)
+  return failed ? redirect(url, UNSENT + '?again') : move(request, env, url, at, kind)
+}
+
+const isTextLeft = url => isUnsent(nextIn(url.searchParams.get('next'), url.origin)?.split(/[?#]/)[0])
 
 function atItsAddress(serve) {
   return (request, env, url, at, kind) => {
@@ -409,7 +416,8 @@ async function download(request, env, url) {
 async function handover(request, env, url) {
   const answer = addressOf(url, env).hub ? await proxy(request, env, url, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)).catch(() => null) : null
   if (answer && answer.status < 400) return answer
-  return redirect(url, withNext('/login?here', nextIn(url.searchParams.get('next'), url.origin)))
+  const from = isTextLeft(url) && signInAt(url.searchParams.get('app'), UNSENT, env)?.origin
+  return redirect(from || url, withNext('/login?here', nextIn(url.searchParams.get('next'), url.origin)))
 }
 
 async function proxy(request, env, url, signal) {

@@ -80,7 +80,9 @@ const server = createServer(async (req, res) => {
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://localhost:${server.address().port}`
 const oldOrigin = `http://legan.localhost:${server.address().port}`
-const taskOrigin = `http://task.legan.localhost:${server.address().port}`
+const [{ address: mainAddress }] = PRODUCTS.filter(product => product.pages === '*')
+const localOf = address => `http://${new URL(address).host.replace(/\.app$/, '.localhost')}:${server.address().port}`
+const taskOrigin = localOf(mainAddress)
 
 const lab = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname
@@ -1096,6 +1098,13 @@ async function checkMove() {
     await visit(oldOrigin + page)
     await endsAt(where, `${taskOrigin}/login?next=${encodeURIComponent(page.split('#')[0])}`)
     await signInAt('signing in at the new address', taskOrigin, email, slug)
+
+    for (const old of PRODUCTS.flatMap(product => (product.address === mainAddress ? product.oldAddresses : []))) {
+      where = `a page at ${old}, an earlier address`
+      const [same] = page.split('#')
+      await visit(localOf(old) + same)
+      await endsAt(where, taskOrigin + same, appAt(slug))
+    }
 
     where = 'another website'
     let before = ended()

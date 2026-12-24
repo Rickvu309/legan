@@ -30,7 +30,7 @@ click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has Ask the owner how many cups are enough
 note Logging out of Task names it, and staying keeps it
-address task
+address office
 go /issues
 drawn
 click button ~Workspace menu
@@ -48,7 +48,7 @@ find alertdialog 1 draft isn’t sent yet
 click button Log out and lose it
 url {site}/login
 find textbox Email address
-signed-out task
+signed-out office
 signed-out site
 unsent factory has no Ask the owner how many cups are enough
 workspace-copy factory has no Show what to reorder

@@ -9,7 +9,7 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 | Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; a timer runs `node ci/ops.mjs backup`, see section 4) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
-| Cloudflare Worker | `legan-web` on `legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
+| Cloudflare Worker | `legan-web` on `legan.app`, `office.legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
 | Lab Worker | `legan-lab` on `lab.legan.app` (custom domain), static assets from `site/dist-lab` and no Worker code, configured in `site/lab.wrangler.jsonc` |
 
@@ -97,7 +97,7 @@ Four traps:
 | The Factory's pages | Go to `factory.legan.app` | Go to `factory.legan.app` | Served |
 | Every other page of the app | Goes to `task.legan.app` | Served | Goes to `task.legan.app` |
 
-Every other app with an address of its own works like the Factory here. Before the split, `factory.legan.app` sends every page to the same page at `task.legan.app`. The Factory's pages are the ones whose first part after the workspace is in the Factory's `pages` in the product list. A test fails when a Factory route is missing there. `/api`, `/assets/app/`, `/version.json`, the install scripts and `/runner` never redirect, at any address, in any state. Connected computers keep using `legan.app`. No address fetches unsent text from another.
+Since the switch below, `office.legan.app` has the part of `task.legan.app` in this table, and `task.legan.app` sends every page there. Every other app with an address of its own works like the Factory here. Before the split, `factory.legan.app` sends every page to the same page at `task.legan.app`. The Factory's pages are the ones whose first part after the workspace is in the Factory's `pages` in the product list. A test fails when a Factory route is missing there. `/api`, `/assets/app/`, `/version.json`, the install scripts and `/runner` never redirect, at any address, in any state. Connected computers keep using `legan.app`. No address fetches unsent text from another.
 
 1. Deploy: `node ci/ops.mjs deploy`. The first deploy creates the domain `factory.legan.app` and its certificate. It waits up to 10 minutes for them, then goes on without them. A computer that asked for the address too early can remember "not found" for 30 minutes.
 2. Check the address: `node ci/ops.mjs move`. A note that nobody can save at `factory.legan.app` is expected here.
@@ -128,7 +128,7 @@ In every state both answer `/api`, `/kept`, `/app/unsent`, `/version.json`, the 
 3. At least twelve hours before the switch: `node ci/ops.mjs move next ready`. It makes the same checks and writes `back`: people stay at `task.legan.app`, and every page they open from now on knows `office.legan.app`. A tab from before this step doesn't. Logging out in such a tab after the switch ends every sign-in, but it neither asks about nor deletes text typed at `office.legan.app`. That text stays in the browser under the account that typed it: no other account sees it, and it is there again after signing in. The copy of the workspace at `office.legan.app` stays too, until another account signs in there in that browser.
 4. Switch: `node ci/ops.mjs move next on`. It waits until every answer agrees and runs the smoke check. It is a step of a release that a person starts, never of a script that runs by itself.
 5. Check: `node ci/dev.mjs live`.
-6. Release the change that makes `office.legan.app` the `address` in the product list and `task.legan.app` an old address. From then on new mail and Telegram links name it. `deploy` refuses that commit until the switch is on.
+6. Release the change that made `office.legan.app` the `address` in the product list and `task.legan.app` an old address. From then on new mail and Telegram links name it. `deploy` refuses that commit until the switch is on.
 
 To go back before step 6: `node ci/ops.mjs move next back`. Text typed at `office.legan.app` comes along to `task.legan.app`. After step 6 it refuses: first roll that release back with `node ci/ops.mjs rollback --to <the commit that was live just before step 6>`, then run it. While the pages show that the switch is on, `rollback` refuses a site or a backend that lacks `office.legan.app`, also with `--lose-new-address`.
 

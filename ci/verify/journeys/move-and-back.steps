@@ -14,16 +14,16 @@ drawn
 copy-link
 move on
 reload
-url {task}/login
+url {office}/login
 mail-later
 sign-in-here
-url {task}{path}
+url {office}{path}
 drawn
 fill textbox Title = Order more paper cups
 press Enter
 server issues has Order more paper cups
 fill textbox Leave a comment… = Ask about the large size
-unsent task has Ask about the large size
+unsent office has Ask about the large size
 move off
 address site
 open {link}
@@ -31,7 +31,7 @@ url {site}{path}
 drawn
 value textbox Title = Order more paper cups
 value textbox Leave a comment… = Ask about the large size
-unsent task has no Ask about the large size
+unsent office has no Ask about the large size
 shot moved-back
 fill textbox Title = Order the last paper cups
 press Enter
@@ -42,7 +42,7 @@ still-open
 kept-page held
 tab B
 open {link}
-url {task}{path}
+url {office}{path}
 drawn
 value textbox Leave a comment… = 
 kept-page answers
@@ -57,6 +57,6 @@ click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog ~yet
 click button ~Log out and lose
-url {task}/login
+url {office}/login
 signed-out site
-signed-out task
+signed-out office

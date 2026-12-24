@@ -3,7 +3,8 @@ import { extname, join, normalize } from 'node:path'
 import siteWorker from '../../../site/worker/index.js'
 import { serveWorker } from '../../local-site.mjs'
 import { appsIn, hostOf, placesOf } from '../../ops/release/address.mjs'
-import { nameOf, readList, settingOf } from '../../products.mjs'
+import { PRODUCTS } from '../../../site/products.js'
+import { REST, nameOf, readList, settingOf } from '../../products.mjs'
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' }
 
@@ -52,7 +53,14 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
     else delete env.SPLIT_SINCE
     return env.TASK_MOVE ?? 'never'
   }
-  const moveNext = to => (env.NEXT_ADDRESS = to)
+  const moveNext = to => {
+    const main = PRODUCTS.find(product => product.pages === REST)
+    const [before, ...older] = main.oldAddresses
+    if (!main.nextAddress && before) Object.assign(main, { address: before, nextAddress: main.address, oldAddresses: older })
+    if (to === 'off') delete env.NEXT_ADDRESS
+    else env.NEXT_ADDRESS = to
+    return to
+  }
   return { ...one, origin: env.SITE_ORIGIN, apps, move, moveNext, holdKept }
 }
 
