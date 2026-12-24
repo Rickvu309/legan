@@ -3,14 +3,14 @@ import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { LATEST_RUNNER_VERSION, setPollHold, type RunnerCommand } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
-import { closesRuns } from './store.ts'
+import { holdsRuns } from './store.ts'
 import { CLAUDE, newAccount, setup } from './testing/setup.ts'
 
 const HOLD_MS = 12_000
 const AT_ONCE_MS = 6000
 const NOTHING: unknown[] = []
 const REPO = 'github.com/acme/app'
-const BUILDER = { version: '0.2.18', commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
+const BUILDER = { commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
 const DOCUMENT = {}
 const BUILD: Partial<StartInput> = { prompt: 'Build it.', work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add the job', repository: REPO, from: null, account: 'agac_1', proxy: null } }
 
@@ -145,7 +145,8 @@ test('two computers of one account wake for each other’s runs and take only th
   assert.deepEqual(await again, [])
 })
 
-test('the runner this server gives out can close a Factory run, so none waits for a version that doesn’t exist', () => {
-  assert.ok(closesRuns(LATEST_RUNNER_VERSION))
-  for (const version of [null, '0.2.27', '0.1.99', 'x']) assert.equal(closesRuns(version), false)
+test('the runner this server gives out holds a run', () => {
+  assert.equal(holdsRuns(LATEST_RUNNER_VERSION), true)
+  assert.equal(holdsRuns('0.2.30'), true)
+  for (const version of [null, '0.2.29', '0.1.99', 'x']) assert.equal(holdsRuns(version), false)
 })

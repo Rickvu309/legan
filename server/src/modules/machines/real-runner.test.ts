@@ -57,7 +57,7 @@ test('the real runner pairs with the real backend, shows online with its agents,
   const machinesHandle = handle
 
   const claude = join(dir, 'claude')
-  writeFileSync(claude, `#!${process.execPath}\nif (process.argv.includes('--version')) console.log('2.1.0 (Claude Code)')\n`)
+  writeFileSync(claude, `#!${process.execPath}\nif (process.argv.includes('--version')) console.log('2.1.347 (Claude Code)')\n`)
   chmodSync(claude, 0o755)
   const env = { LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
@@ -82,13 +82,13 @@ test('the real runner pairs with the real backend, shows online with its agents,
   const start = cli(['start'])
   await until(async () => (await machinesHandle.get(account, config.machineId))?.status === 'online', 'the runner to come online')
   const computer = await machinesHandle.get(account, config.machineId)
-  assert.deepEqual(computer?.agents, [{ id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }])
-  assert.match(start.output(), /Agents on this computer: Claude Code 2\.1\.0/)
+  assert.deepEqual(computer?.agents, [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }])
+  assert.match(start.output(), /Agents on this computer: Claude Code 2\.1\.347/)
 
   const status = cli(['status'])
   assert.equal(await status.exited, 0, status.output())
   assert.match(status.output(), /Connected to Legan as “CI computer”\./)
-  assert.match(status.output(), /Claude Code: ready \(version 2\.1\.0\)\./)
+  assert.match(status.output(), /Claude Code: ready \(version 2\.1\.347\)\./)
   assert.match(status.output(), /Codex: not installed/)
   assert.equal(computer?.runnerVersion, LATEST_RUNNER_VERSION)
   assert.equal(computer?.updateAvailable, false)

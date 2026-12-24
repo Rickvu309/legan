@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AgentAccount, Computer } from '../../../../shared/index.ts'
 import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
 
-const claude = { id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }
+const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
 const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
 const repo = (key: string, problem?: string) => ({ key, name: key.split('/').at(-1)!, defaultBranch: 'main', host: 'github' as const, checks: [], ...(problem && { problem }) })
 const mac: Computer = {

@@ -255,11 +255,11 @@ function waitingForWork(computer: Builder | undefined): Waiting | null {
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.` })
 
 function waitingForRun(computers: readonly Computer[], run: Pick<RunRow, 'agent' | 'factory'>, machineId: MachineId | null, moved: boolean): Waiting | null {
-  const able = run.factory ? computers.filter(c => closesRuns(c.runnerVersion ?? null)) : computers
+  const able = computers.filter(c => holdsRuns(c.runnerVersion ?? null))
   const waiting = waitingFor(computers, run.agent, machineId, moved)
-  if (waiting || !run.factory || !waitingFor(able, run.agent, machineId)) return waiting
+  if (waiting || !waitingFor(able, run.agent, machineId)) return waiting
   const name = computers.find(c => c.id === machineId)?.name
-  return { cause: 'chosen_not_ready', text: `Legan on ${name ? `“${name}”` : 'your computer'} is too old for the Factory. It updates itself when it is idle, and the work begins.` }
+  return { cause: 'chosen_not_ready', text: `Legan on ${name ? `“${name}”` : 'your computer'} is too old. It updates itself when it is idle, and the work begins.` }
 }
 
 export function waitingFor(computers: readonly Computer[], agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
@@ -486,7 +486,7 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
 const CHECKS_FROM = [0, 2, 14]
-const CLOSES_FROM = [0, 2, 28]
+const RUNNER_FROM = [0, 2, 30]
 
 function isAtLeast(version: string | null, least: readonly number[]): boolean {
   const parts = version?.split('.').map(Number) ?? []
@@ -495,7 +495,7 @@ function isAtLeast(version: string | null, least: readonly number[]): boolean {
 }
 
 const keepsDrafts = (version: string | null): boolean => isAtLeast(version, CHECKS_FROM)
-export const closesRuns = (version: string | null): boolean => isAtLeast(version, CLOSES_FROM)
+export const holdsRuns = (version: string | null): boolean => isAtLeast(version, RUNNER_FROM)
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check].filter(Boolean).join('\n')
@@ -1250,6 +1250,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
         for (const row of queued.rows) {
           if (await stoppedBySwitch(tx, row)) continue
+          if (row.work === null && !holdsRuns(poll.version)) continue
           if (row.factory && !poll.closes) continue
           const grant = await grantFor(tx, row, poll.machineId)
           if (grant && 'reason' in grant) {

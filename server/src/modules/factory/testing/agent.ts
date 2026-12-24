@@ -3,7 +3,7 @@ import type { Blueprint, DecideResult, FactorySuggestion, Requirement } from '..
 import type { RunSpec } from '../../machines/index.ts'
 import { setupBuilds } from './builds.ts'
 
-export const CLOSES = { version: '0.2.28', closes: true }
+export const CLOSES = { version: '0.2.30', closes: true }
 
 export type Said = { text: string; refused: boolean }
 
