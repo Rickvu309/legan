@@ -119,9 +119,10 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, hub: hubNow } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, hub: hubNow, sources, sourcesHeld } = json()
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, hub: hubNow, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
+      if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()
       for (const run of runs.values()) {
@@ -160,7 +161,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       }
       changed()
       if (out.length) await answers.hold
-      const answer = { commands: out, ...hubNews(), ...(newest && { newestRunner: newest }) }
+      const answer = { commands: out, ...hubNews(), ...(newest && { newestRunner: newest }), ...((sourcesHeld || sources?.length) && 'sources' in me && { sources: me.sources }) }
       if (res.headersSent) return res.end(JSON.stringify(answer))
       return send(res, 200, answer)
     }

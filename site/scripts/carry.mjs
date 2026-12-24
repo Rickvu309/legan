@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { PRODUCTS } from '../products.js'
 
 export const KEEP_MS = 24 * 60 * 60 * 1000
 export const HISTORY = 20
@@ -37,7 +38,7 @@ export function hashedFiles(dist) {
   return out.sort()
 }
 
-export async function carry({ from, task = null, dist, now = Date.now(), fetch = globalThis.fetch, say = () => {} }) {
+export async function carry({ from, apps = [], dist, now = Date.now(), fetch = globalThis.fetch, say = () => {} }) {
   const own = new Set(hashedFiles(dist))
   const get = path => fetch(new URL(path, from), { redirect: 'manual' })
 
@@ -55,11 +56,12 @@ export async function carry({ from, task = null, dist, now = Date.now(), fetch =
   const open = async page => {
     const res = await get(page)
     const to = res.status >= 300 && res.status < 400 && res.headers.get('location')
-    if (!task || !to || new URL(to, from).href !== new URL(page, task).href) return res
+    const app = to && apps.find(one => new URL(to, from).href === new URL(page, one).href)
+    if (!app) return res
     try {
-      return await fetch(new URL(page, task), { redirect: 'manual' })
+      return await fetch(new URL(page, app), { redirect: 'manual' })
     } catch (error) {
-      say(`Could not read the live release's ${page} at ${task} (${error.message}): pages open during the deploy may reload`)
+      say(`Could not read the live release's ${page} at ${app} (${error.message}): pages open during the deploy may reload`)
       return res
     }
   }
@@ -125,9 +127,9 @@ export async function carry({ from, task = null, dist, now = Date.now(), fetch =
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const site = join(dirname(fileURLToPath(import.meta.url)), '..')
   const from = process.argv[2] ?? 'https://legan.app'
-  const task = JSON.parse(readFileSync(join(site, 'wrangler.jsonc'), 'utf8')).vars?.TASK_ORIGIN ?? null
+  const main = PRODUCTS.find(product => product.pages === '*')
   try {
-    await carry({ from, task, dist: join(site, 'dist'), say: line => console.log(line) })
+    await carry({ from, apps: [main.address, ...main.oldAddresses], dist: join(site, 'dist'), say: line => console.log(line) })
   } catch (error) {
     console.log(`Could not read the live release from ${from} (${error.message}). Deploying without its files: pages open during the deploy reload instead.`)
   }

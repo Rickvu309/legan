@@ -7,64 +7,64 @@ find dialog Add computer
 connect-computer
 see Claude Code is ready
 click button Done
-go /settings/connections/telegram
+go /bot/telegram
 drawn
 fill textbox Bot token = {bot-token}
 click button Connect
 see connected
 telegram-start Start in Telegram
-note Before the move, logging out ends at the login page of the old address
+note Before the move, logging out ends at the login page of legan.app
 go /workbench
 drawn
 click button ~Workspace menu
 click menuitem ~Log out
-url {old}/login
-signed-out old
-note A login page left open at the old address still sends a link to the old address, and that link asks first and signs in at the new one
+url {site}/login
+signed-out site
+note A login page left open at legan.app still sends a link to legan.app, and that link asks first and signs in at the task app's address
 move on
 mail-later
 fill textbox Email address = {email}
 click button Continue with email
 find textbox Sign-in code
-mail-link Sign in at old
+mail-link Sign in at site
 tab B
 open {link}
 find heading ~Log in as
 click button Log in
-url {new}/
+url {task}/
 drawn
-address new
-note The new address sends a link to itself
+address task
+note The task app's address sends a link to itself
 click button ~Workspace menu
 click menuitem ~Log out
-url {new}/login
-signed-out new
+url {task}/login
+signed-out task
 mail-later
 fill textbox Email address = {email}
 click button Continue with email
 find textbox Sign-in code
-mail-link Sign in at new
+mail-link Sign in at task
 tab C
 open {link}
 find heading ~Log in as
 click button Log in
-url {new}/
+url {task}/
 drawn
-note A request by email and one by Telegram come back with a link that opens at the new address
+note A request by email and one by Telegram come back with a link that opens at the task app's address
 email Oat milk note = {stand-in:report} Write a short note about oat milk
 wait run settled done
-mail-link Oat milk note at new
+mail-link Oat milk note at task
 open {link}
-url {new}{path}
+url {task}{path}
 url /issue/
 drawn
 see Oat milk note
 shot item-from-email
 telegram {stand-in:report} Write a staff note about closing time
 wait run settled done
-telegram-link Wrote at new
+telegram-link Wrote at task
 open {link}
-url {new}{path}
+url {task}{path}
 url /issue/
 drawn
 see closing time

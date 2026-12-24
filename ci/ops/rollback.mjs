@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { addressesAt, backendKnows, hostOf, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, pageProblem, readTask, siteCanSplit, unknownLine } from './release/address.mjs'
+import { addressesAt, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, pageProblem, placesOf, readApps, sendsTo, siteCanSplit, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
 import { serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
@@ -134,51 +134,50 @@ export async function run(argv, io, { now = Date.now } = {}) {
   }
 
   const { newest, missing } = newestCommit(root)
-  const { known: siteKnown, problem: siteProblem, task, factory, move } = await readTask({ root, site: siteUrl, live })
+  const { known: siteKnown, problem: siteProblem, apps, move } = await readApps({ root, site: siteUrl, live })
   let seen
   const everSplit = async () => (seen === undefined ? (seen = await splitSeen({ root, env, wrangler: config.wrangler })) : seen)
   const mayKnow = (knows, commit) => !knowsCommit(root, commit) || knows(root, commit)
-  const { task: taskAfter, factory: factoryAfter } = plans.site?.target ? addressesAt(root, plans.site.target) : { task, factory }
+  const places = placesOf(apps)
+  const appsAfter = plans.site?.target ? addressesAt(root, plans.site.target) : apps
+  const placesAfter = placesOf(appsAfter)
   const split = isSplit(move.state) && (siteKnown || isSettled(move.state) || (await everSplit()) !== false)
   if (!siteKnown) io.out(unknownLine(siteProblem))
   else if (missing) io.out(`note    ${missing}`)
-  if (task) io.out(`note    ${moveLine(move)}`)
-  const used = Boolean(task) && isUsed(move.state)
+  if (apps.length) io.out(`note    ${moveLine(move)}`)
+  const used = apps.length > 0 && isUsed(move.state)
   const lose = values['lose-new-address'] === true
   const accept = 'Pass --lose-new-address if you accept that'
-  if (task && taskAfter !== task) {
-    const lost = `site/wrangler.jsonc at ${short(plans.site.target)} lacks ${hostOf(task)}, and a deploy replaces the Worker's whole list of addresses, so ${hostOf(task)} would disappear`
-    if (['on', 'split', 'changing'].includes(move.state)) refusals.push(`${lost} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
-    else if (used && !lose) refusals.push(`${lost}, with the sign-ins and unsent text people have there. ${accept}`)
-    else io.out(`note    ${lost}`)
+  const lost = places.filter(place => !placesAfter.some(after => after.address === place.address))
+  for (const { address, app } of lost) {
+    const loss = `the product list and site/wrangler.jsonc at ${short(plans.site.target)} lack ${hostOf(address)}, and a deploy replaces the Worker's whole list of addresses, so ${hostOf(address)} would disappear`
+    if (!app.main && split) refusals.push(`${loss} while ${app.name} is served there. Run node ci/ops.mjs move on first, then this again`)
+    else if (!app.main) io.out(`note    ${loss}. Nobody is sent there now, but people who used it lose the sign-in and unsent text they have there`)
+    else if (['on', 'split', 'changing'].includes(move.state)) refusals.push(`${loss} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
+    else if (used && !lose) refusals.push(`${loss}, with the sign-ins and unsent text people have there. ${accept}`)
+    else io.out(`note    ${loss}`)
   }
-  else if (factory && factoryAfter !== factory) {
-    const lost = `site/wrangler.jsonc at ${short(plans.site.target)} lacks ${hostOf(factory)}, and a deploy replaces the Worker's whole list of addresses, so ${hostOf(factory)} would disappear`
-    if (split) refusals.push(`${lost} while the Factory is served there. Run node ci/ops.mjs move on first, then this again`)
-    else io.out(`note    ${lost}. Nobody is sent there now, but people who used it lose the sign-in and unsent text they have there`)
-  } else if (factory && split && plans.site?.target && !siteCanSplit(root, plans.site.target)) {
+  if (!lost.length && apps.length > 1 && split && plans.site?.target && !siteCanSplit(root, plans.site.target)) {
     refusals.push(`the Worker at ${short(plans.site.target)} does not know the split, so every address would serve the whole app and logging out would end only one sign-in. Run node ci/ops.mjs move on first, then this again`)
   }
-  if (task && plans.site?.target && !siteSaysRule(root, plans.site.target) && mayKnow(siteSaysRule, plans.site.live) && !values['sign-everyone-out']) {
+  if (apps.length && plans.site?.target && !siteSaysRule(root, plans.site.target) && mayKnow(siteSaysRule, plans.site.live) && !values['sign-everyone-out']) {
     if ((await everSplit()) !== false) refusals.push(`${seen ? 'a split has been on, or was begun and did not start' : 'whether a split has been on is unknown'}, and the Worker at ${short(plans.site.target)} does not tell the server where signing in happens, so the server would count nobody as signed in until a newer Worker is live. Pass --sign-everyone-out if you accept that`)
   }
-  if (task && split && plans.backend?.target && !serverKnowsRule(root, plans.backend.target) && mayKnow(serverKnowsRule, plans.backend.live)) {
+  if (apps.length && split && plans.backend?.target && !serverKnowsRule(root, plans.backend.target) && mayKnow(serverKnowsRule, plans.backend.live)) {
     refusals.push(`the backend at ${short(plans.backend.target)} does not know that only a sign-in at ${hostOf(siteUrl)} counts in the split, so old sign-ins would count again. Run node ci/ops.mjs move on first, then this again`)
   }
   for (const [name, knows] of [['backend', serverKnowsFamily], ['site', siteKnowsFamily]]) {
     const part = plans[name]
-    if (task && split && part?.target && !knows(root, part.target) && mayKnow(knows, part.live)) refusals.push(`the ${name} at ${short(part.target)} does not know whose browser it is in the split, which must hold at every address. Run node ci/ops.mjs move on first, then this again`)
+    if (apps.length && split && part?.target && !knows(root, part.target) && mayKnow(knows, part.live)) refusals.push(`the ${name} at ${short(part.target)} does not know whose browser it is in the split, which must hold at every address. Run node ci/ops.mjs move on first, then this again`)
   }
-  if (task && plans.backend?.target && !backendKnows(root, plans.backend.target, 'TASK_ORIGIN')) {
-    const lost = `the backend at ${short(plans.backend.target)} does not know TASK_ORIGIN, so nobody could save at ${hostOf(task)}`
-    if (used && !lose) refusals.push(`${lost}. ${accept}`)
-    else io.out(`note    ${lost}`)
-  }
-
-  if (factory && plans.backend?.target && !backendKnows(root, plans.backend.target, 'FACTORY_ORIGIN')) {
-    const lost = `the backend at ${short(plans.backend.target)} does not know FACTORY_ORIGIN, so nobody could save at ${hostOf(factory)}`
-    if (split) refusals.push(`${lost}. Run node ci/ops.mjs move on first, then this again`)
-    else io.out(`note    ${lost}. Nobody is sent there before the split`)
+  const kept = plans.backend?.target ? places.map(place => ({ ...place, ...backendReads(root, plans.backend.target, place) })) : []
+  for (const { address, app, setting } of kept.filter(place => !place.knows)) {
+    const loss = `the backend at ${short(plans.backend.target)} does not know ${setting ?? address}, so nobody could save at ${hostOf(address)}`
+    if (app.main) {
+      if (used && !lose) refusals.push(`${loss}. ${accept}`)
+      else io.out(`note    ${loss}`)
+    } else if (split) refusals.push(`${loss}. Run node ci/ops.mjs move on first, then this again`)
+    else io.out(`note    ${loss}. Nobody is sent there before the split`)
   }
 
   const targets = [...new Set(parts.map(name => plans[name].target))]
@@ -190,8 +189,8 @@ export async function run(argv, io, { now = Date.now } = {}) {
 
   const backend = plans.backend?.target ? plans.backend : null
   let mechanism = null
-  const keepsTask = used && !lose
-  const origins = [...(keepsTask ? [`TASK_ORIGIN=${task}`] : []), ...(keepsTask && split && factory ? [`FACTORY_ORIGIN=${factory}`] : [])]
+  const settings = used && !lose ? kept.filter(place => place.knows && place.setting && isNeeded(place, move.state)) : []
+  const origins = settings.map(({ setting, address }) => `${setting}=${address}`)
   if (backend) {
     const schema = schemaSince(root, backend.target, backend.live)
     for (const m of schema.filter(m => m.unsafe.length)) {
@@ -204,13 +203,13 @@ export async function run(argv, io, { now = Date.now } = {}) {
       const problem = backupProblem(values['backup-taken'], now(), 'the rollback crosses a migration')
       if (problem) refusals.push(problem)
     }
-    const kept = railway.deployments?.find(d => d.commit === backend.target && served(d))
-    if (keepsTask) mechanism = { kind: 'redeploy', why: `Railway's own rollback also restores old variables, and ${hostOf(task)} needs TASK_ORIGIN` }
-    else if (kept) {
-      const answer = await railwayApi(root, env, DEPLOYMENT, kept.id)
+    const past = railway.deployments?.find(d => d.commit === backend.target && served(d))
+    if (settings.length) mechanism = { kind: 'redeploy', why: `Railway's own rollback also restores old variables, and ${settings.map(({ setting, address }) => `${hostOf(address)} needs ${setting}`).join(' and ')}` }
+    else if (past) {
+      const answer = await railwayApi(root, env, DEPLOYMENT, past.id)
       const found = answer.json?.data?.deployment
-      if (found?.canRollback === true && found.projectId === RAILWAY.project) mechanism = { kind: 'railway', id: kept.id }
-      else mechanism = { kind: 'redeploy', why: found ? `Railway no longer keeps the image of deployment ${kept.id}` : `Railway did not describe deployment ${kept.id}` }
+      if (found?.canRollback === true && found.projectId === RAILWAY.project) mechanism = { kind: 'railway', id: past.id }
+      else mechanism = { kind: 'redeploy', why: found ? `Railway no longer keeps the image of deployment ${past.id}` : `Railway did not describe deployment ${past.id}` }
     } else {
       mechanism = { kind: 'redeploy', why: railway.deployments ? `no deployment in Railway's list ran ${short(backend.target)}` : `Railway's list is unreadable: ${railway.problem}` }
     }
@@ -234,6 +233,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
     if (problem) setup.push(problem)
   }
 
+  const awaited = placesAfter.filter(place => used && isNeeded(place, move.state))
   const worktrees = new Map()
   const workdir = sha => worktrees.get(sha) ?? `<worktree of ${short(sha)}>`
   const steps = {
@@ -244,11 +244,11 @@ export async function run(argv, io, { now = Date.now } = {}) {
         : 'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
       `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
       'npx --yes <wrangler pinned in that commit> deploy, in the worktree',
-      `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads${taskAfter && used ? `, and ${hostOf(taskAfter)} too` : ''}${factoryAfter && split ? `, and ${hostOf(factoryAfter)} too` : ''}`,
+      `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads${awaited.map(place => `, and ${hostOf(place.address)} too`).join('')}`,
       ...(runnerChanged ? [`wait until ${siteUrl}/runner/manifest.json answers the version in runner/package.json at ${short(sha)}`] : []),
     ],
     backend: sha => mechanism.kind === 'railway'
-      ? [`railway api deploymentRollback for deployment ${mechanism.id}, which ran ${short(sha)} (Railway restores its image and variables${task ? ', so TASK_ORIGIN is gone if it was set later' : ''})`, `wait until ${siteUrl}/api/health answers version ${short(sha)}`]
+      ? [`railway api deploymentRollback for deployment ${mechanism.id}, which ran ${short(sha)} (Railway restores its image and variables${kept.some(place => place.setting) ? `, so ${kept.flatMap(place => place.setting ?? []).join(' and ')} would be gone if set later` : ''})`, `wait until ${siteUrl}/api/health answers version ${short(sha)}`]
       : [
           `${mechanism.why}, so redeploy ${short(sha)} as deploy does`,
           `git worktree add --detach ${workdir(sha)} ${sha}`,
@@ -265,8 +265,8 @@ export async function run(argv, io, { now = Date.now } = {}) {
     : ''
   io.out(`Plan: ${order.join(', then ')}${reason}.`)
   for (const name of order) for (const line of steps[name](plans[name].target)) io.out(`  ${name.padEnd(7)}  ${line}`)
-  if (plans.backend?.target) io.out(`  saves    check that the backend accepts changes from ${[siteUrl, taskAfter, factoryAfter].filter(Boolean).map(hostOf).join(' and ')}`)
-  io.out(`  smoke    ${smokeCommand({ siteUrl, task: taskAfter, factory: factoryAfter, backend: config.backend })}`)
+  if (plans.backend?.target) io.out(`  saves    check that the backend accepts changes from ${[siteUrl, ...placesAfter.map(place => place.address)].map(hostOf).join(' and ')}`)
+  io.out(`  smoke    ${smokeCommand({ siteUrl, apps: appsAfter, backend: config.backend })}`)
   if (order.includes('site') || mechanism?.kind === 'redeploy') io.out('  cleanup  git worktree remove, for each worktree it made, also when a step fails')
   for (const line of setup) io.out(`refuse  ${line}`)
   for (const line of refusals) io.out(`refuse  ${line}`)
@@ -304,7 +304,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
         if (!(await step('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
       }
       try {
-        await carry({ from: siteUrl, task, dist: join(dir, 'site/dist'), say: line => io.out(`ok      ${line}`) })
+        await carry({ from: siteUrl, apps: apps.length ? [apps[0].address] : [], dist: join(dir, 'site/dist'), say: line => io.out(`ok      ${line}`) })
       } catch (error) {
         io.out(`note    could not read the live release (${error.message}): deploying without its files and history, so open pages reload`)
       }
@@ -319,8 +319,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
       if (!(await waitFor(`the site serves ${short(sha)} and its page loads`, async () => {
         const { site } = await readLive(siteUrl)
         if (site.commit !== sha || site.dirty || (await pageProblem(siteUrl, false))) return false
-        if (taskAfter && used && (await pageProblem(taskAfter, true))) return false
-        return !(factoryAfter && split) || !(await pageProblem(factoryAfter, true))
+        return (await Promise.all(awaited.map(place => pageProblem(place.address, true, { sendsTo: sendsTo(place, appsAfter, move.state) })))).every(problem => !problem)
       }))) return false
       return !runnerVersion || waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion)
     },

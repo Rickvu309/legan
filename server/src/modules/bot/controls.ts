@@ -136,14 +136,16 @@ const PLURAL: Record<Kind, string> = { needs_you: '“Needs you” notices', fin
 
 export const lessText = (kind: Kind, now: Mode): string => (now === 'off' ? `${PLURAL[kind]} are off now. You can turn them on again in the Bot settings.` : `${PLURAL[kind]} now come only in the morning message.`)
 
-export async function less(tx: Tx, accountId: AccountId, entryId: string, now: Date): Promise<{ kind: Kind; now: Mode; first: boolean } | null> {
+export async function less(tx: Tx, accountId: AccountId, entryId: string, now: Date): Promise<{ kind: Kind; now: Mode; first: boolean; shown: boolean } | null> {
   const person = await lockPerson(tx, accountId, now)
-  const { rows } = await tx.query<{ subkind: string; less: Mode | null }>("select subkind, content->>'less' as less from bot_entries where id = $2 and account_id = $1 and kind = 'notice'", [accountId, entryId])
-  const kind = KINDS.find(one => one === rows[0]?.subkind)
-  if (!kind) return null
-  if (rows[0]?.less) return { kind, now: rows[0].less, first: false }
+  const { rows } = await tx.query<{ kind: Kind; less: Mode | null }>('select kind, less from bot_notice_told where entry_id = $2 and account_id = $1', [accountId, entryId])
+  const [told] = rows
+  if (!told) return null
+  const { kind } = told
+  if (told.less) return { kind, now: told.less, first: false, shown: false }
   const next: Mode = person[kind] === 'at_once' ? 'morning' : 'off'
   await tx.query(`update bot_notice_people set ${kind} = $2 where account_id = $1`, [accountId, next])
-  await tx.query(`update bot_entries set content = content || jsonb_build_object('less', $3::text), changed_at = $4 where id = $2 and account_id = $1`, [accountId, entryId, next, now])
-  return { kind, now: next, first: true }
+  await tx.query('update bot_notice_told set less = $3 where entry_id = $2 and account_id = $1', [accountId, entryId, next])
+  const { rowCount } = await tx.query(`update bot_entries set content = content || jsonb_build_object('less', $3::text), changed_at = $4 where id = $2 and account_id = $1`, [accountId, entryId, next, now])
+  return { kind, now: next, first: true, shown: rowCount > 0 }
 }

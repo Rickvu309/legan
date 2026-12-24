@@ -16,8 +16,6 @@ import { ChannelsStatus as RemoteChannelsStatus, ConfirmSentence, HeldNote, Remo
 import { confirmParts } from './remoteChannels.ts'
 import './channels.css'
 
-const CRUMB = { to: '/settings/connections', label: 'Integrations' }
-
 type Kind = keyof Channels
 
 const kindsOf = (channels: Channels): Kind[] => Object.keys(channels) as Kind[]
@@ -105,7 +103,7 @@ function DemoEmail() {
     ? <><span className="s-live" />Connected</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={CRUMB} {...brand('email')} docs="email" sub={status}>
+    <Page {...brand('email')} docs="email" sub={status}>
       {!connected && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
@@ -195,7 +193,7 @@ function DemoTelegram() {
     : ch.status === 'connecting' ? <><span className="s-live off" />Waiting for code</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={CRUMB} {...brand('telegram')} docs="telegram" sub={status}>
+    <Page {...brand('telegram')} docs="telegram" sub={status}>
       {ch.status === 'not_connected' && (
         <SettingsSection className="s-section">
           <SettingsCard flush>

@@ -156,6 +156,7 @@ const PAGES = [
   ['/acme/issue/LEG-1?tab=a&q=%2F%2Fx', { out: ['app'], in: ['app'] }],
   ['/app', { out: ['app'], in: ['app', '/acme'] }],
   ['/app/issue/LEG-1?tab=a', { out: ['app'], in: ['app', '/acme/issue/LEG-1?tab=a'] }],
+  ['/app/settings/connections/email?from=mail', { out: ['app'], in: ['app', '/acme/settings/connections/email?from=mail'] }],
   ['/pricing', { out: ['missing'], in: ['missing'] }],
 ]
 

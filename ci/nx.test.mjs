@@ -12,6 +12,7 @@ import { NEVER_CACHED_IDS, tagProblems, unregisteredProblems } from './checks/nx
 import { lanes as testLanes, packageDirs } from './checks/lanes.mjs'
 import { findSeams } from './seams.mjs'
 import { CACHE_HIT_STATUSES, INSTALL_LOCK, INSTALLATION, LOCK_STAMP, MODES, REFUSED_COMMANDS, REMOTE_CACHE_ENV, RUNTIME_MODES, STRIPPED_ENV, TELEMETRY, batchPlan, ensureNx, installedFingerprint, isCacheHit, lockfileHash, nxEnv, packwerkVersion, planBatches, recordTelemetry, refusal, runNx, runNxBatch, staleLock, taskOutcomes, utcDate, withInstallLock } from './nx.mjs'
+import { LIST } from './products.mjs'
 import { closedEnv, exitCodeOf, PASSED_ENV, taskDirectory } from './nx/task.mjs'
 import { PACKWERK_BINARIES, packwerkBinary } from './nx/boundaries.mjs'
 import { readShaky, rerunFailures, rerunStateFile } from './shaky.mjs'
@@ -279,11 +280,12 @@ test('live: Nx 24 sees exactly the 10 registry projects, infers no package scrip
 
 test('onboarding: a packages/demo project registered with lane:static and a cached test is picked up by changes, test lanes, seams and ci/run.mjs static, with no edit to run.mjs, changes.mjs, seams.mjs or ci.yml', { timeout: 120_000 }, async t => {
   const dir = scratch(t)
-  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs']
+  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs', 'products.mjs']
   for (const file of RUN_FILES) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   for (const folder of ['remote', 'proof']) cpSync(join(import.meta.dirname, folder), join(dir, 'ci', folder), { recursive: true })
   for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
   for (const file of ['heavy-slot.mjs', 'retry-once.mjs']) cpSync(join(root, 'app/scripts', file), join(dir, 'app/scripts', file))
+  cpSync(join(root, LIST), join(dir, LIST), { recursive: true })
   symlinkSync(join(root, 'app/node_modules'), join(dir, 'app/node_modules'))
   write(dir, '.github/workflows/ci.yml', readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
   const demo = {
