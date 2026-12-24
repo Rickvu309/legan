@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { EVERYTHING, markGaps, pagesFor, PUBLISHED } from './published.mjs'
+import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 
 const pages = [
   { file: 'index.html', path: '/', unless: 'home', html: () => 'the present page' },
@@ -45,6 +45,13 @@ test('Privacy and Terms can open before the hub, and then say nothing about it',
     assert.match(source, /\bhub\b/i)
     assert.doesNotMatch(html, /\bhub\b|time:hubRecord/i)
   }
+})
+
+test('only the sign-in page is told that Privacy and Terms are open, and only while they are', () => {
+  const html = '<head>\n  <title>Legan</title>\n</head>'
+  assert.equal(withLegalTag('login.html', html, { legal: true }), '<head>\n  <title>Legan</title>\n  <meta name="legan-legal" content="on">\n</head>')
+  assert.equal(withLegalTag('login.html', html, { legal: false }), html)
+  for (const page of ['index.html', 'choose.html']) assert.equal(withLegalTag(page, html, { legal: true }), html)
 })
 
 test('the check build opens everything, and no Worker ships it', () => {

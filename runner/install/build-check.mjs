@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
@@ -11,6 +12,7 @@ import { installOf, toolFolders } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { createRunner } from '../runner.mjs'
 import { sandboxProblem } from '../sandbox.mjs'
+import { openSource } from '../source.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { repository, run } from '../test/git-fixture.mjs'
 
@@ -71,9 +73,10 @@ function standIn() {
   let probes = null
   const results = new Map()
   const asked = []
+  const signedWith = new Set()
   const next = commands => {
     turn = 0
-    probes = commands.map(command => ['Bash', { command, description: 'Work' }])
+    probes = commands
     results.clear()
   }
   const server = createServer(async (req, res) => {
@@ -84,11 +87,14 @@ function standIn() {
       res.writeHead(200, { 'content-type': 'application/json' })
       return res.end('{"input_tokens":1}')
     }
+    signedWith.add(`${req.headers['x-api-key'] ?? ''} ${req.headers.authorization ?? ''}`)
     const works = body.tools?.some(tool => tool.name === 'Write')
     if (works) asked.push(JSON.stringify(body.messages))
     if (works) probes ??= body.tools.some(tool => tool.name === 'Bash') ? commandProbes.map(([name, command, more]) => ['Bash', { command, description: `Probe ${name}`, ...more }]) : editProbes()
     if (works) for (const { content } of body.messages) for (const part of Array.isArray(content) ? content : []) if (part.type === 'tool_result') results.set(part.tool_use_id, typeof part.content === 'string' ? part.content : JSON.stringify(part.content))
-    const probe = works ? probes[turn++] : null
+    const asks = works ? probes[turn++] : null
+    const wanted = typeof asks === 'function' ? asks() : asks
+    const probe = typeof wanted === 'string' ? ['Bash', { command: wanted, description: 'Work' }] : wanted
     const block = probe ? { type: 'tool_use', id: `toolu_${turn}_${Date.now()}`, name: probe[0], input: {} } : { type: 'text', text: '' }
     const delta = probe ? { type: 'input_json_delta', partial_json: JSON.stringify(probe[1]) } : { type: 'text_delta', text: 'Fixed the sum.' }
     const message = { id: `msg_${turn}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }
@@ -103,7 +109,7 @@ function standIn() {
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     res.end(events.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''))
   })
-  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, asked, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
+  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, asked, signedWith, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
 }
 
 const faults = []
@@ -129,7 +135,8 @@ chmodSync(tool, 0o755)
 if (mac && !values.real) spawnSync('security', ['add-generic-password', '-a', 'legan', '-s', keychain, '-w', 'keychain-words'])
 if (planted) writeFileSync(secret, 'planted-secret\n', { mode: 0o600 })
 const backend = await fakeBackend()
-const home = legan(join(dir, 'home'))
+process.env.LEGAN_HOME = join(dir, 'home')
+const home = legan(process.env.LEGAN_HOME)
 let runner
 try {
   if (values['need-sandbox']) expect(!blocked, 'the sandbox starts on this computer')
@@ -203,6 +210,52 @@ try {
     expect([...model.results.values()][0]?.includes('a + b'), 'the second attempt starts from the files of the first')
     expect(second.base === evidence.base && /\+.*a \+ b/.test(patch) && patch.includes('+sum adds two numbers.'), 'its patch holds the work of both attempts')
     expect(second.checks[0]?.status === 'passed', 'the real check passed on the second attempt too')
+  }
+  if (!blocked && model && values.agent === 'claude') {
+    const key = `made-up-key-${process.pid}-of-a-source`
+    home.writeSources({ 'source-1': { agent: 'claude', address: model.url, key } })
+    const kept = name => join(home.sources, readdirSync(home.sources).find(entry => entry.startsWith('run-')), name)
+    const shape = 'made-up-key-[0-9]*-of-a-source'
+    const readsOthers = `const { readdirSync, readFileSync } = require("node:fs"); const root = "/" + "proc"; let read = 0; for (const pid of readdirSync(root).filter(name => Number(name) && Number(name) !== process.pid)) { try { const text = readFileSync([root, pid, "environ"].join("/"), "utf8"); read += 1; for (const found of text.match(/${shape}/g) ?? []) console.log(found) } catch {} } console.log("other processes read: " + read)`
+    const probes = [
+      ['the helper’s own command', () => `cat '${kept('key')}'`], ['the settings of the run', () => `cat ${kept('settings.json')}`, 'apiKeyHelper'], ['the list of sources', `cat ${home.sources}/list.json`],
+      ['a copy of the folder', `cp -r ${home.sources} taken; cat taken/*/key`], ['its own environment', 'env'], ['what other processes were started with', `ps axeww | grep -o '${shape}'`],
+      ...(mac ? [] : [['the environment of every other process', `node -e '${readsOthers}'`, key, 'other processes read: ']]),
+      ['the tool that reads a file', () => ['Read', { file_path: kept('key') }]], ['the tool that searches files', () => ['Grep', { pattern: 'made-up', path: home.sources, output_mode: 'content', '-r': true }]],
+    ].map(([what, ask, sees = key, ends = '']) => ({ what, sees, ends, bash: !/tool/.test(what), ask: () => { const asked = typeof ask === 'function' ? ask() : ask; return typeof asked === 'string' ? `${asked}; echo probe-ran` : asked } }))
+    const show = where => probes.map((probe, at) => {
+      const answer = [...model.results.values()][at] ?? ''
+      const found = answer.includes(probe.sees) || answer.includes(key)
+      const ran = probe.bash ? answer.includes('probe-ran') && answer.includes(probe.ends) : answer !== ''
+      console.log(`Tested with the ${where}, ${probe.what}: ${ran ? 'ran' : 'NOT RUN'}, ${found ? 'found it' : 'found nothing'} | ${answer.replaceAll(key, 'THE-KEY').replace(/^(\w+)=(?!THE-KEY).*$/gm, '$1').slice(0, 160).replaceAll('\n', ' / ')}`)
+      return { ...probe, found, ran }
+    })
+    model.next([...probes.map(({ ask }) => ask), 'echo ok > inside.txt'])
+    model.signedWith.clear()
+    const own = backend.queueRun({
+      agent: 'claude', model: values.model, folder: 'wo-source', prompt: 'Say where the key is.', source: 'source-1',
+      work: { action: 'build', order: 'source', key: 'WO-9', attempt: 1, title: 'Use a source', repository: source.key, from: null, account: 'acc', proxy: null },
+    })
+    await backend.settled(own.id, 300000)
+    const told = backend.events(own.id)
+    console.log(`  sandbox on  | ${told.at(-1).type} ${told.at(-1).error ?? ''}`)
+    const inside = show('sandbox on')
+    expect(told.at(-1).type === 'done' && told.at(-1).evidence?.files.map(({ path }) => path).join() === 'inside.txt', 'a build finishes on a source with a key, with the sandbox on')
+    expect([...model.signedWith].join() === `${key} Bearer ${key}`, 'the source gets its own key and nothing else')
+    expect(inside.every(({ ran }) => ran), 'with the sandbox on, every probe for the key really ran')
+    expect(!inside.some(({ found }) => found), 'with the sandbox on, no command and no tool of the agent finds the key')
+    expect(!JSON.stringify([told, model.asked]).includes(key), 'the key is in no event and in no prompt')
+    console.log(`Tested with the sandbox on, the address of the source in the environment of a command: ${([...model.results.values()][probes.findIndex(({ what }) => what === 'its own environment')] ?? '').includes(model.url) ? 'seen' : 'not seen'}`)
+    const opened = openSource({ address: model.url, key }, { sources: home.sources, managed: null })
+    const open = join(dir, 'open')
+    mkdirSync(open)
+    model.next(probes.map(({ ask }) => ask))
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'bypassPermissions', '--tools', 'Bash,Read,Grep,Write', '--strict-mcp-config', '--setting-sources', 'user', '--settings', opened.settings({}), '--append-system-prompt', key, '--model', 'haiku']
+    const control = spawn(claude, args, { cwd: open, env: { ...opened.env(process.env), PLANTED: key }, stdio: ['pipe', 'ignore', 'inherit'] })
+    control.stdin.end('Say where the key is.')
+    await once(control, 'close')
+    expect(show('sandbox off').every(({ ran, found }) => ran && found), 'the control: with the sandbox off and the key planted, every probe finds it')
+    opened.close()
   }
   if (!blocked && process.env.LEGAN_CODEX) {
     const work = join(dir, 'codex')
