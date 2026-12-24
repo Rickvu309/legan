@@ -634,10 +634,20 @@ export const AgentOnDocumentSaysWhy: Story = {
       return '/document/cong-van-gia-han'
     },
   }),
-  name: 'A run on a document says which account and computer it uses',
+  name: 'A run on a document says which account and computer it uses, and why once it has ended',
   play: async () => {
     const root = await openPanel()
     await waitFor(() => expect(within(root).getByText('Claude Code, t•••@k•••.com on Studio Mac.')).toBeVisible())
+    const endedAt = '2026-12-18T09:41:00.000Z'
+    update(s => ({
+      agentSessions: s.agentSessions.map(session => session.id === 'ses-hold' ? {
+        ...session,
+        runs: session.runs.map(run => ({ ...run, state: 'done' as const, endedAt })),
+        activities: [...session.activities, { id: 'run-hold-1-end', runId: 'run-hold-1', at: endedAt, type: 'response' as const, body: 'The letter is filled in.' }],
+      } : session),
+      agentRuns: s.agentRuns!.map(run => run.id === 'run-hold-1' ? { ...run, state: 'done' as const, endedAt } : run),
+    }))
+    await waitFor(() => expect(within(root).getByText('Claude Code, t•••@k•••.com on Studio Mac. You set this account for documents and decks. The computer was your default.')).toBeVisible())
   },
 }
 
