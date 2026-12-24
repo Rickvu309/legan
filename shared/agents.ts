@@ -261,6 +261,7 @@ export type Computer = {
   detailsOld?: boolean
   lookedAt?: string | null
   pausedAt?: string | null
+  atOnce?: number
   agents: ComputerAgent[]
   repos?: MachineRepository[] | null
   commands?: boolean | null

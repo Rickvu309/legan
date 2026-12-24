@@ -8,6 +8,7 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/remote
+  - app/src/lib/why
   - app/src/lib/uploads
   - app/src/shell
   - app/src/pages/settings

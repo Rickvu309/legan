@@ -590,7 +590,7 @@ test('every draft key the type of saveDraft allows has an owner, and the app and
 test('drafts are written through saveDraft alone, whose type refuses a key without an owner', () => {
   const files = readdirSync(app, { recursive: true, encoding: 'utf8' }).filter(name => /\.tsx?$/.test(name) && !/\.(test|stories)\.tsx?$/.test(name))
   const writes = files.filter(name => /composerDrafts: (?!drafts \})/.test(readFileSync(new URL(name, app), 'utf8'))).sort()
-  assert.deepEqual(writes, ['lib/remote/drafts.ts', 'lib/store.ts', 'pages/issue/data.ts'], 'write drafts with saveDraft or useDraft from lib/drafts.ts')
+  assert.deepEqual(writes, ['lib/remote/stored.ts', 'lib/store.ts', 'pages/issue/data.ts'], 'write drafts with saveDraft or useDraft from lib/drafts.ts')
 })
 
 test('after the split each app takes only its own text, and a key nobody knows is Task’s', async () => {

@@ -9,6 +9,7 @@ import { endTree, launch, resolveCommand } from './launch.mjs'
 import { leganHere } from './command.mjs'
 import { installOf, secretFiles, secretNames } from './reach.mjs'
 import { createCodexParser } from './codex-json.mjs'
+import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { newer } from './update.mjs'
 
@@ -273,10 +274,8 @@ export function invalidRun(run) {
   return null
 }
 
-export const QUESTION = 'LEGAN_QUESTION:'
-
 export function questionOf(text = '') {
-  const line = text.split('\n').map(l => l.trim()).findLast(l => l.startsWith(QUESTION))
+  const line = withoutNoQuestion(text).split('\n').map(l => l.trim()).findLast(l => l.startsWith(QUESTION))
   const question = line?.slice(QUESTION.length).trim()
   return question || null
 }

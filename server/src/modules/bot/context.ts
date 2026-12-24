@@ -20,8 +20,9 @@ export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> 
   return rows.map(row => ({ is: 'own', ...row }))
 }
 
-export async function writePrompt(tx: Tx, records: Pick<WorkspaceHandle, 'list'>, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<string> {
-  const answering = new Set(turn.answering.map(said => said.id))
+export async function writePrompt(tx: Tx, records: Pick<WorkspaceHandle, 'list'>, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<string> {
+  const answering = new Set([...turn.answering.map(said => said.id), ...turn.carried])
+  const { rows: open } = await tx.query<Own>("select 'own' as is, id, at, text from bot_entries where account_id = $1 and id = any($2) order by at, seq", [accountId, turn.carried])
   const { rows } = await tx.query<Row>(`select ${COLUMNS} from bot_entries where account_id = $1 order by at desc, seq desc limit ${RECENT}`, [accountId])
   const cards = new Set<string>()
   const wanted = [...new Set(rows.flatMap(row => (row.origin === 'outside' ? [row.item_id, ...(row.items ?? [])] : [])).filter(id => id !== null))]
@@ -45,5 +46,5 @@ export async function writePrompt(tx: Tx, records: Pick<WorkspaceHandle, 'list'>
     const card = known.get(row.item_id)
     if (card) recent.push({ is: 'card', at: row.at, ...card })
   }
-  return buildTurnPrompt({ ...turn, recent: recent.toReversed(), found: [], facts: [] }, mark)
+  return buildTurnPrompt({ ...turn, open, recent: recent.toReversed(), found: [], facts: [] }, mark)
 }

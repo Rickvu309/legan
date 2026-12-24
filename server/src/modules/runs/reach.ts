@@ -1,9 +1,12 @@
+import type { RunId } from '../../platform/index.ts'
 import type { FileMeta } from '../files/index.ts'
 import type { RunFile } from './context.ts'
 
 export type RunMode = 'chat' | 'outside' | 'work'
 
 export type FileOrigin = Pick<FileMeta, 'source' | 'outside'>
+
+export type HeldText = { named(runId: RunId, inputs: readonly RunFile[]): Promise<RunFile[]>; clean(documentId: string): Promise<boolean> }
 
 export type Given = { chat: boolean; factory: boolean; outside: boolean; allowed: boolean }
 

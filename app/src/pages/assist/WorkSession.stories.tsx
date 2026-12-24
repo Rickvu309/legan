@@ -1341,6 +1341,63 @@ export const SessionRequestedModel: Story = {
   },
 }
 
+const DESK_MAC = fixture<Computer>({ id: 'm-desk', name: 'Bàn làm việc', os: 'mac', status: 'online' })
+const chosenRun = (id: string, state: RunState, choice: AgentRun['choice']) => fixture<AgentRun>({ id, session: 'story-theme', state, agent: 'claude', machine: DESK_MAC.id, ...(choice && { choice }) })
+
+export const SessionSaysWhy: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2 })
+      update({ computers: [DESK_MAC], agentRuns: [
+        chosenRun('run-story-1', 'done', undefined),
+        chosenRun('run-story-2', 'done', { kind: 'chat', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'continues', computer: 'holds_conversation' }),
+      ] })
+      return to
+    },
+  }),
+  name: 'Session says which account and computer did the work, and why',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const folds = await t.findAllByRole('button', { name: /^Worked for/ })
+    await expect(t.queryByText(/It continued earlier work/)).toBeNull()
+    for (const fold of folds) await userEvent.click(fold)
+    await waitFor(() => expect(t.getByText('Claude Code, t•••@k•••.com on Bàn làm việc. It continued earlier work, so it kept Claude Code. The computer had the conversation.')).toBeVisible())
+    await expect(canvasElement.querySelectorAll('.ses-why')).toHaveLength(1)
+  },
+}
+
+const LONG_NAME = 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces'
+
+export const SessionRunningSaysWhyLongName: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2, live: true })
+      update({ computers: [{ ...DESK_MAC, name: LONG_NAME }], agentRuns: [chosenRun('run-story-2', 'running', { kind: 'chat', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default' })] })
+      return to
+    },
+  }),
+  name: 'Session running on a computer with a long name says which',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(`Claude Code, t•••@k•••.com on ${LONG_NAME}.`)
+    await expect(line).toBeVisible()
+    await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
+  },
+}
+
+export const IssueSessionFailedSaysWhy: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2, failed: true, issue: 'ADV-84' })
+      update({ computers: [DESK_MAC], agentRuns: [chosenRun('run-story-2', 'failed', { kind: 'chat', source: null, label: null, reason: 'default_agent', computer: 'same_source' })] })
+      return to
+    },
+  }),
+  name: 'Issue session that failed says which account and computer it had',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Claude Code on Bàn làm việc. No account was set for issues, chats and tools, so Legan chose Claude Code. The computer had this account ready.')).toBeVisible()
+  },
+}
+
 const BOTH_AGENTS: Computer = { id: 'mach-story-both', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: '2027-01-15T09:12:00.000Z', runnerVersion: '0.2.0', updateAvailable: false,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }] }
 

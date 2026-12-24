@@ -41,16 +41,16 @@ const RULE: Partial<Record<string, (computer: string) => string>> = {
   expired: computer => `you sign in to Claude Code again on ${computer}`,
   changed: computer => `you connect Claude Code on ${computer} in Settings, Computers`,
   disconnected: computer => `you connect Claude Code on ${computer} in Settings, Computers`,
-  hub_off: computer => `the hub on ${computer} is on`,
+  hub_off: computer => `the hub on ${computer} answers`,
   choose: () => 'you choose your default computer in Settings, Computers',
 }
 
 export function answersWhen(wait: Wait | null, all: readonly Seen[], triesWindows: boolean): Until | null {
+  if (!wait) return null
   const ready = readiness(all, triesWindows)
-  if (wait && (wait.computer || wait.state === 'choose' || ready.is === 'ready')) {
+  if (wait.computer || wait.state === 'choose' || ready.is === 'ready') {
     const named = wait.state === 'offline' ? all.filter(c => c.name === wait.computer).toSorted((a, b) => seenAt(b) - seenAt(a))[0] : undefined
     return { about: `waits:${wait.state}:${wait.computer ?? ''}`, until: RULE[wait.state]?.(wait.computer ?? 'your computer') ?? ANY, since: named?.lastSeenAt ? new Date(named.lastSeenAt) : null }
   }
-  if (ready.is === 'ready') return null
   return ready.is === 'off' ? { about: 'off', until: ready.until, since: ready.since } : { about: 'off', until: ANY, since: null }
 }

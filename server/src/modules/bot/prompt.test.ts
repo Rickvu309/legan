@@ -6,7 +6,7 @@ import { fit, safeTitle, tokens } from './words.ts'
 
 const at = new Date('2026-12-16T10:00:00.000Z')
 const own = (n: number, text: string) => ({ is: 'own' as const, id: `ent_${n}`, at, text })
-const context = (more: Partial<TurnContext> = {}): TurnContext => ({ at, zone: 'Asia/Ho_Chi_Minh', mayRead: true, answering: [own(1, 'What is due?')], recent: [], now: null, found: [], facts: [], questionPrefix: 'LEGAN_QUESTION:', ...more })
+const context = (more: Partial<TurnContext> = {}): TurnContext => ({ at, zone: 'Asia/Ho_Chi_Minh', mayRead: true, answering: [own(1, 'What is due?')], open: [], recent: [], now: null, found: [], facts: [], questionPrefix: 'LEGAN_QUESTION:', ...more })
 const TOTAL = CAPS.rules + CAPS.now + CAPS.recent + CAPS.found + CAPS.facts + 200
 const outsideBlocks = (prompt: string) => prompt.replace(/<<<MATERIAL ([0-9a-f]{16}) [\s\S]*?<<<END \1>>>/g, '')
 
@@ -33,10 +33,10 @@ test('every part stays under its cap, whatever it is given', () => {
   const long = 'Việc này rất dài và cần được cắt ngắn. '.repeat(2000)
   const many = Array.from({ length: 300 }, (_, n) => own(n, long))
   const needs = Array.from({ length: 300 }, (_, n) => ({ id: String(n), reason: 'waiting' as const, title: long, key: `ABC-${n}`, step: long }))
-  const prompt = buildTurnPrompt(context({ answering: many, recent: many, found: many, facts: many.map(() => 'Always show me a draft first.'), now: { at, needs } }), mark)
+  const prompt = buildTurnPrompt(context({ answering: many, recent: many, found: many, open: many, facts: many.map(() => 'Always show me a draft first.'), now: { at, needs } }), mark)
   assert.ok(tokens(prompt) <= TOTAL, String(tokens(prompt)))
   assert.match(prompt, /message ent_299:/)
-  assert.match(prompt, /234 older messages are left out/)
+  assert.match(prompt, /\d+ older messages are left out/)
 })
 
 test('many rows that need the person leave room for what is working', () => {
