@@ -295,6 +295,23 @@ test('a ready program whose account can’t be read is on, from any runner, and 
   assert.equal((await ctx.only()).state, 'signed_out')
 })
 
+test('a computer that has not checked its accounts yet adds none and changes none', async t => {
+  const ctx = await setup(t)
+  await ctx.poll(null, ctx.token, [PROGRAM])
+  assert.deepEqual([await ctx.shown(), await ctx.signIns()], [[], []])
+  await ctx.poll([claude()], ctx.token, [PROGRAM])
+  const before = await ctx.only()
+  ctx.platform.clock.advance(1000)
+  for (const agents of [[PROGRAM], [{ ...PROGRAM, problem: 'signed_out' }], []]) {
+    await ctx.poll(null, ctx.token, agents)
+    assert.deepEqual(await ctx.only(), before)
+  }
+  await ctx.poll([claude({ fingerprint: B })], ctx.token, [PROGRAM])
+  assert.equal((await ctx.only()).state, 'changed')
+  await ctx.poll(null, ctx.token, [PROGRAM])
+  assert.equal((await ctx.only()).state, 'changed')
+})
+
 test('a key that was refused once still takes other work, and a person’s account that expired takes none', async t => {
   const ctx = await setup(t)
   const expiresAt = ctx.platform.clock.now().toISOString()
@@ -331,6 +348,49 @@ test('the version of an account goes up only when the person says yes to one tha
   assert.deepEqual([await version(), await ctx.refusals()], [2, ['account_disconnected']])
   await ctx.connect(claude())
   assert.equal(await version(), 3)
+})
+
+test('after an update the same sign-in says more about itself, stays on and keeps its counter, and only a real change asks', async t => {
+  const token = claude({ method: 'oauth_token', plan: null, label: 'Token set on this computer', fingerprint: null })
+  const through = (host: string, mark: string | null) => ({ ...token, label: 'Custom address', mark, address: { host, custom: true } })
+  const plain = { ...token, mark: null, address: null }
+  const gateway = through('ai.example.net', A)
+  for (const [before, now, same] of [
+    [token, gateway, true], [token, plain, true], [gateway, token, true], [through('ai.example.net', null), gateway, true],
+    [gateway, through('ai.example.net', B), false], [through('ai.example.net', null), through('ai.example.org', null), false], [gateway, plain, false], [plain, gateway, false],
+    [claude(), claude({ mark: A, address: null }), true], [claude({ mark: A, address: null }), claude({ mark: B, address: null }), false],
+    [claude({ mark: A, address: null }), claude({ mark: A, address: { host: 'ai.example.net', custom: false } }), true],
+  ] as const) assert.equal(sameSignIn(before, now), same, `${JSON.stringify(before)} then ${JSON.stringify(now)}`)
+
+  const ctx = await setup(t)
+  const now = async () => { const [signIn] = await ctx.signIns(); return [signIn?.version, signIn?.refusal, signIn?.mark ?? null, signIn?.label] }
+  await ctx.poll([token])
+  const { id, source } = await ctx.only()
+  assert.equal(source, `${id}/1`)
+  await ctx.poll([through('ai.example.net', null)])
+  await ctx.poll([gateway])
+  assert.deepEqual(await now(), [1, null, A, 'Custom address'])
+  assert.deepEqual([(await ctx.only()).state, (await ctx.only()).source], ['ready', `claude/mark/${A}`])
+  await ctx.poll([token])
+  await ctx.poll([through('ai.example.net', null)])
+  assert.deepEqual(await now(), [1, null, A, 'Custom address'], 'a report that says less takes nothing away')
+  await ctx.poll([through('ai.example.org', B)])
+  assert.deepEqual(await now(), [1, 'account_changed', A, 'Custom address'])
+})
+
+test('a page gets the source of the account that is signed in now, also when the person disconnected or was asked about another one', async t => {
+  const ctx = await setup(t)
+  const [a, b] = [claude({ mark: A, address: null }), claude({ fingerprint: B, mark: B, address: null })]
+  const shown = async () => { const { state, source } = await ctx.only(); return [state, source] }
+  await ctx.poll([a])
+  assert.deepEqual(await shown(), ['ready', `claude/mark/${A}`])
+  await ctx.poll([b])
+  assert.deepEqual(await shown(), ['changed', `claude/mark/${B}`])
+  await ctx.poll([a])
+  assert.equal((await ctx.ask('DELETE', `/machines/${ctx.machineId}/accounts/${(await ctx.only()).id}`)).status, 204)
+  await ctx.poll([b])
+  assert.deepEqual(await shown(), ['disconnected', `claude/mark/${B}`])
+  assert.deepEqual((await ctx.signIns()).map(s => s.mark), [A], 'the rule still reads the account the person agreed to')
 })
 
 test('a computer that is paired again keeps what the person disconnected', async t => {
@@ -396,5 +456,5 @@ test('a secret or a full address in a report is dropped before it is stored, syn
   assert.match(kept, /Another sign-in method/)
   const places = { database: kept, sync: JSON.stringify(rows), answer: await refused.text(), log: JSON.stringify(ctx.platform.logs) }
   for (const [place, text] of Object.entries(places)) for (const secret of secrets) assert.ok(!text.includes(secret), `${secret} is in the ${place}`)
-  assert.deepEqual(readableAccounts([claude({ method: 'api_key', label: 'minh', plan: 'max' })]), [{ agent: 'claude', method: 'api_key', plan: null, fingerprint: null, expiresAt: null, label: 'API key' }])
+  assert.deepEqual(readableAccounts([claude({ method: 'api_key', label: 'minh', plan: 'max' })]), [{ agent: 'claude', method: 'api_key', plan: null, fingerprint: null, mark: null, expiresAt: null, label: 'API key' }])
 })

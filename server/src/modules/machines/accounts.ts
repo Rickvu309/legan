@@ -5,17 +5,18 @@ import type { AgentAccount, AgentAccountState, ComputerAgent, DetectedAccount, W
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
+import { addressSchema, CUSTOM_ADDRESS, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
 
 type SignInId = Id<'agac'>
 type Detected = DetectedAccount & { agent: 'claude' | 'codex' }
-type SignIn = Pick<DetectedAccount, 'method' | 'fingerprint'>
+type SignIn = Pick<DetectedAccount, 'method' | 'fingerprint' | 'mark' | 'address'>
 type Choice = 'on' | 'off' | 'asks'
 
-export type AccountNow = { machine: MachineId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & SignIn
-export type SignInNow = { id: string; machine: MachineId; agent: Detected['agent']; version: number; refusal: WorkFailure | null }
+export type AccountNow = { machine: MachineId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
+export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent'] }
 
 export const UNREAD = 'unread'
 
@@ -40,16 +41,20 @@ const accountSchema = z
     plan: z.enum(PLANS).nullable().catch(null),
     label: z.unknown(),
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullable().catch(null),
+    mark: markSchema,
+    address: addressSchema,
     expiresAt: z.iso.datetime().nullable(),
   })
-  .transform(({ label, ...account }): Detected => {
-    const personal = PERSONAL.has(account.method)
+  .transform(({ label, ...reported }): Detected => {
+    const personal = PERSONAL.has(reported.method)
+    const account = sharedBy({ ...reported, fingerprint: personal ? reported.fingerprint : null })
     const masked = personal && typeof label === 'string' && MASKED.test(label) ? label : null
-    return { ...account, plan: personal ? account.plan : null, fingerprint: personal ? account.fingerprint : null, label: masked ?? LABELS[account.method] ?? 'Another sign-in method' }
+    return { ...account, plan: personal ? account.plan : null, label: masked ?? (account.address?.custom ? CUSTOM_ADDRESS : LABELS[account.method] ?? 'Another sign-in method') }
   })
 
 export function readableAccounts(value: unknown): Detected[] | null {
-  if (!Array.isArray(value)) return null
+  if (value === null) return null
+  if (!Array.isArray(value)) return []
   const found = new Map<string, Detected>()
   for (const item of value.slice(0, 10)) {
     const account = accountSchema.safeParse(item)
@@ -71,12 +76,17 @@ function reportedAccounts(agents: readonly ComputerAgent[], accounts: readonly D
   return [...accounts, ...unreported]
 }
 
+const agree = (before: string | null | undefined, now: string | null | undefined) => !before || !now || before === now
+const customHost = ({ address }: SignIn) => (address?.custom ? address.host : null)
+
 export function sameSignIn(before: SignIn, now: SignIn): boolean {
   if (before.method === UNREAD || now.method === UNREAD) return true
-  return before.method === now.method && (!before.fingerprint || !now.fingerprint || before.fingerprint === now.fingerprint)
+  if (before.method !== now.method || !agree(before.fingerprint, now.fingerprint) || !agree(before.mark, now.mark)) return false
+  return before.address === undefined || now.address === undefined || customHost(before) === customHost(now)
 }
 
-const saysLess = (now: SignIn, before: SignIn) => (now.method === UNREAD && before.method !== UNREAD) || (!now.fingerprint && !!before.fingerprint)
+const saysLess = (now: SignIn, before: SignIn) =>
+  (now.method === UNREAD && before.method !== UNREAD) || (!now.fingerprint && !!before.fingerprint) || (!now.mark && !!before.mark) || (now.address === undefined && before.address !== undefined)
 
 type Standing<S> = { choice: Choice; connected: S | null }
 
@@ -160,7 +170,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     const facts = row.detected ?? row.connected
     if (!facts) return null
     return {
-      machine: row.machine_id, agent: row.agent, method: facts.method, plan: facts.plan, label: facts.label, person: personOf(row, facts), state: stateOf(row),
+      machine: row.machine_id, agent: row.agent, method: facts.method, plan: facts.plan, label: facts.label, person: personOf(row, facts), source: sourceKey({ id: row.id, version: row.version, agent: row.agent, mark: ((row.choice === 'on' && row.connected) || facts).mark }), ...(facts.address !== undefined && { address: facts.address }), state: stateOf(row),
       connectedAt: row.connected_at?.toISOString() ?? null, checkedAt: row.checked_at.toISOString(), expiresAt: facts.expiresAt,
     }
   }
@@ -231,9 +241,10 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
 
   const part: Part = {
     async reported(tx, machine: MachineRef, report) {
+      if (!report.accounts) return
       const now = clock.now()
       const { rows: before } = await tx.query<Pick<Row, 'agent' | 'detected'>>('select agent, detected from machines_accounts where machine_id = $1', [machine.machineId])
-      const found = reportedAccounts(report.agents, report.accounts ?? [], new Map(before.map(row => [row.agent, row.detected])))
+      const found = reportedAccounts(report.agents, report.accounts, new Map(before.map(row => [row.agent, row.detected])))
       for (const detected of found) {
         await tx.query(
           'insert into machines_accounts (id, account_id, machine_id, agent, checked_at) values ($1, $2, $3, $4, $5) on conflict (machine_id, agent) do nothing',
@@ -297,7 +308,10 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     sweep,
     async list(q: Queryable, owner: AccountId, machineId: MachineId | null = null): Promise<SignInNow[]> {
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
-      return rows.map(row => ({ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, refusal: refusalOf(row) }))
+      return rows.flatMap(row => {
+        const facts = row.connected ?? row.detected
+        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, refusal: refusalOf(row) }] : []
+      })
     },
     async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {
       const { rows } = await tx.query<Row>(`select ${FIELDS} where a.id = $1 and a.account_id = $2`, [id, owner])
