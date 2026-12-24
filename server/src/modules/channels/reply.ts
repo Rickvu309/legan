@@ -86,8 +86,12 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
   }
   if (run.state === 'stopped') return { text: `The work on ${item} was stopped. Reply to this message to start it again.${later}${open}`, files: [] }
   const why = run.error?.trim() ? `: ${short(run.error.trim(), 300)}` : '.'
-  return { text: `Legan could not finish ${item}${why}\n\nReply to this message to try again, or open ${item} in Legan.${later}${open}`, files: [] }
+  return { text: `Legan could not finish ${item}${atLimit(run)}${why}\n\nReply to this message to try again, or open ${item} in Legan.${later}${open}`, files: [] }
 }
+
+const LIMITS: Partial<Record<string, string>> = { five_hour: 'five-hour ', seven_day: 'weekly ', seven_day_opus: 'weekly Opus ', seven_day_sonnet: 'weekly Sonnet ' }
+
+const atLimit = ({ reason, limit }: RunView) => (reason === 'plan_limit' ? `. It stopped at your plan’s ${LIMITS[limit?.window ?? ''] ?? ''}limit` : '')
 
 const askWhatToDo = (item: string, created: boolean): string =>
   `${created ? `Legan saved this as ${item}` : `Legan added this to ${item}`} and has not started work, because your message does not say what to do. What should Legan do with it? Reply with what you want, for example “Summarise it” or “Draft an answer”.`

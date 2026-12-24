@@ -1,10 +1,11 @@
-import type { WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
+import type { PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
+import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { explainBlock, type Fix, type TargetNames, type TargetReason } from '../target/target.ts'
 import { stoppedByServer } from './stops.ts'
 
-type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'error' | 'target' | 'repository'>
+type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'target' | 'repository'>
 
 export type Failure = { title: string; text: string; command?: string; action?: NonNullable<Fix['action']>; about: string; blocks?: TargetReason }
 
@@ -32,20 +33,28 @@ const LOST: Words = n => ({
 })
 const NOT_REACHED: Words = n => ({ title: `Lost contact with ${n.computer}`, text: `Legan kept everything it had sent. Check that ${n.computer} is on, then build again.` })
 
+const WINDOWS: Partial<Record<string, string>> = { five_hour: 'five-hour ', seven_day: 'weekly ', seven_day_opus: 'weekly Opus ', seven_day_sonnet: 'weekly Sonnet ' }
+
+const atLimit = ({ window, resetsAt }: PlanLimit, error: string) => ({
+  title: `Stopped at your plan’s ${WINDOWS[window ?? ''] ?? ''}limit`,
+  text: [resetsAt && `${Date.parse(resetsAt) > Date.now() ? 'It resets' : 'It was due to reset'} ${whenText(resetsAt, { mid: true })}.`, error].filter(Boolean).join(' ') || 'Build again once it resets.',
+})
+
 const UNKNOWN = 'The build failed'
 const LINE = 160
 
 const withoutStop = (sentence: string) => sentence.replace(/\.$/, '')
 
-export function failureOf({ state, reason, error, target, repository }: Attempt): Failure | null {
+export function failureOf({ state, reason, limit, error, target, repository }: Attempt): Failure | null {
   if (state !== 'failed' && state !== 'lost') return null
   const names = {
     computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), folder: repository.split('/').at(-1) || repository,
   }
-  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' ? target.accountMachine : target.machine
+  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' ? target.accountMachine : target.machine
   const unknown = { title: UNKNOWN, text: error?.trim() || 'Legan has no reason for it. Build again.', about }
   if (state === 'lost') return { ...LOST(names, ''), about, blocks: 'machine_offline' }
   if (!reason) return unknown
+  if (reason === 'plan_limit') return { ...atLimit(limit ?? {}, error?.trim() ?? ''), about }
   if (reason === 'machine_revoked' && target.accountMachine !== target.machine) return { ...unknown, title: 'A computer this build used was removed from Legan' }
   if (reason === 'machine_offline') return { ...NOT_REACHED(names, ''), about, blocks: 'machine_offline' }
   if (reason === 'repo_unsupported') return { title: `${names.folder} on ${names.computer} isn’t a repository Legan can build`, text: error?.trim() || 'Choose another repository, then build again.', about }

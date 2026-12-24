@@ -292,6 +292,26 @@ test('a run its computer’s runner restarted under says which computer restarte
   assert.equal((await s.runs.get(accountId, spec.id))?.error, 'Claude Code exited.')
 })
 
+test('a run stopped at the plan’s limit keeps the window and the reset time beside the program’s own words, and drops what makes no sense', async () => {
+  const s = await setup()
+  const resetsAt = '2030-01-01T05:00:00.000Z'
+  for (const [more, reason, limit] of [
+    [{ reason: 'plan_limit', limit: { window: 'five_hour', resetsAt } }, 'plan_limit', { window: 'five_hour', resetsAt }],
+    [{ reason: 'plan_limit' }, 'plan_limit', {}],
+    [{ reason: 'plan_limit', limit: { window: '../Five hour', resetsAt: 'soon', more: 'x' } }, 'plan_limit', {}],
+    [{ reason: 'plan_limit', limit: 'five_hour' }, 'plan_limit', {}],
+    [{ limit: { window: 'five_hour', resetsAt } }, null, null],
+  ] as const) {
+    const { accountId, token, spec } = await claimedRun(s)
+    await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'failed', error: 'Usage limit reached.', ...more }])
+    const run = await s.runs.get(accountId, spec.id)
+    assert.deepEqual([run?.state, run?.error, run?.reason, run?.limit], ['failed', 'Usage limit reached.', reason, limit])
+    const session = await s.records.get(accountId, 'agentSessions', run?.sessionId ?? '')
+    const [shown] = (session?.data?.['runs'] ?? []) as { limit?: unknown }[]
+    assert.deepEqual(shown?.limit, limit ?? undefined)
+  }
+})
+
 test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
