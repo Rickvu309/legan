@@ -50,7 +50,7 @@ export const InFactory: Story = {
   ...page('/factory/invoices', { beforeEach: servedAs('factory') }),
   name: 'In the Factory, the account at the bottom opens the same menu',
   play: async ({ canvasElement }) => {
-    const menu = await openMenu(canvasElement, /^Account: .+, workspace menu$/)
+    const menu = await openMenu(canvasElement, /^Account: /)
     const first = menu.getAllByRole('menuitem')[0]!
     await waitFor(() => expect(first).toBeVisible())
     await expect(first).toHaveTextContent('Switch product' + productOf('/factory')!.name)

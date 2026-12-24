@@ -21,14 +21,14 @@ address factory
 go /factory
 url {factory}/
 drawn
-note The browser forgets legan.app, and Ben signs in there on the same computer
+note The browser forgets legan.app, and Ben signs in there on the same computer. Ben can only use one app, so legan.app opens it
 address old
 session-expires
 open /login?here
 find textbox Email address
 mail-later ben@verify-legan.test
 sign-in-here ben@verify-legan.test
-url {old}/
+url {new}/
 note The apps open as Ben, also when their address is typed: his own workspace, and nothing of Ann's
 address new
 open /
