@@ -33,7 +33,7 @@ test('a runner that has probed before polls at once with those agents, and the n
   home.writeState({ folders: {}, agents: CACHED })
   start()
   const machine = await backend.until(() => [...backend.machines.values()].find(m => m.polls > 0), WIDE, 'the first poll, with the probe still held')
-  assert.deepEqual(machine.agents.map(a => [a.id, a.version]), [['claude', '1.0.0']])
+  assert.deepEqual(machine.agents.map(a => [a.id, a.version]), [['claude', '2.1.319']])
   probe.open()
   await backend.until(() => machine.agents.some(a => a.version === '2.1.347'), WIDE, 'the fresh agents')
   assert.deepEqual(machine.agents.map(a => [a.id, a.version]), [['claude', '2.1.347'], ['codex', '0.177.3']])

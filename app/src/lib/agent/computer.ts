@@ -22,7 +22,7 @@ export const demoComputer = (): ThisComputer => ({
   os: 'macOS 15.2',
   worker: '0.4.2',
   agent: 'claude',
-  agents: { claude: { version: '2.1.4', state: 'ready' }, codex: { version: '0.177.3', state: 'ready', models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'] } },
+  agents: { claude: { version: '2.1.347', state: 'ready' }, codex: { version: '0.177.3', state: 'ready', models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'] } },
   enabled: { claude: true, codex: true },
   models: { claude: 'opus' },
 })
@@ -38,7 +38,7 @@ const OWN_DEFAULT: AgentModel = { value: 'default', short: 'Codex default', labe
 
 export const AGENTS: Record<AgentId, AgentSpec> = {
   claude: {
-    label: 'Claude Code', version: '2.1.4', min: '2.0.31', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
+    label: 'Claude Code', version: '2.1.347', min: '2.1.319', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
     models: [
       { value: 'opus', short: 'Opus', label: 'Claude Opus', description: 'Best for drafting and review' },
       { value: 'sonnet', short: 'Sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },

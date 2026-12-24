@@ -23,7 +23,7 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOSt
 const repo = (key: string, more: Partial<MachineRepository> = {}): MachineRepository => ({ key, name: key.split('/').at(-1)!, defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }], ...more })
 const studio = (more: Partial<Computer> = {}): Computer => ({
   id: 'mach_studio', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: ago(1), detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }], repos: [repo(PORTAL), repo('github.com/kestrel/handbook', { checks: [] })], ...more,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }], repos: [repo(PORTAL), repo('github.com/kestrel/handbook', { checks: [] })], ...more,
 })
 const box = (more: Partial<Computer> = {}): Computer => studio({ id: 'mach_box', name: 'Build box', os: 'Ubuntu 24.04', repos: [], proxy: { address: '100.64.0.7:7777', name: 'box' }, ...more })
 const account = (machine: string, more: Partial<AgentAccount> = {}): AgentAccount => ({ id: `acc-${machine}`, machine, agent: 'claude', method: 'oauth', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(9000), checkedAt: null, expiresAt: null, ...more })
@@ -56,7 +56,7 @@ export const SharedPartsStayInTheFactory: Story = {
     await waitFor(() => expect(getRoute().path).toBe(`${LIST}/mach_studio`))
     await waitFor(() => expect(main().getByText(/^This computer is yours\. You can use it in every project\./)).toBeVisible())
     await expect(leaves(), 'one computer').toEqual([])
-    await expect(main().getByText('Version 2.1.4. Ready for chats and work orders.')).toBeVisible()
+    await expect(main().getByText('Version 2.1.347. Ready for chats and work orders.')).toBeVisible()
     await expect(main().queryByText(/Ready for documents/)).toBeNull()
     main().getByRole('button', { name: 'Remove' }).scrollIntoView()
     await userEvent.click(main().getAllByRole('link', { name: 'Computers' }).at(-1)!)

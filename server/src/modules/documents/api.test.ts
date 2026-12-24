@@ -9,7 +9,7 @@ import { type AccountId, type Module } from '../../platform/index.ts'
 import { holdBack, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
-import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
@@ -20,7 +20,7 @@ import { VERSIONS_COLLECTION, versionRecordId, type DocumentVersion, type Versio
 const closers: Array<() => Promise<void>> = []
 afterEach(() => Promise.all(closers.splice(0).map(close => close())))
 
-const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
+const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 
 const p = (id: string, text: string) => ({ type: 'p', id, text })
 const BODY = [{ type: 'h', level: 1, id: 'b1', text: 'Báo cáo thuê văn phòng' }, p('b2', 'Đoạn mở đầu.')]
@@ -73,8 +73,8 @@ async function setup() {
   }
   const runner = (token: string) => {
     const auth = { authorization: `Bearer ${token}` }
-    const claim = async (runnerVersion?: string): Promise<RunSpec> => {
-      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], ...(runnerVersion && { version: runnerVersion }) }) })
+    const claim = async (runnerVersion = LATEST_RUNNER_VERSION): Promise<RunSpec> => {
+      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: runnerVersion }) })
       const commands = ((await res.json()) as { commands: RunnerCommand[] }).commands
       const run = commands.flatMap(c => (c.type === 'run' ? [c.run] : []))[0]
       if (!run) throw new Error('nothing to claim')
@@ -624,7 +624,7 @@ test('a run is asked to check its report only when files are behind it, also whe
   const file = await s.files.put(browser.accountId, { name: 'so-lieu.csv', body: new TextEncoder().encode('thang,so\n1,10\n'), source: 'upload' })
   const asksForCheck = async (start: () => Promise<unknown>, result: Record<string, string> = {}) => {
     await start()
-    const spec = await runner.claim('0.2.14')
+    const spec = await runner.claim()
     await runner.finish(spec, result)
     return spec.prompt.includes('write .legan-check.md with one line')
   }

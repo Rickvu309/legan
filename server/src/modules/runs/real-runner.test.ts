@@ -23,7 +23,7 @@ const SESSION = 'b5a0c2d4-0000-4000-8000-000000000001'
 function agentScript(calls: string): string {
   return `#!${process.execPath}
 const fs = require('node:fs')
-if (process.argv.includes('--version')) { console.log('2.1.0 (Claude Code)'); process.exit(0) }
+if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ resume, cwd: process.cwd(), pid: process.pid }) + '\\n')
 const out = m => console.log(JSON.stringify(m))

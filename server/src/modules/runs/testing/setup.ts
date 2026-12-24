@@ -9,7 +9,7 @@ import { newId, type AccountId, type MachineId, type Module, type OutboxMessage 
 import { testApp, type TestPlatformOptions } from '../../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity } from '../../identity/index.ts'
-import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
 import { runs, type RunsHandle } from '../index.ts'
 import { SETTLED_TOPICS, WAITING_TOPICS, type RunWaiting } from '../store.ts'
@@ -17,7 +17,7 @@ import { SETTLED_TOPICS, WAITING_TOPICS, type RunWaiting } from '../store.ts'
 export const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
 
-export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
+export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.341', model: 'sonnet' }
 
 export async function setup(options: TestPlatformOptions = {}) {
   await Promise.all(closers.splice(0).map(close => close()))
@@ -57,7 +57,7 @@ export async function setup(options: TestPlatformOptions = {}) {
     return (await res.json()) as { token: string; machineId: MachineId }
   }
   const poll = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE], more: object = {}): Promise<RunnerCommand[]> => {
-    const res = await request('POST', '/api/runner/poll', { token, body: { agents, running, ...more } })
+    const res = await request('POST', '/api/runner/poll', { token, body: { agents, running, version: LATEST_RUNNER_VERSION, ...more } })
     assert.equal(res.status, 200)
     return ((await res.json()) as { commands: RunnerCommand[] }).commands
   }
