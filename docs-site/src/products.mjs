@@ -25,6 +25,7 @@ export const PRODUCTS = [
   {
     "key": "factory",
     "name": "Factory",
+    "called": "the Factory",
     "icon": "project",
     "line": "Turn requirements into code with agents.",
     "address": "https://factory.legan.app",

@@ -19,7 +19,9 @@ function dice(seed: number) {
   return { chance: (p: number) => next() < p, below: (n: number) => Math.floor(next() * n), pick: <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]! }
 }
 
-export async function play(seed: number, log: (line: string) => void = () => {}): Promise<string[]> {
+type Dice = ReturnType<typeof dice>
+
+async function play(seed: number, log: (line: string) => void = () => {}, openOne: (browser: Browser, roll: Dice) => Promise<Page> = browser => browser.open()): Promise<string[]> {
   const roll = dice(seed)
   const browser = new Browser()
   const wrong: string[] = []
@@ -34,7 +36,7 @@ export async function play(seed: number, log: (line: string) => void = () => {})
     log(`${browser.clock.now} trouble with ${method} ${path}`)
     return { ...how, fail: roll.pick(path === '/auth/sign-out' ? ['refused', 'cut'] as const : ['refused', 'cut', 'answer lost'] as const) }
   }
-  const tabs = [await browser.open(), await browser.open(), ...(roll.chance(0.5) ? [await browser.open()] : [])]
+  const tabs = [await openOne(browser, roll), await openOne(browser, roll), ...(roll.chance(0.5) ? [await openOne(browser, roll)] : [])]
   await browser.clock.run(9000)
   let typed = 0
   let cutOff = false
@@ -51,7 +53,7 @@ export async function play(seed: number, log: (line: string) => void = () => {})
         log(`${browser.clock.now} signs in again`)
         browser.signInAgain(roll.chance(0.3) ? 'acct_2' : 'acct_1')
       }
-      const opened = await browser.open()
+      const opened = await openOne(browser, roll)
       tabs.push(opened)
       say(opened, 'opens')
     }
@@ -61,7 +63,7 @@ export async function play(seed: number, log: (line: string) => void = () => {})
       if (old.leaving) cutOff = true
       old.close()
       await slidesOnTheirWay(old)
-      const opened = await browser.open()
+      const opened = await openOne(browser, roll)
       tabs.push(opened)
       say(opened, 'comes up instead')
     }
@@ -138,5 +140,27 @@ export async function play(seed: number, log: (line: string) => void = () => {})
 test(`${ROUNDS} random rounds with two and three tabs lose no text without a yes and leave nothing on the device`, async () => {
   const wrong: string[] = []
   for (let seed = FROM; seed < FROM + ROUNDS; seed++) wrong.push(...(await play(seed)).map(line => `seed ${seed}: ${line}`))
+  assert.deepEqual(wrong, [])
+})
+
+const at = (name: string) => `https://${name}.legan.test`
+const SITE = 'https://legan.test'
+const TWO = { task: at('task'), factory: at('factory') }
+const LISTS = [{ apps: TWO, old: [] }, { apps: { ...TWO, router: at('router'), bot: at('bot') }, old: [] }, { apps: { ...TWO, task: at('office'), router: at('router'), bot: at('bot') }, old: [at('task')] }]
+const OLD_BUILD = env['TABS_OLD_BUILD']
+const NEW_BUILD = new URL('./', import.meta.url).href
+
+async function openAnApp(browser: Browser, roll: Dice): Promise<Page> {
+  const now = Math.min(LISTS.length - 1, Math.floor(browser.clock.now / 15_000))
+  const { apps, old } = LISTS[now]!
+  const here = roll.pick(Object.values(apps))
+  browser.tags = { 'legan-places': Object.entries(apps).map(([key, origin]) => `${key}=${origin}`).join(' '), 'legan-other-address': [SITE, apps.task, ...old].filter(origin => origin !== here).join(' ') }
+  browser.code = OLD_BUILD && !now && roll.chance(0.7) ? OLD_BUILD : NEW_BUILD
+  return browser.open(here)
+}
+
+test(`${ROUNDS} random rounds at the addresses of two to four apps, while apps open and office. is switched on, lose no text without a yes`, async () => {
+  const wrong: string[] = []
+  for (let seed = FROM; seed < FROM + ROUNDS; seed++) wrong.push(...(await play(seed, () => {}, openAnApp)).map(line => `seed ${seed}: ${line}`))
   assert.deepEqual(wrong, [])
 })

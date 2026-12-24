@@ -48,6 +48,7 @@ export function problemsIn({ site, onForEveryone, products, steps }) {
   for (const product of products) {
     const say = text => problems.push(`${product.key}: ${text}`)
     if (!product.name || !product.line) say('needs a name and a line')
+    if (product.called !== undefined && !product.called) say('called is how a sentence names it, like "the Factory"')
     for (const address of addressesOf(product)) if (!isUnderSite(address)) say(`${address} is not an address like https://office.${host}`)
     if (product.nextAddress !== undefined && product.pages !== REST) say('has a next address, and only the main product can change its address')
     if (typeof product.open !== 'boolean') say('open is not true or false')
@@ -92,7 +93,9 @@ export const PRODUCTS: readonly Product[] = ${table(products.map(({ key, name, p
 `,
   'app/src/lib/remote/owners.ts': ({ products }) => `export const REST = '${restOf(products)}'
 
-export const OWNERS = ${table(ownersOf(products))} as const
+export const OWNERS: readonly (readonly [product: string, words: readonly string[]])[] = ${table(ownersOf(products))}
+
+export const NAMES: Partial<Record<string, string>> = ${literal(Object.fromEntries(products.map(({ key, name, called = name }) => [key, called])))}
 `,
   'app/src/lib/appHost.ts': ({ products }) => `export const APP_HOST = '${new URL(products.find(product => product.pages === REST).address).host}'
 `,

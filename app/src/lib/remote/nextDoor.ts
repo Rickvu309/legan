@@ -1,6 +1,6 @@
 import type { AppState } from '../store.ts'
 import { ownerOf } from './drafts.ts'
-import { REST } from './owners.ts'
+import { NAMES, REST } from './owners.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
 import { openKept } from './takeover.ts'
@@ -8,12 +8,11 @@ import { createTabs } from './tabs.ts'
 import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 
 type Unsaved = NonNullable<AppState['leaving']>['left'][number]
-type App = NonNullable<Unsaved['app']>
 type Asks = (question: Data & { type: string }) => Promise<unknown>
 
 export type NextDoorOptions = {
-  app: App
-  here?: App | undefined
+  app: string
+  here?: string | undefined
   origin: string
   account: string
   tab: string
@@ -62,8 +61,9 @@ function locksThere(ask: Asks) {
 
 export function nextDoor({ app, here, origin, account, tab, session, named, took, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
   const channel: TabChannel = { postMessage: message => void ask({ type: 'tell', message }).catch(() => {}), onmessage: null, close() {} }
-  const kept = open(origin, { say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) })
-  const ask: Asks = question => kept.ask({ ...question, account })
+  let frame: ReturnType<typeof openKept> | null = null
+  const kept = () => (frame ??= open(origin, { say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) }))
+  const ask: Asks = question => kept().ask({ ...question, account })
   const door = locksThere(ask)
   const nothing = () => {}
   const tabs = createTabs({ account, tab, channel, locks: door.locks, session, commit: nothing, ready: async () => {}, left: () => [], watch: () => nothing, cover: nothing, ended: nothing, resume: nothing })
@@ -76,7 +76,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
   function labelled(item: Unsaved): Unsaved {
     const byKey = item.collection === 'unsent' ? ownerOf(item.id) : REST
     const owner = byKey === REST ? app : byKey
-    return owner === here ? item : { ...item, app: owner }
+    return owner === here ? item : { ...item, app: owner, where: NAMES[owner] ?? owner }
   }
 
   function itemsOf(parts: string[], value: unknown): Unsaved[] {
@@ -117,6 +117,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
 
   return {
     at: origin,
+    warm: () => void kept(),
     onChange(fn: () => void) {
       listeners.add(fn)
       const off = tabs.onChange(fn)
@@ -154,9 +155,17 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
   }
 }
 
-export function withNextDoors(own: Tabs, here: string, others: readonly NextDoor[]): Pick<Tabs, 'begin' | 'left' | 'alone' | 'leads' | 'close' | 'open' | 'stay' | 'onChange'> {
-  const sides = [{ at: here, side: own }, ...others.map(side => ({ at: side.at, side }))].sort((a, b) => (a.at < b.at ? -1 : 1)).map(({ side }) => side)
+export function withNextDoors(own: Tabs, here: string, others: NextDoor[]): Pick<Tabs, 'begin' | 'left' | 'alone' | 'leads' | 'close' | 'open' | 'stay' | 'onChange'> & { add(door: NextDoor): Promise<void> } {
+  const listeners = new Map<() => void, (() => unknown)[]>()
+  const inOrder = () => [{ at: here, side: own }, ...others.map(side => ({ at: side.at, side }))].sort((a, b) => (a.at < b.at ? -1 : 1)).map(({ side }) => side)
+  let sides = inOrder()
   return {
+    async add(door) {
+      others.push(door)
+      sides = inOrder()
+      for (const [fn, offs] of listeners) offs.push(door.onChange(fn))
+      await door.begin()
+    },
     begin: async () => { await Promise.all(sides.map(side => side.begin())) },
     left: () => [own, ...others].flatMap(side => side.left()),
     alone: () => sides.every(side => side.alone()),
@@ -165,8 +174,11 @@ export function withNextDoors(own: Tabs, here: string, others: readonly NextDoor
     open: () => { for (const side of sides) side.open() },
     stay: () => { for (const side of sides) side.stay() },
     onChange: fn => {
-      const offs = sides.map(side => side.onChange(fn))
-      return () => offs.every(off => (off(), true))
+      listeners.set(fn, sides.map(side => side.onChange(fn)))
+      return () => {
+        for (const off of listeners.get(fn) ?? []) off()
+        return listeners.delete(fn)
+      }
     },
   }
 }
