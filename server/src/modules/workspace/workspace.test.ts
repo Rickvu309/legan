@@ -477,11 +477,11 @@ test('issues and activity change on the server only through the workspace functi
   const created = await ws.createIssue(a, 'server:channels', { mutationId: 'channels:in-1:issue:ISS-1', id: 'ISS-1', issue })
   assert.equal(created.status, 'applied')
   assert.equal((await ws.createIssue(a, 'server:channels', { mutationId: 'channels:in-2:issue:ISS-1', id: 'ISS-1', issue })).status, 'conflict')
-  const entry = { issue: 'ISS-1', kind: 'comment' as const, who: null, text: 'hello', at: '2026-01-01T00:00:00.000Z', replies: [] as [], attach: [], source }
+  const entry = { issue: 'ISS-1', kind: 'comment' as const, who: null, text: 'hello', at: '2026-01-01T00:00:00.000Z', replies: [] as [], attach: [], unsent: true as const, source }
   assert.equal((await ws.addActivity(a, 'server:channels', { mutationId: 'channels:in-1:activity', id: 'act-in-1', entry })).status, 'applied')
   assert.equal((await ws.linkActivity(a, 'server:channels', { mutationId: 'channels:in-1:activity-run', id: 'act-in-1', session: 's-1', run: 'r-1' })).status, 'applied')
   assert.equal((await ws.setIssueDocument(a, 'server:documents', { mutationId: 'documents:r-1:link', id: 'ISS-1', document: 'doc-1' })).status, 'applied')
-  assert.deepEqual((await ws.get(a, 'activity', 'act-in-1'))?.data, { ...entry, session: 's-1', run: 'r-1' })
+  assert.deepEqual((await ws.get(a, 'activity', 'act-in-1'))?.data, { ...entry, unsent: null, session: 's-1', run: 'r-1' })
   assert.deepEqual((await ws.get(a, 'issues', 'ISS-1'))?.data, { ...issue, document: 'doc-1' })
   const origins = (await changesAll(ws, a)).map(c => [c.collection, c.op, c.origin])
   assert.deepEqual(origins, [['issues', 'put', 'server:channels'], ['activity', 'put', 'server:channels'], ['activity', 'patch', 'server:channels'], ['issues', 'patch', 'server:documents']])

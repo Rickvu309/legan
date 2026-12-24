@@ -86,7 +86,7 @@ export async function storeInbound(tx: Tx, conversation: BotHandle, row: Inbound
   return { id: stored.id, stored: true, status: decision.status, reason: decision.reason }
 }
 
-export type ThreadRow = { channel: string; columns: ThreadColumns; busy: string[] }
+export type ThreadRow = { channel: string; columns: ThreadColumns }
 
 type ThreadSql = {
   channel: string
@@ -96,13 +96,12 @@ type ThreadSql = {
   email_subject: string | null
   email_last_message_id: string | null
   email_references: string[]
-  busy_inbound: string[]
 }
 
-export async function saveThread(tx: Queryable, accountId: AccountId, workItemId: string, channel: string, c: ThreadColumns, busy: string[], at: Date): Promise<void> {
+export async function saveThread(tx: Queryable, accountId: AccountId, workItemId: string, channel: string, c: ThreadColumns, at: Date): Promise<void> {
   await tx.query(
-    `insert into channels_threads (account_id, work_item_id, channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, busy_inbound, updated_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    `insert into channels_threads (account_id, work_item_id, channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      on conflict (account_id, work_item_id) do update set
        channel = excluded.channel,
        chat_id = coalesce(excluded.chat_id, channels_threads.chat_id),
@@ -111,22 +110,20 @@ export async function saveThread(tx: Queryable, accountId: AccountId, workItemId
        email_subject = coalesce(channels_threads.email_subject, excluded.email_subject),
        email_last_message_id = coalesce(excluded.email_last_message_id, channels_threads.email_last_message_id),
        email_references = (select coalesce(jsonb_agg(v order by o), '[]') from (select v, min(o) o from jsonb_array_elements_text(channels_threads.email_references || excluded.email_references) with ordinality as e(v, o) group by v) d),
-       busy_inbound = case when excluded.busy_inbound = '[]' or channels_threads.busy_inbound @> excluded.busy_inbound then channels_threads.busy_inbound else channels_threads.busy_inbound || excluded.busy_inbound end,
        updated_at = excluded.updated_at`,
-    [accountId, workItemId, channel, c.chatId, c.personMessageId, c.emailTo, c.emailSubject, c.emailLastMessageId, JSON.stringify(c.emailReferences), JSON.stringify(busy), at],
+    [accountId, workItemId, channel, c.chatId, c.personMessageId, c.emailTo, c.emailSubject, c.emailLastMessageId, JSON.stringify(c.emailReferences), at],
   )
 }
 
 export async function readThread(db: Queryable, accountId: AccountId, workItemId: string): Promise<ThreadRow | null> {
   const { rows } = await db.query<ThreadSql>(
-    'select channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, busy_inbound from channels_threads where account_id = $1 and work_item_id = $2',
+    'select channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references from channels_threads where account_id = $1 and work_item_id = $2',
     [accountId, workItemId],
   )
   const row = rows[0]
   if (!row) return null
   return {
     channel: row.channel,
-    busy: row.busy_inbound,
     columns: {
       chatId: row.chat_id === null ? null : Number(row.chat_id),
       personMessageId: row.person_message_id === null ? null : Number(row.person_message_id),
@@ -136,6 +133,11 @@ export async function readThread(db: Queryable, accountId: AccountId, workItemId
       emailReferences: row.email_references,
     },
   }
+}
+
+export async function channelsAsking(db: Queryable, runId: string): Promise<string[]> {
+  const { rows } = await db.query<{ channel: string }>('select channel from channels_inbound where run_id = $1 group by channel order by max(seq) desc', [runId])
+  return rows.map(r => r.channel)
 }
 
 export async function recentThreadsInChat(db: Queryable, accountId: AccountId, channel: string, chatId: number): Promise<string[]> {

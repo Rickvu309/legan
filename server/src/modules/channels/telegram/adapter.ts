@@ -25,6 +25,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
     return {
       confirmsEveryMessage: true,
       repeats: 'files',
+      followsItem: () => false,
 
       heard: telegramHeard,
 
