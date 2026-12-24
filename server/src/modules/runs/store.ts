@@ -2649,6 +2649,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const late = sameHash(row.lease_hash, leaseToken) ? null : await db.tx(tx => openLate(tx, row, leaseToken))
     if (late ? late.end : !sameHash(row.lease_hash, leaseToken) || FINAL.has(row.state)) throw leaseLost()
     if (row.turn) throw new HttpError(409, 'chat_makes_no_files', 'A chat turn makes no files.')
+    if (isQuiet(row.work)) throw new HttpError(409, 'check_makes_no_files', 'A check of a pull request makes no files.')
     if (late) {
       const open = await db.query(`update runs_runs set late = case when $4 then late else late || jsonb_build_object('uploading', $3::text) end where id = $1 and late->>'lease' = $2 and not late ? 'end'`, [runId, late.lease, clock.now().toISOString(), draft])
       if (!open.rowCount) throw leaseLost()
