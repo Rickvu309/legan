@@ -16,13 +16,13 @@ export const secretsOf = ({ key } = {}) => typeof key === 'string' && key.length
 
 const refused = (message, reason = 'source_incomplete') => Object.assign(new Error(message), { reason })
 
-const loopback = host => host === 'localhost' || host === '[::1]' || (isIPv4(host) && host.startsWith('127.'))
+export const loopback = host => host === 'localhost' || host === '[::1]' || (isIPv4(host) && host.startsWith('127.'))
 
 const PRIVATE = new BlockList()
 for (const [net, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['100.64.0.0', 10]]) PRIVATE.addSubnet(net, bits)
 PRIVATE.addSubnet('fc00::', 7, 'ipv6')
 
-function nearby(host) {
+export function nearby(host) {
   const bare = host.replace(/^\[|\]$/g, '')
   const kind = isIP(bare)
   return kind ? PRIVATE.check(bare, `ipv${kind}`) : !bare.includes('.') || /\.(?:local|ts\.net)$/.test(bare)

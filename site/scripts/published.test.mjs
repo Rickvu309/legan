@@ -41,10 +41,16 @@ test('a part of a page waits for its own line, and nothing of it is left before'
 test('Privacy and Terms can open before the hub, and then say nothing about it', () => {
   for (const file of ['privacy.html', 'terms.html']) {
     const source = readFileSync(join(import.meta.dirname, '../src', file), 'utf8')
-    const [{ html }] = pagesFor([{ file, html: () => source }], { legal: true, hub: false }, { draft: true })
+    const [{ html }] = pagesFor([{ file, html: () => source }], { legal: true, hub: false, sources: false }, { draft: true })
     assert.match(source, /\bhub\b/i)
     assert.doesNotMatch(html, /\bhub\b|time:hubRecord/i)
   }
+})
+
+test('Privacy says nothing about an AI address you add until that is open to everyone', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const says = sources => pagesFor([{ file: 'privacy.html', html: () => source }], { legal: true, hub: true, sources }, { draft: true })[0].html.split('an AI address').length - 1
+  assert.deepEqual([says(false), says(true)], [0, 1])
 })
 
 test('only the sign-in page is told that Privacy and Terms are open, and only while they are', () => {

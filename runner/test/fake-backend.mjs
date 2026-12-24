@@ -117,11 +117,17 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return send(res, 200, grants.answer(asked))
     }
 
+    if (route === 'POST /api/runner/checks') {
+      machine.checks = [...(machine.checks ?? []), json()]
+      changed()
+      return res.writeHead(204).end()
+    }
+
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, network, hub: hubNow, sources, sourcesHeld } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, network, checking, hub: hubNow, sources, sourcesHeld } = json()
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, network, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, network, checking, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
       if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()
