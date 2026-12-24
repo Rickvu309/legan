@@ -38,7 +38,7 @@ In **Settings**, **Computers**, the computer's page shows **Shared** under **Use
 
 On the page of the computer with your code, **Accounts on your other computers** has a line for each other computer. It says that its accounts can be used, or the one thing that is in the way and on which computer. Legan takes this from what each computer last reported. It can't see a firewall or a rule in Tailscale that blocks the way.
 
-To find out for certain, press **Check connection** on that line. Your computer then connects to Legan on the other one, and the page says **Reachable** only if that computer proves to Legan that it is the right one. Otherwise the page says what is wrong and where, within 20 seconds. If nothing answers, your computer also runs `tailscale ping` once to see if the other one is there. A check starts no agent and sends no file.
+To find out for certain, press **Check connection** on that line. Your computer then connects to Legan on the other one, and the page says **Reachable** only if that computer proves to Legan that it is the right one. Otherwise the page says what is wrong and where, within 20 seconds. If nothing answers, your computer also runs `tailscale ping` once to see if the other one is there. A check starts no agent and sends no file. A failed check marks the account as one that can't be used for ten minutes at most, and for less if one of the two computers reports a change. Its result stays on the page with its time.
 
 ## What happens in a build
 

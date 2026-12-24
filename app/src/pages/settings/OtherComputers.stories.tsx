@@ -133,11 +133,12 @@ export const OtherComputersAlone: Story = {
 }
 
 const pressed = fn(async (_id: string, _holder: string, _way: string) => {})
-const connection = (state: ConnectionCheck['state'], text: string, more: Partial<OtherConnection> = {}): OtherConnection => ({ mayCheck: true, text: null, check: { state, text, at: state === 'checking' ? null : ago(0) }, ...more })
+const connection = (state: ConnectionCheck['state'], text: string, more: Partial<OtherConnection> = {}): OtherConnection => ({ mayCheck: true, text: null, check: { state, text, at: state === 'checking' ? null : ago(0), newest: true }, ...more })
 const UNCHECKED: OtherConnection = { mayCheck: true, text: null, check: null }
 const REACHES = 'Reachable. Legan on Desktop answers Laptop.'
 const BLOCKED = 'Desktop answers over Tailscale, but something blocks Laptop from Legan there: a network rule, blocked incoming connections or a firewall. Check the rules of your Tailscale network, then the firewall on Desktop.'
 const GUESS = /as far as Legan knows/
+const BLIND = /^.*Legan can’t see a firewall/
 let now: OtherComputer[] = []
 
 const checking = (title: string, first: OtherComputer, play: Story['play']): Story => {
@@ -167,6 +168,7 @@ const outcome = (title: string, state: 'reachable' | 'fails' | 'unsure', text: s
   await expect(row.querySelector('.pc-state')).toHaveTextContent(label)
   await expect(row.textContent.split(text)).toHaveLength(2)
   if (state === 'fails') await expect(c.queryByText(GUESS)).toBeNull()
+  await expect(c.queryAllByText(BLIND)).toHaveLength(state === 'unsure' ? 1 : 0)
   await expect(c.getByRole('button', { name: 'Check connection to Desktop' })).toBeEnabled()
   await expect(pressed).not.toHaveBeenCalled()
 })
@@ -180,6 +182,14 @@ export const ConnectionUnreachable: Story = outcome('Check connection, no reply 
 export const ConnectionStranger: Story = outcome('Check connection, something else answers there', 'fails', 'Something else answers at Desktop’s address. Restart Legan on Desktop. If this stays, check in Tailscale which device has that address.', 'Can’t be used')
 export const ConnectionUnsure: Story = outcome('Check connection, no proof in time', 'unsure', 'Desktop’s address answered, but it couldn’t prove in time that it’s Desktop. Try again in a minute.', 'Can be used')
 export const ConnectionExplained: Story = outcome('Check connection, the known reason is said once', 'fails', SHARES_NOT, 'Can’t be used', line('Desktop', 'sharing_off', 'other', SHARES_NOT))
+
+export const ConnectionFailedEarlier: Story = checking('Check connection, an old failure stays with its time', { ...FINE, connection: { ...UNCHECKED, check: { state: 'fails', text: BLOCKED, at: ago(20), newest: false } } }, async ({ canvasElement }) => {
+  const c = await section(canvasElement)
+  await expect(await c.findByRole('status')).toHaveTextContent(`${BLOCKED} Checked 20 minutes ago.`)
+  await expect(rowOf(c, 'Desktop').querySelector('.pc-state')).toHaveTextContent('Can be used')
+  await expect(c.getByText(GUESS)).toBeVisible()
+  await expect(c.getByText(BLIND)).toBeVisible()
+})
 
 const TOO_OLD = 'Legan on Desktop is too old to check the connection. Update Legan on Desktop.'
 
@@ -248,7 +258,7 @@ export const HubReachJoining: Story = hubStory(4)
 export const HubReachNoAccount: Story = hubStory(5)
 export const HubReachNotOpen: Story = hubStory(6)
 
-const hubConnection = (title: string, state: 'reachable' | 'fails', text: string, label: string): Story => ({
+const hubConnection = (title: string, state: 'reachable' | 'fails' | 'unsure', text: string, label: string): Story => ({
   render: () => <WithHub />,
   beforeEach: answering(async () => ({ others: [FINE], hub: { ...HUBS[0]![1], connection: connection(state, text) } })),
   name: title,
@@ -261,7 +271,8 @@ const hubConnection = (title: string, state: 'reachable' | 'fails', text: string
 })
 
 export const HubConnectionReachable: Story = hubConnection('Check connection to a hub, it answers', 'reachable', 'The hub on Desktop answers Laptop.', 'Can be used')
-export const HubConnectionKeyRemoved: Story = hubConnection('Check connection to a hub, the key was removed there', 'fails', 'The hub on Desktop doesn’t accept the key of Laptop. Choose Try again on the hub’s page to make a new key.', 'Can’t be used')
+export const HubConnectionUnsure: Story = hubConnection('Check connection to a hub, it was too busy to say', 'unsure', 'The address of the hub on Desktop answered, but the hub was too busy to say more. Try again in a minute.', 'Can be used')
+export const HubConnectionKeyRemoved: Story = hubConnection('Check connection to a hub, the key was removed there', 'fails', 'The hub on Desktop doesn’t accept the key of Laptop. On the hub’s page, choose Stop using if it’s there, then let Laptop use the hub again.', 'Can’t be used')
 
 let reads = 0
 

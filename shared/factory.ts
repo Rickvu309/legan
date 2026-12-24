@@ -521,7 +521,7 @@ export type OtherReason =
 
 export type OtherComputer = { id: string; name: string; seenAt: string | null; reason: OtherReason | null; on: 'this' | 'other' | 'both' | null; text: string; warning: string | null; connection?: OtherConnection }
 
-export type ConnectionCheck = { state: 'checking' | 'reachable' | 'fails' | 'unsure'; text: string; at: string | null }
+export type ConnectionCheck = { state: 'checking' | 'reachable' | 'fails' | 'unsure'; text: string; at: string | null; newest: boolean }
 
 export type OtherConnection = { mayCheck: boolean; text: string | null; check: ConnectionCheck | null }
 

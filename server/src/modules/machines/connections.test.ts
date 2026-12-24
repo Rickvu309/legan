@@ -7,6 +7,7 @@ import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { checkOf, connectionOf, type CheckRow, type ConnectionAsk, type ConnectionResult, type ConnectionStart, type Way } from './connections.ts'
+import { CONNECT_FROM, isBehind } from './install.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand } from './index.ts'
 import type { Side } from './network.ts'
 
@@ -20,7 +21,7 @@ const [LAPTOP, DESKTOP] = [side('Laptop'), side('Desktop')]
 const OPEN = { reason: null, text: 'As far as Legan knows.' }
 const HOLDER = 'mach_x' as MachineId
 
-const row = (way: Way, result: ConnectionResult | null): CheckRow => ({ holder_id: HOLDER, way, asked_at: NOW, result, checked_at: result && NOW })
+const row = (way: Way, result: ConnectionResult | null): CheckRow => ({ holder_id: HOLDER, way, asked_at: NOW, result, checked_at: result && NOW, unchanged: true })
 const says = (way: Way, result: ConnectionResult, reason: OtherReason | null = null) => checkOf(row(way, result), LAPTOP, DESKTOP, reason ? { reason, text: `R5 says ${reason}.` } : OPEN, NOW)
 
 const RESULTS: ConnectionResult[] = ['reachable', 'refused', 'blocked', 'unreachable', 'stranger', 'unsure', 'key']
@@ -34,6 +35,20 @@ test('each outcome has a sentence of its own that names the computer, and only o
   }
   assert.equal(says('accounts', 'stranger')?.text, 'Something else answers at Desktop’s address. Restart Legan on Desktop. If this stays, check in Tailscale which device has that address.')
   assert.equal(says('hub', 'reachable')?.text, 'The hub on Desktop answers Laptop.')
+})
+
+const newestAfter = (ms: number, unchanged = true) => {
+  const { at, state, newest } = checkOf({ ...row('accounts', 'refused'), unchanged }, LAPTOP, DESKTOP, OPEN, new Date(NOW.getTime() + ms)) ?? {}
+  assert.deepEqual([at, state], [NOW.toISOString(), 'fails'])
+  return newest
+}
+
+test('a failure is the newest word for ten minutes, and only while neither computer reported something else', () => {
+  assert.deepEqual([newestAfter(0), newestAfter(599_999), newestAfter(600_000), newestAfter(20 * 60_000), newestAfter(0, false)], [true, true, false, false, false])
+})
+
+test('no computer needs a newer Legan for the check than the newest there is', () => {
+  assert.equal(isBehind(LATEST_RUNNER_VERSION, CONNECT_FROM), false)
 })
 
 const known = (way: Way, result: ConnectionResult, reason: OtherReason) => says(way, result, reason)?.text === `R5 says ${reason}.`
@@ -51,7 +66,7 @@ test('a reason Legan knows comes first when it explains the failure, and only th
 test('a check runs for 20 seconds at most, and then the page says who did not answer', () => {
   const at = (ms: number) => checkOf(row('accounts', null), LAPTOP, DESKTOP, OPEN, new Date(NOW.getTime() + ms))
   assert.equal(at(19_999)?.state, 'checking')
-  assert.deepEqual(at(20_000), { state: 'unsure', text: 'Laptop didn’t answer in time. Try again.', at: null })
+  assert.deepEqual(at(20_000), { state: 'unsure', text: 'Laptop didn’t answer in time. Try again.', at: null, newest: true })
   assert.equal(checkOf(undefined, LAPTOP, DESKTOP, OPEN, NOW), null)
 })
 
@@ -132,7 +147,12 @@ async function setup(t: TestContext) {
   }
   const answer = async (body: object, as = laptop) => (await call('POST', '/runner/connections/answer', by(as), body)).status
   const stored = async () => (await platform.db.query('select * from machines_connection_checks')).rows
-  return { app, platform, person, call, pair, commands, poll, laptop, desktop, press, page, line, state, start, ask, redeem, answer, stored }
+  const fail = async () => {
+    const { check } = await ask()
+    assert.equal(await answer({ check, result: 'refused' }), 204)
+    assert.equal((await line())?.connection?.check?.newest, true)
+  }
+  return { fail, app, platform, person, call, pair, commands, poll, laptop, desktop, press, page, line, state, start, ask, redeem, answer, stored }
 }
 
 test('reachable needs the word that only the right computer gets, and nothing of it is kept', async t => {
@@ -149,7 +169,7 @@ test('reachable needs the word that only the right computer gets, and nothing of
   const kept = JSON.stringify(await s.stored())
   for (const secret of [ticket, word, AT]) assert.ok(!kept.includes(secret))
   assert.equal(await s.answer({ check, result: 'answered', word, mark: MARK }), 204)
-  assert.deepEqual((await s.line())?.connection?.check, { state: 'reachable', text: 'Reachable. Legan on Desktop answers Laptop.', at: s.platform.clock.now().toISOString() })
+  assert.deepEqual((await s.line())?.connection?.check, { state: 'reachable', text: 'Reachable. Legan on Desktop answers Laptop.', at: s.platform.clock.now().toISOString(), newest: true })
   assert.equal(await s.answer({ check, result: 'refused' }), 204)
   assert.equal(await s.state(), 'reachable')
   const [last] = await s.stored()
@@ -240,6 +260,47 @@ test('an ask whose poll answer got lost comes again without a press or a look, s
   assert.equal(await s.start(late.check), 403)
 })
 
+test('a computer whose Legan is too old for the check is not asked, also after a press', async t => {
+  const s = await setup(t)
+  assert.equal((await s.press()).status, 202)
+  assert.deepEqual(await s.poll(s.laptop, OLD), [])
+  assert.equal((await s.poll(s.laptop)).length, 1)
+})
+
+test('a failure stops being the newest word when either computer reports something else, also when that turns back', async t => {
+  const s = await setup(t)
+  const newest = async () => (await s.line())?.connection?.check?.newest
+  const changes: Array<[Paired, object]> = [[s.desktop, { proxy: null }], [s.desktop, { network: { ...FACTS, sharing: false } }], [s.desktop, { network: { ...FACTS, tailscale: 'stopped' } }], [s.laptop, { network: { ...FACTS, tailscale: 'stopped' } }]]
+  for (const [machine, change] of changes) {
+    await s.fail()
+    for (const same of [s.laptop, s.desktop]) await s.poll(same)
+    await s.poll(s.laptop, LATEST_RUNNER_VERSION, { proxy: null, network: { ...FACTS, sharing: false } })
+    assert.equal(await newest(), true)
+    await s.poll(machine, LATEST_RUNNER_VERSION, change)
+    await s.poll(machine)
+    const { state, text, newest: is } = (await s.line())?.connection?.check ?? {}
+    assert.deepEqual([state, is], ['fails', false])
+    assert.match(text ?? '', /^Legan isn’t running on Desktop/)
+  }
+  await s.fail()
+  s.platform.clock.advance(20 * 60_000)
+  for (const machine of [s.laptop, s.desktop]) await s.poll(machine)
+  assert.equal(await newest(), false)
+  assert.equal((await s.line())?.reason, 'no_account')
+})
+
+test('a press while the other computer is being removed leaves nothing behind', async t => {
+  const s = await setup(t)
+  let pressed: Promise<Response> | undefined
+  await s.platform.db.tx(async tx => {
+    await tx.query('update machines_computers set revoked_at = $2 where id = $1', [s.desktop.machineId, NOW])
+    pressed = Promise.resolve(s.press())
+    await new Promise(ok => setTimeout(ok, 300))
+  })
+  assert.equal((await pressed)?.status, 404)
+  assert.deepEqual(await s.stored(), [])
+})
+
 test('an ask is not repeated while the computer works on it, and one whose way is gone ends at once', async t => {
   const s = await setup(t)
   await s.press()
@@ -298,18 +359,32 @@ test('the way to a hub is asked with the join only, and the computer’s own wor
     return s.poll(s.laptop, LATEST_RUNNER_VERSION, { hub: { rev: null, state: null } })
   }
   await both()
-  const { join } = (await (await s.call('PUT', `/machines/${s.laptop.machineId}/hub`, s.person.headers, { hub: s.desktop.machineId })).json()) as { join: { id: string } }
-  await s.platform.db.query("update machines_hub_joins set state = 'joined', hash = $1, address = '100.64.0.8'", [MARK])
+  const use = async () => {
+    const { join: { id } } = (await (await s.call('PUT', `/machines/${s.laptop.machineId}/hub`, s.person.headers, { hub: s.desktop.machineId })).json()) as { join: { id: string } }
+    await s.platform.db.query("update machines_hub_joins set state = 'joined', hash = $1, address = '100.64.0.8'", [MARK])
+    return id
+  }
+  const join = await use()
   assert.deepEqual((await s.page()).hub?.connection, { mayCheck: true, text: null, check: null })
   for (const [result, words] of [['reachable', /^The hub on Desktop answers Laptop\.$/], ['key', /doesn’t accept the key of Laptop/], ['blocked', /blocks Laptop from the hub there/]] as const) {
     assert.equal((await s.press('hub')).status, 202)
     const [ask] = await both()
     assert.ok(ask)
-    assert.deepEqual(await s.start(ask.check), { way: 'hub', join: join.id })
+    assert.deepEqual(await s.start(ask.check), { way: 'hub', join })
     await s.answer({ check: ask.check, result: 'answered', word: 'x'.repeat(43), mark: MARK })
     assert.equal((await s.page()).hub?.connection?.check?.state, 'checking')
     await s.answer({ check: ask.check, result })
     assert.match((await s.page()).hub?.connection?.check?.text ?? '', words)
   }
+  const newest = async () => (await s.page()).hub?.connection?.check?.newest
+  await both()
+  assert.equal(await newest(), true)
+  await s.poll(s.desktop, OLD, { hub: { ...hub, state: null } })
+  await both()
+  assert.equal(await newest(), false)
+  assert.equal((await s.call('DELETE', `/machines/${s.laptop.machineId}/hub`, s.person.headers)).status, 204)
+  assert.deepEqual(await s.stored(), [])
+  await use()
+  assert.deepEqual((await s.page()).hub?.connection, { mayCheck: true, text: null, check: null })
   assert.equal((await s.line())?.connection?.check, null)
 })

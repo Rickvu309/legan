@@ -5,12 +5,14 @@ import { recentText } from '../../lib/when.ts'
 import { Button, Icon, SettingsCard, SettingsRow, SettingsSection, toast } from '../../design-system/index.ts'
 import { State, type DetailProps } from './computerList.tsx'
 import { useDates } from './dates.ts'
+import { allProved, failsNow, isProved } from './otherComputerChecks.ts'
 import { otherComputerCalls } from './otherComputerCalls.ts'
 import { failureOf } from './remoteChannels.ts'
 
 const NONE: Computer[] = []
 const ICON = 16
 const AGAIN_MS = 1000
+const PROVED_AGAIN_MS = 60_000
 
 const factsOf = ({ id, name, status, pausedAt, proxy, runnerVersion }: Computer) => [id, name, status, pausedAt, proxy, runnerVersion]
 const hubFactsOf = ({ machine, on, accounts, callers }: Hub, id: string) => [machine, on, accounts.map(account => [account.id, account.on]), callers.filter(caller => caller.machine === id).map(({ state, refusal }) => [state, refusal])]
@@ -35,10 +37,11 @@ function useOthers(id: string) {
     void read()
     return () => { turn.now++ }
   }, [read, changed, turn])
-  const checking = !!answer && [...answer.others, answer.hub].some(line => line?.connection?.check?.state === 'checking')
+  const lines = answer ? [...answer.others, answer.hub ?? []].flat() : []
+  const againMs = lines.some(line => line.connection?.check?.state === 'checking') ? AGAIN_MS : lines.some(isProved) ? PROVED_AGAIN_MS : null
   useEffect(() => {
     const look = () => { if (!document.hidden) void read() }
-    const timer = checking ? setInterval(look, AGAIN_MS) : undefined
+    const timer = againMs === null ? undefined : setInterval(look, againMs)
     window.addEventListener('focus', look)
     document.addEventListener('visibilitychange', look)
     return () => {
@@ -46,7 +49,7 @@ function useOthers(id: string) {
       window.removeEventListener('focus', look)
       document.removeEventListener('visibilitychange', look)
     }
-  }, [read, checking])
+  }, [read, againMs])
   const hub = hubs?.find(one => one.callers.some(({ machine }) => machine === id))?.machine
   return { answer, failed, read, hub: computers.filter(computer => computer.id === hub), waiting: computers.filter(computer => computer.id !== id) }
 }
@@ -64,7 +67,7 @@ const STATES: Partial<Record<OtherReason, { tone: 'pending' | 'neutral'; label: 
 }
 
 function StateOf({ reason, connection }: Pick<OtherComputer, 'reason' | 'connection'>) {
-  if (reason === null && connection?.check?.state !== 'fails') return <State tone="review">Can be used</State>
+  if (reason === null && !failsNow(connection?.check)) return <State tone="review">Can be used</State>
   const { tone, label } = (reason && STATES[reason]) ?? NOT_NOW
   return <State tone={tone}>{label}</State>
 }
@@ -89,8 +92,8 @@ function CheckOf({ mayCheck, text, check, target, onCheck }: OtherConnection & {
 
 function Line({ line: { name, seenAt, reason, text, warning, connection }, hub, onCheck }: { line: OtherComputer; hub: boolean; onCheck: () => Promise<void> }) {
   const d = useDates()
-  const failed = connection?.check?.state === 'fails' ? connection.check.text : null
-  const told = failed !== null && (reason === null || failed === text)
+  const check = connection?.check
+  const told = check?.state === 'fails' && (reason === null ? check.newest : check.text === text)
   return (
     <SettingsRow className="pc-detail" icon={<Icon name="computer" size={ICON} />} label={name}
       description={<>
@@ -117,7 +120,7 @@ function Reach({ title, description, couldNot, lines, waiting, failed, read, id,
   }
   if (!(lines ?? waiting).length) return null
   return (
-    <SettingsSection className="s-section" title={title} aria-busy={!lines && !failed} description={`${description} ${BLIND}`}>
+    <SettingsSection className="s-section" title={title} aria-busy={!lines && !failed} description={allProved(lines) ? description : `${description} ${BLIND}`}>
       <SettingsCard flush>
         {failed ? (
           <SettingsRow label={couldNot} description={failureOf(failed)?.message}><Button onClick={read}>Try again</Button></SettingsRow>
