@@ -34,11 +34,11 @@ function shim(bin, name, env) {
 
 const loopback = (n, block = randomInt(1, 255)) => (process.platform === 'linux' ? `127.77.${block}.${n}` : '127.0.0.1')
 
-export function makeComputer(home, { address = loopback(1), name = 'build-computer', remotes, peers = [] }) {
+export function makeComputer(home, { address = loopback(1), name = 'build-computer', remotes, peers = [], person = 'owner' }) {
   const bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const calls = join(home, 'agent-calls.jsonl')
-  const env = [`STAND_IN_HOME=${quote(home)}`, `STAND_IN_REMOTES=${quote(remotes)}`]
+  const env = [`STAND_IN_HOME=${quote(home)}`, `STAND_IN_REMOTES=${quote(remotes)}`, `STAND_IN_PERSON=${person}`]
   const at = Object.fromEntries(Object.keys(SHIMS).map(tool => [tool, shim(bin, tool, env)]))
   writeTool(home, 'tailscale', { address, name, peers })
   return {
@@ -84,7 +84,7 @@ export function makeBench(path) {
   const remotes = join(dir, 'remotes')
   const block = randomInt(1, 255)
   const names = COMPUTERS.map((name, i) => ({ name: `${name}-computer`, address: loopback(i + 1, block) }))
-  const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { ...names[i], remotes, peers: names.filter((_, other) => other !== i) })]))
+  const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { ...names[i], remotes, person: i === 0 ? 'owner' : 'partner', peers: names.filter((_, other) => other !== i) })]))
   return { dir, ...makeRepository(dir, { ssh: join(dir, 'build/bin/ssh') }), computers }
 }
 

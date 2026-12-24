@@ -7,11 +7,12 @@ import { decks } from '../decks/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
-import { runs, type RunView } from '../runs/index.ts'
+import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
-import { documents } from './index.ts'
+import { documents, type DocumentsHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { TOOLS } from './tools.ts'
+import type { VersionSummary } from './versions.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 
@@ -32,12 +33,12 @@ async function runOf(res: Response): Promise<RunView> {
 }
 
 async function setup({ router = true, ...options }: { on?: boolean; router?: boolean } = {}) {
-  let handles: { records: WorkspaceHandle; machines: MachinesHandle; files: FilesHandle } | undefined
+  let handles: { records: WorkspaceHandle; machines: MachinesHandle; files: FilesHandle; runs: RunsHandle; documents: DocumentsHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      handles = { records: use(workspace), machines: use(machines), files: use(files) }
+      handles = { records: use(workspace), machines: use(machines), files: use(files), runs: use(runs), documents: use(documents) }
       return {}
     },
   }
@@ -91,11 +92,23 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
     return (await app.request(`/api/runner/runs/${spec.id}/inputs/${file?.fileId}`, { headers: auth })).text()
   }
   const documentOf = async (id: string) => (await h.records.get<string>(browser.accountId, 'documents', id))?.data ?? null
+  const versionsOf = async (id: string) => ((await (await get(`/api/documents/${id}/versions`)).json()) as { versions: VersionSummary[] }).versions
+  const outcome = (runId: string) => h.documents.agentOutcome(browser.accountId, runId)
+  const seen = (runId: string) => h.runs.get(browser.accountId, runId as RunView['id'])
+  const comments = async () => (await h.records.list(browser.accountId, 'activity')).map((record): Record<string, unknown> => record.data ?? {})
+  const deckCall = async (spec: RunSpec, name: string, args: Record<string, unknown> = {}) => {
+    const res = await app.request('/api/decks/tools', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${spec.tools?.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    return res.text()
+  }
   const count = async () => (await h.records.list(browser.accountId, 'agentRuns')).length
   await put('documentGuidelines', 'answer-first', { name: 'Answer first', text: 'State the conclusion first.' })
   await put('documentTemplates', 'consulting-memo', MEMO_TEMPLATE)
   await put('documentTemplates', 'dt-offer', OFFER)
-  return { platform, post, get, put, ask, start, claim, report, finish, upload, read, documentOf, count, close: () => platform.close() }
+  return { platform, post, get, put, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, deckCall, count, close: () => platform.close() }
 }
 
 const s = await setup()
@@ -290,3 +303,116 @@ for (const router of [true, false]) {
     }
   })
 }
+
+const FOUND = { says: 'Confirm the 6 March handover.', where: 'Next steps', source: 'Mai’s message, 12 Jan', quote: 'We can deliver by 6 March.' }
+const memo = async (saved: Record<string, string>, more: Record<string, unknown> = {}) => {
+  const run = await s.start({ id: 'client-memo' }, 'Reader: Board', more)
+  const spec = await s.claim(run.id)
+  await s.finish(spec, { 'report.md': '# Memo\n\nDone.\n', ...saved })
+  return { run, spec, id: `doc-${run.id}` }
+}
+const checksOf = async (id: string) => (await s.versionsOf(id)).map(version => version.checks)
+
+test('the run is told to save the check list, and the list is stored with its version, in the versions list and in the run’s outcome', async () => {
+  await s.put('issues', 'OPS-1', { title: 'Plan the move' })
+  const { run, spec, id } = await memo({ 'checks.json': JSON.stringify({ checks: [FOUND, { says: 'Who pays for the move?', source: 'Not in the thread' }] }) }, { issueId: 'OPS-1' })
+  assert.match(parts(spec).rules, /as checks\.json in this folder: \{ "checks": \[\{ "says": /)
+  const checks = { ran: true, entries: [FOUND, { says: 'Who pays for the move?', where: '', source: 'Not in the thread', quote: '' }] }
+  assert.deepEqual(await checksOf(id), [checks])
+  assert.deepEqual((await s.outcome(run.id))?.results, [{ document: id, version: 1, applied: true, file: null, checks }])
+})
+
+test('with no list or one that cannot be read the check did not run; an empty list found nothing', async () => {
+  const unread = { ran: false }
+  for (const [saved, checks] of [
+    [{}, unread],
+    [{ 'checks.json': '{ not json' }, unread],
+    [{ 'checks.json': '[]' }, unread],
+    [{ 'checks.json': JSON.stringify({ checks: [{ says: 'No source' }] }) }, unread],
+    [{ 'checks.json': JSON.stringify({ checks: [], pad: 'x'.repeat(200_000) }) }, unread],
+    [{ 'checks.json': JSON.stringify({ checks: [] }) }, { ran: true, entries: [] }],
+  ] as [Record<string, string>, unknown][]) {
+    const { id } = await memo(saved)
+    assert.deepEqual(await checksOf(id), [checks], JSON.stringify(saved).slice(0, 80))
+  }
+})
+
+test('wrong entries and those past thirty are dropped, long text is cut, and markup or a link stays plain text', async () => {
+  const markup = '<img src=x onerror=alert(1)> [pay](https://evil.example)'
+  const listed = [null, 'text', { says: 5, source: 'x' }, { says: ' ', source: 'x' }, { says: `${markup}\n\u202Enext`, source: 'x'.repeat(900), where: ['a'], quote: 'q'.repeat(5_000) }, ...Array.from({ length: 40 }, (_, i) => ({ says: `Point ${i}`, source: 'Page 1' }))]
+  const { id } = await memo({ 'checks.json': JSON.stringify({ checks: listed }) })
+  const [checks] = await checksOf(id)
+  assert.ok(checks?.ran)
+  assert.equal(checks.entries.length, 30)
+  const [first] = checks.entries
+  assert.equal(first?.says, `${markup} next`)
+  assert.deepEqual([first?.where, first?.source.length, first?.quote.length], ['', 300, 600])
+  assert.equal(checks.entries[29]?.says, 'Point 28')
+})
+
+test('checks.json is kept out of the run’s result files, the comment on the work item and the Word file; a run with no tool keeps its own', async () => {
+  await s.put('issues', 'OPS-2', { title: 'Handover' })
+  const list = { 'checks.json': JSON.stringify({ checks: [FOUND] }) }
+  const { run, id } = await memo(list, { issueId: 'OPS-2' })
+  const done = await s.seen(run.id)
+  assert.deepEqual([done?.files.map(file => file.path), done?.toolFile?.path], [['report.md'], 'checks.json'])
+  const attached = async (runId: string) => (await s.comments()).filter(entry => entry['run'] === runId).flatMap(entry => (entry['attach'] as { path: string }[]).map(file => file.path))
+  assert.deepEqual(await attached(run.id), ['report.md'])
+  const word = await JSZip.loadAsync(await (await s.get(`/api/documents/${id}/export`)).arrayBuffer())
+  for (const file of Object.values(word.files)) assert.doesNotMatch(await file.async('string'), /Confirm the 6 March handover|checks\.json/, file.name)
+
+  await s.put('issues', 'OPS-3', { title: 'Script' })
+  const own = await s.start(null, 'Write checks.json for the build', { issueId: 'OPS-3' })
+  await s.finish(await s.claim(own.id), list)
+  const kept = await s.seen(own.id)
+  assert.deepEqual([kept?.files.map(file => file.path), kept?.toolFile], [['checks.json'], null])
+  assert.deepEqual(await attached(own.id), ['checks.json'])
+})
+
+test('a later version, made by hand or by a follow-up, has no list, and the first keeps its own', async () => {
+  const { id } = await memo({ 'checks.json': JSON.stringify({ checks: [FOUND] }) }, { sessionId: 'ses-later' })
+  const res = await s.post(`/api/documents/${id}/save`, { requestId: 'by-hand', baseRev: 1, body: [{ type: 'p', id: 'h1', text: 'By hand.' }] })
+  assert.equal(res.status, 200, await res.clone().text())
+  const later = await s.start(null, 'Shorter', { sessionId: 'ses-later' })
+  const next = await s.claim(later.id)
+  assert.match(next.prompt, /report\.md/)
+  assert.doesNotMatch(JSON.stringify(next), /checks\.json/)
+  await s.finish(next, { 'report.md': 'Shorter.\n', 'checks.json': JSON.stringify({ checks: [FOUND] }) })
+  assert.deepEqual(await checksOf(id), [null, null, { ran: true, entries: [FOUND] }])
+})
+
+test('a deck keeps its list with either engine, and neither PowerPoint file holds it', async t => {
+  const plain = await setup({ on: false })
+  t.after(() => plain.close())
+  const list = { 'checks.json': JSON.stringify({ checks: [{ ...FOUND, where: 'Slide 1' }] }) }
+  for (const [on, saved] of [[s, {}], [plain, { 'deck.json': JSON.stringify({ slides: [{ layout: 'title', title: 'Occupancy beat the target' }] }) }]] as const) {
+    const run = await on.start({ id: 'board-deck' }, 'Number of slides: 1')
+    const spec = await on.claim(run.id)
+    if (spec.tools) {
+      const deck = /\\?"deck\\?":\s*\\?"([^"\\]+)/.exec(await on.deckCall(spec, 'airdesign_get_app_state'))?.[1]
+      assert.ok(deck)
+      await on.deckCall(spec, 'airdesign_execute', { deck, script: 'update({ target: "s:4", text: "Occupancy beat the target" })' })
+    }
+    await on.finish(spec, { ...saved, ...list })
+    const id = `deck-${run.id}`
+    assert.deepEqual((await on.versionsOf(id)).map(version => version.checks), [{ ran: true, entries: [{ ...FOUND, where: 'Slide 1' }] }])
+    const file = await JSZip.loadAsync(await (await on.get(`/api/documents/${id}/export`)).arrayBuffer())
+    const slides = Object.values(file.files).filter(part => part.name.endsWith('.xml'))
+    assert.ok(slides.length > 0)
+    for (const part of slides) assert.doesNotMatch(await part.async('string'), /Confirm the 6 March handover|checks\.json/, part.name)
+  }
+})
+
+test('a follow-up that writes the list again shows it nowhere, and its version has none', async () => {
+  await s.put('issues', 'OPS-9', { title: 'Follow the handover' })
+  const { run, id } = await memo({ 'checks.json': JSON.stringify({ checks: [FOUND] }) }, { issueId: 'OPS-9', sessionId: 'ses-again' })
+  const follow = await s.start(null, 'Shorter, please', { issueId: 'OPS-9', sessionId: 'ses-again' })
+  assert.equal(follow.tool, null)
+  await s.finish(await s.claim(follow.id), { 'report.md': 'Shorter.\n', 'notes.txt': 'Kept', 'checks.json': JSON.stringify({ checks: [] }) })
+  const done = await s.seen(follow.id)
+  assert.deepEqual([done?.files.map(file => file.path).toSorted(), done?.toolFile?.path], [['notes.txt', 'report.md'], 'checks.json'])
+  const comment = (await s.comments()).find(entry => entry['run'] === follow.id && Array.isArray(entry['attach']) && entry['kind'] === 'comment')
+  assert.deepEqual((comment?.['attach'] as { path: string }[] | undefined)?.map(file => file.path).toSorted(), ['notes.txt', 'report.md'])
+  assert.deepEqual((await s.versionsOf(id)).map(version => [version.run, version.checks]), [[follow.id, null], [run.id, { ran: true, entries: [FOUND] }]])
+  assert.deepEqual((await s.outcome(follow.id))?.results.map(result => [result.version, result.checks]), [[2, null]])
+})

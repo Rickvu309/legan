@@ -13,13 +13,19 @@ import { createAsks } from './asks.ts'
 import { standIn } from './standIn.ts'
 import { filledIn, lastTarget, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
-const asks = createAsks(repository => remote() ? serverCalls().targets(repository) : standIn.answer(repository))
+async function answerOf(repository: string | null) {
+  const [answer, usual] = await Promise.all([serverCalls().targets(repository), repository ? serverCalls().usualTarget(repository) : null])
+  return { ...answer, usual }
+}
+
+const asks = createAsks(repository => remote() ? answerOf(repository) : standIn.answer(repository))
 
 type TargetFacts = Facts & { checking: boolean; retry: () => void }
 
 export function useTargetFacts(repository: string | null): TargetFacts {
   const { computers, accounts } = useFleet()
-  const key = useMemo(() => JSON.stringify([computers, accounts]), [computers, accounts])
+  const setting = useStore(s => s.computer)
+  const key = useMemo(() => JSON.stringify([computers, accounts, setting?.machine, setting?.agent, setting?.models]), [computers, accounts, setting])
   useEffect(() => asks.open(repository), [repository])
   useEffect(() => asks.ask(repository, key), [repository, key])
   const asked = useSyncExternalStore(asks.subscribe, () => asks.read(repository))
@@ -61,6 +67,7 @@ export type Target = {
   facts: Facts
   repository: string | null
   choice: Choice
+  touched: boolean
   state: TargetState
   ready: boolean
   about: string | null
@@ -80,7 +87,8 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     const draft = views.get(order.id)?.draft
     setView(order.id, draft ? { draft, opened: null } : null)
   }, [order.id])
-  const choice = view.draft ?? order.target ?? usualChoice(facts, order.repository, last)
+  const wanted = view.draft ?? order.target
+  const choice = wanted ?? usualChoice(facts, order.repository, last)
   const state = readTarget(facts, order.repository, choice)
   const open = (opened: Opened) => setView(order.id, { draft: views.get(order.id)?.draft ?? null, opened })
 
@@ -107,5 +115,5 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
   }
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
-  return { facts, repository: order.repository, choice, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking }
+  return { facts, repository: order.repository, choice, touched: !!wanted, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking }
 }

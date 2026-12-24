@@ -15,10 +15,11 @@ const FILES: Record<string, { kind: ResultItem['kind']; said: string }> = {
   'deck.json': { kind: 'deck', said: 'the deck' },
 }
 const RESULT_FILE = / (report\.md|deck\.json)$/
+const CHECKS_FILE = / checks\.json$/
 
 const FOLDERS = /(^|\s)(?!\S*:\/\/)(?:[^\s/]*\/)+([^\s/]+\.\w{1,8})(?=\s|$)/g
 
-export const plainLabel = (label: string): string => label.startsWith('Used ') ? 'Took a step' : label.replace(RESULT_FILE, (_, file: string) => ' ' + FILES[file]!.said).replace(FOLDERS, '$1$2')
+export const plainLabel = (label: string): string => label.startsWith('Used ') ? 'Took a step' : label.replace(RESULT_FILE, (_, file: string) => ' ' + FILES[file]!.said).replace(CHECKS_FILE, ' the points to check').replace(FOLDERS, '$1$2')
 
 export function draftOf(steps: readonly Step[], run: string | undefined, held: ResultDraft | null): ResultDraft | null {
   const mine = held && held.run === run ? held : null

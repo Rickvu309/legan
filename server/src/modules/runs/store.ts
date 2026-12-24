@@ -53,6 +53,7 @@ export type RunView = {
   reason: string | null
   limit: PlanLimit | null
   files: RunFile[]
+  toolFile: RunFile | null
   costUsd: number | null
   durationMs: number | null
   agentDurationMs: number | null
@@ -379,6 +380,8 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   return refused.includes(null) ? null : refused[0] ?? null
 }
 
+const shownFiles = (row: RunRow): RunFile[] => row.result_files.filter(file => !file.aside)
+
 function view(row: RunRow): RunView {
   return {
     id: row.id,
@@ -408,7 +411,8 @@ function view(row: RunRow): RunView {
     error: row.error,
     reason: row.reason,
     limit: row.plan_limit,
-    files: row.result_files,
+    files: shownFiles(row),
+    toolFile: row.result_files.find(file => file.aside) ?? null,
     costUsd: row.cost_usd,
     durationMs: workedMs(row),
     agentDurationMs: row.duration_ms === null ? null : Number(row.duration_ms),
@@ -629,7 +633,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
 
 const shownDraft = (draft: RunFile): RunFile[] => (draft.path === DECK_CHECK_NOTE ? [] : [draft])
 
-function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, now: Date): { ended: boolean; significant: boolean } {
+function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, now: Date, aside: string | null = null): { ended: boolean; significant: boolean } {
   const end = (state: RunState) => {
     Object.assign(row, { state, ended_at: now, lease_expires_at: null })
     return { ended: true, significant: true }
@@ -640,7 +644,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     for (const id of Array.isArray(ids) ? ids : []) {
       const file = typeof id === 'string' ? files.get(id) : undefined
       if (!file) throw new HttpError(422, 'unknown_file', 'The run lists a result file it did not upload.')
-      if (file.path !== DECK_CHECK_NOTE && !results.some(r => r.fileId === file.fileId)) results.push(file)
+      if (file.path !== DECK_CHECK_NOTE && !results.some(r => r.fileId === file.fileId)) results.push(file.path === aside ? { ...file, aside: true } : file)
     }
     return results
   }
@@ -695,6 +699,13 @@ function heardOrDone(heard: Promise<void>, signal: AbortSignal): Promise<void> {
   const { promise: ended, resolve } = Promise.withResolvers<void>()
   signal.addEventListener('abort', () => resolve(), { once: true })
   return Promise.race([heard, ended])
+}
+
+async function asideFor(tx: Tx, row: RunRow, name: string | null, files: Map<string, RunFile>): Promise<string | null> {
+  if (!name || ![...files.values()].some(file => file.path === name)) return null
+  if (row.tool) return name
+  const { rows } = await tx.query('select 1 from runs_runs where account_id = $1 and session_id = $2 and tool is not null and n < (select n from runs_runs where id = $3) limit 1', [row.account_id, row.session_id, row.id])
+  return rows.length ? name : null
 }
 
 async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null) {
@@ -841,7 +852,7 @@ async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId
   const found = new Map<string, RunFile>()
   const given = new Set(run.inputs.map(f => f.path))
   for (const file of rows.flatMap(row => [...row.result_files, ...row.inputs])) {
-    if (!file.document && !given.has(file.path) && !found.has(file.path)) found.set(file.path, file)
+    if (!file.document && !file.aside && !given.has(file.path) && !found.has(file.path)) found.set(file.path, file)
   }
   return [...found.values()].slice(0, MOVED_FILES)
 }
@@ -934,7 +945,7 @@ const QUEUE_TRIES = 3
 
 type Found = Record<string, unknown> | null
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null }): Store {
   const { db, clock } = platform
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
@@ -1077,7 +1088,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           text: row.result_text?.trim() ? row.result_text : 'Done.',
           at: (row.ended_at ?? row.created_at).toISOString(),
           replies: [],
-          attach: row.result_files.map(f => ({ fileId: f.fileId, path: f.path, name: f.path.split('/').at(-1) ?? f.path })),
+          attach: shownFiles(row).map(f => ({ fileId: f.fileId, path: f.path, name: f.path.split('/').at(-1) ?? f.path })),
           session: row.session_id,
           run: row.id,
         },
@@ -1272,7 +1283,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (input.tool && !rules.toolCheck) throw noTool()
       if (input.tool) await rules.toolCheck?.(accountId, input.tool, { tx })
       const signIns = await machines.signIns(tx, accountId)
-      const chosen = platform.config.router ? choose({ kind, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }) }, await chooserFacts(tx, accountId, computers, settings)) : null
+      const chosen = platform.config.router ? choose({ kind, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }) }, await chooserFacts(tx, accountId, computers, settings)) : null
       const own = factory ? { agent: 'claude' as const, model: null } : defaultAgent(settings.settings)
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
@@ -1654,12 +1665,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const { rows } = await tx.query<{ file_id: FileId; path: string }>('select file_id, path from runs_artifacts where run_id = $1', [row.id])
         for (const r of rows) files.set(r.file_id, { fileId: r.file_id, path: r.path })
       }
+      const aside = await asideFor(tx, row, rules.toolFile, files)
       const fresh = heard.map(e => readable(row, e, files))
       let ended = false
       let significant = before !== row.state
       for (const event of fresh) {
         if (ended) throw new HttpError(422, 'events_after_end', 'A batch may not carry events after the run ended.')
-        const outcome = apply(row, event, files, now)
+        const outcome = apply(row, event, files, now, aside)
         ended = outcome.ended
         significant ||= outcome.significant
       }

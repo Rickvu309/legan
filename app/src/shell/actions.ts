@@ -53,6 +53,7 @@ type StartWorkOptions = {
   document?: string | null
   agent?: string
   model?: string | null
+  touched?: { agent?: string | undefined; model?: string | null | undefined } | null
   sources?: string[]
 }
 

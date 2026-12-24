@@ -1,10 +1,11 @@
 import { buffer } from 'node:stream/consumers'
 import { type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
-import type { SourcePick } from '../../../../shared/index.ts'
+import type { SourcePick, VersionChecks } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, PromptRules, PromptRulesRun, RunFile, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import { ACTIVITY_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type Issue, type WorkspaceHandle } from '../workspace/index.ts'
+import { CHECKS_FILE_BYTES, readChecks } from './checks.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { DECK_CHECK_RULES, newDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
@@ -13,7 +14,7 @@ import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type St
 import { documentScope } from './visibility.ts'
 import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, toolTemplateRules, type ChosenTemplate } from './templates.ts'
 import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
-import { VERSIONS_COLLECTION, contentHash, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
+import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
 
@@ -24,7 +25,7 @@ type Slot = 'first' | 'second' | 'draft' | 'draftDeck'
 const SLOT_SUFFIX: Readonly<Record<Slot, string>> = { first: '', second: '-new', draft: '-draft', draftDeck: '-draft-deck' }
 const outcomeActivityId = (runId: string, slot: Slot = 'first') => `act-${runId}-document${SLOT_SUFFIX[slot]}`
 
-export type AgentResult = { document: string | null; version: number | null; applied: boolean; file: string | null }
+export type AgentResult = { document: string | null; version: number | null; applied: boolean; file: string | null; checks: VersionChecks | null }
 export type AgentOutcome = { document: string | null; applied: boolean; results: AgentResult[] }
 
 const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
@@ -380,6 +381,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
     const base = await asked(accountId, run, documentId)
+    const checks = await checksOf(accountId, run)
     return lockedWithConversation(accountId, run, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, key)
       if (first) return first
@@ -393,7 +395,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const baseRev = base ? Number(base.base_rev) : null
         const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
         const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
-        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked }) : null
+        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, checks }) : null
         if (applied?.status === 'applied') {
           await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, read.content, fileId)
           const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
@@ -403,7 +405,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
           const why = same === null
             ? `Legan could not tell whether ${quote(doc.title)} changed while it worked`
             : `${quote(doc.title)} was edited while Legan worked`
-          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked })
+          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked, checks })
           await activity(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.${unfinished(run)}`, { document: doc.id, version: version.n }, slot)
           result = { outcome: 'not_applied', document: doc.id, version: version.n }
         }
@@ -413,6 +415,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       await store.remember(tx, accountId, key, result)
       return result
     })
+  }
+
+  const checksOf = async (accountId: AccountId, run: RunView): Promise<VersionChecks | null> => {
+    if (!run.tool) return null
+    const opened = run.toolFile ? await stored.open(accountId, run.toolFile.fileId) : null
+    const readable = opened !== null && opened.meta.size <= CHECKS_FILE_BYTES
+    if (!readable) opened?.stream.destroy()
+    return readChecks(readable ? new Uint8Array(await buffer(opened.stream)) : null)
   }
 
   type Made = { key: string; slot: Slot; base: boolean }
@@ -433,6 +443,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!kind || !found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
     const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
+    const checks = await checksOf(accountId, run)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
@@ -456,7 +467,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
           : { title, owner, pinned: false, ...content, ...place, ...chosen, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
         const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create${SLOT_SUFFIX[made.slot]}`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
-        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked })
+        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, checks })
         if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, fileId)
         await link(tx, accountId, run, documentId)
         await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.${unfinished(run)}`, { document: documentId, version: version.n }, made.slot)
@@ -642,15 +653,15 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, 'second')),
     ])
     if (!first) return null
-    const versions = await records.list(accountId, VERSIONS_COLLECTION)
-    const resultOf = (taken: NonNullable<typeof first>, file: string | null): AgentResult => {
+    const resultOf = async (taken: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
       const entry: Record<string, unknown> | null = taken.data
       const document = entry?.['document']
-      if (typeof document !== 'string') return { document: null, version: null, applied: false, file }
+      if (typeof document !== 'string') return { document: null, version: null, applied: false, file, checks: null }
       const version = entry?.['version']
-      return { document, version: typeof version === 'number' ? version : null, applied: versions.some(v => v.data?.['document'] === document && v.data['n'] === version && v.data['applied'] === true), file }
+      const kept = typeof version === 'number' ? (await records.get(accountId, VERSIONS_COLLECTION, versionRecordId(document, version)))?.data : null
+      return { document, version: typeof version === 'number' ? version : null, applied: kept?.['applied'] === true, file, checks: (kept?.['checks'] as VersionChecks | null | undefined) ?? null }
     }
-    const results = second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made ?? FILE_FOR.deck)] : [resultOf(first, null)]
+    const results = await Promise.all(second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made ?? FILE_FOR.deck)] : [resultOf(first, null)])
     const [lead] = results
     return { document: lead?.document ?? null, applied: lead?.applied ?? false, results }
   }
