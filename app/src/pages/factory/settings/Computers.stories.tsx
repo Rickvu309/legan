@@ -293,11 +293,13 @@ export const MayNotBuild: Story = {
   },
 }
 
+const readyOrder = () => update(s => ({
+  computers: [studio({ repos: [repo(PORTAL, { checks: CHECKED })] })], agentAccounts: [account('mach_studio'), account('mach_studio', { id: 'acc-codex', agent: 'codex' })],
+  workOrders: s.workOrders!.map(one => one.key === 'WO-18' ? { ...one, target: null } : one),
+}))
+
 export const ReadyFromAgents: Story = {
-  ...page('/factory/invoices/agents?show=review', { setup: () => update(s => ({
-    computers: [studio({ repos: [repo(PORTAL, { checks: CHECKED })] })], agentAccounts: [account('mach_studio'), account('mach_studio', { id: 'acc-codex', agent: 'codex' })],
-    workOrders: s.workOrders!.map(one => one.key === 'WO-18' ? { ...one, target: null } : one),
-  })) }),
+  ...page('/factory/invoices/agents?show=review', { setup: readyOrder }),
   name: 'Ready to build opens beside a chat, for the build that is shown',
   play: async ({ canvasElement }) => {
     const work = within(await inPage(canvasElement).findByRole('region', { name: 'Workspace' }))
@@ -308,6 +310,22 @@ export const ReadyFromAgents: Story = {
     await waitFor(() => expect(rowOf(list, 'Checks'), 'the same checks as the attempt behind it').toHaveTextContent('Types, Tests, Lint'))
     await userEvent.click(await list.findByRole('button', { name: 'Choose, Agent account' }))
     await waitFor(() => expect(getRoute().path, 'the pickers are on the work order').toBe('/work-order/WO-18'))
+  },
+}
+
+export const MayNotBuildFromAgents: Story = {
+  ...page('/factory/invoices/agents?show=review', { setup: readyOrder, beforeEach: mayNotBuild }),
+  name: 'A person who may not build yet reads the same beside Build in the Agents workspace, and Build starts nothing',
+  play: async ({ canvasElement }) => {
+    const work = within(await inPage(canvasElement).findByRole('region', { name: 'Workspace' }))
+    await userEvent.click(work.getByRole('button', { name: /Count how many days late each client pays/ }))
+    await waitFor(() => expect(work.getAllByText('Building isn’t open for your account yet.')[0]).toBeVisible())
+    const build = work.getByRole('button', { name: /^Build/ })
+    await expect(build).toHaveAttribute('aria-disabled', 'true')
+    await expect(build).toHaveAccessibleDescription('Building isn’t open for your account yet.')
+    const attempts = getState().workAttempts!.length
+    await userEvent.click(build)
+    await expect(getState().workAttempts).toHaveLength(attempts)
   },
 }
 

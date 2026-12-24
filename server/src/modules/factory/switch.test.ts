@@ -65,16 +65,18 @@ test('only the value true, saved in the person’s settings, turns the factory o
   for (const settings of [undefined, null, 'on', {}, { features: null }, { features: { factory: {} } }, { features: { factory: { enabled: false } } }, { features: { factory: { enabled: 'true' } } }, { factory: { enabled: true } }]) assert.equal(factoryOn(settings), false)
 })
 
-test('a page can ask whether the factory is on for the person who is signed in, and nobody else can', async () => {
+test('a page can ask whether the factory is on and may build for the person who is signed in, and nobody else can', async () => {
   const t = await setup()
   const binh = await t.person('binh@example.com')
   const asked = async (who: typeof binh) => (await t.call(who, 'GET', '/factory')).body
   await t.turn(binh, true)
   const chi = await t.person('chi@example.com')
   await t.turn(chi, false)
-  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true }, { enabled: false }])
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: true }, { enabled: false, mayEnable: true, mayBuild: true }])
+  t.mayBuild(binh, false)
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: false }, { enabled: false, mayEnable: true, mayBuild: true }])
   await t.turn(binh, false)
-  assert.deepEqual(await asked(binh), { enabled: false })
+  assert.deepEqual(await asked(binh), { enabled: false, mayEnable: true, mayBuild: false })
   assert.equal((await t.request('/api/factory', {})).status, 401)
 })
 

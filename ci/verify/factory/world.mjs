@@ -24,7 +24,7 @@ export async function until(look, what, ms = 30_000) {
 export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing], factory = true }) {
   const cli = join(state.source ?? repo, 'runner/cli.mjs')
   const bench = makeBench(dir)
-  const person = await signInLocal(state)
+  const person = await signInLocal(state, { builder: true })
   const api = client(state.site, person.token)
   const runners = new Map()
   const made = {}
@@ -204,8 +204,8 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   }
   const server = (path, body = {}) => fetch(`${state.control}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(res => res.json())
 
-  const stranger = async () => {
-    const someone = await signInLocal(state)
+  const stranger = async ({ builder = true } = {}) => {
+    const someone = await signInLocal(state, { builder })
     const theirs = client(state.site, someone.token)
     await turnOn(theirs)
     const theirAsk = async (path, body) => {

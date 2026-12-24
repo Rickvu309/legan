@@ -111,6 +111,7 @@ async function setup(t: TestContext) {
   if (!handles) throw new Error('the modules did not start')
   const { computers, runner, records } = handles
   const owner = await testSignIn(app, platform)
+  platform.mayBuild(owner.accountId)
   const switched = await app.request('/api/sync/mutations', { method: 'POST', headers: { ...owner.headers, 'content-type': 'application/json' }, body: JSON.stringify({ mutations: [{ mutationId: 'switch', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: true } } } } }] }) })
   assert.equal(switched.status, 200)
 
