@@ -15,6 +15,14 @@ const GROUPS: ReadonlyArray<{ heading: string; reasons: ReadonlyArray<Need['reas
 ]
 const MOST_SHOWN = 8
 
+export async function privateIssues(records: Pick<WorkspaceHandle, 'list' | 'leganMayRead'>, accountId: AccountId, rows: readonly Pick<Listed, 'issue'>[]): Promise<ReadonlySet<string>> {
+  const ids = [...new Set(rows.flatMap(row => row.issue ?? []))]
+  const known = ids.length ? await records.list(accountId, 'issues', { ids, fields: ['importedPrivate', 'project'] }) : []
+  return new Set(known.filter(({ data }) => data && !records.leganMayRead(data)).map(({ id }) => id))
+}
+
+export const moreInLegan = (hidden: number): string => `${hidden} more in Legan`
+
 export const readNeeds = (needs: Pick<NeedsHandle, 'list' | 'zone'>, records: Pick<WorkspaceHandle, 'list'>): NeedsReader => ({
   zone: needs.zone,
   async list(accountId) {

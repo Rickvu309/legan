@@ -5,10 +5,10 @@ import { identity } from '../identity/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { knownZone } from './day.ts'
-import { officeNeeds, readKnown, zoneIn } from './office.ts'
+import { officeNeeds, readKnown, waitsForComputer, zoneIn } from './office.ts'
 
 export type NeedsHandle = {
-  list(accountId: AccountId): Promise<Need[]>
+  list(accountId: AccountId, zone?: string | null): Promise<Need[]>
   zone(accountId: AccountId): Promise<string | null>
 }
 
@@ -21,11 +21,12 @@ export const needs: Module<NeedsHandle> = {
     const office = officeNeeds(records, platform.clock)
     const builds = use(factory)
     const runner = use(runs)
-    const list = async (accountId: AccountId): Promise<Need[]> => {
+    const list = async (accountId: AccountId, zone: string | null = null): Promise<Need[]> => {
       const known = await readKnown(records, runner, accountId)
-      const [built, rest] = await Promise.all([builds.needs(accountId, known), office(accountId, known)])
+      const [built, rest] = await Promise.all([builds.needs(accountId, known), office(accountId, known, zone)])
+      const runOf = new Map(known.latest.map(run => [run.id as string, run]))
       const told = new Set(built.flatMap(one => one.run ?? []))
-      return [...built, ...rest.filter(one => !one.run || !told.has(one.run))].toSorted((a, b) => b.since.localeCompare(a.since) || a.id.localeCompare(b.id))
+      return [...built.map(one => ({ ...one, ...waitsForComputer(one.reason === 'working' && one.run ? runOf.get(one.run) : undefined) })), ...rest.filter(one => !one.run || !told.has(one.run))].toSorted((a, b) => b.since.localeCompare(a.since) || a.id.localeCompare(b.id))
     }
     return {
       list,

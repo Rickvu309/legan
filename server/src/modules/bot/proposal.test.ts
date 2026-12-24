@@ -372,3 +372,13 @@ test('a card for a document counts as someone else’s while a version of it is 
   const clean = (unjudged: string[]) => c.db.tx(async tx => (await writePrompt(tx, { records: c.records, documents: { unjudged: async () => unjudged } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
   assert.deepEqual([await clean([]), await clean(['d-1'])], [true, false])
 })
+
+for (const [where, needs, answer] of [['stays out of', [], /^Noted, and what you proposed goes with it\./], ['is in', [{ ...need(null), title: 'Reminder job' }], /^Noted, but/]] as const) test(`after a Factory notice whose title ${where} the prompt, a short “yes” ${needs.length ? 'does not take' : 'takes'} the proposal`, async t => {
+  const c = await proposing(t)
+  await c.say('notice', { origin: 'outside', text: 'WO-1 Reminder job is finished.' })
+  c.work.needs = [...needs]
+  const one = await c.turn('Cut the memo. Ask me first.')
+  assert.equal(one.run.prompt.includes('Reminder job'), needs.length > 0)
+  await one.reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
+  assert.match(await (await c.turn('Yes, do that')).start(), answer)
+})

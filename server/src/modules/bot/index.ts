@@ -10,6 +10,7 @@ import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { answersWhen, readiness } from './computers.ts'
+import { ownZone } from './controls.ts'
 import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, place, readPage, record, sent, shownAt, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
@@ -61,8 +62,9 @@ export const bot: Module<BotHandle> = {
     const computers = { list: async (accountId: AccountId) => (await paired.list(accountId)).filter(c => c.owner === accountId) }
     const { db, clock, config, log } = platform
     const records = use(workspace)
-    const listed = use(needs)
-    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(listed, records) }
+    const every = use(needs)
+    const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
+    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records) }
     const voice = createVoice(platform, () => parts.speak ?? null, () => notices.mayGo)
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
