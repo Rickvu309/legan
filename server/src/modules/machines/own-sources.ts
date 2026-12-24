@@ -6,6 +6,7 @@ import type { AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkF
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { agentBlock, computerBlock, repositoryBlock, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
+import { modelName } from './model-name.ts'
 import type { Part, PartContext } from './parts.ts'
 import { computerState } from './sources.ts'
 import type { Computer } from './store.ts'
@@ -20,7 +21,7 @@ export type OwnSource = {
   account_id: AccountId
   machine_id: MachineId
   local_id: string
-  agent: 'claude'
+  agent: 'claude' | 'codex'
   name: string
   kind: 'key' | 'local'
   host: string
@@ -38,11 +39,11 @@ const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
 
 const sourceSchema = z.object({
   id: z.string().regex(/^[a-z0-9_-]{4,40}$/i),
-  agent: z.literal('claude'),
+  agent: z.enum(['claude', 'codex']),
   name: z.string().trim().min(1).max(60).refine(name => name.isWellFormed() && !UNREADABLE.test(name)),
   kind: z.enum(['key', 'local']),
   host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u),
-  model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullable().catch(null),
+  model: modelName.nullable().catch(null),
   rev: z.number().int().min(1).max(2_147_483_647),
   problem: z.literal('company_settings').nullable().catch(null),
 })
@@ -95,16 +96,18 @@ export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSour
   })
 }
 
-const SAYS: Partial<Record<SourceState, (name: string, computer: string) => { reason: WorkFailure; text: string }>> = {
+const PROGRAMS = { claude: 'Claude Code', codex: 'Codex' }
+
+const SAYS: Partial<Record<SourceState, (name: string, computer: string, program: string) => { reason: WorkFailure; text: string }>> = {
   sources_off: name => ({ reason: 'source_missing', text: `Legan isn’t using AI addresses of your own at the moment, so “${name}” can’t be used. Choose another AI.` }),
   source_removed: (name, computer) => ({ reason: 'source_missing', text: `“${name}” is no longer on ${computer}. Choose another AI, or add it there again.` }),
   source_off: (name, computer) => ({ reason: 'source_missing', text: `“${name}” is off. Turn it on in Settings, Computers, ${computer}.` }),
   key_refused: (name, computer) => ({ reason: 'source_refused', text: `“${name}” refused its key. Change the key on ${computer}.` }),
-  company_settings: (name, computer) => ({ reason: 'source_managed', text: `Company settings on ${computer} decide which AI Claude Code uses, so “${name}” can’t be used there.` }),
+  company_settings: (name, computer, program) => ({ reason: 'source_managed', text: `Company settings on ${computer} decide which AI ${program} uses, so “${name}” can’t be used there.` }),
   runner_outdated: (name, computer) => ({ reason: 'runner_outdated', text: `Legan on ${computer} is too old for “${name}”. It updates itself when it isn’t working.` }),
-  agent_missing: (_name, computer) => ({ reason: 'agent_missing', text: `Claude Code isn’t installed on ${computer}. Install it there.` }),
-  agent_outdated: (_name, computer) => ({ reason: 'agent_outdated', text: `Claude Code on ${computer} is too old to build. Update it there.` }),
-  agent_not_ready: (_name, computer) => ({ reason: 'sandbox_unavailable', text: `Claude Code can’t run on ${computer} yet. Settings, Computers says what to fix there.` }),
+  agent_missing: (_name, computer, program) => ({ reason: 'agent_missing', text: `${program} isn’t installed on ${computer}. Install it there.` }),
+  agent_outdated: (_name, computer, program) => ({ reason: 'agent_outdated', text: `${program} on ${computer} is too old to build. Update it there.` }),
+  agent_not_ready: (_name, computer, program) => ({ reason: 'sandbox_unavailable', text: `${program} can’t run on ${computer} yet. Settings, Computers says what to fix there.` }),
 }
 
 const missing = () => new HttpError(404, 'not_found', 'Nothing is here.')
@@ -137,11 +140,11 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       const known = await rowsOf(tx, machineId)
       for (const { id: local, agent, name, kind, host, model, rev, problem } of sources) {
         const row = known.find(r => r.local_id === local)
-        if (row && !row.gone_at && row.name === name && row.kind === kind && row.host === host && row.model === model && row.rev === rev && row.problem === problem) continue
+        if (row && !row.gone_at && row.name === name && row.agent === agent && row.kind === kind && row.host === host && row.model === model && row.rev === rev && row.problem === problem) continue
         const { rows } = await tx.query<OwnSource>(
           `insert into machines_sources (id, account_id, machine_id, local_id, agent, name, kind, host, model, rev, problem) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-           on conflict (machine_id, local_id) do update set name = excluded.name, kind = excluded.kind, host = excluded.host, model = excluded.model, rev = excluded.rev, problem = excluded.problem, gone_at = null,
-             version = machines_sources.version + case when machines_sources.host <> excluded.host or machines_sources.kind <> excluded.kind then 1 else 0 end returning *`,
+           on conflict (machine_id, local_id) do update set agent = excluded.agent, name = excluded.name, kind = excluded.kind, host = excluded.host, model = excluded.model, rev = excluded.rev, problem = excluded.problem, gone_at = null,
+             version = machines_sources.version + case when machines_sources.host <> excluded.host or machines_sources.kind <> excluded.kind or machines_sources.agent <> excluded.agent then 1 else 0 end returning *`,
           [newId('asrc', now.getTime()), accountId, machineId, local, agent, name, kind, host, model, rev, problem],
         )
         if (rows[0]) await mirror(tx, rows[0])
@@ -203,7 +206,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, ask.repository)
       if (here) return { target: null, block: here }
       const at = place.buildState ?? place.state
-      const says = at === 'ready' ? null : SAYS[at]?.(row.name, computer.name) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
+      const says = at === 'ready' ? null : SAYS[at]?.(row.name, computer.name, PROGRAMS[row.agent]) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
       if (says) return { target: null, block: { ...says, about: 'account' } }
       return {
         target: { machine: computer.id, machineName: computer.name, account: row.id, accountLabel: row.name, accountMachine: computer.id, accountMachineName: computer.name, agent: row.agent, model: ask.model ?? row.model },

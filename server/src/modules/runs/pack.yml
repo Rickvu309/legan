@@ -5,7 +5,8 @@ dependencies:
   - server/src/modules/identity
   - server/src/modules/workspace
   - server/src/modules/files
-  - server/src/modules/machines
+  - server/src/modules/machines#runtime
+  - server/src/modules/machines#testing
   - shared
 public:
   runtime: [index.ts]

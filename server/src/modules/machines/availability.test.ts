@@ -50,6 +50,7 @@ test('work can run only where the computer, the repository, the account and the 
     ['agent_outdated', here({ agents: [{ ...CLAUDE, version: '2.1.340' }] })],
     ['agent_settings', here({ agents: [{ ...CLAUDE, settings: 'too_wide' }] })],
     ['account_signed_out', here({ agents: [{ ...CLAUDE, problem: 'signed_out' }] })],
+    ['account_signed_out', here({}, { agent: 'codex', method: 'own_provider' })],
     ['sandbox_unavailable', here({ agents: [{ ...CODEX, problem: 'sandbox' }] }, { agent: 'codex' })],
   ]
   for (const [expected, ask] of refusals) {

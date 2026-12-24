@@ -6,12 +6,11 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { AGENTS, buildArgs, buildEnv, buildProblem, quiet } from './agents.mjs'
+import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, quiet } from './agents.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 
-const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
 const KEEPER = fileURLToPath(new URL('./proxy-keeper.mjs', import.meta.url))
 const PROFILE = [
   '-c', 'default_permissions="legan_proxy"',

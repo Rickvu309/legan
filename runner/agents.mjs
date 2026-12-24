@@ -8,6 +8,7 @@ import { ownEnv } from './git.mjs'
 import { endTree, launch, resolveCommand } from './launch.mjs'
 import { leganHere } from './command.mjs'
 import { installOf, secretFiles, secretNames } from './reach.mjs'
+import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { createStreamParser } from './stream-json.mjs'
@@ -52,13 +53,13 @@ const settings = list => list.flatMap(setting => ['-c', setting])
 
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null }) {
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   return [
     'exec', ...(sessionId ? ['resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
     ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
-    ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
+    ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(source?.codex() ?? [])]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
 
@@ -207,7 +208,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false']),
+      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false', ...(source?.codex() ?? [])]),
       ...settings([...Object.entries(packageEnv(packages)).map(([name, folder]) => `shell_environment_policy.set.${name}=${JSON.stringify(folder)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : [])]),
       ...(model ? ['-m', model] : []), '-',
     ]
@@ -261,7 +262,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn =
 
 const SIGNED_OUT = /"loggedIn"\s*:\s*false|not logged in|not signed in/i
 
-export const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
+export const MODEL = /^(?=.{1,100}$)[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]*)*$/i
 const MODEL_LIST_MS = 5000
 const MAX_MODELS = 50
 const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i
@@ -291,15 +292,16 @@ export async function probeAgents(commands, scratch) {
     ])
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
-    const problem = signedOut ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
-    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().tooWide && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
+    const ownProvider = signedOut && id === 'codex' && await usesOwnProvider(commands[id], scratch)
+    const problem = signedOut && !ownProvider ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
+    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(!sandbox.ok && { noSandbox: true }), ...(ownProvider && { ownProvider }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().tooWide && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
 }
 
 export async function withModels(commands, agents, scratch, { timeout = MODEL_LIST_MS, signal } = {}) {
   return Promise.all(agents.map(async ({ models: _old, ...agent }) => {
-    const models = await modelsOf(commands[agent.id], AGENTS[agent.id], scratch, timeout, signal)
+    const models = agent.ownProvider ? [] : await modelsOf(commands[agent.id], AGENTS[agent.id], scratch, timeout, signal)
     return { ...agent, ...(models.length && { models }) }
   }))
 }

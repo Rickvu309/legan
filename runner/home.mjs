@@ -46,7 +46,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     },
     sources: path('sources'),
     sourceList: path('sources/list.json'),
-    readSources: () => readJson(path('sources/list.json'), 'Move it away and add your AI sources again.') ?? {},
+    readSources: () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {},
     writeSources(sources) {
       mkdirSync(path('sources'), { recursive: true, mode: 0o700 })
       writePrivate(path('sources/list.json'), sources)

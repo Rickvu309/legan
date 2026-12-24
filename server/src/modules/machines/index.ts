@@ -12,16 +12,17 @@ import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
+import { modelName } from './model-name.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { pollBody, text } from './poll.ts'
 import { accountsKey } from './sources.ts'
 import { createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
-export { HUB_JOBS_FROM, isHubKey, LATEST_RUNNER_VERSION }
+export { isHubKey, LATEST_RUNNER_VERSION, modelName }
 
 export type RunSpec = {
   id: RunId

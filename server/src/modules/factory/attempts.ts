@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Block, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkTarget } from '../../../../shared/index.ts'
+import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { allAnswers, answersToPass } from './answers.ts'
@@ -15,7 +16,7 @@ import { requireOn } from './switch.ts'
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 
-const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: z.string().max(64).nullish(), answer: z.string().trim().max(100_000).optional() })
+const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 

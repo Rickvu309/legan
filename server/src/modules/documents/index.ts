@@ -5,6 +5,7 @@ import { HttpError, parseId, type AccountId, type Env, type MachineId, type Modu
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
+import { modelName } from '../machines/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, type AgentOutcome } from './agent.ts'
@@ -51,7 +52,7 @@ const askBody = z.object({
   message: z.string().max(50_000),
   pick: z.unknown().optional(),
   agent: z.enum(['claude', 'codex']).optional(),
-  model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish(),
+  model: modelName.nullish(),
   machineId: z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').nullish(),
   issueId: recordId.nullish(),
 })

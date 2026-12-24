@@ -107,7 +107,7 @@ async function startEmpty(home) {
     hub && ['deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts', `${leganHere()} hub on`],
     existsSync(join(home.home, 'hub-use.json')) && ['deleted the key it used another hub with', '“Use the hub” in Legan (Router)'],
     hasRepos(home) && ['removed the repositories it may build in, with their checks', `${leganHere()} repo add`],
-    sources && ['removed its AI sources, with their keys', `${leganHere()} source add`],
+    sources && ['removed its AI addresses, with their keys', `${leganHere()} source add`],
     sharing.on() && ['turned off the sharing of its AI accounts', `${leganHere()} proxy on`],
   ].filter(Boolean)
   if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')
