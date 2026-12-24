@@ -82,5 +82,28 @@
       "Use the report’s figures as they are. Add nothing the report does not say, and mark an estimate as an estimate."
     ],
     "checks": "a total or figure in the report that does not add up or that disagrees with another; figures you worked out, with how; estimates; figures the report leaves empty; anything a decision needs that the report does not say"
+  },
+  {
+    "id": "cong-van",
+    "name": "Công văn",
+    "result": "Word",
+    "kind": "document",
+    "template": "cong-van",
+    "fits": [],
+    "inputs": [
+      { "id": "recipient", "label": "Recipient", "example": "Sở Xây dựng", "missing": "Name the recipient.", "optional": false, "takes": ["text"] },
+      { "id": "message", "label": "What the letter must say", "example": "Ask to move the filing date to 31 January", "missing": "Write what the letter must say or attach it.", "optional": false, "takes": ["text", "file"] },
+      { "id": "signer", "label": "Signer and title", "example": "Lê Minh An, Giám đốc, Công ty Kestrel", "missing": "Name the signer and their title.", "optional": false, "takes": ["text"] },
+      { "id": "number", "label": "Letter number", "example": "12/2027/CV-KC", "missing": null, "optional": true, "takes": ["text"] }
+    ],
+    "rules": [
+      "Write one official letter to the recipient they name, in formal administrative Vietnamese, whatever language the request or its files are in. Say what they want said, and add no reason, promise or deadline of your own.",
+      "Fill the template’s fields from what they gave: “org” is the body the letter comes from, “recipient” has one recipient on each line, “signer” is the name alone and “signerTitle” the title alone, “date” is written DD/MM/YYYY, and “subject” gives the matter in a few words without “V/v”, which Legan prints before it.",
+      "Never invent a number, a date, a name, a title or a legal basis. Leave a field empty when nothing gives it: today’s date is not the letter’s date, and a number is only the one they gave.",
+      "Quote a legal basis only when the person or their file names it, with its number, date and title as given there, and do not complete or correct it. When they name none, leave out the “Căn cứ” line of the outline.",
+      "Keep no “…” and no square brackets from the outline. When the body needs a fact that nothing gives, word the sentence so that it holds without it.",
+      "Copy a person’s name exactly as given. Write titles and names of public bodies in Vietnamese."
+    ],
+    "checks": "these also when you took them over as given, since one mistake can make the letter invalid: the number and the date, in one point; the names and titles, in one point, with any that you put into Vietnamese; each legal basis, with its words as quoted; each field left empty, all named in one point; then a fact the letter needs that nothing gives"
   }
 ]

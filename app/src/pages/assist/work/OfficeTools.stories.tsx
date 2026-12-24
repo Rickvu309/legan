@@ -27,6 +27,7 @@ const MEMO = 'Client memo from an email thread'
 const BRIEF = 'One-page brief from a long file'
 const PROPOSAL = 'Proposal from a template'
 const DECK = 'Board deck from a report'
+const LETTER = 'Công văn'
 const THREAD = 'From: Mai, 12 Jan\nWe can deliver by 6 March.'
 const OFFLINE = 'Your computer is offline.'
 const VI_THREAD = 'Kính gửi anh chị,\nĐơn vị thi công đề nghị lùi ngày bàn giao toà nhà phía bắc sang tuần thứ hai của tháng 3, vì giấy chứng nhận thang máy vẫn chưa được cấp và ban quản lý chưa thống nhất chi phí lưu kho.'
@@ -122,10 +123,10 @@ function reloadPage() {
   update(s => ({ session: { ...s.session, signedIn: true }, issues, documents, computer, composerDrafts, issueDrafts, agentSessions: s.agentSessions.filter(x => x.issue !== ISSUE) }))
 }
 
-export const Choose = story('New issue, the four tools above the issue templates', LIST, async ({ canvasElement }) => {
+export const Choose = story('New issue, the tools above the issue templates', LIST, async ({ canvasElement }) => {
   await compose(canvasElement)
   await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
-  for (const tool of [MEMO, BRIEF, PROPOSAL, DECK]) await waitFor(() => expect(screen.getByRole('menuitem', { name: new RegExp(tool) })).toBeVisible())
+  for (const tool of [MEMO, BRIEF, PROPOSAL, DECK, LETTER]) await waitFor(() => expect(screen.getByRole('menuitem', { name: new RegExp(tool) })).toBeVisible())
 })
 
 export const Memo = story('New issue, a client memo from a pasted thread', LIST, async ({ canvasElement }) => {
@@ -134,7 +135,7 @@ export const Memo = story('New issue, a client memo from a pasted thread', LIST,
   await userEvent.paste(THREAD)
   await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
   await screen.findByRole('textbox', { name: 'Search tools and templates…' })
-  await expect(screen.getAllByRole('menuitem').slice(0, 4).map(item => item.textContent.trim())).toEqual([`${MEMO}Word`, `${BRIEF}Word`, `${PROPOSAL}Word`, `${DECK}PowerPoint`])
+  await expect(screen.getAllByRole('menuitem').slice(0, 5).map(item => item.textContent.trim())).toEqual([`${MEMO}Word`, `${BRIEF}Word`, `${PROPOSAL}Word`, `${DECK}PowerPoint`, `${LETTER}Word`])
   await userEvent.click(screen.getByRole('menuitem', { name: new RegExp(MEMO) }))
   await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue(MEMO)
   await expect(await dialog.findByLabelText('Email thread')).toHaveValue(THREAD)
@@ -188,6 +189,56 @@ export const Deck = story('New issue, a board deck from a Legan document', LIST,
   await expect(sent.tool).toEqual({ id: 'board-deck' })
   await expect(sent.sources).toEqual(['doc-run-1'])
   await expect(sent.message).toContain('Number of slides: 6')
+})
+
+const RECIPIENT = 'Sở Xây dựng'
+const SIGNER = 'Lê Minh An, Giám đốc, Công ty Kestrel'
+
+export const Letter = story('New issue, a công văn picked with the mouse names what is missing, then starts', LIST, async ({ canvasElement }) => {
+  const dialog = await compose(canvasElement)
+  await userEvent.click(dialog.getByRole('button', { name: 'Templates' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(LETTER) }))
+  await expect(await dialog.findByLabelText('Recipient')).toBeVisible()
+  await expect(dialog.getByLabelText('What the letter must say')).toBeVisible()
+  await expect(dialog.getByLabelText('Signer and title')).toBeVisible()
+  await expect(dialog.getByLabelText('Letter number (optional)')).toBeVisible()
+  await create(dialog)
+  await expect(await dialog.findByText('Name the recipient.')).toBeVisible()
+  await expect(dialog.getByText('Write what the letter must say or attach it.')).toBeVisible()
+  await expect(dialog.getByText('Name the signer and their title.')).toBeVisible()
+  await expect(dialog.getByLabelText('Recipient')).toHaveFocus()
+  await expect(server.starts).toHaveLength(0)
+  await fill(dialog, 'Recipient', RECIPIENT)
+  await attach(dialog, 'Notes.docx')
+  await fill(dialog, 'Signer and title', SIGNER)
+  await create(dialog)
+  const sent = await startedFrom(canvasElement)
+  await expect(sent.tool).toEqual({ id: 'cong-van' })
+  await expect(sent.files?.map(file => file.fileId)).toEqual(['file-1'])
+  await expect(sent.message).toBe(`${LETTER}\n\nRecipient: ${RECIPIENT}\n\nWhat the letter must say: Notes.docx\n\nSigner and title: ${SIGNER}`)
+})
+
+export const LetterKeyboard = story('New issue, a công văn from start to finish with the keyboard', LIST, async ({ canvasElement }) => {
+  const dialog = await compose(canvasElement)
+  await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Search tools and templates…' })).toHaveFocus())
+  await userEvent.keyboard('công văn{Enter}')
+  await waitFor(() => expect(dialog.getByLabelText('Recipient')).toHaveFocus())
+  await userEvent.keyboard(RECIPIENT)
+  await userEvent.tab()
+  await expect(dialog.getByLabelText('What the letter must say')).toHaveFocus()
+  await userEvent.keyboard('Ask to file on 31 January.')
+  await userEvent.tab()
+  await expect(dialog.getByRole('button', { name: 'Attach file' })).toHaveFocus()
+  await userEvent.tab()
+  await expect(dialog.getByLabelText('Signer and title')).toHaveFocus()
+  await userEvent.keyboard(SIGNER)
+  await userEvent.tab()
+  await expect(dialog.getByLabelText('Letter number (optional)')).toHaveFocus()
+  await userEvent.keyboard('12/2027/CV-KC{Control>}{Enter}{/Control}')
+  const sent = await startedFrom(canvasElement)
+  await expect(sent.tool).toEqual({ id: 'cong-van' })
+  await expect(sent.message).toContain('Letter number: 12/2027/CV-KC')
 })
 
 export const Missing = story('New issue, missing inputs are named beside their fields', LIST, async ({ canvasElement }) => {
@@ -577,6 +628,16 @@ export const MailWorking = story('Issue that came by mail, a tool waits for the 
   cameByMail()
   arrives('running', BEFORE_TOOL)
 })
+
+export const LetterFromMail = story('Issue that came by mail, a công văn starts from its text', PAGE, async ({ canvasElement }) => {
+  const form = await openOn(canvasElement, LETTER)
+  await expect(form.getByText('This issue’s text')).toBeVisible()
+  await fill(form, 'Recipient', RECIPIENT)
+  await fill(form, 'Signer and title', SIGNER)
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await working(canvasElement)
+  await expect(server.starts.map(({ issueId, tool, message }) => [issueId, tool, message])).toEqual([[ISSUE, { id: 'cong-van' }, `${LETTER}\n\nRecipient: ${RECIPIENT}\n\nWhat the letter must say: the text of this issue\n\nSigner and title: ${SIGNER}`]])
+}, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
 
 export const FromMail = story('New issue from someone else’s comment, the text stays the issue’s own', LIST, async ({ canvasElement }) => {
   await compose(canvasElement)
