@@ -82,3 +82,13 @@ test('the Telegram page names notices and /pause only once notices are on', () =
 test('the docs do not name the conversation in the product list while its page still waits', () => {
   assert.ok(OPEN.conversation || !ON_FOR_EVERYONE.BOT_THREAD, 'BOT_THREAD is on for everyone: set conversation to true in docs-site/src/held.mjs too')
 })
+
+test('the daily note is on no page until its own switch is on, also when the conversation and the notices are', () => {
+  const page = (name, open) => mdxToMarkdown(readFileSync(join(import.meta.dirname, '../content/docs/channels', name + '.mdx'), 'utf8'), { open })
+  for (const name of ['telegram', 'your-conversation']) {
+    const [before, after] = [false, true].map(dailyNote => page(name, { conversation: true, notices: true, dailyNote }))
+    assert.doesNotMatch(before, /daily note|for a single issue|Where, when and how many/i, name)
+    assert.match(after, /turn on \*\*Daily note\*\*/i, name)
+  }
+  assert.match(page('your-conversation', { conversation: true, notices: true, dailyNote: false }), /Legan sets no reminders at a time you choose/)
+})

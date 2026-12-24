@@ -10,10 +10,12 @@ const PATH = '/bot/unsubscribe'
 const ALL = 'all'
 const MAX_BODY_BYTES = 16 * 1024
 
+export type StopKind = Kind | 'note'
+
 export type StopLink = { url: string; label: string }
 
 export type Stops = {
-  add(accountId: AccountId, kind: Kind | null, channel: string): Promise<StopLink>
+  add(accountId: AccountId, kind: StopKind | null, channel: string): Promise<StopLink>
   routes(app: Hono<Env>): void
 }
 
@@ -22,6 +24,7 @@ type Words = { ask: string; effect: string; press: string; done: string; back: s
 const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex')
 
 function wordsFor(token: string): Words {
+  if (token.startsWith('note.')) return { ask: 'Turn off the daily note?', effect: 'Legan stops sending it, by email and everywhere else.', press: 'Turn off', done: 'The daily note is off.', back: 'You can turn it on again in the Bot settings in Legan.' }
   const kind = KINDS.find(one => token.startsWith(`${one}.`))
   if (kind) {
     const name = KIND_WORDS[kind]
@@ -47,7 +50,7 @@ const show = (ctx: Context<Env>, html: string, status: 200 | 413 = 200) =>
 
 export function createStops({ db, clock, config }: Pick<Platform, 'db' | 'clock' | 'config'>, voice: Voice, reached: (accountId: AccountId) => Promise<Reached>): Stops {
   async function stop(token: string): Promise<void> {
-    const { rows } = await db.query<{ account_id: AccountId; kind: Kind | null; channel: string }>('select account_id, kind, channel from bot_notice_stops where token_hash = $1', [hashOf(token)])
+    const { rows } = await db.query<{ account_id: AccountId; kind: StopKind | null; channel: string }>('select account_id, kind, channel from bot_notice_stops where token_hash = $1', [hashOf(token)])
     const found = rows[0]
     if (!found) return
     const { account_id: accountId, kind, channel } = found
@@ -55,8 +58,9 @@ export function createStops({ db, clock, config }: Pick<Platform, 'db' | 'clock'
     await db.tx(async tx => {
       const now = clock.now()
       const person = await lockPerson(tx, accountId, now)
-      if (kind ? person[kind] === 'off' : person.destination !== channel) return
-      if (kind) await tx.query(`update bot_notice_people set ${kind} = 'off' where account_id = $1`, [accountId])
+      if (kind === 'note' ? person.note_at === null : kind ? person[kind] === 'off' : person.destination !== channel) return
+      if (kind === 'note') await tx.query('update bot_notice_people set note_at = null where account_id = $1', [accountId])
+      else if (kind) await tx.query(`update bot_notice_people set ${kind} = 'off' where account_id = $1`, [accountId])
       else {
         const used = destinationOf(person, reach)
         await tx.query('update bot_notice_people set destination = $2, chosen_at = $3 where account_id = $1', [accountId, used === channel ? APP : used, now])
@@ -70,7 +74,7 @@ export function createStops({ db, clock, config }: Pick<Platform, 'db' | 'clock'
     async add(accountId, kind, channel) {
       const token = `${kind ?? ALL}.${randomBytes(32).toString('base64url')}`
       await db.query('insert into bot_notice_stops (token_hash, account_id, kind, channel, created_at) values ($1, $2, $3, $4, $5)', [hashOf(token), accountId, kind, channel, clock.now()])
-      return { url: `${config.taskOrigin}/api${PATH}?t=${token}`, label: kind ? `Turn off ${KIND_WORDS[kind]}` : 'Stop notices by email' }
+      return { url: `${config.taskOrigin}/api${PATH}?t=${token}`, label: kind === 'note' ? 'Turn off the daily note' : kind ? `Turn off ${KIND_WORDS[kind]}` : 'Stop notices by email' }
     },
 
     routes(app) {
