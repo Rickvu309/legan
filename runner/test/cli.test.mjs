@@ -126,6 +126,15 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
   assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
 })
 
+const NAMELESS = `--import=data:text/javascript,${encodeURIComponent("import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module'; os.userInfo = () => { throw new Error('no entry') }; syncBuiltinESMExports()")}`
+
+test('a first pairing needs no entry in the computer’s list of users', async t => {
+  const ctx = await setup(t)
+  const run = cli({ ...envOf(ctx), NODE_OPTIONS: NAMELESS, LEGAN_HOME: join(ctx.dir, 'nameless'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url])
+  assert.equal(await run.exited, 0, run.output())
+  assert.match(run.output(), /Connected|connected/)
+})
+
 test('a first pairing with nothing to clear says nothing about it, and one that finds old settings but no key clears them and says so', async t => {
   const ctx = await setup(t)
   const pair = async name => {
