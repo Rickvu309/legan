@@ -8,3 +8,5 @@ Private AI agent for professionals with a Linear-style work app.
 - `runner/`: Local computer runner
 - `cli/`: `node cli --help`
 - `ci/`: `node ci/run.mjs changed`
+
+Legan's own code is not offered under an open licence. The parts of others keep theirs: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

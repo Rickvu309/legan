@@ -46,7 +46,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     ],
   },
   codex: {
-    label: 'Codex', version: '0.177.3', min: '0.79', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
+    label: 'Codex', version: '0.177.3', min: '0.139', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
     models: [OWN_DEFAULT],
   },
 }

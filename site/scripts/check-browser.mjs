@@ -343,6 +343,7 @@ async function startBackend() {
       if (body.email === 'down@example.com') return refuse(res, 503, 'mail_failed')
       return json(res, 204, null)
     }
+    if (req.url === '/api/auth/link') return body.token === 'good-token' ? json(res, 200, { email: 'link@example.com' }) : refuse(res, 400, 'auth_code_invalid')
     if (req.url === '/api/auth/verify') {
       if (body.token === 'good-token') return signedIn('link@example.com')
       if (body.code === '123456') return signedIn(body.email.toLowerCase())
@@ -456,6 +457,25 @@ async function logOut(where) {
   if (backend.signOuts.length !== signOutsBefore + 1) fail(where, 'Log out in the app did not end the session on the server')
 }
 
+async function checkLicences(slug, width) {
+  const where = `/${slug}/settings at ${width}px`
+  const link = `[...document.querySelectorAll('a')].find(a => a.textContent === 'Licences of the software inside Legan')`
+  await cdp.open(origin + `/${slug}/settings`, { width, height: 900 })
+  if (!await until(where, `!!${link}`, 20000)) return
+  const { href, target, inside } = await cdp.evaluate(`(() => {
+    const a = ${link}
+    a.scrollIntoView({ block: 'center' })
+    const box = a.getBoundingClientRect()
+    return { href: a.href, target: a.target, inside: box.width > 0 && box.left >= 0 && box.right <= document.documentElement.clientWidth }
+  })()`)
+  if (!inside) fail(where, 'the licences link is cut off')
+  if (target !== '_blank') fail(where, 'the licences link leaves the app')
+  await cdp.open(href, { width, height: 900 })
+  const file = await cdp.evaluate(`({ type: document.contentType, charset: document.characterSet, text: document.body.textContent })`)
+  if (file.type !== 'text/plain' || file.charset !== 'UTF-8') fail(href, `opens as ${file.type} in ${file.charset}`)
+  for (const part of ['react-dom', 'docx', 'jszip', 'António Afonso', 'The Inter Project Authors', 'The Carlito Project Authors']) if (!file.text.includes(part)) fail(href, `does not name ${part}`)
+}
+
 async function checkSignIn() {
   backendOrigin = backend.origin
   for (const width of [390, 1440]) {
@@ -530,6 +550,8 @@ async function checkSignIn() {
       if (expected.endsWith('/') ? !at.startsWith(expected) : at !== expected) fail(`${path} signed in at ${width}px`, `landed on ${at}, expected ${expected}`)
     }
 
+    await checkLicences(slug, width)
+
     await cdp.open(origin + `/${slug}/projects`, { width, height: 900 })
     await until(`/${slug}/projects at ${width}px`, appAt(slug), 20000)
     await cdp.evaluate('(location.reload(), true)')
@@ -564,6 +586,7 @@ async function checkSignIn() {
 
   await cdp.open(origin + '/', { width: 390, height: 900 })
   await cdp.open(origin + '/login#token=good-token', { width: 390, height: 900 })
+  await pressLink('/login#token')
   await until('/login#token', visible('workspace'))
   if (await cdp.evaluate('location.hash')) fail('/login#token', 'the token stays in the address')
   await cdp.open(origin + '/', { width: 390, height: 900 })
@@ -607,6 +630,13 @@ async function expectFocus(where, expected) {
     at = await focused()
   }
   if (at !== expected) fail(where, `focus is on ${at}, expected ${expected}`)
+}
+
+async function pressLink(where) {
+  await until(where, visible('link') + ` && ${text('link-email')} === 'link@example.com'`)
+  const session = await cdp.evaluate(`fetch('/api/auth/session').then(r => r.status)`)
+  if (session !== 401) fail(where, `opening the link answered ${session} for the session before the press`)
+  await cdp.evaluate(`document.getElementById('link-log-in').click()`)
 }
 
 async function checkKeyboard() {
@@ -776,7 +806,7 @@ async function checkMove() {
 
     let where = 'an old page address'
     await visit(oldOrigin + page)
-    await endsAt(where, `${taskOrigin}/login?next=${encodeURIComponent(page)}`)
+    await endsAt(where, `${taskOrigin}/login?next=${encodeURIComponent(page.split('#')[0])}`)
     await signInAt('signing in at the new address', taskOrigin, email, slug)
 
     where = 'another website'
@@ -840,6 +870,7 @@ async function checkMove() {
     move.TASK_MOVE = 'on'
     await visit(`${origin}/`)
     await visit(`${oldOrigin}/login#token=good-token`)
+    await pressLink(where)
     await until(where, `location.origin === ${JSON.stringify(taskOrigin)} && ${visible('workspace')}`)
   } finally {
     move = {}

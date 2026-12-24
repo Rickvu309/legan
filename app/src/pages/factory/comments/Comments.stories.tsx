@@ -133,6 +133,27 @@ export const Reply: Story = {
   },
 }
 
+export const EditIsKept: Story = {
+  ...page('/feedback/FB-6', { now }),
+  name: 'An edited comment is kept when the field closes',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const edit = async () => {
+      await userEvent.click(await c.findByRole('button', { name: 'Comment options' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+      return c.findByRole('textbox', { name: 'Edit comment' })
+    }
+    await userEvent.type(await c.findByRole('textbox', { name: 'Leave a comment' }), 'Asked for the address{Enter}')
+    await userEvent.type(await edit(), ' again{Escape}')
+    await waitFor(() => expect(c.queryByRole('textbox', { name: 'Edit comment' })).toBeNull())
+    await expect(c.getByText('Asked for the address')).toBeVisible()
+    await expect(await edit()).toHaveValue('Asked for the address again')
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByText('Asked for the address again')).toBeVisible()
+    await expect(Object.keys(getState().composerDrafts).filter(key => key.startsWith('factory:comment-edit:'))).toEqual([])
+  },
+}
+
 export const ResolveAndReopen: Story = {
   ...page(PATH, { now }),
   name: 'Resolve and reopen',

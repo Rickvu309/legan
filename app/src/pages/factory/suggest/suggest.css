@@ -12,13 +12,13 @@
 .fac-sug-acts { position: absolute; inset-block: 0; inset-inline-end: var(--space-1); display: flex; align-items: center; opacity: 0; }
 @media (hover: hover) {
   .fac-sug-row:hover .fac-sug-open { background: var(--row-highlight); }
-  .fac-sug-row:hover .fac-sug-count { visibility: hidden; }
+  .fac-sug-row:hover .fac-sug-count { opacity: 0; }
   .fac-sug-row:hover .fac-sug-open { padding-inline-end: 64px; }
   .fac-sug-row:hover .fac-sug-acts { opacity: 1; }
 }
 .fac-sug-row:focus-within .fac-sug-acts { opacity: 1; }
 .fac-sug-row:focus-within .fac-sug-open { padding-inline-end: 64px; }
-.fac-sug-row:focus-within .fac-sug-count { visibility: hidden; }
+.fac-sug-row:focus-within .fac-sug-count { opacity: 0; }
 @media (hover: none) {
   .fac-sug-acts { opacity: 1; }
   .fac-sug-open { min-height: 44px; padding-inline-end: 96px; }

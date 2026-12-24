@@ -255,16 +255,24 @@ if (process.argv[2] === 'app-server') {
 }
 if (process.argv[2] === 'login' && process.env.LEGAN_FAKE_API_KEY) { console.log('API key configured'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(process.env.LEGAN_FAKE_SIGNED_OUT ? 'Not logged in' : 'Logged in using ChatGPT'); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
+if (process.argv.includes('mcp')) {
+  const own = process.env.LEGAN_FAKE_CODEX_SERVERS
+  if (own === 'fail') process.exit(1)
+  console.log(own ?? '[]')
+  process.exit(0)
+}
 if (process.argv.includes('sandbox')) {
   if (process.env.LEGAN_FAKE_NO_SANDBOX) { console.error('bwrap: setting up uid map: Permission denied'); process.exit(1) }
   const path = require('node:path')
+  const shown = /^(?:cat|type) "(.+)"$/.exec(process.argv.at(-1))?.[1]
+  if (shown && process.env.LEGAN_FAKE_OPEN_SANDBOX) console.log(fs.readFileSync(shown, 'utf8'))
   const target = /^echo \\w+> "(.+)"$/.exec(process.argv.at(-1))?.[1]
   if (!target) process.exit(0)
   if (!path.resolve(target).startsWith(process.cwd() + path.sep)) { console.error('Access is denied.'); process.exit(1) }
   fs.writeFileSync(target, 'legan')
   process.exit(0)
 }
-fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? '') }) + '\\n')
 let prompt = ''
 const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
 process.stdin.on('data', d => prompt += d).on('end', () => {

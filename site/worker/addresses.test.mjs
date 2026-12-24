@@ -713,6 +713,17 @@ test('split: the sign-in page of legan.app is the one with the form, and with a 
   for (const app of ['evil', 'constructor', '__proto__', encodeURIComponent('https://evil.example')]) for (const open of ['', 'open&']) assert.equal((await at(`/login?${open}app=${app}`, 'site-token')).headers.get('location'), SITE + '/acme#', app)
 })
 
+test('a sign-in link opens the page that asks, also for someone who is signed in, and the page asks no backend first', async () => {
+  for (const [origin, cookie, move] of [[SITE, 'site-token', 'split'], [TASK, 'task-token', 'on'], [SITE, 'site-token', 'back'], [SITE, 'site-token', undefined]]) {
+    calls.length = 0
+    const res = await ask(origin + '/login?mail', { cookie, env: settings(move) })
+    assert.equal(res.status, 200, String(move))
+    assert.match(await res.text(), /data-login/)
+    assert.equal(calls.length, 0)
+  }
+  assert.equal((await ask(TASK + '/login?mail', { cookie: 'task-token', env: settings('split') })).headers.get('location'), SITE + '/login?mail')
+})
+
 test('split: a page of an app without a session cookie never draws the empty app', async () => {
   for (const [own, page] of [[FACTORY, '/acme/factory/p1?a=b'], [TASK, '/acme/issue/LEG-1?a=b'], [TASK, '/acme'], [TASK, '/app/issue/LEG-1']]) {
     const res = await ask(own + page, { env: settings('split') })

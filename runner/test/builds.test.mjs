@@ -10,7 +10,7 @@ import { linuxFix } from '../sandbox.mjs'
 import { parseChanges } from '../work.mjs'
 import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
-import { WIDE, eventually, setup, types } from './harness.mjs'
+import { WIDE, eventually, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
@@ -363,6 +363,16 @@ test('without a sandbox Claude Code only edits, no check runs, and each one says
   assert.equal((await b.last(b.order(FIX, {}, { agent: 'codex' }))).reason, 'sandbox_unavailable')
 })
 
+test('the runner refuses a Claude Code too old to build by itself, and no agent runs', UNIX, async t => {
+  withEnv(t, { LEGAN_FAKE_VERSION: '2.1.340' })
+  const b = await builder(t)
+  const task = b.order(`fs.writeFileSync('../ran', ''); ${FIX}`)
+  const { type, reason, error } = await b.last(task)
+  assert.deepEqual([type, reason], ['failed', 'agent_outdated'])
+  assert.match(error, /2\.1\.340 is too old.*2\.1\.341 or newer/)
+  assert.ok(!existsSync(join(b.home.work, task.id, 'ran')))
+})
+
 test('a token never reaches the events, the patch or a check log', UNIX, async t => {
   const token = `ghp_${'a1B2'.repeat(9)}`
   const b = await builder(t, { checks: [`echo ${token.slice(0, 20)}${token.slice(20)}`] })
@@ -418,6 +428,7 @@ test('the arguments hold Claude Code to its folder, whatever the person’s own 
   assert.ok(!codex.some(arg => /":root"|"~"/.test(arg)), 'the profile opens neither the whole disk nor the home folder')
   assert.ok(codex.includes('permissions.legan_build.network.enabled=false'))
   assert.ok(codex.includes('--ignore-user-config'))
+  assert.ok(codex.includes('features.apps=false'), 'a build is offered no connected service')
   assert.throws(() => buildArgs({ agent: 'codex', model: null }), { reason: 'sandbox_unavailable' })
 
   const own = { permissions: { allow: ['Edit(~/notes/**)', 'Bash(ls)', 'Edit(src/**)'], additionalDirectories: ['/data/shared'] }, sandbox: { excludedCommands: ['docker *'], filesystem: { allowWrite: ['/data/*/cache'] } } }
