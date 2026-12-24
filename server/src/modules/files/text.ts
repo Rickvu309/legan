@@ -79,7 +79,8 @@ export function cleanText(value: string): string {
     .replace(/\p{Cf}/gu, '')
     .replace(/[[\p{Cc}\p{Zl}\p{Zp}\s]--[\t]]+/gv, ' ')
     .replace(/ ?\t ?/g, '\t')
-    .trim()
+    .replace(/^ +/, '')
+    .trimEnd()
 }
 
 export function cleanName(raw: string): string {
