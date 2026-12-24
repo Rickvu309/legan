@@ -110,7 +110,7 @@ export function wipeText(storage: DeviceStorage, account: string): void {
 
 function textOf(storage: DeviceStorage, account: string): string[] {
   const own = [PREFIX + account, `${PREFIX}documents.${account}`]
-  return keysOf(storage).filter(key => own.includes(key) || key.startsWith(`${PREFIX}changes.${account}.`) || key.startsWith(`${OWN}${account}.`))
+  return keysOf(storage).filter(key => own.includes(key) || [`${PREFIX}changes.${account}.`, `${PREFIX}documents.${account}.`, `${OWN}${account}.`].some(prefix => key.startsWith(prefix)))
 }
 
 const unswept = (storage: DeviceStorage): string[] => keysOf(storage).filter(key => key.startsWith(LEFT_MARK)).filter(key => storage.getItem(key) !== SWEPT || textOf(storage, key.slice(LEFT_MARK.length)).length).map(key => key.slice(LEFT_MARK.length))

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { SaveAnswer, SaveEvent, SaveInput, SaverApi, SaverClient } from './documents.ts'
 import { createSaver } from './documents.ts'
 import type { Data } from './records.ts'
+import type { TabLocks } from './tabs.ts'
 
 type Stored = { rev: number; data: Data }
 
@@ -259,6 +260,8 @@ test('a save that changes nothing answers the same version and rev, and is relea
 function memoryStorage() {
   const data = new Map<string, string>()
   return {
+    get length() { return data.size },
+    key: (i: number) => [...data.keys()][i] ?? null,
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: unknown) => void data.set(key, String(value)),
     removeItem: (key: string) => void data.delete(key),
@@ -640,4 +643,72 @@ test('an older save that turns out to be a conflict stops the run that waited be
   const wait = saver.stored('d')!
   asked[0]!.answer({ status: 'conflict', rev: 9, version: { n: 4 } })
   assert.deepEqual(await wait, { status: 'conflict', rev: 9, version: { n: 4 } })
+})
+
+const PLACES = 'legan.drafts.documents.a1'
+const leftText = (requestId: string, text: string, at = 1) => ({ requestId, baseRev: 7, content: { body: [text] }, base: [{ body: ['b1'] }], at })
+const locksWith = (...names: string[]) => ({ request: async (_name: string, _options: object, work: () => unknown) => work(), query: async () => ({ held: names.map(name => ({ name })) }) }) as unknown as TabLocks
+
+async function openedOn(places: Record<string, object>, { locks = null, setItem }: { locks?: TabLocks | null; setItem?: (key: string, value: string, write: () => void) => void } = {}) {
+  const storage = memoryStorage()
+  for (const [tab, entries] of Object.entries(places)) storage.setItem(PLACES + tab, JSON.stringify(entries))
+  const write = storage.setItem
+  if (setItem) storage.setItem = (key, value) => void setItem(key, String(value), () => { write(key, value) })
+  const sent: SaveInput[] = []
+  const never = new Promise<void>(() => {})
+  const client = fakeClient({ d: structuredClone(doc) })
+  client.whenChecked = () => never
+  client.restore = (_collection, id, fields) => (client.edit(id, fields), true)
+  const saver = createSaver({ client, api: { documents: { save: async (_id, input) => (sent.push(input), never) } }, storage, account: 'a1', tab: 'mine', locks, ...fakeTimers() })
+  void saver.restore()
+  await new Promise(resolve => setTimeout(resolve, 200))
+  const places2 = () => Object.fromEntries(Array.from({ length: storage.length }, (_, i) => storage.key(i)!).map(key => [key.slice(PLACES.length), Object.keys(JSON.parse(storage.getItem(key)!))]))
+  return { shown: client.held('documents', 'd')?.fields['body'], places: places2(), saver }
+}
+
+test('a tab takes the text of a tab that is gone, and never that of a tab still open', async () => {
+  assert.deepEqual((await openedOn({ '.gone': { d: leftText('r1', 'theirs') } }, { locks: locksWith('legan.place.a1.mine') })).shown, ['theirs'])
+  const open = await openedOn({ '.open': { d: leftText('r1', 'theirs') } }, { locks: locksWith('legan.place.a1.mine', 'legan.place.a1.open') })
+  assert.deepEqual([open.shown, open.places, open.saver.leftIds()], [undefined, { '.open': ['d'] }, ['d']])
+})
+
+test('text of the version before is found, but not while a tab of that version is open', async () => {
+  const before = { '': { d: leftText('r1', 'before') } }
+  assert.deepEqual((await openedOn(before, { locks: locksWith('legan.place.a1.mine') })).shown, ['before'])
+  for (const name of ['legan.drafts.changes.a1.old', 'legan.new.split.a1.old', 'legan.new.one.a1.old']) assert.equal((await openedOn(before, { locks: locksWith(name) })).shown, undefined, name)
+  assert.deepEqual((await openedOn(before, { locks: locksWith('legan.new.split.a1.other-app', 'legan.drafts.changes.a1.other-app', 'legan.visit.other-app') })).shown, ['before'])
+})
+
+test('a page the browser set aside for Back holds its lock until somebody asks, and its text is taken all the same', async () => {
+  let asked = 0
+  const locks = { request: async (_name: string, _options: object, work: () => unknown) => work(), query: async () => ({ held: (asked++ ? ['mine'] : ['mine', 'aside']).map(tab => ({ name: `legan.place.a1.${tab}` })) }) } as unknown as TabLocks
+  assert.deepEqual((await openedOn({ '.aside': { d: leftText('r1', 'mine before') } }, { locks })).shown, ['mine before'])
+})
+
+test('a browser without locks takes every text it finds, as before', async () => {
+  assert.deepEqual((await openedOn({ '.gone': { d: leftText('r1', 'theirs') } })).shown, ['theirs'])
+})
+
+test('two texts for one document from two closed tabs are both kept, the newest first', async () => {
+  for (const [one, two] of [['.a', '.b'], ['.b', '.a']]) {
+    const { shown, places } = await openedOn({ [one!]: { d: leftText('old', 'older', 1) }, [two!]: { d: leftText('new', 'newer', 2) } })
+    assert.deepEqual([shown, places], [['newer'], { '.mine': ['d\nold'] }])
+  }
+})
+
+test('on a full device the text of a closed tab still moves, and stays where it was when even that fails', async () => {
+  const full = (most: number) => (key: string, _value: string, write: () => void) => {
+    if (key.endsWith('.mine') && most-- <= 0) throw new DOMException('full', 'QuotaExceededError')
+    write()
+  }
+  let first = true
+  const once = (key: string, _value: string, write: () => void) => {
+    if (key.endsWith('.mine') && first) {
+      first = false
+      throw new DOMException('full', 'QuotaExceededError')
+    }
+    write()
+  }
+  assert.deepEqual((await openedOn({ '.gone': { d: leftText('r1', 'theirs') } }, { setItem: once })).shown, ['theirs'])
+  assert.deepEqual((await openedOn({ '.gone': { d: leftText('r1', 'theirs') } }, { setItem: full(0) })).places, { '.gone': ['d'] })
 })
