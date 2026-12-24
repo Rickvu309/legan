@@ -10,6 +10,7 @@ import type { Factory, Lane } from './context.ts'
 import { quiet } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { buildPrompt, tooLong, type Earlier } from './prompt.ts'
+import { requireOn } from './switch.ts'
 
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
@@ -40,7 +41,7 @@ const outcomeOf = (run: RunView): Outcome => ({
   run: run.id, state: run.state, evidence: run.evidence, summary: run.text?.slice(0, MAX_SUMMARY) ?? null, error: run.error, reason: run.reason, endedAt: run.endedAt,
 })
 
-export function createAttempts({ requireAccount, platform, records, files, documents, machines, runs, store, orders, attempts }: Factory): Lane {
+export function createAttempts({ requireAccount, platform, records, files, documents, machines, runs, store, orders, attempts, buildGate }: Factory): Lane {
   const lastReviewed = async (tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; review: WorkReview; gone: boolean } | null> => {
     const failure = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data : null
     let gone = failure?.reason === 'commit_missing'
@@ -71,6 +72,7 @@ export function createAttempts({ requireAccount, platform, records, files, docum
 
   const start = async (tx: Tx, accountId: AccountId, id: string, asked: z.output<typeof startBody>, logs: ReadonlyMap<string, string>): Promise<WorkAttempt> => {
     const inputs = await orders.startAttempt(tx, accountId, id)
+    await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
     const model = asked.model ?? null
     const answer = await machines.target(tx, accountId, { machine: asked.machine, account: asked.account, repository, model })

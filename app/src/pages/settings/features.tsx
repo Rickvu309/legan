@@ -101,7 +101,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
     open: { label: 'Open the Factory', to: '/factory', shown: factoryOn },
     sections: [
       { rows: [
-        { key: 'enabled', label: 'Enable the software factory', help: 'Every project gets a Factory tab.', type: 'toggle', value: factoryOn({ settings: {} }) },
+        { key: 'enabled', label: 'Enable the software factory', help: 'Every project gets a Factory tab. Building is by invitation for now.', type: 'toggle', value: factoryOn({ settings: {} }) },
       ] },
     ],
   },

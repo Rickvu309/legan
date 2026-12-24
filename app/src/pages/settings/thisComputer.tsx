@@ -181,7 +181,7 @@ export function Permissions({ builds }: { builds: boolean }) {
         {builds && <SettingsRow label="Read files outside the repository during a build" description="Only the tools a build needs"><Val strong>Blocked</Val></SettingsRow>}
         {builds && <SettingsRow label="Use the internet during a build" description="Only checks you allowed on that computer"><Val strong>Blocked</Val></SettingsRow>}
         {builds && <SettingsRow label="Change your own working folder" description="A build works in its own copy and its own branch"><Val strong>Blocked</Val></SettingsRow>}
-        <SettingsRow label="Open files outside the issue’s folder" description={builds ? 'Documents and chats never read the rest of your computer.' : 'Legan never reads the rest of your computer.'}><Val strong>Blocked</Val></SettingsRow>
+        <SettingsRow label="Open files outside the issue’s folder" description={builds ? 'With Claude Code, a document or chat you start in the app reaches only its own folder, and the web.' : 'With Claude Code, work you start in the app reaches only its own folder, and the web.'}><Val strong>Blocked</Val></SettingsRow>
       </SettingsCard>
     </SettingsSection>
   )

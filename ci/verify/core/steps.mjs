@@ -9,6 +9,7 @@ export const journeysDir = join(import.meta.dirname, '..', 'journeys')
 
 export const GRAMMAR = [
   ['sign-in [email]', 'a new account through /login: email, the code from the captured mail, and a workspace name'],
+  ['sign-in builder', 'the same, for a new account that is on the server’s list of workspaces that may build'],
   ['open <path>', 'a path on the site, such as /login or /<slug>/workbench, or {link}, the link that copy-link, mail-link or telegram-link kept'],
   ['tab <name>', 'work in that browser tab from now on, and open it when it is new; the tab before it goes to the background, hidden from its page; the drive starts in tab A, and every tab shares one signed-in browser'],
   ['close-tab <name>', 'close that tab, as a person does; it must not be the tab in use'],
@@ -172,7 +173,7 @@ const storedAt = verb => rest => {
 }
 
 const PARSERS = {
-  'sign-in': rest => ({ email: rest || null }),
+  'sign-in': rest => (rest === 'builder' ? { email: null, builder: true } : { email: rest || null }),
   open: rest => {
     if (rest !== '{link}' && !rest.startsWith('/')) refuse(`"open ${rest}" needs a path that starts with /, or {link}`)
     return { path: rest }

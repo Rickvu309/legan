@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import type { Computer, ComputerAgent, MachineChange, MachineRef, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentRun, AgentSession, WorkAnswer, Computer as SharedComputer, PullRequest, QueuedCause, Stored, WorkEvidence, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, WorkAnswer, Computer as SharedComputer, PullRequest, QueuedCause, Stored, WorkEvidence, WorkFailure, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
 import { UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
@@ -255,11 +255,11 @@ function waitingForWork(computer: Builder | undefined): Waiting | null {
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.` })
 
 function waitingForRun(computers: readonly Computer[], run: Pick<RunRow, 'agent' | 'factory'>, machineId: MachineId | null, moved: boolean): Waiting | null {
-  const able = run.factory ? computers.filter(c => closesRuns(c.runnerVersion ?? null)) : computers
+  const able = computers.filter(c => holdsRuns(c.runnerVersion ?? null))
   const waiting = waitingFor(computers, run.agent, machineId, moved)
-  if (waiting || !run.factory || !waitingFor(able, run.agent, machineId)) return waiting
+  if (waiting || !waitingFor(able, run.agent, machineId)) return waiting
   const name = computers.find(c => c.id === machineId)?.name
-  return { cause: 'chosen_not_ready', text: `Legan on ${name ? `“${name}”` : 'your computer'} is too old for the Factory. It updates itself when it is idle, and the work begins.` }
+  return { cause: 'chosen_not_ready', text: `Legan on ${name ? `“${name}”` : 'your computer'} is too old. It updates itself when it is idle, and the work begins.` }
 }
 
 export function waitingFor(computers: readonly Computer[], agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
@@ -486,7 +486,7 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
 const CHECKS_FROM = [0, 2, 14]
-const CLOSES_FROM = [0, 2, 28]
+const RUNNER_FROM = [0, 2, 30]
 
 function isAtLeast(version: string | null, least: readonly number[]): boolean {
   const parts = version?.split('.').map(Number) ?? []
@@ -495,7 +495,7 @@ function isAtLeast(version: string | null, least: readonly number[]): boolean {
 }
 
 const keepsDrafts = (version: string | null): boolean => isAtLeast(version, CHECKS_FROM)
-export const closesRuns = (version: string | null): boolean => isAtLeast(version, CLOSES_FROM)
+export const holdsRuns = (version: string | null): boolean => isAtLeast(version, RUNNER_FROM)
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check].filter(Boolean).join('\n')
@@ -621,6 +621,10 @@ export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise
 type RunTools = NonNullable<RunSpec['tools']>
 export type ToolsRun = { runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; projectId: string | null; factory: FactoryPlace | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null }
 export type ToolsProvider = (tx: Tx, run: ToolsRun) => Promise<RunTools | null>
+
+export type BuildGate = (tx: Tx, accountId: AccountId) => Promise<{ reason: WorkFailure; error: string } | null>
+
+export const neverOpen: BuildGate = async () => ({ reason: 'build_not_open', error: 'Nothing here can start a build.' })
 
 export type WorkGrants = {
   issue(tx: Tx, grant: { run: RunId; owner: AccountId; caller: MachineId; account: string }): Promise<{ proxy: WorkProxy } | { reason: string; error: string }>
@@ -781,7 +785,7 @@ async function holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<
   return row?.state === 'running'
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate }): Store {
   const { db, clock } = platform
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
     platform.log.child({ runId: row.id, accountId: row.account_id, ...(row.claimed_by && { machineId: row.claimed_by }) })
@@ -1077,7 +1081,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await lockSession(tx, accountId, input.sessionId)
     const repeat = await byRequest(tx, accountId, input.requestId)
     if (repeat) return view(repeat)
-    const off = await machines.switchedOff(tx, accountId)
+    const off = await refusal(tx, accountId, input.work.action)
     if (off) throw new HttpError(403, off.reason, off.error)
     const shown = await records.get(accountId, 'computers', input.machineId, { tx })
     const computer = shown && !shown.deleted ? shown.data : null
@@ -1250,6 +1254,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
         for (const row of queued.rows) {
           if (await stoppedBySwitch(tx, row)) continue
+          if (row.work === null && !holdsRuns(poll.version)) continue
           if (row.factory && !poll.closes) continue
           const grant = await grantFor(tx, row, poll.machineId)
           if (grant && 'reason' in grant) {
@@ -1528,8 +1533,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await settle(tx, row)
   }
 
+  async function refusal(tx: Tx, accountId: AccountId, action: WorkSpec['action']): Promise<{ reason: string; error: string } | null> {
+    return (await machines.switchedOff(tx, accountId)) ?? (action === 'build' ? rules.buildGate(tx, accountId) : null)
+  }
+
   async function stoppedBySwitch(tx: Tx, row: RunRow): Promise<boolean> {
-    const off = row.work && (await machines.switchedOff(tx, row.account_id))
+    const off = row.work && (await refusal(tx, row.account_id, row.work.action))
     if (!off) return false
     Object.assign(row, { state: 'stopped', ended_at: clock.now(), reason: off.reason, error: off.error, lease_hash: null, lease_expires_at: null, held_since: null, queued_reason: null, queued_cause: null })
     await dropFreshPrompt(tx, row)
@@ -1655,7 +1664,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     let count = 0
     for (const { account_id: accountId } of rows) {
       count += await db.tx(async tx => {
-        if (!(await machines.switchedOff(tx, accountId))) return 0
+        if (!(await refusal(tx, accountId, 'build'))) return 0
         const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and work is not null order by n for update skip locked`, [accountId])
         let stopped = 0
         for (const row of queued.rows) if (await stoppedBySwitch(tx, row)) stopped++
