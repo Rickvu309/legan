@@ -15,16 +15,18 @@ const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch',
 
 const CLOSED_TOOLS = ['Read', 'Glob', 'Grep', 'TodoWrite']
 
+const settingsOf = (own, source) => source ? source.settings(own) : JSON.stringify(own)
+
 const DECK_SERVER = JSON.stringify({ mcpServers: { legan: { type: 'http', url: '${LEGAN_TOOLS_URL}', headers: { Authorization: 'Bearer ${LEGAN_TOOLS_TOKEN}' } } } })
 
-export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, grants = personalGrants() } = {}) {
+export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, grants = personalGrants(), source } = {}) {
   const own = closed ? CLOSED_TOOLS : TOOLS
   const ownSetupOff = !!tools || closed
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
     '--tools', own.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...own, ...(tools?.allow ?? [])].join(' '),
     ...(tools ? ['--mcp-config', DECK_SERVER] : []),
-    '--settings', JSON.stringify({ ...(ownSetupOff && { disableAllHooks: true }), permissions: inFolder(grants.added) }),
+    '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), permissions: inFolder(grants.added) }, source),
     ...(ownSetupOff ? ['--disable-slash-commands'] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
   ]
@@ -179,7 +181,7 @@ function codexProfile(name, reads, own) {
   return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [] }) {
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], source }) {
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
@@ -190,32 +192,38 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
     '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', '--setting-sources', 'user',
-    '--settings', JSON.stringify(claudeSettings(commands, reads, alsoDeny)), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS : WITHOUT_COMMANDS),
+    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
 }
 
-export const buildEnv = (agent, env = process.env) => ({ ...ownEnv(env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
+export const buildEnv = (agent, env = process.env, source = null) => ({ ...ownEnv(source ? source.env(env) : env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
-export function localAgent({ commands, sandboxed, killGraceMs, onSpawn = () => {} }) {
+export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn = () => {} }) {
   return ({ agent, model, prompt, cwd, reads = [], temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
     const { name, stopSignal } = AGENTS[agent]
     signal.throwIfAborted()
-    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
+    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent, process.env, source), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
     if (!launched) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
     const { child, identity } = launched
     const stop = () => endTree(child, killGraceMs, stopSignal)
     let stderr = ''
     signal.addEventListener('abort', stop, { once: true })
     child.once('error', error => no(new Error(`Couldn't start ${name}: ${error.message}`)))
-    createInterface({ input: child.stdout }).on('line', onLine)
+    createInterface({ input: child.stdout }).on('line', line => {
+      if (source?.refuses(line)) stop()
+      onLine(line)
+    })
     child.stderr.on('data', chunk => {
       stderr = (stderr + chunk).slice(-2000)
       onStderr(String(chunk))
     })
     child.stdin.on('error', () => {})
+    if (child.pid) {
+      source?.usedBy(child.pid)
+      onSpawn(child, identity)
+    }
     child.stdin.end(prompt)
-    if (child.pid) onSpawn(child, identity)
     child.once('close', (code, killedBy) => {
       signal.removeEventListener('abort', stop)
       ok({ code, signal: killedBy, stderr })
