@@ -143,6 +143,7 @@
 .tst-form[data-over] { border-color: var(--selected-line); background: var(--accent-tint); }
 .tst-form textarea { width: 100%; font-size: var(--text-md); line-height: var(--leading-normal); }
 .tst-form-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.callout .tst-form-acts { margin-top: var(--space-2); }
 .tst-missing { font-size: var(--text-sm); color: var(--error-text); }
 .tst-make { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .tst-make > .tst-hint { flex-basis: 100%; }

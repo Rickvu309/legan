@@ -22,6 +22,7 @@ import { compose, dialogs, projectHere, type ComposeLinks } from './kit/compose.
 import { listPath, type RecordKind } from './kit/kinds.ts'
 import { stageOf } from './kit/marks.tsx'
 import { useEditSaving } from './kit/useEdits.ts'
+import { useResultSending } from './tests/sending.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { ReviewSlot, useReviewStep } from './review/ReviewSlot.tsx'
 import { factoryAgent } from './suggest/agent.ts'
@@ -82,6 +83,7 @@ actions.factoryAgent = factoryAgent
 export function Host() {
   const enabled = useStore(factoryOn)
   useEditSaving()
+  useResultSending()
   useHotkey('n r', () => compose.requirement?.(), { enabled })
   useHotkey('n b', () => compose.blueprint?.(), { enabled: enabled && !!compose.blueprint })
   useHotkey('n w', () => compose.workOrder?.(), { enabled: enabled && !!compose.workOrder })

@@ -45,6 +45,7 @@ export const createCalls = (request: Request) => ({
   linkWorkOrder: async (id: string, input: WithRequestId & { parent?: string | null, blockedBy?: readonly string[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/links`, { json: kept(input) })).workOrder,
   createTestCase: async (input: WithRequestId) => (await request<{ testCase: TestCase }>('POST', '/factory/test-cases', { json: kept(input) })).testCase,
   createTestRun: async (input: WithRequestId) => (await request<{ testRun: TestRun }>('POST', '/factory/test-runs', { json: kept(input) })).testRun,
+  recordTestResult: async (result: TestResult) => (await request<{ testResult: TestResult }>('POST', '/factory/test-results', { json: result })).testResult,
   fixTestResult: async (id: string, input: WithRequestId & { repository?: string | null, workOrder?: string }) => request<{ workOrder: WorkOrder; testResult: TestResult }>('POST', `/factory/test-results/${at(id)}/fix`, { json: kept(input) }),
   createFeedback: async (input: WithRequestId) => (await request<{ feedback: Feedback }>('POST', '/factory/feedback', { json: kept(input) })).feedback,
   addManyFeedback: async (input: WithRequestId) => (await request<{ feedback: { id: string; key: string }[] }>('POST', '/factory/feedback/many', { json: kept(input) })).feedback,
