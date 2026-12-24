@@ -26,6 +26,7 @@ const METHODS: Record<string, string> = {
   apikey: 'API key',
   api_key_helper: 'API key from a script',
   third_party: 'Cloud provider',
+  unread: 'Account Legan can’t read',
 }
 
 const STATES = {
@@ -33,7 +34,7 @@ const STATES = {
   signed_out: { tone: 'error', state: 'Signed out' },
   expired: { tone: 'error', state: 'Sign-in expired' },
   different_sign_in: { tone: 'pending', state: 'Different sign-in' },
-  disconnected: { tone: 'neutral', state: 'Not connected' },
+  disconnected: { tone: 'neutral', state: 'Disconnected' },
   offline: { tone: 'neutral', state: 'Computer is offline' },
   unchecked: { tone: 'neutral', state: 'Not checked yet' },
   not_found: { tone: 'neutral', state: 'No account found' },
@@ -77,9 +78,9 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
   let help: Help = FIXED_ON_AGENT.includes(situation) ? 'fix_agent' : null
   if (account) {
     const who = namesPerson(account) ? account.label : METHODS[account.method] ?? 'Another sign-in method'
-    if (situation === 'different_sign_in') lines.push(namesPerson(account) ? `Now signed in as ${who}. Connect it again if that’s you.` : `Now it uses this: ${who}. Connect it again if you want Legan to use it.`)
+    if (situation === 'different_sign_in') lines.push(namesPerson(account) ? `Now signed in as ${who}. Connect it if Legan may use it.` : `Now it uses this: ${who}. Connect it if Legan may use it.`)
     else lines.push(who)
-    if (!namesPerson(account)) lines.push('Legan can’t tell whose it is.')
+    if (!namesPerson(account)) lines.push('If another one replaces it, Legan can’t see such a change.')
     if (situation === 'expired' && !PEOPLE.has(account.method)) lines.push(`Replace the key or token on ${computer.name}. Legan never asks for it here.`)
     else if (situation === 'expired' || situation === 'signed_out') {
       lines.push(`Sign in again on ${computer.name}. Legan never asks for the password here.`)
@@ -97,16 +98,22 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
 const signInFails = (account: AgentAccount | null): boolean =>
   !!account && (account.state === 'expired' || account.state === 'signed_out' || (account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now()))
 
+const STOPPED: Partial<Record<AgentAccount['state'], string>> = {
+  disconnected: 'You disconnected its account, so Legan doesn’t use it. See Accounts, below.',
+  changed: 'Another account is signed in, so Legan doesn’t use it yet. See Accounts, below.',
+}
+
 export function installedView(computer: Seen, id: AgentId, account: AgentAccount | null, { builds, buildsHere, ready = () => 'Ready for documents and chats.' }: { builds: boolean; buildsHere: boolean; ready?: ((agent: AgentId, builds: boolean) => string) | undefined }): { tone: Tone; state: string; note: string } {
   const online = computer.status === 'online'
   const version = `Version ${computer.agents.find(a => a.id === id)?.version}`
-  if (!builds) return { tone: online ? 'review' : 'neutral', state: online ? 'Ready' : 'Was ready', note: version }
+  const stopped = signInFails(account) ? 'Its sign-in doesn’t work now. See Accounts, below.' : account && STOPPED[account.state]
+  if (!builds && !stopped) return { tone: online ? 'review' : 'neutral', state: online ? 'Ready' : 'Was ready', note: version }
   const parts = [`${version}.`]
-  if (signInFails(account)) parts.push('Its sign-in doesn’t work now. See Accounts, below.')
+  if (stopped) parts.push(stopped)
   else {
     const says = online && ready(id, buildsHere && account?.state === 'ready')
     if (says) parts.push(says)
-    if (buildsHere && account?.state !== 'ready' && account?.state !== 'unknown') parts.push('Work orders need a connected account, below.')
+    if (buildsHere && !account) parts.push('Work orders need an account, below.')
   }
   return { tone: 'neutral', state: online ? 'Installed' : 'Was installed', note: parts.join(' ') }
 }

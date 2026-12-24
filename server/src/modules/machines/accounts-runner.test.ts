@@ -21,7 +21,6 @@ test('the real runner and server carry an account from found to connected, chang
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
       started = { machines: use(machines), records: use(workspace) }
-      started.machines.workSwitch(async () => null)
       return {}
     },
   }
@@ -71,7 +70,7 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
     }
     throw new Error(`The account never became ${state} as ${label}. The runner said: ${output}`)
   }
-  const { person } = await reaches('disconnected', 'm•••@e•••.com')
+  const { person } = await reaches('ready', 'm•••@e•••.com')
   const connected = await app.request(`/api/machines/${machineId}/accounts`, { method: 'POST', headers: browser.headers, body: JSON.stringify({ agent: 'claude', method: 'claude.ai', label: 'm•••@e•••.com', person }) })
   assert.equal(connected.status, 200, await connected.text())
   await reaches('ready', 'm•••@e•••.com')

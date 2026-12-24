@@ -6,6 +6,9 @@ import { quiet } from './agents.mjs'
 const STAND_IN = process.env.LEGAN_TAILSCALE || null
 const APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 
+const EVERYWHERE = new Set(['0.0.0.0/0', '::/0'])
+const ASK_MS = 5000
+
 const tailnet = new BlockList()
 tailnet.addSubnet('100.64.0.0', 10, 'ipv4')
 tailnet.addSubnet('fd7a:115c:a1e0::', 48, 'ipv6')
@@ -23,12 +26,16 @@ export function onTailnet(address) {
 export function tailnetOf(server, standIn = STAND_IN) {
   const local = !!standIn && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(server).hostname)
   const allowed = address => onTailnet(address) || (local && loopback.check(plainAddress(address)))
-  return { allowed, address: () => tailscaleAddress({ ...(standIn && { command: standIn }), allowed, ...(local && { held: () => true }) }) }
+  const held = local ? () => true : heldHere
+  const command = standIn ? { command: standIn } : {}
+  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command) }
 }
 
-const heldHere = address => Object.values(networkInterfaces()).flat().some(own => plainAddress(own?.address) === address)
+const installed = () => (process.platform === 'darwin' && existsSync(APP) ? APP : 'tailscale')
 
-export async function tailscaleAddress({ command = process.platform === 'darwin' && existsSync(APP) ? APP : 'tailscale', held = heldHere, allowed = onTailnet } = {}) {
+export const heldHere = address => Object.values(networkInterfaces()).flat().some(own => plainAddress(own?.address) === address)
+
+export async function tailscaleAddress({ command = installed(), held = heldHere, allowed = onTailnet } = {}) {
   const { failed, stdout } = await quiet(command, ['status', '--json', '--peers=false'])
   if (failed) return null
   let status
@@ -40,6 +47,48 @@ export async function tailscaleAddress({ command = process.platform === 'darwin'
   if (status?.BackendState !== 'Running' || !Array.isArray(status.Self?.TailscaleIPs)) return null
   const own = status.Self.TailscaleIPs.map(plainAddress).filter(address => allowed(address) && held(address))
   return own.find(address => isIP(address) === 4) ?? own[0] ?? null
+}
+
+const bare = network => plainAddress(network).replace(/^([\d.]+)\/32$|^([\da-f:]+)\/128$/, '$1$2')
+const list = value => (Array.isArray(value) ? value : []).map(bare)
+const parse = text => JSON.parse(text, (_, value, { source }) => (typeof value === 'number' && !Number.isSafeInteger(value) ? source : value))
+
+async function ask(command, args) {
+  const { failed, stdout, stderr } = await quiet(command, args, undefined, ASK_MS)
+  if (failed) throw new Error('Tailscale did not answer.', { cause: stderr.trim() })
+  try {
+    return parse(stdout)
+  } catch {
+    throw new Error('Tailscale gave an answer that can’t be read.')
+  }
+}
+
+export async function whois(address, { command = installed() } = {}) {
+  const plain = plainAddress(address)
+  if (!isIP(plain)) return null
+  const answer = await ask(command, ['whois', '--json', plain]).catch(error => {
+    if (/^(peer not found|no match for ip)/im.test(error.cause ?? '')) return null
+    throw error
+  })
+  if (!answer) return null
+  const { Node: node } = answer
+  if (!node?.StableID || !node.User || !Array.isArray(node.Addresses)) throw new Error('Tailscale gave an answer that can’t be read.')
+  const addresses = list(node.Addresses)
+  const routes = [...new Set([...list(node.AllowedIPs), ...list(node.PrimaryRoutes)])].filter(route => !addresses.includes(route) && !EVERYWHERE.has(route))
+  return { id: String(node.StableID), user: String(node.User), tagged: list(node.Tags).length > 0, routes, addresses }
+}
+
+export async function devices({ command = installed() } = {}) {
+  const status = await ask(command, ['status', '--json'])
+  if (status?.BackendState !== 'Running' || !status.Self) throw new Error('Tailscale isn’t running or signed in on this computer.')
+  return [status.Self, ...Object.values(status.Peer ?? {})].map(device => ({
+    id: String(device.ID),
+    user: String(device.UserID),
+    name: String(device.DNSName ?? '').split('.')[0] || String(device.HostName ?? ''),
+    addresses: list(device.TailscaleIPs),
+    tagged: list(device.Tags).length > 0,
+    self: device === status.Self,
+  }))
 }
 
 export const withPort = (address, port) => `${isIP(address) === 6 ? `[${address}]` : address}:${port}`

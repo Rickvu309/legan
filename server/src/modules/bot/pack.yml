@@ -3,6 +3,15 @@ dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
   - server/src/modules/identity
+  - server/src/modules/workspace
+  - server/src/modules/files
+  - server/src/modules/machines
+  - server/src/modules/runs
+  - server/src/modules/factory
+  - server/src/modules/documents
+  - server/src/modules/decks
+  - server/src/modules/needs
+  - shared
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 6

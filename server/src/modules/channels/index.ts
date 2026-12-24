@@ -13,6 +13,7 @@ import { startChannels, type Registry } from './channel.ts'
 import { openRawEmail } from './email/adapter.ts'
 import { createHeld } from './email/held.ts'
 import { answerStrangers } from './email/stranger.ts'
+import { joinConversation } from './chat.ts'
 import { createCopy } from './copy.ts'
 import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
@@ -80,6 +81,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
     answerInChat(platform, bots, conversation)
     tellPeople(platform, kinds, conversation)
+    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records })
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()

@@ -12,16 +12,18 @@ const LABELS: Record<string, string> = {
 
 const partsIn = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
-export function zoneOf(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) return 'UTC'
+export function knownZone(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null
   const name = LABELS[value.replace(/\s*\(GMT[^)]*\)$/, '')] ?? value
   try {
     partsIn(name)
     return name
   } catch {
-    return 'UTC'
+    return null
   }
 }
+
+export const zoneOf = (value: unknown): string => knownZone(value) ?? 'UTC'
 
 export type Calendar = { today: string; startOf(day: string): string | null }
 

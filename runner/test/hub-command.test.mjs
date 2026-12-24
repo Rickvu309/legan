@@ -1,0 +1,394 @@
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import { Unreachable } from '../api.mjs'
+import { alive, legan } from '../home.mjs'
+import { hiddenBy, newAccount, readAddress, readKey, readLabel, readModels } from '../hub-accounts.mjs'
+import { GUIDE, createAsk, hubCommand, startService } from '../hub-command.mjs'
+import { hubStore } from '../hub-store.mjs'
+import { secretFiles } from '../reach.mjs'
+import { tailnetOf } from '../tailscale.mjs'
+import { fakeAgent } from './fake-agents.mjs'
+import { fakeBackend } from './fake-backend.mjs'
+import { eventually, pair } from './harness.mjs'
+import { ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+
+const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
+const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const WITH_ME = `--import=data:text/javascript,${encodeURIComponent(`setInterval(() => { try { process.kill(${process.pid}, 0) } catch { process.exit() } }, 500).unref()`)}`
+const KEY = 'sk-planted-provider-key-0123456789abcdef'
+
+function status({ state = 'Running', self = {}, peers = {} } = {}) {
+  const node = (id, name, address, rest) => ({ ID: id, HostName: name, DNSName: `${name}.example.ts.net.`, UserID: 1, TailscaleIPs: [address], AllowedIPs: [`${address}/32`], Online: true, ...rest })
+  return {
+    BackendState: state, Self: node('n1', 'desk', '127.0.0.1', self),
+    Peer: Object.fromEntries(Object.entries({
+      laptop: node('n2', 'laptop', '100.64.0.2'),
+      phone: node('n3', 'phone', '100.64.0.3', { UserID: 2 }),
+      server: node('n4', 'server', '100.64.0.4', { Tags: ['tag:ci'] }),
+      gate: node('n5', 'gate', '100.64.0.5', { AllowedIPs: ['100.64.0.5/32', '192.168.7.0/24'], PrimaryRoutes: ['192.168.7.0/24'] }),
+      ...peers,
+    })),
+  }
+}
+
+function standInTailscale(dir, value) {
+  return fakeAgent(dir, 'tailscale', `
+    const status = ${JSON.stringify(value)}
+    const [command, ...rest] = process.argv.slice(2)
+    if (command === 'status') { console.log(JSON.stringify(status)); process.exit(0) }
+    const address = rest.at(-1).replace(/^\\[|\\](:\\d+)?$/g, '').replace(/^([\\d.]+):\\d+$/, '$1')
+    const node = [status.Self, ...Object.values(status.Peer)].find(one => one.TailscaleIPs.includes(address))
+    if (!node) { console.error('peer not found'); process.exit(1) }
+    console.log(JSON.stringify({ Node: { ...node, StableID: node.ID, User: node.UserID, Addresses: node.TailscaleIPs.map(ip => ip + '/32') }, UserProfile: { ID: node.UserID } }))`)
+}
+
+async function desk(t, { hub = true, tailscale = status() } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hubcmd-'))
+  const backend = await fakeBackend({ me: hub === null ? {} : { hub } })
+  const home = legan(join(dir, 'home'))
+  const env = { NODE_OPTIONS: WITH_ME, LEGAN_HOME: home.home, LEGAN_TAILSCALE: standInTailscale(dir, tailscale) }
+  const { token } = await pair(backend, home)
+  const network = tailnetOf(backend.url, env.LEGAN_TAILSCALE)
+  const run = async (args, { input = '' } = {}) => {
+    const said = []
+    const [typed, shown] = [new PassThrough(), new PassThrough()]
+    shown.on('data', chunk => said.push(String(chunk).trimEnd()))
+    typed.end(input)
+    const code = await hubCommand(home, args, line => said.push(line), { input: typed, output: shown, network, start: () => startService(home, { ...process.env, ...env }) })
+    return { code, said: `${said.join('\n')}\n` }
+  }
+  const cli = async (args, { input = '', extra } = {}) => {
+    const child = spawn(process.execPath, [CLI, 'hub', ...args], { env: { ...process.env, ...env, ...extra } })
+    let said = ''
+    child.stdout.on('data', chunk => { said += chunk })
+    child.stderr.on('data', chunk => { said += chunk })
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+    const [code] = await once(child, 'close')
+    return { code, said }
+  }
+  const store = hubStore(home)
+  t.after(async () => {
+    const live = store.live()
+    store.saveSettings({ on: false, port: null })
+    if (live && live.pid !== process.pid && alive(live.pid)) process.kill(live.pid, 'SIGKILL')
+    await backend.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+  return { dir, backend, home, store, run, cli, token, env, port: () => store.settings().port, log: () => existsSync(join(home.home, 'hub.log')) ? readFileSync(join(home.home, 'hub.log'), 'utf8') : '' }
+}
+
+const answers = (...lines) => ({ input: `${lines.join('\n')}\n` })
+const keyOf = said => /\blgh_[\w-]{43}(?![\w-])/.exec(said)?.[0]
+const message = (key, model = 'any') => ({ path: '/v1/messages', headers: { 'x-api-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ model }) })
+const response = (key, model = 'any') => ({ path: '/v1/responses', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ model }) })
+
+test('an address is https, or http on this computer, its own network or Tailscale, and never the hub itself', () => {
+  const hub = { port: 20001, own: host => host === '100.64.1.2' }
+  for (const [typed, kept] of [
+    ['https://api.example.com', 'https://api.example.com'],
+    [' https://api.example.com/v1/ ', 'https://api.example.com'],
+    ['https://api.example.com/v1/messages', 'https://api.example.com'],
+    ['https://example.com/api/v1', 'https://example.com/api'],
+    ['https://example.com/v12', 'https://example.com/v12'],
+    ['http://localhost:11434/', 'http://localhost:11434'],
+    ['http://127.0.0.1:11434', 'http://127.0.0.1:11434'],
+    ['http://[::1]:11434', 'http://[::1]:11434'],
+    ['http://192.168.1.20:8080', 'http://192.168.1.20:8080'],
+    ['http://172.31.0.4', 'http://172.31.0.4'],
+    ['http://100.64.1.2:11434', 'http://100.64.1.2:11434'],
+    ['http://[fd7a:115c:a1e0::5]:1', 'http://[fd7a:115c:a1e0::5]:1'],
+  ]) assert.equal(readAddress(typed, { hub }), kept, typed)
+  for (const [typed, why] of [
+    ['', /whole address/], ['api.example.com', /whole address/], ['ftp://api.example.com', /whole address/],
+    ['https://me:secret@example.com', /without a sign-in/], ['https://example.com/?key=1', /without a sign-in/], ['https://example.com/#a', /without a sign-in/],
+    ['http://api.example.com', /not encrypted/], ['http://8.8.8.8', /not encrypted/], ['http://0.0.0.0:80', /not encrypted/], ['http://172.32.0.1', /not encrypted/], ['http://169.254.169.254', /not encrypted/], ['http://127.0.0.1.example.com', /not encrypted/],
+    ['http://[::ffff:100.64.1.2]:20001', /short form/], ['http://100.64.1.2:20001', /address of this hub/], ['https://100.64.1.2:20001/v1', /address of this hub/],
+  ]) assert.throws(() => readAddress(typed, { hub }), error => why.test(error.message) && !error.message.includes('secret'), typed)
+})
+
+test('a name, a list of models and a key are read as a person types them', () => {
+  const taken = [{ label: 'Work' }]
+  assert.equal(readLabel('  Local one ', taken), 'Local one')
+  for (const bad of ['', ' ', 'WORK', 'a\u0007b', 'x'.repeat(61)]) assert.throws(() => readLabel(bad, taken))
+  assert.equal(readModels(' '), null)
+  assert.deepEqual(readModels('qwen3:30b, org/model , qwen3:30b'), ['qwen3:30b', 'org/model'])
+  assert.throws(() => readModels('two words'))
+  assert.equal(readKey(`${KEY} `), KEY)
+  for (const bad of ['', 'two words', 'sk-é', `sk-1\nsk-2`]) assert.throws(() => readKey(bad), error => !error.message.includes('sk-'))
+  const account = (label, form, models) => newAccount({ kind: 'local', label, form, address: 'http://localhost', models })
+  const [every, some, other] = [account('every', 'anthropic', null), account('some', 'anthropic', ['a']), account('other', 'responses', null)]
+  assert.equal(hiddenBy([every, some, other], some)?.label, 'every')
+  assert.equal(hiddenBy([every, some, other], other), null)
+  assert.equal(hiddenBy([some, every], every), null)
+})
+
+test('the key is asked for without showing it, and Ctrl-C leaves everything as it was', async () => {
+  const terminal = () => Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} })
+  const input = terminal()
+  const output = new PassThrough()
+  let shown = ''
+  output.on('data', chunk => { shown += chunk })
+  const questions = createAsk(input, output)
+  const name = questions.ask('Name:', text => readLabel(text, []))
+  input.write('Work\r')
+  assert.equal(await name, 'Work')
+  assert.match(shown, /Name: .*Work/s)
+  const key = questions.ask('Key:', readKey, { secret: true })
+  for (const letter of `${KEY.slice(0, 5)}é${KEY.slice(5)}`) input.write(letter)
+  input.write('\r')
+  await eventually(() => /not a key/.test(shown), 'the question again')
+  input.write(`${KEY}\r`)
+  assert.equal(await key, KEY)
+  assert.match(shown, /Key:/)
+  assert.ok(!shown.includes('sk-') && !shown.includes(KEY.slice(-8)))
+  const cut = questions.ask('Again:', readKey, { secret: true })
+  input.write('\u0003')
+  await assert.rejects(cut, /Nothing was changed/)
+  questions.close()
+})
+
+test('a key that was pasted ahead of its question is never shown and never taken, and neither is a second line', async t => {
+  const terminal = () => Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} })
+  for (const [pasted, title] of [[`\r${KEY}\r`, 'a line'], [`\r${KEY}`, 'a line without its end'], [`\r\none\r\n${KEY}\r\nthree`, 'several lines']]) {
+    await t.test(title, async () => {
+      const [input, output] = [terminal(), new PassThrough()]
+      let shown = ''
+      output.on('data', chunk => { shown += chunk })
+      const questions = createAsk(input, output)
+      const models = questions.ask('Models:', readModels)
+      input.write(pasted)
+      assert.equal(await models, null)
+      const key = questions.ask('Key:', readKey, { secret: true })
+      await eventually(() => /Key:/.test(shown), 'the question')
+      assert.match(shown, /one answer at a time/i)
+      input.write('typed-after\u001b[D\u001b[A\u000c\r')
+      assert.equal(await key, 'typed-after')
+      const name = questions.ask('Name:', text => text)
+      input.write('Work\r')
+      assert.equal(await name, 'Work')
+      questions.close()
+      assert.ok(!shown.includes(KEY.slice(0, 9)) && !shown.includes('typed-after') && !shown.includes('three'), JSON.stringify(shown))
+    })
+  }
+})
+
+test('a key and a local model are added, listed, switched off and removed, and each serves only its own form', POSIX, async t => {
+  const here = await desk(t)
+  const [paid, local] = [await standInProvider(t, (_, res) => res.end('{"from":"paid"}')), await standInProvider(t, (_, res) => res.end('{"from":"local"}'))]
+  assert.equal((await here.run(['on'])).code, 0)
+  const added = await here.run(['add', 'key'], answers('Paid', '1', `${paid.address}/v1/`, '', KEY))
+  assert.equal(added.code, 0, added.said)
+  assert.match(added.said, /Added “Paid”.*every model.*Anthropic’s form/)
+  assert.ok(!added.said.includes(KEY))
+  assert.equal((await here.run(['add', 'local'], answers('Home model', '2', local.address, 'qwen3:30b'))).code, 0)
+  const [first, second] = here.store.accounts()
+  assert.deepEqual([first.kind, first.form, first.address, first.key, first.models, first.on], ['key', 'anthropic', paid.address, KEY, null, true])
+  assert.deepEqual([second.kind, second.form, second.address, second.key, second.models], ['local', 'responses', local.address, null, ['qwen3:30b']])
+
+  const { said } = await here.run(['list'])
+  assert.match(said, /Paid  \(key, on\)\n.*Anthropic’s form, every model\n  Home model  \(local model, on\)\n.*Responses form, qwen3:30b/)
+  assert.ok(!said.includes(KEY))
+
+  const key = keyOf((await here.run(['allow', 'desk'])).said)
+  assert.match(String((await ask(here.port(), message(key))).body), /paid/)
+  assert.match(String((await ask(here.port(), response(key, 'qwen3:30b'))).body), /local/)
+  assert.equal((await ask(here.port(), response(key, 'another'))).status, 403)
+  assert.deepEqual([paid.requests.map(one => one.path), local.requests.map(one => one.path)], [['/v1/messages'], ['/v1/responses']])
+  assert.equal(paid.requests[0].headers['x-api-key'], KEY)
+  assert.match((await here.run(['list'])).said, /desk {2}\((?:last used it|has not used it yet)/)
+
+  assert.match((await here.run(['switch', 'home', 'model', 'off'])).said, /“Home model” is off/)
+  assert.equal((await ask(here.port(), response(key, 'qwen3:30b'))).status, 403)
+  assert.equal((await here.run(['switch', 'Home model', 'on'])).code, 0)
+  assert.equal((await ask(here.port(), response(key, 'qwen3:30b'))).status, 200)
+  assert.match((await here.run(['remove', 'Paid'])).said, /deleted its key from this computer/)
+  assert.ok(!readFileSync(join(here.store.folder, 'accounts.json'), 'utf8').includes(KEY))
+  assert.equal((await ask(here.port(), message(key))).status, 403)
+  assert.match((await here.run(['remove', 'Paid'])).said, /no account named “Paid”. It has: Home model/)
+})
+
+test('a key never comes from the command or the environment, and a wrong answer adds nothing', POSIX, async t => {
+  const here = await desk(t)
+  const typed = await here.cli(['add', 'key', KEY])
+  assert.equal(typed.code, 1)
+  assert.match(typed.said, /Nothing was added/)
+  assert.ok(!typed.said.includes(KEY))
+  const kept = await here.cli(['add', 'key'], { ...answers('Paid', '1', '', ''), extra: { ANTHROPIC_API_KEY: KEY, OPENAI_API_KEY: KEY, LEGAN_HUB_KEY: KEY } })
+  assert.equal(kept.code, 1)
+  assert.match(kept.said, /Nothing was changed/)
+  const wrong = await here.run(['add', 'local'], answers('Far', '1', 'http://api.example.com', ''))
+  assert.equal(wrong.code, 1)
+  assert.match(wrong.said, /not encrypted/)
+  assert.deepEqual(here.store.accounts(), [])
+  here.store.saveAccounts([])
+  writeFileSync(join(here.store.folder, 'accounts.json'), `{"accounts":[{"key":"${KEY}"`)
+  const broken = await here.run(['add', 'local'], answers('Near', '1', 'http://localhost:1', ''))
+  assert.equal(broken.code, 1)
+  assert.ok(!broken.said.includes('sk-'), broken.said)
+  assert.match(readFileSync(join(here.store.folder, 'accounts.json'), 'utf8'), /sk-planted/)
+})
+
+test('each reason that keeps a hub off has its own sentence', POSIX, async t => {
+  const refused = async (here, options, words) => {
+    const said = []
+    assert.equal(await hubCommand(here.home, ['on'], line => said.push(line), { start: () => assert.fail('the hub started'), ...options }), 1)
+    assert.match(said.join('\n'), words)
+    assert.equal(here.store.settings().on, false)
+  }
+  const network = { address: async () => null, allowed: () => false, held: () => false }
+  const closed = await desk(t, { hub: null })
+  await refused(closed, {}, /not open for this workspace yet/)
+  await refused(await desk(t, { hub: 'yes' }), {}, /not open for this workspace yet/)
+  await refused(closed, { api: { me: async () => ({ hub: true }) }, network }, /Tailscale isn’t running/)
+  await refused(closed, { api: { me: async () => { throw new Unreachable('down') } } }, /Couldn’t reach Legan/)
+  await refused(closed, { platform: 'win32' }, /can use a hub, but it can’t be one/)
+  closed.home.writeConfig({})
+  await refused(closed, {}, /not connected to Legan yet/)
+  const said = []
+  for (const command of ['off', 'status', 'service', 'list']) assert.equal(await hubCommand(closed.home, [command], line => said.push(line), { platform: 'win32' }), 1)
+  assert.equal(new Set(said).size, 1)
+})
+
+test('two terminals that turn the hub on at once keep one port', POSIX, async t => {
+  const here = await desk(t)
+  const ports = []
+  const start = () => { ports.push(here.port()) }
+  let together
+  const all = new Promise(ok => { together = ok })
+  let arrived = 0
+  const network = { async address() { if (++arrived === 3) together(); await all; return '127.0.0.1' } }
+  const on = () => hubCommand(here.home, ['on'], () => {}, { network, start, service: { start }, startMs: 0 })
+  await Promise.all([on(), on(), on()])
+  assert.equal(ports.length, 3)
+  assert.equal(new Set(ports).size, 1)
+})
+
+test('turning the hub on twice is one hub, and a file left by a crash fools nobody', POSIX, async t => {
+  const here = await desk(t)
+  const [one, two] = await Promise.all([here.cli(['on']), here.cli(['on'])])
+  assert.deepEqual([one.code, two.code], [0, 0], one.said + two.said)
+  await eventually(() => (here.log().match(/The hub has stopped/g) ?? []).length === 1, 'the second hub to leave')
+  const { pid } = here.store.live()
+  assert.match((await here.run(['on'])).said, /already on, at http:\/\/127\.0\.0\.1:\d+/)
+  assert.equal(here.store.live().pid, pid)
+  assert.match((await here.run(['status'])).said, /The hub is on, at/)
+
+  process.kill(pid, 'SIGKILL')
+  await eventually(() => !alive(pid), 'the hub to die')
+  writeFileSync(join(here.store.folder, 'live.json'), JSON.stringify({ pid: process.pid, address: `127.0.0.1:${here.port()}` }))
+  const crashed = await here.run(['status'])
+  assert.equal(crashed.code, 1)
+  assert.match(crashed.said, /turned on, but it isn’t running/)
+  const port = here.port()
+  assert.equal((await here.run(['on'])).code, 0)
+  await eventually(() => here.store.live().pid !== process.pid, 'the new hub to name itself')
+  assert.equal(here.port(), port)
+})
+
+test('off lets an open answer finish, and takes no new request', POSIX, async t => {
+  const here = await desk(t)
+  let finish
+  const provider = await standInProvider(t, async (_, res) => {
+    res.write('first ')
+    await new Promise(ok => { finish = ok })
+    res.end('last')
+  })
+  await here.run(['on'])
+  await here.run(['add', 'local'], answers('Slow', '1', provider.address, ''))
+  const key = keyOf((await here.run(['allow', 'desk'])).said)
+  const { pid } = here.store.live()
+  const { path, headers, body } = message(key)
+  const { req, answered } = begin(here.port(), { path, headers })
+  req.end(body)
+  const res = await answered
+  const whole = bytesOf(res)
+  const off = here.run(['off'])
+  await eventually(() => !here.store.live(), 'the hub to close its door')
+  await assert.rejects(ask(here.port(), message(key)))
+  assert.ok(alive(pid))
+  finish()
+  assert.equal(String(await whole), 'first last')
+  const { code, said } = await off
+  assert.equal(code, 0, said)
+  assert.match(said, /The hub is off/)
+  assert.ok(!alive(pid))
+  assert.match((await here.run(['status'])).said, /The hub is off/)
+  assert.equal((await here.run(['off'])).code, 0)
+})
+
+test('allow offers only the person’s own devices, and says why another can’t be allowed', POSIX, async t => {
+  const here = await desk(t)
+  assert.match((await here.run(['allow', 'laptop'])).said, /isn’t running. Turn it on/)
+  await here.run(['on'])
+  const offered = await here.run(['allow'])
+  assert.match(offered.said, /desk {2}\(this computer\)/)
+  assert.match(offered.said, /laptop/)
+  assert.doesNotMatch(offered.said, /phone|server/)
+  for (const [name, why] of [['server', /has a tag in Tailscale/], ['phone', /belongs to another person/], ['gate', /passes on another network/], ['nobody', /no device of yours named “nobody”/]]) {
+    const { code, said } = await here.run(['allow', name])
+    assert.equal(code, 1)
+    assert.match(said, why)
+    assert.equal(keyOf(said), undefined)
+  }
+  assert.deepEqual(here.store.callers(), [])
+  const { code, said } = await here.run(['allow', 'Laptop'])
+  assert.equal(code, 0, said)
+  const key = keyOf(said)
+  assert.equal(said.split(key).length, 2)
+  assert.ok(said.includes(`http://127.0.0.1:${here.port()}`) && said.includes(GUIDE))
+  const [caller] = here.store.callers()
+  assert.deepEqual([caller.name, caller.device], ['laptop', { id: 'n2', user: '1' }])
+  assert.ok(!readFileSync(join(here.store.folder, 'callers.json'), 'utf8').includes(key))
+  assert.match((await here.run(['allow', 'laptop'])).said, /can already use this hub/)
+  assert.equal((await ask(here.port(), message(key))).status, 401)
+  const own = keyOf((await here.run(['allow', 'desk'])).said)
+  assert.equal((await ask(here.port(), message(own))).status, 403)
+  assert.match((await here.run(['forget', 'desk'])).said, /can no longer use this hub/)
+  assert.equal((await ask(here.port(), message(own))).status, 401)
+  const tagged = await desk(t, { tailscale: status({ self: { Tags: ['tag:hub'] } }) })
+  assert.match((await tagged.run(['allow'])).said, /This computer has a tag/)
+})
+
+test('no key leaves the hub: not in a log, an answer, the output, a process or a request to Legan', POSIX, async t => {
+  const here = await desk(t)
+  const provider = await standInProvider(t, (req, res) => { res.writeHead(500); res.end(`bad key ${req.headers['x-api-key']}`) })
+  const said = []
+  const run = async (...args) => { const answer = await here.cli(...args); assert.equal(answer.code, 0, args[0].join(' ')); said.push(answer.said) }
+  await run(['on'])
+  await run(['add', 'key'], answers('Paid', '1', provider.address, '', KEY))
+  const allowed = await here.cli(['allow', 'desk'])
+  const key = keyOf(allowed.said)
+  said.push(allowed.said.replace(key, ''))
+  const bodies = [await ask(here.port(), message(key)), await ask(here.port(), message(`${key.slice(0, -1)}~`))]
+  assert.equal(provider.requests.length, 1)
+  for (const command of [['list'], ['status'], ['switch', 'Paid', 'off'], ['forget', 'desk']]) await run(command)
+  const { pid } = here.store.live()
+  said.push(spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout)
+  if (process.platform === 'linux') said.push(readFileSync(`/proc/${pid}/environ`, 'utf8'))
+  await run(['off'])
+  const legans = JSON.stringify(here.backend.log)
+  for (const secret of [KEY, key]) {
+    for (const [where, text] of Object.entries({ output: said.join('\n'), log: here.log(), answers: JSON.stringify(bodies.map(one => [one.headers, String(one.body)])), legans })) assert.ok(!text.includes(secret), `${where} holds a key`)
+  }
+  assert.ok(here.log().includes('Paid'))
+  assert.ok(!said.join('\n').includes(here.token))
+  assert.ok(here.backend.log.every(({ route }) => ['GET /api/runner/me'].includes(route)))
+  assert.equal(statSync(here.store.folder).mode & 0o777, 0o700)
+  for (const name of readdirSync(here.store.folder)) assert.equal(statSync(join(here.store.folder, name)).mode & 0o777, 0o600, name)
+  assert.equal(statSync(join(here.home.home, 'hub.log')).mode & 0o777, 0o600)
+})
+
+test('the folder of the hub is on the list of files no run may read', t => {
+  const before = process.env.LEGAN_HOME
+  process.env.LEGAN_HOME = '/somewhere/legan'
+  t.after(() => { if (before === undefined) delete process.env.LEGAN_HOME; else process.env.LEGAN_HOME = before })
+  assert.ok(secretFiles().some(path => path.endsWith(join('legan', 'hub'))))
+})
