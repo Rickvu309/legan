@@ -20,6 +20,7 @@ import { errorLine, hiding, redact, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource } from './source.mjs'
 import { watchNetwork } from './network.mjs'
+import { pollReport } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { isHiddenPiece } from './stream-json.mjs'
@@ -850,7 +851,7 @@ export function createRunner({
   }
 
   function refreshPoll() {
-    if (polling && !gathering.open && JSON.stringify(facts()) !== polling.sent) polling.cut.abort()
+    if (polling && !gathering.open && newest() !== polling.sent) polling.cut.abort()
   }
 
   async function learnRepos() {
@@ -886,11 +887,13 @@ export function createRunner({
     setInterval(() => { seen = null }, probeEveryMs).unref()
   }
 
-  function facts() {
+  function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    return { agents: agents.map(({ windowsSandbox: _sandbox, noSandbox: _none, ownProvider: _own, ...agent }) => agent), accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), left: accounts.left(), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
+    return pollReport({ agents, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true, ...more }, home.secrets())
   }
+
+  const newest = () => JSON.stringify([facts(), accounts.left()])
 
   let looking = null
 
@@ -975,9 +978,9 @@ export function createRunner({
       const cut = new AbortController()
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        const news = facts()
-        polling = { sent: JSON.stringify(news), cut }
-        answer = await api.poll({ ...news, left: news.left.map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) })), ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        polling = { sent: newest(), cut }
+        const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
+        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

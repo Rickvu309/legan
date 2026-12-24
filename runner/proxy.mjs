@@ -7,7 +7,7 @@ import { askLegan, keepAsking } from './proxy-grant.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { packTree, patchInto } from './proxy-tree.mjs'
 import { hiding } from './redact.mjs'
-import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, readJson, told } from './proxy-wire.mjs'
+import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, lineTooLong, readJson, told } from './proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from './tailscale.mjs'
 import { ANYWHERE, leganHere } from './command.mjs'
 
@@ -100,7 +100,7 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
             line = [next]
             length = next.length
           }
-          if (length > LIMITS.line) throw new ProxyFailure('proxy_cut', 'The agent on the other computer wrote a line that is too long to read, so the run was ended.')
+          if (length > LIMITS.line) throw lineTooLong()
         } else if (type === 'err') {
           const chunk = payload.toString('utf8')
           stderr = hiding(wire, secrets).tail(chunk, 2000)

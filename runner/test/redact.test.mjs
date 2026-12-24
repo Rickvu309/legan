@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { errorLine, hiding, redact } from '../redact.mjs'
+import { secretsOf } from '../source.mjs'
 
 const MARK = '[redacted]'
 const LONG = 200_000
@@ -14,7 +15,7 @@ const block = (line, end = '\n') => [`-----BEGIN ${'PRIVATE'} KEY-----`, line, `
 const KEYS = [
   signed(), signed(1000), signed(50_000), `${HEAD}${mixed(3)}-_${HEAD}${mixed(3)}.${HEAD}${mixed(4)}.${mixed(3)}_-`,
   `sk-${mixed(6)}`, `sk_${'live'}_${mixed(6)}`, `rk_${'test'}_${mixed(6)}`, `ghp_${mixed(9)}`, `github_${'pat'}_${mixed(9)}`, `glpat-${mixed(6)}`, `npm_${mixed(9)}`,
-  `AKIA${'A1B2'.repeat(4)}`, `ASIA${'A1B2'.repeat(4)}`, `AIza${mixed(9)}`, `ya29.${mixed(6)}`, `xoxb-${mixed(4)}`, `lin_${'api'}_${mixed(6)}`, `lin_${'oauth'}_${mixed(6)}`,
+  `AKIA${'A1B2'.repeat(4)}`, `ASIA${'A1B2'.repeat(4)}`, `AIza${mixed(9)}`, `ya29.${mixed(6)}`, `xoxb-${mixed(4)}`, `lin_${'api'}_${mixed(6)}`, `lin_${'oauth'}_${mixed(6)}`, `lgg_${mixed(10)}-_a`,
   block(mixed(16)), block(mixed(16), '\\n'),
 ]
 
@@ -24,6 +25,12 @@ test('a key is hidden wherever it stands in a text, and the text around it stays
     for (const [before, after] of [['', ''], ['', ' after'], ['before ', ''], ['before ', ' after'], ['x-', ' y'], ['x_-', ' y'], ['"', '"'], ['key=', '&b=1'], ['a.b.', '\n']]) assert.equal(redact(`${before}${key}${after}`), `${before}${MARK}${after}`, name)
     assert.equal(redact([key, key, key].join(' ')), [MARK, MARK, MARK].join(' '), name)
   }
+})
+
+test('a permission to lend an account is hidden, also right after another word', () => {
+  const permission = `lgg_${mixed(10)}-_a`
+  for (const before of ['x', '_', '\\n', '9']) assert.equal(redact(`${before}${permission} now`), `${before}${MARK} now`)
+  assert.equal(redact(`lgg_${mixed(10)}-_`), `lgg_${mixed(10)}-_`)
 })
 
 test('a signed token is hidden from its first letter, and what only looks like one stays', () => {
@@ -90,6 +97,19 @@ test('text in many pieces reads the same as the full text', () => {
   }
 })
 
+test('a stored key of eight characters is hidden, in the full text and in pieces', () => {
+  for (const key of ['made-up8', 'aab1aab1', 'a.b+c*d$']) {
+    const stored = secretsOf({ key })
+    const text = `see ${key} and "${key}\\n${key}${key}`
+    const whole = `see ${MARK} and "${MARK}\\n${MARK}${MARK}`
+    assert.equal(redact(text, stored), whole)
+    for (let cut = 0; cut <= text.length; cut++) {
+      const hider = hiding({}, stored)
+      assert.equal(hider.push(text.slice(0, cut)) + hider.push(text.slice(cut)) + hider.end(), whole)
+    }
+  }
+})
+
 test('a piece holds nothing that the full text hides, at any moment', () => {
   for (const said of SAID) {
     const text = `see ${said} now`
@@ -147,6 +167,76 @@ test('a value with signs that is stored on this computer while text comes in is 
       assert.equal(sent + hiding(owner).end(), redact(text, [...STORED, value]))
     }
   }
+})
+
+const LATE = [mixed(9), mixed(7)].join(':')
+const partsOf = (value, text) => Array.from({ length: value.length - 3 }, (_, at) => value.slice(at, at + 4)).filter(part => text.includes(part))
+
+test('nothing of a value goes out once it is stored, also when a part came before', () => {
+  for (const before of ['', 'Basic ', 'https://me:']) for (const after of [', now', '/repo', ` ${LATE}.`]) {
+    const text = `See ${before}${LATE}${after}`
+    for (let cut = 0; cut <= text.length; cut++) for (const size of [1, 7, text.length]) {
+      const owner = {}
+      hiding(owner, STORED).push(text.slice(0, cut))
+      let sent = ''
+      for (let at = cut; at < text.length; at += size) sent += hiding(owner, [...STORED, LATE]).push(text.slice(at, at + size))
+      sent += hiding(owner, [...STORED, LATE]).end()
+      assert.deepEqual(partsOf(LATE, sent), [], `cut at ${cut}`)
+      assert.ok(!sent.includes('\0'))
+      assert.ok(redact(text, [...STORED, LATE]).endsWith(sent.split(MARK).at(-1)))
+    }
+  }
+})
+
+test('two values that are stored one after the other are both hidden from then on', () => {
+  const values = [LATE, 'Quiet+Lamp@4471-Zebra']
+  const text = `See Basic ${values[0]} and https://me:${values[1]}, now`
+  for (let first = 0; first <= text.length; first++) for (let second = first; second <= text.length; second += 3) {
+    const owner = {}
+    hiding(owner, []).push(text.slice(0, first))
+    const between = hiding(owner, values.slice(0, 1)).push(text.slice(first, second))
+    const sent = hiding(owner, values).push(text.slice(second)) + hiding(owner, values).end()
+    assert.deepEqual([...partsOf(values[0], between + sent), ...partsOf(values[1], sent)], [], `cuts at ${first} and ${second}`)
+  }
+})
+
+test('a longer value that is stored later leaves a key right behind it hidden', () => {
+  for (const key of KEYS.filter(key => key.length < 1000)) {
+    const [short, long] = ['made-up-lamp', 'made-up-lamp-two']
+    const owner = {}
+    hiding(owner, [short])
+    assert.equal(hiding(owner, [short, long]).push(`see ${long}${key} now`) + hiding(owner).end(), redact(`see ${long}${key} now`, [short, long]))
+  }
+})
+
+test('the kept end of a text says nothing of a value that was stored later', () => {
+  for (const before of ['', 'Basic ', 'https://me:']) for (const after of [', now', '/repo']) {
+    const text = `See ${before}${LATE}${after}`
+    for (let cut = 0; cut <= text.length; cut++) {
+      const owner = {}
+      hiding(owner, STORED).tail(text.slice(0, cut), 500)
+      const kept = hiding(owner, [...STORED, LATE]).tail(text.slice(cut), 500)
+      assert.deepEqual(partsOf(LATE, kept), [], `cut at ${cut}`)
+      assert.ok(kept.endsWith(after))
+    }
+  }
+})
+
+test('the kept end of a text says nothing of a value that was stored later, wherever the end begins', () => {
+  for (const before of [`See ${LATE}`, `See ${LATE.slice(0, 20)}`, `Basic ${LATE}`]) for (let most = 10; most < 60; most++) for (const size of [1, 9, 40]) {
+    const owner = {}
+    hiding(owner, STORED).tail(before, most)
+    const rest = `${LATE.slice(before.length - before.indexOf(LATE.slice(0, 20)))}, now`
+    let kept = ''
+    for (let at = 0; at < rest.length; at += size) kept = hiding(owner, [...STORED, LATE]).tail(rest.slice(at, at + size), most)
+    assert.deepEqual(partsOf(LATE, kept), [], `${most} kept, pieces of ${size}`)
+  }
+  const owner = {}
+  hiding(owner, STORED).tail(LATE.slice(-4), 500)
+  assert.equal(hiding(owner, [...STORED, LATE]).tail(' is short', 500), `${LATE.slice(-4)} is short`)
+  const cut = {}
+  hiding(cut, STORED).tail('a list [1, 2]', 1)
+  assert.equal(hiding(cut, [...STORED, LATE]).tail(' ends', 6), '] ends')
 })
 
 test('ordinary text goes on without a wait that a person sees', () => {
