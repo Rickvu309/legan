@@ -54,7 +54,7 @@ If you clear the title, the text or the last criterion of a ready work order tha
 
 | View | Use it to |
 | --- | --- |
-| **Table** | Compare many, change a value in its row, or tick several and change them together. <Kbd>X</Kbd> ticks the row you are on |
+| **Table** | Compare many, change a value in its row, or tick several to change or build them together. <Kbd>X</Kbd> ticks the row you are on |
 | **Board** | Drag a card to another phase, or to another person or priority when you group by those |
 | **Roadmap** | See the phases on a calendar. Work orders without a dated phase wait under **Not on the timeline** |
 
@@ -68,7 +68,7 @@ A phase is a stretch of time, such as a release. On **Roadmap**, select **Phase*
 
 ### Dependencies
 
-Under **Dependencies**, choose what a work order is **Blocked by**, or what it is **Blocking**. A blocked one says **Waits for another work order**. It's a warning, not a lock: if you select **Build**, Legan asks once more, and **Build anyway** starts it.
+Under **Dependencies**, choose what a work order is **Blocked by**, or what it is **Blocking**. A blocked one says **Waits for another work order**. If you select **Build** on its page, Legan asks once more, and **Build anyway** starts it. If you tick it in the list and select **Build**, it goes in line and starts by itself after the merge. See [Build several at once](/software-factory/build-a-work-order#build-several-at-once).
 
 <Callout tone="pending" title="Merge the first pull request before you build the next">
 A work order stops waiting when the other one's pull request is merged. Delivered isn't enough, because that only means the pull request was opened. A build starts from the repository's default branch, so the earlier work is only in it after you merge.

@@ -8,7 +8,7 @@ import { phaseState, spanText } from '../phases/phases.ts'
 import { foldId, nested, siblingBefore, slotsOf, stepOver, unfolded, type OrderGroup } from './arrange.ts'
 import { dropOn, editOrder } from './changes.ts'
 import { move as moveRow, reorder, verdictOf } from './dragMoves.ts'
-import { assigneeItems, labelItems, orderMenu, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
+import { assigneeItems, labelItems, lineItems, orderMenu, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
 import { ORDERS } from './orders-bulk.ts'
 import { SORTS, useOrderColumns } from './OrdersColumns.tsx'
 import { OrdersPhaseEdit } from './OrdersPhaseEdit.tsx'
@@ -139,6 +139,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
       { id: 'open', label: 'Open', icon: 'expand', onSelect: () => onOpen(row.key) },
       ...(pull ? [{ id: 'pull', label: `Open pull request #${pull.number}`, icon: 'openOut', onSelect: () => { window.open(pull.url, '_blank', 'noopener') } }] : []),
       { separator: true },
+      ...lineItems(row),
       { id: 'stage', label: 'Stage', icon: 'statusTodo', submenu: stageItems(row) },
       { id: 'priority', label: 'Priority', icon: 'priorityHigh', submenu: priorityItems(row.priority, priority => editOrder(id, { priority })) },
       { id: 'assignee', label: 'Assignee', icon: 'person', submenu: assigneeItems(facts.people, me, row.assignee, assignee => editOrder(id, { assignee })), submenuSearch: true },

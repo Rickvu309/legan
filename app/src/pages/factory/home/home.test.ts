@@ -206,3 +206,11 @@ test('a blueprint whose requirement was archived as it was approved reads approv
   assert.deepEqual(needsYou(now), [])
   assert.equal(starters(now)[1]?.label ?? starters(now)[0]?.label, `Split up ${demo.blueprints[0]!.title}`)
 })
+
+test('a work order in line asks for nothing, unless only the person can end its wait', () => {
+  const steps = (why: NonNullable<WorkOrder['line']>['why']) => needsYou(facts({ orders: [{ ...order, line: { press: 'p', at: '', why } }], blueprints: [] })).map(one => one.step)
+  assert.deepEqual(steps({ kind: 'reviews', count: 3 }), [])
+  assert.deepEqual(steps({ kind: 'merge', orders: ['x'] }), [])
+  assert.deepEqual(steps({ kind: 'not_merged', order: 'x' }), ['See why it waits'])
+  assert.deepEqual(steps({ kind: 'refused', reason: 'r', text: 'No.' }), ['See why it can’t start'])
+})

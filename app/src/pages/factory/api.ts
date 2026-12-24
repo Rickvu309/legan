@@ -10,6 +10,7 @@ import { markOf } from './kit/spec.ts'
 import { linkProblem } from './work-orders/relations.ts'
 import { fixTestResult } from './tests/standIn.ts'
 import { addFeedback, addTheme, linkWork, workTextOf } from './feedback/standIn.ts'
+import { leaveLine, lookAtLine, press, stopAll } from './press/standIn.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 import { decideSuggestions, undoSuggestions } from './suggest/standIn.ts'
 import { nowISO } from './kit/clock.ts'
@@ -25,7 +26,10 @@ const answers = new Map<unknown, unknown>()
 async function once<T>(requestId: unknown, make: () => T): Promise<T> {
   if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
   if (!standIn.reachable) throw new ApiError({ code: 'network', message: 'Legan can’t be reached right now. Check your connection, then try again.', status: 0 })
-  if (!answers.has(requestId)) answers.set(requestId, make())
+  if (!answers.has(requestId)) {
+    answers.set(requestId, make())
+    lookAtLine()
+  }
   return answers.get(requestId) as T
 }
 
@@ -156,6 +160,9 @@ const standIns = {
     return record
   },
   startAttempt: (id, { requestId, machine, account, model, answer, anyway }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway)),
+  press: ({ requestId, ...ask }) => once(requestId, () => press(ask)),
+  stopAll: (project, { requestId }) => once(requestId, () => stopAll(project)),
+  leaveLine: (id, { requestId }) => once(requestId, () => leaveLine(orderById(id))),
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
   decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),

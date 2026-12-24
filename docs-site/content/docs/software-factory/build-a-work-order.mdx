@@ -1,6 +1,6 @@
 ---
 title: Build a work order
-description: Start a build, watch it, answer the agent, stop it, and try again.
+description: Start one build or several, watch them, answer the agent, stop it, and try again.
 icon: bot
 ---
 
@@ -19,6 +19,28 @@ The line under the button says where the attempt starts. If something is missing
 
 Legan uses exactly the computer and the account you chose. If one of them can't be used, the build stops with the reason. It never moves to another computer or account by itself.
 
+## Build several at once
+
+In **Work orders**, tick the ones you want and select **Build**, or press <Kbd>B</Kbd>. One press takes up to 50.
+
+Legan shows how many can start, and why the others can't. You choose one computer, account and model for all of them. If two work orders name the same file, Legan says so first, because their pull requests may conflict.
+
+After you press **Build**, you can close the page. A work order that waits for another one goes **In line** and starts by itself.
+
+| The row says | What to do |
+| --- | --- |
+| **Waiting for WO-12 to be merged** | Nothing. It starts after you merge that pull request |
+| **The pull request of WO-12 was closed without a merge** | Select **Build anyway…** or **Take out of the line** in the row's menu |
+| **3 results wait for your review** | Review them. The line goes on when fewer results wait |
+| **Starts when a running build is reviewed** | Nothing yet. Review that build when it finishes |
+| Another reason | Fix what it says. Legan tries again by itself |
+
+**Build anyway…** starts one work order now, without the work it waits for. **Take out of the line** means it doesn't start by itself any more.
+
+### Results waiting for your review
+
+When 3 results wait for your review, work orders in line don't start, and Legan asks before you build more. To change the number, open **Settings** in the project's Factory and set **Results waiting for review**, from 1 to 20.
+
 ## Watch it
 
 <Screenshot story="pages-attempts--running" alt="A work order while it builds, with Stop, the computer and account it uses, and the running attempt below its text" />
@@ -27,6 +49,7 @@ The attempt shows what the agent does as it works. You can leave the page. The b
 
 | Legan says | What is happening |
 | --- | --- |
+| **In line** | It waits for a merge or for your review, and starts by itself |
 | **Waiting for a computer** | The computer is busy or not online yet |
 | **Building** | The agent is working, or the checks are running |
 | **Needs your input** | The agent has a question |
@@ -43,6 +66,8 @@ If the agent can't go on without you, the work order shows **Needs your input** 
 ## Stop it
 
 Select **Stop**. What the agent had written is kept in the build's folder on that computer for seven days, but it isn't saved as a result you can review.
+
+To stop everything in a project, open the **⋯** menu above the list of work orders and select **Stop all…**. Legan says how many builds stop. Work orders in line leave the line, and finished results stay. The menu is there only while something is being built or waits in line.
 
 ## Try again
 
@@ -61,7 +86,7 @@ To see the exact text an attempt was built from, select **See what it was given*
 
 - The agent may work for 60 minutes in one build. Split a work order that needs longer.
 - Each check may take 15 minutes.
-- One work order has one build at a time.
+- One work order has one build at a time. You can build several work orders at once.
 
 ## See also
 

@@ -49,6 +49,10 @@ export class ApiError extends Error {
   get signedOut(): boolean {
     return this.status === 401
   }
+
+  get forNow(): boolean {
+    return refusedForNow(this)
+  }
 }
 
 interface MaybeRefusal {
