@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AgentSession, Computer } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AgentSession, Computer, SourceRoutes } from '../../../../shared/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
-import { getState, update } from '../../lib/store.ts'
+import { getState, update, type AppState } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 const meta = { title: 'Pages/Router', id: 'pages-router', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -312,6 +312,109 @@ export const StopJob: Story = {
   },
 }
 
+const goes = async (canvasElement: HTMLElement) => {
+  const section = await within(canvasElement).findByRole('region', { name: 'What goes where' })
+  section.scrollIntoView({ block: 'start' })
+  return within(section)
+}
+const pick = async (canvasElement: HTMLElement, control: string, option: string | RegExp) => {
+  await userEvent.click((await goes(canvasElement)).getByRole('button', { name: new RegExp(`^${control}: `) }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: option }))
+}
+const routed = (shown: Shown, routes: SourceRoutes, more: Partial<AppState> = {}) => page('/router', {
+  setup: () => update(s => ({ computers: shown.computers, agentAccounts: shown.accounts ?? [], agentRuns: [], ...more, computer: { ...s.computer, models: { claude: 'opus' }, routes } })),
+})
+const FACTORY_OFF = () => update(s => ({ settings: { ...s.settings, features: { ...s.settings.features, factory: { enabled: false } } } }))
+const CLAUDE_ROUTE = { agent: 'claude', source: 'claude/mark/one', model: 'opus' } as const
+const CODEX_ROUTE = { agent: 'codex', source: 'codex/mark/one', model: null } as const
+
+export const WhatGoesWhere: Story = {
+  ...routed(FLEET, {}),
+  name: 'What goes where, nothing set',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'What goes where')).toBe([
+      'Issues, chats and toolsDefault (Claude Code)', 'Documents and decksDefault (Claude Code)', 'Mail and TelegramDefault (Claude Code)', 'Factory draftingDefault (Claude Code)', 'BuildsDefault (Claude Code)',
+      'Default computerNew work runs here when the account is on this computer. A build runs where its repository is.Laptop',
+    ].join('\n'))
+    await userEvent.click((await goes(canvasElement)).getByRole('button', { name: 'Factory drafting: Default (Claude Code)' }))
+    await expect((await screen.findAllByRole('menuitemradio')).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, t•••@k•••.com'])
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const WhatGoesWhereSet: Story = {
+  ...routed(FLEET, {}),
+  name: 'What goes where, setting one kind of work and going back',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await pick(canvasElement, 'Mail and Telegram', 'Codex, d•••@s•••.com')
+    await expect(getState().computer.routes).toEqual({ message: CODEX_ROUTE })
+    await expect(await c.findByRole('button', { name: 'Model for Mail and Telegram: Codex default' })).toBeVisible()
+    await pick(canvasElement, 'Mail and Telegram', 'Claude Code, t•••@k•••.com')
+    await expect(getState().computer.routes).toEqual({ message: CLAUDE_ROUTE })
+    await pick(canvasElement, 'Model for Mail and Telegram', 'Claude Sonnet')
+    await expect(getState().computer.routes).toEqual({ message: { ...CLAUDE_ROUTE, model: 'sonnet' } })
+    await pick(canvasElement, 'Mail and Telegram', 'Default (Claude Code)')
+    await expect(getState().computer.routes).toEqual({})
+    await expect(c.queryByRole('button', { name: /^Model for/ })).toBeNull()
+    await pick(canvasElement, 'Default computer', 'Desktop')
+    await expect(getState().computer.machine).toBe('desktop')
+  },
+}
+
+export const WhatGoesWhereStuck: Story = {
+  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop'), codex('desktop', { state: 'signed_out' }), signIn('desktop', { source: 'claude/mark/two', label: 'a•••@b•••.com', state: 'disconnected' })] }, { chat: CODEX_ROUTE, document: { ...CLAUDE_ROUTE, source: 'claude/mark/gone' }, message: CLAUDE_ROUTE, build: CODEX_ROUTE }),
+  name: 'What goes where, an account signed out and an account gone',
+  play: async ({ canvasElement }) => {
+    const section = await goes(canvasElement)
+    await expect(section.getByText('Signed out. New work waits for this account.')).toBeVisible()
+    await expect(section.getByText('Signed out. Builds can’t start with this account.')).toBeVisible()
+    await expect(section.getByText('This account is no longer on your computers. New work waits until you choose another.')).toBeVisible()
+    await userEvent.click(section.getByRole('button', { name: 'Documents and decks: Account not found' }))
+    await expect(await screen.findByRole('menuitemradio', { name: /^Claude Code, a•••@b•••\.com.*Disconnected/ })).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const WhatGoesWhereFactoryOff: Story = {
+  ...page('/router', { setup: () => { update({ computers: [LAPTOP], agentAccounts: [signIn('laptop'), codex('laptop')], agentRuns: [] }); FACTORY_OFF() } }),
+  name: 'What goes where, one computer with both programs and the Factory off',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'What goes where')).toBe(['Issues, chats and toolsDefault (Claude Code)', 'Documents and decksDefault (Claude Code)', 'Mail and TelegramDefault (Claude Code)'].join('\n'))
+  },
+}
+
+export const WhatGoesWhereHidden: Story = {
+  ...shows({ computers: [LAPTOP], accounts: [signIn('laptop')] }),
+  name: 'What goes where stays away with one account and one computer',
+  play: async ({ canvasElement }) => {
+    await expect(await part(canvasElement, 'My AI')).toBeTruthy()
+    await expect(within(canvasElement).queryByRole('region', { name: 'What goes where' })).toBeNull()
+  },
+}
+
+export const WhatGoesWhereWindowsDefault: Story = {
+  ...page('/router', { setup: () => update(s => ({ computers: [{ ...DESKTOP, os: 'Windows 11' }, LAPTOP], agentAccounts: [signIn('laptop')], agentRuns: [], computer: { ...s.computer, machine: 'desktop' } })) }),
+  name: 'What goes where, a Windows default can be changed',
+  play: async ({ canvasElement }) => {
+    await pick(canvasElement, 'Default computer', 'Laptop')
+    await expect(getState().computer.machine).toBe('laptop')
+  },
+}
+
+export const WhatGoesWhereLongNames: Story = {
+  ...routed({
+    computers: [{ ...LAPTOP, name: LONG_NAMES[0] }, { ...DESKTOP, name: LONG_NAMES[1] }],
+    accounts: [signIn('laptop', { method: 'oauth_token', label: 'Custom address', plan: null, person: null, source: 'claude/address/one', address: { host: HOST, custom: true } }), codex('desktop')],
+  }, { chat: { agent: 'claude', source: 'claude/address/one', model: 'opus' } }),
+  name: 'What goes where, long names',
+  play: async ({ canvasElement }) => {
+    await expect((await goes(canvasElement)).getByRole('button', { name: `Issues, chats and tools: Custom address ${HOST}` })).toBeVisible()
+    const body = canvasElement.querySelector('.s-panel')!
+    await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+  },
+}
+
 export const OneComputersPage: Story = {
   ...shows(FLEET, '/router/computer/laptop'),
   name: 'A computer',
@@ -378,3 +481,5 @@ export const SeveralOnAPhone: Story = phone('pages-router--several', 'Router on 
 export const LongNamesOnAPhone: Story = phone('pages-router--long-names', 'Router with long names on a phone', 'Check your new sign-in')
 export const WithoutSignInOnAPhone: Story = phone('pages-router--without-sign-in', 'Router without a sign-in on a phone', 'Sign in on Laptop')
 export const CustomAddressOnAPhone: Story = phone('pages-router--custom-address', 'Router with a custom address on a phone', 'Ready for work')
+export const WhatGoesWhereOnAPhone: Story = phone('pages-router--what-goes-where-stuck', 'What goes where on a phone', 'Ready for work')
+export const WhatGoesWhereLongNamesOnAPhone: Story = phone('pages-router--what-goes-where-long-names', 'What goes where with long names on a phone', 'Ready for work')

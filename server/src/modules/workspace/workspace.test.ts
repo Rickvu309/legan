@@ -439,6 +439,27 @@ test('a server-owned collection refuses every browser put, patch and delete, and
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('projects', 'still-open', {})])), ['applied'])
 })
 
+test('a field the server derives from the text follows a browser write, in that same write', async () => {
+  ws.policy('derivedDocs', { owner: 'documents', serverOwnedFields: ['state', 'pressed'], derived: data => ({ state: data['pressed'] && data['text'] ? 'ready' : 'draft' }) })
+  const a = account()
+  await ws.mutate(a, 'server:documents', [by('documents', put('derivedDocs', 'd-1', { text: 'Send one email.', pressed: true, state: 'ready' }))])
+  const cleared = patch('derivedDocs', 'd-1', { text: '' })
+  const [first] = await ws.mutate(a, 'browser', [cleared])
+  assert.deepEqual(first?.status === 'applied' && first.record, { collection: 'derivedDocs', id: 'd-1', data: { text: '', pressed: true, state: 'draft' }, rev: 2, deleted: false })
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [cleared])), ['duplicate'])
+  assert.deepEqual((await ws.get(a, 'derivedDocs', 'd-1'))?.rev, 2)
+  const [again] = await ws.mutate(a, 'browser', [put('derivedDocs', 'd-1', { text: 'Send two.' })])
+  assert.deepEqual(again?.status === 'applied' && [again.record.data, again.record.rev], [{ text: 'Send two.', pressed: true, state: 'ready' }, 3])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('derivedDocs', 'd-1', { state: 'draft' })])), ['refused:server_owned'])
+  await ws.mutate(a, 'server:documents', [by('documents', patch('derivedDocs', 'd-1', { text: '' }))])
+  assert.equal((await ws.get(a, 'derivedDocs', 'd-1'))?.data?.['state'], 'ready')
+})
+
+test('a policy can derive only fields the server owns', async () => {
+  ws.policy('wrongDocs', { owner: 'documents', serverOwnedFields: ['state'], derived: () => ({ text: 'Not yours.' }) })
+  await assert.rejects(ws.mutate(account(), 'browser', [put('wrongDocs', 'd-1', { text: 'Mine.' })]), /derives text, which the server does not own/)
+})
+
 test('get and list read one record or one collection of live records, for one account only', async () => {
   const a = account()
   const b = account()

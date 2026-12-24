@@ -182,3 +182,61 @@ test('what the server could not do reaches the output, also when the erase fails
     w.lines.length = 0
   }
 })
+
+const STEP = 'comparing the rows of other accounts'
+const cut = (w, mode, { code = 1, before = 'dep-1', now = 'dep-2', tail = '' } = {}) => {
+  w.put(`ssh-erase-${mode}.txt`, `erase-on "${before}"\nerase-step "starting"\nerase-step "${STEP}"\n${tail}`)
+  w.put(`ssh-erase-${mode}.txt.code`, String(code))
+  w.put('ssh-deployment.txt', `deployment ${now}\n`)
+}
+const rehearsed = { [ID]: { rehearsedAt: ago(1) } }
+const RUNS = {
+  count: { args: [ID], ends: /^Nothing was counted\. It is safe to run again\.$/ },
+  rehearse: { args: [ID, '--rehearse'], ends: /^The rehearsal failed\. The live account was not touched\. It is safe to run again\.$/ },
+  confirm: { args: [ID, '--confirm', ADDRESS], keeps: rehearsed, ends: /^Nothing was erased\. It is safe to run again\.$/ },
+  erase: { args: [ID, '--confirm', ADDRESS], keeps: rehearsed, ends: /may be half erased\. Run the same command again: it is safe and goes on from there\.$/ },
+  again: { args: ['--again'], keeps: { [ID]: { startedAt: ago(9), erasedAt: ago(9) } }, ends: /could not be erased again\. Run the same command once more: it is safe\.$/ },
+}
+
+for (const [mode, { args, keeps, ends }] of Object.entries(RUNS)) {
+  test(`${mode}: a failure names the step, the cause and whether to run it again`, async t => {
+    const cases = {
+      'replaced by a deploy': [w => cut(w, mode), /The server was replaced by a deploy while the command ran/],
+      'cut in the answer': [w => cut(w, mode, { tail: 'erase {"outcome":"era' }), /The server was replaced by a deploy/],
+      'same server': [w => cut(w, mode, { now: 'dep-1', tail: 'node: error: out of memory\n' }), /exited with 1: node: error: out of memory\. The server is still the same one/],
+      'unknown server': [w => cut(w, mode, { now: '' }), /exited with 1 and wrote no message\. A deploy at that moment can do this, but nothing here proves it/],
+      'its own message': [w => w.put(`ssh-erase-${mode}.txt`, `erase-step "${STEP}"\nerase ${JSON.stringify({ outcome: 'failed', message: 'value "my salary" for an@example.com is wrong' })}\n`), /value \[hidden\] for \[address\] is wrong/],
+      'no message': [w => w.put(`ssh-erase-${mode}.txt`, `erase-step "${STEP}"\nerase ${JSON.stringify({ outcome: 'failed', message: '' })}\n`), /the server gave no reason/],
+    }
+    for (const [name, [fail, cause]] of Object.entries(cases)) {
+      const { w, keep, asked } = setup(t)
+      if (keeps) keep(keeps)
+      fail(w)
+      assert.equal(await run(args, w.io), 1, name)
+      const failed = w.lines.find(line => line.startsWith('failed'))
+      assert.match(failed, new RegExp(`^failed +${mode} +.*while ${STEP}: `), name)
+      assert.match(failed, cause, name)
+      assert.match(w.lines.at(-1), ends, name)
+      assert.doesNotMatch(w.text(), /salary|@example/, name)
+      assert.equal(asked().filter(one => one.startsWith(`${mode} `)).length, 1, `${name}: not tried again by itself`)
+    }
+  })
+}
+
+test('a rehearsal that is cut off drops its copy, and says what to do when it could not', async t => {
+  const { w } = setup(t)
+  cut(w, 'rehearse')
+  w.put('ssh-rehearsal-close.txt.code', '1')
+  assert.equal(await run([ID, '--rehearse'], w.io), 1)
+  assert.match(w.text(), /failed +clean up +.*exited with 1.*legan_erase_rehearsal may still be there, with a copy of all data\. Run a rehearsal again: it replaces the copy and drops it\./)
+})
+
+test('a restore that fails says why, and drops what it had begun', async t => {
+  const { w } = setup(t)
+  w.put('ssh-rehearsal-open.txt', 'pg_restore: error: could not read from input file\n')
+  w.put('ssh-rehearsal-open.txt.code', '1')
+  assert.equal(await run([ID, '--rehearse'], w.io), 1)
+  assert.match(w.text(), /failed +restore +.*exited with 1: pg_restore: error: could not read from input file/)
+  assert.match(w.lines.at(-1), /It is safe to run again\.$/)
+  assert.deepEqual(w.calls().at(-1), ['script-args', 'close'])
+})

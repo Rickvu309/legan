@@ -1,13 +1,34 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { AgentSession } from '../../../../shared/index.ts'
+import type { RunId } from '../../platform/index.ts'
 import { factoryOn } from './switch.ts'
 import { BODY, setup } from './testing/bench.ts'
 import { evidence, setupBuilds } from './testing/builds.ts'
+import { CLOSES } from './testing/agent.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
+
+type Builds = Awaited<ReturnType<typeof setupBuilds>>
+
+const chatBody = (t: Builds, sessionId: string, more: Record<string, unknown> = {}) => ({ requestId: `${sessionId}-1`, sessionId, message: 'Draft this', agent: 'claude', model: 'haiku', machineId: t.desk.machineId, projectId: 'portal', factory: { record: t.requirement.id }, ...more })
+
+async function askChat(t: Builds, sessionId: string, more: Record<string, unknown> = {}): Promise<string> {
+  const { status, body } = await t.call<{ run: { id: string } }>(t.person, 'POST', '/runs', chatBody(t, sessionId, more))
+  assert.equal(status, 200, JSON.stringify(body))
+  return body.run.id
+}
+
+async function askedBack(t: Builds, sessionId: string): Promise<string> {
+  const id = await askChat(t, sessionId)
+  const run = (await t.desk.claim([], CLOSES)).find(one => one.id === id)
+  assert.ok(run)
+  assert.equal(await t.desk.report(run, [{ seq: 1, type: 'started', sessionId: 'agent-1', model: 'haiku' }, { seq: 2, type: 'question', text: 'Which time zone?' }]), 200)
+  return id
+}
 
 const accepted = async () => {
   const t = await setupDeliveries()
-  return { ...t, builtBy: (await t.attempt(1)).run }
+  return { ...t, builtBy: (await t.attempt(1)).run, chat: await askedBack(t, 'chat') }
 }
 
 type Bench = Awaited<ReturnType<typeof accepted>>
@@ -44,7 +65,13 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/suggestions/decide': () => ({ body: { ...request, decision: 'accept', items: [{ suggestion: 'sug_1' }] } }),
   'POST /factory/suggestions/undo': () => ({ body: { ...request, decision: 'd1' } }),
   'POST /runs/:id/answer': t => ({ path: `/runs/${t.builtBy}/answer`, body: { ...request, text: 'In UTC.' } }),
+  'POST /runs in a new Factory chat': t => ({ path: '/runs', body: chatBody(t, 'new', request) }),
+  'POST /runs in a Factory chat that is there': t => ({ path: '/runs', body: chatBody(t, 'chat', { ...request, factory: null }) }),
+  'POST /runs/:id/answer in a Factory chat': t => ({ path: `/runs/${t.chat}/answer`, body: { ...request, text: 'In UTC.' } }),
+  'POST /runs/:id/rerun in a Factory chat': t => ({ path: `/runs/${t.chat}/rerun`, body: request }),
 }
+
+const IN_A_CHAT = / in a (new )?Factory chat/
 
 const ALLOWED = [
   'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/:id/look', 'POST /machines/pairing', 'PUT /machines/:id/paused', 'DELETE /machines/:id/hub', 'PUT /machines/:id/hub',
@@ -82,7 +109,7 @@ test('a page can ask whether the factory is on and may build for the person who 
 test('every route that changes something is listed here, as refused or as allowed while the factory is off', async () => {
   const t = await accepted()
   const changing = t.routes.filter(({ method, path }) => method !== 'GET' && method !== 'ALL' && /^\/api\/(factory|machines|runs)(\/|$)/.test(path))
-  assert.deepEqual([...new Set(changing.map(({ method, path }) => `${method} ${path.replace('/api', '')}`))].toSorted(), [...Object.keys(REFUSED), ...ALLOWED].toSorted())
+  assert.deepEqual([...new Set(changing.map(({ method, path }) => `${method} ${path.replace('/api', '')}`))].toSorted(), [...Object.keys(REFUSED).filter(route => !IN_A_CHAT.test(route)), ...ALLOWED].toSorted())
 })
 
 test('while the factory is off, every one of them is refused with one code, and nothing is written', async () => {
@@ -102,6 +129,7 @@ test('a switch turned off while a request waits its turn still stops that reques
     await t.inTx(async tx => {
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('factory:' || $1, 0))`, [t.person.accountId])
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [t.person.accountId, `wo-${t.id}`])
+      for (const session of ['chat', 'new']) await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [t.person.accountId, session])
       await t.machines.mayClaim(tx, t.desk.machineId)
       answer = send(t, route)
       await new Promise(resolve => setTimeout(resolve, 60))
@@ -126,6 +154,63 @@ test('nothing that starts or answers a work run gets around the switch from insi
   assert.equal((await s.attempt(1)).state, 'stopped')
 })
 
+for (const [how, notice] of [['its computer asks for work', (s: Builds) => s.desk.claim([], CLOSES)], ['its computer stays away', (s: Builds) => s.runs.sweep()]] as const) {
+  test(`a Factory chat that waits when the switch goes off ends once ${how}, with the reason in the chat below what the person wrote`, async () => {
+    const s = await setupBuilds()
+    const id = await askChat(s, 'chat')
+    await s.turn(s.person, false)
+    const found = await notice(s)
+    if (Array.isArray(found)) assert.deepEqual(found, [])
+    await s.platform.outbox.drain()
+    const run = await s.runs.get(s.person.accountId, id as RunId)
+    assert.deepEqual([run?.state, run?.reason, run?.error], ['failed', 'factory_off', OFF[2]])
+    const shown = (await s.record(s.person, 'agentSessions', 'chat'))?.data as unknown as AgentSession
+    assert.deepEqual(shown.activities.map(({ type, body }) => [type, body]), [['prompt', 'Draft this'], ['error', OFF[2]]])
+    await s.turn(s.person, true)
+    assert.deepEqual(await s.desk.claim([], CLOSES), [])
+    assert.equal((await s.call(s.person, 'POST', `/runs/${id}/rerun`, { requestId: 'again' })).status, 200)
+    assert.equal((await s.desk.claim([], CLOSES)).length, 1)
+  })
+}
+
+for (const router of [true, false]) {
+  test(`with ROUTER=${router ? 'on' : 'off'}, a Factory chat is refused and stopped by the switch`, async () => {
+    const s = await setupBuilds({}, { router })
+    const asked = await askedBack(s, 'chat')
+    const waiting = await askChat(s, 'waiting')
+    await s.turn(s.person, false)
+    const refused = async (path: string, body: object) => {
+      const { status, body: answer } = await s.call(s.person, 'POST', path, body)
+      return [status, answer.error?.code]
+    }
+    for (const [path, body] of [
+      ['/runs', chatBody(s, 'new', request)], ['/runs', chatBody(s, 'chat', { ...request, factory: null })], [`/runs/${asked}/answer`, { ...request, text: 'In UTC.' }], [`/runs/${asked}/rerun`, request],
+    ] as const) assert.deepEqual(await refused(path, body), [403, 'factory_off'], path)
+    assert.deepEqual(await s.desk.claim([], CLOSES), [])
+    const ended = await s.runs.get(s.person.accountId, waiting as RunId)
+    assert.deepEqual([ended?.state, ended?.reason], ['failed', 'factory_off'])
+  })
+
+  test(`with ROUTER=${router ? 'on' : 'off'}, an answer in a Factory chat goes to another computer when its own was removed`, async () => {
+    const s = await setupBuilds({}, { router })
+    const asked = await askedBack(s, 'chat')
+    const lab = await s.computer(s.person, 'Lab')
+    await lab.claim([], CLOSES)
+    await s.settle(s.machines.revoke(s.person.accountId, s.desk.machineId))
+    const { status, body } = await s.call<{ run: { id: string } }>(s.person, 'POST', `/runs/${asked}/answer`, { ...request, text: 'In UTC.', ...(router && { pick: { source: `${lab.account}/1`, machine: lab.machineId } }) })
+    assert.equal(status, 200, JSON.stringify(body))
+    assert.deepEqual((await lab.claim([], CLOSES)).map(run => run.id), [body.run.id])
+  })
+}
+
+test('a chat that is not about the Factory starts, waits and runs while the switch is off', async () => {
+  const s = await setupBuilds()
+  await s.turn(s.person, false)
+  const id = await askChat(s, 'plain', { factory: null })
+  await s.runs.sweep()
+  assert.deepEqual((await s.desk.claim([], CLOSES)).map(run => run.id), [id])
+})
+
 test('a build that runs when the switch goes off finishes, and its result is kept and can be read', async () => {
   const s = await setupBuilds()
   await s.press('go')
@@ -143,7 +228,7 @@ test('a build that runs when the switch goes off finishes, and its result is kep
   for (const path of [`/factory/revisions/${s.blueprint.id}/1`, '/machines/targets', `/runs/${run.id}`]) assert.equal((await s.call(s.person, 'GET', path)).status, 200, path)
 })
 
-for (const [how, notice] of [['its computer asks for work', (s: Awaited<ReturnType<typeof setupBuilds>>) => s.desk.claim()], ['its computer stays away', (s: Awaited<ReturnType<typeof setupBuilds>>) => s.runs.sweep()]] as const) {
+for (const [how, notice] of [['its computer asks for work', (s: Builds) => s.desk.claim()], ['its computer stays away', (s: Builds) => s.runs.sweep()]] as const) {
   test(`a build that waits when the switch goes off is stopped with the same reason once ${how}, and can be built again later`, async () => {
     const s = await setupBuilds()
     await s.press('go')

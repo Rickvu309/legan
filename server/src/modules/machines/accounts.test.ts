@@ -17,22 +17,22 @@ const errorCode = async (res: Response) => ((await res.json()) as { error: { cod
 
 async function setup(t: TestContext) {
   let handle: MachinesHandle | undefined
-  let records: WorkspaceHandle | undefined
+  let kept: WorkspaceHandle | undefined
   const ended: unknown[] = []
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(platform, use) {
       handle = use(machines)
-      records = use(workspace)
+      kept = use(workspace)
       platform.outbox.on('machines.account.ended', async message => void ended.push(message.payload))
       return {}
     },
   }
   const { app, platform } = await testApp([identity, workspace, machines, probe])
   t.after(() => platform.close())
-  if (!handle || !records) throw new Error('machines did not start')
-  const [machinesHandle, workspaceHandle] = [handle, records]
+  if (!handle || !kept) throw new Error('machines did not start')
+  const [machinesHandle, workspaceHandle] = [handle, kept]
   setPollHold(platform, 0)
   const browser = await testSignIn(app, platform)
   const pair = async (accountId: AccountId, previousToken?: string) => {
@@ -48,7 +48,8 @@ async function setup(t: TestContext) {
   }
   const ask = (method: string, path: string, body?: unknown, headers: Record<string, string> = browser.headers) =>
     app.request(`/api${path}`, { method, headers: { ...headers, ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) })
-  const shown = async () => (await workspaceHandle.snapshot(browser.accountId)).records.filter(r => r.collection === 'agentAccounts').map(r => ({ ...(r.data as Omit<AgentAccount, 'id'>), id: r.id }))
+  const records = async () => (await workspaceHandle.snapshot(browser.accountId)).records.filter(r => r.collection === 'agentAccounts').toSorted((a, b) => String(a.data?.['agent']).localeCompare(String(b.data?.['agent'])))
+  const shown = async () => (await records()).map(r => ({ ...(r.data as Omit<AgentAccount, 'id'>), id: r.id }))
   const only = async () => {
     const rows = await shown()
     assert.equal(rows.length, 1)
@@ -59,7 +60,7 @@ async function setup(t: TestContext) {
   const now = (id: string, owner = browser.accountId) => platform.db.tx(tx => machinesHandle.account(tx, owner, id))
   const signIns = () => machinesHandle.signIns(platform.db, browser.accountId)
   const refusals = async () => (await signIns()).map(s => s.refusal)
-  return { signIns, refusals, app, platform, machines: machinesHandle, browser, machineId, token, poll, ask, connect, shown, only, now, ended, pair }
+  return { signIns, refusals, app, platform, machines: machinesHandle, browser, machineId, token, poll, ask, connect, records, shown, only, now, ended, pair }
 }
 
 test('every state comes from the person’s choice, what is signed in now, and whether the computer is there', () => {
@@ -194,6 +195,32 @@ test('an offline computer makes its account unknown at once, and it is ready onl
   assert.equal(await ctx.machines.sweep(), 0)
   await ctx.poll([claude()])
   assert.equal((await ctx.only()).state, 'ready')
+})
+
+test('a check that finds nothing new saves the account again only every five minutes', async t => {
+  const ctx = await setup(t)
+  const codex: DetectedAccount = { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'd•••@e•••.com', fingerprint: B, mark: 'c'.repeat(32), expiresAt: null }
+  const found = [claude(), codex]
+  const revs = async () => (await ctx.records()).map(record => record.rev)
+  await ctx.poll(found)
+  const [first, checked] = [await revs(), (await ctx.shown()).map(account => account.checkedAt)]
+  assert.equal(first.length, 2)
+  for (let n = 0; n < 11; n++) {
+    ctx.platform.clock.advance(25_000)
+    await ctx.poll(found)
+  }
+  assert.deepEqual(await revs(), first)
+  assert.deepEqual((await ctx.shown()).map(account => account.checkedAt), checked)
+  ctx.platform.clock.advance(25_000)
+  await ctx.poll(found)
+  const later = ctx.platform.clock.now().toISOString()
+  assert.deepEqual((await ctx.shown()).map(account => account.checkedAt), [later, later])
+  const kept = await revs()
+  ctx.platform.clock.advance(25_000)
+  await ctx.poll([claude({ plan: 'pro' }), codex])
+  const [changed, same] = await revs()
+  assert.notEqual(changed, kept[0])
+  assert.equal(same, kept[1])
 })
 
 test('only the owner sees, connects or uses an account, and removing the computer removes it', async t => {

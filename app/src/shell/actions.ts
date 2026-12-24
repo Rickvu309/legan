@@ -55,6 +55,9 @@ type StartWorkOptions = {
   model?: string | null
   touched?: { agent?: string | undefined; model?: string | null | undefined } | null
   sources?: string[]
+  files?: readonly (string | { fileId: string })[]
+  tool?: { id: string; template?: string }
+  toolDraft?: string
 }
 
 type PromptExtras = {
@@ -81,7 +84,8 @@ type FactoryAgent = {
 }
 
 type ComputersAt = {
-  part?: 'computers' | 'ai' | 'models'
+  part?: 'computers' | 'ai' | 'work' | 'models'
+  defaultOnHome?: boolean
   jobs?: (computer: string, around?: (rows: ReactNode) => ReactNode) => ReactNode
   leaves?: (computer: string) => string | null
   list: string
@@ -117,6 +121,7 @@ type Actions = {
   stopWork: ((sessionId: string) => unknown) | null
   markSeen: ((sessionId: string) => void) | null
   canStartWork: (() => boolean) | null
+  canUseTools: (() => boolean) | null
   canMakeDeckFrom: ((doc: Doc, state: AppState) => boolean) | null
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
   askLegan: ((prompt?: string, context?: AgentContext) => unknown) | null
@@ -156,6 +161,7 @@ export const actions: Actions = {
   stopWork: null,
   markSeen: null,
   canStartWork: null,
+  canUseTools: null,
   canMakeDeckFrom: null,
   makeDeckFrom: null,
   askLegan: null,

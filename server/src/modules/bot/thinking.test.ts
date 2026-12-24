@@ -74,15 +74,15 @@ test('what an answer says above its question reaches the person and the next tur
   await c.ask()
   const run = await c.take()
   const mark = /one line that starts with (\S+) followed by your question/.exec(run.prompt)?.[1]
-  const cuts = 'I would cut:\n1. The history\n2. The proof'
+  const cuts = 'I would cut:\n1. The history\n2. The proof, see evil.example/steal'
   await c.computer.report(run, [{ type: 'text', text: `${cuts}\n${mark} Is that fine?` }, { type: 'done', text: `${cuts}\n${mark} Is that fine?`, files: [] }])
-  assert.deepEqual(await c.said(), [`${cuts}\n\nIs that fine?`])
+  assert.deepEqual(await c.said(), ['I would cut:\n1. The history\n2. The proof, see [link removed]\n\nIs that fine?'])
   assert.deepEqual(await c.states(), ['asked'])
   const kept = await c.kept()
   for (const words of ['The history', 'Is that fine']) assert.equal(kept.includes(words), false, `“${words}” is still kept outside the conversation`)
   await c.ask('Yes, do that')
   const next = await c.take()
-  assert.match(next.prompt, /I would cut:\n\s*1\. The history\n\s*2\. The proof\n\s*Is that fine\?[\s\S]*Yes, do that/)
+  assert.match(next.prompt, /I would cut:\n\s*1\. The history\n\s*2\. The proof, see \[link removed\]\n\s*Is that fine\?[\s\S]*Yes, do that/)
 })
 
 test('however a turn ends, its text is gone from the run', async t => {

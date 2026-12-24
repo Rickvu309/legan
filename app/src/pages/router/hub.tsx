@@ -4,8 +4,10 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, Inline, SettingsCard, Setti
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { STOPPING, accountLine, callerRows, hubView, useLabel, type CallerAction, type CallerRow } from './hubFacts.ts'
+import { STOPPING, accountLine, callerRows, hubView, useLabel, type CallerAction, type CallerRow, type HubView } from './hubFacts.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
+import { thisWeek, weekLine } from './hubTokens.ts'
+import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { ROUTER, hubPath } from './moved.ts'
 
 const NO_COMPUTERS: Computer[] = []
@@ -43,6 +45,14 @@ function Setup() {
   )
 }
 
+const withRequests = ({ state, line }: HubView, { answer }: WeekRead): string => state === 'online' && answer?.week ? `${line} ${weekLine(answer.week)}`.trim() : line
+
+function HubRow({ view }: { view: HubView }) {
+  const { id, name, tone, label } = view
+  const week = useHubWeek(id, thisWeek())
+  return <SettingsRow className="pc-row" to={hubPath(id)} label={`Hub on ${name}`} description={withRequests(view, week)}><State tone={tone} label={label} /><Icon name="chevronRight" /></SettingsRow>
+}
+
 export function HubHome() {
   const computers = useStore(s => s.computers) ?? NO_COMPUTERS
   const hubs = useStore(s => s.hubs) ?? NO_HUBS
@@ -52,10 +62,7 @@ export function HubHome() {
     <SettingsSection className="s-section" title="Hub">
       {hubs.length ? (
         <SettingsCard flush>
-          {hubs.map(hub => {
-            const { id, name, tone, label, line } = hubView(hub, computers)
-            return <SettingsRow key={id} className="pc-row" to={hubPath(id)} label={`Hub on ${name}`} description={line}><State tone={tone} label={label} /><Icon name="chevronRight" /></SettingsRow>
-          })}
+          {hubs.map(hub => <HubRow key={hub.id} view={hubView(hub, computers)} />)}
         </SettingsCard>
       ) : <Setup />}
     </SettingsSection>
@@ -173,15 +180,21 @@ function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boole
 export function HubPage({ id }: { id: string }) {
   const computers = useStore(s => s.computers) ?? NO_COMPUTERS
   const hub = useStore(s => s.hubs?.find(one => one.machine === id))
-  if (!hub) return (
+  if (hub) return <HubDetail hub={hub} view={hubView(hub, computers)} />
+  return (
     <SettingsPage className="s-page">
       <EmptyState title="Hub not found" text="It may be off, or its computer was removed." action={<Button to={ROUTER}>Back to Router</Button>} />
     </SettingsPage>
   )
-  const { name, state, tone, label, line } = hubView(hub, computers)
+}
+
+function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
+  const { id, name, state, tone, label } = view
+  const current = thisWeek()
+  const now = useHubWeek(id, current)
   return (
     <SettingsPage className="s-page" title={`Hub on ${name}`} above={<a className="s-backlink" href={hrefTo(ROUTER)}><Icon name="back" style={{ width: 'var(--space-4)', height: 'var(--space-4)' }} />Router</a>}
-      description={<Inline gap={3} wrap><State tone={tone} label={label} /><span>{line}</span></Inline>}>
+      description={<Inline gap={3} wrap><State tone={tone} label={label} /><span>{withRequests(view, now)}</span></Inline>}>
       <SettingsSection className="s-section" aria-label="What goes through this computer">
         {state !== 'online' && <SettingsCard flush>
           {state === 'off' && <SettingsRow className="pc-row" label="Turn the hub back on" description={`Run this in Terminal on ${name}.`} />}
@@ -194,6 +207,7 @@ export function HubPage({ id }: { id: string }) {
       </SettingsSection>
       <Callers hub={hub} name={name} />
       <Accounts hub={hub} name={name} online={state === 'online'} />
+      <Tokens key={current} hub={id} current={current} now={now} />
     </SettingsPage>
   )
 }

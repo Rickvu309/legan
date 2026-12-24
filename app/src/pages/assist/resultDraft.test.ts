@@ -37,6 +37,12 @@ test('says the points to check instead of their file, and never shows them as a 
   assert.equal(draftOf([step('w1', 'Writing checks.json', '{ "checks": [')], 'r1', null), null)
 })
 
+test('says the template details instead of their file', () => {
+  assert.equal(plainLabel('Writing template.json'), 'Writing the template details')
+  assert.equal(plainLabel('Wrote template.json'), 'Wrote the template details')
+  assert.equal(plainLabel('Read inputs/template.json'), 'Read template.json')
+})
+
 test('names a file without its folders, and a tool as a step', () => {
   assert.equal(plainLabel('Read inputs/2026/lease.pdf'), 'Read lease.pdf')
   assert.equal(plainLabel('Used Bash'), 'Took a step')

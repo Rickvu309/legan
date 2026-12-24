@@ -41,6 +41,11 @@ const ROWS = [
     selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {
+    name: 'office tools',
+    match: p => p === 'server/src/modules/documents/tools.json',
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+  },
+  {
     name: 'prompt reads',
     match: p => p === 'server/src/modules/runs/promptReads.json' || p === 'server/src/modules/documents/promptReads.json',
     selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },
