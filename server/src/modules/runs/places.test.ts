@@ -165,6 +165,24 @@ test('a build that uses another computer’s account counts on both, so the thir
   assert.deepEqual((await beat(laptop, [String(builds[0]?.id)])).flatMap(command => command.type === 'run' ? [command.run.id] : []), [builds[2]?.id])
 })
 
+for (const again of [false, true]) test(`a lent build that waits ${again ? 'starts when sharing was turned off and is on again' : 'ends with the reason when sharing was turned off'} by the time its place is free`, async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk', [account('claude', null)]), await s.computer('Laptop', [])]
+  const share = (on: boolean) => s.poll(desk, undefined, [], undefined, { proxy: on ? { address: '100.64.0.9:47810', name: null } : null })
+  await share(true)
+  const builds = [await buildOn(s, laptop, desk, 1), await buildOn(s, laptop, desk, 2), await buildOn(s, laptop, desk, 3)]
+  const waiting = builds[2]!
+  assert.equal(waiting.queuedReason, 'Waiting for “Laptop”. This is next.')
+  const [first, second] = await s.claim(laptop)
+  await share(false)
+  if (again) await share(true)
+  await s.finish(laptop, first!.id, first!.leaseToken, { type: 'failed', error: 'No.' })
+  const given = (await s.poll(laptop, undefined, [second!.id])).flatMap(command => command.type === 'run' ? [command.run.id] : [])
+  const { state, reason, error } = await s.run(waiting.id)
+  assert.deepEqual([given, state, reason], again ? [[waiting.id], 'running', null] : [[], 'failed', 'proxy_off'])
+  if (!again) assert.match(error ?? '', /^The proxy is off on Desk\. Run .* proxy on there, then run the work order again\.$/)
+})
+
 test('a run that lost contact keeps its place only while its computer still lists it, and its late finish is taken when the computer is full', async () => {
   const s = await bench()
   const laptop = await s.computer('Laptop')

@@ -100,6 +100,27 @@ go /test-run/TR-1?case=TC-1
 drawn
 click button Create work order
 server workOrders has "key":"WO-1"
+note a work order with no computer leads to the Factory's own Computers page, and it is as it was on the way back
+go /work-order/WO-1
+drawn
+fill textbox Out of scope = The list of suppliers stays as it is.
+see Saved
+click button Choose a repository
+click menuitem Open Computers
+url /settings/computers
+url /factory/
+drawn
+see Connect a computer to start.
+find button Add computer, Computer
+shot e-computers-none
+press Mod+k
+type wo1
+see WO-1
+press Enter
+url /work-order/WO-1
+drawn
+value textbox Out of scope = The list of suppliers stays as it is.
+find button Choose a repository
 go /factory
 drawn
 see What’s next for

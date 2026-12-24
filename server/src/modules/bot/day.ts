@@ -1,0 +1,45 @@
+export type Local = { day: string; minute: number }
+
+export type Quiet = { from: number; to: number }
+
+export const DAY_MINUTES = 24 * 60
+export const MORNING = 8 * 60
+export const EVENING = 18 * 60
+const LOOK_AT_MOST = 60
+
+const partsIn = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+
+export function isZone(name: string): boolean {
+  try {
+    partsIn(name)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function localAt(at: Date, zone: string): Local {
+  const part = Object.fromEntries(partsIn(zone).formatToParts(at).map(({ type, value }) => [type, value]))
+  return { day: `${part['year']}-${part['month']}-${part['day']}`, minute: Number(part['hour']) * 60 + Number(part['minute']) }
+}
+
+export const inQuiet = ({ from, to }: Quiet, minute: number): boolean => (from <= to ? minute >= from && minute < to : minute >= from || minute < to)
+
+export const morningOf = (quiet: Quiet): number => (inQuiet(quiet, MORNING) ? quiet.to : MORNING)
+
+export const isMorning = (quiet: Quiet, minute: number): boolean => minute >= morningOf(quiet) && !inQuiet(quiet, minute)
+
+export const restWaitsFor = (quiet: Quiet, minute: number): 'morning' | 'evening' => (minute < EVENING && !inQuiet(quiet, EVENING) ? 'evening' : 'morning')
+
+export function nextLook(now: Date, quiet: Quiet, minute: number): Date {
+  const until = (target: number) => (target - minute + DAY_MINUTES) % DAY_MINUTES || DAY_MINUTES
+  const minutes = Math.min(until(morningOf(quiet)), until(EVENING), LOOK_AT_MOST)
+  return new Date(Math.floor(now.getTime() / 60_000) * 60_000 + minutes * 60_000)
+}
+
+export const clockText = (minute: number): string => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
+
+export function minuteOf(text: string): number {
+  const [hours = 0, minutes = 0] = text.split(':').map(Number)
+  return hours * 60 + minutes
+}

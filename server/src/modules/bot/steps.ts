@@ -19,7 +19,7 @@ type Place = { turnId: string; channel: string; belongsTo: string | null }
 export type Steps = {
   propose(tx: Tx, accountId: AccountId, turnId: string, item: string | null, messages: readonly string[]): Promise<string>
   settle(tx: Tx, accountId: AccountId, place: Place, held: boolean): Promise<number>
-  drop(tx: Tx, accountId: AccountId, turnId: string): Promise<string[]>
+  drop(tx: Tx, accountId: AccountId, turnId: string): Promise<string[][]>
   dropUnhanded(tx: Tx, accountId: AccountId, turnId: string): Promise<void>
   decide(tx: Tx, accountId: AccountId, message: { id: string; channel: string }, turnId: string, yes: boolean): Promise<void>
 }
@@ -103,7 +103,7 @@ export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, rec
       if (why === null) await tx.query("update bot_steps set state = 'taken' where id = $1", [step.id])
       else {
         await close(tx, [step], 'refused')
-        await voice.say(tx, accountId, { key: `step:${step.id}:refused`, channel: place.channel, text: why, belongsTo: step.entries.at(-1) ?? place.belongsTo, ownOnly: true })
+        await voice.say(tx, accountId, { key: `step:${step.id}:refused`, channel: place.channel, text: why, belongsTo: step.entries.at(-1) ?? place.belongsTo, quotes: step.entries, ownOnly: true })
       }
       log.info('bot.step', { stepId: step.id, turnId: step.turn_id, accountId, continues: step.item_id !== null, taken: why === null })
     }
@@ -113,7 +113,7 @@ export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, rec
     const actions = await Promise.all(steps.map(async step => (step.item_id === null ? `Start ${quoted(step)}` : `Add ${quoted(step)} to ${step.item_id} ${safeTitle((await records.issue(accountId, step.item_id, { tx }))?.title ?? '')}`)))
     const items = steps.flatMap(step => step.item_id ?? [])
     await voice.say(tx, accountId, {
-      key: `turn:${place.turnId}:steps`, channel: place.channel, belongsTo: place.belongsTo, origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }),
+      key: `turn:${place.turnId}:steps`, channel: place.channel, belongsTo: place.belongsTo, quotes: steps.flatMap(step => step.entries), origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }),
       text: `${actions.length === 1 ? `${actions[0]}?` : `Do this?\n${actions.map(action => `• ${action}`).join('\n')}`}\n\nI ask because I read text from someone else first. Answer yes or no.`,
       question: { reason: 'step', answers: [{ id: 'yes', label: 'Do it' }, { id: 'no', label: 'Leave it' }], expiresAt: new Date(clock.now().getTime() + DAY_MS) },
     })
@@ -158,7 +158,7 @@ export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, rec
     async drop(tx, accountId, turnId) {
       const steps = [...(await stepsOf(tx, accountId, turnId, 'proposed')), ...(await stepsOf(tx, accountId, turnId, 'asked'))]
       if (steps.length) await close(tx, steps, 'dropped')
-      return steps.map(step => step.text)
+      return steps.map(step => step.entries)
     },
 
     async dropUnhanded(tx, accountId, turnId) {

@@ -12,7 +12,7 @@ export type Source = {
   write(run: string, hear: (text: string) => void): () => void
   send(message: Message): Promise<{ stored: boolean }>
   stop(turn: string): Promise<void>
-  remove(entry: string): Promise<void>
+  remove(entry: string): Promise<string[]>
   removeAll(): Promise<void>
   remembered(): Promise<number>
 }
@@ -143,8 +143,8 @@ export function createConversation({ page, state, follow }: Pick<Source, 'page' 
       return open()
     },
     refresh: readAll,
-    forget(id: string): void {
-      set({ entries: withChanges(now.entries, now.more, [{ id, entry: null }]) })
+    forget(ids: readonly string[]): void {
+      set({ entries: withChanges(now.entries, now.more, ids.map(id => ({ id, entry: null }))) })
     },
     async readState(): Promise<void> {
       const mine = run

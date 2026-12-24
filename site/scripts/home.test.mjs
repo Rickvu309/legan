@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { ON_FOR_EVERYONE, PRODUCTS, SITE } from '../products.js'
+import { homePage } from './home.mjs'
+import { OUTSIDE } from './outside.mjs'
+import { legalLinks } from './pages.mjs'
+
+const published = { home: true, legal: true }
+const page = (products = PRODUCTS, more = {}) => homePage({ products, published, script: '/home.js', blueprint: '/blueprint.webp', ...more })
+const change = (key, fields) => PRODUCTS.map(product => (product.key === key ? { ...product, ...fields } : product))
+const words = html => html.replace(/<(style|script|title)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+const between = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)))
+
+test('a new name in the product list reaches every place, and the old one is on none', () => {
+  const html = page(change('task', { name: 'Office', address: 'https://office.legan.app' }))
+  assert.doesNotMatch(html.replaceAll('task@in.legan.app', ''), /task\b/i)
+  for (const text of ['<title>Legan · Office and Factory</title>', '<a href="#office">Office</a>', 'id="office"', 'Legan Office <span>Beta</span>', '<a class="button" href="https://office.legan.app">Open Legan Office</a>', 'Read about Office']) assert.ok(html.includes(text), text)
+})
+
+test('a chapter whose product left the list stops the build', () => {
+  assert.throws(() => page(change('task', { key: 'office' })), /has a chapter for task, which is not in the product list/)
+})
+
+test('the page makes one promise and names every product with its stage, in the order of the list', () => {
+  const html = page(change('bot', { stage: 'In development' }))
+  const titles = html.match(/<h1[\s>][\s\S]*?<\/h1>/g)
+  assert.equal(titles.length, 1)
+  assert.ok(words(titles[0]).trim().split(' ').length <= 8)
+  const text = words(html)
+  const places = ['Legan Task Beta', 'Legan Factory Beta', 'Router Beta', 'Bot In development'].map(name => text.indexOf(name))
+  assert.ok(places.every((at, i) => at > (places[i - 1] ?? 0)), places.join())
+  const footer = words(between(html, '<nav aria-label="Products">', '</nav>')).trim()
+  assert.equal(footer, ['Products', ...PRODUCTS.map(({ name }) => name)].join(' '))
+})
+
+test('a product whose address is not open gets no link to it', () => {
+  const origins = html => new Set([...html.matchAll(/https?:[^"'\s<>)]+/g)].map(([address]) => new URL(address).origin))
+  const { address: factory } = PRODUCTS.find(({ key }) => key === 'factory')
+  assert.ok(origins(page(change('factory', { open: true }))).has(factory))
+  const html = page(change('factory', { open: false }))
+  assert.ok(!html.includes('Open Legan Factory'))
+  for (const address of [factory, ...PRODUCTS.filter(({ open }) => !open).map(({ address }) => address)]) assert.ok(!origins(html).has(address), address)
+})
+
+test('the note of a product follows its line, and goes when the list drops it', () => {
+  const note = 'Building is by invitation for now.'
+  assert.ok(page(change('factory', { note })).includes(`to a pull request. ${note}</p>`))
+  assert.ok(page(change('factory', { note: null })).includes('to a pull request.</p>'))
+})
+
+test('the hub is named with its own stage until it is on for everyone', () => {
+  const hub = '<span>A hub on your own network · In development</span>'
+  assert.ok(page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, HUB: false } }).includes(hub))
+  assert.ok(!page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, HUB: true } }).includes(hub))
+})
+
+test('Router and Bot say as much as is on for everyone, and no more', () => {
+  const line = (key, on) => words(page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, ...on } }).split(`>${PRODUCTS.find(product => product.key === key).name}</a> <span>`)[1].split('</div>')[0]).trim()
+  assert.equal(line('router', { HUB: false }), 'Beta Use your own AI, signed in on each computer. A hub on your own network · In development')
+  assert.equal(line('router', { HUB: true }), 'Beta Use your own AI, signed in on each computer or from one hub on your own network.')
+  assert.equal(line('bot', { BOT_THREAD: false }), 'Beta Send Legan work by email or Telegram, and get the result back there.')
+  assert.match(line('bot', { BOT_THREAD: true }), /^Beta One conversation with Legan/)
+})
+
+test('a line that promises what is not on for everyone stops the build', () => {
+  const { fullLine } = PRODUCTS.find(product => product.key === 'bot')
+  const refused = [
+    ['bot', { line: fullLine }, /Bot says "conversation" on the home page, which waits for BOT_THREAD/],
+    ['router', { line: 'Use one hub for everything.' }, /Router says "hub" on the home page, which waits for HUB/],
+    ['router', { line: 'Use your own AI. See what every job and computer uses.' }, /waits for H1/],
+    ['router', { line: 'Your own AI for your team.' }, /waits for H10/],
+  ]
+  for (const [key, fields, message] of refused) assert.throws(() => page(change(key, fields)), message)
+})
+
+test('every outside address of the page is in the list that is asked on opening day', () => {
+  const html = page().replace(/<head>[\s\S]*?<\/head>/, '')
+  const found = new Set([...html.matchAll(/href="(https:[^"]+)"/g)].map(([, address]) => address))
+  const products = PRODUCTS.filter(({ open }) => open).map(({ address }) => address)
+  assert.deepEqual([...found].sort(), [...OUTSIDE, ...products].sort())
+})
+
+test('every picture of the product says that it is a sample, and nothing old came along', () => {
+  const html = page()
+  const pictures = [...html.matchAll(/<div class="bar">.*?<\/div>|<figcaption[\s\S]*?<\/figcaption>/g)].map(([text]) => text)
+  assert.equal(pictures.length, 3)
+  for (const picture of pictures) assert.ok(picture.includes('<span>Sample</span>'), picture)
+  assert.doesNotMatch(html, /Minh(%20| )Corp|>(Overview|Guide|Diff)</)
+})
+
+test('the footer names Privacy and Terms only while they are published', () => {
+  assert.ok(page().includes('<a href="/privacy">Privacy</a>'))
+  assert.doesNotMatch(page(PRODUCTS, { published: { home: true, legal: false } }), /href="\/(privacy|terms)"/)
+})
+
+test('the footer leads to the licences the app names, on every page and from the Lab', () => {
+  const address = readFileSync(new URL('../../app/src/pages/settings/overview.tsx', import.meta.url), 'utf8').match(/LICENCES = '([^']+)'/)[1]
+  const licences = html => html.match(/<a href="([^"]+)">Licences<\/a>/)?.[1]
+  for (const legal of [true, false]) {
+    assert.equal(licences(legalLinks({ legal })), address)
+    assert.equal(new URL(licences(legalLinks({ legal }, SITE))).href, new URL(address, SITE).href)
+  }
+})

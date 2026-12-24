@@ -1,21 +1,22 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
-import { APP, record, type Choice } from './entries.ts'
+import { APP, keepInApp, record, type Choice } from './entries.ts'
 import { firstWords } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null }
 
 export type Speak = (spoken: Spoken) => Promise<void>
 
-type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; items?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; question?: { reason: string; answers: Choice[] | null; expiresAt: Date } }
+type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; question?: { reason: string; answers: Choice[] | null; expiresAt: Date } }
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
 
 export function createVoice(platform: Platform, speak: () => Speak | null): Voice {
-  const { db, clock, outbox } = platform
+  const { db, clock, outbox, config } = platform
 
-  outbox.on<{ accountId: AccountId; key: string; markdown?: boolean }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown } }) => {
+  outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked } }) => {
+    if (unasked && !config.bot.notices) return keepInApp(db, accountId, key, clock.now())
     const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; refs: string[] | null; quoted: string[] }>(
       `select e.channel, e.text, e.origin, b.refs,
          array(select a.text from bot_entries a where a.account_id = e.account_id and e.content->'replies' ? a.id and a.text is not null order by a.at, a.seq) as quoted
@@ -30,13 +31,13 @@ export function createVoice(platform: Platform, speak: () => Speak | null): Voic
   })
 
   return {
-    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], items, origin = 'legan', ownOnly = false, question, markdown = false }) {
+    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', ownOnly = false, unasked = false, question, markdown = false }) {
       const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now() }
       const id = question
-        ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(items && { items }) }, expiresAt: question.expiresAt })
-        : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(items && { items }) } })
+        ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(quotes.length > 0 && { quotes }), ...(items && { items }) }, expiresAt: question.expiresAt })
+        : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(quotes.length > 0 && { quotes }), ...(items && { items }) } })
       if (channel === APP) await tx.query('update bot_entries set sent_at = at where id = $1 and sent_at is null', [id])
-      else await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }) })
+      else await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }), ...(unasked && { unasked }) })
       return id
     },
   }

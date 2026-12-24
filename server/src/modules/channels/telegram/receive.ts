@@ -19,6 +19,8 @@ export type TelegramPayload = {
   messageId: number | null
   message: Classified | null
   origin?: Origin
+  sentAt?: number
+  bare?: true
 }
 
 export const ARMED_MS: number = 30 * 60_000
@@ -129,6 +131,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
     messageId: m?.message_id ?? null,
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
     origin,
+    ...(m?.date && { sentAt: m.date }),
   }
   const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
   const heard = telegramHeard(payload)

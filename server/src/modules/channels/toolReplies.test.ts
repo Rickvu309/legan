@@ -133,6 +133,24 @@ test('deck tools: an emailed request gets the PowerPoint file, stored with the m
   assert.equal(mails(s).length, 1)
 })
 
+test('deck tools: a first mail that asks for slides only in its text gets them, and stays marked as text from outside', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, fixture('1-new-request.eml').replace(/^Subject:.*$/m, 'Subject: Lease on Pier Street').replace(/^MIME-Version:[^]*$/m, '\r\nThe landlord wants to end it.\r\n\r\nPlease make slides of this.\r\n'))
+  await work(s)
+  const [spec] = await computer.claim()
+  assert.ok(spec?.tools, 'the run was given no deck tools')
+  const run = await s.runs.get(accountId, spec.id as RunView['id'])
+  assert.deepEqual([run?.message, (await s.records.issue(accountId, 'ISS-1'))?.title, spec.web], ['', 'Lease on Pier Street', false])
+  await slides(s, spec, 'Lease')
+  await computer.finish(spec, 'The slides are ready.')
+  await work(s)
+  assert.deepEqual(mails(s).at(-1)?.attachments?.map(a => a.filename), ['Lease.pptx'])
+  assert.equal((await s.records.get(accountId, 'documents', `deck-${spec.id}`))?.data?.['outside'], true)
+})
+
 test('deck tools: slides edited while Legan worked stay as they are, and the reply says so without naming a file that is not there', async t => {
   const { s, headers, computer, start } = await item(t, 'email')
   const first = await start(null, 'Make slides about the lease')
