@@ -7,10 +7,10 @@ import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
-import { agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
+import { addRepository, agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
-import { useDates } from './channels.ts'
+import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { installedView } from './accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
@@ -195,7 +195,7 @@ function Repositories({ computer }: DetailProps) {
           : <>
             {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
             {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
-            <Terminal code={leganCommand('repo add . --online-check "npm ci" --check "npm test"')}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}, with your own commands. A build starts from a clean copy, so npm ci installs the packages first:</Terminal>
+            <Terminal code={addRepository(computer)}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}, with your own commands. A build starts from a clean copy, so npm ci installs the packages first:</Terminal>
           </>}
       </SettingsCard>
     </DetailSection>
@@ -259,12 +259,12 @@ const Unreadable = () => (
   </SettingsSection>
 )
 
-function removeComputer(computer: Computer, builds: boolean, list: string, leaving: (going: boolean) => void): void {
+function removeComputer(computer: Computer, builds: boolean, list: string, also: string | null | undefined, leaving: (going: boolean) => void): void {
   confirmDialog({
     title: `Remove “${computer.name}”?`, danger: true, confirm: 'Remove computer',
-    body: builds
+    body: [builds
       ? 'Legan stops the builds running on it and signs it out at once. Its accounts can’t be used any more. Work orders set to it keep their history and ask for another computer.'
-      : 'Legan ends the work running on it and signs it out at once. To use it again, add it with a new command.',
+      : 'Legan ends the work running on it and signs it out at once. To use it again, add it with a new command.', also].filter(Boolean).join(' '),
     onConfirm: async () => {
       leaving(true)
       try {
@@ -297,7 +297,7 @@ function Freshness({ computer }: { computer: Computer }) {
 export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computer = useStore(s => s.computers?.find(c => c.id === id))
   const name = computer?.name
-  const { list, sub, ready, jobs } = use(ComputersPlace)
+  const { list, sub, ready, jobs, leaves } = use(ComputersPlace)
   const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
   const known = useRef<string | null>(null)
   const leaving = useRef(false)
@@ -322,7 +322,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
       <SettingsSection className="s-section" aria-label="Remove computer">
         <SettingsCard flush>
           <SettingsRow label="Remove computer" description="Stops its work and signs it out.">
-            <Button kind="danger" onClick={() => removeComputer(computer, builds, list, going => { leaving.current = going })}>Remove</Button>
+            <Button kind="danger" onClick={() => removeComputer(computer, builds, list, leaves?.(computer.id), going => { leaving.current = going })}>Remove</Button>
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

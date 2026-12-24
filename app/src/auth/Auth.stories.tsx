@@ -340,3 +340,42 @@ export const LogInOtherTabLater: Story = {
     await waitFor(() => expect(later.leave).toHaveBeenCalledWith('/kestrel-co/inbox'))
   },
 }
+const plainEnv: SignInEnv = { ...pressedEnv, auth: { ...pressedEnv.auth, session: async () => unreached }, location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }) }
+const tagged = () => {
+  const tag = document.createElement('meta')
+  tag.name = 'legan-legal'
+  tag.content = 'on'
+  document.head.append(tag)
+  return () => tag.remove()
+}
+const formEnd = (canvasElement: HTMLElement) => canvasElement.querySelector('.auth-col')!.lastElementChild!
+export const LogInLegalLinks: Story = {
+  name: 'Privacy and Terms are open',
+  beforeEach: tagged,
+  render: () => <Login env={plainEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const email = await c.findByRole('textbox', { name: 'Email address' })
+    for (const [name, href] of [['Privacy', 'https://legan.app/privacy'], ['Terms', 'https://legan.app/terms']] as const) {
+      const link = c.getByRole('link', { name: `${name}, opens in a new tab` })
+      await waitFor(() => expect(link).toBeVisible())
+      await expect(link).toHaveTextContent(name)
+      await expect(link).toHaveAttribute('href', href)
+      await expect(link).toHaveAttribute('target', '_blank')
+      await expect(link).toHaveAttribute('rel', 'noreferrer')
+      await expect(formEnd(canvasElement)).toContainElement(link)
+    }
+    await expect(formEnd(canvasElement)).not.toContainElement(email)
+  },
+}
+export const LogInLegalLinksDark = { ...LogInLegalLinks, ...dark, name: 'Privacy and Terms are open, dark' }
+export const LogInLegalLinksHeld: Story = {
+  name: 'Privacy and Terms are held',
+  render: () => <Login env={plainEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const email = await c.findByRole('textbox', { name: 'Email address' })
+    await expect(c.queryByRole('link', { name: /Privacy|Terms/ })).toBeNull()
+    await expect(formEnd(canvasElement)).toContainElement(email)
+  },
+}

@@ -53,6 +53,7 @@ type StartWorkOptions = {
   document?: string | null
   agent?: string
   model?: string | null
+  touched?: { agent?: string | undefined; model?: string | null | undefined } | null
   sources?: string[]
 }
 
@@ -82,6 +83,7 @@ type FactoryAgent = {
 type ComputersAt = {
   part?: 'computers' | 'ai' | 'models'
   jobs?: (computer: string, around?: (rows: ReactNode) => ReactNode) => ReactNode
+  leaves?: (computer: string) => string | null
   list: string
   one: (id: string) => string
   sub?: { list: string; one: string }
@@ -119,7 +121,6 @@ type Actions = {
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
   askLegan: ((prompt?: string, context?: AgentContext) => unknown) | null
   addComputer: (() => void) | null
-  ConnectComputer: ComponentType<{ children: (connected: boolean, computer: ReactNode) => ReactNode }> | null
   editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
@@ -159,7 +160,6 @@ export const actions: Actions = {
   makeDeckFrom: null,
   askLegan: null,
   addComputer: null,
-  ConnectComputer: null,
   editLabel: null,
   Computers: null,
   FeedingChannels: null,

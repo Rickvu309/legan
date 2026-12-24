@@ -11,7 +11,7 @@ function AllowBody({ issue, project }: { issue: Marked; project: string | null }
   const files = (issue.files ?? []).map(f => f.name)
   return (
     <div className="tri-web">
-      <p>From the next run on this issue, Legan can search the web and open pages. In the same run it reads:</p>
+      <p>From the next run on this issue, Legan can search the web and open pages, until something new from someone else arrives here. In the same run it reads:</p>
       <ul>
         <li>the text of this issue and what you attach to a request</li>
         {files.length > 0 && <li>its files: {files.join(', ')}</li>}

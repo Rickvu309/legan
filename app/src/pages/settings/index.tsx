@@ -20,7 +20,7 @@ import { ComputerRows, ComputerSettings, ModelsAndPermissions } from './computer
 import { MySources } from './mySources.tsx'
 import { OneComputer } from './oneComputer.tsx'
 import { ComputersPlace } from './computerFacts.ts'
-import { ConnectComputer, openAddComputer } from './addComputer.tsx'
+import { openAddComputer } from './addComputer.tsx'
 import { Email, Telegram } from './channelPages.tsx'
 import { FeedingChannels } from './remoteChannelPages.tsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.tsx'
@@ -36,7 +36,6 @@ type NavGroup = { group?: string; items: NavItem[] }
 type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
 
 actions.addComputer = openAddComputer
-actions.ConnectComputer = ConnectComputer
 actions.editLabel = openLabel
 const PARTS = { computers: ComputerRows, ai: MySources, models: ModelsAndPermissions }
 actions.Computers = ({ at, id }) => {
@@ -53,7 +52,7 @@ const trackApp = () => {
 }
 trackApp()
 onRoute(trackApp)
-export const backToApp = () => navigate(lastApp || '/issues')
+const backToApp = () => navigate(lastApp || '/issues')
 
 const NAV: NavGroup[] = [
   { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },

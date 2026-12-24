@@ -143,7 +143,10 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     return workOrder.id
   }
 
-  const press = (id, target, request = requestId()) => ask('POST', `/factory/work-orders/${id}/attempts`, { requestId: request, ...target, model: 'haiku' })
+  const press = async (id, { machine, account }, request = requestId()) => {
+    const source = (await all('agentAccounts')).find(row => row.id === account)?.data?.source
+    return ask('POST', `/factory/work-orders/${id}/attempts`, { requestId: request, machine, account, model: 'haiku', ...(source && { pick: { source, machine, model: 'haiku' } }) })
+  }
   const attempt = async (id, n = 1) => (await ask('GET', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}`)).data?.attempt ?? null
   const reached = (id, n, states, ms) => until(async () => {
     const now = await attempt(id, n)

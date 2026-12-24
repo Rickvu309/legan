@@ -557,6 +557,25 @@ export const SessionContinuedFromText: Story = {
   },
 }
 
+const mailed = () => {
+  const session = codeSession({ runs: 2 })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, startedFrom: MAILED_FROM } : r) } : x) }))
+  return session
+}
+
+const MAILED_FROM = 'orders.and.deliveries.for.the.northern.region@a-long-company-name.example.com'
+
+export const SessionSentByEmail: Story = {
+  ...page('/workbench', { setup: () => mailed() }),
+  name: 'Session with a message sent by email from a long address',
+  play: async ({ canvasElement }) => {
+    const root = thread(canvasElement)
+    const line = await within(root).findByText(`Sent by email from ${MAILED_FROM}.`)
+    await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
+    await expect(within(root).getAllByText(/^Sent by email from/)).toHaveLength(1)
+  },
+}
+
 export const SessionRecoveredDark: Story = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered: Story = {

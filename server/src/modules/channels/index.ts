@@ -71,7 +71,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
     const sender = createSender(platform, conversation, kinds)
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
-    const steps = createSteps({ platform, records, work, computers: use(machines), onSettledLate: settleLater })
+    const steps = createSteps({ platform, records, work, kinds, computers: use(machines), onSettledLate: settleLater })
     const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))

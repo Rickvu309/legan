@@ -31,7 +31,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
 | `DECK_ENGINE` | `on` or `off`, in small letters; any other value stops the server from starting. When it is not set, the server's own default counts: `on`. `railway config apply` sets it to `on`. To go back, set it to `off` on `api` in Railway: the server restarts, new decks come from the old engine, and every deck stays readable. Change it in `.railway/railway.ts` too, or the next apply turns the engine on again | no |
-| `ROUTER` | `on` or `off`, in small letters; any other value stops the server from starting. `on`: one rule on the server decides which AI account and computer each job uses. `off`: the request decides, as before the rule, and a computer has no limit of jobs at once. When it is not set, the server's own default counts: `off`. `railway config apply` sets it to `off`. To change it, set it on `api` in Railway: the server restarts, and a job that already has a target keeps it. Change it in `.railway/railway.ts` too, or the next apply sets it back | no |
+| `ROUTER` | `on` or `off`, in small letters; any other value stops the server from starting. `on`: one rule on the server decides which AI account and computer each job uses. `off`: the request decides, as before the rule, and a computer has no limit of jobs at once. When it is not set, the server's own default counts: `on`. `railway config apply` sets it to `on`. To go back, set it to `off` on `api` in Railway: the server restarts, and a job that already has a target keeps it. Change it in `.railway/railway.ts` too, or the next apply turns the rule on again | no |
 | `DECKS_WORKING`, `DECKS_AWAKE` | Defaults 4 and 8. How many deck calls run at once, and how many idle deck processes stay ready. Each process holds about 240 MB | no |
 | `DECK_MEMORY_MB` | Default 700. A deck process that passes it is ended, and the deck stays as it was before that call | no |
 | `HUB` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Who may turn a hub on or join one: nobody, the workspaces in `HUB_ACCOUNTS`, or everybody. Set it on `api` in Railway. Off also stops the computers that joined already, and `railway config apply` leaves it alone | no |
@@ -116,7 +116,7 @@ The docs at `docs.legan.app` deploy on their own; the backend deploy does not to
 
 Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `legal` is `/privacy` and `/terms`.
 
-- To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
+- To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links, the links under the sign-in form and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
 - To take it back, change the line to `false` and deploy.
 - While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships.
 - A page with an unfilled place, such as `[OWNER: date]`, cannot be opened: the build stops and names it.
