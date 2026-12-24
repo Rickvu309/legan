@@ -204,6 +204,15 @@ test('“Less of this” moves its kind one step once, from the message or from 
   assert.equal((await c.kinds())['finished'], 'morning')
 })
 
+test('with BOT_NOTICES off a press on an older notice answers and changes no buttons', async t => {
+  const c = await told(t)
+  const { less, message } = await c.fails()
+  c.s.platform.config.bot.notices = false
+  assert.equal(await c.press(less, { on: message }), '“Failed” notices now come only in the morning message.')
+  assert.deepEqual(await c.keyboards(), [])
+  assert.equal((await c.kinds())['failed'], 'morning')
+})
+
 test('a press on a notice by another person, in another chat, on another message or for another account does nothing', async t => {
   const c = await told(t)
   const { again, less, message } = await c.fails()

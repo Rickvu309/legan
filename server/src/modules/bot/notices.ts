@@ -181,6 +181,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   const pressed = (tx: Tx, accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>) => outbox.add(tx, PRESSED_TOPIC, `${entryId}:${step}`, { accountId, entryId })
 
   outbox.on<{ accountId: AccountId; entryId: string }>(PRESSED_TOPIC, async ({ payload: { accountId, entryId } }) => {
+    if (isSilent()) return
     const { rows } = await db.query<{ key: string; channel: string; refs: string[]; text: string; path: string; product: Need['product'] }>(
       "select e.key, e.channel, e.refs, e.text, e.content->>'path' as path, e.content->>'product' as product from bot_buttons b join bot_entries e on e.id = b.entry_id where b.entry_id = $2 and b.account_id = $1 and e.kind = 'notice' and e.refs <> '{}'",
       [accountId, entryId],
