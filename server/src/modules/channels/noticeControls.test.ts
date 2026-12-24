@@ -457,7 +457,7 @@ for (const [what, path] of [['its message', (id: string) => `/api/bot/entries/${
   assert.equal(texts(s).length, 2)
   const all = await notices()
   assert.deepEqual(all.map(one => one.subkind), ['failed', 'due'])
-  for (const url of new Set(all.map(one => path(one.id)))) assert.equal((await s.app.request(url, { method: 'DELETE', headers })).status, 204)
+  for (const url of new Set(all.map(one => path(one.id)))) assert.equal((await s.app.request(url, { method: 'DELETE', headers })).ok, true)
   await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.changed.bot', 'again', { accountId, runId: run.id }))
   await drain()
   await at('2026-12-18T08:00:00Z')

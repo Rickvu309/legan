@@ -68,7 +68,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const stored = use(files)
     const work = use(runs)
     const c = platform.config.channels
-    const kit = createSendKit(platform, stored, queue)
+    const kit = createSendKit(platform, stored, queue, conversation)
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
     const sender = createSender(platform, conversation, kinds)
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))

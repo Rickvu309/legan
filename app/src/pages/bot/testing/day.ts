@@ -137,7 +137,7 @@ export function scripted({ entries = [...talk(48), ...day()], work = needs(), st
     write: () => () => {},
     send: () => Promise.resolve({ stored: true }),
     stop: () => Promise.resolve(),
-    remove: () => Promise.resolve(),
+    remove: id => Promise.resolve([id]),
     removeAll: () => Promise.resolve(),
     facts: () => Promise.resolve([]),
     forgetFact: () => Promise.resolve(),

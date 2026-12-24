@@ -38,11 +38,6 @@ export async function factsOf(db: Queryable, accountId: AccountId): Promise<Fact
   return rows.map(({ id, text, saved_at }) => ({ id, text, savedAt: saved_at.toISOString() }))
 }
 
-export async function deleteMessage(tx: Tx, accountId: AccountId, entryId: string): Promise<boolean> {
-  const { rows } = await tx.query<{ id: string }>("delete from bot_entries where account_id = $1 and (id = $2 or key = 'fact:' || $2) returning id", [accountId, entryId])
-  return rows.some(row => row.id === entryId)
-}
-
 async function whyNot(tx: Tx, accountId: AccountId, text: string): Promise<string | null> {
   if (text.length > MOST_CHARS) return `it is longer than ${MOST_CHARS} characters. Send a shorter one.`
   await tx.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [accountId])

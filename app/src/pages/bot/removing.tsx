@@ -6,12 +6,15 @@ const gone = (error: unknown): boolean => (error as { status?: number }).status 
 
 export const removeMessage = (id: string, source: Pick<Source, 'remove'>, store: Pick<ConversationStore, 'forget'>): Promise<boolean> => confirmDialog({
   title: 'Delete message?',
-  body: 'You can’t recover this message. Anything I remembered from it is deleted too. Its work item stays, along with any copies in Telegram or a mailbox.',
+  body: 'You can’t recover this message. My replies to it and anything I remembered from it are deleted too. Its work item stays, along with any copies in Telegram or a mailbox.',
   confirm: 'Delete message',
   danger: true,
   onConfirm: async () => {
-    await source.remove(id).catch(error => { if (!gone(error)) throw error })
-    store.forget(id)
+    const deleted = await source.remove(id).catch(error => {
+      if (gone(error)) return []
+      throw error
+    })
+    store.forget([id, ...deleted])
   },
 })
 
