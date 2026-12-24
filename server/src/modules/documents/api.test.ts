@@ -911,6 +911,7 @@ test('a run on a templated document is told the template, each field with its va
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   const runner = s.runner(await s.pair(browser.accountId))
+  for (const { id } of await s.records.list(browser.accountId, 'computers')) await s.ok(browser, 'PUT', `/api/machines/${id}/at-once`, { atOnce: 4 })
   await s.sync(browser, [
     { mutationId: 't-1', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', standard: 'House style', guidelines: ['legal-citation', 'answer-first'], fields: [{ id: 'to', label: 'To', required: true }, { id: 'from', label: 'From', required: true }, { id: 're', label: 'Subject' }] } },
     { mutationId: 'g-1', collection: 'documentGuidelines', id: 'legal-citation', op: 'put', data: { id: 'legal-citation', name: 'Cite clauses and laws', text: 'Dẫn chiếu đầy đủ điều, khoản và tên văn bản.' } },

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import type { StartInput } from './index.ts'
-import { REPO, MARK, OTHER, SHARED, account, AGENTS, bench } from './testing/router.ts'
+import { REPO, MARK, OTHER, SHARED, account, AGENTS, bench, type Paired } from './testing/router.ts'
 
 const KINDS: Record<'chat' | 'document' | 'message' | 'factory_chat', Partial<StartInput>> = { chat: {}, document: { documentId: 'doc-1' }, message: { kind: 'message', issueId: 'iss-1' }, factory_chat: { factory: { record: null } } }
 

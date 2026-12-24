@@ -12,7 +12,7 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } fro
 import { isBehind } from './install.ts'
 
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/
-const UNREPORTED = { detailsOld: false, pausedAt: null, repos: null, commands: null, proxy: null, github: null }
+const UNREPORTED = { detailsOld: false, pausedAt: null, atOnce: 2, repos: null, commands: null, proxy: null, github: null }
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
 

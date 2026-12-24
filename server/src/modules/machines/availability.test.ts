@@ -21,7 +21,7 @@ const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
 const PROXY = { address: '100.101.102.103:4460', name: 'desk' }
 
 const computer = (changes: Partial<Computer> = {}): Computer => ({
-  id: newId('mach'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: '2026-01-01T00:00:00.000Z', pausedAt: null,
+  id: newId('mach'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: '2026-01-01T00:00:00.000Z', pausedAt: null, atOnce: 2,
   agents: [CLAUDE, CODEX], repos: [REPO], commands: true, proxy: null, github: null, runnerVersion: '0.2.16', updateAvailable: false, ...changes,
 })
 const account = (machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
