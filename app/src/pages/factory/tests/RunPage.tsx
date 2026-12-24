@@ -17,6 +17,7 @@ import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, r
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
 import { ResultRecord } from './ResultRecord.tsx'
+import { leftToSend, useRunUnsent } from './sending.ts'
 import { runPath, useCases, useOrders, useResults, useTester } from './store.ts'
 import { byText, matches, useRunView, type First } from './view.ts'
 import { nowISO, whenText } from '../kit/clock.ts'
@@ -60,6 +61,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const people = useDisplayPeople()
   const tester = useTester()
   const time = useTime()
+  const { waiting: unsent, refused } = useRunUnsent(run.id)
   const control = useRunView(run.id, FIRST)
   const { view, set, filter, passes } = control
   const counts = countsOf(run, results)
@@ -73,8 +75,8 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     const result = resultIn(results, run.id, id)
     const again = running && readyAgain(result, orders)
     const waiting = running ? waitingFor(result, orders) : null
-    return [{ id, testCase, result, again, waiting, state: again ? 'again' : waiting ? 'waiting' : result?.status ?? 'untested', by: result ? tester(result).name : '', at: result ? time(whenText(whenOf(result))) : '', fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
-  }), [run, running, results, cases, orders, tester, time])
+    return [{ id, testCase, result, again, waiting, state: again ? 'again' : waiting ? 'waiting' : result?.status ?? 'untested', by: result ? tester(result).name : '', at: !result ? '' : unsent.some(one => one.id === result.id) ? 'Not sent yet' : time(whenText(whenOf(result))), fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
+  }), [run, running, results, cases, orders, tester, time, unsent])
   const shown = rows.filter(row => (!view.search.trim() || matches(view.search, row.testCase.title, row.testCase.key, row.result?.note)) && passes('state', [row.state]) && passes('by', [row.result ? tester(row.result).id : null]))
   const sorted = SORTS[view.sort.key] ? shown.toSorted((a, b) => SORTS[view.sort.key]!(a, b) * (view.sort.dir === 'desc' ? -1 : 1)) : shown
   const groups = view.group === 'state' ? ORDER.map(one => ({ id: one, label: stateLabel(one), rows: sorted.filter(row => row.state === one) })).filter(group => group.rows.length) : null
@@ -112,6 +114,8 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   }, [run, orders, running, anyFix, anyResult])
 
   const end = async () => {
+    const kept = await leftToSend(run.id)
+    if (kept) return void toast(kept === 1 ? '1 result isn’t sent yet' : `${kept} results aren’t sent yet`, { tone: 'error' })
     const left = counts.untested
     const sure = await confirmDialog({
       title: `End ${run.title}?`, confirm: 'End run',
@@ -150,6 +154,8 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
             {STATUSES.filter(status => counts[status]).map(status => <li key={status} data-status={status}><Icon name={RESULT[status].icon} />{counts[status]} {RESULT[status].label.toLowerCase()}</li>)}
           </ul>
           {run.completedAt && <span className="tst-dim">Ended {time(whenText(run.completedAt, { mid: true }))}{run.completedBy && nameOf(run.completedBy) ? ` by ${nameOf(run.completedBy)}` : ''}</span>}
+          {unsent.length > 0 && <span className="tst-dim">{unsent.length === 1 ? '1 result isn’t sent yet' : `${unsent.length} results aren’t sent yet`}</span>}
+          {refused.length > 0 && <a className="tst-unrecorded" href={hrefTo(runPath(run, cases.get(refused[0]!.result.case)))}>{refused.length === 1 ? '1 result wasn’t recorded' : `${refused.length} results weren’t recorded`}</a>}
           <SaveNote edits={edits} />
         </div>
         <SaveProblem edits={edits} recordKey={run.key} />

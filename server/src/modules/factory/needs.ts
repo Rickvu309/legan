@@ -30,7 +30,7 @@ const FIELDS = {
   guidanceNotes: ['project', 'text', 'order', 'attempt', 'state', 'at'],
   testCases: ['project', 'key', 'title', 'archivedAt'],
   testRuns: ['project', 'key', 'title', 'cases', 'completedAt', 'createdAt', 'archivedAt'],
-  testResults: ['project', 'run', 'case', 'status', 'workOrder', 'after', 'recordedAt', 'at'],
+  testResults: ['project', 'run', 'case', 'status', 'workOrder', 'after', 'undoes', 'recordedAt', 'at'],
   feedback: ['project', 'key', 'title', 'status', 'theme', 'receivedAt', 'createdAt', 'archivedAt'],
   feedbackThemes: ['project', 'key', 'title', 'status', 'archivedAt'],
 } as const
@@ -216,12 +216,13 @@ function newestFirst(a: TestResult, b: TestResult): number {
 function currentResults(list: readonly TestResult[]): TestResult[] {
   const current: TestResult[] = []
   const seen = new Set<string>()
+  const undone = new Set(list.flatMap(one => one.undoes ?? []))
   let left = list.toSorted(newestFirst)
   while (left.length) {
     const replaced = new Set(left.flatMap(one => one.after ?? []))
     const next = left.find(one => !replaced.has(one.id)) ?? left[0]!
     left = left.filter(one => one !== next)
-    if (seen.has(next.run)) continue
+    if (next.undoes || undone.has(next.id) || seen.has(next.run)) continue
     seen.add(next.run)
     if (next.status !== 'untested') current.push(next)
   }

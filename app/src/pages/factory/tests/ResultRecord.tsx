@@ -19,6 +19,8 @@ import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
 import { draftKey, record, useResultDraft, type ResultDraft } from './recording.ts'
 import { StepsList } from './CaseSteps.tsx'
+import { NotRecorded } from './NotRecorded.tsx'
+import { useOffline, useRunUnsent } from './sending.ts'
 import { fixResult, useOrders, useTester } from './store.ts'
 import { whenText } from '../kit/clock.ts'
 
@@ -32,6 +34,7 @@ export function ResultRecord({ run, testCase, result, again, waiting }: ResultRe
   const tester = useTester()
   const time = useTime()
   useFreshPulls(result?.status === 'failed' && result.workOrder ? [result.workOrder] : NONE)
+  const { waiting: unsent, refused } = useRunUnsent(run.id)
   const requirement = useStore(s => s.requirements?.find(one => one.id === testCase.requirement))
   const criterion = criterionText(requirement?.criteria ?? [], testCase.criterion)
   const [draft, setDraft] = useResultDraft(run.id, testCase.id)
@@ -63,8 +66,11 @@ export function ResultRecord({ run, testCase, result, again, waiting }: ResultRe
           <div className="tst-who">
             {!running && <ResultTag status={result.status} />}
             <Avatar id={tester(result).id} size={18} /><span>{tester(result).name}</span><time>{time(whenText(whenOf(result)))}</time>
+            {unsent.some(one => one.id === result.id) && <span>Not sent yet</span>}
           </div>
         )}
+        {unsent.some(one => one.case === testCase.id) && <p className="tst-hint tst-kept">It’s kept in this browser and sent when Legan can be reached.</p>}
+        {refused.filter(one => one.result.case === testCase.id).map(one => <NotRecorded key={one.key} run={run} one={one} />)}
         {!result && !running && <div className="tst-who"><ResultTag status="untested" /><span>The run ended without a result for this test case.</span></div>}
         {form && <ResultForm key={form.status} run={run} testCase={testCase} draft={form} setDraft={setDraft} onLeave={() => leave(form)} />}
         {result && !form && <Recorded result={result} testCase={testCase} />}
@@ -125,7 +131,8 @@ function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps
     const result = record(run, testCase, { status, note: draft.note, step: status === 'failed' ? step : null, files: evidence.ready }, orders, { undo: !fix })
     if (fix) void fixResult(result, { repository })
   }
-  const add = (files: FileList) => { if (!evidence.add(files)) toast('10 files is the most for one result', { tone: 'error' }) }
+  const offline = useOffline()
+  const add = (files: FileList) => { if (offline) return; if (!evidence.add(files)) toast('10 files is the most for one result', { tone: 'error' }) }
   const keys = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -146,7 +153,7 @@ function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps
       <Textarea ref={note} autoFocus autoSize bordered rows={3} aria-label={ask} placeholder={ask} invalid={missing} aria-describedby={missing ? 'tst-missing' : undefined} value={draft.note}
         onChange={e => { setMissing(false); setDraft({ ...draft, note: e.target.value }) }} />
       {missing && <p id="tst-missing" className="tst-missing" role="alert">Say what happened, so the next person can act on it.</p>}
-      <EvidencePicker evidence={evidence} />
+      <EvidencePicker evidence={evidence} offline={offline} />
       {draft.status === 'failed' && testCase.steps.length > 0 && <p className="tst-hint">{draft.step ? 'The step that failed is marked below.' : 'Mark the step that failed below, if you know which.'}</p>}
       <div className="tst-form-acts">
         <Button kind="ghost" onClick={onLeave}>Cancel</Button>

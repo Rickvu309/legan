@@ -1,12 +1,15 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { TestRun } from '../../../../../shared/index.ts'
+import type { TestResult, TestRun } from '../../../../../shared/index.ts'
+import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { standIn } from '../api.ts'
 import { Criteria } from '../kit/Criteria.tsx'
 import { CriterionTests, useCoverage } from './Coverage.tsx'
 import { FoundBy } from './FoundBy.tsx'
 import { resultIn, resultsOf } from './model.ts'
+import { unsentKey } from './unsent.ts'
 
 const meta = {
   title: 'Pages/Factory tests',
@@ -305,6 +308,106 @@ export const EndedRun: Story = {
     const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-5 / }))
     await expect(sheet.getByText('Blocked')).toBeVisible()
     await expect(sheet.queryByRole('group', { name: 'Result' })).toBeNull()
+  },
+}
+
+const offline = page('/test-run/TR-2?case=TC-3', { beforeEach: () => {
+  standIn.reachable = false
+  return () => { standIn.reachable = true }
+} })
+
+export const NotSentYet: Story = {
+  ...offline,
+  name: 'Without a connection results are kept, count at once and say that they aren’t sent',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('region', { name: /^TC-3 / })
+    await userEvent.keyboard('1')
+    await canvas.findByRole('region', { name: /^TC-4 / })
+    await userEvent.keyboard('2')
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'What happened instead?' }), 'Email vẫn viết bằng tiếng Anh.')
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Add evidence' })).toBeDisabled())
+    await userEvent.click(canvas.getByRole('button', { name: 'Save as failed' }))
+    await canvas.findByRole('region', { name: /^TC-5 / })
+    await userEvent.keyboard('{Escape}')
+    await expect(await canvas.findByText('2 results aren’t sent yet')).toBeVisible()
+    await expect(canvas.getByRole('row', { name: /Khách hàng dùng tiếng Việt.*Failed.*Not sent yet/ })).toBeVisible()
+    await expect(now('trn-2', 'tcs-3')).toBeNull()
+    await userEvent.click(canvas.getByRole('row', { name: /Khách hàng dùng tiếng Việt/ }))
+    const sheet = within(await canvas.findByRole('region', { name: /^TC-4 / }))
+    await expect(sheet.getByText('Not sent yet')).toBeVisible()
+  },
+}
+
+export const SentOnceReachable: Story = {
+  ...offline,
+  name: 'Results that waited are sent once Legan can be reached, and the run ends only after that',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('region', { name: /^TC-3 / })
+    await userEvent.keyboard('1')
+    await canvas.findByRole('region', { name: /^TC-4 / })
+    await userEvent.keyboard('{Escape}')
+    const end = async () => {
+      await userEvent.click(await canvas.findByRole('button', { name: 'More for TR-2' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'End run…' }))
+    }
+    await end()
+    await waitFor(() => expect(screen.getAllByText('1 result isn’t sent yet').length).toBeGreaterThan(1))
+    await expect(screen.queryByRole('dialog', { name: /^End / })).toBeNull()
+    standIn.reachable = true
+    await end()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'End Reminder emails, release 1?' })).toBeVisible())
+    await expect(now('trn-2', 'tcs-3')?.status).toBe('passed')
+  },
+}
+
+const WAITED: TestResult = {
+  id: 'waited', project: 'invoices', run: 'trn-1', case: 'tcs-3', status: 'failed', step: 's1', note: 'The email went out for the void invoice as well.', files: [], tested: { title: 'A void invoice gets no reminder', preconditions: '', steps: [] }, after: [], recordedAt: '2027-01-11T04:55:00.000Z',
+}
+
+const refused = page('/test-run/TR-1?case=TC-3', { setup: () => saveDraft(unsentKey(WAITED), JSON.stringify({ result: WAITED, refused: { code: 'run_ended', message: 'TR-1 has ended.' } })) })
+
+export const NotRecorded: Story = {
+  ...refused,
+  name: 'A result that came after its run ended keeps its words and can be recorded or discarded',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const sheet = within(await canvas.findByRole('region', { name: /^TC-3 / }))
+    await expect(sheet.getByText('Not recorded: TR-1 has ended')).toBeVisible()
+    await expect(sheet.getByText(WAITED.note)).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Reopen run' })).toBeEnabled()
+    await expect(sheet.getByRole('button', { name: 'Discard' })).toBeEnabled()
+    await expect(now('trn-1', 'tcs-3')?.status).toBe('passed')
+  },
+}
+
+export const ReopenAndRecord: Story = {
+  ...refused,
+  name: 'Reopen run records the result that waited',
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-3 / }))
+    await userEvent.click(sheet.getByRole('button', { name: 'Reopen run' }))
+    await waitFor(() => expect(now('trn-1', 'tcs-3')?.id).toBe('waited'), { timeout: 4000 })
+    await waitFor(() => expect(sheet.queryByText(/^Not recorded/)).toBeNull())
+  },
+}
+
+export const NotRecordedOnAPhone: Story = { ...phone('not-recorded') }
+
+export const UndoStaysInTheHistory: Story = {
+  ...page('/test-run/TR-2?case=TC-2'),
+  name: 'Undo brings the earlier failure back, and the history shows all of it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('region', { name: /^TC-2 / })
+    await userEvent.keyboard('1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    const sheet = within(await canvas.findByRole('region', { name: /^TC-2 / }))
+    await waitFor(() => expect(sheet.getByRole('button', { name: /^Failed/ })).toHaveAttribute('aria-pressed', 'true'))
+    await expect(await sheet.findByText(/took back the passed result/)).toBeVisible()
+    await expect(sheet.getByText(/recorded passed/)).toBeVisible()
+    await expect(sheet.getByText(/recorded failed/)).toBeVisible()
   },
 }
 
