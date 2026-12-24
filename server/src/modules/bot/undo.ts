@@ -1,7 +1,6 @@
 import type { Hono } from 'hono'
 import { HttpError, type AccountId, type Env, type Platform, type Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
-import { lockConversation } from './entries.ts'
 import { SAID, type Buttons } from './buttons.ts'
 import type { Voice } from './voice.ts'
 import { lineOf, type Item } from './words.ts'
@@ -32,7 +31,6 @@ const isUndone = ({ is }: Undone): boolean => is === 'stopped' || is === 'stoppi
 
 export function createUndo({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, identity: Pick<IdentityHandle, 'requireAccount'>, voice: Voice, buttons: Pick<Buttons, 'settle'>, undoWork: () => UndoWork | null): Undo {
   const press = (accountId: AccountId, entryId: string) => db.tx(async tx => {
-    await lockConversation(tx, accountId)
     const { rows } = await tx.query<{ channel: string; turn: string; open: boolean }>(
       "select channel, split_part(key, ':', 2) as turn, content ? 'undo' as open from bot_entries where account_id = $1 and id = $2 and kind = 'message' and key like 'turn:%:answer' for update",
       [accountId, entryId],
@@ -54,7 +52,7 @@ export function createUndo({ db, clock, log }: Pick<Platform, 'db' | 'clock' | '
     if (!done.some(isUndone)) return ENDED
     const lines = done.map(sentence)
     const items = done.flatMap(({ item }) => item.id ?? [])
-    await voice.say(tx, accountId, { key: `undo:${entryId}`, channel: answer.channel, text: `${lines.join('\n')}${lines.length > 1 ? '\n\n' : ' '}${INSTEAD}`, belongsTo: entryId, quotes: steps.flatMap(step => step.ids), origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }) })
+    await voice.say(tx, accountId, { key: `undo:${entryId}`, channel: answer.channel, text: `${lines.join('\n')}${lines.length > 1 ? '\n\n' : ' '}${INSTEAD}`, belongsTo: entryId, origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }) })
     return SAID.taken
   })
 
