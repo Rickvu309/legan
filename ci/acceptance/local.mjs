@@ -173,6 +173,4 @@ export function agentCommand(work, realClaude) {
   return { path, calls: join(work, 'agent-calls.jsonl'), realClaude }
 }
 
-export function agentCalls(file) {
-  return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
-}
+export { readCalls as agentCalls } from '../verify/core/call-log.mjs'
