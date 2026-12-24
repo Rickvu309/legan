@@ -59,17 +59,15 @@ export const Panes: Story = {
   name: 'All work and Settings open beside the conversation, and Back closes them',
   play: async ({ canvasElement }) => {
     const page = within(canvasElement)
-    await userEvent.click(await link(canvasElement, 'All work'))
-    await expect(await page.findByRole('complementary', { name: 'All work' })).toBeVisible()
-    await expect(await link(canvasElement, 'All work')).toHaveAttribute('aria-current', 'page')
-    await userEvent.click(await link(canvasElement, 'Settings'))
-    await expect(await page.findByRole('complementary', { name: 'Bot settings' })).toBeVisible()
-    await expect(getRoute().query['open']).toBe('settings')
-    history.back()
-    await expect(await page.findByRole('complementary', { name: 'All work' })).toBeVisible()
-    history.back()
-    await waitFor(() => expect(page.queryByRole('complementary', { name: 'All work' })).toBeNull())
-    await expect(await link(canvasElement, 'Conversation')).toHaveAttribute('aria-current', 'page')
+    for (const [name, title, open] of [['All work', 'All work', 'work'], ['Settings', 'Bot settings', 'settings']] as const) {
+      await userEvent.click(await link(canvasElement, name))
+      await expect(await page.findByRole('complementary', { name: title })).toBeVisible()
+      await expect(await link(canvasElement, name)).toHaveAttribute('aria-current', 'page')
+      await expect(getRoute().query['open']).toBe(open)
+      history.back()
+      await waitFor(() => expect(page.queryByRole('complementary', { name: title })).toBeNull())
+      await expect(await link(canvasElement, 'Conversation')).toHaveAttribute('aria-current', 'page')
+    }
   },
 }
 
