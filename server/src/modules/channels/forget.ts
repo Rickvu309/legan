@@ -23,16 +23,24 @@ export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: 
   return { file }
 }
 
-const ALBUMS = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
+const TOGETHER = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
+const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null and kind is distinct from 'step'))"
 
 const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
+  if (which) {
+    await tx.query(
+      `update channels_inbound set joined_to = null where account_id = $1 and status = 'accepted' and joined_to in (
+         select id from channels_inbound where account_id = $1 and ${ONE_MESSAGE} and (claimed_until is null or claimed_until <= $3))`,
+      [accountId, which, now],
+    )
+  }
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
     `update channels_inbound set waits_for = null, step = null, claim_token = null, claimed_until = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
      where account_id = $1 and status <> 'held' and text_deleted_at is null
-       and ($2::text[] is null or ${ALBUMS})
+       and ($2::text[] is null or ${ONE_MESSAGE})
      returning id, raw_file_key`,
     [accountId, which, now],
   )
@@ -45,7 +53,7 @@ const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['
 
 export const createSent = (platform: Pick<Platform, 'clock' | 'files'>, channels: Channels): Sent => ({
   async about(tx, accountId, keys) {
-    const { rows } = await tx.query<{ id: string; run_id: string | null }>(`select id, run_id from channels_inbound where account_id = $1 and ${ALBUMS} order by seq for update`, [accountId, keys])
+    const { rows } = await tx.query<{ id: string; run_id: string | null }>(`select id, run_id from channels_inbound where account_id = $1 and ${TOGETHER} order by seq for update`, [accountId, keys])
     const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
     return [
       ...rows.flatMap(({ id }) => [noticeKey(id), tellKey(id, 'failed'), tellKey(id, 'limit')]),
