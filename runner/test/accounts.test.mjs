@@ -143,13 +143,14 @@ test('the runner reports an account, its expiry after a refused run, a new sign-
   plant(ctx, 'claude', claude())
   const { lines } = ctx.start({ probeEveryMs: 150 })
   await ctx.backend.until(() => reported(ctx, 'claude'), 30000, 'the account')
-  assert.equal(reported(ctx, 'claude').expiresAt, later)
+  assert.deepEqual([reported(ctx, 'claude').expiresAt, reported(ctx, 'claude').refused], [later, false])
 
   const run = ctx.backend.queueRun({ prompt: '[refused]' })
   await ctx.backend.until(() => run.status === 'failed', 30000, 'the refused run')
   const failed = [...run.events.values()].at(-1)
   assert.deepEqual([failed.error, failed.reason], [`Your Claude Code sign-in on “test-computer” has expired. To sign in again, run this on that computer: ${ANYWHERE} account login claude`, 'account_expired'])
   await ctx.backend.until(() => Date.parse(reported(ctx, 'claude')?.expiresAt) <= Date.now(), 30000, 'the expiry')
+  assert.equal(reported(ctx, 'claude').refused, true, 'the runner says that it guessed this expiry')
   const polls = machine(ctx).polls
   await ctx.backend.until(() => machine(ctx).polls > polls + 5, 30000, 'more status checks')
   assert.ok(Date.parse(reported(ctx, 'claude').expiresAt) <= Date.now(), 'a good status does not clear a refused sign-in')
@@ -159,6 +160,7 @@ test('the runner reports an account, its expiry after a refused run, a new sign-
   await new Promise(ok => setTimeout(ok, 20))
   markSignedIn(ctx.home)
   await ctx.backend.until(() => reported(ctx, 'claude')?.expiresAt === later, 30000, 'the new sign-in')
+  assert.equal(reported(ctx, 'claude').refused, false)
 
   const before = reported(ctx, 'claude').fingerprint
   plant(ctx, 'claude', claude({ email: 'other@example.com' }))
@@ -168,6 +170,15 @@ test('the runner reports an account, its expiry after a refused run, a new sign-
   plant(ctx, 'claude', { loggedIn: false })
   await ctx.backend.until(() => !reported(ctx, 'claude'), 30000, 'the sign-out')
   assert.equal(await now(ctx, 'claude'), null)
+})
+
+test('an expiry is called real when the date the program gave has passed, also after a refused run', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', { ...claude(), loginExpiresAt: earlier })
+  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home })
+  await accounts.check()
+  accounts.ended('claude', 'API Error: 401 OAuth token has expired')
+  assert.deepEqual(accounts.report().filter(a => a.agent === 'claude').map(a => [a.expiresAt, a.refused]), [[earlier, false]])
 })
 
 test('accounts are checked again only for a reason: a sign-in made here, or one that was refused', async t => {
@@ -205,6 +216,7 @@ test('a refused key says what to replace, stays refused over a restart, and work
   assert.ok(reported(ctx, 'claude').expiresAt)
   ctx.backend.queueRun({ prompt: '[many]' })
   await ctx.backend.until(() => reported(ctx, 'claude')?.expiresAt === null, 30000, 'the account to work again')
+  assert.equal(reported(ctx, 'claude').refused, false)
 })
 
 test('legan account lists, signs in and disconnects without touching the sign-in itself', async t => {
