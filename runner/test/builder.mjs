@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { repo } from '../repos.mjs'
-import { fakeAgent } from './fake-agents.mjs'
+import { SIGN_IN_BY_SETTINGS, fakeAgent } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
 import { setup } from './harness.mjs'
 
 export const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
 export const SLOW_BUILD = 90_000
 const AGENT = `
-if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.347') + ' (Claude Code)'); process.exit(0) }
+if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.347') + ' (Claude Code)'); process.exit(0) }${SIGN_IN_BY_SETTINGS}
 if (process.argv.includes('auth')) { const loggedIn = !(process.env.LEGAN_FAKE_SETTINGS_ONLY && process.argv.includes('--setting-sources')); console.log(loggedIn ? process.env.LEGAN_FAKE_AUTH ?? '{"loggedIn":true}' : '{"loggedIn":false}'); process.exit(loggedIn ? 0 : 1) }
 const fs = require('node:fs')
 const git = (...args) => require('node:child_process').execFileSync('git', args, { encoding: 'utf8' }).trim()

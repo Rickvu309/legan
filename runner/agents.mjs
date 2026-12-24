@@ -4,7 +4,6 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { homedir, hostname, tmpdir, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { ANYWHERE } from './command.mjs'
 import { ownEnv } from './git.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
@@ -150,17 +149,15 @@ export function runProblem({ agent, version, cwd, grants, chat = false }) {
   return folder ? `Your own ${name} settings on this computer add the folder ${folder}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.` : null
 }
 
-const WITHOUT_OWN_SETTINGS = ['--setting-sources', '']
+export const WITHOUT_OWN_SETTINGS = ['--setting-sources', '']
 
-export async function buildProblem({ agent, version, commands, command, scratch, ownKey = false, elsewhere = false }) {
+export function buildProblem({ agent, version, commands }) {
   const refused = (error, reason = 'sandbox_unavailable') => ({ error, reason })
   const { name } = AGENTS[agent]
   if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS.')
   if (agent === 'codex') return commands ? null : refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
   if (!version || newer(OLDEST_BUILDER, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${OLDEST_BUILDER} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
-  if (ownKey) return null
-  const signedOut = elsewhere || await signedOutOf(command, [...WITHOUT_OWN_SETTINGS, ...AGENTS[agent].signInCheck], scratch)
-  return signedOut ? refused(`${name} isn't signed in for builds on this computer. A build doesn't load your own ${name} settings, so a key, a sign-in script or a model address that is only there doesn't count. To sign in, run this on that computer: ${ANYWHERE} account login ${agent}`, 'agent_signed_out') : null
+  return null
 }
 
 const NO_SITES = ['WebFetch(domain:*)']

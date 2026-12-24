@@ -5,7 +5,7 @@ import { connect as dial, createServer as tcp } from 'node:net'
 import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { alive, legan } from '../home.mjs'
 import { bootOf, startOf } from '../family.mjs'
@@ -14,8 +14,13 @@ import { proxySwitch } from '../proxy-switch.mjs'
 import { isTree, packTree, patchInto } from '../proxy-tree.mjs'
 import { LIMITS, TIMES, createWire } from '../proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailscale.mjs'
-import { fakeAgent } from './fake-agents.mjs'
-import { eventually } from './harness.mjs'
+import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow } from './fake-agents.mjs'
+import { eventually, withEnv } from './harness.mjs'
+
+for (const name of SIGN_IN_NAMES) delete process.env[name]
+const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
+process.env.CLAUDE_CONFIG_DIR = settingsDir
+after(() => rmSync(settingsDir, { recursive: true, force: true }))
 
 const POSIX = { skip: process.platform === 'win32' }
 const GRANT = `lgg_${'a'.repeat(43)}`
@@ -24,8 +29,8 @@ const quick = { ...TIMES, pingMs: 60, idleMs: 600, beatMs: 40, unheardMs: 300, c
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
 
 const AGENT = `const fs = require('node:fs')
-if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.400') + ' (Claude Code)'); process.exit(0) }
-if (process.argv.includes('auth')) { const loggedIn = !process.env.LEGAN_FAKE_SETTINGS_ONLY; console.log(JSON.stringify({ loggedIn })); process.exit(loggedIn ? 0 : 1) }
+if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.400') + ' (Claude Code)'); process.exit(0) }${SIGN_IN_BY_SETTINGS}
+if (process.argv.includes('auth')) { const loggedIn = !process.env.LEGAN_FAKE_SETTINGS_ONLY; console.log(JSON.stringify({ loggedIn, authMethod: loggedIn ? 'claude.ai' : 'none' })); process.exit(loggedIn ? 0 : 1) }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   const out = m => console.log(JSON.stringify(m))
@@ -103,6 +108,12 @@ async function setup(t, { host: hostOptions = {}, client = {}, legan: answers = 
     api: { grants }, proxy: { machine: 'mach_x', address: host.reported()?.address ?? '127.0.0.1:1', grant: GRANT }, signedIn: async () => [], address: async () => '127.0.0.1', allowed: () => true, times: quick, ...client, ...extra,
   })({ agent: 'claude', model: 'haiku', prompt, cwd: repo, base, onLine: line => seen.push(JSON.parse(line)), ...options })
   return { dir, repo, base, home, host, commands, calls, lines, seen, run, grants }
+}
+
+function ownSettings(t, value) {
+  const file = join(settingsDir, 'settings.json')
+  writeFileSync(file, JSON.stringify(value))
+  t.after(() => rmSync(file, { force: true }))
 }
 
 const refused = (reason, pattern) => error => {
@@ -411,6 +422,21 @@ test('an account that only the person’s own settings sign in is refused before
   const { run, seen } = await setup(t)
   await assert.rejects(run('Build'), refused('agent_signed_out', /On the computer with the account: Claude Code isn't signed in for builds/))
   assert.deepEqual(seen, [])
+})
+
+for (const [own, settings, method, env = {}] of OWN_SIGN_INS) test(`an account that the person’s own settings sign in with ${own} is refused before its agent starts`, POSIX, async t => {
+  withEnv(t, { LEGAN_FAKE_BELOW: signInBelow, ...env })
+  const { run, seen } = await setup(t, { host: { signedIn: async () => [{ agent: 'claude', method, fingerprint: null }] } })
+  ownSettings(t, settings)
+  await assert.rejects(run('Build'), refused('agent_signed_out', /On the computer with the account: Claude Code isn't signed in for builds.* the account this work was sent to\. .*doesn't count/))
+  assert.deepEqual(seen, [])
+})
+
+for (const [own, settings, method, env = {}] of SAME_SIGN_INS) test(`an account runs when the person’s own settings have ${own}`, POSIX, async t => {
+  withEnv(t, { LEGAN_FAKE_BELOW: signInBelow, ...env })
+  const { run } = await setup(t, { host: { signedIn: async () => [{ agent: 'claude', method, fingerprint: null }] } })
+  ownSettings(t, settings)
+  assert.equal((await run('[good]')).code, 0)
 })
 
 test('Codex runs nothing when its profile can’t be shown to hold', POSIX, async t => {

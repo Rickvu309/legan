@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
+import { buildSignInProblem } from './accounts.mjs'
 import { AGENTS, buildArgs, buildEnv, buildProblem, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
@@ -26,10 +27,10 @@ const ARGS = {
 
 const unsafe = message => new ProxyFailure('sandbox_unavailable', message)
 
-async function claudeHolds(command, { home }) {
+async function claudeHolds(command, { home, signIn }) {
   const version = (await quiet(command, ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
   if (!version) throw new ProxyFailure('agent_missing', 'Claude Code isn’t installed on the computer with the account.')
-  const problem = await buildProblem({ agent: 'claude', version, commands: false, command, scratch: home.home })
+  const problem = buildProblem({ agent: 'claude', version, commands: false }) ?? await buildSignInProblem({ command, home, sent: signIn })
   if (problem) throw new ProxyFailure(problem.reason, `On the computer with the account: ${problem.error}`)
 }
 
@@ -49,8 +50,8 @@ async function codexHolds(command, { home, work }) {
 
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
 
-export async function startAgent({ agent, model, prompt, work, home, commands, signal, stallMs, graceMs, onKept }) {
-  await HOLDS[agent](commands[agent], { home, work })
+export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, onKept }) {
+  await HOLDS[agent](commands[agent], { home, work, signIn })
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)
   const found = resolveCommand(commands[agent])

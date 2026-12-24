@@ -117,10 +117,10 @@ export function createProxyHost({
       return api.grants.finish({ session }).catch(() => {})
     }
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${allowedRun.proof}\r\n\r\n`)
-    await serve({ session, agent: allowedRun.agent, method: here.find(s => s.agent === allowedRun.agent)?.method, socket, head })
+    await serve({ session, agent: allowedRun.agent, signIn: here.find(s => s.agent === allowedRun.agent), socket, head })
   }
 
-  function serve({ session, agent, method, socket, head }) {
+  function serve({ session, agent, signIn, socket, head }) {
     const wire = createWire(socket, times)
     const over = new AbortController()
     const stop = failure => over.abort(failure)
@@ -200,13 +200,13 @@ export function createProxyHost({
         over.signal.throwIfAborted()
         await wire.put('ready', { dir: received.work })
         const { stop: end, exited, out, err } = await startAgent({
-          agent, model, prompt, work: received.work, home, commands, signal: over.signal, stallMs: killGraceMs, graceMs: killGraceMs,
+          agent, model, prompt, work: received.work, home, commands, signIn, signal: over.signal, stallMs: killGraceMs, graceMs: killGraceMs,
           onKept: kept => writeFileSync(record, JSON.stringify({ dir, ...kept }), { mode: 0o600 }),
         })
         over.signal.addEventListener('abort', end, { once: true })
         if (over.signal.aborted) end()
         const ending = createEnding()
-        const sent = Promise.all([wire.putAll('out', watched(out, { agent, method, cwd: received.work, ending, stop })), wire.putAll('err', err)])
+        const sent = Promise.all([wire.putAll('out', watched(out, { agent, method: signIn?.method, cwd: received.work, ending, stop })), wire.putAll('err', err)])
         sent.catch(() => {})
         const ended = await exited
         await sent

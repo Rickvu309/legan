@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { keyDiffers, limitNow, onlyInOwnSettings, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, keyDiffers, limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
@@ -365,11 +365,15 @@ export function createRunner({
     return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b/.test(error)) ? { error: 'The AI source refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }
 
+  async function signInProblem({ agent, signIn, source }) {
+    return await accounts.problem(agent, signIn) ?? (agent === 'claude' && !source ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
+  }
+
   function agentFor(run, source) {
     const { agent, job } = run
     const start = localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: line => keyDiffers(agent, run.signIn?.method, line), onKept: keptBy(run) })
     const runLocal = async options => {
-      const problem = await accounts.problem(agent, run.signIn)
+      const problem = await signInProblem(run)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
       return start(options)
     }
@@ -388,7 +392,7 @@ export function createRunner({
     if (run.job.action === 'deliver') return deliverJob(run)
     blocked = await sandbox.problem()
     const { agent, model, prompt, job } = run
-    const refusal = needsAgentHere(run) && await buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked, command: commands[agent], scratch: home.tasks, ownKey: !!run.source, elsewhere: agent === 'claude' && !!run.signIn && onlyInOwnSettings(run.signIn) })
+    const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = sourceOf(run)
     return build(job, {
