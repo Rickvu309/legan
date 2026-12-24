@@ -27,7 +27,7 @@ function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRec
   return (
     <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={at.one(computer.id)} icon={<Icon name="computer" size={16} />}
       label={chosen && many ? <span className="pc-name"><span>{computer.name}</span><Badge size="sm">Default</Badge></span> : computer.name}
-      description={computerLine(computer, { seen, builds, accounts, windows: at.says?.windowsLine })}>
+      description={computerLine(computer, { seen, builds, accounts })}>
       <State tone={mark.tone}>{mark.label}</State><Go />
     </SettingsRow>
   )

@@ -145,8 +145,17 @@ test('two computers of one account wake for each other’s runs and take only th
   assert.deepEqual(await again, [])
 })
 
-test('the runner this server gives out holds a run', () => {
-  assert.equal(holdsRuns(LATEST_RUNNER_VERSION), true)
-  assert.equal(holdsRuns('0.2.30'), true)
-  for (const version of [null, '0.2.29', '0.1.99', 'x']) assert.equal(holdsRuns(version), false)
+test('the runner this server gives out holds a run, on every system but Windows', () => {
+  for (const agent of ['claude', 'codex'] as const) {
+    for (const os of ['Ubuntu 24.04', 'macOS 15.2']) {
+      assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os }), true)
+      assert.equal(holdsRuns(agent, { runnerVersion: '0.2.30', os }), true)
+      for (const runnerVersion of [null, '0.2.29', '0.1.99', 'x']) assert.equal(holdsRuns(agent, { runnerVersion, os }), false)
+    }
+    for (const os of ['Windows 11 Pro', 'windows', 'Windows Server 2022 Datacenter', null]) {
+      assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os }), false)
+      assert.equal(holdsRuns(agent, { runnerVersion: '0.2.29', os }, true), false)
+    }
+    assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os: 'Windows 11 Pro' }, true), true)
+  }
 })
