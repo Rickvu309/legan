@@ -101,6 +101,13 @@ test('Privacy says nothing about an AI address you add until that is open to eve
   assert.deepEqual([says(false), says(true)], [0, 2])
 })
 
+test('Privacy names what the daily note stores only once it opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const [held, open] = [false, true].map(dailyNote => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, dailyNote }, { draft: true })[0].html)
+  assert.doesNotMatch(held, /daily note/)
+  assert.match(open, /If you turn on the daily note, we store the time you chose, the day it was last due, and when we last wrote you one\./)
+})
+
 test('only the sign-in page is told that Privacy and Terms are open, and only while they are', () => {
   const html = '<head>\n  <title>Legan</title>\n</head>'
   assert.equal(withLegalTag('login.html', html, { legal: true }), '<head>\n  <title>Legan</title>\n  <meta name="legan-legal" content="on">\n</head>')
