@@ -5,6 +5,7 @@ import type { Verdict } from './draft.ts'
 import type { ReviewState } from './useReview.ts'
 import { VERDICTS } from './words.ts'
 
+const MARKS = VERDICTS.map(({ id, label }) => ({ id, label }))
 const ASK: Record<Verdict | 'none', string> = { met: 'Add a note', none: 'Add a note', unmet: 'What’s wrong?', unclear: 'What’s missing?' }
 
 function Row({ review, criterion, n }: { review: ReviewState; criterion: Criterion; n: number }) {
@@ -34,8 +35,8 @@ function Row({ review, criterion, n }: { review: ReviewState; criterion: Criteri
       </div>
       <div className="fac-rv-crit-set">
         {judging
-          ? <SegmentedControl variant="inset" label={`Verdict on criterion ${n}`} {...(verdict && { value: verdict })} options={VERDICTS} onChange={picked => set({ verdicts: { ...draft.verdicts, [id]: picked as Verdict } })} />
-          : <span className="fac-rv-verdict" data-verdict={verdict ?? 'none'}>{shown && <Icon name={shown.icon} />}{shown?.label ?? 'Not judged'}</span>}
+          ? <SegmentedControl variant="inset" label={`Verdict on criterion ${n}`} {...(verdict && { value: verdict })} options={MARKS} onChange={picked => set({ verdicts: { ...draft.verdicts, [id]: picked as Verdict } })} />
+          : <span className="fac-rv-verdict">{shown?.label ?? 'Not judged'}</span>}
         {judging && !open && <Button kind="ghost" size="sm" className="fac-rv-add-note" aria-label={`Add note to criterion ${n}`} onClick={write}>Add note</Button>}
       </div>
       {open && <Textarea ref={field} bordered autoSize rows={1} maxLength={2000} className="fac-rv-crit-note" onBlur={() => setNoting(null)} aria-label={`Note on criterion ${n}`} value={note} placeholder={ASK[verdict ?? 'none']}

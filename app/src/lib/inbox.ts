@@ -9,7 +9,7 @@ type Thread<T extends InboxEntry> = { id: string; latest: T; events: T[]; read: 
 
 export const SNOOZES: Snooze[] = ['Later today', 'Tomorrow', 'Next week']
 
-export const snoozedUntil = (n: { snoozed?: unknown } | null | undefined): number | null => (typeof n?.snoozed === 'string' && ISO.test(n.snoozed) ? Date.parse(n.snoozed) || null : null)
+const snoozedUntil = (n: { snoozed?: unknown } | null | undefined): number | null => (typeof n?.snoozed === 'string' && ISO.test(n.snoozed) ? Date.parse(n.snoozed) || null : null)
 
 export const readOnSight = (n: Partial<InboxEntry> | null | undefined): boolean => n?.outcome !== 'waiting_input'
 

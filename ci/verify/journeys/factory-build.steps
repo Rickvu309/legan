@@ -80,7 +80,8 @@ click link Review attempt 1
 url /work-order/WO-1/review
 drawn
 see All checks should pass.
-find region Checks that didn’t pass
+find region Tests and checks
+see Failed before this build too
 find button 1 check passed
 shot b-review
 note 2.2: accepting over a failed check asks first and names it
@@ -140,7 +141,7 @@ click link Review attempt 2
 url /work-order/WO-1/review
 drawn
 find button 2 checks passed
-find-no region Checks that didn’t pass
+see Without the change, the checks fail
 see You asked after attempt 1
 in radiogroup Verdict on criterion 1: click radio Met
 in radiogroup Verdict on criterion 2: click radio Met

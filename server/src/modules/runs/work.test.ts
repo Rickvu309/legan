@@ -219,6 +219,23 @@ test('the package files a build changed are kept with it, and a list Legan canâ€
   }
 })
 
+test('what the computer measured beside the checks is kept, and one fact Legan canâ€™t read costs neither the build nor the others', async () => {
+  const s = await bench()
+  const [check] = evidence().checks
+  assert.ok(check)
+  const facts = { touched: [{ path: 'test/a.js', how: 'switched_off' as const }], without: { result: 'not_run' as const, log: null, note: 'It took too long.' }, checks: [{ ...check, before: 'not_run' as const, beforeNote: 'It took too long.' }] }
+  const send = async (attempt: number, more: object) => {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: { ...evidence({ branch: branchOf(attempt) }), ...more } }])
+    const done = await s.runs.get(s.accountId, run.id)
+    return [done?.state, done?.evidence?.touched, done?.evidence?.without, done?.evidence?.checks[0]]
+  }
+  assert.deepEqual(await send(1, facts), ['done', facts.touched, facts.without, facts.checks[0]])
+  assert.deepEqual(await send(2, { ...facts, touched: [{ path: 'test/a.js', how: 'painted' }], checks: [{ ...check, before: 'perhaps', beforeNote: 'x' }] }), ['done', undefined, facts.without, check])
+  assert.deepEqual(await send(3, { ...facts, without: { result: 'maybe', log: null }, touched: [] }), ['done', [], undefined, facts.checks[0]])
+})
+
 test('a stop that races a finish keeps what the computer reports: finished if it finished, stopped if it stopped', async () => {
   const s = await bench()
   for (const [attempt, end, state] of [[1, { type: 'done', text: 'Done', evidence: evidence() }, 'done'], [2, { type: 'stopped' }, 'stopped']] as const) {

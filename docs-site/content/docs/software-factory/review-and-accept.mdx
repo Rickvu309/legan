@@ -15,8 +15,8 @@ On the work order, select **Review attempt 1**.
 | Part | What it tells you |
 | --- | --- |
 | **What the agent says it did** | The agent's own words. Nobody has checked them |
-| **Checks that didn't pass** | Each check that failed, timed out or didn't run. Open one to read its log. If none of them ran, it says **Checks that didn't run**. If a check didn't run, the button under them opens the computer's page |
 | **Acceptance criteria** | The list you judge |
+| **Tests and checks** | What Legan measured on your computer. Open a check to read its log |
 | **Built from** | The blueprint and requirement revisions, the repository and the branch |
 | The changed files | Every line that was added or removed |
 
@@ -25,6 +25,24 @@ On the work order, select **Review attempt 1**.
 Mark each criterion **Met**, **Not met** or **Unclear**. With the keyboard, <Kbd>J</Kbd> and <Kbd>K</Kbd> move, <Kbd>1</Kbd>, <Kbd>2</Kbd> and <Kbd>3</Kbd> mark, and <Kbd>M</Kbd> adds a note.
 
 A passed check doesn't judge a criterion for you, and neither does a [test case](/software-factory/test-the-work). Legan also points out when the agent changed a file that a check runs, because then the check may no longer test the same thing.
+
+## See what the checks prove
+
+A green check can pass without testing the change, and a red one may have been red for weeks. So Legan runs the checks once more on the code from before the build, and shows what it found under **Tests and checks**.
+
+| What it says | What it means |
+| --- | --- |
+| **Fails since this build** | The check passed on the code from before |
+| **Failed before this build too** | The check failed there as well, so this build may not be the cause |
+| **Without the change, the checks fail** | Legan took the old code and added only the new and changed tests. They noticed that the change is missing. That doesn't mean they cover all of it |
+| **Without the change, the checks still pass** | The new tests don't show that it works. Legan asks about this before you accept |
+| **No test was added or changed** | Nothing new tests this change |
+
+The code from before is the commit of the default branch that the work stands on, also when you review a later attempt, because you accept the whole change and not only its last step.
+
+**Tests and checks in this change** lists the tests the agent added, changed, deleted or switched off, and the files that decide what a check does, such as a package script. Select one to see it in the changes. If your tests have unusual names, [tell Legan where they are](/software-factory/get-a-computer-ready#show-legan-your-tests).
+
+The extra runs together get as long as one check may take. If that isn't enough, the review says that it isn't known.
 
 ## Ask for changes
 
