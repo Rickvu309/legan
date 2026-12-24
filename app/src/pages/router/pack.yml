@@ -1,0 +1,9 @@
+metadata:
+  purpose: Demo of AI choices, computers and job history in Router.
+layer: feature
+public: [index.tsx]
+dependencies:
+  - app/src/design-system#runtime
+  - app/src/lib
+  - app/src/lib/remote
+  - app/src/shell
