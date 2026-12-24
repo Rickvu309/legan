@@ -1,0 +1,67 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { buildTree, readContent } from '../src/tree/tree.mjs'
+
+const content = join(import.meta.dirname, '../content')
+const tree = buildTree(readContent(content))
+const APP = JSON.parse(readFileSync(join(content, 'docs/product/meta.json'), 'utf8')).title
+
+const under = (base, names) => names.map(name => `${base}/${name}`)
+
+const PUBLISHED = {
+  docs: [
+    ['Start', ['/', '/get-started/quickstart', ...under('/how-it-works', ['what-legan-is', 'how-it-fits-together'])]],
+    [APP, under('/product', ['work', 'agent', 'documents-and-decks', 'files', 'templates', 'labels-and-lists', 'search'])],
+    ['Factory', ['/software-factory', ...under('/software-factory', ['find-your-way', 'write-a-requirement', 'write-a-blueprint', 'work-with-the-agent', 'make-a-work-order', 'get-a-computer-ready', 'build-a-work-order', 'review-and-accept', 'deliver-a-pull-request', 'test-the-work', 'collect-feedback', 'what-a-build-can-do', 'when-a-build-fails'])]],
+    ['Router', ['/get-started/connect-your-computer', ...under('/your-computer', ['install', 'claude-code-and-codex', 'what-runs-where']), '/software-factory/use-an-account-on-another-computer', '/your-computer/troubleshooting']],
+    ['Bot', under('/channels', ['email', 'telegram'])],
+    ['Admin and access', under('/admin', ['workspace', 'people', 'importing'])],
+    ['Resources', under('/resources', ['new-address', 'changelog', 'keyboard-shortcuts', 'support'])],
+  ],
+  'use-cases': [
+    [null, ['/use-cases', ...under('/use-cases', ['client-memo-from-email-thread', 'reply-to-a-client-email', 'one-page-brief-from-a-long-file', 'meeting-notes-to-deck', 'report-to-board-deck', 'weekly-status-report', 'proposal-from-a-template', 'research-brief', 'tidy-a-contract-draft'])]],
+  ],
+  learn: [
+    [null, ['/learn']],
+    ['Get set up', under('/learn/tutorials/get-set-up', ['create-your-workspace', 'connect-your-computer'])],
+    ['Work', under('/learn/tutorials/work', ['send-your-first-request', 'follow-a-run-and-reply', 'attach-a-file-to-a-request', 'hand-an-issue-to-legan'])],
+    ['Documents and decks', under('/learn/tutorials/documents-and-decks', ['switch-between-reading-and-layout', 'export-a-document-to-word', 'export-a-deck-to-powerpoint', 'create-a-document-template'])],
+    ['Bot', under('/learn/tutorials/channels', ['send-a-request-by-email', 'connect-telegram-and-send-a-request'])],
+    ['Router', under('/learn/tutorials/your-computer', ['switch-between-claude-code-and-codex', 'update-the-runner'])],
+    ['Best practices', under('/learn/best-practices', ['write-a-request-the-agent-can-finish', 'review-a-draft-quickly', 'keep-templates-that-work', 'when-to-split-work'])],
+    ['Learning paths', under('/learn/paths', ['for-professionals', 'for-team-admins', 'roll-out-to-a-team'])],
+  ],
+}
+
+const published = Object.values(PUBLISHED).flat().flatMap(([, urls]) => urls)
+
+const groupsOf = (nodes, title = null) => {
+  const groups = []
+  const own = nodes.filter(node => node.type === 'page').map(node => node.url)
+  if (own.length) groups.push([title, own])
+  for (const node of nodes) if (node.type === 'folder') groups.push(...groupsOf(node.children, node.title))
+  return groups
+}
+
+test('the 72 addresses published before the sidebar went by product all stay', () => {
+  assert.equal(new Set(published).size, 72)
+  const built = new Set(tree.pages.map(page => page.url))
+  assert.deepEqual(published.filter(url => !built.has(url)), [])
+})
+
+for (const tab of tree.tabs) {
+  test(`${tab.label} holds its groups in order, with each published page in its own group`, () => {
+    const groups = groupsOf(tab.children)
+    assert.deepEqual(groups.map(([title]) => title), PUBLISHED[tab.id].map(([title]) => title))
+    assert.deepEqual(groups.map(([title, urls]) => [title, urls.filter(url => published.includes(url))]), PUBLISHED[tab.id])
+  })
+}
+
+test('the sidebar lists every page once', () => {
+  const listed = tree.tabs.flatMap(tab => groupsOf(tab.children)).flatMap(([, urls]) => urls)
+  assert.deepEqual([...new Set(listed)], listed)
+  assert.deepEqual(tree.errors, [])
+  assert.deepEqual(tree.warnings, [])
+})

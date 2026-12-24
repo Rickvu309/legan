@@ -62,12 +62,21 @@ export async function setupBuilds(more: Record<string, unknown> = {}) {
       await platform.outbox.drain()
       return sent.status
     }
+    const upload = async (spec: RunSpec, path: string, text: string | Buffer): Promise<string> => {
+      const form = new FormData()
+      form.set('leaseToken', spec.leaseToken)
+      form.set('path', path)
+      form.set('file', new Blob([text]), path)
+      const sent = await bench.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+      assert.equal(sent.status, 200)
+      return ((await sent.json()) as { fileId: string }).fileId
+    }
     await claim()
     const shown = (await h.records.snapshot(who.accountId)).records.find(r => r.collection === 'agentAccounts' && r.data?.['machine'] === machineId)
     const connected = await call<{ account: AgentAccount }>(who, 'POST', `/machines/${machineId}/accounts`, { agent: SIGN_IN.agent, method: SIGN_IN.method, label: SIGN_IN.label, person: shown?.data?.['person'] ?? null })
     assert.equal(connected.status, 200)
     const account = connected.body.account.id
-    return { name, token, machineId, account, claim, report }
+    return { name, token, machineId, account, claim, report, upload }
   }
 
   const person = await bench.person('an@example.com')
