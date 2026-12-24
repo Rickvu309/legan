@@ -125,6 +125,20 @@ for (const { when, next, apps } of STATES) test(`the address of each app keeps t
   }
 })
 
+for (const { when, next, apps } of STATES) test(`a workspace whose name begins like a product page is answered like any other workspace, ${when}`, async () => {
+  const at = (...asked) => askAt(next ? moved : local, ...asked)
+  const seen = async (host, slug, path) => {
+    const { status, started, headers } = await at(host, `/${slug}${path}`)
+    return { status, started, location: headers.location?.replaceAll(slug, 'acme'), cache: headers['cache-control'] }
+  }
+  for (const host of [hostOf(SITE), ...apps]) {
+    for (const path of ['', '/', '/issues', '/issues/ACME-1']) {
+      const plain = await seen(host, 'acme', path)
+      for (const slug of ['office-team', 'factory-one', 'routers', 'botany']) assert.deepEqual([host, slug, path, await seen(host, slug, path)], [host, slug, path, plain])
+    }
+  }
+})
+
 test('an old address starts the Worker for files of the site and sends people on, and gives the app files itself', async () => {
   for (const { address, oldAddresses } of PRODUCTS.filter(product => product.open)) {
     for (const old of oldAddresses.map(hostOf)) {

@@ -7,6 +7,7 @@ import { SITE } from '../products.js'
 import { APP_HEADER_RULES } from '../worker/headers.js'
 import { homePage } from './home.mjs'
 import { appDir, appFont, buildCss, buildPage, hashOf, landingFont, legalLinks, openDist, readImages, sitemap, src, writeShared } from './pages.mjs'
+import { productFiles, productImages } from './product-pages.mjs'
 import { EVERYTHING, FORMER, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 import { readTimes } from './times.mjs'
 
@@ -57,6 +58,7 @@ const home = script => published => homePage({ published, css: homeCss, images: 
 async function writeSite(name, published, options) {
   const dist = openDist(name)
   const { script, files } = await buildScript(published.home ? 'home' : 'landing', dist)
+  const frame = published.products ? await buildScript('frame', dist) : { files: [] }
   const shown = pagesFor([
     { file: 'index.html', path: '/', unless: 'home', html: landing(script) },
     { file: 'index.html', path: '/', when: 'home', html: home(script) },
@@ -64,13 +66,14 @@ async function writeSite(name, published, options) {
     { file: '404.html', html: () => buildPage('404.html', { css: buildCss({ font: appFont }), font: appFont, values: { place: 'Legan' } }) },
     { file: 'privacy.html', path: '/privacy', when: 'legal', html: legal('privacy.html') },
     { file: 'terms.html', path: '/terms', when: 'legal', html: legal('terms.html') },
+    ...productFiles({ script: frame.script }),
   ], published, options)
   for (const { file, html } of shown) writeFileSync(join(dist, file), html)
   writeFileSync(join(dist, 'sitemap.xml'), sitemap(SITE, shown.map(({ path }) => path).filter(Boolean)))
-  const images = published.home ? homeImages : landingImages
+  const images = [...new Map([...(published.home ? homeImages : landingImages), ...(published.products ? productImages : [])].map(image => [image.hashed, image])).values()]
   for (const { hashed, bytes } of images) writeFileSync(join(dist, hashed), bytes)
   for (const asset of ['robots.txt', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
-  writeShared(dist, { fonts: [appFont, landingFont], immutable: [...files, ...images.map(image => '/' + image.hashed)], rules: APP_HEADER_RULES })
+  writeShared(dist, { fonts: [appFont, landingFont], immutable: [...files, ...frame.files, ...images.map(image => '/' + image.hashed)], rules: APP_HEADER_RULES })
   return { dist, installer: buildInstall(dist) }
 }
 

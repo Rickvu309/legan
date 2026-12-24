@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { lineOf, ON_FOR_EVERYONE, PRODUCTS, SITE } from '../products.js'
+import { CHAPTERS } from './chapters.mjs'
+import { homePage, OVERVIEW } from './home.mjs'
+import { PAGES, pathOf, productFiles, productPage } from './product-pages.mjs'
+
+const published = { home: true, legal: true, products: true }
+const EVERY_SETTING = Object.fromEntries(Object.keys(ON_FOR_EVERYONE).map(name => [name, true]))
+const NOTHING_ON = Object.fromEntries(Object.keys(ON_FOR_EVERYONE).map(name => [name, false]))
+const PROOF = { issue: 'LEG-1', date: '2026-12-27' }
+const page = (key, more = {}) => productPage(key, { published, script: '/frame.js', ...more })
+const change = (key, fields) => PRODUCTS.map(product => (product.key === key ? { ...product, ...fields } : product))
+const main = html => html.match(/<main[\s\S]*<\/main>/)[0]
+const words = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+const proved = (key, count) => ({ ...PAGES, [key]: { ...PAGES[key], tasks: PAGES[key].tasks.map((task, i) => ({ ...task, proof: i < count ? PROOF : null })) } })
+const tasksOn = html => html.match(/<article>/g)?.length ?? 0
+
+test('every product of the list has a page, at an address that stays when the product is renamed', () => {
+  assert.deepEqual(PRODUCTS.map(({ key }) => pathOf(key)), ['/office', '/factory', '/router', '/bot'])
+  assert.throws(() => pathOf('lab'), /lab has no page/)
+  const files = productFiles({ script: '/frame.js' })
+  assert.deepEqual(files.map(({ file, path, when }) => [file, path, when]), PRODUCTS.map(({ key }) => [`${pathOf(key).slice(1)}.html`, pathOf(key), 'products']))
+})
+
+test('each page has its own title, description and address, and one heading', () => {
+  const seen = PRODUCTS.map(({ key }) => {
+    const html = page(key)
+    assert.equal(html.match(/<h1[\s>]/g).length, 1)
+    assert.ok(html.includes(`<link rel="canonical" href="${SITE}${pathOf(key)}">`))
+    assert.ok(html.includes(`<meta property="og:url" content="${SITE}${pathOf(key)}">`))
+    return [html.match(/<title>(.*)<\/title>/)[1], html.match(/<meta name="description" content="([^"]+)">/)[1]]
+  })
+  for (const of of [0, 1]) assert.equal(new Set(seen.map(one => one[of])).size, PRODUCTS.length)
+})
+
+test('name, stage, note and address come from the product list, and the old name is on no page', () => {
+  const products = change('task', { name: 'Office', stage: 'Available', note: 'A note.', address: 'https://office.legan.app' })
+  const html = page('task', { products })
+  for (const text of ['<title>Office · Legan</title>', 'Legan Office <span>Available</span></h1>', `<p>${CHAPTERS.task.line} A note.</p>`, '<a class="button" href="https://office.legan.app">Open Legan Office</a>']) assert.ok(html.includes(text), text)
+  for (const { key } of PRODUCTS) assert.doesNotMatch(page(key, { products }), /\btask\b/i)
+})
+
+test('Office and Factory open with the sentence of their chapter on the home page, and Router and Bot with the line of the list', () => {
+  const home = homePage({ published, script: '/home.js', blueprint: '/blueprint.webp' })
+  for (const product of PRODUCTS) {
+    const line = CHAPTERS[product.key]?.line ?? lineOf(product)
+    const sentence = [line, product.note].filter(Boolean).join(' ')
+    const html = page(product.key)
+    assert.ok(html.includes(`<p>${sentence}</p>`), product.key)
+    assert.ok(html.includes(`<meta name="description" content="${sentence}">`), product.key)
+    assert.ok(home.includes(`<p>${sentence}`), product.key)
+  }
+  assert.deepEqual(Object.keys(CHAPTERS), ['task', 'factory'])
+})
+
+test('a task without the record of its run is on no page', () => {
+  for (const { key } of PRODUCTS) for (const on of [NOTHING_ON, EVERY_SETTING]) {
+    const recorded = PAGES[key].tasks.filter(({ proof, setting }) => proof && (!setting || on[setting]))
+    const html = page(key, { on })
+    assert.equal(tasksOn(html), recorded.length, key)
+    assert.equal(html.includes('From start to finish'), recorded.length > 0, key)
+    for (const { title, proof } of PAGES[key].tasks) if (!proof) assert.ok(!html.includes(title), title)
+  }
+})
+
+test('the page shows none, one or three tasks, in their order, and the heading only above a task', () => {
+  for (const { key } of PRODUCTS) for (const count of [0, 1, 3]) {
+    const html = page(key, { on: EVERY_SETTING, pages: proved(key, count) })
+    assert.equal(tasksOn(html), count)
+    assert.equal(html.includes('From start to finish'), count > 0)
+    const places = PAGES[key].tasks.slice(0, count).map(({ title }) => html.indexOf(`<h3>${title}</h3>`))
+    assert.ok(places.every((at, i) => at > (places[i - 1] ?? 0)), `${key}: ${places}`)
+    assert.ok(!html.includes(PROOF.issue))
+  }
+})
+
+test('a record needs a real issue and a real day', () => {
+  for (const proof of [{}, true, { issue: 'soon', date: '2026-12-27' }, { issue: 'LEG-1' }, { issue: 'LEG-1', date: '2026-02-31' }]) {
+    const pages = { ...PAGES, bot: { ...PAGES.bot, tasks: [{ ...PAGES.bot.tasks[0], proof }] } }
+    assert.throws(() => page('bot', { pages, on: EVERY_SETTING }), /needs an issue id and a day/)
+  }
+})
+
+test('the hub and the conversation wait for their settings, also with a record', () => {
+  const off = key => page(key, { on: NOTHING_ON, pages: proved(key, 9) })
+  const on = key => page(key, { on: EVERY_SETTING, pages: proved(key, 9) })
+  assert.equal(tasksOn(off('router')), 3)
+  assert.equal(tasksOn(on('router')), 4)
+  assert.equal(tasksOn(off('bot')), 0)
+  assert.equal(tasksOn(on('bot')), 3)
+  assert.doesNotMatch(main(off('bot')), /\bconversation\b|\bcards?\b|\bdelete/i)
+  assert.doesNotMatch(main(on('bot')), /\bdelete/i)
+  assert.equal(main(off('router')).match(/\bhub\b/gi).length, 1)
+  assert.ok(off('router').includes('<p class="part">A hub on your own network · In development</p>'))
+  assert.ok(!on('router').includes('class="part"'))
+})
+
+test('a promise that is not true for everyone stops the build, wherever it stands', () => {
+  const refused = [
+    [{ products: change('bot', { line: 'One conversation.' }) }, /waits for BOT_THREAD/],
+    [{ pages: { ...PAGES, bot: { ...PAGES.bot, needs: () => ['A hub.'] } } }, /waits for HUB/],
+    [{ pages: { ...PAGES, bot: { ...PAGES.bot, tasks: [{ title: 'Share', steps: ['Ask your team.', 'b', 'c'], proof: PROOF }] } } }, /waits for H10/],
+  ]
+  for (const [more, message] of refused) assert.throws(() => page('bot', { on: NOTHING_ON, ...more }), message)
+})
+
+test('only a product whose address is open has a button, and every page leads to its docs', () => {
+  for (const product of PRODUCTS) for (const open of [true, false]) {
+    const html = page(product.key, { products: change(product.key, { open }) })
+    assert.equal(html.includes(`<a class="button" href="${product.address}">Open Legan ${product.name}</a>`), open)
+    assert.equal(html.includes(product.address), open)
+    assert.equal(html.includes('Open Legan'), open)
+    assert.ok(html.includes(`<a class="read" href="${PAGES[product.key].docs}">Read the ${product.name} docs`))
+  }
+})
+
+test('the invitation is said once, from the list, and goes when the list drops it', () => {
+  const { note } = PRODUCTS.find(({ key }) => key === 'factory')
+  const html = main(page('factory'))
+  assert.equal(html.split(note).length, 2)
+  assert.equal(html.match(/invitation/gi).length, 1)
+  assert.doesNotMatch(main(page('factory', { products: change('factory', { note: null }) })), /invitation/i)
+})
+
+test('a screen says that it is a sample, and a page without a screen has no empty frame', () => {
+  for (const { key } of PRODUCTS) {
+    const html = page(key)
+    assert.equal(html.includes('<figcaption'), Boolean(PAGES[key].shot))
+    assert.equal(html.includes('<dialog'), Boolean(PAGES[key].shot))
+    if (PAGES[key].shot) assert.match(html, /<figcaption class="caption">[^<]+<span>Sample<\/span><\/figcaption>/)
+  }
+})
+
+test('Router and Bot are about half as long as Office and Factory', () => {
+  const length = key => words(main(page(key, { on: EVERY_SETTING, pages: proved(key, 3) })).replace(/<div class="intro">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, '')).split(' ').length
+  const long = (length('task') + length('factory')) / 2
+  for (const key of ['router', 'bot']) assert.ok(length(key) <= long * .6, `${key} has ${length(key)} words, and a long page has ${long}`)
+})
+
+test('the header and the footer lead to every product page, and the header marks the open one', () => {
+  for (const { key } of PRODUCTS) {
+    const html = page(key)
+    const nav = html.slice(html.indexOf('<nav id="navigation"'), html.indexOf('</nav>'))
+    const footer = html.slice(html.indexOf('<nav aria-label="Products">'))
+    for (const product of PRODUCTS) for (const place of [nav, footer]) assert.ok(place.includes(`href="${pathOf(product.key)}"`), product.key)
+    assert.deepEqual([...nav.matchAll(/href="([^"]+)" aria-current="page"/g)].map(([, path]) => path), [pathOf(key)])
+  }
+  const homeOf = home => page('bot', { published: { ...published, home } }).match(/<a class="lockup" href="([^"]+)"/)[1]
+  assert.deepEqual([homeOf(true), homeOf(false)], ['/home', '/'])
+})
+
+test('the links to products on the home page lead to the product pages once they are open, and to Docs before', () => {
+  const home = products => homePage({ published: { ...published, products }, script: '/home.js', blueprint: '/blueprint.webp' })
+  const places = html => PRODUCTS.map(({ name }) => [...html.matchAll(new RegExp(`<a (?:class="read" )?href="([^"]+)">(?:Read about )?${name}(?: <svg|</a>)`, 'g'))].map(([, href]) => href).filter(href => !href.startsWith('#')))
+  assert.deepEqual(places(home(true)), PRODUCTS.map(({ key }) => [pathOf(key), pathOf(key)]))
+  assert.deepEqual(places(home(false)), [['https://docs.legan.app/get-started/quickstart', OVERVIEW], ['https://docs.legan.app/software-factory', OVERVIEW], [OVERVIEW, OVERVIEW], [OVERVIEW, OVERVIEW]])
+})
