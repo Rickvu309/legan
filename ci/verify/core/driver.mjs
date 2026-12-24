@@ -316,7 +316,7 @@ export function createDriver({ page, site: home, task = null, factory = null, di
   const enter = async address => {
     const named = await page.find('textbox', 'Workspace name', 0)
     if (named) {
-      await fillNode(named, `Verify ${randomBytes(2).toString('hex')}`)
+      await fillNode(named, `Verify ${randomBytes(4).toString('hex')}`)
       await page.pointer(await onScreen('button', 'Create workspace'))
     }
     await waitFor(() => page.js(APP_READY), 'the app to draw', 20_000)

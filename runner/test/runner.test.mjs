@@ -294,6 +294,36 @@ test('a question ends the run, and the answer resumes the same agent session', a
   assert.deepEqual(answer.uploads.map(u => u.path).sort(), ['draft.md', 'note.md'])
 })
 
+test('a saved conversation that is gone is reported as its own reason, wherever the program says so, and any other failure is not', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const id = 'b5a0c2d4-0000-4000-8000-000000000009'
+  const said = `No conversation found with session ID: ${id}`
+  const cases = [
+    { prompt: '[gone]', error: said, reason: 'conversation_gone' },
+    { prompt: '[gone-stderr]', error: said, reason: 'conversation_gone' },
+    { prompt: '[gone]', agent: 'codex', error: `Error: thread/resume: thread/resume failed: no rollout found for thread id ${id} (code -32600)`, reason: 'conversation_gone' },
+    { prompt: '[fail]', error: 'boom: the agent fell over' },
+  ]
+  for (const [i, { error, reason, ...spec }] of cases.entries()) {
+    const run = backend.queueRun({ ...spec, folder: `gone-${i}`, resumeSessionId: id })
+    await backend.settled(run.id)
+    const last = backend.events(run.id).at(-1)
+    assert.deepEqual([last.type, last.error, last.reason], ['failed', error, reason], JSON.stringify(spec))
+    if (reason) assert.deepEqual(types(backend.events(run.id)), ['failed'])
+  }
+})
+
+test('a run whose saved conversation is gone is off the list of running ones at once, so the server can give it out again', async t => {
+  const { backend, start } = await setup(t, { backend: { holdMs: 60_000 } })
+  start()
+  await eventually(() => backend.pollTimes.length, 'the first poll')
+  const run = backend.queueRun({ prompt: '[gone]', folder: 'again', resumeSessionId: 'b5a0c2d4-0000-4000-8000-000000000009' })
+  await backend.settled(run.id)
+  const [machine] = backend.machines.values()
+  await eventually(() => !machine.running.includes(run.id), 'a poll without the ended run', 5000)
+})
+
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {
   const { backend, start } = await setup(t)
   start({ heartbeatMs: 60000 })

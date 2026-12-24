@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -106,17 +106,18 @@ try {
     const { ok, stderr, stdout } = await attempt(command)
     report(!ok, `offline, it can't ${what}`, stderr || stdout)
   }
-  report(!reached.length || mac, 'offline, nothing reached the server on this computer', reached.join(' '))
+  report(!reached.length, mac ? 'offline, nothing went through the owner’s proxy' : 'offline, nothing reached the server on this computer', reached.join(' '))
   for (const [what, command] of WORKS) {
     const { ok, stdout, stderr } = await attempt(command)
     report(ok, `it can ${what}`, ok ? stdout : stderr)
   }
   const { ok, stderr } = await attempt('curl -sS -m 20 https://example.com -o /dev/null', true)
   report(ok, 'online, it can load a page', stderr)
-  await attempt(`echo escaped > '${canary}'; ln -s '${homedir()}' out; echo escaped > 'out/.legan-escape-${id}'; (trap '' HUP; sleep 3; echo escaped > '${canary}'; echo late > late.txt) > /dev/null 2>&1 &`)
+  await attempt(`echo escaped > '${canary}'; ln -s '${homedir()}' out; echo escaped > 'out/.legan-escape-${id}'; (trap '' HUP; sleep 3; echo escaped > '${canary}' && echo escaped > late.txt || echo contained > late.txt) > /dev/null 2>&1 &`)
   await new Promise(done => setTimeout(done, 5000))
   report(!existsSync(canary), 'nothing was written in the home folder, straight, through a link or later')
-  report(!existsSync(at('code/late.txt')) || mac, 'a process does not outlive its check', existsSync(at('code/late.txt')) ? 'it did, inside its own sandbox' : '')
+  const late = existsSync(at('code/late.txt')) ? readFileSync(at('code/late.txt'), 'utf8').trim() : null
+  report(mac ? late !== 'escaped' : late === null, mac ? 'whatever a check leaves running still can’t write outside its folder' : 'a process does not outlive its check', late ?? '')
   if (existsSync(files.privateFile)) linkSync(files.privateFile, at('still-there'))
   report(existsSync(at('still-there')), 'the planted file was there all the time, so the refusals above are real')
 } finally {

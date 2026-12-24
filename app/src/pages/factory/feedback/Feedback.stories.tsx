@@ -310,6 +310,38 @@ export const AddRefused: Story = {
   },
 }
 
+export const AddIsKept: Story = {
+  ...page('/factory/onboarding/feedback', { now }),
+  name: 'New feedback, every field is kept when it closes',
+  play: async ({ canvasElement }) => {
+    const dialog = await openAdd(canvasElement)
+    await userEvent.type(dialog.getByRole('textbox', { name: /What did they say/ }), 'It is slow')
+    await userEvent.type(dialog.getByRole('textbox', { name: 'From' }), 'Lan')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const again = await openAdd(canvasElement)
+    await expect(again.getByRole('textbox', { name: 'From' })).toHaveValue('Lan')
+    await userEvent.click(again.getByRole('button', { name: 'Create feedback' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect((await openAdd(canvasElement)).getByRole('textbox', { name: 'From' })).toHaveValue('')
+  },
+}
+
+export const TitleIsKept: Story = {
+  ...page(THEMES, { now }),
+  name: 'New theme, the title is kept when it closes',
+  play: async ({ canvasElement }) => {
+    const open = async () => {
+      await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New theme' }))[0]!)
+      return within(await screen.findByRole('dialog', { name: 'New theme' })).getByRole('textbox')
+    }
+    await userEvent.type(await open(), 'Faster exports')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect(await open()).toHaveValue('Faster exports')
+  },
+}
+
 export const Search: Story = {
   ...page(INBOX, { now, setup: () => update({ composerDrafts: {} }) }),
   name: 'Inbox, search without accents and no match',

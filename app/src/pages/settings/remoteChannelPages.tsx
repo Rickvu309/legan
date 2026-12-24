@@ -258,9 +258,9 @@ function HeldMail({ senders }: { senders: RemoteSender[] }) {
   }
   const rows = held ? heldRows(held, senders) : []
   return (
-    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
+    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 7 days instead of making an issue.">
       {held === false ? <div className="ch-held-empty"><EmptyState variant="inline" title="Held mail could not be loaded. Open this page again to retry." /></div>
-        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div>
+        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 7 days." /></div>
         : (
           <SettingsCard flush>
             {rows.map(row => (

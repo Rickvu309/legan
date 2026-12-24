@@ -40,6 +40,12 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed the sum.', total_cost_usd: 0.001 })
 })`
 
+const SANDBOX = `const args = process.argv.slice(2)
+const shell = args.indexOf('/bin/sh')
+if (shell < 0) process.exit(0)
+const { status } = require('node:child_process').spawnSync(args[shell], args.slice(shell + 1), { cwd: args[args.lastIndexOf('--chdir', shell) + 1], stdio: 'inherit', env: { ...process.env, TMPDIR: args[args.lastIndexOf('/tmp', shell) - 1] } })
+process.exit(status ?? 1)`
+
 function program(file: string, script: string) {
   writeFileSync(file, `#!${process.execPath}\n${script}`)
   chmodSync(file, 0o755)
@@ -118,8 +124,10 @@ async function setup(t: TestContext) {
   function computer(name: string, address: string, claude: string | null) {
     const root = join(dir, name)
     mkdirSync(join(root, 'tmp'), { recursive: true })
+    mkdirSync(join(root, 'bin'))
+    for (const tool of ['bwrap', 'socat']) program(join(root, 'bin', tool), SANDBOX)
     const tailscale = program(join(root, 'tailscale'), `const fs = require('node:fs')\nif (fs.existsSync(${JSON.stringify(join(root, 'tailscale-down'))})) process.exit(1)\nconsole.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: [address] } }))})`)
-    const env = { PATH: process.env['PATH'] ?? '', HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex') }
+    const env = { PATH: `${join(root, 'bin')}:${process.env['PATH'] ?? ''}`, HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex') }
     const start = (...args: string[]) => {
       const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       children.push(child)
@@ -189,6 +197,7 @@ test('a computer without Claude Code builds a work order with the account on ano
   const evidence = done.evidence
   assert.ok(evidence)
   assert.deepEqual(evidence.files, [{ path: 'src/sum.js', change: 'modified', added: 1, removed: 1 }])
+  assert.deepEqual(evidence.checks.map(({ command, status, exitCode }) => ({ command, status, exitCode })), [{ command: 'grep "a + b" src/sum.js', status: 'passed', exitCode: 0 }])
   assert.equal(git(s.folder, { HOME: s.laptop.root }, 'show', `${evidence.branch}:src/sum.js`), 'export const sum = (a, b) => a + b')
   assert.equal(git(s.folder, { HOME: s.laptop.root }, 'status', '--porcelain'), '')
   assert.deepEqual(readdirSync(join(s.mac.root, 'tmp')), [])
