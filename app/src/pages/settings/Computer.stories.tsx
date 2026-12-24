@@ -82,6 +82,17 @@ export const ComputerReady: Story = {
   },
 }
 
+export const ComputerOwnFolder: Story = {
+  ...shows({ agents: [{ ...STUDIO.agents[0]!, settings: 'too_wide' }, STUDIO.agents[1]!] }),
+  name: 'A folder in Claude Code’s own settings stops documents and chats, and the row says so',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(rowOf(run, 'Claude Code')).toHaveTextContent('Documents and chats don’t start, because its own settings add a folder. To see which, run ~/.legan/bin/legan status there.')
+    await expect(rowOf(run, 'Claude Code')).not.toHaveTextContent('Ready for documents and chats')
+    await expect(rowOf(run, 'Codex')).toHaveTextContent('Ready for documents and chats.')
+  },
+}
+
 export const ComputerWithAccount: Story = {
   ...page(PATH, { setup: () => update({ computers: [STUDIO], agentAccounts: [account('agac_claude', ID), { ...account('agac_codex', ID), agent: 'codex', state: 'expired' }] }) }),
   name: 'One computer, one account connected and one expired',

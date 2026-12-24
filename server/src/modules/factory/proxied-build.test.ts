@@ -27,7 +27,7 @@ const CLAUDE = `const fs = require('node:fs')
 const path = require('node:path')
 if (process.argv.includes('--version')) { console.log('2.1.400 (Claude Code)'); process.exit(0) }
 const who = path.join(__dirname, 'signed-in.json')
-if (process.argv[2] === 'auth') { const status = fs.readFileSync(who, 'utf8'); console.log(status); process.exit(JSON.parse(status).loggedIn ? 0 : 1) }
+if (process.argv.includes('auth')) { const status = fs.readFileSync(who, 'utf8'); console.log(status); process.exit(JSON.parse(status).loggedIn ? 0 : 1) }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync(path.join(__dirname, 'pid'), String(process.pid))

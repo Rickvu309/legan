@@ -173,7 +173,7 @@ test('status says the computer is connected and which agents are ready, with the
   assert.ok(!revoked.output().includes(ctx.config.token))
 })
 
-test('status names the setting that gives Claude Code access outside its folder, and whether chats or only builds stop', { skip: process.platform === 'win32' && 'no work starts on Windows' }, async t => {
+test('status names the added folder that stops chats and documents with Claude Code', { skip: process.platform === 'win32' && 'no work starts on Windows' }, async t => {
   const ctx = await setup(t)
   const settings = join(ctx.dir, 'claude-settings')
   mkdirSync(settings)
@@ -183,8 +183,7 @@ test('status names the setting that gives Claude Code access outside its folder,
     await run.exited
     return run.output()
   }
-  assert.match(await said({ sandbox: { filesystem: { allowWrite: ['/'] } } }), /Claude Code: installed \(version [0-9.]+\)\. Legan doesn't build with it, because its own settings give it access to \/\./)
-  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /Legan doesn't start work with it, because its own settings give it access to \/\./)
+  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /Claude Code: ready to build \(version [0-9.]+\)\. Legan doesn't start chats or documents with it, because its own settings add the folder \/\./)
   assert.match(await said({}), /Claude Code: ready \(version/)
 })
 

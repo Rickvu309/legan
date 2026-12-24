@@ -31,10 +31,10 @@ const ARGS = {
 
 const unsafe = message => new ProxyFailure('sandbox_unavailable', message)
 
-async function claudeHolds(command) {
+async function claudeHolds(command, { home }) {
   const version = (await quiet(command, ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
   if (!version) throw new ProxyFailure('agent_missing', 'Claude Code isn’t installed on the computer with the account.')
-  const problem = buildProblem({ agent: 'claude', version, commands: false })
+  const problem = await buildProblem({ agent: 'claude', version, commands: false, command, scratch: home.home })
   if (problem) throw new ProxyFailure(problem.reason, `On the computer with the account: ${problem.error}`)
 }
 

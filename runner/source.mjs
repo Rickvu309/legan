@@ -11,6 +11,7 @@ export const OUTRANKS_A_KEY = [
   'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_PROFILE', 'ANTHROPIC_UNIX_SOCKET', 'CLAUDE_CODE_OAUTH_TOKEN',
   'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_GATEWAY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX',
 ]
+export const NAMES_OF_A_SOURCE = ['ANTHROPIC_BASE_URL', ...OUTRANKS_A_KEY]
 
 export const secretsOf = ({ key } = {}) => typeof key === 'string' && key.length >= SHORTEST_KEY ? [key] : []
 
@@ -91,7 +92,7 @@ export function openSource(source, { sources, managed = managedSettings() }) {
       writeFileSync(settingsFile, JSON.stringify({ ...own, apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
-    env: own => Object.fromEntries(Object.entries(own).filter(([name]) => !OUTRANKS_A_KEY.includes(name) && name !== 'ANTHROPIC_BASE_URL')),
+    env: own => Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name))),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
 }
