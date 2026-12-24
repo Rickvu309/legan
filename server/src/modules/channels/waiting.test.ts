@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { ALBUM_QUIET_MS } from './queue.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -202,6 +203,8 @@ test('a message on an issue that is private again starts nothing and is kept: Le
   assert.equal((await s.runs.get(accountId, first.id))?.state, 'waiting_input')
   await share(false)
   await deliver(s, privateMessage(an, { text: 'Go on' }))
+  s.platform.clock.advance(ALBUM_QUIET_MS + 1)
+  while (await s.handle.processNext()) {}
   const [next] = await computer.claim()
   assert.match(next?.prompt ?? '', /2025\n\nGo on$/)
 })
@@ -310,4 +313,19 @@ test('the late message about work that has not started does not name a private i
     await drain(s)
   }
   assert.deepEqual(texts(s), [`Work on one of your issues has not started yet. ${OFFLINE}`])
+})
+
+test('a forward that joins work on a private issue is kept, and Legan asks to share the issue without naming it', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: 'Their words', forward_origin: { type: 'hidden_user' } }))
+  assert.deepEqual(texts(s), [SAVED])
+  assert.deepEqual((await s.records.list(accountId, 'issues')).map(issue => issue.id), ['ISS-1'])
 })
