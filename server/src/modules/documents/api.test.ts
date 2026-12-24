@@ -1440,3 +1440,23 @@ test('Legan can edit a deck that holds a person’s empty chart, but cannot hand
     assert.equal((await s.doc(browser.accountId, 'deck-empty')).rev, rev)
   }
 })
+
+const signIn = (agent: string, mark: string) => ({ agent, method: agent === 'claude' ? 'claude.ai' : 'chatgpt', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: mark.repeat(64), address: null, expiresAt: null })
+
+test('work asked about a document follows the rule: an old page’s agent and model do not count, and a pick does', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const token = await s.pair(browser.accountId)
+  const polled = await s.app.request('/api/runner/poll', {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ agents: [CLAUDE, { id: 'codex', name: 'Codex', version: '0.177.3' }], running: [], accounts: [signIn('claude', 'c'), signIn('codex', 'e')] }),
+  })
+  assert.equal(polled.status, 200)
+  const old = (await s.ask(browser, 'doc-1', { agent: 'codex', model: 'gpt-5' })).run
+  assert.deepEqual([old.agent, old.model, old.choice?.kind, old.choice?.reason], ['claude', null, 'document', 'default_agent'])
+  const picked = (await s.ask(browser, 'doc-1', { agent: undefined, pick: { source: `codex/mark/${'e'.repeat(64)}`, model: 'gpt-5', machine: null } })).run
+  assert.deepEqual([picked.agent, picked.model, picked.choice?.kind, picked.choice?.reason], ['codex', 'gpt-5', 'document', 'picked'])
+  const res = await s.call(browser, 'POST', '/api/documents/doc-1/ask', { requestId: 'gone', sessionId: 'ses-gone', message: 'Hi', pick: { source: 'codex/mark/none', model: null, machine: null } })
+  assert.equal(res.status, 422)
+})

@@ -7,6 +7,7 @@ import { createClient } from './client.ts'
 import type { SaveEvent } from './documents.ts'
 import { createSaver } from './documents.ts'
 import type { Data } from './records.ts'
+import { MIRRORS } from './keys.ts'
 import { changes, project, same } from './records.ts'
 
 type Row = {
@@ -60,7 +61,7 @@ type State = {
   settings: { theme: string }
   inbox: Row[]
   inboxUnread: number
-  computer: { agent: string; models: Record<string, string>; name?: string }
+  computer: { agent: string; models: Record<string, string>; name?: string; machine?: string; routes?: Data }
   documentTemplates: Row[]
   documentVersions?: Row[]
   remote: { status: SyncStatus }
@@ -632,6 +633,46 @@ test('the computer choice is also written to settings/computer, the record chann
   await settled(second.client)
   assert.deepEqual(fresh.records.get('settings/computer').data, { agent: 'claude', models: {} })
   second.client.stop()
+})
+
+test('a page from before the settings per kind of work keeps them on the server when it saves another agent', async t => {
+  const mirror = MIRRORS.computer!
+  const { fields } = mirror
+  t.after(() => Object.assign(mirror, { fields }))
+  const routes = { build: { agent: 'codex', source: 'codex/mark/1', model: null } }
+  const first = { agent: 'claude', models: { claude: 'sonnet' } }
+  const server = fakeServer()
+  const put = (mutationId: string, collection: string, data: Data) => server.mutate([{ mutationId, op: 'put', collection, id: 'computer', data }])
+  put('v-1', 'storeValues', { value: first })
+  put('s-1', 'settings', first)
+  const read = () => [server.records.get('settings/computer').data, (server.records.get('storeValues/computer').data as { value: Data }).value]
+
+  Object.assign(mirror, { fields: ['agent', 'models'] })
+  const old = open(server)
+  await old.client.start()
+  await settled(old.client)
+  Object.assign(mirror, { fields })
+  const fresh = open(server)
+  await fresh.client.start()
+  await settled(fresh.client)
+  fresh.store.update(s => ({ computer: { ...s.computer, machine: 'mach_1', routes } }))
+  await settled(fresh.client)
+  assert.deepEqual(read(), [{ ...first, machine: 'mach_1', routes }, { ...first, machine: 'mach_1', routes }])
+  await waitFor(() => old.store.getState().computer.machine === 'mach_1')
+
+  Object.assign(mirror, { fields: ['agent', 'models'] })
+  old.store.update(s => ({ computer: { ...s.computer, agent: 'codex' } }))
+  await settled(old.client)
+  const kept = { agent: 'codex', models: { claude: 'sonnet' }, machine: 'mach_1', routes }
+  assert.deepEqual(read(), [kept, kept])
+  old.client.stop()
+
+  const late = open(server)
+  await late.client.start()
+  await settled(late.client)
+  assert.deepEqual(read(), [kept, kept], 'a page that starts late fills nothing in over them')
+  late.client.stop()
+  fresh.client.stop()
 })
 
 test('server-owned versions reach the store with no echo, and reached waits until the store shows the record at that rev', async () => {

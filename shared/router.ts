@@ -1,0 +1,41 @@
+import type { AgentId, QueuedCause } from './agents.ts'
+
+export type WorkKind = 'chat' | 'document' | 'message' | 'thread' | 'factory_chat' | 'build' | 'test' | 'delivery' | 'checks'
+
+export type AiKind = Exclude<WorkKind, 'delivery' | 'checks'>
+
+export type SourceReason = 'picked' | 'your_setting' | 'default_agent' | 'continues' | 'sent_by_hand' | 'built_here'
+
+export type ComputerReason = 'picked' | 'your_default' | 'holds_conversation' | 'has_repository' | 'same_source' | 'built_here'
+
+export type SourcePick = { source: string; model?: string | null; machine?: string | null }
+
+export type SourceState = 'ready' | 'offline' | 'paused' | 'agent_missing' | 'agent_not_ready' | 'agent_outdated' | 'runner_outdated' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'hub_off'
+
+export type SourcePlace = {
+  source: string
+  own: string
+  agent: AgentId
+  label: string
+  machine: string
+  machineName: string
+  state: SourceState
+  version?: string | null
+  shares: boolean
+}
+
+export type SourceComputer = { id: string; name: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[] }
+
+export type SourceSetting = { agent: AgentId; source: string | null; model: string | null }
+
+export type SourceFacts = { places: readonly SourcePlace[]; computers: readonly SourceComputer[] }
+
+export type SourceRoutes = Partial<Record<AiKind, SourceSetting>>
+
+export type SourceAnswer = {
+  chosen: { agent: AgentId | null; source: string | null; label: string | null; model: string | null; machine: string | null; account: string | null; reason: SourceReason; because: ComputerReason | null } | null
+  waiting: { cause: QueuedCause; text: string } | null
+  refused: { reason: string; text: string; machine: string | null; account: string | null } | null
+}
+
+export type RunChoice = { kind: WorkKind; source: string | null; label: string | null; reason: SourceReason | null; computer: ComputerReason | null }

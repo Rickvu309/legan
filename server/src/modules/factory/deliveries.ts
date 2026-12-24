@@ -91,7 +91,7 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
   const startRun = (tx: Tx, accountId: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest'>; title: string; body: string; base: string }) =>
     runs.start(accountId, {
       sessionId: attempt.session, requestId: request, projectId: attempt.project, title: `${order.key} ${order.title}`.slice(0, 200), message,
-      agent: attempt.target.agent, machineId: attempt.target.machine as NonNullable<RunView['machineId']>,
+      agent: attempt.target.agent, kind: 'delivery', machineId: attempt.target.machine as NonNullable<RunView['machineId']>,
       work: {
         action: 'deliver', order: attempt.order, key: order.key, attempt: attempt.n, repository: delivery.repository, branch: delivery.branch,
         base, head: delivery.head, title, body, pullRequest: delivery.pullRequest?.number ?? null,
