@@ -43,7 +43,7 @@ const machine = () => [...backend.machines.values()][0]
 say(`${plan}: ${from}${plan === 'held' ? ` to ${to}` : ''} on ${process.platform}`)
 const { status } = await installer(env, { files, code: backend.pairingCode() })
 if (plan === 'held') files.use(next)
-if (status !== 0 || !await within(60_000, () => machine()?.polls > 1)) throw new Error('it did not start')
+if ((status !== 0 && plan !== 'rescue') || !await within(60_000, () => plan === 'rescue' ? log().includes('a bad release') : machine()?.polls > 1)) throw new Error('it did not start')
 const pid = runnerPid(legan)
 say(`process ${pid}; ${service()}`)
 let ok
@@ -60,6 +60,14 @@ if (plan === 'crash') {
   const [polls, since] = [machine().polls, Date.now()]
   ok = await within(120_000, () => machine().polls > polls + 1)
   say(`${from} ${ok ? `polls again ${((Date.now() - since) / 1000).toFixed(1)} s after the fault was gone, process ${runnerPid(legan)}` : 'DOES NOT POLL AGAIN'}`)
+} else if (plan === 'rescue') {
+  files.use(next)
+  const since = Date.now()
+  ok = await within(180_000, () => machine().version === to)
+  const starts = log().split('\n').filter(line => line.endsWith(`Legan runner ${from} starting.`)).length
+  say(`${from} started ${starts} times and ended each time; ${to} ${ok ? `polls ${((Date.now() - since) / 1000).toFixed(1)} s after it was published` : 'NEVER POLLS in 180 s'}; ${service()}`)
+  const [polls, pidNow] = [machine().polls, runnerPid(legan)]
+  if (ok) { ok = await within(60_000, () => machine().polls > polls + 1) && runnerPid(legan) === pidNow; say(ok ? 'and it stays' : 'BUT IT DOES NOT STAY') }
 } else if (plan === 'answer') {
   const polls = machine().polls
   const sent = backend.queueRun({ prompt: 'x', folder: 'f' })

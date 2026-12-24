@@ -18,7 +18,7 @@ jobs:
           - code: before
             commit: da5ee90e5e3f596d0515fc925c4d6be06bc8a19e
           - code: after
-            commit: 6347b43c81380cf576a2d2e95643fe50739676d0
+            commit: fe3bcec25b71c6bd72240be703668e28a48c2fbf
     env:
       COMMIT: ${{ matrix.commit }}
     steps:
@@ -33,6 +33,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/src" && git archive "$COMMIT" runner | tar -x -C "$RUNNER_TEMP/src"
           node "$RUNNER_TEMP/src/runner/install/build.mjs" "$RUNNER_TEMP/first"
           node "$RUNNER_TEMP/src/runner/install/build.mjs" "$RUNNER_TEMP/next" 99.0.0
+          cp -R "$RUNNER_TEMP/src" "$RUNNER_TEMP/bad-src"
+          node -e 'const fs = require("node:fs"), f = process.argv[1], a = fs.readFileSync(f, "utf8"), b = a.replace("const reposAt = () => ", "const reposAt = () => { throw new Error(\"a bad release\") }\n  const unused = () => "); if (a === b) process.exit(1); fs.writeFileSync(f, b)' "$RUNNER_TEMP/bad-src/runner/runner.mjs"
+          node "$RUNNER_TEMP/bad-src/runner/install/build.mjs" "$RUNNER_TEMP/bad"
       - if: runner.os == 'Linux'
         run: |
           sudo loginctl enable-linger "$USER"
@@ -45,3 +48,5 @@ jobs:
         run: node update-ends.mjs held "$HOME" "$RUNNER_TEMP/first" "$RUNNER_TEMP/next"
       - if: always()
         run: node update-ends.mjs crash "$HOME" "$RUNNER_TEMP/first" "$RUNNER_TEMP/next"
+      - if: always()
+        run: node update-ends.mjs rescue "$HOME" "$RUNNER_TEMP/bad" "$RUNNER_TEMP/next"
