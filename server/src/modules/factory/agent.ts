@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
-import { HttpError, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
+import { answerTools, HttpError, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
 import type { Blueprint, DataOf, FactoryRecordKind, FactorySuggestion } from '../../../../shared/index.ts'
 import type { Factory, Lane } from './context.ts'
 import { contentMark } from './mark.ts'
@@ -9,7 +9,7 @@ import { markOf } from './revisions.ts'
 import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
-import { answerCall, readCall, toolNames, type ToolCall, type ToolDesk } from './agentTools.ts'
+import { toolNames, toolsFor, type ToolDesk } from './agentTools.ts'
 
 const TOOLS_PATH = '/api/factory/tools'
 const CLAUDE_FROM = [2, 1, 168]
@@ -276,8 +276,7 @@ export function createAgentLane(factory: Factory): Lane {
       app.all('/factory/tools', async c => {
         const place = await placeOf(tokenOf(c))
         if (c.req.method !== 'POST') return c.body(null, 405)
-        const call: ToolCall = readCall(await readBody(c.req.raw))
-        const reply = await answerCall(call, deskOf(place))
+        const reply = await answerTools(await readBody(c.req.raw), toolsFor(deskOf(place)))
         c.header('cache-control', 'no-store')
         return reply ? c.json(reply) : c.body(null, 202)
       })
