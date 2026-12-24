@@ -14,7 +14,7 @@ import { CaseActivity } from './CaseActivity.tsx'
 import { useEvidence } from './evidence.ts'
 import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
 import { Awaiting, RESULT, ResultTag } from './marks.tsx'
-import { STATUSES, changedSince, isUnfixed, whenOf } from './model.ts'
+import { STATUSES, changedSince, criterionChanged, criterionNow, isUnfixed, whenOf } from './model.ts'
 import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
 import { draftKey, record, useResultDraft, type ResultDraft } from './recording.ts'
@@ -37,6 +37,7 @@ export function ResultRecord({ run, testCase, result, again, waiting }: ResultRe
   const { waiting: unsent, refused } = useRunUnsent(run.id)
   const requirement = useStore(s => s.requirements?.find(one => one.id === testCase.requirement))
   const criterion = criterionText(requirement?.criteria ?? [], testCase.criterion)
+  const moved = !!result && criterionChanged(result, criterionNow(testCase, requirement ? [requirement] : NONE))
   const [draft, setDraft] = useResultDraft(run.id, testCase.id)
   const form = running && !draft?.away ? draft : null
   const kept = running && draft?.away && draft.note.trim() ? draft : null
@@ -74,6 +75,11 @@ export function ResultRecord({ run, testCase, result, again, waiting }: ResultRe
         {!result && !running && <div className="tst-who"><ResultTag status="untested" /><span>The run ended without a result for this test case.</span></div>}
         {form && <ResultForm key={form.status} run={run} testCase={testCase} draft={form} setDraft={setDraft} onLeave={() => leave(form)} />}
         {result && !form && <Recorded result={result} testCase={testCase} />}
+        {result && moved && (
+          <Callout size="sm" icon="pencil" title="The criterion changed after this result">
+            <p>{result.tested.criterion ? `It was tested for “${result.tested.criterion}”` : 'No criterion was chosen when it was tested.'}</p>
+          </Callout>
+        )}
         {edited && (
           <Callout size="sm" icon="pencil" title={`${testCase.key} was edited after this result`}>
             <p>You’re reading {then ? 'the text that was tested' : 'the newest text'}.</p>
