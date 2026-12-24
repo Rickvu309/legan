@@ -1,10 +1,4 @@
 app/src/pages/assist:
-  app/src/pages/assist/Markdown.tsx:
-    violations:
-      - dependency
-      - privacy
-    files:
-      - app/src/pages/issue/IssuePage.tsx
   app/src/pages/assist/SessionView.tsx:
     violations:
       - dependency

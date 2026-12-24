@@ -162,7 +162,7 @@ export function createApi({ server, token, log = () => {} }) {
   return {
     origin,
     pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', answer => word(answer?.token) && word(answer.machineId), { json: { code, name, os, ...(previousToken && { previousToken }) } }),
-    me: () => send('GET', '/api/runner/me', answer => word(answer?.machineId)),
+    me: ({ timeout } = {}) => send('GET', '/api/runner/me', answer => word(answer?.machineId), { timeout }),
     forget: () => send('DELETE', '/api/runner/me', nothing),
     poll,
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
