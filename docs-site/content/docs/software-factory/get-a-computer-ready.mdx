@@ -19,17 +19,17 @@ The commands on this page start with `~/.legan/bin/legan`, which is where the ru
 Run this in the repository's folder, with the commands that install your packages and run your tests:
 
 ```bash
-~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"
+~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"
 ```
 
 Legan answers with the repository, the branch it builds from, and the checks it will run. Builds start from the newest commit of the remote's default branch. Your own files and the branch you are on are never changed.
 
-A build works in a clean copy, without the packages you installed. That's why `npm ci` comes first. It's an online check, because it needs the internet. Leave it out if your tests need no packages.
+A build works in a clean copy, without the packages you installed. That's why `--install` comes first. Leave it out if your tests need no packages.
 
 A **check** is a command Legan runs after every build. You can add up to ten, and they run in the order you give them:
 
 ```bash
-~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm run lint" --check "npm test"
+~/.legan/bin/legan repo add . --install "npm ci" --check "npm run lint" --check "npm test"
 ```
 
 To change the checks, add the repository again with the full list. Checks you leave out are removed.
@@ -41,13 +41,7 @@ To change the checks, add the repository again with the full list. Checks you le
 
 ### Install the packages first
 
-Most checks need the packages of your repository. Give Legan the command that installs them:
-
-```bash
-~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"
-```
-
-Legan runs it with the internet, on the newest commit of your default branch, before the agent starts. The agent can then run your tests itself, and your checks find the same packages without the internet. If the command fails, the build ends with its output and no agent starts.
+Most checks need the packages of your repository. Legan runs the `--install` command with the internet, on the newest commit of your default branch, before the agent starts. The agent can then run your tests itself, and your checks find the same packages without the internet. If the command fails, the build ends with its output and no agent starts.
 
 A build that starts from the default branch may run the command. An attempt that builds on an earlier attempt's commit uses the packages that are already there and never runs it. If they are gone, the attempt goes on without them and says so.
 
@@ -62,6 +56,16 @@ Checks run without the internet. To download packages, use `--install`. If a che
 ```bash
 ~/.legan/bin/legan repo add . --check "npm test" --online-check "npm audit"
 ```
+
+### Show Legan your tests
+
+The review says which tests a build touched, and whether they notice the change. Legan knows a test by its folder, such as `test` or `spec`, and by its name, such as `sum.test.ts` or `sum_test.go`. If yours are somewhere else, add a pattern for them:
+
+```bash
+~/.legan/bin/legan repo add . --install "npm ci" --check "npm test" --tests "checks/**/*.mjs"
+```
+
+You can add up to ten. Adding the repository again keeps them. To take them off, use `--tests ""`.
 
 ### Tools outside the usual places
 

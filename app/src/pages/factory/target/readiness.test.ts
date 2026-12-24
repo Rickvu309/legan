@@ -95,17 +95,21 @@ test('a computer that hasn’t said whether it can run commands has a row that s
   }
 })
 
-const ADD = '~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"'
+const ADD = '~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"'
+
+const OLDER = ADD.replace('--install', '--online-check')
 
 test('with no repository on the computer, the list hands out the command that adds one', () => {
   const fix = read({ repository: null, computer: { repos: [] } }).rows.find(one => one.id === 'repository')?.fix
   assert.equal(fix?.command, ADD)
+  assert.equal(read({ repository: null, computer: { repos: [], runnerVersion: '0.2.32' } }).rows.find(one => one.id === 'repository')?.fix?.command, OLDER)
   assert.doesNotMatch(fix?.text ?? '', /Properties/)
   assert.match(read({ repository: null }).rows.find(one => one.id === 'repository')?.fix?.text ?? '', /under Properties/)
 })
 
-test('the command for checks installs the packages first', () => {
-  assert.equal(read({ computer: { repos: [held({ checks: [] })] } }).rows.find(one => one.id === 'checks')?.fix?.command, ADD)
+test('the command for checks installs the packages first, in the way that computer knows', () => {
+  const command = (runnerVersion: string | null) => read({ computer: { repos: [held({ checks: [] })], runnerVersion } }).rows.find(one => one.id === 'checks')?.fix?.command
+  assert.deepEqual(['0.2.33', '0.3.0', '1.0.0', '0.2.32', null].map(command), [ADD, ADD, ADD, OLDER, OLDER])
 })
 
 test('a repository that isn’t on GitHub has no GitHub row', () => {

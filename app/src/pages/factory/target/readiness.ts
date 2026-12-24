@@ -1,6 +1,7 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
-import { addRepository, CLEAN_COPY, repositoryName } from '../kit/repository.ts'
+import { addRepository } from '../../../lib/agent/fixes.ts'
+import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
 import { NOT_OPEN } from './notOpen.ts'
 import { explain, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
@@ -99,12 +100,12 @@ function accountRow(asked: Asked): ReadyRow {
 function repositoryRow({ repository, state: { computer } }: Asked, held: MachineRepository | undefined): ReadyRow {
   if (!repository) {
     const empty = computer?.computer.repos?.length === 0 ? computer.computer : null
-    if (empty) return row('repository', 'fix', `None on ${empty.name}`, fixOf(explain('repo_missing', { computer: empty.name, os: empty.os }), 'Add repository', empty.id))
+    if (empty) return row('repository', 'fix', `None on ${empty.name}`, fixOf(explain('repo_missing', { computer: empty.name, os: empty.os, runnerVersion: empty.runnerVersion }), 'Add repository', empty.id))
     return row('repository', 'fix', 'None chosen', { verb: 'Choose', text: explain('no_repository').fix.text })
   }
   if (!computer) return row('repository', 'waiting', 'Waiting for a computer')
-  const { name, os, repos, id } = computer.computer
-  const names = { computer: name, repository: repositoryName(repository), os }
+  const { name, os, repos, id, runnerVersion } = computer.computer
+  const names = { computer: name, repository: repositoryName(repository), os, runnerVersion }
   if (!repos) return row('repository', 'waiting', 'Waiting for the update')
   if (computer.blocked && REPOSITORY.has(computer.blocked.reason)) return row('repository', 'fix', computer.blocked.reason === 'repo_missing' ? `Not on ${name}` : `${names.repository} can’t be used`, fixOf(computer.blocked, computer.blocked.reason === 'repo_missing' ? 'Add repository' : 'How to fix', id))
   if (!held) return row('repository', 'fix', `Not on ${name}`, fixOf(explain('repo_missing', names), 'Add repository', id))
@@ -117,7 +118,7 @@ function checksRow(computer: Computer | undefined, held: MachineRepository | und
   if (held.checks.length) return row('checks', 'good', checksOf(held))
   return row('checks', 'advice', 'None set', {
     verb: 'Set checks', text: `Run this in the folder of ${repositoryName(held.key)} on ${computer.name}, with your own commands. Each build runs them before the review. ${CLEAN_COPY}`,
-    command: addRepository(computer.os), machine: computer.id,
+    command: addRepository(computer), machine: computer.id,
   })
 }
 
