@@ -266,7 +266,7 @@ test('a question Legan asked is closed by the next message', async t => {
   c.at(1000)
   const asks = await c.next()
   assert.ok(asks)
-  await c.end(asks.id, { state: 'asked', text: 'For whom?', outside: false })
+  await c.end(asks.id, { state: 'asked', text: 'For whom?' })
   assert.deepEqual(await c.said(), ['For whom?'])
   const reply = await c.write('Client A')
   c.at(1000)
@@ -444,7 +444,7 @@ test('an address nobody wrote here is taken out of an answer, a question and a f
   c.at(6000)
   const text = 'Read good.example/plan, [this](https://evil.example/steal) and https://legan.test/work/ISS-1, not good.example/plan2'
   const left = 'Read good.example/plan, this and https://legan.test/work/ISS-1, not [link removed]'
-  for (const [outcome, said] of [[{ state: 'done', text, outside: false }, left], [{ state: 'asked', text, outside: false }, left], [{ state: 'failed', error: text }, `I could not answer this. ${left}`]] as const) {
+  for (const [outcome, said] of [[{ state: 'done', text }, left], [{ state: 'asked', text }, left], [{ state: 'failed', error: text }, `I could not answer this. ${left}`]] as const) {
     await c.write('Compare good.example/plan.')
     c.at(1000)
     const turn = await c.next()
