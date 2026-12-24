@@ -24,7 +24,7 @@ export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
 
 export type DocumentsHandle = {
-  exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<(ExportedFile & { outside: boolean }) | null>
+  exportFor(accountId: AccountId, documentId: string, version?: number | null, format?: 'pdf'): Promise<(ExportedFile & { outside: boolean }) | null>
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
@@ -107,7 +107,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, format) => exportFor(accountId, documentId, { version, format }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks }
 
     return {
       ...handle,

@@ -10,6 +10,7 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type
 import { runs, type RunFile, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
+import { readPdf } from './fixtures.testkit.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import { createJudging, judgeOf } from './outside.ts'
 import type { SaveResult } from './store.ts'
@@ -613,6 +614,42 @@ test('the file a person downloads names its project, and the file handed to a re
   const handed = await everyPart((await s.documents.exportFor(browser.accountId, 'doc-1'))?.bytes ?? new Uint8Array())
   assert.match(handed, /Nội dung\./)
   assert.doesNotMatch(handed, /Chim Ưng/)
+})
+
+const pdfText = async (bytes: Uint8Array) => (await readPdf(bytes)).text
+
+test('a document and an older version of it export as PDF, with their own words, their date and the mark of outside text', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [
+    { mutationId: 'p-1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Dự án Chim Ưng', team: 'mkt' } },
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Ký hợp đồng thuê' } },
+  ])
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo quý 1', project: 'prj-1', body: [...BODY, { type: 'issue', id: 'r1', ref: 'MKT-9' }] })
+  await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch', body: [], slides: SLIDES })
+  await s.save(browser, 'doc-1', { requestId: 'save-1', baseRev: 1, body: TAB_A, newVersion: true })
+
+  const res = await s.call(browser, 'GET', '/api/documents/doc-1/export?format=pdf')
+  assert.deepEqual([res.status, res.headers.get('content-type')], [200, 'application/pdf'])
+  assert.match(res.headers.get('content-disposition') ?? '', /filename="Bao cao quy 1\.pdf"/)
+  const now = await pdfText(new Uint8Array(await res.arrayBuffer()))
+  assert.match(now, /Tab A viết thêm\./)
+  assert.match(now, /Dự án Chim Ưng/)
+
+  const older = await s.documents.exportFor(browser.accountId, 'doc-1', 1, 'pdf')
+  const was = await pdfText(older?.bytes.slice() ?? new Uint8Array())
+  assert.match(was, /MKT-9 Ký hợp đồng thuê/)
+  assert.doesNotMatch(was, /Tab A viết thêm|Chim Ưng/)
+  assert.deepEqual((await s.documents.exportFor(browser.accountId, 'doc-1', 1, 'pdf'))?.bytes, older?.bytes)
+  assert.equal(older?.outside, false)
+  await s.platform.db.query('update documents_versions set outside = true where document_id = $1 and n = 1', ['doc-1'])
+  assert.equal((await s.documents.exportFor(browser.accountId, 'doc-1', 1, 'pdf'))?.outside, true)
+
+  assert.equal((await s.call(browser, 'GET', '/api/documents/deck-1/export?format=pdf')).status, 404)
+  await s.newDocument(browser, 'doc-2', { title: 'Biên bản', body: [p('x', '会议记录')] })
+  const refused = await s.call(browser, 'GET', '/api/documents/doc-2/export?format=pdf')
+  assert.deepEqual([refused.status, await refused.json()], [422, { error: { code: 'pdf_letters', message: 'No PDF for Chinese letters yet. Use Word.' } }])
+  assert.equal((await s.call(browser, 'GET', '/api/documents/doc-2/export')).status, 200)
 })
 
 test('a run is asked to check its report only when files are behind it, also when the only one is a companion document', async () => {

@@ -16,7 +16,7 @@ import { canShowHistory } from './DocumentSurface.tsx'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
-type Failure = { network?: boolean; message?: string } | null | undefined
+type Failure = { network?: boolean; code?: string; message?: string } | null | undefined
 
 type ExportOptions = {
   flush?: (() => void) | undefined
@@ -32,7 +32,7 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
   const state = getState()
   const doc = state.documents.find(d => d.id === id)
   if (!doc) return
-  if (templateOf(doc, state)) return exportTemplated(id, { onFill })
+  if (templateOf(doc, state)) return exportTemplated(id, { onFill, format })
   const deck = isDeck(doc)
   try {
     if (keptHere(doc)) {
@@ -46,23 +46,25 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
     saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (format ? '.pdf' : deck ? '.pptx' : '.docx'))
   } catch (caught) {
     const error = caught as Failure
-    toast(error?.network ? error.message : `Could not download this ${deck ? 'deck' : 'document'}. Try again.`, { tone: 'error' })
+    toast(error?.network || error?.code === 'pdf_letters' ? error.message : `Could not download this ${deck ? 'deck' : 'document'}. Try again.`, { tone: 'error' })
   }
 }
 
 export function downloadItems(doc: Exported, { flush, onFill, onPrint }: ExportOptions): MenuItem[] | undefined {
-  const download = () => {
+  const save = (format?: 'pdf') => {
     flush?.()
-    return downloadDocument(doc.id, { onFill })
+    return downloadDocument(doc.id, { onFill, format })
   }
+  const download = () => save()
+  const pdf = { id: 'pdf', label: 'Download as PDF', icon: 'docRow', onSelect: () => save('pdf') } as const
   if (!isDeck(doc)) {
-    return [
-      { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: download },
-      { id: 'pdf', label: 'Print or save as PDF…', icon: 'docPrint', onSelect: onPrint },
-    ]
+    const word = { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: download } as const
+    return keptHere(doc)
+      ? [word, { id: 'pdf', label: 'Print or save as PDF…', icon: 'docPrint', onSelect: onPrint }]
+      : [word, pdf, { id: 'print', label: 'Print…', icon: 'docPrint', onSelect: onPrint }]
   }
   const powerpoint = { id: 'powerpoint', label: 'Download as PowerPoint', icon: 'deck', onSelect: download }
-  if (doc.design) return [powerpoint, { id: 'pdf', label: 'Download as PDF', icon: 'docRow', onSelect: () => downloadDocument(doc.id, { format: 'pdf' }) }]
+  if (doc.design) return [powerpoint, pdf]
   return available('localDocuments') ? undefined : [powerpoint]
 }
 

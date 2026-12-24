@@ -8,6 +8,7 @@ export type ConvertJob =
   | { op: 'readReport'; text: string; previous: DocumentBody; by: string | null }
   | { op: 'writeReport'; body: DocumentBody }
   | { op: 'docx'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; at: string }
+  | { op: 'pdf'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; at: string }
   | { op: 'pptx'; title: string; slides: Slide[]; at: string }
 
 export type ConvertReply =
@@ -145,7 +146,7 @@ export async function writeReport(body: DocumentBody): Promise<string> {
   return reply.text
 }
 
-export async function exportFile(job: Extract<ConvertJob, { op: 'docx' | 'pptx' }>): Promise<ExportedFile> {
+export async function exportFile(job: Extract<ConvertJob, { op: 'docx' | 'pdf' | 'pptx' }>): Promise<ExportedFile> {
   const reply = await convert(job)
   if (reply.op !== 'file') throw new ConvertError('unexpected_reply')
   return { ...reply.file, bytes: new Uint8Array(reply.file.bytes) }

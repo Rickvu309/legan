@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import JSZip from 'jszip'
+import type { Block, BlockType } from '../../../../shared/index.ts'
+import { ConvertError, exportFile } from './convert.ts'
+import type { ExportableDocument } from './docx.ts'
+import type { DocumentBody } from './model.ts'
+import { exportDocx } from './docx.ts'
+import { exportPdf, wordToPdf } from './pdf.ts'
+import { ALPHABET, flat, LETTER, MEMO, para as p, readPdf, REPORT, ROWS, template, type ReadPdf } from './fixtures.testkit.ts'
+
+const AT = new Date('2026-12-16T09:00:00Z')
+
+const drawn = async (document: ExportableDocument) => readPdf((await exportPdf(document, { at: AT })).bytes)
+
+test('a Công văn, a memo and a report with a long table become PDFs with every Vietnamese letter and every row', async () => {
+  const [letter, memo, report] = await Promise.all([LETTER, MEMO, REPORT].map(drawn)) as [ReadPdf, ReadPdf, ReadPdf]
+  for (const { text } of [letter, memo, report]) assert.ok(text.replaceAll(' ', '').includes(ALPHABET))
+
+  for (const said of ['CÔNG TY KHO VẬN BẾN SÔNG', 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Số: 12/CV-BS', 'Hà Nội, ngày 16 tháng 12 năm 2026', 'Kính gửi: Công ty Bao bì Lá Xanh', '1. Diện tích thuê: 1.200 m², tại kho số 3.', 'Người Ký Mẫu']) assert.ok(letter.text.includes(said), said)
+  for (const said of ['BẢN GHI NHỚ PHÁP LÝ', 'Gửi: Ban giám đốc', 'V/v: Gia hạn hợp đồng thuê kho', 'Nên gia hạn, với hai điều kiện. Xem điều 7.', '☑ Đã đọc hợp đồng cũ', '☐ Chưa hỏi bên cho thuê']) assert.ok(memo.text.includes(said), said)
+  assert.deepEqual(memo.links, ['https://example.com/dieu-7?a=1&b=2'])
+  assert.deepEqual(memo.outline, ['Kết luận'])
+
+  assert.ok(report.pages.length > 4)
+  const rows = [...report.text.matchAll(/Hàng số (\d+) /g)].map(m => Number(m[1]))
+  assert.deepEqual(rows, ROWS.map((_, i) => i + 1))
+  for (const [kien, state, value] of ROWS) assert.ok(report.text.includes(`${kien} ${state} ${value}`), kien)
+  const withRows = report.pages.filter(page => /Hàng số/.test(page))
+  for (const page of withRows) assert.equal(page.split('Kiện Tình trạng Giá trị (đồng)').length, 2)
+  report.pages.forEach((page, i) => {
+    assert.match(page, new RegExp(`(^| )${i + 1}( |$)`))
+    assert.equal(page.includes('Báo cáo tồn kho quý 4'), true)
+  })
+  assert.match(report.text, /Kho Bến Sông/)
+})
+
+test('the text of a paragraph reads back as it was written, also when the lines are drawn wide', async () => {
+  const said = 'Bên cho thuê  giao kho đúng hạn, và bên thuê trả tiền trong 5 ngày – không tính ngày nghỉ. '.repeat(12).trim()
+  const { text } = await drawn({ title: '', body: [p('1', said)], template: template('plain', 'Arial', {}) })
+  assert.ok(text.includes(flat(said)))
+})
+
+test('a row taller than a page goes on over the next pages and keeps every line', async () => {
+  const lines = Array.from({ length: 150 }, (_, i) => `Dòng ${i + 1}.`)
+  const { pages, text } = await drawn({ title: 'Biên bản', body: [{ type: 'table', id: '1', rows: [['Mục', 'Nội dung'], ['Một', lines.join('\n')], ['Hai', 'Hết']] }] })
+  assert.ok(pages.length > 2)
+  assert.deepEqual([...text.matchAll(/Dòng (\d+)\./g)].map(m => Number(m[1])), lines.map((_, i) => i + 1))
+  assert.ok(pages.at(-1)?.includes('Hai Hết'))
+})
+
+const KINDS: { [K in BlockType]: Extract<Block, { type: K }> } = {
+  p: { type: 'p', id: 'p', text: 'Đoạn văn' },
+  h: { type: 'h', id: 'h', level: 3, text: 'Đầu đề' },
+  li: { type: 'li', id: 'li', text: 'Gạch đầu dòng' },
+  ol: { type: 'ol', id: 'ol', text: 'Đánh số' },
+  check: { type: 'check', id: 'check', done: false, text: 'Việc cần làm' },
+  quote: { type: 'quote', id: 'quote', text: 'Trích dẫn' },
+  callout: { type: 'callout', id: 'callout', text: 'Lưu ý' },
+  code: { type: 'code', id: 'code', text: 'a < b && c' },
+  table: { type: 'table', id: 'table', rows: [['Cột một', 'Cột hai'], ['Ô một', 'Ô hai']] },
+  issue: { type: 'issue', id: 'issue', ref: 'MKT-9' },
+  doc: { type: 'doc', id: 'doc', ref: 'doc-2' },
+}
+
+const wordsOf = (block: Block) => (block.type === 'table' ? block.rows.flat() : 'ref' in block ? [block.ref] : [block.text])
+
+test('every kind of block a document can hold is in the PDF', async () => {
+  for (const block of Object.values(KINDS)) {
+    for (const look of [null, template('cong-van', 'Times New Roman', {}), template('consulting-memo', 'Arial', {}), template('plain', 'Arial', {})]) {
+      const { text } = await drawn({ title: 'Thử', body: [block] as DocumentBody, template: look })
+      for (const said of wordsOf(block)) assert.ok(text.includes(said), `${block.type}: ${said}`)
+    }
+  }
+})
+
+const fontIn = async (font: string) =>
+  /\/BaseFont \/[A-Z]{6}\+([A-Za-z]+)/.exec(Buffer.from((await exportPdf({ title: 'Thư', body: [p('1', 'Nội dung')], template: template('plain', font, {}) }, { at: AT })).bytes).toString('latin1'))?.[1]
+
+test('any font name gives a PDF, and a serif stays a serif', async () => {
+  assert.deepEqual(await Promise.all(['Georgia', 'Cambria', 'Phông Bịa Đặt', 'Consolas', 'Open Sans', 'Calibri'].map(fontIn)), ['LiberationSerif', 'LiberationSerif', 'LiberationSans', 'LiberationMono', 'LiberationSans', 'Carlito'])
+})
+
+test('emoji and signs are drawn, with their invisible parts gone', async () => {
+  const signs = ['✅', '❌', '⚠️', '🚀', '📊', '💡', '🔴', '👍🏽', '👩‍💻', '🇻🇳', '1️⃣', '✓', '✗', '★', '☐', '→', '≥', '⚡', '🎯', '📌']
+  const { bytes } = await exportPdf({ title: 'Dấu', body: signs.map((s, i) => p(String(i), `${s} mục ${i}.`)) }, { at: AT })
+  const { text } = await readPdf(bytes)
+  assert.ok(!text.includes('□') && !text.includes('\u0000'))
+  for (const [i, sign] of signs.entries()) {
+    const [first = ''] = sign
+    assert.ok(text.includes(first), `${sign} is not in the PDF`)
+    assert.ok(text.includes(`mục ${i}.`))
+  }
+})
+
+test('letters that no font here has stop the PDF and name the script', async () => {
+  const at = AT.toISOString()
+  for (const [said, script] of [['会议记录', 'Chinese'], ['レポート', 'Japanese'], ['보고서', 'Korean'], ['تقرير', 'Arabic']]) {
+    await assert.rejects(exportFile({ op: 'pdf', title: 'Tên', body: [p('1', `Tên: ${said}`)], template: null, at }), (error: unknown) => error instanceof ConvertError && error.reason === `no_letters:${script}`)
+  }
+})
+
+test('the same document gives the same bytes, dated by the caller, with no name of a person in its details', async () => {
+  const job = { op: 'pdf', title: MEMO.title, body: MEMO.body, template: MEMO.template ?? null, at: AT.toISOString() } as const
+  const [one, two] = await Promise.all([exportFile(job), exportFile(job)])
+  assert.deepEqual(one, two)
+  assert.deepEqual([one.fileName, one.contentType], ['Rủi ro khi gia hạn.pdf', 'application/pdf'])
+  const { info } = await readPdf(one.bytes)
+  assert.deepEqual([info['Title'], info['Creator'], info['Producer'], info['Author'], info['CreationDate']], ['Rủi ro khi gia hạn', 'Legan', 'Legan', undefined, 'D:20261216090000Z'])
+})
+
+test('a long document is drawn well inside the time limit', async () => {
+  const said = 'Bên cho thuê giao kho đúng hạn, và bên thuê trả tiền trong năm ngày kể từ ngày nhận hóa đơn hợp lệ.'
+  const body = Array.from({ length: 4_000 }, (_, i) => p(String(i), `${i}. ${said}`))
+  const started = performance.now()
+  const { bytes } = await exportFile({ op: 'pdf', title: 'Dài', body, template: null, at: AT.toISOString() })
+  assert.ok(performance.now() - started < 15_000)
+  assert.ok(bytes.length < 5_000_000)
+})
+
+const lineOf = (said: string, space: string) => `<w:p><w:pPr><w:spacing ${space} w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:t>${said}</w:t></w:r></w:p>`
+const spaced = (after: number, before: number, between = '') => {
+  return `${lineOf('Trên', `w:before="0" w:after="${after}"`)}${between}${lineOf('Dưới', `w:before="${before}" w:after="0"`)}`
+}
+const tableOf = (inside: string) => `<w:tbl><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc>${inside}</w:tc></w:tr></w:tbl>`
+
+async function gapIn(place: 'body' | 'cell', inside: string): Promise<number> {
+  const zip = await JSZip.loadAsync((await exportDocx({ title: 'Thử', body: [p('1', 'Nội dung')], template: template('plain', 'Arial', {}) }, { at: AT })).bytes)
+  const xml = await zip.file('word/document.xml')?.async('string') ?? ''
+  zip.file('word/document.xml', xml.replace(/<w:sectPr/, `${place === 'cell' ? tableOf(inside) : inside}<w:sectPr`))
+  const { items } = await readPdf(await wordToPdf(await zip.generateAsync({ type: 'uint8array' }), AT))
+  const at = (said: string) => items.flat().find(item => item.str.includes(said))?.transform[5] ?? NaN
+  return at('Trên') - at('Dưới')
+}
+
+const beside = (after: number, before: number) => gapIn('body', spaced(after, before, tableOf('<w:p/>')))
+
+test('between two paragraphs the larger space counts, not the sum, and a table keeps both', async () => {
+  for (const place of ['body', 'cell'] as const) {
+    const none = await gapIn(place, spaced(0, 0))
+    for (const [after, before, points] of [[240, 360, 18], [360, 240, 18], [200, 0, 10]] as const) {
+      const gap = (await gapIn(place, spaced(after, before))) - none
+      assert.ok(Math.abs(gap - points) < 0.1, `${place}: after ${after}, before ${before} gives ${gap}`)
+    }
+  }
+  assert.ok(Math.abs((await beside(240, 360)) - (await beside(0, 0)) - 30) < 0.1)
+})

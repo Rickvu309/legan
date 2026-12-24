@@ -20,6 +20,7 @@
     "@hono/node-server": "2.1.13",
     "docx": "9.17.0",
     "email-reply-parser": "3.0.1",
+    "fontkit": "3.1.1",
     "hono": "5.0.3",
     "jszip": "3.10.2",
     "legan-deck-engine": "./vendor/legan-deck-engine.tgz",
@@ -30,6 +31,7 @@
     "micromark-extension-gfm-strikethrough": "2.1.0",
     "micromark-extension-gfm-table": "2.1.2",
     "micromark-extension-gfm-task-list-item": "2.1.0",
+    "pdfkit": "0.21.0",
     "pg": "8.23.1",
     "postal-mime": "4.2.1",
     "pptxgenjs": "4.0.1",
@@ -38,7 +40,9 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/fontkit": "2.0.9",
     "@types/node": "24.19.5",
+    "@types/pdfkit": "0.17.7",
     "@types/pg": "8.23.1",
     "@types/yauzl": "3.4.0",
     "embedded-postgres": "19.0.0-beta.20",

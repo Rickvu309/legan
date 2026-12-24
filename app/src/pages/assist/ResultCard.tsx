@@ -9,7 +9,7 @@ import { KIND, OUTCOME, coverOf, editedFrom, explains, outcomeOf, placeOf, previ
 import type { Cover, ResultItem } from './resultCard.ts'
 import type { Doc, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 
-const EXPORTS: ReadonlySet<string> = new Set(['word', 'pdf', 'powerpoint'])
+const EXPORTS: ReadonlySet<string> = new Set(['word', 'pdf', 'print', 'powerpoint'])
 
 const exportsOf = (doc: Pick<Doc, 'id' | 'kind'>) => documentMenuItems(doc, { onFill: () => fillFields(doc.id), onPrint: () => navigate(`/document/${doc.id}?view=layout&print=1`) })
   .filter(item => 'id' in item && EXPORTS.has(item.id ?? ''))
