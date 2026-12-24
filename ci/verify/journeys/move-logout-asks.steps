@@ -1,0 +1,54 @@
+sign-in ann@verify-legan.test
+feature factory on
+note After the split a comment is typed in the Factory and not sent
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Factory
+url /factory/
+drawn
+press c
+find dialog New requirement
+fill textbox Requirement title = Show what to reorder
+click button Create requirement
+find-no dialog New requirement
+server requirements has "key":"REQ-1"
+move on
+move split
+address factory
+go /requirement/REQ-1
+url {old}/login?app=factory
+mail-later
+sign-in-here ann@verify-legan.test
+url /requirement/REQ-1
+drawn
+click button Comments
+fill textbox Comment on the document = Ask the owner how many cups are enough
+unsent factory has Ask the owner how many cups are enough
+note Logging out of Task names it, and staying keeps it
+address new
+go /issues
+drawn
+click button ~Workspace menu
+click menuitem ~Log out
+find alertdialog 1 draft isn’t sent yet
+see A comment on REQ-1 in the Factory
+shot the-question-names-the-factory
+click button Stay logged in
+find-no alertdialog 1 draft isn’t sent yet
+unsent factory has Ask the owner how many cups are enough
+note Losing it ends both apps and leaves nothing at either address
+click button ~Workspace menu
+click menuitem ~Log out
+find alertdialog 1 draft isn’t sent yet
+click button Log out and lose it
+url {old}/login
+find textbox Email address
+signed-out new
+signed-out old
+unsent factory has no Ask the owner how many cups are enough
+workspace-copy factory has no Show what to reorder

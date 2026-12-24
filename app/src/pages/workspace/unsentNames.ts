@@ -22,7 +22,15 @@ function draftName(id: string, state: Known): string {
   return kind === 'review' ? 'A review' : 'A message to Legan'
 }
 
-export function unsentName({ collection, id }: Unsaved, state: Known): string | null {
+const WHERE = { factory: ' in the Factory', task: ' in Task' }
+
+export function unsentName(item: Unsaved, state: Known): string | null {
+  const name = nameOf(item, state)
+  if (!name || !item.app) return name
+  return name.replace(/ (?:on|to) a Factory record$/, '') + WHERE[item.app]
+}
+
+function nameOf({ collection, id }: Unsaved, state: Known): string | null {
   if (collection === 'documents') return quoted(state.documents.find(d => d.id === id)?.title)
   if (collection === 'issues') return `${id} ${state.issues.find(i => i.id === id)?.title ?? ''}`.trim()
   if (collection === 'projects') return quoted(state.projects.find(p => p.id === id)?.name)
@@ -30,5 +38,6 @@ export function unsentName({ collection, id }: Unsaved, state: Known): string | 
   if (collection === 'unsent') return draftName(id, state)
   if (collection === 'stops') return 'A stop for a run'
   if (collection === 'tabs') return 'Changes in another tab'
+  if (collection === 'started') return 'A new item'
   return null
 }

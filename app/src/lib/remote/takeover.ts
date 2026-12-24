@@ -32,7 +32,7 @@ export type TakeoverOptions = {
 }
 
 const PLAIN = /^(?:work|session:[^:]+|comment:[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
-const READ_ONCE = /^factory-chat:|^factory:new:(?!feedback)/
+const READ_ONCE = /^factory:new:(?!feedback)/
 const ANSWER_MS = 10_000
 const STORED_MS = 3000
 const LOOK_MS = 50
@@ -68,7 +68,7 @@ const partsOf = (place: unknown): string[] | null => {
 
 const wholeChange = (value: unknown): boolean => isKept(value) && (value.follow === undefined || (Array.isArray(value.follow) && value.follow.every(wholeChange)))
 
-export function openKept(origin: string, { document = globalThis.document, window = globalThis.window, limit = ANSWER_MS }: { document?: Document; window?: Window; limit?: number } = {}): { ask: Ask; close: () => void } {
+export function openKept(origin: string, { document = globalThis.document, window = globalThis.window, limit = ANSWER_MS, say = () => {} }: { document?: Document; window?: Window; limit?: number; say?: (said: Data) => void } = {}): { ask: (question: object) => Promise<unknown>; close: () => void } {
   const frame = document.createElement('iframe')
   frame.hidden = true
   frame.src = `${origin}/kept`
@@ -78,7 +78,8 @@ export function openKept(origin: string, { document = globalThis.document, windo
   const hear = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow || event.origin !== origin || !isData(event.data)) return
     if (event.data['type'] === 'ready') return ready()
-    if (event.data['type'] === 'answer' && typeof event.data['id'] === 'string') asked.get(event.data['id'])?.(event.data['answer'])
+    if (event.data['type'] === 'answer' && typeof event.data['id'] === 'string') return asked.get(event.data['id'])?.(event.data['answer'])
+    say(event.data)
   }
   window.addEventListener('message', hear)
   document.documentElement.append(frame)
@@ -293,7 +294,8 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
 }
 
 export type Handover = {
-  left(): { collection: string; id: string; stuck: boolean }[]
+  left(except?: string): { collection: string; id: string; stuck: boolean }[]
+  took(at: string, place: string, text: string): Promise<boolean>
   bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'>): Promise<{ settled: Promise<unknown> }>
   landed(store: DraftStore): void
   freed(state: { composerDrafts?: Data; issueDrafts?: Data }): boolean
@@ -306,9 +308,16 @@ export function handover(others: readonly Place[], app = ''): Handover {
   const left = new Map<string, string[]>()
   const busy = new Set<string>()
   const waits = new Map(others.map(({ at }) => [at, new Map<string, Waiting>()]))
+  let takenAt = (_at: string): unknown => null
   return {
-    left: () => [...left.values()].flat().map(id => ({ collection: 'other-address', id, stuck: true })),
+    async took(at, place, text) {
+      const taken = takenAt(at)
+      const known = waits.get(at)?.get(place)?.print ?? (isData(taken) ? taken[place] : undefined)
+      return known !== undefined && known === await sha(text)
+    },
+    left: (except = '') => [...left].flatMap(([at, ids]) => (at === except ? [] : ids)).map(id => ({ collection: 'other-address', id, stuck: true })),
     async bring(options) {
+      takenAt = at => parsed(options.storage.getItem(`${TAKEN_PREFIX}${options.account}@${at}`))
       const failed = () => console.warn('takeover.failed')
       const settling: Promise<void>[] = []
       for (const { at, ask } of others) {
