@@ -9,8 +9,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { keyDiffers, limitNow, signInRefused } from './accounts.mjs'
 import { AGENTS, quiet } from './agents.mjs'
 import { Refused, Revoked } from './api.mjs'
+import { endLeft } from './family.mjs'
 import { createEnding } from './limits.mjs'
-import { endGroup, endLeftover, startAgent, startedAt, validModel } from './proxy-agent.mjs'
+import { startAgent, validModel } from './proxy-agent.mjs'
 import { askLegan, failureOf, keepAsking } from './proxy-grant.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { isTree, receiveTree } from './proxy-tree.mjs'
@@ -198,16 +199,16 @@ export function createProxyHost({
         await received.checkout(tree)
         over.signal.throwIfAborted()
         await wire.put('ready', { dir: received.work })
-        const { pid, exited, out, err } = await startAgent({ agent, model, prompt, work: received.work, home, commands, signal: over.signal, stallMs: killGraceMs })
-        const end = () => void endGroup(pid, killGraceMs)
+        const { stop: end, exited, out, err } = await startAgent({
+          agent, model, prompt, work: received.work, home, commands, signal: over.signal, stallMs: killGraceMs, graceMs: killGraceMs,
+          onKept: kept => writeFileSync(record, JSON.stringify({ dir, ...kept }), { mode: 0o600 }),
+        })
         over.signal.addEventListener('abort', end, { once: true })
         if (over.signal.aborted) end()
         const ending = createEnding()
         const sent = Promise.all([wire.putAll('out', watched(out, { agent, method, cwd: received.work, ending, stop })), wire.putAll('err', err)])
         sent.catch(() => {})
-        writeFileSync(record, JSON.stringify({ dir, pid, started: await startedAt(pid) }), { mode: 0o600 })
         const ended = await exited
-        await endGroup(pid, killGraceMs)
         await sent
         over.signal.throwIfAborted()
         let bytes = 0
@@ -331,7 +332,7 @@ export function createProxyHost({
       const record = join(records, name)
       try {
         const left = JSON.parse(readFileSync(record, 'utf8'))
-        await endLeftover(left, killGraceMs)
+        await endLeft(left, killGraceMs)
         const ours = typeof left.dir === 'string' && basename(left.dir).startsWith(PREFIX) && dirname(left.dir) === realpathSync(scratch)
         await clear(ours ? left.dir : null, record)
       } catch (error) {

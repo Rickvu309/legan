@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { alive, legan } from '../home.mjs'
-import { startedAt } from '../proxy-agent.mjs'
+import { startOf } from '../family.mjs'
 import { createProxyHost, proxiedAgent, proxyCommand } from '../proxy.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { isTree, packTree, patchInto } from '../proxy-tree.mjs'
@@ -568,24 +568,6 @@ test('removing the account computer is given as the reason, even when its runner
   assert.equal(alive(seen[0].pid), false)
 })
 
-test('an agent whose runner is killed ends with everything it started', POSIX, async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'legan-px-keeper-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const keeper = new URL('../proxy-keeper.mjs', import.meta.url).pathname
-  const agent = fakeAgent(dir, 'claude', AGENT)
-  const host = spawn(process.execPath, ['-e', `
-    const child = require('node:child_process').spawn(process.execPath, [${JSON.stringify(keeper)}, ${JSON.stringify(agent)}], { detached: true, stdio: ['pipe', 'pipe', 'ignore', 'pipe'] })
-    child.stdin.end('[wait]')
-    child.stdout.pipe(process.stdout)
-  `], { stdio: ['ignore', 'pipe', 'inherit'] })
-  let said = ''
-  host.stdout.on('data', d => { said += d })
-  await eventually(() => said.split('\n').length === 3, 'the agent to start')
-  const [agentSaid, childSaid] = said.trim().split('\n').map(line => JSON.parse(line))
-  host.kill('SIGKILL')
-  await eventually(() => !alive(agentSaid.pid) && !alive(childSaid.grandchild), 'the agent and its child to end')
-})
-
 test('a child that left the agent’s group can’t hold a run open, and ends when the run is stopped', POSIX, async t => {
   const { run, seen, host } = await setup(t)
   t.after(() => { for (const { escaped } of seen) if (escaped && alive(escaped)) process.kill(escaped, 'SIGKILL') })
@@ -682,7 +664,7 @@ test('a runner that starts again ends the agent the last one left behind', POSIX
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proxy-')))
   const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
   mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
-  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: left.pid, started: await startedAt(left.pid) }))
+  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), child: { pid: left.pid, started: startOf(left.pid) } }))
   writeFileSync(join(home.home, 'proxy-sessions', 'odd.json'), JSON.stringify({ dir }))
   const next = createProxyHost({ home, scratch: tmpdir(), api: {}, signedIn: async () => [], commands: {}, address: async () => null, killGraceMs: 200 })
   await next.start()

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { watchAccounts } from '../accounts.mjs'
@@ -93,4 +93,34 @@ export function killsMiss(t, { always = false } = {}) {
   })
   t.after(() => { for (const pid of left()) real(pid, 'SIGKILL') })
   return { left, late: () => [...groups.values()].some(group => group.afterGone > 0) }
+}
+
+export function keeperMisses(t, { always = false } = {}) {
+  const dir = mkdtempSync(join(folder, 'k-'))
+  const [go, begun, late, wrapper, hook] = ['go', 'begun', 'late', 'node', 'hook.mjs'].map(name => join(dir, name))
+  writeFileSync(hook, `
+    import { existsSync, writeFileSync } from 'node:fs'
+    const real = process.kill.bind(process)
+    const pause = new Int32Array(new SharedArrayBuffer(4))
+    let missed = false
+    process.kill = (pid, signal) => {
+      if (${always} && existsSync(${JSON.stringify(begun)})) return true
+      if (signal === 'SIGSTOP' && !missed && existsSync(${JSON.stringify(begun)})) {
+        missed = true
+        writeFileSync(${JSON.stringify(go)}, '')
+        for (let turn = 0; turn < 300 && !existsSync(${JSON.stringify(late)}); turn++) Atomics.wait(pause, 0, 0, 10)
+      }
+      return real(pid, signal)
+    }
+  `)
+  const node = process.execPath
+  writeFileSync(wrapper, `#!/bin/sh\ncase "$1" in */keeper.mjs) exec "${node}" --import "${hook}" "$@";; esac\nexec "${node}" "$@"\n`, { mode: 0o755 })
+  process.execPath = wrapper
+  const pids = () => [begun, late].filter(existsSync).flatMap(file => readFileSync(file, 'utf8').trim().split('\n').map(Number))
+  t.after(() => {
+    process.execPath = node
+    for (const pid of pids()) try { process.kill(pid, 'SIGKILL') } catch {}
+  })
+  const wait = always ? 'exec sleep 40' : `while [ ! -e "${go}" ]; do sleep 0.05; done; sleep 40 > /dev/null 2>&1 & echo $! >> "${late}"; wait`
+  return { command: `echo $$ >> "${begun}"; ${wait}`, begun: () => existsSync(begun), pids }
 }

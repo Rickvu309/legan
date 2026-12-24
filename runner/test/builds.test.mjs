@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, buildEnv, buildProblem } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
+import { runCheck } from '../checks.mjs'
 import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { contained, linuxFix } from '../sandbox.mjs'
-import { parseChanges } from '../work.mjs'
+import { build, parseChanges } from '../work.mjs'
 import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
-import { WIDE, eventually, killsMiss, setup, types, withEnv } from './harness.mjs'
+import { WIDE, eventually, keeperMisses, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
@@ -245,6 +246,107 @@ test('a stop ends the agent, or the check that is running, and keeps what was do
   assert.match(run(b.folder, 'show', '--stat', 'legan/wo-1-attempt-2'), /src\/sum\.js/, 'the saved work stays on its branch')
 })
 
+const WRITES = `while :; do echo x >> "$WHERE"; sleep 0.1; done`
+const leaves = "require('node:child_process').spawn('/bin/sh', ['-c', " + JSON.stringify(WRITES) + "], { detached: true, stdio: 'ignore', env: { ...process.env, WHERE: process.cwd() + '/../written' } }).unref(); "
+const still = async file => {
+  const size = statSync(file).size
+  await new Promise(ok => setTimeout(ok, 500))
+  return statSync(file).size === size
+}
+
+test('what an agent started has ended when its build is reported as stopped, too slow or done', UNIX, async t => {
+  const b = await builder(t, { buildMs: 3000 })
+  const written = id => join(b.home.work, id, 'written')
+  const stopped = b.order(leaves + 'wait()')
+  await eventually(() => existsSync(written(stopped.id)), 'the first line')
+  b.backend.askStop(stopped.id)
+  assert.equal((await b.last(stopped)).type, 'stopped')
+  assert.ok(await still(written(stopped.id)), 'after a stop')
+
+  const slow = b.order(leaves + 'wait()', { attempt: 2 })
+  assert.equal((await b.last(slow)).reason, 'timed_out')
+  assert.ok(await still(written(slow.id)), 'after the time limit')
+
+  const done = b.order(leaves + `setTimeout(() => { ${FIX} }, 300)`, { attempt: 3 })
+  assert.equal((await b.last(done)).type, 'done')
+  assert.ok(await still(written(done.id)), 'after a normal end')
+})
+
+test('a check ends when its command does, even when something it started still holds the output', UNIX, async t => {
+  const holds = `"${process.execPath}" -e "require('node:child_process').spawn('sleep', ['60'], { detached: true, stdio: 'inherit' }).unref()"; echo ready`
+  const b = await builder(t, { checks: [holds], buildCheckMs: 20000 })
+  const { evidence } = await b.last(b.order(FIX))
+  assert.equal(evidence.checks[0].status, 'passed')
+  assert.match(b.fileOf(evidence.checks[0].log), /ready/)
+})
+
+for (const [what, ending, given] of [
+  ['the install command', 'stop', command => ({ install: command })],
+  ['a check', 'stop', command => ({ checks: [command] })],
+  ['a check', 'time limit', command => ({ checks: [command], buildCheckMs: 2500 })],
+]) {
+  test(`a ${ending} during ${what} also ends a command that starts at the same moment`, UNIX, async t => {
+    const late = keeperMisses(t)
+    const b = await builder(t, given(late.command))
+    const order = b.order(FIX)
+    await eventually(late.begun, what)
+    if (ending === 'stop') b.backend.askStop(order.id)
+    const { type, evidence } = await b.last(order)
+    assert.deepEqual([type, evidence?.checks[0].status], ending === 'stop' ? ['stopped', undefined] : ['done', 'timed_out'])
+    assert.ok(late.pids().length >= 2)
+    assert.deepEqual(late.pids().filter(alive), [])
+    assert.ok(!b.lines.some(line => line.includes('could not be ended')), b.lines.join('\n'))
+  })
+}
+
+test('work ends without a command that can not be ended, and the log says how many are left', UNIX, async t => {
+  const late = keeperMisses(t, { always: true })
+  const b = await builder(t, { checks: [late.command] })
+  const order = b.order(FIX)
+  await eventually(late.begun, 'the check')
+  const asked = performance.now()
+  b.backend.askStop(order.id)
+  assert.equal((await b.last(order)).type, 'stopped')
+  assert.ok(performance.now() - asked < 15000)
+  assert.deepEqual(late.pids().map(alive), [true])
+  assert.equal(b.lines.filter(line => line === `run ${order.id}: 1 of the processes that this build started could not be ended.`).length, 1, b.lines.join('\n'))
+})
+
+test('checks that lose their sandbox halfway are not run, and the ones that passed keep their result', UNIX, async t => {
+  let problem = null
+  const sandbox = { problem: async () => problem, contained: (command, place) => command === 'second' ? (problem = 'It is gone.', plainly.contained('echo "bwrap: No permissions to create a new namespace" >&2; exit 1', place)) : plainly.contained(command, place) }
+  const b = await builder(t, { checks: ['true', 'second', 'echo third'], sandbox })
+  const { evidence } = await b.last(b.order(FIX))
+  assert.deepEqual(evidence.checks.map(({ status, exitCode }) => [status, exitCode]), [['passed', 0], ['not_run', null], ['not_run', null]])
+  for (const check of evidence.checks.slice(1)) assert.match(check.reason, /safety sandbox stopped working on this computer while the checks ran\. It is gone\./)
+
+  const c = await builder(t, { checks: ['echo "bwrap: made up" >&2; exit 1'] })
+  assert.equal((await c.last(c.order(FIX))).evidence.checks[0].status, 'failed', 'a check that only says so has failed')
+})
+
+test('no check runs beside something that could not be ended, and each one says why', UNIX, async t => {
+  const b = await builder(t, { checks: ['echo one > ../ran-one', 'echo two > ../ran-two'] })
+  const lines = []
+  const built = async (id, agentLeft, checkLeft) => {
+    const { evidence } = await build({ action: 'build', order: id, key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: b.key, from: null }, {
+      id, home: b.home, repo: b.home.readRepos()[0], blocked: null, signal: new AbortController().signal, checkMs: 20000, limitMs: 20000, contained: plainly.contained,
+      agent: 'claude', model: null, prompt: 'Fix it', agentEnded: () => null, emit: () => {}, onAgent: () => {}, onDone: () => {}, onBuilt: () => {}, log: line => lines.push(line), send: async () => ({ fileId: 'f' }),
+      runAgent: async ({ cwd, onLine }) => {
+        writeFileSync(join(cwd, 'src/sum.js'), 'export const sum = (a, b) => a + b\n')
+        onLine(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed.' }))
+        return { code: 0, signal: null, stderr: '', left: agentLeft }
+      },
+      runCommand: async (...given) => ({ ...await runCheck(...given), left: checkLeft }),
+    })
+    for (const check of evidence.checks) assert.ok(!('left' in check) && !('noSandbox' in check), 'what only the runner needs is not sent')
+    return evidence.checks.map(({ status, reason }) => [status, /could not be ended, so no check runs beside it/.test(reason)])
+  }
+  assert.deepEqual(await built('agent-left', 2, 0), [['not_run', true], ['not_run', true]])
+  assert.deepEqual(await built('check-left', 0, 1), [['passed', false], ['not_run', true]])
+  assert.deepEqual(await built('none-left', 0, 0), [['passed', false], ['passed', false]])
+  assert.equal(lines.filter(line => /could not be ended/.test(line)).length, 2)
+})
+
 const LINGERS = `echo $$ > ../command.pid; "${process.execPath}" -e "require('node:child_process').spawn('sleep', ['1'], { detached: true, stdio: 'inherit' }).unref()"; touch ../lingers; sleep 60`
 
 for (const [what, options] of [['the install command', { install: LINGERS }], ['a check', { checks: [LINGERS] }]]) {
@@ -270,35 +372,6 @@ for (const [what, options] of [['the install command', { install: LINGERS }], ['
     assert.deepEqual(b.runner.busy(), [])
   })
 }
-
-const STARTS = 'touch ../started; sleep 40'
-const SOON = 15000
-
-for (const [what, options, ending] of [['the install command', { install: STARTS }, 'stop'], ['a check', { checks: [STARTS] }, 'stop'], ['a check', { checks: [STARTS], buildCheckMs: 1500 }, 'time limit']]) {
-  test(`a ${ending} during ${what} also ends a command that starts at the same moment`, UNIX, async t => {
-    const b = await builder(t, options)
-    const kills = killsMiss(t)
-    const order = b.order(FIX)
-    await eventually(() => existsSync(b.home.work) && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'started'))), what)
-    if (ending === 'stop') b.backend.askStop(order.id)
-    await eventually(() => ['stopped', 'done'].includes(b.backend.events(order.id).at(-1)?.type), 'the work to end', SOON)
-    const { type, evidence } = b.backend.events(order.id).at(-1)
-    assert.deepEqual([type, evidence?.checks[0].status], ending === 'stop' ? ['stopped', undefined] : ['done', 'timed_out'])
-    await eventually(() => !kills.left().length, 'every command to end')
-    assert.equal(kills.late(), false, 'nothing is ended after its group was gone')
-    assert.ok(!b.lines.some(line => line.includes('could not be stopped')), b.lines.join('\n'))
-  })
-}
-
-test('work ends without a command that can not be stopped, and the log says so', UNIX, async t => {
-  const b = await builder(t, { checks: [STARTS] })
-  killsMiss(t, { always: true })
-  const order = b.order(FIX)
-  await eventually(() => existsSync(join(b.home.work, order.id, 'started')), 'the check')
-  b.backend.askStop(order.id)
-  await eventually(() => b.backend.events(order.id).at(-1)?.type === 'stopped', 'the work to end', SOON)
-  assert.equal(b.lines.filter(line => line === `run ${order.id}: a command could not be stopped in 5 seconds, so the work goes on without waiting for it.`).length, 1, b.lines.join('\n'))
-})
 
 test('a log that can not be written still ends the check, and the build says so', UNIX, async t => {
   const b = await builder(t, { checks: ['mkdir ../out/check-1.log && exit 3', 'exit 0'] })

@@ -6,7 +6,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { ANYWHERE } from './command.mjs'
 import { ownEnv } from './git.mjs'
-import { endTree, launch, resolveCommand } from './launch.mjs'
+import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -222,41 +222,35 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
 
 export const buildEnv = (agent, env = process.env, source = null) => ({ ...namedEnv(ownEnv(source ? source.env(env) : env)), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
-export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn = () => {}, refusalIn = () => null }) {
-  return ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
+export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, refusalIn = () => null }) {
+  return async ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, onLine, onStderr }) => {
     const { name, stopSignal } = AGENTS[agent]
     signal.throwIfAborted()
-    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
-    if (!launched) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const { child, identity } = launched
-    const stop = () => endTree(child, killGraceMs, stopSignal)
+    const found = resolveCommand(commands[agent])
+    if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
+    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source })
+    const kept = keep({ file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
     let stderr = ''
-    signal.addEventListener('abort', stop, { once: true })
-    child.once('error', error => no(new Error(`Couldn't start ${name}: ${error.message}`)))
+    signal.addEventListener('abort', kept.stop, { once: true })
     let refused = null
-    createInterface({ input: child.stdout }).on('line', line => {
+    createInterface({ input: kept.child.stdout }).on('line', line => {
       if (refused) return
       refused = refusalIn(line)
-      if (refused) return stop()
-      if (source?.refuses(line)) stop()
+      if (refused) return kept.stop()
+      if (source?.refuses(line)) kept.stop()
       onLine(line)
     })
-    child.stderr.on('data', chunk => {
+    kept.child.stderr.on('data', chunk => {
       stderr = (stderr + chunk).slice(-2000)
       onStderr(String(chunk))
     })
-    child.stdin.on('error', () => {})
-    if (child.pid) {
-      source?.usedBy(child.pid)
-      onSpawn(child, identity)
-    }
-    child.stdin.end(prompt)
-    child.once('close', (code, killedBy) => {
-      signal.removeEventListener('abort', stop)
-      if (refused) return no(Object.assign(new Error(refused.error), { reason: refused.reason }))
-      ok({ code, signal: killedBy, stderr })
-    })
-  })
+    kept.child.stdin.end(prompt)
+    const { code, signal: killedBy, error, left } = await drained(kept)
+    signal.removeEventListener('abort', kept.stop)
+    if (refused) throw Object.assign(new Error(refused.error), { reason: refused.reason })
+    if (error) throw new Error(`Couldn't start ${name}: ${error}`)
+    return { code, signal: killedBy, stderr, left }
+  }
 }
 
 const SIGNED_OUT = /"loggedIn"\s*:\s*false|not logged in|not signed in/i

@@ -8,6 +8,7 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
+import { endLeft } from './family.mjs'
 import { alive } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
@@ -85,7 +86,7 @@ export function createRunner({
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }) })
 
   let snapshotted = null
 
@@ -344,6 +345,11 @@ export function createRunner({
     return event
   }
 
+  const keptBy = run => kept => {
+    run.kept = kept
+    save(run, true)
+  }
+
   function sourceOf(run) {
     if (!run.source) return null
     if (run.agent !== 'claude' || run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI source for this work.'), { reason: 'source_unsupported' })
@@ -361,7 +367,7 @@ export function createRunner({
 
   function agentFor(run, source) {
     const { agent, job } = run
-    const start = localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: line => keyDiffers(agent, run.signIn?.method, line), onSpawn(child, command) { Object.assign(run, { child, pid: child.pid, command }); save(run, true) } })
+    const start = localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: line => keyDiffers(agent, run.signIn?.method, line), onKept: keptBy(run) })
     const runLocal = async options => {
       const problem = await accounts.problem(agent, run.signIn)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
@@ -396,14 +402,15 @@ export function createRunner({
     return {
       id: run.id, home, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
       repo: home.readRepos().find(repo => repo.key === run.job.repository),
+      onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
     }
   }
 
-  async function finishBuilt(run) {
+  async function finishBuilt(run, left = 0) {
     blocked = await sandbox.problem()
-    return checkAgain(run.built, buildContext(run))
+    return checkAgain(run.built, { ...buildContext(run), left })
   }
 
   function busy() {
@@ -741,12 +748,13 @@ export function createRunner({
         void flush(run)
         continue
       }
+      const left = run.kept ? await endLeft(run.kept, killGraceMs) : 0
       if (run.state === 'uploading' && canCheckAgain(run.built)) {
         log(`run ${run.id}: its build was saved before the runner stopped, so its checks run again.`)
         run.job = run.built.job
         Object.assign(run, { built: { ...run.built, restarts: (run.built.restarts ?? 0) + 1 }, savedBuilt: false })
         save(run)
-        follow(run, finishBuilt(run))
+        follow(run, finishBuilt(run, left))
         void flush(run, true)
         continue
       }
