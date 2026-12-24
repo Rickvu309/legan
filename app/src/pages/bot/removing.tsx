@@ -1,12 +1,14 @@
-import type { BotFact } from '../../../../shared/index.ts'
+import type { BotEntry, BotFact } from '../../../../shared/index.ts'
 import { confirmDialog, toast } from '../../design-system/index.ts'
 import type { ConversationStore, Source } from './conversation.ts'
 
 const gone = (error: unknown): boolean => (error as { status?: number }).status === 404
 
-export const removeMessage = (id: string, source: Pick<Source, 'remove'>, store: Pick<ConversationStore, 'forget'>): Promise<boolean> => confirmDialog({
+const COPIES = 'Copies in Telegram or a mailbox stay too.'
+
+export const removeMessage = ({ id, author, itemId }: Pick<BotEntry, 'id' | 'author' | 'itemId'>, source: Pick<Source, 'remove'>, store: Pick<ConversationStore, 'forget'>): Promise<boolean> => confirmDialog({
   title: 'Delete message?',
-  body: 'You can’t recover this message. My replies to it and anything I remembered from it are deleted too. Its work item stays, along with any copies in Telegram or a mailbox.',
+  body: `You can’t recover this message. My replies to it and anything I remembered from it are deleted too. ${author === 'person' && itemId ? `Its issue stays, with this message’s text in it, and so do notices that show its title. ${COPIES}` : 'Copies in Telegram or a mailbox stay.'}`,
   confirm: 'Delete message',
   danger: true,
   onConfirm: async () => {
@@ -34,7 +36,7 @@ export async function removeConversation(source: Pick<Source, 'facts' | 'removeA
   const memory = facts === 0 ? '' : facts === null ? ' Everything you asked me to remember is deleted too.' : ` The ${facts === 1 ? 'one thing' : `${facts} things`} you asked me to remember ${facts === 1 ? 'is' : 'are'} deleted too.`
   const done = await confirmDialog({
     title: 'Delete conversation?',
-    body: `You can’t recover these messages.${memory} Work items stay. Copies in Telegram or a mailbox stay too.`,
+    body: `You can’t recover these messages.${memory} Issues stay, with the text you sent. ${COPIES}`,
     confirm: 'Delete conversation',
     danger: true,
     onConfirm: async () => {

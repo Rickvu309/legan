@@ -14,15 +14,20 @@ Nothing can be built until you run `~/.legan/bin/legan repo add` on that compute
 
 | | The agent | Your checks |
 | --- | --- | --- |
-| Its own copy of the repository | Read and write | Read and write |
+| Its own copy of the repository, without its history | Read and write | Read and write |
 | The files in your own folder of the repository | No | No |
-| Everything saved in Git there, such as other branches, commits you never pushed and stashes | Assume yes | Assume yes |
+| Everything else saved in Git there, such as other branches, older commits and stashes | No | No |
 | The rest of your home folder | No, apart from the folders of common tools and the ones you added with `--tools` | The same |
 | Saved sign-ins, such as `~/.ssh` and `~/.aws` | No | No |
 | Commands | Only inside the sandbox | Only inside the sandbox |
-| The internet | The agent talks to its model. With Claude Code, assume that its commands also reach the sites your own Claude Code settings allow | Only your `--install` command and a check you added with `--online-check` |
+| The internet | The agent talks to its model. It can't search the web, and its commands reach no site | Only your `--install` command and a check you added with `--online-check` |
 
-Environment variables with a name that looks like a password, key or token are taken out before a command runs. The others stay, so assume a build can read them.
+Commands, your `--install` command and your checks see only these environment variables of the Legan runner:
+
+- The basics: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ` and the temp folder.
+- Where tools are: `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `DOTNET_ROOT`, `GOROOT`, `GOTOOLCHAIN`, `PNPM_HOME`, `BUN_INSTALL`, `HOMEBREW_PREFIX`, the folders of version managers such as `NVM_DIR`, and the Xcode variables `SDKROOT`, `DEVELOPER_DIR` and `MACOSX_DEPLOYMENT_TARGET`.
+- Your company's certificates: `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE`.
+- The names you add with `--env`. Legan refuses a name that looks like a password, key or token.
 
 The install command runs before the agent starts, on a commit of your default branch, never on what an agent wrote. An online check runs after each build, before you have reviewed it.
 
@@ -31,9 +36,8 @@ Your checks run in a new copy of the saved commit, with a new copy of the instal
 On a Mac, some tools always look in `~/Library/Caches`, such as Playwright for its browsers. Your checks find what `--install` put there. The agent is told where its copy is, but may not manage to use it.
 
 <Callout tone="pending" title="Before you build">
-- Build only in a repository that has no keys or passwords in its history, in any branch or stash.
-- Open `~/.claude/settings.json` and remove the sites a build should not reach.
-- Keep secrets out of environment variables on a computer that builds.
+- Build only in a repository that has no keys or passwords in its files.
+- Add a variable with `--env` only if its value isn't a secret.
 - Add an online check only when your checks can't run without it.
 </Callout>
 
@@ -42,6 +46,21 @@ Without a working sandbox, no command runs at all. Claude Code can then only edi
 <Callout tone="neutral" title="On a Mac">
 A check can still reach servers that run on the same computer, such as a local database. On Linux, only an online check can.
 </Callout>
+
+The copy holds the commit a build starts from. A later attempt starts from the attempt before it, and its copy also holds the commit that the first attempt started from. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
+
+## Your own Claude Code settings
+
+A build doesn't load your own Claude Code settings, or the ones in the repository. The sites, folders and connected services that they allow are not open to a build. Your documents and chats still use your own settings.
+
+A build doesn't use the commands you allowed in your own settings. Claude Code also refuses some commands that it can't check beforehand, such as one that starts a program in a subshell. Put such a command in a script in the repository.
+
+If you sign in to Claude Code only through a script, a key or a model address in `~/.claude/settings.json`, a build can't use it. It stops before it changes anything, and says so. Do one of these on that computer:
+
+- Run `~/.legan/bin/legan account login claude`.
+- Set the same names, such as `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, in the environment that starts the Legan runner. A company proxy or certificate that you set under `env` in that file belongs there too.
+
+Settings that an administrator manages for the whole computer still apply. If they send Claude Code's commands through a proxy, a build's commands use that proxy too, and can reach what it lets through.
 
 ## What changes in your repository
 
@@ -56,7 +75,7 @@ With an install command, Legan also keeps one copy of the installed packages the
 
 ## What Legan's server receives
 
-- The address of the repository, its name, its default branch and your install command. Also the names and commands of your checks, which of them may use the internet, the patterns you gave with `--tests`, and why Legan can't use the repository if something is wrong with it.
+- The address of the repository, its name, its default branch and your install command. Also the names and commands of your checks, which of them may use the internet, the patterns you gave with `--tests`, the names of the variables you added with `--env`, never their values, and why Legan can't use the repository if something is wrong with it.
 - What the agent does and says, as it works.
 - The changed files as a list and a diff, and the log of each check.
 - What it needs to know about your sign-ins. See [what the computer tells Legan about your accounts](/your-computer/what-runs-where#what-the-computer-tells-legan-about-your-accounts).

@@ -15,7 +15,7 @@ const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and 
 const PERSON = { loggedIn: true, authMethod: 'claude.ai', email: 'tuan@kestrel.example', subscriptionType: 'max' }
 const agentAt = pid => `
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
-if (process.argv[2] === 'auth') { console.log(${JSON.stringify(JSON.stringify(PERSON))}); process.exit(0) }
+if (process.argv.includes('auth')) { console.log(${JSON.stringify(JSON.stringify(PERSON))}); process.exit(0) }
 const fs = require('node:fs')
 const out = m => console.log(JSON.stringify(m))
 let prompt = ''

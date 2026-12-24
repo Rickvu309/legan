@@ -220,7 +220,7 @@ export type WorkFailure =
   | 'runner_outdated'
   | 'agent_missing'
   | 'agent_outdated'
-  | 'agent_settings'
+  | 'agent_signed_out'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'
@@ -361,6 +361,7 @@ export type MachineRepository = {
   host: 'github' | 'other'
   install?: string
   tests?: string[]
+  env?: string[]
   checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }

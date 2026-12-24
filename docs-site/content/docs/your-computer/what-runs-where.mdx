@@ -32,10 +32,10 @@ From the runner:
 | --- | --- |
 | You add the computer | The computer's name, its system (such as macOS 15.2), and the one-time code from the app. If it was connected before, also the key Legan gave it then |
 | While the runner is on | Which agents are installed, their versions and models, whether each is signed in and ready, and when the runner last checked them |
-| While the runner is on | The runner's version, which jobs are running, whether the computer can run commands in a sandbox, whether your Claude Code settings are too open for a build, and whether the runner can do a job that may only read |
+| While the runner is on | The runner's version, which jobs are running, whether the computer can run commands in a sandbox, whether your Claude Code settings are too open for documents and chats, and whether the runner can do a job that may only read |
 | While the runner is on | [The details of your accounts](#what-the-computer-tells-legan-about-your-accounts) |
 | While the runner is on | Whether GitHub's command line tool is installed and signed in to `github.com` |
-| You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, and any problem the runner found with it |
+| You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, the names of the variables you added with `--env`, never their values, and any problem the runner found with it |
 | You run `legan source add` | The computer asks Legan whether your workspace may use AI addresses of your own. If not, nothing is saved |
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
 | You share this computer's accounts with your other computers | Its Tailscale address and port, and its name in Tailscale if the runner sends one |

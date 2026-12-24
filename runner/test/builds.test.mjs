@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildArgs, buildEnv, buildProblem, personalGrants } from '../agents.mjs'
+import { buildArgs, buildEnv, buildProblem } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
-import { linuxFix } from '../sandbox.mjs'
+import { contained, linuxFix } from '../sandbox.mjs'
 import { parseChanges } from '../work.mjs'
 import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
@@ -59,6 +59,47 @@ test('a second attempt starts from the first one’s files, and is one commit on
   assert.equal(run(b.folder, 'rev-parse', first.branch), first.head)
   const unknown = await b.last(b.order(FIX, { attempt: 3, from: 'a'.repeat(40) }))
   assert.equal(unknown.reason, 'commit_missing')
+})
+
+test('a build has only the commits it needs, and a second attempt can still save and show its work', UNIX, async t => {
+  const b = await builder(t, { checks: ['git log --all --format=%H; git cat-file --batch-all-objects --batch-check'] })
+  const older = b.first
+  const base = commit(b.folder, { 'big.txt': `${'line\n'.repeat(500)}` }, 'Second')
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  run(b.folder, 'checkout', '-qb', 'aside')
+  const aside = commit(b.folder, { 'aside.txt': 'kept here\n' }, 'Aside')
+  put(b.folder, { 'README.md': '# Set aside\n' })
+  run(b.folder, 'stash')
+  const stash = run(b.folder, 'rev-parse', 'refs/stash')
+  run(b.folder, 'checkout', '-q', 'main')
+  const LIST = "fs.writeFileSync('has.txt', git('cat-file', '--batch-all-objects', '--batch-check')); fs.writeFileSync('log.txt', git('log', '--all', '--format=%H'));"
+  const hashes = (text, kind) => text.split('\n').map(line => line.split(' ')).filter(([, type]) => type === kind).map(([hash]) => hash).toSorted()
+  const at = (head, name) => run(b.folder, 'show', `${head}:${name}`)
+
+  const first = (await b.last(b.order(`${LIST} ${FIX}`))).evidence
+  assert.deepEqual(hashes(at(first.head, 'has.txt'), 'commit'), [base])
+  assert.equal(at(first.head, 'log.txt'), base)
+  assert.deepEqual(hashes(b.fileOf(first.checks[0].log), 'commit'), [base, first.head].toSorted())
+
+  const second = (await b.last(b.order(`${LIST} fs.writeFileSync('more.js', 'x\\n'); done('More.')`, { attempt: 2, from: first.head }))).evidence
+  assert.deepEqual(hashes(at(second.head, 'has.txt'), 'commit'), [base, first.head].toSorted())
+  assert.equal(second.base, base)
+  assert.deepEqual(second.files.map(file => file.path), ['has.txt', 'log.txt', 'more.js', 'src/sum.js'])
+  assert.match(b.fileOf(second.patch), /\+export const sum = \(a, b\) => a \+ b/)
+  for (const text of [at(first.head, 'has.txt'), at(second.head, 'has.txt'), b.fileOf(second.checks[0].log)]) for (const other of [older, aside, stash]) assert.ok(!text.includes(other))
+  assert.equal(run(b.folder, 'rev-list', '--count', second.head), '3', 'the owner’s history is whole')
+  assert.equal(existsSync(join(b.folder, '.git/shallow')), false)
+})
+
+test('a repository in a folder with an odd name, and a worktree of it, are copied the same way', UNIX, async t => {
+  const b = await builder(t)
+  const folder = join(b.dir, 'odd: "nämn"')
+  run(b.folder, 'worktree', 'add', '-q', '-b', 'beside', folder)
+  assert.equal(await repo(b.home, ['remove', b.key], () => {}), 0)
+  assert.equal(await repo(b.home, ['add', folder], () => {}), 0)
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.equal(run(folder, 'rev-parse', done.evidence.branch), done.evidence.head)
 })
 
 test('the same attempt given out twice never moves the first one’s branch or folder', UNIX, async t => {
@@ -211,7 +252,7 @@ for (const [what, options] of [['the install command', { install: LINGERS }], ['
     const b = await builder(t, options)
     const lingering = async attempt => {
       const order = b.order(FIX, { attempt })
-      await eventually(() => b.runner.busy().length && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'lingers'))), what)
+      await eventually(() => b.runner.busy().length && existsSync(b.home.work) && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'lingers'))), what)
       return order
     }
     const stopped = await lingering(1)
@@ -487,13 +528,15 @@ test('build folders older than the limit are removed, and newer ones stay', UNIX
   assert.ok(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'), 'its commit stays')
 })
 
-test('the arguments hold Claude Code to its folder, whatever the person’s own settings allow', UNIX, t => {
+test('the arguments hold Claude Code to its folder and leave the person’s own settings out', UNIX, async () => {
   const settings = args => JSON.parse(args[args.indexOf('--settings') + 1])
   const edit = buildArgs({ agent: 'claude', model: 'haiku' })
   assert.equal(edit[edit.indexOf('--tools') + 1], 'Read,Write,Edit,Glob,Grep,TodoWrite')
   assert.ok(!edit.includes('--allowedTools') && !edit.includes('--resume'))
-  assert.equal(edit[edit.indexOf('--setting-sources') + 1], 'user')
+  assert.equal(edit[edit.indexOf('--setting-sources') + 1], '')
+  assert.ok(edit.includes('--strict-mcp-config'))
   assert.deepEqual(settings(edit).permissions.blockWritesOutsideWorkingDirectories, true)
+  assert.deepEqual(settings(edit).permissions.deny, ['WebFetch(domain:*)'])
   assert.equal(settings(edit).sandbox, undefined)
   const { sandbox } = settings(buildArgs({ agent: 'claude', model: 'haiku', commands: true, reads: ['/opt/tool'] }))
   assert.deepEqual(sandbox.filesystem.allowRead, ['/opt/tool'])
@@ -506,27 +549,55 @@ test('the arguments hold Claude Code to its folder, whatever the person’s own 
   assert.ok(!codex.includes('--sandbox'), 'an older sandbox setting would switch the profile off')
   assert.ok(!codex.some(arg => /":root"|"~"/.test(arg)), 'the profile opens neither the whole disk nor the home folder')
   assert.ok(codex.includes('permissions.legan_build.network.enabled=false'))
-  assert.ok(codex.includes('--ignore-user-config'))
-  assert.ok(codex.includes('features.apps=false'), 'a build is offered no connected service')
+  for (const wanted of ['--ignore-user-config', 'features.apps=false', 'web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(codex.includes(wanted), wanted)
   assert.throws(() => buildArgs({ agent: 'codex', model: null }), { reason: 'sandbox_unavailable' })
 
-  const own = { permissions: { allow: ['Edit(~/notes/**)', 'Bash(ls)', 'Edit(src/**)'], additionalDirectories: ['/data/shared'] }, sandbox: { excludedCommands: ['docker *'], filesystem: { allowWrite: ['/data/*/cache'] } } }
-  const grants = personalGrants(own)
-  assert.deepEqual(grants.commands, ['docker *'])
-  assert.deepEqual(grants.paths, ['/data', '/data/shared', join(process.env.HOME, 'notes')])
-  assert.equal(grants.tooWide, null)
-  assert.deepEqual([grants.added, grants.unheld], [['/data/shared'], null])
-  assert.equal(personalGrants({ permissions: { additionalDirectories: ['../docs'] } }).tooWide, '../docs')
-  assert.equal(personalGrants({ sandbox: { network: { allowUnixSockets: ['', '/var/run/docker.sock'] } } }).tooWide, '/var/run/docker.sock')
-  assert.equal(personalGrants({ sandbox: { filesystem: { allowWrite: ['~'] } } }).tooWide, process.env.HOME)
-  assert.equal(personalGrants({ sandbox: { network: { allowUnixSockets: ['/var/run/docker.sock'] } } }).tooWide, '/var/run/docker.sock')
+  assert.equal((await buildProblem({ agent: 'claude', version: '2.1.340', commands: false })).reason, 'agent_outdated')
+  assert.equal((await buildProblem({ agent: 'codex', version: '0.177.3', commands: false })).reason, 'sandbox_unavailable')
+})
 
-  const dir = process.env.CLAUDE_CONFIG_DIR
-  t.after(() => dir === undefined ? delete process.env.CLAUDE_CONFIG_DIR : process.env.CLAUDE_CONFIG_DIR = dir)
-  process.env.CLAUDE_CONFIG_DIR = import.meta.dirname
-  assert.equal(buildProblem({ agent: 'claude', version: '2.1.340', commands: false }).reason, 'agent_outdated')
-  assert.equal(buildProblem({ agent: 'claude', version: '2.1.341', commands: false }), null)
-  assert.equal(buildProblem({ agent: 'codex', version: '0.177.3', commands: false }).reason, 'sandbox_unavailable')
+test('commands and checks see the variables on Legan’s list and the ones the owner named, and no others', UNIX, async t => {
+  const planted = { JAVA_HOME: '/opt/java', LC_ALL: 'C.UTF-8', SHOP_HOST: 'db.test', SHOP_REGION: 'eu', SHOP_TOKEN: 'planted', 'BASH_FUNC_x%%': '() { :; }' }
+  const before = { ...process.env }
+  t.after(() => { for (const name of Object.keys(planted)) if (Object.hasOwn(before, name)) process.env[name] = before[name]; else delete process.env[name] })
+  Object.assign(process.env, planted)
+  const seen = env => Object.keys(planted).filter(name => name in env)
+  const open = ['JAVA_HOME', 'LC_ALL', 'SHOP_HOST']
+
+  const places = []
+  const b = await builder(t, { install: 'true', checks: ['true'], sandbox: { ...plainly, contained: (command, place) => { places.push(place); return plainly.contained(command, place) } } })
+  b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, env: ['SHOP_HOST'] })))
+  const task = b.order(`fs.writeFileSync(${JSON.stringify(join(b.dir, 'args.json'))}, JSON.stringify(process.argv)); fs.writeFileSync(${JSON.stringify(join(b.dir, 'env.json'))}, JSON.stringify(process.env)); ${FIX}`)
+  const done = await b.last(task)
+  assert.equal(done.type, 'done', done.error)
+  assert.deepEqual(places.filter(({ online }) => online !== undefined).map(({ names, online }) => [names, online]), [[['SHOP_HOST'], true], [['SHOP_HOST'], false]])
+  const place = { folder: b.dir, temp: b.dir, ownHome: b.dir }
+  for (const online of [true, false]) assert.deepEqual(seen(contained('true', { ...place, online, names: ['SHOP_HOST'] }).env), open)
+  assert.deepEqual(seen(contained('true', place).env), ['JAVA_HOME', 'LC_ALL'])
+
+  const kept = name => JSON.parse(readFileSync(join(b.dir, name), 'utf8'))
+  const args = kept('args.json')
+  const hidden = JSON.parse(args[args.indexOf('--settings') + 1]).sandbox.credentials.envVars.map(({ name }) => name)
+  assert.deepEqual(['JAVA_HOME', 'LC_ALL', 'SHOP_HOST', 'SHOP_REGION', 'SHOP_TOKEN', 'PATH', 'HOME'].filter(name => hidden.includes(name)), ['SHOP_REGION', 'SHOP_TOKEN'])
+  assert.deepEqual(Object.keys(kept('env.json')).filter(name => name.startsWith('CLAUDE_') && !hidden.includes(name)), [], 'what Legan adds for the agent is not for its commands')
+  assert.ok(!hidden.some(name => name.includes('%')) && !('BASH_FUNC_x%%' in kept('env.json')))
+
+  const codex = buildArgs({ agent: 'codex', model: null, commands: true, names: ['SHOP_HOST'] })
+  const only = JSON.parse(codex.find(arg => arg.startsWith('shell_environment_policy.include_only=')).split('=')[1])
+  assert.deepEqual(Object.keys(planted).filter(name => only.includes(name)), open)
+})
+
+test('a build needs a sign-in that works without the person’s own settings, and says so before anything is installed', UNIX, async t => {
+  const b = await builder(t, { install: 'touch ../installed' })
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', done.error)
+  process.env.LEGAN_FAKE_SETTINGS_ONLY = '1'
+  t.after(() => { delete process.env.LEGAN_FAKE_SETTINGS_ONLY })
+  const order = b.order(FIX, { attempt: 2 })
+  const failed = await b.last(order)
+  assert.deepEqual([failed.type, failed.reason], ['failed', 'agent_signed_out'])
+  assert.match(failed.error, /^Claude Code isn't signed in for builds on this computer\. .*account login claude$/)
+  assert.ok(!existsSync(join(b.home.work, order.id, 'code')), 'no copy was made')
 })
 
 test('added, deleted, renamed and binary files are all listed', () => {

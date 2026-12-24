@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { quiet } from './agents.mjs'
 import { leganHere } from './command.mjs'
 import { alive } from './home.mjs'
-import { quietEnv } from './reach.mjs'
+import { openEnv } from './reach.mjs'
 import { hubStore } from './hub-store.mjs'
 import { UPDATE_EXIT, installed } from './update.mjs'
 
@@ -240,7 +240,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
         return manager.start()
       }
       if (name === 'background') launch([node, linked, 'hub', 'background'], { cwd: home.home, env: { ...wanted.env, HOME: userHome } })
-      else launch([process.execPath, CLI, 'hub', 'service'], { cwd: home.home, env: { ...quietEnv(env), LEGAN_HOME: home.home, ...(env.LEGAN_TAILSCALE && { LEGAN_TAILSCALE: env.LEGAN_TAILSCALE }) } })
+      else launch([process.execPath, CLI, 'hub', 'service'], { cwd: home.home, env: { ...openEnv(['NODE_OPTIONS'], env), LEGAN_HOME: home.home, ...(env.LEGAN_TAILSCALE && { LEGAN_TAILSCALE: env.LEGAN_TAILSCALE }) } })
     },
     async remove() {
       await canTurnOff()

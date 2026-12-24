@@ -52,7 +52,6 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const tooOld = id === 'claude' && !agent.problem && isBehind(agent.version, OLDEST_BUILDER)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
-  if (agent.settings) return onAccount('agent_settings', `The ${label} settings on ${computer.name} give it access outside the build folder, so Legan doesn’t build with it. Run ${LEGAN} status there to see which setting.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }

@@ -23,7 +23,7 @@ function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN
 }
 
 const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing'] as const
-const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'agent_settings', 'sandbox_unavailable', 'proxy_off'] as const
+const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off'] as const
 
 test('a row says to fix something exactly when the server refuses the build', () => {
   const cases: Case[] = [
@@ -77,7 +77,7 @@ test('a fix that is made on a computer names that computer, so it can be asked t
   const fixOf = (found: ReturnType<typeof read>, id: string) => found.rows.find(one => one.id === id)?.fix
   const made = [
     ...(['signed_out', 'no_cli'] as const).map(state => fixOf(read({ computer: { github: { host: 'github.com', state } } }), 'github')),
-    ...(['agent_missing', 'agent_outdated', 'agent_settings', 'account_signed_out'] as const).map(block => fixOf(read({ block, about: 'account' }), 'account')),
+    ...(['agent_missing', 'agent_outdated', 'account_signed_out'] as const).map(block => fixOf(read({ block, about: 'account' }), 'account')),
     fixOf(read({ computer: { repos: [held({ checks: [] })] } }), 'checks'), fixOf(read({ block: 'repo_missing', computer: { repos: [] } }), 'repository'),
   ]
   for (const fix of made) {
@@ -91,12 +91,6 @@ test('a Windows computer gets no command to run there, because Legan starts no w
   assert.equal(says, 'One thing to fix.')
   assert.deepEqual(rows.map(one => [one.id, one.state, one.fix?.command]), [['computer', 'fix', undefined], ['account', 'good', undefined], ['repository', 'waiting', undefined], ['checks', 'waiting', undefined], ['github', 'waiting', undefined]])
   assert.equal(rows[0]!.fix?.does, 'choose_computer')
-})
-
-test('settings that stop a build are a row to fix, with the command that names them there', () => {
-  const found = read({ block: 'agent_settings', about: 'account' })
-  assert.deepEqual([found.fixes, found.value('account')], [['account'], 'Claude Code settings reach too far'])
-  assert.match(found.rows.find(one => one.id === 'account')?.fix?.command ?? '', /legan status$/)
 })
 
 test('the list never says that a check passed, because none has run', () => {
