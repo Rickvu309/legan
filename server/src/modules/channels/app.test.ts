@@ -341,3 +341,44 @@ test('deleting the conversation takes every message and fact, and leaves the wor
   assert.deepEqual(theirs.entries.map(entry => entry.text), ['Mine'])
   assert.equal(texts(c.s).some(text => text.includes('apples')), false)
 })
+
+test('a deleted day is in no table, its item stays with a card, and work that has begun goes on', async t => {
+  const c = await talking(t)
+  await onTelegram(c.s, c.accountId)
+  await c.settle()
+  await postUpdate(c.s, privateMessage(an, { text: 'Do I like apples?', date: Math.floor(c.clock.now().getTime() / 1000) }, 100))
+  const asked = await c.turn()
+  await asked.done('You like apples.')
+  await c.start('Write a memo about apples')
+  const [memo] = await c.work()
+  assert.ok(memo)
+  await c.start('Add a page on apples', 'ISS-1')
+  await sendEmail(c.s, fixture('1-new-request.eml'))
+  await c.settle()
+  const mail = (await c.history()).find(entry => entry.subkind === 'mail')
+  assert.ok(mail)
+  await c.send('Remember: I like apples')
+  await c.settle()
+
+  const day = c.clock.now().toISOString().slice(0, 10)
+  const shown = (await (await c.call('GET', `/bot/days/${day}`)).json()) as { zone: string; messages: number; facts: number }
+  assert.deepEqual([shown.zone, shown.messages, shown.facts], ['UTC', (await c.history()).length, 1])
+  assert.equal((await c.call('DELETE', `/bot/days/${day}?zone=UTC`)).status, 200)
+  await c.settle()
+  const left = await c.history()
+  assert.ok(left.length >= 1 && left.every(entry => entry.subkind === 'deleted' && entry.text === null))
+  assert.ok(left.some(entry => entry.itemId === 'ISS-1'))
+  assert.ok((await c.items()).includes('ISS-1'))
+  const { rows: tables } = await c.db.query<{ name: string }>("select table_name as name from information_schema.columns where table_schema = current_schema() and (table_name like 'bot\\_%' or table_name like 'channels\\_%') group by table_name")
+  assert.ok(tables.length > 8)
+  for (const { name } of tables) {
+    const { rows } = await c.db.query<{ row: string }>(`select t::text as row from ${name} t`)
+    assert.ok(rows.every(({ row }) => !/apples/i.test(row)), name)
+  }
+  assert.equal((await c.db.query('select 1 from channels_inbound where raw_file_key is not null')).rowCount, 0)
+
+  c.s.telegramCalls.length = 0
+  await c.finish(memo, 'The memo is ready.')
+  assert.deepEqual((await c.work()).filter(run => /Add a page/.test(run.prompt.split('---').at(-1) ?? '')), [], 'what waited does not start')
+  assert.ok((await c.history()).some(entry => entry.text?.includes('The memo is ready.')))
+})
