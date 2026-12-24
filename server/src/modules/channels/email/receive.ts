@@ -1,7 +1,7 @@
 import type { AccountId, Platform, Tx } from '../../../platform/index.ts'
 import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
-import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
+import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
 import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
 
@@ -22,7 +22,7 @@ type Effect = (tx: Tx) => Promise<void>
 const STRANGER_EVERY_MS = 24 * 60 * 60_000
 
 function mayAnswer(fields: readonly HeaderField[], parsed: ParsedEmail, domain: string): boolean {
-  if (parsed.automatic.length) return false
+  if (parsed.automatic.length || !namesRecipient(fields, `task@${domain}`)) return false
   if (fields.some(field => field.name.startsWith('list-'))) return false
   const returnPath = fields.find(field => field.name === 'return-path')?.value.trim()
   if (returnPath === '<>' || returnPath === '') return false
@@ -106,7 +106,7 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
     continuesItemId = sent.rows[0]?.work_item_id ?? null
   }
   const text = parsed.text.trim()
-  const content = Boolean(text) || parsed.hasHtml || parsed.attachmentCount > 0 || (continuesItemId === null && Boolean(parsed.subject.trim()))
+  const content = Boolean(text) || parsed.attachmentCount > 0 || (continuesItemId === null && Boolean(parsed.subject.trim()))
   if (!content) return { decision: { status: 'ignored', reason: 'empty', accountId, kind: continuesItemId ? 'reply' : 'new', continuesItemId: null } }
   return { decision: { status: 'accepted', reason: null, accountId, kind: continuesItemId ? 'reply' : 'new', continuesItemId } }
 }
