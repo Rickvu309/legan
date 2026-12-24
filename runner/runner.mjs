@@ -63,13 +63,13 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, onChange: () => refreshPoll() })
+  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll() })
   const gathering = { open: false, turn: 0 }
   const signedIn = async () => {
     const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
-  const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
+  const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), hears: accounts.hears, ...network })
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, everyMs: networkMs })
   let gitHub = null
@@ -383,8 +383,9 @@ export function createRunner({
       return start(options)
     }
     const limited = ended => needsAgentHere(run) && !source ? limitNow(agent, { command: commands[agent], home }) : ended.limit
-    if (!job.proxy) return { runAgent: runLocal, limited, agentEnded: error => agentEnded(run, error, source) }
+    if (!job.proxy) return { runAgent: runLocal, limited, onLimits: source ? undefined : accounts.hears(agent), agentEnded: error => agentEnded(run, error, source) }
     return {
+      onLimits: needsAgentHere(run) ? accounts.hears(agent) : undefined,
       runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, ...network }),
       limited,
       agentEnded: needsAgentHere(run) ? error => accounts.ended(agent, error) : error => signInRefused(agent, error)
@@ -523,7 +524,7 @@ export function createRunner({
     dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd, streams: run.streams })
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
-    const ending = createEnding()
+    const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
     let differs = null
     const lines = createInterface({ input: child.stdout })
@@ -872,7 +873,7 @@ export function createRunner({
   function facts() {
     hideKeys()
     const sources = reportSources(home, { managed })
-    return { agents: agents.map(({ windowsSandbox: _sandbox, noSandbox: _none, ownProvider: _own, ...agent }) => agent), accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
+    return { agents: agents.map(({ windowsSandbox: _sandbox, noSandbox: _none, ownProvider: _own, ...agent }) => agent), accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), left: accounts.left(), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
   }
 
   let looking = null
@@ -960,7 +961,7 @@ export function createRunner({
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
         const news = facts()
         polling = { sent: JSON.stringify(news), cut }
-        answer = await api.poll({ ...news, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        answer = await api.poll({ ...news, left: news.left.map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) })), ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
