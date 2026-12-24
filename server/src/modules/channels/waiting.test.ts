@@ -72,6 +72,23 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   assert.deepEqual(texts(s).slice(1), ['Báo cáo xong.'])
 })
 
+test('a person with only Codex who sends a mail reads that Claude Code is missing, why, and what to do', async t => {
+  const s = await setup(t, { router: false })
+  const accountId = await account(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: {} } }])
+  const computer = await runner(s, accountId, [{ id: 'codex', name: 'Codex', version: '1.0.0', model: 'gpt-5-codex' }])
+  await computer.claim()
+  await sendEmail(s, NEW)
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  assert.deepEqual(await computer.claim(), [])
+  const run = await onlyRun(s, accountId)
+  const why = 'Only Claude Code may do this work for now, because it includes a file or text from someone else.'
+  assert.deepEqual([run.agent, run.state, run.queuedReason], ['claude', 'queued', `No online computer has Claude Code ready. ${why} Set it up on one, and the work begins.`])
+  assert.equal(s.platform.mail.sent.length, 1)
+  assert.ok(s.platform.mail.sent[0]?.text?.includes(`Claude Code is not ready on any online computer. ${why} Set it up on a computer, and the work starts by itself.`), s.platform.mail.sent[0]?.text)
+})
+
 test('the waiting message names the menu, Settings, Computers, and links to the workspace’s Computers page on both channels', async t => {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')

@@ -10,7 +10,7 @@ import { readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
 import { UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { PROMPT_BREAK, buildPrompt, type PromptMessage } from './prompt.ts'
-import { CHAT_NOTE, NOT_HELD, heldReach, isOutsideFile, leftOutNote, needsModes, reachOf, refusesOutside, type FileOrigin, type RunMode } from './reach.ts'
+import { CHAT_NOTE, NOT_HELD, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, reachOf, refusesOutside, type FileOrigin, type RunMode } from './reach.ts'
 import { shortReason } from './reason.ts'
 import type { Bound, Earlier as Before } from './rule.ts'
 import { defaultAgent } from './setting.ts'
@@ -77,6 +77,8 @@ export type FactoryPlace = { record: string | null }
 export type RunEvent = { seq: number; type: string; at: string } & Record<string, unknown>
 export type EventPage = { events: RunEvent[]; lastSeq: number; more: boolean; live: boolean }
 
+export type Program = { agent: Agent; model: string | null }
+
 export type StartInput = {
   sessionId: string
   requestId?: string | null
@@ -89,6 +91,7 @@ export type StartInput = {
   pick?: SourcePick | null
   agent?: Agent
   model?: string | null
+  whenHeld?: Program | null
   machineId?: MachineId | null
   sources?: string[]
   inputs?: RunFile[]
@@ -312,31 +315,32 @@ function waitingForWork(computer: Builder | undefined): Waiting | null {
 
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.` })
 
-function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pick<RunRow, 'agent' | 'factory'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean): Waiting | null {
-  const waiting = waitingFor(computers, [], run.agent, machineId, moved)
+function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pick<RunRow, 'agent' | 'work' | 'mode'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean): Waiting | null {
+  const only = needsClaude(run)
+  const waiting = waitingFor(computers, [], run.agent, machineId, moved, only)
   if (waiting) return waiting
   const chosen = computers.find(c => c.id === machineId)
   const ready = (may: (c: Computer) => boolean) => !waitingFor((chosen ? [chosen] : computers).filter(may), [], run.agent, null)
-  const holds = (c: Computer) => holdsRuns(run.agent, c, triesWindows)
-  if (ready(holds)) return waitingFor(computers.filter(holds), signIns, run.agent, machineId, moved)
+  const takes = (c: Computer) => mayTake(run, c, triesWindows)
+  if (ready(takes)) return waitingFor(computers.filter(takes), signIns, run.agent, machineId, moved, only)
   if (ready(c => startsWork(c, triesWindows))) return { cause: 'chosen_not_ready', text: `Legan on ${chosen ? `“${chosen.name}”` : 'your computer'} is too old. It updates itself when it is idle, and the work begins.` }
   return { cause: 'chosen_not_ready', text: `${chosen ? `“${chosen.name}”` : 'Your computer'} runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.` }
 }
 
-function waitingFor(computers: readonly Computer[], signIns: SignIns, agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
+function waitingFor(computers: readonly Computer[], signIns: SignIns, agent: Agent, machineId: MachineId | null, moved = false, only = false): Waiting | null {
   const name = AGENT_NAMES[agent]
   const ready = (c: Computer) => c.agents.some(a => a.id === agent && !a.problem)
   const old = (c: Computer) => c.agents.find(a => a.id === agent && a.problem === 'outdated')
   if (machineId) {
     const chosen = computers.find(c => c.id === machineId)
-    if (!chosen) return waitingFor(computers, signIns, agent, null, true)
+    if (!chosen) return waitingFor(computers, signIns, agent, null, true, only)
     if (chosen.pausedAt) return { cause: 'chosen_paused', text: `“${chosen.name}” is paused. Resume it in Settings, Computers, and the work begins.` }
     if (chosen.status !== 'online') return offline(chosen.name)
     if (old(chosen)) return { cause: 'chosen_not_ready', text: tooOld(agent, old(chosen)?.version, chosen.name) }
     if (!ready(chosen)) return { cause: 'chosen_not_ready', text: `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.` }
     return waitingForSignIn(signIns, agent, chosen)
   }
-  const any = waitingForAny(computers, signIns, agent, ready, old)
+  const any = waitingForAny(computers, signIns, agent, ready, old, only)
   return any && moved ? { cause: 'chosen_removed', text: `${MOVED} ${any.text}` } : any
 }
 
@@ -344,7 +348,7 @@ function tooOld(agent: Agent, version: string | undefined, computer: string): st
   return `${AGENT_NAMES[agent]} ${version ?? ''} on “${computer}” is too old for Legan. Run ${UPDATE_COMMANDS[agent]} there, and the work begins.`
 }
 
-function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: Agent, ready: (c: Computer) => boolean, old: (c: Computer) => ComputerAgent | undefined): Waiting | null {
+function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: Agent, ready: (c: Computer) => boolean, old: (c: Computer) => ComputerAgent | undefined, only: boolean): Waiting | null {
   if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.' }
   const reachable = computers.filter(c => c.status === 'online')
   const online = reachable.filter(c => !c.pausedAt)
@@ -352,7 +356,7 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   if (!online.length) return { cause: 'all_offline', text: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.' }
   const outdated = online.find(old)
   if (!online.some(ready) && outdated) return { cause: 'agent_not_ready', text: tooOld(agent, old(outdated)?.version, outdated.name) }
-  if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${AGENT_NAMES[agent]} ready. Install it on one, or run this with another agent.` }
+  if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${AGENT_NAMES[agent]} ready. ${only ? `Only ${AGENT_NAMES[agent]} may do this work for now, because it includes a file or text from someone else. Set it up on one, and the work begins.` : 'Install it on one, or run this with another agent.'}` }
   const refused = online.filter(ready).map(c => waitingForSignIn(signIns, agent, c))
   return refused.includes(null) ? null : refused[0] ?? null
 }
@@ -556,7 +560,7 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
 
 const CHECKS_FROM = [0, 2, 14]
 const HOLDS_FROM: Record<Agent, readonly number[]> = { claude: [0, 2, 30], codex: [0, 2, 34] }
-const MODES_FROM = [1, 0, 0]
+const MODES_FROM = [0, 2, 40]
 
 function isAtLeast(version: string | null, least: readonly number[]): boolean {
   const parts = version?.split('.').map(Number) ?? []
@@ -573,6 +577,9 @@ const startsWork = (computer: Pick<Held, 'os'>, triesWindows: boolean): boolean 
 export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): boolean =>
   isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
 const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
+
+const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
+  run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null)))
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check].filter(Boolean).join('\n')
@@ -742,6 +749,7 @@ export type QueueInput = {
   pick: SourcePick | null
   agent: Agent | null
   model: string | null
+  whenHeld: Program | null
   machineId: MachineId | null
   sources: string[]
   inputs: RunFile[]
@@ -1237,9 +1245,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const signIns = await machines.signIns(tx, accountId)
       const chosen = platform.config.router ? choose({ kind, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }) }, await chooserFacts(tx, accountId, computers, settings)) : null
       const own = factory ? { agent: 'claude' as const, model: null } : defaultAgent(settings.settings)
-      const agent = chosen?.agent ?? input.agent ?? own.agent
-      const model = chosen ? chosen.model : input.agent ? input.model : own.model
-      const resume = input.retry && latest?.state === 'lost' ? null : (
+      const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
+      const agent = chosen?.agent ?? named.agent
+      const model = chosen ? chosen.model : named.model
+      const resume = chat || (input.retry && latest?.state === 'lost') ? null : (
         await tx.query<{ agent_session_id: string }>(
           `select agent_session_id from runs_runs where account_id = $1 and session_id = $2 and agent = $3 and agent_session_id is not null order by n desc limit 1`,
           [accountId, input.sessionId, agent],
@@ -1267,7 +1276,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const freshPrompt = resume ? await promptFor(null) : null
       const now = clock.now()
       const target = targetOf(computers, chosen ? chosen.bound?.only as MachineId | null : input.machineId)
-      const waiting = chosen ? chosen.waiting : waitingForRun(computers, signIns, { agent, factory }, target.machineId, target.moved, triesWindows(accountId))
+      const waiting = chosen ? chosen.waiting : waitingForRun(computers, signIns, { agent, work: null, mode: reach.mode }, target.machineId, target.moved, triesWindows(accountId))
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
@@ -1431,6 +1440,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const now = clock.now()
       const commands: RunnerCommand[] = []
       let lookAgain = false
+      const builder = await records.get(poll.accountId, 'computers', poll.machineId, { tx })
+      const caller: Held = { runnerVersion: poll.version, os: builder?.data?.os ?? null }
       const lease = () => {
         const token = newLease()
         return { token, hash: sha256(token), expires: new Date(now.getTime() + LEASE_MS) }
@@ -1457,6 +1468,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const ended = ENDED_STATE[signInOf(row)?.refusal ?? '']
         if (ended) {
           await endWithoutRunner(tx, row, accountEnding(ended, `${AGENT_NAMES[row.agent]} on “${await computerName(row) ?? 'its computer'}”`, false))
+          continue
+        }
+        if (needsModes(row) && !mayTake(row, caller, triesWindows(poll.accountId))) {
+          await requeue(tx, row)
           continue
         }
         const grant = await grantFor(tx, row, poll.machineId)
@@ -1498,7 +1513,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       const usable = signIns.filter(s => !s.refusal && poll.agents.some(a => a.id === s.agent && !a.problem)).map(s => s.agent)
       if (mayClaim) {
-        const builder = await records.get(poll.accountId, 'computers', poll.machineId, { tx })
         const inLine = await tx.query<Pick<RunRow, 'id' | 'kind' | 'work' | 'factory' | 'document_id' | 'bound' | 'mode'>>(
           `select id, kind, work, factory, document_id, bound, mode from runs_runs where account_id = $1 and state = 'queued' and not (id = any($4))
              and (bound is not null or ((machine_id is null or machine_id = $3) and case when work is null then agent = any($2) else $5 end)) order by n`,
@@ -1513,9 +1527,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where id = any($1) and state = 'queued' order by n for update skip locked`, [here.map(row => row.id)])
         for (const row of queued.rows) {
           if (await stoppedBySwitch(tx, row)) continue
-          if (row.work === null && !holdsRuns(row.agent, { runnerVersion: poll.version, os: builder?.data?.os ?? null }, triesWindows(poll.accountId))) continue
+          if (!mayTake(row, caller, triesWindows(poll.accountId))) continue
           if (row.factory && !poll.closes) continue
-          if (needsModes(row) && !knowsModes(poll.version)) continue
           const grant = await grantFor(tx, row, poll.machineId)
           if (grant && 'reason' in grant) {
             await endWithoutRunner(tx, row, grant)
