@@ -71,6 +71,7 @@ test('each row selects its lanes', () => {
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
     ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
     ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
+    ['server/src/platform/config.ts', { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null }], ['server/src/platform/config.test.ts', server],
     ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', buildCode], ['server/src/modules/factory/attempts.test.ts', factory], ['server/src/modules/factory/testing/builds.ts', factory], ['server/src/modules/factory/pack.yml', factory], ['server/src/modules/machines/store.ts', factory], ['server/src/modules/factoryish/x.ts', server],
     ['shared/factory.ts', { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null }], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
     ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],

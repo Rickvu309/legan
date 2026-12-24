@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { compare, configNames, deployNames, productSettings, railwayNames } from './config.mjs'
+import { LIST } from '../products.mjs'
+import { FILES, check, compare, configNames, deployNames, productSettings, railwayNames } from './config.mjs'
 
 test('reads the names from each file', () => {
   assert.deepEqual(configNames("const schema = z.object({\n  DATABASE_URL: secret,\n  PORT: z.coerce.number()\n    .default(8787),\n})\n"), ['DATABASE_URL', 'PORT'])
@@ -32,6 +36,22 @@ test('an address setting of a product may be in railway.ts and the table, and ne
   const optional = productSettings([{ key: 'task' }, { key: 'work-room' }])
   assert.deepEqual(optional, ['TASK_ORIGIN', 'WORK_ROOM_ORIGIN'])
   assert.deepEqual(compare({ ...good, railway: [...good.railway, 'TASK_ORIGIN'], deploy: [...good.deploy, 'TASK_ORIGIN'], optional }), [])
+})
+
+test('fails when railway.ts drops an address that a rollback to an older backend needs', t => {
+  const root = mkdtempSync(join(tmpdir(), 'legan-config-check-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const from = join(import.meta.dirname, '../..')
+  for (const file of [...Object.values(FILES), LIST]) {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    copyFileSync(join(from, file), join(root, file))
+  }
+  assert.deepEqual(check({ root }), [])
+  const railway = readFileSync(join(root, FILES.railway), 'utf8')
+  for (const name of ['TASK_ORIGIN', 'FACTORY_ORIGIN']) {
+    writeFileSync(join(root, FILES.railway), railway.replace(new RegExp(`^ *${name}:.*\\n`, 'm'), ''))
+    assert.deepEqual(check({ root }), [`${name} is missing from .railway/railway.ts. A backend older than server/src/platform/products.json reads it, so a rollback needs it.`])
+  }
 })
 
 test('fails when a file can no longer be read', () => {

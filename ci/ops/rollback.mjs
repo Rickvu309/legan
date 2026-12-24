@@ -66,6 +66,8 @@ function planPart({ name, root, git, live, railway, to, previous, asked }) {
   return { ...base, target: to, why: '--to', note: isAncestor(root, to, now.commit) ? null : `${short(now.commit)} is not on origin/main` }
 }
 
+const SET_BY_HAND = ['EDGE_SECRET', 'HUB_ACCOUNTS', 'BOT_THREAD_ACCOUNTS', 'FACTORY_BUILDERS']
+
 export const run = withinBudget(rollBack)
 
 async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settleGapMs = AGREE.gapSeconds * 1000 } = {}) {
@@ -183,6 +185,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     const longer = await readNext(listed, longLook)
     return { stored, leads: longer.leads, isBack: next.state === 'back' && longer.state === 'back', detail: longer.detail }
   }
+  const opened = `${NEXT} says back. If that is from move next ready alone, nobody was led there. After a switch that went back, people lose the sign-ins and unsent text they have there`
   const nextLost = async loss => {
     if (next.state === 'none') {
       refusals.push(`${loss}, and the live list names it as the address of ${apps[0].name}. Go back first to a commit whose list has both addresses, run node ci/ops.mjs move next back, then this again`)
@@ -191,8 +194,8 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     const { leads, stored, isBack, detail } = await (looked ??= lookAgain())
     if (leads) refusals.push(`${loss}, and ${next.state === 'on' ? nextLine(next) : `an answer of ${hostOf(next.from)} leads people there`}. ${goBack}`)
     else if (stored === false) io.out(`note    ${loss}. ${NEXT} was never set, so nobody was ever sent there`)
-    else if (isBack && lose) io.out(`note    ${loss}`)
-    else if (isBack) refusals.push(`${loss}, with the sign-ins and unsent text people have there. ${accept}`)
+    else if (isBack && lose) io.out(`note    ${loss}. ${opened}`)
+    else if (isBack) refusals.push(`${loss}. ${opened}. ${accept}`)
     else {
       const why = `${stored ? `${NEXT} is stored, and the answers do not confirm that it says back` : `whether ${NEXT} is stored is unknown, and so is whether people are sent there`} (${detail})`
       const siteForgets = plans.site?.target && !siteCanSwitch(root, plans.site.target)
@@ -258,6 +261,16 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   if (opens && knowsCommit(root, server) && !backendLists(root, server, opens)) {
     const stored = await isStored()
     if (stored !== false) refusals.push(`the site at ${short(plans.site.target)} follows ${NEXT}, ${stored ? 'which is stored' : 'and Cloudflare did not say whether it is stored'}, so it may send people to ${hostOf(opens)}, and the live backend ${short(server)} does not know that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend --commit ${plans.site.target}`)
+  }
+
+  const reader = plans.backend?.target ?? live.backend.commit
+  if (plans.site?.target && knowsCommit(root, reader)) {
+    for (const { address, app, isNext } of placesAfter.filter(place => !places.some(one => one.address === place.address) && !backendReads(root, reader, place).knows)) {
+      const loss = `the site at ${short(plans.site.target)} opens ${hostOf(address)}, which the backend at ${short(reader)} does not know, so nobody could save there`
+      if (isNext || !(app.main ? used : split)) io.out(`note    ${loss}. Nobody is sent there`)
+      else if (lose) io.out(`note    ${loss}`)
+      else refusals.push(`${loss}. ${plans.backend?.target ? 'Choose a commit whose parts know the same addresses' : 'Roll the backend back to the same commit too'}, or pass --lose-new-address if you accept that`)
+    }
   }
 
   const targets = [...new Set(parts.map(name => plans[name].target))]
@@ -345,6 +358,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
       : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'
     : ''
+  if (mechanism?.kind === 'railway') io.out(`note    Railway puts back the variables this deployment ran with: a change since then of ${SET_BY_HAND.join(', ')} would be undone. Compare them afterwards`)
   io.out(`Plan: ${order.join(', then ')}${reason}.`)
   for (const name of order) for (const line of steps[name](plans[name].target)) io.out(`  ${name.padEnd(7)}  ${line}`)
   if (plans.backend?.target) io.out(`  saves    check that the backend accepts changes from ${[siteUrl, ...placesAfter.map(place => place.address)].map(hostOf).join(' and ')}`)

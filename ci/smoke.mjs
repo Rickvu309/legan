@@ -76,6 +76,8 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
       if (!isNextSettled(next.state)) throw new Error(nextLine(next))
       return nextLine(next)
     })
+    const read = results.at(-1)
+    if (!read.ok && next.state === 'unknown' && next.isHome) Object.assign(read, { ok: true, note: true, detail: `${read.detail}. Everybody stays at ${hostOf(next.from)}` })
   }
   if (apps.length) {
     const found = await readMove(site, apps, { timeout, samples: looks, once })
@@ -92,17 +94,21 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
       const isNote = !wanted && !seen.redirects && seen.problems.length > 0
       results.push({ name: seen.name, ok: !wrong || isNote, ...(isNote && { note: true }), refused: seen.refused && !isNote, detail: wrong ? `${hostOf(seen.address)}: ${wrong}${isNote ? `. ${seen.nobody}` : ''}` : seen.fine })
     }
+    let ahead = null
     await check('kept page', async () => {
       const used = isUsed(state)
       const all = [site, ...places.map(place => place.address)]
-      for (const base of state === 'split' ? all.filter(one => next.state === 'back' || one !== apps[0].next) : [site, apps[0].address]) {
+      for (const base of state === 'split' ? all : [site, apps[0].address]) {
         const res = await ask(base, '/kept', { timeout, once })
         const problem = used ? keptProblem(res, all.filter(one => one !== base)) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
-        if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
+        if (problem && base === apps[0].next && next.isHome) ahead = `${hostOf(base)}: ${problem}. Everybody stays at ${hostOf(next.from)}`
+        else if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
       }
+      if (ahead) return ahead
       return used ? 'each address lets only our other addresses frame it' : `404 at ${hostOf(site)} and ${hostOf(apps[0].address)} before the move`
     })
     const kept = results.at(-1)
+    if (kept.ok && ahead) kept.note = true
     if (!kept.ok && state === 'never' && !needAt) Object.assign(kept, { ok: true, note: true, detail: `${kept.detail}. Nobody is sent to ${hostOf(apps[0].address)} before the move` })
   }
   if (backend) {

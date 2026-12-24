@@ -24,7 +24,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | --- | --- | --- |
 | `DATABASE_URL` | Set by `railway config apply` as reference to `postgres` | yes |
 | `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app`. Install commands and Telegram hooks use it | no |
-| `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. At `legan.app` the server takes every address from `server/src/platform/products.json`; this value adds nothing there. A backend older than that list reads it, so it stays set for a rollback. Elsewhere it is the address that links in emails and Telegram messages open, and equals `SITE_ORIGIN` when it is not set | no |
+| `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. At `legan.app` the server takes every address from `server/src/platform/products.json`; this value changes nothing there while the list has the same address. An address that the list lacks would be accepted too. A backend older than that list reads it, so it stays set for a rollback. Elsewhere it is the address that links in emails and Telegram messages open, and equals `SITE_ORIGIN` when it is not set | no |
 | `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. Kept for a rollback, like `TASK_ORIGIN`. Elsewhere nobody can save at the Factory's address when it is not set | no |
 | `FACTORY_BUILDERS` | Set by hand on `api`: the ids of the workspaces that may build in the software factory, with commas between them. Not set or empty, nobody may build. A value that is not an id stops the server from starting. The server reads it when it starts, and a build that still waits for a workspace taken off the list is stopped. Never write the value in this repository | no |
 | `WINDOWS_TRIES` | Set by hand on `api`, only for a try by hand: the ids of the workspaces whose Windows computers get documents and chats, with commas between them. Not set or empty, no Windows computer gets them, and the work waits and says why. A value that is not an id stops the server from starting. The server reads it when it starts. The app goes on saying that no work starts on Windows. Never write the value in this repository | no |
@@ -240,12 +240,12 @@ Way back: `systemctl --user disable --now legan-backup@db.timer legan-backup@fil
 
 Overwrites the live database with the dump:
 
-1. Back up first (`node ci/ops.mjs backup db`).
-2. Upload the dump if local: `railway volume files --volume postgres-volume upload ~/legan-backups/<name>.dump /legan-backups/<name>.dump`.
+1. Copy the dump you want to restore out of the backup folder: `mkdir -p -m 700 ~/legan-restore && cp ~/legan-backups/<name>.dump ~/legan-restore/`. If it is only on the database volume, download it there: `railway volume files --volume postgres-volume download /legan-backups/<name>.dump ~/legan-restore/<name>.dump`. The next step deletes every dump older than 25 days, here and on the volume, also this one. Then back up: `node ci/ops.mjs backup db`.
+2. Upload the dump: `railway volume files --volume postgres-volume upload ~/legan-restore/<name>.dump /legan-backups/<name>.dump`. Delete `~/legan-restore` when the restore is done.
 3. Stop the backend: `railway down --service api --yes`.
 4. Restore (`pg_restore --clean --if-exists --single-transaction`):
    `railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore.sh) | base64 -d | sh -s -- /legan-backups/<name>.dump railway"`
-5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run `node ci/smoke.mjs https://legan.app`, which checks every open address of the list in this checkout.
+5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run the smoke check. `rollback` and `deploy` print the command with the addresses of the commit they put live: use that one, with the two commits filled in. A bare `node ci/smoke.mjs https://legan.app` reads the list of this checkout, and so does `ci/verify/live.mjs`. After a rollback that list can differ from the live one.
 6. As soon as the backend is up, run `node ci/ops.mjs erase --again`. A dump brings back every account erased after it was made; this erases them again. Do the same after files are put back from a copy.
 
 ### 4.5 Erase an account

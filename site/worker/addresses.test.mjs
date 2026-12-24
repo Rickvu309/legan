@@ -1048,6 +1048,14 @@ test('the backend hears where signing in happens, and never a copy the visitor s
   }
 })
 
+test('before the split, a sign-in that names an app stays at legan.app: only the split has one sign-in for all', async () => {
+  for (const state of STATES.filter(state => !['split', 'on'].includes(state))) for (const cookie of [undefined, 'site-token']) {
+    const plain = await ask(SITE + '/login', { cookie, env: settings(state) })
+    const named = await ask(SITE + '/login?app=factory', { cookie, env: settings(state) })
+    assert.deepEqual([named.status, named.headers.get('location')], [plain.status, plain.headers.get('location')], `${state}, ${cookie}`)
+  }
+})
+
 test('a split without its time is said as it is, so the server can refuse', async () => {
   calls = []
   await ask(TASK + '/api/me', { env: settings('split', { SPLIT_SINCE: undefined }) })

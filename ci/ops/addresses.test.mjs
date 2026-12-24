@@ -6,7 +6,7 @@ import { followLinks } from '../verify/live.mjs'
 import worker from '../../site/worker/index.js'
 import { PRODUCTS } from '../../site/products.js'
 import { readList } from '../products.mjs'
-import { appsIn, asSwitched, pageProblem, readMove, readNext, signInProblem } from './release/address.mjs'
+import { appsIn, asSwitched, nextOnce, pageProblem, readMove, readNext, signInProblem } from './release/address.mjs'
 import { listed, startPlatform } from './release/harness.mjs'
 
 const two = (task, factory) => [
@@ -222,4 +222,14 @@ test('the state of the next address is read right from the real Worker, and one 
     const results = await smoke({ site: SITE, apps: listed })
     for (const name of ['next address', 'move', 'kept page']) assert.ok(results.find(r => r.name === name).ok, `${name}: ${results.find(r => r.name === name).detail}`)
   })
+})
+
+test('two addresses that lead to each other are called changing, and count as leading people away', async t => {
+  const [address, next] = [TASK, 'https://office.legan.app']
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input)
+    return url.pathname === '/kept' ? new Response('', { status: 404 }) : new Response(null, { status: 302, headers: { location: `${url.origin === address ? next : address}/` } })
+  })
+  const { state, leads } = await nextOnce({ address, next })
+  assert.deepEqual([state, leads], ['changing', true])
 })
