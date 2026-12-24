@@ -107,7 +107,7 @@ test('with the Factory off, a first account is on, expires, comes back, and is d
   assert.deepEqual([account.id, account.state], [found.id, 'ready'])
   ctx.platform.clock.advance(1000)
   assert.equal(((await (await ctx.connect(claude())).json()) as { account: AgentAccount }).account.connectedAt, account.connectedAt)
-  assert.deepEqual(await ctx.now(found.id), { machine: ctx.machineId, agent: 'claude', method: 'claude.ai', fingerprint: A, state: 'ready', refusal: null, expiresAt: null })
+  assert.deepEqual(await ctx.now(found.id), { machine: ctx.machineId, owner: ctx.browser.accountId, agent: 'claude', method: 'claude.ai', fingerprint: A, state: 'ready', refusal: null, expiresAt: null })
 
   await ctx.poll([claude({ expiresAt: ctx.platform.clock.now().toISOString() })])
   assert.equal((await ctx.only()).state, 'expired')

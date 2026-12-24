@@ -61,6 +61,31 @@ test('a stranger’s message to a bot that nobody linked goes with the account',
   assert.deepEqual(await inbound(s, 'true'), [], 'also once its text was deleted')
 })
 
+test('a second address somebody’s work came from goes from its run, its session and every other table', async t => {
+  const s = await setup(t)
+  const [binh, dung] = [await signIn(s, 'binh@khachhang.vn'), await signIn(s, 'dung@khachhang.vn')]
+  const { verifyAddress } = await s.handle.addSender(binh.accountId, 'an@khachhang.vn')
+  await sendEmail(s, mailFrom('an@khachhang.vn'), { to: verifyAddress! })
+  await sendEmail(s, mailFrom('an@khachhang.vn'))
+  await sendEmail(s, mailFrom('dung@khachhang.vn'))
+  while (await s.handle.processNext());
+  await s.platform.outbox.drain()
+  const holding = async (address: string) => {
+    const { rows: tables } = await s.platform.db.query<{ name: string }>("select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1")
+    const found = await Promise.all(tables.map(async ({ name }) => ((await s.platform.db.query(`select 1 from "${name}" t where strpos(to_jsonb(t)::text, $1) > 0 limit 1`, [address])).rows.length ? [name] : [])))
+    return found.flat()
+  }
+  const sessions = async (accountId: AccountId) => JSON.stringify((await s.records.list(accountId, 'agentSessions')).map(({ data }) => data))
+  const before = await holding('an@khachhang.vn')
+  assert.ok(before.filter(name => name.startsWith('runs_')).length >= 2, before.join(', '))
+  assert.match(await sessions(binh.accountId), /"startedFrom":"an@khachhang\.vn"/)
+  const { erase } = await eraser(t, s)
+  await erase(binh.accountId)
+  assert.deepEqual(await holding('an@khachhang.vn'), [])
+  assert.equal(await sessions(binh.accountId), '[]')
+  assert.match(await sessions(dung.accountId), /"startedFrom":"dung@khachhang\.vn"/)
+})
+
 test('every message the server queued about the account goes, delivered or waiting, and the other account’s stay', async t => {
   const s = await setup(t)
   const queue = async () => (await outboxMessages(s.platform)).map(({ topic, delivered, payload }) => ({ topic, delivered, text: JSON.stringify(payload) }))

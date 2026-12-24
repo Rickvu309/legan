@@ -57,7 +57,7 @@ export type MachinesHandle = {
   onPoll(handler: PollHandler): void
   list(accountId: AccountId): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
-  createPairingCode(accountId: AccountId): Promise<PairingCode>
+  createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
@@ -96,6 +96,8 @@ function bearer(c: Context<Env>): string | null {
 const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This computer is not linked to Legan, or it was removed. Pair it again with a new code.')
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
+
+const forPage = ({ owner: _owner, ...shown }: Computer) => shown
 
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
@@ -269,7 +271,7 @@ export const machines: Module<MachinesHandle> = {
       },
       list: accountId => store.list(accountId),
       get: (accountId, machineId) => store.get(accountId, machineId),
-      createPairingCode: accountId => store.createPairingCode(accountId),
+      createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
       sources: sourceFacts,
       account: signIns.now,
@@ -297,7 +299,7 @@ export const machines: Module<MachinesHandle> = {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => {
           const accountId = await accounts.requireAccount(c)
-          return c.json({ computers: await store.list(accountId), hubs: hubs.open(accountId) })
+          return c.json({ computers: (await store.list(accountId)).map(forPage), hubs: hubs.open(accountId) })
         })
         app.get('/machines/targets', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -317,7 +319,7 @@ export const machines: Module<MachinesHandle> = {
           const { paused } = pauseBody.parse(await c.req.json())
           const computer = machineId && (await store.setPaused(accountId, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer })
+          return c.json({ computer: forPage(computer) })
         })
         app.post('/machines/:id/look', async c => {
           const accountId = await accounts.requireAccount(c)
