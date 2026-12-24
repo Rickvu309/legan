@@ -1,4 +1,4 @@
-import type { WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
+import type { WorkAnswer, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
 import { checkRows, filesOf } from './checks.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { reasonOf } from './failures.ts'
@@ -50,4 +50,12 @@ export function buildNote(n: number, latest: Pick<WorkAttempt, 'n'> | null, comp
   const unmet = review?.criteria.filter(one => one.verdict === 'unmet').length ?? 0
   const gets = [...(review?.note.trim() ? ['your note'] : []), ...(unmet ? [unmet === 1 ? 'the criterion you marked not met' : `the ${unmet} criteria you marked not met`] : [])]
   return gets.length ? `The agent gets ${gets.join(' and ')}.` : `Starts attempt ${n}. Attempt ${latest.n} stays here.`
+}
+
+const LEFT_OUT = /^\[…\]\s*/
+
+export function writtenAbove({ question, above }: Pick<WorkAnswer, 'question' | 'above'>): { text: string; startsLater: boolean } | null {
+  if (!question || !above?.trim()) return null
+  const text = above.replace(LEFT_OUT, '').trim()
+  return text ? { text, startsLater: LEFT_OUT.test(above) } : null
 }

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { WorkAttempt, WorkCheck, WorkOrder } from '../../../../../shared/index.ts'
 import { changedSince } from './changed.ts'
 import { createRequests } from './requests.ts'
-import { buildNote, gist, stateOf } from './words.ts'
+import { buildNote, gist, stateOf, writtenAbove } from './words.ts'
 
 const review = (note: string, unmet: number) => ({ note, criteria: [{ id: 'a', verdict: 'met' as const }, ...Array.from({ length: unmet }, (_, i) => ({ id: `u${i}`, verdict: 'unmet' as const }))] })
 
@@ -61,4 +61,13 @@ test('an attempt was built from an earlier text once the title, scope, criteria 
   assert.equal(changedSince({ ...order, criteria: [{ id: 'c1', text: 'Two' }] }, attempt, null), true)
   assert.equal(changedSince({ ...order, body: [{ id: 'b1', type: 'p', text: 'Build more' }] }, attempt, { body }), true)
   assert.equal(changedSince({ ...order, body: [{ id: 'b1', type: 'p', text: 'Build more' }] }, attempt, null), false)
+})
+
+test('what the agent wrote above its question is kept word for word, says when its beginning is missing, and is nothing without a question', () => {
+  const question = 'Which one?'
+  assert.deepEqual(writtenAbove({ question, above: '1. `npm test`\n2. **Both**' }), { text: '1. `npm test`\n2. **Both**', startsLater: false })
+  assert.deepEqual(writtenAbove({ question, above: '[…] and the second one' }), { text: 'and the second one', startsLater: true })
+  assert.deepEqual(writtenAbove({ question, above: 'It holds […] in the middle' }), { text: 'It holds […] in the middle', startsLater: false })
+  for (const above of [undefined, '', ' \n', '[…] ']) assert.equal(writtenAbove({ question, ...(above !== undefined && { above }) }), null)
+  assert.equal(writtenAbove({ question: '', above: 'Something' }), null)
 })
