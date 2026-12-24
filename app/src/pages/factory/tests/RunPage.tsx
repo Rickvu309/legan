@@ -8,11 +8,13 @@ import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { recordMenu, useCopyKeys } from '../kit/recordMenu.ts'
 import { Title, archiveRecord } from '../kit/RecordPage.tsx'
+import { reviewPath } from '../review/paths.ts'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits } from '../kit/useEdits.ts'
 import { Pager } from './Pager.tsx'
 import { CASES, TestTools } from './TestTools.tsx'
 import { CountsBar, RESULT, Standing, RunTag, TO_CONFIRM, confirmText, countsText, doneText, shownLabel, type Shown } from './marks.tsx'
+import { attemptName } from './attempts.ts'
 import { asRecorded, STATUSES, casesIn, countsOf, csvOf, nextToTest, passesToConfirm, readyAgain, resultIn, runState, toConfirmIn, totalOf, waitingFor, whenOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
@@ -125,7 +127,9 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     })
     if (sure) editRecord('testRuns', run.id, { completedAt: nowISO(), completedBy: getState().session.me })
   }
-  const again = () => openNewTestRun({ project: run.project, cases: rows.filter(row => row.result?.status !== 'passed').map(row => row.id) })
+  const again = () => openNewTestRun({ project: run.project, attempt: run.attempt, cases: rows.filter(row => row.result?.status !== 'passed').map(row => row.id) })
+  const attempt = useStore(s => run.attempt ? s.workAttempts?.find(one => one.id === run.attempt) : undefined)
+  const built = attempt && orders.get(attempt.order)
   const nameOf = (id: string) => people.find(one => one.id === id)?.name ?? ''
   const back = () => navigate(runPath(run))
 
@@ -150,6 +154,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
         </div>
         <div className="tst-run-facts">
           <RunTag state={state} again={rows.some(row => row.again)} />
+          {attempt && built && <a className="tst-attempt" href={hrefTo(reviewPath(built.key, attempt.n))}>{attemptName({ key: built.key, n: attempt.n })}</a>}
           <CountsBar counts={counts} />
           <span className="tst-run-done">{doneText(counts)}</span>
           <ul className="tst-counts">

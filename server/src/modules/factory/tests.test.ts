@@ -288,7 +288,7 @@ async function delivered() {
   const { requirement, blueprint } = await t.workOrder(an)
   const repository = 'github.com/kestrel/client-portal'
   const save = (fact: Parameters<typeof t.orders.record>[2]) => t.inTx(tx => t.orders.record(tx, an.accountId, fact))
-  const deliver = async (n: number, state: PullRequest['state'], of = blueprint.id): Promise<string> => {
+  const deliver = async (n: number, state: PullRequest['state'], of = blueprint.id, head: string | null = 'abc'): Promise<string> => {
     const { body: { workOrder: { id } } } = await t.call<{ workOrder: WorkOrder }>(an, 'POST', '/factory/work-orders', {
       requestId: `order-${n}`, project: 'portal', blueprint: of, title: `Part ${n}`, body: [{ id: 'b1', type: 'p', text: 'Build it.' }], criteria: [{ id: 'c1', text: 'It works.' }], repository,
     })
@@ -297,7 +297,8 @@ async function delivered() {
     const attempt: WorkAttempt = {
       id: `att-${n}`, order: order.id, project: order.project, n: 1, run: `run-${n}`, session: `wo-${id}`, state: 'done', title, outOfScope, criteria, pins, repository,
       target: { machine: 'm1', machineName: 'Studio', account: 'a1', accountLabel: 'Claude', accountMachine: 'm1', accountMachineName: 'Studio', agent: 'claude', model: null },
-      checks: [], feedback: [], builtOn: null, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: AT, endedAt: AT,
+      checks: [], feedback: [], builtOn: null,
+      evidence: { repository, base: 'base', head, branch: `legan/${n}`, files: [], patch: null, patchTruncated: false, redacted: false, checks: [] }, summary: null, error: null, reason: null, review: null, startedAt: AT, endedAt: AT,
     }
     const review: WorkReview = { id: `rev-${n}`, order: id, attempt: attempt.id, n: 1, decision: 'accepted', findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: AT, by: 'me' }
     const delivery: WorkDelivery = {
@@ -319,12 +320,14 @@ async function delivered() {
   return { t, an, deliver, fix }
 }
 
-test('a test run names an attempt only with the work order it belongs to, and a browser can’t change either', async () => {
+test('a test run names an attempt only with the work order it belongs to and only when it left a commit, and a browser can’t change either', async () => {
   const { t, an, deliver } = await delivered()
   const [one, two] = [await deliver(57, 'open'), await deliver(58, 'open')]
   const { body: { testCase } } = await t.call<{ testCase: TestCase }>(an, 'POST', '/factory/test-cases', { requestId: 'case', project: 'portal', title: 'It works' })
   const run = (requestId: string, extra: object) => t.call<{ testRun: TestRun }>(an, 'POST', '/factory/test-runs', { requestId, project: 'portal', title: 'Release 1', cases: [testCase.id], ...extra })
   for (const [n, extra] of [{ attempt: 'att-57' }, { workOrder: one }, { attempt: 'att-57', workOrder: two }, { attempt: 'att-99', workOrder: one }].entries()) assert.equal((await run(`wrong-${n}`, extra)).body.error?.code, 'attempt_not_found')
+  const empty = await deliver(60, 'open', undefined, null)
+  assert.equal((await run('empty', { attempt: 'att-60', workOrder: empty })).body.error?.code, 'attempt_without_commit')
   const { body: { testRun } } = await run('right', { attempt: 'att-57', workOrder: one })
   assert.deepEqual([testRun.attempt, testRun.workOrder], ['att-57', one])
   assert.equal((await t.sync(an, { mutationId: 'swap', collection: 'testRuns', id: testRun.id, op: 'patch', data: { attempt: 'att-58' } }))?.status, 'refused')
