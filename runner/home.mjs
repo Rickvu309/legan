@@ -192,7 +192,7 @@ function replay(text) {
   return { ...meta, seq, pending, ...(built && { built }) }
 }
 
-function writePrivate(file, value) {
+export function writePrivate(file, value) {
   writeText(file, JSON.stringify(value, null, 2) + '\n')
 }
 

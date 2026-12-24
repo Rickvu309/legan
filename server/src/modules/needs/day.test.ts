@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calendarIn, zoneOf } from './day.ts'
+import { calendarIn, knownZone, zoneOf } from './day.ts'
 
 const at = (value: string) => new Date(value)
 
@@ -22,5 +22,6 @@ test('a zone is a zone name, a label from Settings, or UTC', () => {
   assert.equal(zoneOf('Asia/Bangkok'), 'Asia/Bangkok')
   assert.equal(zoneOf('Ho Chi Minh City (GMT+7)'), 'Asia/Ho_Chi_Minh')
   assert.equal(zoneOf('New York (GMT-5)'), 'America/New_York')
-  for (const value of ['', '  ', undefined, null, 7, 'Atlantis (GMT+1)']) assert.equal(zoneOf(value), 'UTC')
+  for (const value of ['', '  ', undefined, null, 7, 'Atlantis (GMT+1)']) assert.deepEqual([zoneOf(value), knownZone(value)], ['UTC', null])
+  assert.equal(knownZone('UTC'), 'UTC')
 })

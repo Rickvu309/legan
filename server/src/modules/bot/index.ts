@@ -1,8 +1,15 @@
-import { HttpError, type AccountId, type Module, type Queryable } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
+import { needs } from '../needs/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { answer, byRef, card, holdBack, join, place, readPage, record, sent, type Answered, type EntryFile, type NewCard, type NewEntry } from './entries.ts'
+import { readNeeds, type NeedsReader } from './needs.ts'
+import { createVoice, type Speak } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
+
+type Parts = { needs: NeedsReader; speak: Speak; stopWork: StopWork }
 
 export type BotHandle = {
   record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string>
@@ -13,6 +20,9 @@ export type BotHandle = {
   holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
   byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null>
+  connect(parts: Partial<Parts>): void
+  isCommand(typed: string): boolean
+  command(tx: Tx, accountId: AccountId, key: string): Promise<void>
 }
 
 export const bot: Module<BotHandle> = {
@@ -20,6 +30,11 @@ export const bot: Module<BotHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const signedIn = use(identity)
+    const { db } = platform
+    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds(use(needs), use(workspace)) }
+    const voice = createVoice(platform, () => parts.speak ?? null)
+    const commands = createCommands({ platform, voice, needs: () => parts.needs, stopWork: () => parts.stopWork ?? null })
+
     return {
       record,
       join,
@@ -29,9 +44,19 @@ export const bot: Module<BotHandle> = {
       holdBack,
       answer,
       byRef,
+      connect(more) {
+        Object.assign(parts, more)
+      },
+      isCommand: typed => commandIn(typed) !== null,
+      async command(tx, accountId, key) {
+        const { rows } = await tx.query<{ id: string; channel: string; text: string | null }>("select id, channel, text from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
+        const message = rows[0]
+        const command = commandIn(message?.text ?? '')
+        if (message && command) await commands.run(tx, accountId, command, message)
+      },
       routes(app) {
         app.get('/bot/history', async ctx => {
-          const page = await readPage(platform.db, await signedIn.requireAccount(ctx), ctx.req.query('before') ?? null)
+          const page = await readPage(db, await signedIn.requireAccount(ctx), ctx.req.query('before') ?? null)
           if (!page) throw new HttpError(400, 'invalid_cursor', 'That place in the conversation is not known.')
           return ctx.json(page)
         })
