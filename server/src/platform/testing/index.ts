@@ -35,6 +35,7 @@ export type TestPlatform = Platform & {
   logs: Array<Record<string, unknown>>
   database: string
   mayBuild(accountId: string, may?: boolean): void
+  mayTryWindows(accountId: string): void
   close(): Promise<void>
 }
 
@@ -216,6 +217,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   }
 
   const builders = new Set<string>()
+  const windowsTries = new Set<string>()
   const config: Config = {
     databaseUrl: new Secret(s.url(database)),
     port: 0,
@@ -224,6 +226,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
     ownOrigins: [TEST_SITE_ORIGIN, ...[options.taskOrigin, options.factoryOrigin].filter(origin => origin !== undefined)],
     factoryBuilders: builders,
+    windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,
@@ -266,6 +269,9 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     mayBuild(accountId, may = true) {
       if (may) builders.add(accountId)
       else builders.delete(accountId)
+    },
+    mayTryWindows(accountId) {
+      windowsTries.add(accountId)
     },
     async close() {
       if (closed) return

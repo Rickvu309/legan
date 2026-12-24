@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loadConfig } from './index.ts'
+import { loadConfig, type Config } from './index.ts'
 
 const base = { DATABASE_URL: 'postgres://legan@127.0.0.1/legan', SITE_ORIGIN: 'https://legan.app' }
 const SHA = '0123456789abcdef0123456789abcdef01234567'
@@ -66,11 +66,13 @@ test('new decks come from the new engine unless the setting says off, and a miss
   assert.throws(() => loadConfig({ ...base, DECK_ENGINE: 'Off' }), /DECK_ENGINE/)
 })
 
-test('the workspaces that may build are the ids in FACTORY_BUILDERS, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
+test('the workspaces that may build, and those that may try Windows, are the ids in their setting, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
   const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
-  for (const none of [undefined, '', ' ', ',']) assert.deepEqual([...loadConfig({ ...base, FACTORY_BUILDERS: none }).factoryBuilders], [])
-  assert.deepEqual([...loadConfig({ ...base, FACTORY_BUILDERS: ` ${one}, ${two},${one}` }).factoryBuilders], [one, two])
-  for (const wrong of ['owner@example.com', '*', `${one} ${two}`, `${one};${two}`]) {
-    assert.throws(() => loadConfig({ ...base, FACTORY_BUILDERS: wrong }), (error: Error) => /FACTORY_BUILDERS: must be workspace ids/.test(error.message) && !error.message.includes(wrong))
+  for (const [name, read] of [['FACTORY_BUILDERS', (config: Config) => config.factoryBuilders], ['WINDOWS_TRIES', (config: Config) => config.windowsTries]] as const) {
+    for (const none of [undefined, '', ' ', ',']) assert.deepEqual([...read(loadConfig({ ...base, [name]: none }))], [])
+    assert.deepEqual([...read(loadConfig({ ...base, [name]: ` ${one}, ${two},${one}` }))], [one, two])
+    for (const wrong of ['owner@example.com', '*', `${one} ${two}`, `${one};${two}`]) {
+      assert.throws(() => loadConfig({ ...base, [name]: wrong }), (error: Error) => error.message.includes(`${name}: must be workspace ids`) && !error.message.includes(wrong))
+    }
   }
 })

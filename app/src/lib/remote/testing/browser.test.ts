@@ -182,6 +182,7 @@ export class Browser {
     const { storage, copies } = this.at(origin)
     return [...[...storage.keys()].filter(key => key.startsWith('legan.drafts.') && key.includes(ACCOUNT)), ...[...copies.keys()].filter(key => key === ACCOUNT).map(() => 'workspace copy')]
   }
+  texts = (origin = HOME): string => [...this.at(origin).storage].filter(([key]) => key.startsWith('legan.drafts.')).map(([, text]) => text).join('\n')
   signedInAt = 0
   account = ACCOUNT
   signInAgain(account = ACCOUNT) {
@@ -550,7 +551,7 @@ test('two pages of the test browser are two copies of the app on one device', as
   await browser.clock.run(3000)
   assert.ok(one.type('message', 'typed') && one.started && two.started)
   await browser.clock.run(400)
-  assert.match(String(browser.storage.get(`legan.drafts.${ACCOUNT}`)), /typed/)
-  assert.equal(browser.locks.held.length, 4)
+  assert.match(browser.texts(), /typed/)
+  assert.equal(browser.locks.held.length, 6)
   assert.deepEqual([one.leaving, two.leaving], [null, null])
 })

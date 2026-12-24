@@ -61,7 +61,7 @@ New work uses these unless you pick others when you start it. Requests you send 
 Legan starts the agent inside the task's own folder on your computer, `.legan/tasks`, and limits what it can use:
 
 - **Claude Code** gets tools to read, write and search files, to search the web and open web pages, and to keep a to-do list. It gets no shell, so it cannot run commands, and no other tools or MCP servers.
-- **Codex** runs in its `workspace-write` sandbox, which lets it change files in the task folder and blocks changes to your other files. On Windows and Linux, Legan checks that the sandbox works before it gives Codex any work.
+- **Codex** runs in its `workspace-write` sandbox, which lets it change files in the task folder and blocks changes to your other files. On Linux, Legan checks that the sandbox works before it gives Codex any work.
 
 The **What Legan may do** section on the **Computers** page sums this up. For what leaves your computer, see [What runs where](/your-computer/what-runs-where).
 
