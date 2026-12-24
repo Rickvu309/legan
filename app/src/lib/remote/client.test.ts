@@ -6509,6 +6509,41 @@ test('nothing is stored after the saver has stopped, also when a late answer end
   b.client.stop()
 })
 
+for (const [what, texts] of [['the text an unanswered save carries', ['X']], ['newer text than an unanswered save carries', ['X', 'Y']], ['text brought back with undo to what an unanswered save carries', ['X', 'Y', 'X']]] as const) for (const stopped of [true, false]) {
+  test(`a page that closes ${stopped ? 'after its saver has stopped neither stores nor sends' : 'while its saver runs stores'} ${what}`, async () => {
+    const { route, storage, a, b, speak, type } = await twoTabs()
+    a.saver.stop()
+    const slow = slowSaves(route)
+    const answer = deferred()
+    slow.gate.after = answer
+    let asked = 0
+    const api: Route['api'] = { documents: { save: (...args) => {
+      asked++
+      return slow.api.documents.save(...args)
+    } } }
+    const saver = createSaver({ client: a.client, api, ...timerQueue(), storage, account: 'acct_1', now: () => 1 })
+    await speak()
+    await type(a, [texts[0]])
+    const saving = saver.save('d')
+    await ticks()
+    for (const text of texts.slice(1)) await type(a, [text])
+    assert.deepEqual([asked, a.client.held('documents', 'd') === null], [1, texts.length === 3])
+    if (stopped) saver.stop()
+    storage.removeItem(DRAFTS)
+    void saver.hide()
+    const kept = slots(storage)
+    answer.resolve()
+    await saving
+    await ticks()
+    assert.equal(kept.length, stopped ? 0 : 1)
+    if (stopped) assert.deepEqual([asked, storage.getItem(DRAFTS)], [1, null])
+    saver.stop()
+    a.client.stop()
+    b.saver.stop()
+    b.client.stop()
+  })
+}
+
 function dice(seed: number) {
   let a = seed * 2_654_435_761 >>> 0
   const next = () => {
@@ -6642,10 +6677,12 @@ async function playUndo(seed: number, trouble: boolean, ending: 'logout' | 'clos
       return setItem(key, value)
     }
     while (waiting.length) {
+      if (roll.chance(0.3)) void gone.saver.hide(roll.chance(0.5))
       await gone.timers.pass(roll.below(2000))
       waiting.splice(roll.below(waiting.length), 1)[0]!.resolve()
       await ticks(3)
     }
+    void gone.saver.hide()
     await gone.timers.pass(AFTER_ALL_DELAYS_MS)
     if (ending === 'logout') stored.push(...[...gone.storage.map.keys()].filter(key => key.includes('acct_1')))
     calm = true

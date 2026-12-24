@@ -82,6 +82,53 @@ test('a session that only ran out keeps the text and drops the workspace copy', 
   assert.equal([...browser.storage].filter(([key, value]) => key.startsWith('legan.drafts.changes.') && value.includes('title in')).length, 2)
 })
 
+for (const givenUp of [true, false]) test(`document text ${givenUp ? 'given up at a logout is stored and sent by nobody' : 'nobody gave up comes back'}, however long the old page takes to clear up`, async () => {
+  for (const slow of [60, 120, 220]) {
+    const browser = new Browser()
+    const saves: string[] = []
+    browser.net = (path, _method, page) => {
+      if (path.endsWith('/save')) {
+        saves.push(page.id)
+        return { before: 90_000 }
+      }
+      return path === '/auth/sign-out' ? { before: 5, after: 400 } : null
+    }
+    const a = await browser.open()
+    await browser.clock.run(3000)
+    a.type('document', 'typed')
+    await browser.clock.run(3000)
+    void a.logOut()
+    await browser.clock.run(6000)
+    assert.equal(a.leaving?.state, 'asking')
+    const from = saves.length
+    browser.over = true
+    if (givenUp) a.lose()
+    else {
+      a.stay()
+      await browser.clock.run(20)
+      a.type('slide', 'renamed')
+      a.leaveField()
+    }
+    const { set } = browser.storage
+    const stored: string[] = []
+    await browser.clock.run(2000, () => a.closed || browser.sessionsEnded > 0 || browser.storage.has('legan.left.acct_1'))
+    await browser.clock.run(20)
+    browser.storage.set = function (key, value) {
+      if (key.startsWith('legan.drafts.') && value.includes('typed')) stored.push(key)
+      return set.call(this, key, value)
+    }
+    browser.signInAgain()
+    const b = await browser.open()
+    for (let i = 0; i < 40 && !a.closed; i++) {
+      await browser.clock.run(10)
+      if (i === 20 || i === 30) for (let n = 0; n < slow; n++) browser.transact(b, () => {})
+    }
+    await browser.clock.run(10_000)
+    assert.ok(a.closed && b.started && !b.closed)
+    assert.deepEqual([stored.length > 0, saves.length > from, browser.kept('typed')], givenUp ? [false, false, false] : [true, true, true], `clears up for ${slow} steps`)
+  }
+})
+
 test('two tabs that log out at the same moment both end on the sign-in page', async () => {
   for (const gap of [0, 1, 3, 10, 25]) {
     const { browser, a, b } = await twoTabs()
