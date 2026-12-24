@@ -13,7 +13,7 @@ import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { isBehind, LATEST_RUNNER_VERSION, TRIES_CHECKS_FROM } from './install.ts'
+import { CHECKS_BUILDS_FROM, isBehind, LATEST_RUNNER_VERSION, TRIES_CHECKS_FROM } from './install.ts'
 import { createLeft } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
@@ -73,8 +73,8 @@ export type MachinesHandle = {
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
-  checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string }): Promise<WorkBlock | null>
-  triesChecks(version: string | null): boolean
+  checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
+  triesChecks(version: string | null, built: boolean): boolean
   onChange(handler: ChangeHandler): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
@@ -332,11 +332,11 @@ export const machines: Module<MachinesHandle> = {
         const now = await records.get(accountId, 'agentAccounts', ask.account, { tx })
         return targetFor(ask, computers, now ? accountOf(now) : null)
       },
-      async checksBlock(tx, accountId, { machine, repository }) {
+      async checksBlock(tx, accountId, { machine, repository, built = false }) {
         const [computer] = await store.hold(tx, accountId, [machine])
-        return checksBlock(computer ?? null, repository)
+        return checksBlock(computer ?? null, repository, built)
       },
-      triesChecks: version => version !== null && !isBehind(version, TRIES_CHECKS_FROM),
+      triesChecks: (version, built) => version !== null && !isBehind(version, built ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM),
       onChange: changed => void changeHandlers.push(changed),
       workSwitch(read) {
         switchedOff = read
