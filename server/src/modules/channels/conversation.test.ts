@@ -157,6 +157,8 @@ test('Telegram: only plain typed text is the person’s own', () => {
   assert.equal(origin({ text: 'Hello' }), 'own')
   assert.equal(origin({ text: 'See example.com', entities: [{ type: 'url', offset: 4, length: 11 }], link_preview_options: { is_disabled: true } }), 'own')
   assert.equal(origin({ text: 'Shorter', reply_to_message: { message_id: 5 } }), 'own')
+  assert.equal(origin({ text: 'Bold', entities: [{ type: 'bold', offset: 0, length: 4 }] }), 'own')
+  for (const type of ['blockquote', 'expandable_blockquote']) for (const length of [2, 5]) assert.equal(origin({ text: 'Hello', entities: [{ type, offset: 0, length }] }), 'outside', type)
   const file = { file_id: 'f', file_unique_id: 'u' }
   const outside: Array<Record<string, unknown>> = [
     { forward_origin: { type: 'hidden_user' } }, { external_reply: {} }, { quote: { text: 'x' } }, { via_bot: { id: 1 } }, { is_automatic_forward: true }, { story: {} }, { a_field_of_tomorrow: 1 }, { document: file }, { photo: [file] },
