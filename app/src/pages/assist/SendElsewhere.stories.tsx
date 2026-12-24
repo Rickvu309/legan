@@ -172,7 +172,7 @@ let starts: Input[] = []
 let answer: () => Promise<unknown> = never
 const down = () => Promise.reject(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
 const started = async () => ({ id: 'run-send-unsent', state: 'queued' })
-const accounts = () => update(s => ({ computers: [STUDIO, OFFICE], aiSources: [GATEWAY], agentAccounts: ACCOUNTS, computer: { ...s.computer, agent: 'claude', machine: STUDIO.id } }))
+const accounts = () => update(s => ({ computers: [STUDIO, OFFICE], aiSources: [GATEWAY], agentAccounts: ACCOUNTS, computer: { ...s.computer, agent: 'claude', machine: STUDIO.id, models: { claude: 'opus' } } }))
 
 const unsent = (name: string, play: Story['play']): Story => ({
   ...page('/workbench', {
@@ -214,7 +214,7 @@ async function sendOn(canvasElement: HTMLElement, name: RegExp) {
 }
 
 const went = ({ message, agent, machineId, pick }: Input) => [message, agent, machineId, pick]
-const TO_SECOND = [ASK, 'claude', OFFICE.id, { source: SECOND }]
+const TO_SECOND = [ASK, 'claude', OFFICE.id, { source: SECOND, model: 'opus' }]
 
 const arrived = (state: 'queued' | 'running') => update(s => ({
   agentSessions: [{

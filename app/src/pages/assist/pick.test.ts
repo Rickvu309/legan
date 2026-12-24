@@ -48,16 +48,25 @@ const start: Parameters<typeof sentTo>[0] & { message: string } = { requestId: '
 const to = { agent: 'claude', computer: { id: 'office' }, ownModel: false } as Parameters<typeof sentTo>[2]
 
 test('a start that was not sent goes to the account the person picks as a new request, with its text', () => {
-  assert.deepEqual(sentTo(start, 'claude/mark/2', to, 'req-2'), { requestId: 'req-2', agent: 'claude', model: null, machineId: 'office', message: 'Count', pick: { source: 'claude/mark/2' } })
-  assert.equal(sentTo(start, 'codex/mark/4', { ...to!, agent: 'codex' }, 'req-2').agent, 'codex')
-  assert.deepEqual(sentTo(start, 'claude/mark/gone', undefined, 'req-2').pick, { source: 'claude/mark/gone' })
+  assert.deepEqual(sentTo(start, 'claude/mark/2', to, {}, 'req-2'), { requestId: 'req-2', agent: 'claude', model: null, machineId: 'office', message: 'Count', pick: { source: 'claude/mark/2' } })
+  assert.equal(sentTo(start, 'codex/mark/4', { ...to!, agent: 'codex' }, {}, 'req-2').agent, 'codex')
+  assert.deepEqual(sentTo(start, 'claude/mark/gone', undefined, {}, 'req-2').pick, { source: 'claude/mark/gone' })
 })
 
 test('the same account picked twice stays the same request, and a model the person chose goes along only within its program', () => {
   const picked: typeof start = { ...start, pick: { agent: 'claude', model: 'haiku', machine: 'studio' } }
-  const moved = sentTo(picked, 'claude/mark/2', to, 'req-2')
+  const moved = sentTo(picked, 'claude/mark/2', to, {}, 'req-2')
   assert.deepEqual(moved.pick, { source: 'claude/mark/2', model: 'haiku' })
-  assert.equal(sentTo(moved, 'claude/mark/2', to, 'req-3'), moved)
-  assert.deepEqual(sentTo(picked, 'codex/mark/4', { ...to!, agent: 'codex' }, 'req-2').pick, { source: 'codex/mark/4' })
-  assert.deepEqual(sentTo(picked, 'asrc_one/1', { ...to!, ownModel: true }, 'req-2').pick, { source: 'asrc_one/1' })
+  assert.equal(sentTo(moved, 'claude/mark/2', to, {}, 'req-3'), moved)
+  assert.deepEqual(sentTo(picked, 'codex/mark/4', { ...to!, agent: 'codex' }, {}, 'req-2').pick, { source: 'codex/mark/4' })
+  assert.deepEqual(sentTo(picked, 'asrc_one/1', { ...to!, ownModel: true }, usual, 'req-2').pick, { source: 'asrc_one/1' })
+})
+
+const usual = { claude: 'opus', codex: 'gpt-6-luna' }
+
+test('a start sent to another account takes the person’s own model for that program, as a waiting job that moves does', () => {
+  assert.deepEqual(sentTo(start, 'claude/mark/2', to, usual, 'req-2').pick, { source: 'claude/mark/2', model: 'opus' })
+  assert.deepEqual(sentTo({ ...start, pick: { agent: 'claude', model: 'haiku' } }, 'claude/mark/2', to, usual, 'req-2').pick, { source: 'claude/mark/2', model: 'haiku' })
+  const other = sentTo({ ...start, pick: { agent: 'claude', model: 'haiku' } }, 'codex/mark/4', { ...to!, agent: 'codex' }, usual, 'req-2')
+  assert.deepEqual([other.agent, other.model, other.pick], ['codex', 'gpt-6-luna', { source: 'codex/mark/4', model: 'gpt-6-luna' }])
 })

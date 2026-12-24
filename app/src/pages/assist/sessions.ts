@@ -372,7 +372,7 @@ function withReplyAdded(input: StartInput, { text, quote = null, sources = [], f
   }
 }
 
-const movedTo = (input: StartInput, source: string): StartInput => sentTo(input, source, accountsOf(getState()).find(one => one.source === source), newRequestId())
+const movedTo = (input: StartInput, source: string): StartInput => sentTo(input, source, accountsOf(getState()).find(one => one.source === source), getState().computer?.models ?? {}, newRequestId())
 
 export function retryStart(id: string, reply?: Reply, source: string | null = null): Promise<RunReply | boolean> | undefined {
   const stopped = heldBack(id)

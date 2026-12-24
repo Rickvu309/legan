@@ -23,9 +23,10 @@ export const modelStill = (target: Parameters<typeof modelsOf>[0], agent: AgentI
 
 type Sendable = { requestId: string; agent: AgentId; model: string | null; machineId: string; pick?: SourcePick }
 
-export function sentTo<Input extends Sendable>(input: Input, source: string, to: Pick<Account, 'agent' | 'computer' | 'ownModel'> | undefined, requestId: string): Input {
+export function sentTo<Input extends Sendable>(input: Input, source: string, to: Pick<Account, 'agent' | 'computer' | 'ownModel'> | undefined, usual: Partial<Record<string, string>>, requestId: string): Input {
   if (input.pick?.source === source) return input
   const agent = to?.agent ?? input.agent
-  const model = agent === input.agent && !to?.ownModel ? input.pick?.model ?? null : null
+  const chosen = agent === input.agent ? input.pick?.model : null
+  const model = to?.ownModel ? null : chosen ?? usual[agent] ?? null
   return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { source, ...(model && { model }) } }
 }
