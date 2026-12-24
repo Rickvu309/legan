@@ -63,6 +63,7 @@ export const factory: Module<FactoryHandle> = {
       buildGate: createBuildGate(platform),
     }
     context.machines.workSwitch(createSwitch(records))
+    context.machines.buildGate(context.buildGate)
     context.runs.workGrants(context.machines.grants)
     context.runs.buildGate(context.buildGate)
     const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createSuggestionLane, createAgentLane].map((create): Lane => create(context))

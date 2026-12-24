@@ -89,6 +89,7 @@ type ComputersAt = {
   may?: readonly { label: string; description: string; allowed: boolean }[]
   show?: string | undefined
   ready?: (computer: string | null) => ReactNode
+  mayBuild?: boolean | null
 }
 
 type Actions = {

@@ -353,6 +353,7 @@ export type DetectedAccount = {
   label: string
   fingerprint: string | null
   expiresAt: string | null
+  refused?: boolean | undefined
 }
 
 export type AgentAccount = {
