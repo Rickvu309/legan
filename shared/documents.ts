@@ -111,6 +111,8 @@ export type Doc = {
   autoTitle?: boolean
   pinned?: boolean
   draft?: boolean
+  sample?: true
+  outside?: boolean
   visibility?: string
   team?: string | null
   project?: string | null
@@ -147,6 +149,10 @@ export type Doc = {
 
 export type DocumentVersionReason = 'saved' | 'conflict' | 'agent' | 'agent_not_applied' | 'restore'
 
+export type VersionCheck = { says: string; where: string; source: string; quote: string }
+
+export type VersionChecks = { ran: false } | { ran: true; entries: VersionCheck[] }
+
 export type DocumentVersion = {
   id: string
   document: string
@@ -161,6 +167,7 @@ export type DocumentVersion = {
   kept: boolean
   why?: string | null
   unchecked?: boolean
+  checks?: VersionChecks | null
   title: string
   bytes: number
   at: string
@@ -296,6 +303,7 @@ export type HomeDocumentView = {
   viewed?: boolean
   parents?: boolean
   recentHidden?: boolean
+  startHidden?: boolean
 }
 
 export type DocumentSurfaceView = 'reading' | 'layout'

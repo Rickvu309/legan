@@ -75,7 +75,7 @@ test('a draft whose first upload fails is sent again, still as it was when the c
 })
 
 test('a draft that can not be saved never shows as being checked', async t => {
-  const { backend, start, home } = await setup(t, { backend: { cutUploads: 2 } })
+  const { backend, start, home } = await setup(t, { backend: { cutDraft: 'report.md' } })
   const { lines } = start({ retryMs: [50] })
   const run = backend.queueRun({ prompt: '[check] [hold]', folder: 'check-unsaved' })
   await eventually(() => lines.some(line => /couldn't keep the draft/.test(line)), 'the runner to give the draft up')
@@ -142,6 +142,7 @@ test('a deck’s check shows as its own step, and a stop sends only the note, ev
   await backend.settled(first.id)
   const run = backend.queueRun({ prompt: '[check] [deck]', folder: 'check-deck', streams: STREAMS })
   await said(backend, run.id, 'Correcting.')
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'step' && e.id === 'c1'), 10000, 'the check on screen')
   backend.askStop(run.id)
   await backend.settled(run.id)
   assert.equal(run.status, 'stopped')
@@ -193,13 +194,12 @@ test('slides checked after a report in one run get their own time, and a stop st
 
 test('a report checked after the slides never shows as being checked when it could not be sent', async t => {
   const { backend, start } = await setup(t, { backend: { cutDraft: 'report.md' } })
-  start({ retryMs: [50] })
+  const { lines } = start({ retryMs: [50] })
   const run = backend.queueRun({ prompt: '[check] [deck] [then-report]', folder: 'check-report-lost' })
-  await said(backend, run.id, 'Checking report.')
-  await new Promise(done => setTimeout(done, 700))
-  assert.deepEqual(backend.events(run.id).filter(e => e.type === 'step' && e.label.startsWith('Checking')).map(e => e.label), ['Checking the slides against your files'])
+  await eventually(() => lines.some(line => /couldn't keep the draft/.test(line)), 'the runner to give the report up')
   backend.askStop(run.id)
   await backend.settled(run.id)
+  assert.deepEqual(backend.events(run.id).filter(e => e.type === 'step' && e.label.startsWith('Checking')).map(e => e.label), ['Checking the slides against your files'])
 })
 
 test('the slides’ check never sends a report that is only half written, and always tells the server the slides are complete', async t => {

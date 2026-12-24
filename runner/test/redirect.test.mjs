@@ -23,7 +23,7 @@ async function otherHost(t) {
   return { heard, url: `http://127.0.0.1:${server.address().port}` }
 }
 
-const redirected = (backend, route) => backend.redirect.sent.filter(sent => sent === route).length
+const redirected = (backend, route) => backend.stranger.sent.filter(sent => sent === route).length
 
 function command({ home, commands }, args, env = {}) {
   const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -38,7 +38,7 @@ for (const status of CODES) {
     const other = await otherHost(t)
     const file = join(dir, 'report.md')
     writeFileSync(file, 'numbers')
-    backend.redirect.now = { status, to: other.url, only: /./ }
+    backend.stranger.now = { status, to: other.url, only: /./ }
     const api = createApi(config)
     const requests = {
       pair: () => createApi({ server: config.server }).pair({ code: 'ABCD2345', name: 'x', os: 'y', previousToken: config.token }),
@@ -60,9 +60,9 @@ for (const status of CODES) {
         return true
       })
     }
-    assert.equal(backend.redirect.sent.length, Object.keys(requests).length)
+    assert.equal(backend.stranger.sent.length, Object.keys(requests).length)
     assert.deepEqual(other.heard, [])
-    backend.redirect.now = null
+    backend.stranger.now = null
     assert.equal((await api.me()).machineId, config.machineId)
     backend.revoke()
     await assert.rejects(api.me(), Revoked)
@@ -74,12 +74,12 @@ for (const status of CODES) {
     const { lines, ended } = start({ retryMs: Array(100).fill(100) })
     const run = backend.queueRun({ prompt: '[linger]', folder: 'away-1' })
     await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'started')
-    backend.redirect.now = { status, to: other.url, only: /./ }
+    backend.stranger.now = { status, to: other.url, only: /./ }
     writeFileSync(join(home.tasks, 'away-1/.release'), '')
     for (const route of ['POST /api/runner/poll', 'POST /api/runner/runs/:/events', 'POST /api/runner/runs/:/artifacts']) {
       await backend.until(() => redirected(backend, route) >= 2, WIDE, `${route} to be redirected twice`)
     }
-    backend.redirect.now = null
+    backend.stranger.now = null
     await backend.settled(run.id)
     assert.equal(run.status, 'done', backend.events(run.id).at(-1).error)
     assert.deepEqual(run.uploads.map(u => u.path), ['late-1.md'])
@@ -97,7 +97,7 @@ test('the background service keeps its key through redirects, takes work again b
   const ctx = await setup(t)
   const { backend, home, config } = ctx
   const other = await otherHost(t)
-  backend.redirect.now = { status: 302, to: other.url, only: /./ }
+  backend.stranger.now = { status: 302, to: other.url, only: /./ }
   const service = command(ctx, ['service'])
   t.after(() => service.child.kill('SIGKILL'))
   await backend.until(() => redirected(backend, 'POST /api/runner/poll') >= 2, WIDE, 'two redirected polls')
@@ -107,7 +107,7 @@ test('the background service keeps its key through redirects, takes work again b
   const saved = home.readConfig()
   assert.equal(existsSync(home.disconnected), false)
   assert.equal(saved.token, config.token)
-  backend.redirect.now = null
+  backend.stranger.now = null
   const run = backend.queueRun({ prompt: 'write a note', folder: 'service-1' })
   await backend.settled(run.id)
   assert.equal(run.status, 'done')
@@ -133,7 +133,7 @@ test('when the old address cannot be asked, pairing still succeeds and says what
   const ctx = await setup(t)
   const { backend, home, config } = ctx
   const other = await otherHost(t)
-  backend.redirect.now = { status: 302, to: other.url, only: /^DELETE/ }
+  backend.stranger.now = { status: 302, to: other.url, only: /^DELETE/ }
   const run = command(ctx, ['pair', '--server', backend.url.replace('127.0.0.1', 'localhost'), '--name', 'Again'], { LEGAN_CODE: backend.pairingCode() })
   assert.equal(await run.exited, 0, run.output())
   assert.match(run.output(), /Connected this computer to .* as “Again”/)

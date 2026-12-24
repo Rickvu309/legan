@@ -38,9 +38,11 @@ export function installOf(command) {
   const file = places.map(real).find(Boolean)
   if (!file) return []
   const [, scope] = /^(.*\/node_modules\/@[^/]+)\//.exec(file) ?? []
+  const packages = real(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages'))
+  if (packages && dirname(file) !== packages && holds(packages, file)) return [dirname(file)]
   return [scope ?? dirname(file)].filter(mayOpen)
 }
 
 export const toolHomes = () => Object.fromEntries(Object.entries(TOOL_HOMES).map(([name, folder]) => [name, join(homedir(), folder)]).filter(([, folder]) => existsSync(folder)))
 
-export const secretFiles = () => [...SECRET_PATHS.map(path => `~/${path}`), resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'), 'runner.json')]
+export const secretFiles = () => [...SECRET_PATHS.map(path => `~/${path}`), ...['runner.json', 'hub', 'hub-use.json', 'sources'].map(name => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'), name))]

@@ -6,11 +6,12 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 
 | Fact | Value |
 | --- | --- |
-| Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; run `node ci/ops.mjs backup`) |
+| Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; a timer runs `node ci/ops.mjs backup`, see section 4) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
 | Cloudflare Worker | `legan-web` on `legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
+| Lab Worker | `legan-lab` on `lab.legan.app` (custom domain), static assets from `site/dist-lab` and no Worker code, configured in `site/lab.wrangler.jsonc` |
 
 ## Tools
 
@@ -24,12 +25,17 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app`. Install commands and Telegram hooks use it | no |
 | `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. The second address the server accepts changes from, and the one that links in emails and Telegram messages open. When it is not set, it equals `SITE_ORIGIN` | no |
 | `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. The third address the server accepts changes from. When it is not set, nobody can save there | no |
+| `FACTORY_BUILDERS` | Set by hand on `api`: the ids of the workspaces that may build in the software factory, with commas between them. Not set or empty, nobody may build. A value that is not an id stops the server from starting. The server reads it when it starts, and a build that still waits for a workspace taken off the list is stopped. Never write the value in this repository | no |
+| `WINDOWS_TRIES` | Set by hand on `api`, only for a try by hand: the ids of the workspaces whose Windows computers get documents and chats, with commas between them. Not set or empty, no Windows computer gets them, and the work waits and says why. A value that is not an id stops the server from starting. The server reads it when it starts. The app goes on saying that no work starts on Windows. Never write the value in this repository | no |
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
 | `DECK_ENGINE` | `on` or `off`, in small letters; any other value stops the server from starting. When it is not set, the server's own default counts: `on`. `railway config apply` sets it to `on`. To go back, set it to `off` on `api` in Railway: the server restarts, new decks come from the old engine, and every deck stays readable. Change it in `.railway/railway.ts` too, or the next apply turns the engine on again | no |
+| `ROUTER` | `on` or `off`, in small letters; any other value stops the server from starting. `on`: one rule on the server decides which AI account and computer each job uses. `off`: the request decides, as before the rule, and a computer has no limit of jobs at once. When it is not set, the server's own default counts: `on`. `railway config apply` sets it to `on`. To go back, set it to `off` on `api` in Railway: the server restarts, and a job that already has a target keeps it. Change it in `.railway/railway.ts` too, or the next apply turns the rule on again | no |
 | `DECKS_WORKING`, `DECKS_AWAKE` | Defaults 4 and 8. How many deck calls run at once, and how many idle deck processes stay ready. Each process holds about 240 MB | no |
 | `DECK_MEMORY_MB` | Default 700. A deck process that passes it is ended, and the deck stays as it was before that call | no |
+| `HUB` | `off`, `list` or `on`; default `off`; any other value stops the server from starting. Who may turn a hub on or join one: nobody, the workspaces in `HUB_ACCOUNTS`, or everybody. Set it on `api` in Railway. Off also stops the computers that joined already, and `railway config apply` leaves it alone | no |
+| `HUB_ACCOUNTS` | Workspace ids (`acct_…`) with commas between them, read when `HUB` is `list`. Keep them out of the repository | no |
 | `PORT` | Set by Railway (default 8787) | no |
 | `RAILWAY_GIT_COMMIT_SHA` | Set by Railway from GitHub build | no |
 | `LEGAN_VERSION` | Set to deployed commit during deploy | no |
@@ -39,6 +45,9 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `MAIL_FROM` | Verified sender on `legan.app`, e.g. `Legan <sign-in@legan.app>` | no |
 | `CHANNELS_EMAIL_SECRET` | `openssl rand -hex 32`; shared with `legan-web` Worker for inbound email HMAC | yes |
 | `CHANNELS_TOKEN_KEY` | `openssl rand -base64 32`; seals Telegram bot tokens (AES-256-GCM; losing it invalidates connected bots) | yes |
+| `CHANNELS_WORK_PER_HOUR`, `CHANNELS_CHAT_TURNS_PER_HOUR` | Defaults 20 and 60. How many pieces of work, and how many chat turns, one account can start in an hour by email and Telegram. Messages above it wait | no |
+| `BOT_THREAD` | `off`, `list` or `on`; any other value stops the server from starting. Not set, it is `off`: a plain message on Telegram becomes a piece of work. `list` gives the conversation to the accounts in `BOT_THREAD_ACCOUNTS`, `on` to everyone. Set by hand on `api` | no |
+| `BOT_THREAD_ACCOUNTS` | Set by hand on `api`: the ids of the workspaces that have the conversation while `BOT_THREAD` is `list`, with commas between them. A value that is not an id stops the server from starting. Never write the value in this repository | no |
 | `TASK_EMAIL_DOMAIN` | Defaults to `in.legan.app` | no |
 | `TASK_EMAIL_FROM` | Verified sender on `TASK_EMAIL_DOMAIN`, e.g. `Legan <task@in.legan.app>` | no |
 | `LEGAN_LOOPBACK_PROXIES` | Never set in production. Tests set it to `on` to use proxies on loopback addresses. The server refuses to start with it unless `SITE_ORIGIN` and `TASK_ORIGIN` are localhost | no |
@@ -103,13 +112,61 @@ To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so
 
 The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
 
+## Open or close a page of the site
+
+Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `legal` is `/privacy` and `/terms`.
+
+- To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links, the links under the sign-in form and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
+- To take it back, change the line to `false` and deploy.
+- While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships.
+- A page with an unfilled place, such as `[OWNER: date]`, cannot be opened: the build stops and names it.
+- A part of a page can wait too: a `section` or `span` with `data-when="hub"` shows when `hub` is `true`. It is what Privacy and Terms say about a hub, so open it when somebody can have one.
+- `site/scripts/times.mjs` reads every time on the Privacy page from the code. A place such as `[LEG-373: days]` fills itself when that issue's file is on `main`.
+
+## Deploy the Lab
+
+The page at `lab.legan.app` deploys on its own. It never changes `legan.app`, and the deploy of `legan.app` never changes it. The build writes its own date after "Nothing to try yet, as of", so deploy the Lab whenever you deploy the docs.
+
+**Before the first deploy**, the word `lab` must be reserved on the live server (LEG-381), and nobody may open the address. A computer that asks too early can remember "not found" for 30 minutes. The deploy creates the name and its certificate, so wait until Cloudflare lists the custom domain as active before you open it.
+
+1. Use a clean checkout of green `main`. Run `bun install --frozen-lockfile --cwd app`. The build reads the tokens and icons there, but does not build the app.
+2. Write down the commit of the main site: `curl -s https://legan.app/version.json`.
+3. In `site/`, run `bun run deploy:lab`. It builds `dist-lab`, runs the Lab's unit test, then runs Wrangler with `--config lab.wrangler.jsonc`.
+4. Check the Lab: `curl -s https://lab.legan.app/version.json` names your commit with `"dirty":false`, `curl -sI https://lab.legan.app/` answers 200, and `curl -sI https://lab.legan.app/missing` answers 404.
+5. Check that `https://legan.app/version.json` still names the commit from step 2.
+6. Take the pictures on CI: `node ci/dev.mjs remote drive --site https://lab.legan.app 'width 390' 'open /' 'shot lab-390' 'width 1440' 'open /' 'shot lab-1440'`.
+
+To roll back, run `npx --yes wrangler@4.173.1 rollback --config lab.wrangler.jsonc` in `site/`. The first release has nothing to go back to: remove the custom domain from the `legan-lab` Worker in Cloudflare instead.
+
+To add an experiment, add an entry to `site/src/lab-entries.json` and deploy again. `site/scripts/lab.mjs` holds the fields and what each stage needs, and an entry that breaks them stops the build. The Lab's product names and addresses are in the same file.
+
 ## 3. Roll back
 
 Run `node ci/ops.mjs rollback --to <commit>`. Rollbacks fail closed if a destructive migration ran since the target commit; restore from backup instead (section 4.4).
 
 ## 4. Back up and restore
 
-Run `node ci/ops.mjs backup db` and `node ci/ops.mjs drill` (Railway Hobby has no automatic backups).
+Railway Hobby has no automatic backups. A timer on the build computer copies the files and the database into `~/legan-backups` every day, readable only by its owner. Run `node ci/ops.mjs backup check` before every release: it prints the age of the newest copy of each and fails when one is missing or older than two days. Nothing else tells you about a missed copy.
+
+- A copy gets its final name only when every file or the whole dump matches its hash. A failed one keeps `.partial` or `.mismatch` in its name, never counts as the newest, and goes after 7 days.
+- Each run first deletes every copy older than 30 days, also when the new copy then fails. The database volume keeps the newest 7 dumps, none older than 30 days. While no run happens at all, nothing is deleted.
+- Raw mail (`channels/email/`) is not copied. What a mail became is in the database and the account's files.
+- By hand: `node ci/ops.mjs backup db`, `node ci/ops.mjs backup files`, `node ci/ops.mjs backup check <files folder>` (every hash of one copy) and `node ci/ops.mjs drill`.
+
+### 4.1 Install the timer
+
+The units are in `ci/ops/timer/`. They run from a checkout of their own, so no other work changes what they run.
+
+1. `git clone https://github.com/rickvu309/legan ~/legan-ops`
+2. In `~/legan-ops`: `railway link --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production`. The computer must be signed in to Railway.
+3. Tell the timer where `node` 24 and `railway` are: `mkdir -p ~/.config/legan && echo "PATH=$(dirname "$(command -v node)"):$(dirname "$(command -v railway)"):/usr/bin:/bin" > ~/.config/legan/backup.env`. Run it in a shell where `command -v` finds both.
+4. `mkdir -p ~/.config/systemd/user && cp ~/legan-ops/ci/ops/timer/legan-backup@.* ~/.config/systemd/user/ && systemctl --user daemon-reload`
+5. Dry run, before any timer is on: `systemctl --user start legan-backup@db.service && systemctl --user start legan-backup@files.service`, then `node ci/ops.mjs backup check`. The first run deletes local copies older than 30 days.
+6. Turn it on: `systemctl --user enable --now legan-backup@db.timer legan-backup@files.timer`. The timers run only while the computer is on; `loginctl enable-linger` keeps them running after a logout. A missed run starts when the computer is back.
+
+See that it ran: `systemctl --user list-timers 'legan-backup@*'` and `journalctl --user -u 'legan-backup@*' --since yesterday`. The log holds counts, sizes and hashes, no names of files.
+
+Way back: `systemctl --user disable --now legan-backup@db.timer legan-backup@files.timer`. The copies stay, and nothing deletes them by age from then on. When `ci/ops/backup.mjs`, `ci/ops/data/` or `.railway/pg-backup.sh` changes on `main`, run `git -C ~/legan-ops pull --ff-only`; when a unit changes, repeat step 4.
 
 ### 4.4 Restore the database
 
@@ -121,6 +178,43 @@ Overwrites the live database with the dump:
 4. Restore (`pg_restore --clean --if-exists --single-transaction`):
    `railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore.sh) | base64 -d | sh -s -- /legan-backups/<name>.dump railway"`
 5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run `node ci/smoke.mjs https://legan.app --task https://task.legan.app --factory https://factory.legan.app`.
+6. As soon as the backend is up, run `node ci/ops.mjs erase --again`. A dump brings back every account erased after it was made; this erases them again. Do the same after files are put back from a copy.
+
+### 4.5 Erase an account
+
+`node ci/ops.mjs erase` erases one account when its owner asks. It prints the names of tables and counts, never content. The person writes from their sign-in address; look up the id with `select id from identity_accounts where email = '<address>'` in the live database.
+
+Who may run it:
+
+- Without a flag, anyone who runs ops, on live, at any time. It only counts.
+- With `--rehearse`, the same. It erases in a restored copy, never in the live database.
+- With `--confirm`, on a person's account: only with the owner's own word for that one account. Nobody else can give it. A person's request to be erased goes to the owner.
+- With `--confirm`, on a test account made for a proof: with the word of whoever leads the release, one account at a time, after a backup, and with the counts from the run without a flag shown first.
+- `--again` belongs to the erase it follows and needs no new word.
+
+The steps:
+
+1. Count: `node ci/ops.mjs erase <account id>`. It only reads.
+2. Take a fresh copy: `node ci/ops.mjs backup db`.
+3. Rehearse: `node ci/ops.mjs erase <account id> --rehearse`. It restores the newest dump on the volume into the scratch database `legan_erase_rehearsal`, erases the account there, checks that every other account kept its rows, and drops the scratch database. It refuses a dump older than 24 hours. Run one rehearsal at a time: two share the scratch database. It has no bot key and an empty folder for files, so it reaches neither Telegram nor the live files. It says so when the dump does not hold the account.
+
+   The check fails, and names the table, when the erase deletes a row that is not the account's. In a table with an `account_id` it counts the rows of all other accounts before and after. In a table without one, such as the events of a run, it does two things: the rows gone from the whole table must be exactly the rows found for this account, and no other account may lose a row that the same rule finds for it. A row that belongs to no account at all, and that a wrong rule takes only for this account, still passes: read the counts.
+4. Erase: `node ci/ops.mjs erase <account id> --confirm <sign-in address>`. It refuses without a rehearsal in the last 24 hours, or when the account does not sign in with that address. An address the person only sends mail from does not count. There is no way back but a restore of the whole database.
+5. The next day, on the date step 4 prints: `node ci/ops.mjs erase --again`. It must find 0 rows. This removes what a request wrote that was already past its session check when step 4 began, such as a slow upload. When it finds rows, it prints the date to run it again.
+
+What step 4 does, in order: signs the person out, tells Telegram to forget their bot, stops their runs and waits up to 30 seconds for their computers to say so, cuts the computers off, deletes the raw mail files, deletes every row in one transaction, looks again after 10 seconds, and deletes the account's folder. When it stops half way, run the same command again. A line that starts with `not done` names what the erase could not do and what the person can do about it, such as a bot that Telegram was not told to forget.
+
+When a run fails, it names the step it was in and the cause, says whether a deploy replaced the server meanwhile, and says whether it is safe to run again. It hides what may be a key, an address or a person's text, and counts the lines it does not show. It never tries again by itself. A failed rehearsal drops the scratch database. When the command itself is stopped, the scratch database stays, with a copy of all data, until the next rehearsal replaces and drops it: rehearse again at once.
+
+`~/legan-backups/erased.json` keeps the ids of erased accounts and times, no address, for 30 days: as long as a copy can bring one back. When `--again` finds rows, the 30 days start again. Without this file `--again` fails.
+
+A new table without an `account_id` column stops this command and fails `server/src/erase.test.ts` until its module says what the table holds: `rows` or `keeps` in the `erase` part of what the module's `index.ts` returns.
+
+A new outbox topic must carry the account id, or an address in `address`, in its payload. Otherwise the erase does not find its messages, and no test catches that.
+
+Tell the person what stays: recovery copies of the database and the files for up to 30 days; mails already sent, which the mail service keeps for 30 days and up to 7 more in its own backups; pull requests on GitHub; task folders on their own computers; and what their browser has stored.
+
+One row can stay that no longer leads to anyone: a stranger's held mail whose text the time limit has already deleted. It keeps the mail's message id, its status and times, but no address and no text.
 
 ## Drill log
 

@@ -1,14 +1,14 @@
 import type { AgentAccount, AgentId, Computer, WorkAttempt, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
-import { leganCommand } from '../../../lib/agent/fixes.ts'
+import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
-import { repositoryName } from '../kit/repository.ts'
+import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 
 type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable'
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused'
+  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'agent_settings' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
 
@@ -28,6 +28,7 @@ export type TargetNames = {
   agent: AgentId
   repository: string
   os?: string | undefined
+  runnerVersion?: string | null | undefined
   seen?: string | null | undefined
   detail?: string | undefined
   count?: number | undefined
@@ -35,7 +36,7 @@ export type TargetNames = {
 
 export type Choice = { machine: string | null; account: string | null; model: string | null }
 
-export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; answer: WorkTargets | null; failed: boolean }
+export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
 
 export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null }
 
@@ -63,7 +64,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen, { mid: true })}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen, { mid: true })}.` : 'Offline.', fix: wake(n.computer) }),
   machine_paused: n => ({ says: `${n.computer} is paused, so it takes no new work.`, short: 'Paused, so it takes no new work.', fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open computer', at: 'take' } } }),
   machine_revoked: n => ({ says: `${n.computer} was removed from Legan.`, short: 'Removed from Legan.', fix: { text: 'Choose another computer, or add it again.', action: { does: 'add_computer', label: 'Add computer' } } }),
-  repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder.`, command: leganCommand('repo add .') } }),
+  repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder, with your own commands. ${CLEAN_COPY}`, command: addRepository(n) } }),
   repo_unclean: n => ({ says: `${n.repository} on ${n.computer} has changes that aren’t committed.`, short: `${n.repository} has changes that aren’t committed.`, fix: { text: `Commit them on ${n.computer}, then build again.` } }),
   repo_unsupported: n => ({ says: `${n.repository} on ${n.computer} isn’t a repository Legan can build.`, short: `${n.repository} isn’t a repository Legan can build.`, fix: { text: n.detail ?? `Run this on ${n.computer} to see why.`, ...(!n.detail && { command: leganCommand('repo list') }) } }),
   repo_problem: n => ({ says: `${n.repository} on ${n.computer} can’t be used. ${n.detail ?? ''}`.trim(), short: `${n.repository} can’t be used. ${n.detail ?? ''}`.trim(), fix: { text: `Fix it on ${n.computer}, then run this in the repository’s folder.`, command: leganCommand('repo add .') } }),
@@ -85,6 +86,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: { text: 'It updates by itself when it isn’t working. Or run the command again.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: { text: `Install it on ${n.accountComputer} with this command.`, command: AGENTS[n.agent].install } }),
   agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: { text: `Update it on ${n.accountComputer} with this command.`, command: `${AGENTS[n.agent].install}@latest` } }),
+  agent_settings: n => ({ says: `The ${agentName(n)} settings on ${n.accountComputer} give it access outside the build folder, so Legan doesn’t build with it.`, fix: { text: `Run this on ${n.accountComputer} to see which setting, then remove it.`, command: leganCommand('status', n.os) } }),
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),
@@ -125,7 +127,7 @@ const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...li
 export function computerOptions({ computers, answer }: Facts, repository: string | null): ComputerOption[] {
   return usableFirst(computers.map(computer => {
     const found = answer?.computers.find(c => c.id === computer.id)
-    const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, seen: computer.lastSeenAt }
+    const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, runnerVersion: computer.runnerVersion, seen: computer.lastSeenAt }
     return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }
   }))
 }
@@ -210,6 +212,9 @@ export function filledIn(facts: Facts, repository: string | null, choice: Choice
 }
 
 export function usualChoice(facts: Facts, repository: string | null, last: Choice | null): Choice {
+  const usual = facts.answer?.usual
+  if (usual?.account) return usual
+  if (usual) return { ...usual, machine: usual.machine ?? filledIn(facts, repository, usual).machine }
   const machine = facts.computers.find(c => c.id === last?.machine)?.id ?? null
   const account = facts.accounts.find(a => a.id === last?.account)?.id ?? null
   return filledIn(facts, repository, { machine, account, model: last?.model ?? null })

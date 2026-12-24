@@ -1,6 +1,8 @@
 export const PREFIX = 'legan.drafts.'
 export const ONE_WRITER = 'legan.text'
 export const NEW_TAB = 'legan.new.'
+export const OWN = `${PREFIX}one.`
+export const PLACE = 'legan.place.'
 export const LEFT_MARK = 'legan.left.'
 const SWEPT = 'done'
 const DB = 'legan-sync'
@@ -100,14 +102,18 @@ export function unlessLeft(storage: DeviceStorage, account: string): DeviceStora
   }
 }
 
-const keysOf = (storage: DeviceStorage): string[] => Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '')
+export const keysOf = (storage: Pick<Storage, 'length' | 'key'>): string[] => Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '')
 
 export function wipeText(storage: DeviceStorage, account: string): void {
-  const own = [PREFIX + account, `${PREFIX}documents.${account}`]
-  for (const key of keysOf(storage)) if (own.includes(key) || key.startsWith(`${PREFIX}changes.${account}.`)) storage.removeItem(key)
+  for (const key of textOf(storage, account)) storage.removeItem(key)
 }
 
-const unswept = (storage: DeviceStorage): string[] => keysOf(storage).filter(key => key.startsWith(LEFT_MARK) && storage.getItem(key) !== SWEPT).map(key => key.slice(LEFT_MARK.length))
+function textOf(storage: DeviceStorage, account: string): string[] {
+  const own = [PREFIX + account, `${PREFIX}documents.${account}`]
+  return keysOf(storage).filter(key => own.includes(key) || [`${PREFIX}changes.${account}.`, `${PREFIX}documents.${account}.`, `${OWN}${account}.`].some(prefix => key.startsWith(prefix)))
+}
+
+const unswept = (storage: DeviceStorage): string[] => keysOf(storage).filter(key => key.startsWith(LEFT_MARK)).filter(key => storage.getItem(key) !== SWEPT || textOf(storage, key.slice(LEFT_MARK.length)).length).map(key => key.slice(LEFT_MARK.length))
 
 export async function sweepLeft(storage: DeviceStorage | null | undefined, except: string | null = null, locks: Locks = globalThis.navigator?.locks, indexedDB: MaybeIndexedDB = globalThis.indexedDB): Promise<void> {
   if (!storage) return

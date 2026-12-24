@@ -17,12 +17,28 @@ export class Refused extends Error {
   }
 }
 
+const OLD_REFUSALS = new Set([
+  'invalid_request', 'invalid_json', 'origin_refused', 'not_found',
+  'pairing_code_invalid', 'too_many_tries',
+  'invalid_artifact', 'file_too_large', 'unknown_file',
+  'events_too_large', 'event_too_large', 'events_out_of_order', 'events_gap', 'events_after_end',
+  'proxy_off', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_disconnected',
+  'machine_revoked', 'machine_offline', 'machine_paused', 'timed_out',
+])
+
 const POLL_TIMEOUT = 40000
 const BEAT_SLACK = 2000
 const SPACE = 0x20
 const QUIET_CUTS = 3
 const TIMEOUT = 30000
 const UPLOAD_TIMEOUT = 300000
+
+const signed = res => res.headers.get('x-legan-answer') !== null
+const word = value => typeof value === 'string' && value !== ''
+const fine = answer => answer?.ok === true
+const nothing = (_, res) => signed(res) || res.status === 204
+const noted = (answer, res) => answer?.constructor === Object && (signed(res) || answer.stop === true || !Object.keys(answer).length)
+const work = answer => Array.isArray(answer?.commands)
 
 export function checkServer(url) {
   let parsed
@@ -56,50 +72,71 @@ export function createApi({ server, token, log = () => {} }) {
       throw new Unreachable(`Couldn't reach ${origin}: ${error.cause?.code || error.message}`)
     }
     if (res.status >= 300 && res.status < 400) throw new Unreachable(`${origin} answered ${res.status}, a redirect, and the runner never follows one.`, res.status)
-    if (res.status === 401) throw new Revoked('The server no longer accepts this computer’s device token.')
     if (res.status >= 500) throw new Unreachable(`${origin} answered ${res.status}.`, res.status)
     return res
   }
 
-  async function body(res) {
-    const data = await res.json().catch(() => ({}))
-    if (res.ok) return data
-    const { code, message } = data?.error ?? {}
-    if (res.status === 409 && code === 'lease_lost') throw new LeaseLost(message || 'The server gave this run up.')
-    throw new Refused(res.status, code, message)
+  const stranger = ({ status }) => new Unreachable(`Something other than Legan answered at ${origin} (${status}).`, status)
+
+  const cutOff = error => new Unreachable(`The answer from ${origin} was cut off: ${error.cause?.code || error.message}`)
+
+  async function read(res, signal) {
+    try {
+      return JSON.parse(await res.text())
+    } catch {
+      signal?.throwIfAborted()
+    }
   }
 
-  const send = async (method, path, options) => body(await call(method, path, options))
+  async function refusal(res, signal) {
+    const { code, message } = (await read(res, signal))?.error ?? {}
+    if (!word(code) || !word(message)) return stranger(res)
+    if (res.status === 401 && code === 'device_unauthorized') return new Revoked('The server no longer accepts this computer’s device token.')
+    if (res.status === 409 && code === 'lease_lost') return new LeaseLost(message)
+    if (signed(res) || (res.status !== 401 && OLD_REFUSALS.has(code))) return new Refused(res.status, code, message)
+    return stranger(res)
+  }
 
-  const word = value => typeof value === 'string' && value !== ''
-
-  async function grant(step, json, sound) {
-    const answer = await send('POST', `/api/runner/grants/${step}`, { json })
-    if (!sound(answer)) throw new Unreachable(`Something other than Legan answered at ${origin}.`)
+  async function send(method, path, sound, options = {}) {
+    const res = await call(method, path, options)
+    if (!res.ok) throw await refusal(res, options.signal)
+    const answer = await read(res, options.signal)
+    if (!sound(answer, res)) throw stranger(res)
     return answer
+  }
+
+  const grant = (step, json, sound) => send('POST', `/api/runner/grants/${step}`, sound, { json })
+
+  async function* download(res, signal) {
+    try {
+      yield* res.body ?? []
+    } catch (error) {
+      signal?.throwIfAborted()
+      throw cutOff(error)
+    }
   }
 
   async function poll(report, signal) {
     const quiet = new AbortController()
     const patient = unheard >= QUIET_CUTS
-    let heard = false
+    let begun = false
     let timer
     const listen = () => {
       clearTimeout(timer)
-      if (quietMs && (heard || !patient)) timer = setTimeout(() => quiet.abort(), quietMs)
+      if (quietMs && (begun || !patient)) timer = setTimeout(() => quiet.abort(), quietMs)
     }
     const signals = [quiet.signal, AbortSignal.timeout(POLL_TIMEOUT), signal].filter(Boolean)
     listen()
     try {
       const res = await call('POST', '/api/runner/poll', { json: report, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
-      heard = true
+      begun = true
       unheard = 0
-      if (!res.ok) return await body(res)
+      if (!res.ok) throw await refusal(res, signal)
       const beatMs = Number(res.headers.get('x-legan-poll-beat'))
       if (!(beatMs > 0)) quietMs = 0
       listen()
       const chunks = []
-      for await (const chunk of res.body) {
+      for await (const chunk of res.body ?? []) {
         chunks.push(chunk)
         if (beatMs > 0 && chunk.every(byte => byte === SPACE)) {
           const known = quietMs
@@ -108,13 +145,15 @@ export function createApi({ server, token, log = () => {} }) {
         }
         listen()
       }
-      return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      const answer = await read(new Response(Buffer.concat(chunks)))
+      if (!work(answer)) throw stranger(res)
+      return answer
     } catch (error) {
       if (signal?.aborted) throw signal.reason
-      if (!heard) unheard = quiet.signal.aborted ? unheard + 1 : 0
+      if (!begun) unheard = quiet.signal.aborted ? unheard + 1 : 0
       if (quiet.signal.aborted) throw new Unreachable(`${origin} went quiet.`)
       if (error instanceof Revoked || error instanceof Refused || error instanceof Unreachable) throw error
-      throw new Unreachable(`The answer from ${origin} was cut off: ${error.cause?.code || error.message}`)
+      throw cutOff(error)
     } finally {
       clearTimeout(timer)
     }
@@ -122,30 +161,34 @@ export function createApi({ server, token, log = () => {} }) {
 
   return {
     origin,
-    pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', { json: { code, name, os, ...(previousToken && { previousToken }) } }),
-    me: () => send('GET', '/api/runner/me'),
-    async forget() {
-      const res = await call('DELETE', '/api/runner/me')
-      if (!res.ok) await body(res)
-    },
+    pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', answer => word(answer?.token) && word(answer.machineId), { json: { code, name, os, ...(previousToken && { previousToken }) } }),
+    me: ({ timeout } = {}) => send('GET', '/api/runner/me', answer => word(answer?.machineId), { timeout }),
+    forget: () => send('DELETE', '/api/runner/me', nothing),
     poll,
-    accounts: () => send('GET', '/api/runner/accounts'),
-    async disconnectAccount(agent) {
-      const res = await call('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`)
-      if (!res.ok) await body(res)
-    },
+    accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
+    disconnectAccount: agent => send('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`, nothing),
     grants: {
-      open: json => grant('open', json, answer => word(answer.proof) && word(answer.computer)),
-      check: json => grant('redeem', json, answer => answer.ok === true),
-      redeem: json => grant('redeem', json, answer => word(answer.proof) && word(answer.agent)),
-      beat: json => grant('beat', json, answer => answer.ok === true),
-      finish: json => send('POST', '/api/runner/grants/finish', { json }),
+      open: json => grant('open', json, answer => word(answer?.proof) && word(answer.computer)),
+      check: json => grant('redeem', json, fine),
+      redeem: json => grant('redeem', json, answer => word(answer?.proof) && word(answer.agent)),
+      beat: json => grant('beat', json, fine),
+      finish: json => grant('finish', json, nothing),
     },
-    events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, { json: { leaseToken, events }, timeout }),
+    hub: {
+      wanted: () => send('GET', '/api/runner/hub', answer => word(answer?.rev)),
+      offer: json => send('POST', '/api/runner/hub/offer', answer => word(answer?.state), { json }),
+      answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
+      usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
+    },
+    events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })
-      if (!res.ok) await body(res)
-      return res.body ?? Readable.from([])
+      if (!res.ok) throw await refusal(res, signal)
+      if (res.headers.get('content-type') !== 'application/octet-stream') {
+        await res.body?.cancel()
+        throw stranger(res)
+      }
+      return Readable.from(download(res, signal))
     },
     async artifact(runId, leaseToken, path, file, sha256, signal, draft = false) {
       const form = new FormData()
@@ -154,7 +197,7 @@ export function createApi({ server, token, log = () => {} }) {
       if (sha256) form.set('sha256', sha256)
       if (draft) form.set('draft', '1')
       form.set('file', await openAsBlob(file), path.split('/').at(-1))
-      return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, { form, timeout: UPLOAD_TIMEOUT, signal })
+      return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, answer => word(answer?.fileId), { form, timeout: UPLOAD_TIMEOUT, signal })
     },
   }
 }

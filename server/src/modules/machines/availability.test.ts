@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
 import type { AgentAccount, TargetAnswer, WorkTargets } from '../../../../shared/index.ts'
 import { newId, type AccountId, type MachineId, type Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { workAvailability, type WorkAsk } from './availability.ts'
@@ -21,7 +17,7 @@ const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
 const PROXY = { address: '100.101.102.103:4460', name: 'desk' }
 
 const computer = (changes: Partial<Computer> = {}): Computer => ({
-  id: newId('mach'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: '2026-01-01T00:00:00.000Z', pausedAt: null,
+  id: newId('mach'), owner: newId('acct'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: '2026-01-01T00:00:00.000Z', lookedAt: null, pausedAt: null,
   agents: [CLAUDE, CODEX], repos: [REPO], commands: true, proxy: null, github: null, runnerVersion: '0.2.16', updateAvailable: false, ...changes,
 })
 const account = (machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
@@ -51,6 +47,8 @@ test('work can run only where the computer, the repository, the account and the 
     ['machine_offline', here({}, { state: 'unknown' })],
     ['agent_missing', here({ agents: [CODEX] })],
     ['agent_outdated', here({ agents: [{ ...CLAUDE, problem: 'outdated' }] })],
+    ['agent_outdated', here({ agents: [{ ...CLAUDE, version: '2.1.340' }] })],
+    ['agent_settings', here({ agents: [{ ...CLAUDE, settings: 'too_wide' }] })],
     ['account_signed_out', here({ agents: [{ ...CLAUDE, problem: 'signed_out' }] })],
     ['sandbox_unavailable', here({ agents: [{ ...CODEX, problem: 'sandbox' }] }, { agent: 'codex' })],
   ]
@@ -59,6 +57,12 @@ test('work can run only where the computer, the repository, the account and the 
     assert.equal(block?.reason, expected)
     assert.match(block?.text ?? '', /\.$/)
   }
+})
+
+const onVersion = (version: string) => reason(here({ agents: [{ ...CLAUDE, version }] }))
+
+test('the oldest Claude Code that may build is accepted, and the one before it is not', () => {
+  assert.deepEqual([onVersion('2.1.341'), onVersion('2.1.340')], [null, 'agent_outdated'])
 })
 
 test('a computer that cannot run commands still builds with Claude Code and says so, never with Codex, and an unknown is said as unknown', () => {
@@ -88,7 +92,7 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
   let records: WorkspaceHandle | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       handle = use(machines)
       records = use(workspace)
@@ -135,9 +139,11 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
 
   const targets = async (who: { headers: Record<string, string> }) => (await (await app.request(`/api/machines/targets?repository=${REPO.key}`, { headers: who.headers })).json()) as WorkTargets
   const ready = { block: null, warning: null }
-  assert.deepEqual(await targets(owner), { repository: REPO.key, computers: [{ id: machine, ...ready, accounts: { 'account-1': ready } }], accounts: { 'account-1': ready } })
+  const own = await targets(owner)
+  assert.deepEqual([own.repository, own.computers.map(({ id, block, warning }) => ({ id, block, warning }))], [REPO.key, [{ id: machine, ...ready }]])
+  assert.deepEqual([own.computers[0]?.accounts['account-1'], own.accounts['account-1']], [ready, ready])
   const theirs = await targets(stranger)
-  assert.deepEqual([theirs.computers.length, theirs.computers[0]?.id === machine, theirs.computers[0]?.accounts, theirs.accounts], [1, false, {}, {}])
+  assert.deepEqual([theirs.computers.length, theirs.computers[0]?.id === machine, 'account-1' in (theirs.computers[0]?.accounts ?? {}), 'account-1' in theirs.accounts], [1, false, false, false])
   assert.equal((await app.request('/api/machines/targets')).status, 401)
 
   await save(owner.accountId, machine, 'disconnected')

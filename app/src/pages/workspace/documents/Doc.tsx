@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import type { Block, DeletedDocument, Doc } from '../../../../../shared/index.ts'
-import { ActionMenu, copyWithToast, Button, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
+import { ActionMenu, copyWithToast, Badge, Button, confirmDialog, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
 import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
+import { unseenResults } from './documentMadeBy.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
 import { NoAccess } from '../../org/NoAccess.tsx'
 import { newBlock } from './Editor.tsx'
@@ -91,6 +92,8 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const idRef = useRef(id)
   if (id) idRef.current = id
   const doc = useStore(s => s.documents.find(d => d.id === id))
+  const sessions = useStore(s => s.agentSessions)
+  useEffect(() => { if (doc) for (const one of unseenResults(doc.id, sessions)) actions.markSeen?.(one) }, [doc?.id, sessions]) // eslint-disable-line react-hooks/exhaustive-deps
   const parent = useStore(s => (doc?.parent ? s.documents.find(d => d.id === doc.parent) : undefined))
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams).filter(availableTeam)
@@ -202,8 +205,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   ]
   function del() {
     flush()
-    deleteDocument(id!)
-    navigate(documentsPath)
+    deleteDocument(id!, () => navigate(documentsPath))
   }
   function ensureAndPatch(changes: Partial<Doc>) {
     const nid = ensure()
@@ -238,6 +240,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const titleNode = (
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
+        {doc?.sample && <Badge size="sm">Sample</Badge>}
         <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Favorite document'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id!, { starred: !doc!.starred })} />
         <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={() => [...viewItems(), ...outlineItems(), ...moreItems]} />
         {oneBar && doc && !readOnly && <IconButton ref={share.ref as RefObject<HTMLButtonElement | null>} icon="building" label="Share" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle} />}
@@ -273,16 +276,30 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   )
 }
 
-export function deleteDocument(id: string) {
+const removed = (s: AppState, id: string, projects: string[]) => ({
+  documents: s.documents.filter(d => d.id !== id).map(d => d.parent === id ? { ...d, parent: undefined } : d),
+  pins: s.pins.filter(x => x !== id),
+  library: s.library.filter(row => row.doc !== id),
+  projects: s.projects.map(p => projects.includes(p.id) ? { ...p, resources: p.resources!.filter(x => x !== id) } : p),
+})
+
+async function deleteSample(doc: Doc, then?: () => void) {
+  if (!await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'This sample is deleted for good. You can’t restore it.', confirm: 'Delete sample', danger: true })) return
+  update(s => removed(s, doc.id, []))
+  toast('Sample deleted')
+  then?.()
+}
+
+export function deleteDocument(id: string, then?: () => void) {
+  const sample = getState().documents.find(doc => doc.id === id && doc.sample)
+  if (sample) return void deleteSample(sample, then)
   const entry = deleteSnapshot(getState(), id)
   if (!entry) return
   update(s => ({
     deletedDocuments: entry.personal ? [entry, ...s.deletedDocuments.filter(row => row.doc?.id !== id)] : s.deletedDocuments,
-    documents: s.documents.filter(d => d.id !== id).map(d => d.parent === id ? { ...d, parent: undefined } : d),
-    pins: s.pins.filter(x => x !== id),
-    library: s.library.filter(row => row.doc !== id),
-    projects: s.projects.map(p => entry.projects.includes(p.id) ? { ...p, resources: p.resources!.filter(x => x !== id) } : p),
+    ...removed(s, id, entry.projects),
   }))
+  then?.()
   toast('Document deleted', { replaceKey: entry, action: 'Undo', onAction: () => restoreDocument(entry) })
 }
 

@@ -1,12 +1,12 @@
 import type { DataOf } from '../../../../shared/index.ts'
-import type { AccountId, Module, Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Module, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
-import { applyBatch, inTx } from './mutate.ts'
+import { applyBatch, inTx, markInPlace } from './mutate.ts'
 import { readChanges, readList, readOne, readSnapshot, readValue } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, issueOf, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
+import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, isOutside, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError } from './mutate.ts'
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
@@ -16,7 +16,7 @@ type ServerOrigin = `server:${string}`
 
 export type Origin = 'browser' | ServerOrigin
 
-type MutationKey<C extends string> = { mutationId: string; collection: C; id: string; baseRev?: number }
+type MutationKey<C extends string> = { mutationId: string; collection: C; id: string; baseRev?: number; from?: Record<string, unknown>; fromLong?: Record<string, string> }
 
 export type Mutation<C extends string = string> = MutationKey<C> & (
   | { op: 'put'; data?: DataOf<C> }
@@ -57,7 +57,7 @@ export type Snapshot = { seq: number; records: WorkspaceRecord[] }
 
 export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 
-export type Policy = { owner: string; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; stampedFields?: readonly string[]; openWhile?: (settings: unknown) => boolean }
+export type Policy = { owner: string; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>; openWhile?: (settings: unknown) => boolean }
 
 type Options = { tx?: Tx }
 
@@ -65,7 +65,7 @@ export type WorkspaceHandle = {
   mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
-  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Tx }): Promise<WorkspaceRecord<C>[]>
+  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Tx; ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
@@ -74,6 +74,10 @@ export type WorkspaceHandle = {
   linkActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ session: string; run: string }>, options?: Options): Promise<MutationResult>
   createIssue(accountId: AccountId, origin: ServerOrigin, write: Write<{ issue: NewIssue }>, options?: Options): Promise<MutationResult>
   setIssueDocument(accountId: AccountId, origin: ServerOrigin, write: Write<{ document: string }>, options?: Options): Promise<MutationResult>
+  isOutside(data: Readonly<Record<string, unknown>>): boolean
+  markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
+  markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
+  allowWeb(accountId: AccountId, id: string, input: { requestId: string; allowed: boolean }): Promise<WorkspaceRecord<'issues'>>
   notify(accountId: AccountId, origin: ServerOrigin, write: Write<{ notice: RunNotice }>, options?: Options): Promise<MutationResult | null>
   listenerCount(): number
 }
@@ -84,7 +88,7 @@ export const workspace: Module<WorkspaceHandle> = {
   start(platform, use) {
     const signedIn = use(identity)
     const rules = new Map<string, Policy>([
-      [ISSUES_COLLECTION, { owner: 'workspace' }],
+      [ISSUES_COLLECTION, { owner: 'workspace', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
       [ACTIVITY_COLLECTION, { owner: 'workspace' }],
       [INBOX_COLLECTION, { owner: 'workspace' }],
     ])
@@ -99,13 +103,13 @@ export const workspace: Module<WorkspaceHandle> = {
         inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, mutations, null)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
-      list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection),
+      list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead)),
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
-        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.openWhile && { openWhile: policy.openWhile }) })
+        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.openWhile && { openWhile: policy.openWhile }) })
       },
       async issue(accountId, id, options = {}) {
         const record = await readOne(options.tx ?? platform.db, accountId, ISSUES_COLLECTION, id)
@@ -115,6 +119,16 @@ export const workspace: Module<WorkspaceHandle> = {
       linkActivity: (accountId, origin, write, options) => own(accountId, origin, activityLinked(write), options),
       createIssue: async (accountId, origin, write, options) => own(accountId, origin, issueCreated(write), options),
       setIssueDocument: (accountId, origin, write, options) => own(accountId, origin, issueDocumentSet(write), options),
+      isOutside,
+      markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
+      markInPlace,
+      allowWeb: (accountId, id, { requestId, allowed }) => platform.db.tx(async tx => {
+        const result = await own(accountId, 'server:workspace', issueWebSet({ mutationId: `workspace:web:${requestId}`, id, web: allowed ? { by: accountId, at: platform.clock.now().toISOString() } : null }), { tx })
+        const issue = result.status === 'refused' ? null : await readOne(tx, accountId, ISSUES_COLLECTION, id)
+        if (!issue?.data) throw new HttpError(404, 'not_found', 'Nothing is here.')
+        if (!isOutside(issue.data)) throw new HttpError(409, 'not_outside', 'Legan can already use the web for this issue.')
+        return issue
+      }),
       async notify(accountId, origin, write, options = {}) {
         if (noticeRewrites(write.notice.outcome)) {
           const row = await readOne(options.tx ?? platform.db, accountId, INBOX_COLLECTION, write.id)

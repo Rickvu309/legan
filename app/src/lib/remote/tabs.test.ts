@@ -77,7 +77,7 @@ test('a session that only ran out keeps the text and drops the workspace copy', 
   }
   await browser.clock.run(3000)
   assert.deepEqual([a.path, b.path], ['/login?next=%2Flinh-law', '/login?next=%2Flinh-law'])
-  assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed/)
+  assert.match(browser.texts(), /typed/)
   assert.ok(!browser.left().includes('workspace copy'))
   assert.equal([...browser.storage].filter(([key, value]) => key.startsWith('legan.drafts.changes.') && value.includes('title in')).length, 2)
 })
@@ -105,7 +105,7 @@ test('while one tab logs out the other is covered, and a refused logout uncovers
   assert.deepEqual([a.leaving, b.leaving, a.closed, b.closed, browser.storage.has('legan.left.acct_1')], [null, null, false, false, false])
   assert.ok(b.type('message', 'typed after'))
   await browser.clock.run(1000)
-  assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed after/)
+  assert.match(browser.texts(), /typed after/)
 })
 
 test('a tab that dies while it logs out does not keep the others covered', async () => {
@@ -136,7 +136,7 @@ for (const [state, expected] of [['over', '/login'], ['alive', null], ['no answe
     if (state === 'over') return assert.deepEqual(browser.left(), DEVICE)
     assert.ok(b.type('message', 'typed after'))
     await browser.clock.run(1000)
-    assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed after/)
+    assert.match(browser.texts(), /typed after/)
     browser.net = () => null
     void b.logOut()
     await browser.clock.run(2500)
@@ -196,7 +196,7 @@ test('a tab that wakes up after the same person signed in again keeps the text o
   b.freeze(false)
   await browser.clock.run(3000)
   assert.deepEqual([again.closed, b.closed, b.leaving], [false, false, null])
-  assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed later/)
+  assert.match(browser.texts(), /typed later/)
 })
 
 test('with everything saved, a second tab does not slow the logout down', async () => {
@@ -408,6 +408,7 @@ test('text of a tab nobody asked stays under its own account: the next person ne
   const b = await browser.open()
   await browser.clock.run(3000)
   browser.net = path => (path === '/auth/sign-out' ? { before: 300, after: 400 } : path.endsWith('/save') ? { before: 340 } : null)
+  const unasked = placeOf(browser, b)
   browser.locks.held = browser.locks.held.filter(lock => lock.page !== b)
   b.mute()
   assert.ok(b.type('message', 'typed unasked'))
@@ -415,7 +416,7 @@ test('text of a tab nobody asked stays under its own account: the next person ne
   void a.logOut()
   await browser.clock.run(16_000)
   assert.deepEqual([a.closed, b.path?.split('?')[0]], [true, '/login'])
-  assert.deepEqual([browser.left().sort(), browser.lost()], [['legan.drafts.acct_1', 'legan.drafts.documents.acct_1'], []])
+  assert.deepEqual([browser.left().sort(), browser.lost()], [[`legan.drafts.documents.acct_1.${unasked}`, 'legan.drafts.one.acct_1.composerDrafts.session:typed unasked'], []])
   browser.signInAgain('acct_2')
   const next = await browser.open()
   await browser.clock.run(3000)
@@ -455,7 +456,7 @@ test('a Task tab counts a Factory draft from before the split only while it is s
     const page = await browser.open()
     await browser.clock.run(3000)
     assert.ok(page.shows('typed before the split'))
-    if (taken) browser.storage.delete('legan.drafts.acct_1')
+    if (taken) for (const key of browser.left()) browser.storage.delete(key)
     void page.logOut()
     await browser.clock.run(1500)
     if (taken) {
@@ -476,4 +477,108 @@ test('a signed-in start deletes the workspace copies of everyone else, and keeps
   await browser.clock.run(3000)
   assert.ok(page.started)
   assert.deepEqual([...browser.copies.keys()].sort(), ['\u0000last', 'acct_1'])
+})
+
+const PLACE = 'legan.place.acct_1.'
+const placeOf = (browser: Browser, page: Page) => browser.locks.held.find(lock => lock.page === page && lock.name.startsWith(PLACE))!.name.slice(PLACE.length)
+
+async function typing(browser: Browser): Promise<{ page: Page; saves: Map<Page, string[]>; refuse(on: boolean): void }> {
+  const saves = new Map<Page, string[]>()
+  let refused = true
+  browser.net = (path, _method, page) => {
+    if (!path.endsWith('/save')) return null
+    saves.set(page, [...saves.get(page) ?? [], path])
+    return refused ? { fail: 'refused' } : null
+  }
+  const page = await browser.open()
+  await browser.clock.run(3000)
+  assert.ok(page.type('document', 'typed here'))
+  await browser.clock.run(400)
+  page.hide()
+  await browser.clock.run(100)
+  return { page, saves, refuse: on => { refused = on } }
+}
+
+test('a tab that opens leaves the document text of a tab still open alone, and that tab still saves it', async () => {
+  const browser = new Browser()
+  const { page, saves, refuse } = await typing(browser)
+  assert.deepEqual(browser.left(), [`legan.drafts.documents.acct_1.${placeOf(browser, page)}`, 'workspace copy'])
+  const second = await browser.open()
+  await browser.clock.run(4000)
+  assert.equal(saves.get(second), undefined)
+  refuse(false)
+  await browser.clock.run(60_000)
+  assert.deepEqual([saves.get(second), browser.saved('typed here'), browser.left()], [undefined, true, ['workspace copy']])
+})
+
+test('document text of a closed or crashed tab comes back once, in one of the tabs that open next', async () => {
+  for (const ran of [true, false]) {
+    const browser = new Browser()
+    const { page, saves, refuse } = await typing(browser)
+    page.close(ran)
+    refuse(false)
+    saves.clear()
+    const next = [await browser.open(), await browser.open()]
+    await browser.clock.run(6000)
+    assert.deepEqual([next.filter(one => saves.has(one)).length, browser.saved('typed here'), browser.left()], [1, true, ['workspace copy']], String(ran))
+  }
+})
+
+test('logging out wipes the document text of every tab, open or gone', async () => {
+  const browser = new Browser()
+  const { page } = await typing(browser)
+  browser.storage.set('legan.drafts.documents.acct_1', '{"e":{"requestId":"r","baseRev":1,"content":{"body":["before"]}}}')
+  const second = await browser.open()
+  await browser.clock.run(500)
+  browser.storage.set('legan.drafts.documents.acct_1.gone', '{"d":{"requestId":"r2","baseRev":1,"content":{"body":["gone"]}}}')
+  void second.logOut()
+  await browser.clock.run(2000)
+  second.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([second.path, page.closed, browser.left()], ['/logout', true, []])
+})
+
+for (const what of ['typed just now', 'brought back after a reload'] as const) test(`document text ${what} that cannot be saved is on the device within two seconds, and a crash does not lose it`, async () => {
+  const browser = new Browser()
+  let refused = true
+  browser.net = path => (path.endsWith('/save') && refused ? { fail: 'refused' } : null)
+  let page = await browser.open()
+  await browser.clock.run(3000)
+  assert.ok(page.type('document', 'typed here'))
+  await browser.clock.run(2000)
+  assert.ok(browser.kept('typed here'))
+  if (what === 'brought back after a reload') {
+    page.close()
+    page = await browser.open()
+    await browser.clock.run(10_000)
+    assert.ok(browser.kept('typed here'))
+  }
+  page.close(false)
+  refused = false
+  await browser.open()
+  await browser.clock.run(6000)
+  assert.deepEqual([browser.saved('typed here'), browser.left()], [true, ['workspace copy']])
+})
+
+test('an ordinary save is one request, and leaves no copy on the device and no message', async () => {
+  const browser = new Browser()
+  const saves: string[] = []
+  browser.net = path => {
+    if (path.endsWith('/save')) saves.push(path)
+    return null
+  }
+  const page = await browser.open()
+  await browser.clock.run(3000)
+  for (let i = 0; i < 12; i++) {
+    assert.ok(page.type('document', `word ${i}`))
+    await browser.clock.run(500)
+  }
+  assert.deepEqual(saves, [])
+  assert.ok(browser.kept('word 9'))
+  await browser.clock.run(4000)
+  assert.deepEqual([saves.length, browser.saved('word 11'), browser.left()], [1, true, ['workspace copy']])
+  page.close(false)
+  await browser.open()
+  await browser.clock.run(5000)
+  assert.equal(saves.length, 1)
 })

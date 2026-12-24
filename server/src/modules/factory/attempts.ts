@@ -4,17 +4,18 @@ import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } fr
 import type { Block, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkTarget } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { answersToPass } from './answers.ts'
+import { allAnswers, answersToPass } from './answers.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { quiet } from './githubText.ts'
+import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { buildPrompt, tooLong, type Earlier } from './prompt.ts'
+import { requireOn } from './switch.ts'
 
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 
-const startBody = z.object({ requestId, machine: recordId, account: recordId, model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish() })
+const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: z.string().max(64).nullish(), answer: z.string().trim().max(100_000).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
@@ -34,13 +35,13 @@ export function createAttemptReader(db: Queryable, records: WorkspaceHandle): At
   }
 }
 
-type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'summary' | 'error' | 'reason' | 'endedAt'>
+type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt'>
 
 const outcomeOf = (run: RunView): Outcome => ({
-  run: run.id, state: run.state, evidence: run.evidence, summary: run.text?.slice(0, MAX_SUMMARY) ?? null, error: run.error, reason: run.reason, endedAt: run.endedAt,
+  run: run.id, state: run.state, evidence: run.evidence, summary: run.text?.slice(0, MAX_SUMMARY) ?? null, error: run.error, reason: run.reason, limit: run.limit, endedAt: run.endedAt,
 })
 
-export function createAttempts({ requireAccount, platform, records, files, documents, machines, runs, store, orders, attempts }: Factory): Lane {
+export function createAttempts({ requireAccount, platform, records, files, documents, machines, runs, store, orders, attempts, buildGate }: Factory): Lane {
   const lastReviewed = async (tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; review: WorkReview; gone: boolean } | null> => {
     const failure = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data : null
     let gone = failure?.reason === 'commit_missing'
@@ -63,6 +64,15 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     return { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: reachable ? head : null }
   }
 
+  const answersFor = async (tx: Tx, accountId: AccountId, order: string, last: number, unsent: string | undefined) => {
+    const before = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, last))
+    const sent = await runs.answersOf(tx, accountId, order)
+    const arrived = sent.some(({ attempt, answer }) => attempt === last && answer.trim() === unsent)
+    if (!before || !unsent || arrived) return allAnswers(sent, before?.answers ?? [], null)
+    const question = (await runs.buildOf(tx, accountId, { order, attempt: last }))?.question ?? ''
+    return allAnswers(sent, before.answers ?? [], { attempt: last, question, answer: unsent, withNextBuild: true })
+  }
+
   const earlierLogs = async (accountId: AccountId, id: string): Promise<ReadonlyMap<string, string>> => {
     const order = await store.read(accountId, 'workOrders', id)
     const last = order && await platform.db.tx(tx => lastReviewed(tx, accountId, order.data as WorkOrder))
@@ -71,26 +81,33 @@ export function createAttempts({ requireAccount, platform, records, files, docum
 
   const start = async (tx: Tx, accountId: AccountId, id: string, asked: z.output<typeof startBody>, logs: ReadonlyMap<string, string>): Promise<WorkAttempt> => {
     const inputs = await orders.startAttempt(tx, accountId, id)
+    await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
-    const model = asked.model ?? null
-    const answer = await machines.target(tx, accountId, { machine: asked.machine, account: asked.account, repository, model })
-    if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
+    const pick = runs.readPick(asked.pick)
+    const session = `wo-${id}`
+    const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick, sessionId: session }, { tx })
+    const at = chosen ?? refused ?? asked
+    const model = chosen ? chosen.model : refused ? null : asked.model ?? null
+    const machine = at.machine ?? pick?.machine
+    const account = at.account ?? pick?.source?.split('/')[0]
+    const answer = machine && account ? await machines.target(tx, accountId, { machine, account, repository, model }) : null
+    if (answer && !answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
+    if (refused || !answer) throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
     const { target } = answer
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, id)
-    const answers = answersToPass(await runs.answersOf(tx, accountId, id))
+    const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, asked.answer))
     const earlier = await earlierFor(tx, accountId, order, target, logs)
     const from = earlier?.head ?? null
     const prompt = await buildPrompt(
       { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix },
       blocks => documents.markdown(blocks),
     )
-    const session = `wo-${id}`
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: `${order.key} ${title}`.slice(0, 200), message: `Attempt ${n}`, prompt,
-      agent: target.agent, model, machineId: target.machine as MachineId,
-      work: { action: 'build', order: id, key: order.key, attempt: n, title: quiet(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
+      pick, model, machineId: target.machine as MachineId,
+      work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,

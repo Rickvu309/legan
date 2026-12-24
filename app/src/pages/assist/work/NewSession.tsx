@@ -11,8 +11,9 @@ import { agentIssue, canAssign } from '../access.ts'
 import { useSources } from '../Sources.tsx'
 import { WorkFiles } from '../workFiles.tsx'
 import { useKeptUploads } from '../keptUploads.ts'
+import { extrasOf, keepExtras, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
-import { runModel } from '../runModel.ts'
+import { runModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../waiting.ts'
 import { useDraft } from '../drafts.ts'
@@ -188,7 +189,8 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     setLinkedSeen(linked)
     setIssueId(linked)
   }
-  const [sources, setSources] = useState(initial?.sources || [])
+  const { sources } = useKeptExtras('work')
+  const setSources = (next: string[]) => keepExtras('work', { sources: next })
   const remote = !available('localRunner')
   const found = issueId && workspace.issues.find(i => i.id === issueId)
   const issue = found && agentIssue(workspace, found) ? found : null
@@ -212,7 +214,11 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     document.addEventListener('focusin', land)
     return () => document.removeEventListener('focusin', land)
   }, [])
-  useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
+  useLayoutEffect(() => {
+    if (!initial) return
+    if (initial.sources?.length) keepExtras('work', { sources: [...new Set([...extrasOf('work').sources, ...initial.sources])] })
+    update({ workDraft: null })
+  }, [initial])
   useEffect(() => {
     const focus = () => wrap.current?.querySelector<HTMLElement>('.composer-input')?.focus()
     focus()
@@ -285,9 +291,10 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     if (blocked) return
     if (remote) {
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
+      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, touched: existing ? null : touched(choice), sources, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
+      setSources([])
       setText('')
       return opened(id, background)
     }
@@ -296,6 +303,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
       ? startWork({ prompt: t, issue: issue?.id, project: workProject, agent: existing || !agentIds.includes(agent as AgentId) ? undefined : agent as AgentId, sources, files: initial?.files, connection: initial?.connection })
       : newRun({ prompt: t, team: issue?.team || p?.team || initial?.team, project: workProject, sources, issue: issue?.id, files: initial?.files as string[] | undefined, connection: initial?.connection })
     if (!id) return toast('Legan doesn’t have access here')
+    setSources([])
     setText('')
     if (code && model && agent === runsWith && !existing) setSessionModel(id, model)
     if (!code) patchRun(id, { model: chatModel })

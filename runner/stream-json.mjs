@@ -1,4 +1,5 @@
 import { basename, isAbsolute, relative, sep } from 'node:path'
+import { claudeLimits } from './limits.mjs'
 
 const WRITING = { Write: 'Writing', Edit: 'Editing', MultiEdit: 'Editing', NotebookEdit: 'Editing' }
 const WRITTEN = { Write: 'content', Edit: 'new_string', NotebookEdit: 'new_source' }
@@ -95,6 +96,7 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
       return []
     }
     if (message.type === 'stream_event') return early(message.event, message.parent_tool_use_id ?? '')
+    if (message.type === 'rate_limit_event') return [{ type: 'limits', ...claudeLimits(message.rate_limit_info) }]
     if (message.type === 'system') {
       return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id, model: message.model }] : []
     }
@@ -137,6 +139,9 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
     return []
   }
 }
+
+export const conversationGone = (sessionId, text) => !!sessionId
+  && [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`].some(words => text.includes(words))
 
 export function taskPaths(cwd) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd

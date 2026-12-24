@@ -28,9 +28,9 @@ export function transition(state, input) {
     case 'finished': return { state: to, effects: ['upload'] }
     case 'uploaded': return { state: to, effects: [{ send: input.event }] }
     case 'ended': return { state: to, effects: [{ send: input.event }] }
-    case 'stop': return state === 'running'
-      ? { state: to, effects: ['kill'] }
-      : { state: to, effects: ['abort', { send: { type: 'stopped' } }] }
+    case 'stop':
+      if (state === 'running') return { state: to, effects: ['kill'] }
+      return input.working ? { state: 'stopping', effects: ['abort'] } : { state: to, effects: ['abort', { send: { type: 'stopped' } }] }
     case 'closed': return { state: to, effects: [{ send: { type: 'stopped' } }] }
     case 'fail': return { state: to, effects: [...agent, 'abort', { send: failed(input.error, input.reason) }] }
     case 'leaseLost':

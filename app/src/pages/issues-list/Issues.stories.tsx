@@ -237,6 +237,24 @@ export const IssueReactions: Story = {
   },
 }
 
+export const IssueFromMailComment: Story = {
+  ...page('/issue/ADV-1', { setup: () => {
+    update(s => ({ activity: { ...s.activity, 'ADV-1': (s.activity['ADV-1'] ?? []).map(a => a.kind === 'comment' ? { ...a, source: { kind: 'email', from: 'ana@example.com', name: 'Ana' } } : a) } }))
+    return '/issue/ADV-1'
+  } }),
+  name: 'New issue from a mailed comment keeps where it came from',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const [options] = await c.findAllByRole('button', { name: 'Comment options' })
+    await userEvent.click(options!)
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'New issue from comment…' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    await userEvent.type(dialog.getByRole('textbox', { name: /title/i }), 'From the mail')
+    await userEvent.click(dialog.getByRole('button', { name: /^Create issue/ }))
+    await waitFor(() => expect(getState().issues.find(i => i.title === 'From the mail')?.outside).toBe(true))
+  },
+}
+
 export const IssueFromList: Story = {
   ...page('/team/mkt/issues'),
   name: 'Issue opened from a list',
@@ -436,7 +454,7 @@ export const IssueNoComputer: Story = {
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await expect(await card.findByText('needs your input')).toBeVisible()
     await userEvent.click(card.getByRole('button', { name: 'Connect this computer' }))
-    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/settings/agents/computer'))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/router'))
   },
 }
 

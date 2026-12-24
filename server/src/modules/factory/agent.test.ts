@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Criterion, WorkOrder } from '../../../../shared/index.ts'
+import { contentMark } from './mark.ts'
 import { CLOSES, setupAgent } from './testing/agent.ts'
 
 const text = (body: unknown[]) => body.map(block => (block as { text?: string }).text)
+const stateIn = (shown: string) => /<record key="BP-1"[^>]* state="([^"]*)"/.exec(shown)?.[1]
 
 test('the agent gets the open record and the project in its prompt, and its suggestion changes nothing until the person accepts', async () => {
   const t = await setupAgent()
@@ -260,18 +263,48 @@ test('a Factory run is always closed, also when it is answered or run again, and
   assert.equal((await t.desk.claim([], CLOSES))[0]?.closed, true)
 })
 
+test('a runner below 0.2.30 gets no document, chat or Factory run, and a runner at 0.2.30 gets each', async () => {
+  const t = await setupAgent()
+  const ask = (requestId: string, more: Record<string, unknown>) =>
+    t.call(t.person, 'POST', '/runs', { requestId, message: 'Draft this', agent: 'claude', machineId: t.desk.machineId, ...more })
+  assert.equal((await ask('doc', { sessionId: 'doc', documentId: 'doc-1' })).status, 200)
+  assert.equal((await ask('talk', { sessionId: 'talk' })).status, 200)
+  assert.equal((await ask('fact', { sessionId: 'fact', projectId: 'portal', factory: { record: t.requirementId } })).status, 200)
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.29', closes: true }), [])
+  const got = await t.desk.claim([], { version: '0.2.30', closes: true })
+  assert.deepEqual(got.map(spec => spec.sessionId), ['doc', 'talk', 'fact'])
+  assert.equal(got.find(spec => spec.sessionId === 'fact')?.closed, true)
+})
+
+test('a run a computer has already taken is handed back while it is unconfirmed, and a report on it is still accepted', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  t.platform.clock.advance(1000)
+  const [again] = await t.desk.claim([], { version: '0.2.29', closes: true })
+  assert.equal(again?.id, spec.id)
+  assert.ok(again)
+  assert.equal(await t.desk.report(again, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }]), 200)
+  t.platform.clock.advance(1000)
+  assert.equal((await t.call(t.person, 'POST', '/runs', { requestId: 'later', sessionId: 'later', message: 'Draft this', agent: 'claude', machineId: t.desk.machineId })).status, 200)
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.29', closes: true }), [])
+  assert.equal(await t.desk.report(again, [{ seq: 2, type: 'done', text: 'Ready.', files: [] }]), 200)
+})
+
 test('a Factory chat never runs with Codex: not started, not followed up, not run again', async () => {
   const t = await setupAgent()
-  const ask = { sessionId: 'chat', message: 'Draft this', agent: 'codex', machineId: t.desk.machineId, projectId: 'portal' }
+  await t.desk.claim([], { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'codex', name: 'Codex', version: '0.177.3' }] })
+  const codex = (await t.all('agentAccounts')).find(a => (a as unknown as { agent: string }).agent === 'codex') as unknown as { source: string }
+  const pick = { source: codex.source }
+  const ask = { sessionId: 'chat', message: 'Draft this', pick, projectId: 'portal' }
   const refusal = async (path: string, body: object) => {
     const { status, body: answer } = await t.call(t.person, 'POST', path, body)
     return [status, answer.error?.code]
   }
-  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'new', factory: { record: null } }), [422, 'factory_needs_claude'])
+  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'new', factory: { record: null } }), [422, 'needs_claude'])
   const spec = await t.start()
   await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
-  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'factory_needs_claude'])
-  assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', agent: 'codex' }), [422, 'factory_needs_claude'])
+  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'needs_claude'])
+  assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', pick }), [422, 'needs_claude'])
   assert.deepEqual((await t.desk.claim([], CLOSES)).length, 0)
 })
 
@@ -354,4 +387,150 @@ test('another person can’t undo a decision', async () => {
   const other = await t.someone('binh@example.com')
   assert.equal((await t.undo('mine', 'theirs', other)).status, 404)
   assert.deepEqual(text((await t.readRequirement()).body), ['Gọi khách hàng trước hạn nộp hồ sơ.'])
+})
+
+test('the agent reads the state of a blueprint that its page shows, also after an edit to a linked requirement', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const state = async () => /BP-1 Reminder job \(([^)]*)\)/.exec((await t.use(spec, 'find_records', { words: 'BP-1' })).text)?.[1]
+  assert.equal(await state(), 'blueprint, approved, revision 1')
+  const before = await t.readRequirement()
+  await t.type({ title: 'Remind every client' })
+  assert.equal(await state(), 'blueprint, edited since revision 1')
+  await t.type({ title: before.title, archivedAt: '2027-01-01T00:00:00.000Z' })
+  assert.equal(await state(), 'blueprint, approved, revision 1')
+})
+
+test('the open record and one the agent reads say that they were edited since their approval', async () => {
+  const t = await setupAgent()
+  const approved = await t.start({ factory: { record: t.blueprintId } })
+  assert.equal(stateIn(approved.prompt), 'approved, revision 1')
+  await t.type({ title: 'Remind every client' })
+  assert.equal(stateIn((await t.use(approved, 'read_record', { key: 'BP-1' })).text), 'edited since revision 1')
+  const later = await t.start({ sessionId: 'chat-2', factory: { record: t.blueprintId } })
+  assert.equal(stateIn(later.prompt), 'edited since revision 1')
+})
+
+test('a record that is too long for the chat is cut and says so, wherever its length is', async () => {
+  const t = await setupAgent()
+  await t.type({ criteria: Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, text: `${i} ${'x'.repeat(1900)}` })) })
+  const { prompt } = await t.start()
+  assert.match(prompt, /<record key="REQ-1"/)
+  assert.match(prompt, /\[Cut here\. The rest of this record is \d+ characters\. Read it with read_record\.\]/)
+})
+
+test('an open record that is both edited since its approval and too long says both, and is cut between two characters', async () => {
+  const t = await setupAgent()
+  const body = [{ id: 'b1', type: 'p', text: `a${'🌾'.repeat(20_000)}` }]
+  await t.sync(t.person, { mutationId: 'long-blueprint', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { body } })
+  const { prompt } = await t.start({ factory: { record: t.blueprintId } })
+  assert.match(prompt, /<record key="BP-1"[^>]* state="edited since revision 1"[^>]*>[^<]*\[Cut here\. The whole text is 40001 characters\. Read it with read_record\.\]/)
+  assert.match(prompt, /Linked to:\n- REQ-1 Remind clients/)
+  assert.ok(prompt.isWellFormed() && !prompt.includes('\ufffd'))
+})
+
+test('a text longer than read_record gives says so there, and not to read it again', async () => {
+  const t = await setupAgent()
+  await t.type({ body: Array.from({ length: 3 }, (_, i) => ({ id: `b${i}`, type: 'p', text: `${i}${'x'.repeat(79_999)}` })) })
+  const read = await t.use(await t.start(), 'read_record', { key: 'REQ-1' })
+  assert.match(read.text, /\[Cut here\. The whole text is 24\d{4} characters\. read_record gives no more than this, so tell the person that you read only the first part\.\]/)
+  assert.doesNotMatch(read.text, /Read it with read_record/)
+  assert.ok(read.text.length < 201_000)
+})
+
+test('records that no longer fit in the chat are named, and what the Factory adds has one limit', async () => {
+  const t = await setupAgent()
+  const long = [{ id: 'b1', type: 'p', text: 'Nhắc khách hàng trước hạn nộp hồ sơ. '.repeat(900) }]
+  await t.type({ body: long })
+  const mentioned = []
+  for (let i = 0; i < 6; i++) mentioned.push(await t.newRequirement(t.person, { requestId: `long-${i}`, title: `Long ${i}`, body: long }))
+  const { prompt } = await t.start({ sources: mentioned.map(one => one.id) })
+  const shown = [...prompt.matchAll(/<record key="(REQ-\d+)"/g)].map(([, key]) => key)
+  const [, left = ''] = /\[Left out, because this message would get too long: ([^\]]*)\. Read them with read_record\.\]/.exec(prompt) ?? []
+  assert.equal(shown[0], 'REQ-1')
+  assert.deepEqual([...shown, ...left.split(', ')], ['REQ-1', ...mentioned.map(one => one.key)])
+  assert.ok(left)
+  assert.match(prompt, /BP-1 Reminder job/)
+  const from = prompt.indexOf('The person has this record open')
+  assert.ok(from > 0 && prompt.lastIndexOf('</project-records>') - from < 60_000)
+})
+
+test('a long list of records stays inside the same limit, also when titles look like tags', async () => {
+  const t = await setupAgent()
+  await Promise.all(Array.from({ length: 290 }, (_, i) => t.newRequirement(t.person, { requestId: `tag-${i}`, title: `${i} ${'<record '.repeat(24)}` })))
+  const { prompt } = await t.start()
+  const from = prompt.indexOf('The person has this record open')
+  assert.ok(from > 0 && prompt.lastIndexOf('</project-records>') - from < 60_000)
+  assert.match(prompt, /\[Not listed: \d+ more requirements, blueprints and work orders/)
+})
+
+const idIn = (said: string) => /sug_\w+/.exec(said)?.[0] ?? ''
+
+type Agent = Awaited<ReturnType<typeof setupAgent>>
+
+const cut = (t: Agent, spec: Awaited<ReturnType<Agent['start']>>, criteria: string[], more: object = {}) =>
+  t.use(spec, 'suggest_record', { kind: 'work_order', title: 'Skip the night', text: 'Skip runs at night.', criteria, blueprint: 'BP-1', why: 'One step.', ...more })
+
+const criteriaOf = async (t: Agent, collection: string, key: string) => ((await t.all(collection)).find(one => (one as { key?: string }).key === key) as { criteria?: Criterion[] } | undefined)?.criteria ?? []
+
+test('requirements drafted by the agent share no criterion id, and a work order keeps the id of each criterion it copies', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const drafted = [await t.use(spec, 'suggest_record', { kind: 'requirement', title: 'Quiet hours', text: 'x', criteria: ['None at night.', 'None on holidays.'], why: 'x' }), await t.use(spec, 'suggest_record', { kind: 'requirement', title: 'Log', text: 'x', criteria: ['Each one is logged.'], why: 'x' })]
+  const made = await t.decide('accept', drafted.map(said => ({ suggestion: idIn(said.text) })))
+  const [night, holidays] = await criteriaOf(t, 'requirements', 'REQ-2')
+  const [logged] = await criteriaOf(t, 'requirements', 'REQ-3')
+  const ids = [night, holidays, logged].map(one => one?.id ?? '')
+  assert.equal(new Set(ids).size, 3)
+  for (const id of ids) assert.match(id, /^crt_/)
+  await t.sync(t.person, { mutationId: 'link', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { requirements: [t.requirementId, ...made.body.results.map(one => one.record?.id)] } })
+  assert.equal((await t.approve(t.person, t.blueprintId, 'a2')).status, 200)
+  const said = await cut(t, spec, ['Each one is logged.', 'A client gets one reminder three days before the deadline.', 'Written for this order.', 'Each one is logged.'])
+  assert.deepEqual((await t.decide('accept', [{ suggestion: idIn(said.text) }])).body.results.map(one => one.outcome), ['accepted'])
+  const listed = await criteriaOf(t, 'workOrders', 'WO-2')
+  assert.deepEqual(listed.slice(0, 2).map(one => one.id), [logged?.id, `c1-${t.requirementId}`])
+  for (const one of listed.slice(2)) assert.match(one.id, /^crt_/)
+  assert.equal(new Set(listed.map(one => one.id)).size, 4)
+})
+
+test('a work order can be cut only while the text of its blueprint and requirements is the approved one', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  await t.type({ title: 'Remind every client' })
+  const moved = await cut(t, spec, ['x'])
+  assert.deepEqual([moved.refused, /REQ-1 was edited after revision 1 of BP-1 was approved/.test(moved.text)], [true, true])
+  assert.equal((await t.approve(t.person, t.blueprintId, 'a2')).status, 200)
+  assert.equal((await cut(t, spec, ['x'])).refused, false)
+  await t.sync(t.person, { mutationId: 'edit-bp', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: 'Nobody approved this.' }] } })
+  const edited = await cut(t, spec, ['x'])
+  assert.deepEqual([edited.refused, /BP-1 was edited after revision 2 of BP-1 was approved/.test(edited.text)], [true, true])
+  assert.equal((await t.suggestions()).length, 1)
+})
+
+test('a work order written from an older approved revision is not made, and one written again is', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const id = idIn((await cut(t, spec, ['x'])).text)
+  await t.sync(t.person, { mutationId: 'edit-bp', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: 'Another way.' }] } })
+  assert.equal((await t.approve(t.person, t.blueprintId, 'a2')).status, 200)
+  const { body } = await t.decide('accept', [{ suggestion: id }])
+  assert.deepEqual(body.results.map(one => [one.outcome, one.message]), [['blocked', 'This was written from revision 1 of BP-1, and revision 2 is approved now. Ask Legan to write it again.']])
+  assert.equal((await t.all('workOrders')).length, 1)
+  await cut(t, spec, ['x'], { replaces: id })
+  assert.deepEqual((await t.decide('accept', [{ suggestion: id }])).body.results.map(one => one.outcome), ['accepted'])
+  const made = (await t.all('workOrders')).find(one => (one as unknown as WorkOrder).key === 'WO-2') as unknown as WorkOrder
+  assert.equal(made.pins?.blueprint.revision, 2)
+})
+
+test('a new record that changed while the person read it is not made, and the one they read is', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const id = idIn((await cut(t, spec, ['x'])).text)
+  const seen = contentMark((await t.suggestions())[0]?.record)
+  await cut(t, spec, ['y'], { replaces: id, title: 'Run all night' })
+  const late = await t.decide('accept', [{ suggestion: id, seen }])
+  assert.deepEqual(late.body.results.map(one => [one.outcome, one.message]), [['blocked', 'This changed while you read it: “Run all night”. Open it again, then decide.']])
+  assert.deepEqual([(await t.all('workOrders')).length, (await t.suggestions())[0]?.state], [1, 'open'])
+  const read = await t.decide('accept', [{ suggestion: id, seen: contentMark((await t.suggestions())[0]?.record) }])
+  assert.deepEqual(read.body.results.map(one => one.outcome), ['accepted'])
 })

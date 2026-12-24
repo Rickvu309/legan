@@ -57,7 +57,7 @@ const saved = (id: string): Promise<unknown> => Promise.race([remote()?.reached(
 export async function fixResult(result: TestResult, to: { repository?: string | null; workOrder?: string } = {}): Promise<WorkOrder | null> {
   try {
     await saved(result.id)
-    const { workOrder } = await factoryApi().fixTestResult(result.id, { requestId: `fix-${result.id}${to.workOrder ? `-${to.workOrder}` : ''}`, ...to })
+    const { workOrder } = await factoryApi().fixTestResult(result.id, { requestId: ['fix', result.id, result.workOrder, to.workOrder].filter(Boolean).join('-'), ...to })
     toast(to.workOrder ? `${workOrder.key} linked` : `${workOrder.key} created`, { action: 'View', onAction: () => navigate(recordPath('workOrder', workOrder.key)) })
     return workOrder
   } catch (error) {

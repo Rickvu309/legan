@@ -1,0 +1,434 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { rename } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { gzipSync } from 'node:zlib'
+import { legan } from '../home.mjs'
+import { createUsage, readTotals } from '../hub-usage.mjs'
+import { createDoor } from '../hub.mjs'
+import { ask, begin, listen, standInProvider } from './hub-provider.mjs'
+import { eventually, sleep } from './harness.mjs'
+
+const KEY = 'made-up-provider-key-0123456789'
+const POSIX = { skip: process.platform === 'win32' }
+const sse = events => events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
+
+const CLAUDE = [
+  { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-made-up-1', content: [], stop_reason: null, usage: { input_tokens: 12, cache_creation_input_tokens: 300, cache_read_input_tokens: 4000, cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 0 }, output_tokens: 1, service_tier: 'standard' } } },
+  { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+  { type: 'ping' },
+  { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Xin chào "usage":{"output_tokens":9} \\ 🙂\n' } },
+  { type: 'content_block_stop', index: 0 },
+  { type: 'message_delta', delta: { stop_reason: null }, usage: { output_tokens: 40 } },
+  { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { input_tokens: null, output_tokens: 77 } },
+  { type: 'message_stop' },
+]
+const CLAUDE_COUNT = { model: 'claude-made-up-1', fresh: 12, cached: 4000, written: 300, output: 77, counted: true }
+const CLAUDE_WHOLE = { ...CLAUDE[0].message, content: [{ type: 'tool_use', id: 't1', name: 'x', input: { model: 'inner', usage: { input_tokens: 5, output_tokens: 6 } } }], usage: { ...CLAUDE[0].message.usage, output_tokens: 77 } }
+
+const OPENAI_USAGE = { input_tokens: 1000, input_tokens_details: { cached_tokens: 900 }, output_tokens: 50, output_tokens_details: { reasoning_tokens: 20 }, total_tokens: 1050 }
+const openai = (type, usage = OPENAI_USAGE) => [
+  { type: 'response.created', sequence_number: 0, response: { id: 'resp_1', object: 'response', status: 'in_progress', model: 'gpt-made-up-2', output: [], usage: null } },
+  { type: 'response.output_text.delta', sequence_number: 1, delta: 'chào "response":{"usage":{"input_tokens":1,"output_tokens":1}}' },
+  { sequence_number: 2, response: { id: 'resp_1', object: 'response', status: 'done', output: [{ type: 'message', content: [{ type: 'output_text', text: 'chào'.repeat(1000) }] }], model: 'gpt-made-up-2', usage }, type },
+]
+const OPENAI_COUNT = { model: 'gpt-made-up-2', fresh: 100, cached: 900, written: 0, output: 50, counted: true }
+const NOTHING = { fresh: 0, cached: 0, written: 0, output: 0, counted: false }
+
+async function door(t, { answer, key = KEY, form = 'anthropic', usage } = {}) {
+  const provider = await standInProvider(t, answer)
+  const records = []
+  const lines = []
+  const made = createDoor({
+    admit: async () => ({ caller: { id: 'c1', name: 'Laptop' }, done() {} }),
+    accounts: () => ['anthropic', 'responses'].map(one => ({ id: `account-${one}`, label: 'Work key', form: one, address: provider.address, key, models: null, on: true })),
+    usage: usage ?? { add: record => records.push(record) }, log: line => lines.push(line),
+  })
+  const port = await listen(made.server)
+  t.after(() => made.close({ waitMs: 0 }))
+  const path = form === 'anthropic' ? '/v1/messages' : '/v1/responses'
+  return { provider, records, lines, port, path, made }
+}
+
+async function counted(t, { body, headers = {}, form, path, asked = '{"model":"asked-for"}', sent = {}, answer, ...rest }) {
+  const bytes = Buffer.from(body ?? '')
+  const made = await door(t, { form, answer: answer ?? ((_, res) => res.writeHead(200, headers).end(bytes)), ...rest })
+  const got = await ask(made.port, { path: path ?? made.path, body: asked, headers: sent })
+  if (body !== undefined) assert.ok(got.body.equals(bytes), 'the caller gets the bytes of the provider')
+  await eventually(() => made.lines.length === 1)
+  return made.records
+}
+
+const facts = ({ model, fresh, cached, written, output, counted: yes }) => ({ model, fresh, cached, written, output, counted: yes })
+
+const SHAPES = {
+  'Anthropic, streamed': ['anthropic', sse(CLAUDE), CLAUDE_COUNT],
+  'Anthropic, streamed with CRLF': ['anthropic', sse(CLAUDE).replaceAll('\n', '\r\n'), CLAUDE_COUNT],
+  'Anthropic, whole': ['anthropic', JSON.stringify(CLAUDE_WHOLE, null, 2), CLAUDE_COUNT],
+  'Anthropic, streamed, with the input only at the end': ['anthropic', sse([CLAUDE[0], { type: 'message_delta', delta: {}, usage: { input_tokens: 20, cache_read_input_tokens: 5, cache_creation_input_tokens: 6, output_tokens: 7 } }, { type: 'message_stop' }]), { ...CLAUDE_COUNT, fresh: 20, cached: 5, written: 6, output: 7 }],
+  'Responses, streamed': ['responses', sse(openai('response.completed')), OPENAI_COUNT],
+  'Responses, incomplete': ['responses', sse(openai('response.incomplete')), OPENAI_COUNT],
+  'Responses, failed with a count': ['responses', sse(openai('response.failed')), OPENAI_COUNT],
+  'Responses, failed without a count': ['responses', sse(openai('response.failed', null)), { ...NOTHING, model: 'gpt-made-up-2' }],
+  'Responses, whole': ['responses', JSON.stringify(openai('x')[2].response), OPENAI_COUNT],
+  'Responses, without cached input': ['responses', JSON.stringify({ usage: { input_tokens: 3, output_tokens: 4 } }), { ...NOTHING, model: 'asked-for', fresh: 3, output: 4, counted: true }],
+  'a provider that sends no count': ['anthropic', sse(CLAUDE.map(event => ({ ...event, usage: undefined }))), { ...NOTHING, model: 'claude-made-up-1' }],
+  'cached input above the whole input': ['responses', JSON.stringify({ usage: { ...OPENAI_USAGE, input_tokens: 1 } }), { ...NOTHING, model: 'asked-for' }],
+  'numbers that are no counts': ['anthropic', JSON.stringify({ usage: { input_tokens: -1, output_tokens: 1e300 } }), { ...NOTHING, model: 'asked-for' }],
+  'broken JSON': ['anthropic', sse(CLAUDE).replace('"message_start",', '"message_start",{'), { ...NOTHING, model: 'asked-for' }],
+  'no JSON at all': ['anthropic', '<html>hello</html>', { ...NOTHING, model: 'asked-for' }],
+  'an empty answer': ['anthropic', '', { ...NOTHING, model: 'asked-for' }],
+}
+
+for (const [what, [form, body, count]] of Object.entries(SHAPES)) {
+  test(`the count of an answer: ${what}`, async t => {
+    const records = await counted(t, { form, body })
+    assert.deepEqual(records.map(facts), [count])
+    assert.deepEqual([records[0].caller, records[0].account, records[0].kind, records[0].result], ['c1', `account-${form}`, null, 'done'])
+  })
+}
+
+test('compact is counted, and models, count_tokens and errors are no requests', async t => {
+  const whole = JSON.stringify(openai('x')[2].response)
+  assert.deepEqual((await counted(t, { form: 'responses', path: '/v1/responses/compact', body: whole })).map(facts), [OPENAI_COUNT])
+  assert.deepEqual(await counted(t, { path: '/v1/messages/count_tokens', body: '{"input_tokens":5}' }), [])
+  for (const status of [400, 401, 429, 500]) assert.deepEqual(await counted(t, { answer: (_, res) => res.writeHead(status).end('{"usage":{"input_tokens":1,"output_tokens":1}}') }), [])
+})
+
+test('an answer cut at any byte is counted the same', async t => {
+  const text = [Buffer.from(sse(CLAUDE)), Buffer.from(sse(openai('response.completed').map(event => ({ ...event, pad: undefined }))))]
+  for (const [form, bytes, count] of [['anthropic', text[0], CLAUDE_COUNT], ['responses', text[1], OPENAI_COUNT]]) {
+    for (const size of [1, 7, 61]) {
+      const { records, port, path } = await door(t, {
+        form,
+        answer: async (_, res) => {
+          for (let at = 0; at < bytes.length; at += size) {
+            res.write(bytes.subarray(at, at + size))
+            if (at % (size * 50) === 0) await new Promise(setImmediate)
+          }
+          res.end()
+        },
+      })
+      const got = await ask(port, { path, body: '{}' })
+      assert.ok(got.body.equals(bytes))
+      await eventually(() => records.length === 1)
+      assert.deepEqual(facts(records[0]), count, `${form} in pieces of ${size}`)
+    }
+  }
+})
+
+test('a packed answer passes as it is and is not counted', async t => {
+  const body = gzipSync(sse(CLAUDE))
+  assert.deepEqual((await counted(t, { body, headers: { 'content-encoding': 'gzip' } })).map(facts), [{ ...NOTHING, model: 'asked-for' }])
+})
+
+test('a count in the middle of an answer is not the whole count', async t => {
+  const { records, port, path } = await door(t, { answer: async (_, res) => { res.write(sse(CLAUDE.slice(0, 6))); await sleep(50); res.destroy() } })
+  await assert.rejects(ask(port, { path, body: '{}' }))
+  await eventually(() => records.length === 1)
+  assert.deepEqual([facts(records[0]), records[0].result], [{ ...NOTHING, model: 'claude-made-up-1' }, 'cut'])
+  for (const [events, count] of [
+    [CLAUDE.slice(0, 6), { ...NOTHING, model: 'claude-made-up-1' }],
+    [[...CLAUDE.slice(0, 6), CLAUDE[7]], { ...CLAUDE_COUNT, output: 40 }],
+    [CLAUDE.slice(0, 7), CLAUDE_COUNT],
+  ]) assert.deepEqual((await counted(t, { body: sse(events) })).map(facts), [count])
+})
+
+test('a question that can’t be read doesn’t stop the count of its answer', async t => {
+  assert.deepEqual((await counted(t, { asked: '{"\\x":1,"model":"asked-for"}', body: sse(CLAUDE) })).map(facts), [CLAUDE_COUNT])
+})
+
+test('an answer that names no packing in capitals is counted', async t => {
+  assert.deepEqual((await counted(t, { body: sse(CLAUDE), headers: { 'content-encoding': ' Identity ' } })).map(facts), [CLAUDE_COUNT])
+})
+
+test('an answer that is cut or left before its count is not counted, and one with its count is', async t => {
+  let send = sse(CLAUDE.slice(0, 4))
+  let stop = res => res.destroy()
+  const { records, port, path } = await door(t, { answer: async (_, res) => { res.write(send); await sleep(50); stop(res) } })
+  await assert.rejects(ask(port, { path, body: '{}' }))
+  await eventually(() => records.length === 1)
+  assert.deepEqual([facts(records[0]), records[0].result], [{ ...NOTHING, model: 'claude-made-up-1' }, 'cut'])
+  stop = () => {}
+  for (const [text, count] of [[send, { ...NOTHING, model: 'claude-made-up-1' }], [sse(CLAUDE), CLAUDE_COUNT]]) {
+    send = text
+    const { req, answered } = begin(port, { path })
+    req.end('{}')
+    const res = await answered
+    res.on('error', () => {})
+    let got = 0
+    await new Promise(ok => res.on('data', piece => { got += piece.length; if (got >= Buffer.byteLength(text)) ok() }))
+    req.destroy()
+    await eventually(() => records.at(-1).result === 'left' && records.at(-1).output === count.output)
+    assert.deepEqual(facts(records.at(-1)), count)
+    records.push({})
+  }
+})
+
+test('a caller that leaves before the answer starts is no request to count', async t => {
+  const { records, lines, port, path, provider } = await door(t, { answer: () => {} })
+  const { req } = begin(port, { path })
+  req.end('{}')
+  await eventually(() => provider.requests.length === 1)
+  req.destroy()
+  await eventually(() => lines.length === 1)
+  assert.deepEqual(records, [])
+})
+
+test('the kind of work is one the hub knows, else none, and its header goes no further', async t => {
+  const { records, provider, port, path } = await door(t, { answer: (_, res) => res.end(JSON.stringify(CLAUDE_WHOLE)) })
+  for (const kind of ['build', 'factory_chat', 'private words', undefined]) {
+    await ask(port, { path, body: '{}', headers: kind ? { 'x-legan-work': kind } : {} })
+    await eventually(() => records.length === provider.requests.length)
+  }
+  assert.deepEqual(records.map(({ kind }) => kind), ['build', 'factory_chat', null, null])
+  for (const { headers } of provider.requests) assert.equal(headers['x-legan-work'], undefined)
+})
+
+test('names are cleaned before they are kept', async t => {
+  const NAMES = [
+    ['provider/model-1.5:free', 'provider/model-1.5:free'], ['qwen3:30b', 'qwen3:30b'], ['org/model', 'org/model'], ['llama3.1:70', 'llama3.1:70'],
+    ['/home/someone/models/small.gguf', 'small.gguf'], ['C:\\Users\\someone\\small.gguf', 'small.gguf'], ['\\\\server\\share\\small.gguf', 'small.gguf'],
+    ['192.0.2.5:8080/small', 'small'], ['made-up.example:8080/org/small', 'org/small'], ['[2001:db8::1]:8080/small', 'small'], ['192.0.2.5:8080', 'other'], ['http://192.0.2.1/model', 'other'],
+    [KEY, 'other'], [`lgh_${'c'.repeat(43)}`, 'other'], [`sk-${'a'.repeat(30)}`, 'other'], [`x_sk-${'a'.repeat(30)}`, 'other'], [`xlgh_${'c'.repeat(43)}`, 'other'],
+    ['a prompt with words', 'other'], ['x'.repeat(101), 'other'], ['a\u0000b', 'other'],
+  ]
+  for (const [index, [name, kept]] of NAMES.entries()) {
+    const [record] = await counted(t, { asked: JSON.stringify({ messages: [{ model: 'inner' }], model: name }), body: '{}' })
+    assert.ok(record.model === kept, `case ${index + 1} is kept as it should be`)
+  }
+  assert.equal((await counted(t, { asked: 'no json', body: '{}' }))[0].model, 'other')
+})
+
+test('a fault in the store never reaches the caller', async t => {
+  const { port, path } = await door(t, { usage: { add() { throw new Error('planted') } }, answer: (_, res) => res.end(sse(CLAUDE)) })
+  for (let i = 0; i < 2; i++) assert.equal((await ask(port, { path, body: '{}' })).status, 200)
+})
+
+const at = (day, hour = 12) => new Date(`${day}T${String(hour).padStart(2, '0')}:00:00`)
+const record = (more = {}) => ({ start: at('2026-12-24'), caller: 'c1', account: 'a1', model: 'm1', kind: null, fresh: 1, cached: 2, written: 3, output: 4, counted: true, result: 'done', ...more })
+const total = (requests, more = {}) => ({ caller: 'c1', account: 'a1', model: 'm1', kind: null, fresh: requests, cached: 2 * requests, written: 3 * requests, output: 4 * requests, requests, notCounted: 0, ...more })
+
+function folder(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hub-usage-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = legan(join(dir, 'home'))
+  const usage = join(home.home, 'hub', 'usage')
+  const lines = []
+  let now = at('2026-12-24')
+  const open = async (more = {}) => {
+    const store = createUsage({ home, log: line => lines.push(line), now: () => now, saveMs: 20, ...more })
+    await store.start()
+    return store
+  }
+  return { home, usage, lines, open, today: day => { now = at(day) }, records: () => readdirSync(join(usage, 'records')).sort() }
+}
+
+async function days(home, options) {
+  const { days: all } = await readTotals(home, options)
+  return Object.fromEntries(Object.entries(all).map(([day, rows]) => [day, rows.map(row => ({ ...row }))]))
+}
+
+test('a day keeps one total for each caller, account, model and kind, and says what was not counted', async t => {
+  const { home, open } = folder(t)
+  assert.equal(await readTotals(home), null)
+  const store = await open()
+  for (const more of [{}, {}, { kind: 'build' }, { caller: 'c2' }, { start: at('2026-12-23', 23) }, { fresh: 0, cached: 0, written: 0, output: 0, counted: false, result: 'cut' }]) store.add(record(more))
+  await eventually(async () => (await readTotals(home))?.days['2026-12-24'])
+  await store.close()
+  const { ledger } = await readTotals(home)
+  assert.match(ledger, /^[\w-]{8,64}$/)
+  assert.deepEqual(await days(home), {
+    '2026-12-23': [total(1)],
+    '2026-12-24': [total(2, { requests: 3, notCounted: 1 }), total(1, { kind: 'build' }), total(1, { caller: 'c2' })],
+  })
+  assert.deepEqual(Object.keys(await days(home, { from: '2026-12-24' })), ['2026-12-24'])
+})
+
+test('what the hub had written before a crash is in the totals after it, once', async t => {
+  const { home, usage, open } = folder(t)
+  const first = await open()
+  first.add(record())
+  first.add(record())
+  await first.close()
+  const { ledger } = await readTotals(home)
+  const file = join(usage, 'records', '2026-12-24.jsonl')
+  const line = readFileSync(file, 'utf8').trim().split('\n')[0]
+  writeFileSync(file, `${line}\n${line}\n${line}\n${line.slice(0, 40)}`)
+  const second = await open()
+  assert.deepEqual(await days(home), { '2026-12-24': [total(3)] })
+  second.add(record())
+  await second.close()
+  const third = await open()
+  await third.close()
+  assert.deepEqual(await days(home), { '2026-12-24': [total(4)] })
+  assert.equal((await readTotals(home)).ledger, ledger)
+})
+
+test('no total goes down when records are lost, and a store that is lost starts a new ledger', async t => {
+  const { home, usage, open } = folder(t)
+  const first = await open()
+  for (let i = 0; i < 3; i++) first.add(record())
+  await first.close()
+  const { ledger } = await readTotals(home)
+  const file = join(usage, 'records', '2026-12-24.jsonl')
+  writeFileSync(file, readFileSync(file, 'utf8').split('\n')[0] + '\n')
+  const second = await open()
+  second.add(record())
+  await second.close()
+  assert.deepEqual(await days(home), { '2026-12-24': [total(4)] })
+  rmSync(usage, { recursive: true })
+  const third = await open()
+  third.add(record())
+  await third.close()
+  assert.notEqual((await readTotals(home)).ledger, ledger)
+  assert.deepEqual(await days(home), { '2026-12-24': [total(1)] })
+})
+
+test('the records of the eighth day are deleted, and the totals stay', async t => {
+  const { home, open, today, records } = folder(t)
+  const store = await open()
+  store.add(record())
+  await store.close()
+  today('2026-12-30')
+  const seventh = await open()
+  assert.deepEqual(records(), ['2026-12-24.jsonl'])
+  today('2026-12-31')
+  seventh.add(record({ start: at('2026-12-31') }))
+  await seventh.close()
+  assert.deepEqual(records(), ['2026-12-31.jsonl'])
+  assert.deepEqual(await days(home), { '2026-12-24': [total(1)], '2026-12-31': [total(1)] })
+})
+
+test('a day holds 500 totals, and what finds no place is counted in one of them', async t => {
+  const { home, usage, open } = folder(t)
+  const store = await open()
+  for (let i = 0; i < 1100; i++) store.add(record({ caller: `c${i % 40}`, account: `a${i % 3}`, model: `m${i}`, kind: 'chat' }))
+  store.add(record({ caller: 'c0', account: 'a0', model: 'm0', kind: 'chat' }))
+  await store.close()
+  const { '2026-12-24': rows } = await days(home)
+  assert.equal(rows.length, 500)
+  assert.deepEqual(rows[0], total(2, { caller: 'c0', account: 'a0', model: 'm0', kind: 'chat' }))
+  assert.deepEqual(rows.at(-1), total(601, { caller: 'other', account: 'other', model: 'other' }))
+  const file = join(usage, 'records', '2026-12-24.jsonl')
+  writeFileSync(file, readFileSync(file, 'utf8').trim().split('\n').slice(300).join('\n') + '\n')
+  await (await open()).close()
+  assert.deepEqual(await days(home), { '2026-12-24': rows })
+})
+
+test('at the start each number of a total only goes up', async t => {
+  const { home, usage, open } = folder(t)
+  const store = await open()
+  for (let i = 0; i < 3; i++) store.add(record())
+  await store.close()
+  const file = join(usage, 'days', '2026-12-24.json')
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  for (const [more, kept] of [
+    [{ requests: 4, fresh: 1, output: 50 }, total(3, { requests: 4, output: 50 })],
+    [{ requests: 2, fresh: 9, notCounted: 7 }, total(3, { fresh: 9, notCounted: 3 })],
+  ]) {
+    writeFileSync(file, JSON.stringify({ ...saved, totals: [{ ...saved.totals[0], ...more }] }))
+    await (await open()).close()
+    assert.deepEqual(await days(home), { '2026-12-24': [kept] })
+  }
+})
+
+test('totals that are lost are made again under the same ledger, and records without any ledger are not sent as new', async t => {
+  const { home, usage, open } = folder(t)
+  const first = await open()
+  first.add(record())
+  await first.close()
+  const { ledger } = await readTotals(home)
+  rmSync(join(usage, 'days'), { recursive: true })
+  await (await open()).close()
+  assert.deepEqual([(await readTotals(home))?.ledger, await days(home)], [ledger, { '2026-12-24': [total(1)] }])
+  rmSync(join(usage, 'ledger.json'))
+  await (await open()).close()
+  assert.equal((await readTotals(home)).ledger, ledger, 'the totals still name it')
+  for (const name of ['days', 'ledger.json']) rmSync(join(usage, name), { recursive: true })
+  const last = await open()
+  assert.equal(existsSync(join(usage, 'records')), false)
+  last.add(record({ caller: 'c2' }))
+  await last.close()
+  assert.notEqual((await readTotals(home)).ledger, ledger)
+  assert.deepEqual(await days(home), { '2026-12-24': [total(1, { caller: 'c2' })] })
+})
+
+test('a folder that can’t be written stops the counting with one line, and closing still ends', async t => {
+  const { home, usage, open, lines } = folder(t)
+  mkdirSync(join(home.home, 'hub'), { recursive: true })
+  writeFileSync(usage, 'in the way')
+  const store = await open()
+  for (let i = 0; i < 3; i++) {
+    store.add(record())
+    await sleep(40)
+  }
+  await store.close()
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /^hub: /)
+  assert.ok(!lines[0].includes(home.home))
+})
+
+test('a save that meets an open file is tried again, and one that never gets through ends within about a second', async t => {
+  const { home, usage, open, lines } = folder(t)
+  const codes = ['EPERM', 'EACCES', 'EBUSY']
+  let left = []
+  const move = async (from, to) => {
+    const code = left.shift()
+    if (code) throw Object.assign(new Error('planted'), { code })
+    await rename(from, to)
+  }
+  const store = await open({ move })
+  for (let i = 1; i <= 2; i++) {
+    left = [...codes]
+    store.add(record())
+    await eventually(async () => (await readTotals(home))?.days['2026-12-24']?.[0].requests === i || lines.length, `save ${i}`)
+    assert.deepEqual([lines, left], [[], []])
+  }
+  left = Array(10_000).fill('EPERM')
+  store.add(record())
+  const began = performance.now()
+  await store.close()
+  assert.ok(performance.now() - began < 5000)
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /\(EPERM\)/)
+  assert.deepEqual(readdirSync(join(usage, 'days')), ['2026-12-24.json'])
+  assert.deepEqual(await days(home), { '2026-12-24': [total(2)] })
+})
+
+test('a day that another process is saving at the same moment is left alone', async t => {
+  const { home, usage, open, lines } = folder(t)
+  for (const theirs of ['', `.${process.ppid}`]) mkdirSync(join(usage, 'days', `2026-12-24.json${theirs}.tmp`), { recursive: true })
+  const store = await open()
+  store.add(record())
+  await store.close()
+  assert.deepEqual([lines, await days(home)], [[], { '2026-12-24': [total(1)] }])
+})
+
+test('neither a key nor a prompt is in the store or the log, and its files are the owner’s only', POSIX, async t => {
+  const { home, usage, open, lines: storeLines } = folder(t)
+  const store = await open()
+  const PROMPT = 'planted-private-prompt'
+  const CALLER = `lgh_${'q'.repeat(43)}`
+  const planted = `${PROMPT} ${KEY} ${CALLER}`
+  const everywhere = value => JSON.parse(JSON.stringify(value), (key, item) => typeof item === 'string' && key !== 'type' ? planted : item)
+  const answers = [sse(CLAUDE.map(everywhere)), JSON.stringify(everywhere(CLAUDE_WHOLE)), JSON.stringify({ [planted]: planted, usage: { [planted]: 1, input_tokens: planted, output_tokens: 3 } })]
+  const { lines, port, path, provider } = await door(t, { usage: store })
+  for (const body of answers) {
+    provider.answer = (_, res) => res.writeHead(200, { 'x-echo': planted }).end(body)
+    await ask(port, { path: `${path}?q=${encodeURIComponent(planted)}`, headers: { 'x-api-key': CALLER, 'x-legan-work': planted, 'x-legan-caller': planted }, body: JSON.stringify({ model: planted, system: planted, messages: [{ content: planted }] }) })
+  }
+  await eventually(() => lines.length === answers.length)
+  await store.close()
+  const names = readdirSync(usage, { recursive: true }).map(name => join(usage, name))
+  const files = names.filter(name => statSync(name).isFile())
+  assert.equal(files.length, 3)
+  const text = [...files.map(name => readFileSync(name, 'utf8')), ...names, ...lines, ...storeLines].join('\n')
+  for (const secret of [PROMPT, KEY, CALLER, 'Work key', '127.0.0.1']) assert.ok(!text.replaceAll(lines.join('\n'), '').includes(secret), secret)
+  for (const secret of [PROMPT, KEY, CALLER]) assert.ok(!lines.join('\n').includes(secret), secret)
+  assert.equal(readFileSync(join(usage, 'records', readdirSync(join(usage, 'records'))[0]), 'utf8').trim().split('\n').length, 3)
+  for (const name of names) assert.equal(statSync(name).mode & 0o777, statSync(name).isFile() ? 0o600 : 0o700, name)
+  assert.ok(existsSync(home.home))
+})

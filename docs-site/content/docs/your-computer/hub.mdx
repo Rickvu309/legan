@@ -1,0 +1,185 @@
+---
+title: A hub on your own network
+description: Keep API keys and local models on one computer, and use them from your other computers over Tailscale.
+icon: link
+---
+
+<Callout tone="pending">
+A hub is still in development and open to some workspaces only. If yours can't have one, Router shows no **Hub** section, and `legan hub on` says so and changes nothing.
+</Callout>
+
+A hub is one of your computers that holds your AI accounts for the others. You add an API key or a local model there once. Claude Code and Codex on your other computers send their requests to the hub, and the hub passes them on.
+
+## When a hub is worth it
+
+- You have API keys and don't want a copy on every computer.
+- You run a model on one strong computer and want to use it from the others.
+- You want to end a computer's access without making a new API key.
+
+With one computer, or with Claude Code and Codex signed in on each, you don't need one.
+
+## What you need
+
+- A computer with macOS or Linux that stays on, with [the runner](/your-computer/install) on it. A Windows computer can use a hub, but it can't be one.
+- [Tailscale](https://tailscale.com) on that computer and on each computer that will use the hub, signed in as you.
+
+For work with other people, Tailscale asks for a paid plan.
+
+## Before you turn it on
+
+- Whoever controls this computer holds these accounts and can read every prompt sent through it.
+- If this computer sleeps or is off, no computer that uses the hub has a model.
+
+## Turn it on
+
+<Steps>
+<Step title="Open a terminal on the computer that will be the hub">
+The keys stay on this computer.
+</Step>
+<Step title="Turn on the hub">
+```bash
+~/.legan/bin/legan hub on
+```
+
+Legan prints the hub's address. The hub listens only on this computer's Tailscale address, so it can't be reached from the internet or from your local network.
+</Step>
+<Step title="Add an account">
+Use `add key` for an API key, or `add local` for a model on your own network.
+
+```bash
+~/.legan/bin/legan hub add key
+```
+
+Legan asks for a name, the form, the address, the models and the key. It doesn't show the key while you paste it.
+</Step>
+</Steps>
+
+The hub starts by itself when you log in to this computer, and again if it ever stops by accident. On some Linux computers it stops when you log out, or doesn't come back after a restart. Then `hub on` says so, with the command to run.
+
+## Choose the form
+
+A program and a provider must speak the same form. The hub never translates between the two.
+
+| Form | Used by | Choose it for |
+| --- | --- | --- |
+| **Anthropic's form** | Claude Code | An Anthropic key, or a provider or local model that answers `/v1/messages` |
+| **OpenAI's Responses form** | Codex | An OpenAI key, or a provider or local model that answers `/v1/responses` |
+
+If a provider or a local model answers both, add it twice, once for each form. An address that answers neither, such as Google's for a Gemini key, can't be used.
+
+An address must start with `https://`. An address that starts with `http://` works only for `localhost` and for the IP address of a computer on your own network or on Tailscale.
+
+The hub uses the first account that is on, has the right form and has the model. To keep an account for some models only, type their names when Legan asks.
+
+## Let another computer use it
+
+Both computers must use the same Tailscale account, and Legan must run on both. The hub must be on.
+
+<Steps>
+<Step title="Open the hub in Legan">
+Go to **Router** and choose your hub under **Hub**.
+</Step>
+<Step title="Choose the computer">
+Under **Computers**, find the computer and press **Use the hub on** with the hub's name. If the name is long, the button says **Use this hub**.
+</Step>
+<Step title="Wait for Uses this hub">
+Both computers check each other with Tailscale. If one is asleep, the computer joins when both are awake.
+</Step>
+</Steps>
+
+There is no key to copy. The computer makes its own and keeps it in a file, and the hub gets only its fingerprint. If the hub refuses, the page says why and offers **Try again**.
+
+Joining trusts Legan to name the right computer. To end it, press **Stop using** on the same page.
+
+A computer uses one hub at a time. If it already uses another, this one replaces it.
+
+### Allow a computer by hand
+
+Use this for your own terminal, or when you don't want Legan to name the computer. Run it on the hub, with the computer's name in Tailscale:
+
+```bash
+~/.legan/bin/legan hub allow my-laptop
+```
+
+Legan prints a key once, with the hub's address. The key works only from that computer. Without a name, the command lists the devices you can allow.
+
+You can allow only your own devices. A device with a tag in Tailscale belongs to nobody there, so it can't use the hub. Nor can a device that passes on another network.
+
+### Use it with Claude Code or Codex
+
+This needs the key that `hub allow` printed. On the other computer, put the key in the terminal first. This keeps it out of the history:
+
+```bash
+read -rs LEGAN_HUB_KEY && export LEGAN_HUB_KEY
+```
+
+Paste the key and press <Kbd>Enter</Kbd>. Then start the program with the hub's address in place of `http://100.64.0.1:20000`:
+
+<Tabs items={["Claude Code", "Codex"]}>
+<Tab value="Claude Code">
+```bash
+ANTHROPIC_BASE_URL=http://100.64.0.1:20000 ANTHROPIC_AUTH_TOKEN="$LEGAN_HUB_KEY" claude
+```
+
+If your Claude Code settings file already sets an address or a key, those win over this command. For a local model, add `--model` and its name.
+</Tab>
+<Tab value="Codex">
+```bash
+codex -c 'model_provider="legan_hub"' \
+  -c 'model_providers.legan_hub.name="Legan hub"' \
+  -c 'model_providers.legan_hub.base_url="http://100.64.0.1:20000/v1"' \
+  -c 'model_providers.legan_hub.env_key="LEGAN_HUB_KEY"' \
+  -c 'model_providers.legan_hub.wire_api="responses"' \
+  -c 'model_providers.legan_hub.requires_openai_auth=false' \
+  -c 'model_providers.legan_hub.supports_websockets=false'
+```
+
+The last two lines matter. The first of them keeps your ChatGPT sign-in away from the hub. The second is there because the hub takes no WebSocket. For a local model, add `-m` and its name.
+</Tab>
+</Tabs>
+
+This counts for that one start only. Don't write it into the program's own settings file: it would then also change the work Legan does on that computer. Work that Legan starts does not use the hub yet.
+
+## Look after the hub
+
+Run these on the hub. Each starts with `~/.legan/bin/legan`.
+
+| Command | What it does |
+| --- | --- |
+| `hub status` | Says whether the hub is on, and its address |
+| `hub list` | Shows the accounts and the computers, never a key |
+| `hub switch <account> off` | Stops using an account until you switch it on |
+| `hub remove <account>` | Deletes an account and its key from this computer. The key still works at its provider |
+| `hub forget <computer>` | Ends that computer's key. An answer that is running is finished |
+| `hub off` | Turns off the hub. Open answers get up to 30 seconds to finish |
+
+A new version of Legan doesn't cut an answer. The hub waits until none is open, then starts the new version, which can take a few seconds.
+
+## Plan sign-ins
+
+You can't add a Claude, ChatGPT or Google plan to a hub. Providers write that a plan is for their own programs or for one person, and people have lost their plan for running a hub with one. A hub that holds plan sign-ins can cost its owner the plan. API keys and local models have no such rule.
+
+## What Legan's server receives
+
+Legan's server never receives a key, a prompt or an answer from the hub.
+
+When you run `legan hub on`, the computer asks Legan whether your workspace may have a hub. While the hub is on, Legan receives what your other computers need to find it and what its page shows:
+
+- The hub's Tailscale address and port, and its version of Legan.
+- The name and the form of each account, whether it is a key or a local model, and whether it is on.
+- For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
+- A fingerprint of that computer's hub key. The key can't be worked out from it.
+- The token counts of each day, sent every five minutes when they changed: the tokens and the number of requests by computer, account, model and kind of work, with the names of those computers and accounts.
+
+For a computer that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
+
+The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request, never the prompt or a key.
+
+The hub also counts the tokens of each request, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer. If an answer is cut before its count arrives, the hub marks it as not counted.
+
+## See also
+
+<Cards>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="shield">What stays on your computer and what Legan receives.</Card>
+<Card title="Claude Code and Codex" href="/your-computer/claude-code-and-codex" icon="bot">Which agent does your work, and which model.</Card>
+</Cards>

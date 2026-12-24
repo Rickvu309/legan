@@ -1,26 +1,24 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { afterEach, test } from 'node:test'
 import JSZip from 'jszip'
-import { type AccountId, type Module } from '../../platform/index.ts'
-import { holdBack, testApp } from '../../platform/testing/index.ts'
+import { type AccountId, type FileId, type Module } from '../../platform/index.ts'
+import { NO_MIGRATIONS, holdBack, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
-import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents, type DocumentsHandle } from './index.ts'
+import { createJudging, judgeOf } from './outside.ts'
 import type { SaveResult } from './store.ts'
 import { VERSIONS_COLLECTION, versionRecordId, type DocumentVersion, type VersionSummary } from './versions.ts'
 
 const closers: Array<() => Promise<void>> = []
 afterEach(() => Promise.all(closers.splice(0).map(close => close())))
 
-const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
+const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 
 const p = (id: string, text: string) => ({ type: 'p', id, text })
 const BODY = [{ type: 'h', level: 1, id: 'b1', text: 'Báo cáo thuê văn phòng' }, p('b2', 'Đoạn mở đầu.')]
@@ -32,7 +30,7 @@ async function setup() {
   let h: { records: WorkspaceHandle; runs: RunsHandle; machines: MachinesHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       h = { records: use(workspace), runs: use(runs), machines: use(machines), documents: use(documents), files: use(files) }
       return {}
@@ -73,8 +71,8 @@ async function setup() {
   }
   const runner = (token: string) => {
     const auth = { authorization: `Bearer ${token}` }
-    const claim = async (runnerVersion?: string): Promise<RunSpec> => {
-      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], ...(runnerVersion && { version: runnerVersion }) }) })
+    const claim = async (runnerVersion = LATEST_RUNNER_VERSION): Promise<RunSpec> => {
+      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: runnerVersion }) })
       const commands = ((await res.json()) as { commands: RunnerCommand[] }).commands
       const run = commands.flatMap(c => (c.type === 'run' ? [c.run] : []))[0]
       if (!run) throw new Error('nothing to claim')
@@ -624,7 +622,7 @@ test('a run is asked to check its report only when files are behind it, also whe
   const file = await s.files.put(browser.accountId, { name: 'so-lieu.csv', body: new TextEncoder().encode('thang,so\n1,10\n'), source: 'upload' })
   const asksForCheck = async (start: () => Promise<unknown>, result: Record<string, string> = {}) => {
     await start()
-    const spec = await runner.claim('0.2.14')
+    const spec = await runner.claim()
     await runner.finish(spec, result)
     return spec.prompt.includes('write .legan-check.md with one line')
   }
@@ -1283,7 +1281,7 @@ test('on a work item, an edit by the person during the run keeps Legan’s repor
   assert.deepEqual(said.map(a => a['document']).toSorted(), [deck, 'doc-90'].toSorted())
   assert.ok((await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document`))?.data?.['text']?.toString().includes('was edited while Legan worked'))
   assert.equal((await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document-new`))?.data?.['text'], 'Legan made the deck “Thị trường quý 1” for this work item.')
-  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: 'doc-90', applied: false, results: [{ document: 'doc-90', version: 3, applied: false, file: 'report.md' }, { document: deck, version: 1, applied: true, file: 'deck.json' }] })
+  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: 'doc-90', applied: false, results: [{ document: 'doc-90', version: 3, applied: false, file: 'report.md', checks: null }, { document: deck, version: 1, applied: true, file: 'deck.json', checks: null }] })
 
   const before = await s.records.changesSince(browser.accountId, 0)
   assert.equal(await s.redeliver(browser.accountId, run), 1)
@@ -1299,7 +1297,7 @@ test('a deck made while the report stays untouched is the run’s outcome, so a 
   await s.newDocument(browser, 'doc-91', { title: 'Báo cáo', body: BODY, issue: 'MKT-91' })
   const run = await startWork(s, browser, { sessionId: 'ses-91', issueId: 'MKT-91', message: 'Làm slide' })
   await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
-  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: `deck-${run.id}`, applied: true, results: [{ document: `deck-${run.id}`, version: 1, applied: true, file: null }] })
+  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: `deck-${run.id}`, applied: true, results: [{ document: `deck-${run.id}`, version: 1, applied: true, file: null, checks: null }] })
   assert.equal(await s.records.get(browser.accountId, 'activity', `act-${run.id}-document-new`), null)
 })
 
@@ -1439,4 +1437,265 @@ test('Legan can edit a deck that holds a person’s empty chart, but cannot hand
     await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides }) })
     assert.equal((await s.doc(browser.accountId, 'deck-empty')).rev, rev)
   }
+})
+
+const signIn = (agent: string, mark: string) => ({ agent, method: agent === 'claude' ? 'claude.ai' : 'chatgpt', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: mark.repeat(64), address: null, expiresAt: null })
+
+test('work asked about a document follows the rule: an old page’s agent and model do not count, and a pick does', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const token = await s.pair(browser.accountId)
+  const polled = await s.app.request('/api/runner/poll', {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ agents: [CLAUDE, { id: 'codex', name: 'Codex', version: '0.177.3' }], running: [], accounts: [signIn('claude', 'c'), signIn('codex', 'e')] }),
+  })
+  assert.equal(polled.status, 200)
+  const old = (await s.ask(browser, 'doc-1', { agent: 'codex', model: 'gpt-5' })).run
+  assert.deepEqual([old.agent, old.model, old.choice?.kind, old.choice?.reason], ['claude', null, 'document', 'default_agent'])
+  const picked = (await s.ask(browser, 'doc-1', { agent: undefined, pick: { source: `codex/mark/${'e'.repeat(64)}`, model: 'gpt-5', machine: null } })).run
+  assert.deepEqual([picked.agent, picked.model, picked.choice?.kind, picked.choice?.reason], ['codex', 'gpt-5', 'document', 'picked'])
+  const res = await s.call(browser, 'POST', '/api/documents/doc-1/ask', { requestId: 'gone', sessionId: 'ses-gone', message: 'Hi', pick: { source: 'codex/mark/none', model: null, machine: null } })
+  assert.equal(res.status, 422)
+})
+
+const REPORT = { 'report.md': '# Memo\n\nText of the memo.\n' }
+
+async function outsideSetup() {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const { accountId } = browser
+  const runner = s.runner(await s.pair(accountId))
+  const issue = async (id: string, more: Record<string, unknown> = {}) =>
+    assert.equal((await s.sync(browser, [{ mutationId: `m-${id}-${Math.random()}`, collection: 'issues', id, op: 'put', data: { title: `Work ${id}`, description: 'x', ...more } }]))[0]?.status, 'applied')
+  const work = async (extra: Partial<Parameters<RunsHandle['start']>[1]>, result: Record<string, string> = REPORT) => {
+    const run = await s.runs.start(accountId, { sessionId: `ses-${Math.random()}`, agent: 'claude', message: 'Write a memo', ...extra })
+    const spec = await runner.claim()
+    await runner.finish(spec, result)
+    return { run, spec }
+  }
+  const markOf = async (id: string) => (await s.doc(accountId, id)).data['outside']
+  const nameWorkspace = async () => assert.equal((await s.call(browser, 'POST', '/api/auth/workspace', { name: `Corner Bakery ${accountId.replace(/[^a-z0-9]/gi, '').slice(-12)}` })).status, 201)
+  return { ...s, browser, accountId, runner, issue, work, markOf, nameWorkspace }
+}
+
+test('a document that marked work writes or changes carries the mark, and work with it has no web until the person allows it', async () => {
+  const s = await outsideSetup()
+  await s.issue('MKT-1', { outside: true })
+  await s.issue('MKT-2')
+  const made = await s.work({ issueId: 'MKT-1' })
+  assert.equal(await s.markOf(`doc-${made.run.id}`), true)
+  const plain = await s.work({ issueId: 'MKT-2' })
+  assert.equal(await s.markOf(`doc-${plain.run.id}`), undefined)
+
+  await s.newDocument(s.browser, 'doc-own', { title: 'Mine', body: BODY })
+  await s.work({ issueId: 'MKT-1', documentId: 'doc-own' })
+  assert.equal(await s.markOf('doc-own'), true)
+
+  const deck = await s.work({ sessionId: 'ses-deck', message: 'Make a deck from this', sources: [`doc-${made.run.id}`] }, {})
+  assert.deepEqual([deck.spec.mode, deck.spec.web], ['outside', false])
+  await s.issue('MKT-3', { document: `doc-${made.run.id}` })
+  await s.work({ sessionId: 'ses-3', issueId: 'MKT-3' }, {})
+  const tool = await s.work({ sessionId: 'ses-tool', issueId: 'MKT-3', tool: { id: 'client-memo' } })
+  assert.deepEqual([tool.spec.mode, tool.spec.web, await s.markOf(`doc-${tool.run.id}`)], ['outside', false, true])
+  await s.records.allowWeb(s.accountId, 'MKT-3', { requestId: 'allow-1', allowed: true })
+  const allowed = await s.work({ sessionId: 'ses-3', issueId: 'MKT-3' }, {})
+  assert.deepEqual([allowed.spec.mode, allowed.spec.web], ['outside', true])
+})
+
+test('a person can copy the mark of a document but never clear it, by a save, a sync or making it again', async () => {
+  const s = await outsideSetup()
+  await s.newDocument(s.browser, 'doc-1', { title: 'Copy', body: BODY, outside: true })
+  await s.save(s.browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })
+  assert.equal(await s.markOf('doc-1'), true)
+  const write = async (op: string, data?: object) => {
+    const [result] = await s.sync(s.browser, [{ mutationId: `m-${Math.random()}`, collection: 'documents', id: 'doc-1', op, ...(data && { data }) }])
+    return result?.status
+  }
+  assert.equal(await write('patch', { outside: false }), 'refused')
+  assert.equal(await write('delete'), 'applied')
+  assert.equal(await write('put', { title: 'Again', body: BODY }), 'applied')
+  assert.equal(await s.markOf('doc-1'), true)
+})
+
+test('restoring a version that marked work wrote marks the document', async () => {
+  const s = await outsideSetup()
+  await s.issue('MKT-1', { outside: true })
+  await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: BODY })
+  await s.runs.start(s.accountId, { sessionId: 'ses-1', agent: 'claude', message: 'Change it', issueId: 'MKT-1', documentId: 'doc-1' })
+  const spec = await s.runner.claim()
+  await s.save(s.browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })
+  await s.runner.finish(spec, REPORT)
+  const kept = (await s.versions(s.browser, 'doc-1')).find(v => v.reason === 'agent_not_applied')
+  assert.equal(await s.markOf('doc-1'), undefined)
+  const restore = (n: number | undefined, requestId: string) => s.ok(s.browser, 'POST', `/api/documents/doc-1/versions/${n}/restore`, { requestId })
+  await restore(1, 'own')
+  assert.equal(await s.markOf('doc-1'), undefined)
+  await s.platform.db.query('update documents_versions set outside = null where document_id = $1 and n = $2', ['doc-1', kept?.n])
+  await restore(kept?.n, 'theirs')
+  assert.equal(await s.markOf('doc-1'), true)
+})
+
+const fileOf = ({ spec }: { spec: RunSpec }) => {
+  const input = spec.inputs.find(i => i.path === 'report.md')
+  assert.ok(input)
+  return input.fileId
+}
+
+test('a follow-up on a person’s own document keeps the web, and the files Legan makes of a document carry its mark', async () => {
+  const s = await outsideSetup()
+  await s.issue('MKT-1', { outside: true, title: 'Their words' })
+  await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: BODY })
+  const mark = async (id: FileId) => (await s.files.meta(s.accountId, id))?.outside
+  await s.work({ sessionId: 'ses-1', documentId: 'doc-1' })
+  const own = await s.work({ sessionId: 'ses-1', documentId: 'doc-1', message: 'Shorter' })
+  assert.deepEqual([own.spec.mode, own.spec.web, await mark(fileOf(own))], ['work', true, false])
+  const alone = await s.work({ inputs: [{ fileId: fileOf(own), path: 'inputs/report.md' }] }, {})
+  assert.deepEqual([alone.spec.mode, alone.spec.web], ['work', true])
+  assert.equal((await s.documents.exportFor(s.accountId, 'doc-1'))?.outside, false)
+
+  await s.newDocument(s.browser, 'doc-2', { title: 'Also mine', body: [...BODY, { type: 'issue', id: 'ref', ref: 'MKT-1' }] })
+  assert.equal((await s.documents.exportFor(s.accountId, 'doc-2'))?.outside, true)
+
+  await s.work({ issueId: 'MKT-1', documentId: 'doc-1' })
+  assert.equal((await s.documents.exportFor(s.accountId, 'doc-1'))?.outside, true)
+  assert.equal((await s.documents.exportFor(s.accountId, 'doc-1', 1))?.outside, true)
+  const theirs = await s.work({ documentId: 'doc-1' })
+  assert.deepEqual([theirs.spec.mode, theirs.spec.web, await mark(fileOf(theirs))], ['outside', false, true])
+})
+
+test('a conversation that reaches a document marked since has no web', async () => {
+  const s = await outsideSetup()
+  await s.issue('MKT-1', { outside: true })
+  await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: BODY })
+  assert.equal((await s.work({ sessionId: 'ses-1', documentId: 'doc-1' }, {})).spec.web, true)
+  await s.work({ sessionId: 'ses-2', issueId: 'MKT-1', documentId: 'doc-1' })
+  const next = await s.work({ sessionId: 'ses-1', message: 'And now?' }, {})
+  assert.deepEqual([next.spec.mode, next.spec.web], ['outside', false])
+})
+
+const writtenBy = ({ run }: { run: RunView }) => `doc-${run.id}`
+
+test('documents from before are marked by what their runs were, without a new version number, and a second pass changes nothing', async () => {
+  const s = await outsideSetup()
+  const { db } = s.platform
+  await s.issue('MKT-1', { outside: true })
+  await s.issue('MKT-2')
+  await s.issue('MKT-3')
+  const marked = await s.work({ issueId: 'MKT-1' })
+  const plain = await s.work({ issueId: 'MKT-2' })
+  const gone = await s.work({ issueId: 'MKT-3' })
+  await s.newDocument(s.browser, 'doc-own', { title: 'Mine', body: BODY })
+  await s.work({ issueId: 'MKT-1', documentId: 'doc-own' })
+  await s.save(s.browser, 'doc-own', { requestId: 'edit-own', baseRev: 2, body: TAB_A })
+  await s.newDocument(s.browser, 'doc-typed', { title: 'Typed', body: BODY })
+  await s.save(s.browser, 'doc-typed', { requestId: 'edit-typed', baseRev: 1, body: TAB_A })
+  const docs = async () => (await s.records.list<string>(s.accountId, 'documents')).toSorted((a, b) => a.id.localeCompare(b.id))
+  for (const { id } of await docs()) await s.records.mutate(s.accountId, 'server:documents', [{ mutationId: `documents:clear:${id}`, collection: 'documents', id, op: 'patch', data: { outside: false } }])
+  await db.query('update documents_versions set outside = null where run_id is not null')
+  await db.query('update documents_versions set run_id = $2 where run_id = $1', [gone.run.id, 'run_gone'])
+  const before = await docs()
+
+  const { judgeAll } = createJudging(s.platform, s.records, judgeOf(s.runs))
+  await judgeAll()
+  const after = await docs()
+  const marks = Object.fromEntries(after.map(doc => [doc.id, doc.data?.['outside'] === true]))
+  assert.deepEqual(marks, { [writtenBy(marked)]: true, [writtenBy(plain)]: false, [writtenBy(gone)]: true, 'doc-own': true, 'doc-typed': false })
+  assert.deepEqual(after.map(doc => doc.rev), before.map(doc => doc.rev))
+  assert.deepEqual((await db.query('select 1 from documents_versions where outside is null')).rows, [])
+  await judgeAll()
+  assert.deepEqual(await docs(), after)
+  const open = after.find(doc => doc.id === 'doc-own')?.rev
+  assert.equal((await s.save(s.browser, 'doc-own', { requestId: 'edit-open', baseRev: open, body: TAB_B })).status, 'saved')
+  assert.equal(await s.markOf('doc-own'), true)
+})
+
+for (const [how, middle] of [['a source', false], ['the document of its issue', true]] as const) {
+  test(`a chain of documents from before is marked to its end, when the middle work had the first one as ${how}`, async () => {
+    const s = await outsideSetup()
+    const { db } = s.platform
+    let cleared = 0
+    const clear = async (id: string) => s.records.mutate(s.accountId, 'server:documents', [{ mutationId: `documents:clear:${++cleared}`, collection: 'documents', id, op: 'patch', data: { outside: false } }])
+    await s.issue('MKT-1', { outside: true })
+    const first = writtenBy(await s.work({ issueId: 'MKT-1' }))
+    await clear(first)
+    if (middle) await s.issue('MKT-2', { document: first })
+    s.platform.clock.advance(1000)
+    const second = await s.work(middle ? { issueId: 'MKT-2' } : { sources: [first] }, middle ? { 'deck.json': JSON.stringify({ slides: SLIDES }) } : REPORT)
+    const secondId = `${middle ? 'deck' : 'doc'}-${second.run.id}`
+    s.platform.clock.advance(1000)
+    const third = await s.work({ sources: [secondId] })
+    s.platform.clock.advance(1000)
+    const plain = await s.work({})
+    assert.deepEqual([second, third, plain].map(work => work.run.mode), ['work', 'work', 'work'])
+    assert.deepEqual(await Promise.all([first, secondId, writtenBy(third), writtenBy(plain)].map(async id => (await s.markOf(id)) === true)), [false, false, false, false])
+    await db.query(`update documents_versions set outside = null, at = now() - (n || ' days')::interval - case when run_id = $1 then interval '0' else interval '9 days' end`, [first.slice('doc-'.length)])
+    await createJudging(s.platform, s.records, judgeOf(s.runs)).judgeAll()
+    assert.deepEqual(await Promise.all([first, secondId, writtenBy(third), writtenBy(plain)].map(async id => (await s.markOf(id)) === true)), [true, true, true, false])
+  })
+}
+
+test('an account whose old versions can’t be judged now does not stop the others, and is tried again', async () => {
+  const s = await outsideSetup()
+  const other = await testSignIn(s.app, s.platform)
+  await s.newDocument(other, 'doc-1', { title: 'Theirs', body: BODY })
+  await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: BODY })
+  for (const browser of [s.browser, other]) await s.save(browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })
+  const { db } = s.platform
+  await db.query(`update documents_versions set outside = null, run_id = 'run_x'`)
+  for (const failing of [s.accountId, other.accountId]) {
+    await db.query('update documents_versions set outside = null')
+    let down = true
+    const { judgeAll } = createJudging(s.platform, s.records, async accountId => {
+      if (down && accountId === failing) throw new Error('down')
+      return true
+    })
+    await judgeAll()
+    const left = async () => (await db.query<{ account_id: string }>('select distinct account_id from documents_versions where outside is null')).rows.map(row => row.account_id)
+    assert.deepEqual(await left(), [failing])
+    down = false
+    await judgeAll()
+    assert.deepEqual(await left(), [])
+  }
+})
+
+test('the samples of a new workspace are nobody else’s text, and one that marked work changes carries the mark', async () => {
+  const s = await outsideSetup()
+  await s.nameWorkspace()
+  assert.deepEqual([await s.markOf('sample-memo'), await s.markOf('sample-deck')], [undefined, undefined])
+  await createJudging(s.platform, s.records, judgeOf(s.runs)).judgeAll()
+  const own = await s.work({ sessionId: 'ses-memo', documentId: 'sample-memo' }, {})
+  assert.deepEqual([own.spec.mode, own.spec.web], ['work', true])
+  const deck = await s.work({ sessionId: 'ses-deck', message: 'Make a deck from this', sources: ['sample-deck'] }, {})
+  assert.deepEqual([deck.spec.mode, deck.spec.web], ['work', true])
+
+  await s.issue('MKT-1', { outside: true })
+  await s.work({ sessionId: 'ses-1', issueId: 'MKT-1', documentId: 'sample-memo' })
+  assert.equal(await s.markOf('sample-memo'), true)
+  const next = await s.work({ sessionId: 'ses-memo-2', documentId: 'sample-memo' }, {})
+  assert.deepEqual([next.spec.mode, next.spec.web], ['outside', false])
+})
+
+test('samples from before are covered once by who wrote them, and a sample or a name that marked work wrote into is not', async () => {
+  const s = await outsideSetup()
+  const { db } = s.platform
+  await s.nameWorkspace()
+  await s.issue('MKT-1', { outside: true })
+  await s.work({ issueId: 'MKT-1', documentId: 'sample-memo', sessionId: 'ses-1' })
+  const other = await testSignIn(s.app, s.platform)
+  await s.newDocument(other, 'sample-memo', { title: 'Same name', body: BODY })
+  await s.save(other, 'sample-memo', { requestId: 'edit-same', baseRev: 1, body: TAB_A })
+  await db.query('update documents_versions set outside = null')
+  await db.query("update documents_versions set run_id = 'run_gone', reason = 'agent' where account_id = $1", [other.accountId])
+  await s.records.mutate(s.accountId, 'server:documents', [{ mutationId: 'documents:clear', collection: 'documents', id: 'sample-memo', op: 'patch', data: { outside: false } }])
+
+  const fill = readFileSync(new URL('./migrations/009_outside.sql', import.meta.url), 'utf8').split(';').filter(part => part.trim().startsWith('update '))
+  for (const part of fill) await db.query(part)
+  const sampleRows = await db.query<{ document_id: string; n: number; outside: boolean | null }>('select document_id, n, outside from documents_versions where account_id = $1 and document_id like \'sample-%\' order by document_id, n', [s.accountId])
+  assert.deepEqual(sampleRows.rows.filter(row => row.n === 1).map(row => row.outside), [false, false])
+  assert.ok(sampleRows.rows.some(row => row.document_id === 'sample-memo' && row.outside === null))
+
+  await createJudging(s.platform, s.records, judgeOf(s.runs)).judgeAll()
+  assert.deepEqual([(await s.markOf('sample-deck')) === true, await s.markOf('sample-memo')], [false, true])
+  assert.equal((await s.doc(other.accountId, 'sample-memo')).data['outside'], true)
 })

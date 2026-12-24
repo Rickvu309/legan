@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -82,6 +82,21 @@ test('status says the computer is connected and which agents are ready, with the
   assert.ok(!revoked.output().includes(ctx.config.token))
 })
 
+test('status names the setting that gives Claude Code access outside its folder, and whether chats or only builds stop', { skip: process.platform === 'win32' && 'no work starts on Windows' }, async t => {
+  const ctx = await setup(t)
+  const settings = join(ctx.dir, 'claude-settings')
+  mkdirSync(settings)
+  const said = async own => {
+    writeFileSync(join(settings, 'settings.json'), JSON.stringify(own))
+    const run = cli({ ...envOf(ctx), CLAUDE_CONFIG_DIR: settings }, ['status'])
+    await run.exited
+    return run.output()
+  }
+  assert.match(await said({ sandbox: { filesystem: { allowWrite: ['/'] } } }), /Claude Code: installed \(version [0-9.]+\)\. Legan doesn't build with it, because its own settings give it access to \/\./)
+  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /Legan doesn't start work with it, because its own settings give it access to \/\./)
+  assert.match(await said({}), /Claude Code: ready \(version/)
+})
+
 test('service logs to runner.log, reports its version, and after a disconnect stays off for good with a plain line in the log', async t => {
   const ctx = await setup(t)
   const run = cli(envOf(ctx), ['service'])
@@ -132,7 +147,10 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   else assert.ok(alive(pid), 'the agent outlived its runner')
   const restarted = cli(envOf(ctx), ['start'])
   t.after(() => restarted.child.kill('SIGKILL'))
-  await backend.settled(run.id)
+  await backend.settled(run.id).catch(({ message }) => {
+    const { exitCode, signalCode } = restarted.child
+    throw new Error(`${message}. The restarted runner ${exitCode ?? signalCode ? `had ended with ${exitCode ?? signalCode}` : 'was still running'} and printed:\n${restarted.output() || 'nothing'}`)
+  })
   const events = backend.events(run.id)
   assert.equal(events.at(-1).type, 'failed')
   assert.equal(events.at(-1).reason, 'runner_restarted')

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession, isUnread } from '../../lib/agent/agentSession.ts'
 import { MARK, chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.ts'
-import { withQuote } from './quote.ts'
+import { withQuote } from './kit/quote.ts'
 import { data } from './demo.ts'
 import type { AgentSession, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 

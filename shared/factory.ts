@@ -1,4 +1,4 @@
-import type { AgentId, RunState } from './agents.ts'
+import type { AgentId, PlanLimit, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
 import type { IssueFile, IssueFilter } from './work.ts'
@@ -72,6 +72,7 @@ export type WorkOrderStage =
   | 'delivering'
   | 'delivery_failed'
   | 'delivered'
+  | 'closed'
   | 'canceled'
 
 export type WorkPins = { blueprint: SpecPin; requirements: SpecPin[]; at: string }
@@ -125,7 +126,13 @@ export type WorkCheck = {
   durationMs: number | null
   log: string | null
   reason?: string
+  before?: 'failed' | 'passed' | 'not_run'
+  beforeNote?: string
 }
+
+export type TouchedFile = { path: string; how: 'added' | 'changed' | 'deleted' | 'switched_off' | 'decides' }
+
+export type WithoutChange = { result: 'fail' | 'pass' | 'none' | 'not_run'; log: string | null; note?: string }
 
 export type ChangedFile = {
   path: string
@@ -146,11 +153,14 @@ export type WorkEvidence = {
   redacted: boolean
   unchanged?: true
   checks: WorkCheck[]
+  touched?: TouchedFile[]
+  without?: WithoutChange
+  packages?: { changed: string[] }
 }
 
-export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string }
+export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
 
-export type WorkAnswer = { attempt: number; question: string; answer: string }
+export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
 
 export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
 
@@ -186,10 +196,12 @@ export type WorkProxy = { machine: string; address: string | null; grant: string
 
 export type WorkFailure =
   | 'factory_off'
+  | 'build_not_open'
   | 'proxy_unreachable'
   | 'proxy_off'
   | 'grant_refused'
   | 'account_expired'
+  | 'not_your_source'
   | 'account_signed_out'
   | 'account_changed'
   | 'account_disconnected'
@@ -200,12 +212,14 @@ export type WorkFailure =
   | 'runner_outdated'
   | 'agent_missing'
   | 'agent_outdated'
+  | 'agent_settings'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'
   | 'tree_too_large'
   | 'repo_missing'
   | 'fetch_failed'
+  | 'install_failed'
   | 'repo_unclean'
   | 'repo_unsupported'
   | 'timed_out'
@@ -246,6 +260,7 @@ export type WorkAttempt = {
   summary: string | null
   error: string | null
   reason: WorkFailure | string | null
+  limit?: PlanLimit | null
   review: string | null
   startedAt: string
   endedAt: string | null
@@ -263,6 +278,7 @@ export type ReviewGap =
   | { kind: 'checks' }
   | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
   | { kind: 'check_doubt'; name: string; reason: string }
+  | { kind: 'weak_tests' }
   | { kind: 'unseen'; files: string[] }
   | { kind: 'changes' }
   | { kind: 'criterion'; id: string; text: string; verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null }
@@ -335,6 +351,8 @@ export type MachineRepository = {
   name: string
   defaultBranch: string | null
   host: 'github' | 'other'
+  install?: string
+  tests?: string[]
   checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }
@@ -351,8 +369,12 @@ export type DetectedAccount = {
   plan: string | null
   label: string
   fingerprint: string | null
+  mark?: string | null
+  address?: AccountAddress | null
   expiresAt: string | null
+  refused?: boolean | undefined
 }
+export type AccountAddress = { host: string; custom: boolean }
 
 export type AgentAccount = {
   id: string
@@ -362,6 +384,8 @@ export type AgentAccount = {
   plan: string | null
   label: string
   person?: string | null
+  source?: string
+  address?: AccountAddress | null
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null
@@ -482,11 +506,12 @@ export type SuggestedRecord = {
   parent?: string | null
   requirements?: string[]
   blueprint?: string
+  blueprintRevision?: number
   outOfScope?: string
   blockedBy?: string[]
 }
 
-export type DecideAsk = { suggestion: string; changes?: string[] }
+export type DecideAsk = { suggestion: string; changes?: string[]; seen?: string }
 
 export type DecideResult = {
   decision: string

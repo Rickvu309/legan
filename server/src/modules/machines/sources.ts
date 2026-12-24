@@ -1,0 +1,67 @@
+import { randomBytes } from 'node:crypto'
+import { z } from 'zod'
+import type { AgentId, DetectedAccount, SourceComputer, SourceFacts, SourcePlace, SourceState, WorkFailure } from '../../../../shared/index.ts'
+import type { AccountId, Queryable } from '../../platform/index.ts'
+import { isBehind, MARKS_FROM } from './install.ts'
+import type { Computer } from './store.ts'
+
+const WITH_A_TOKEN = new Set(['oauth_token', 'api_key', 'api_key_helper'])
+
+export const CUSTOM_ADDRESS = 'Custom address'
+
+export const markSchema: z.ZodType<string | null> = z.string().regex(/^[0-9a-f]{64}$/).nullish().catch(null).transform(value => value ?? null)
+export const addressSchema: z.ZodType<DetectedAccount['address']> = z.object({ host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u), custom: z.boolean() }).nullish().catch(null)
+
+export function sharedBy<A extends Pick<DetectedAccount, 'method' | 'fingerprint' | 'mark' | 'address'>>(account: A): A {
+  const custom = account.address?.custom === true && WITH_A_TOKEN.has(account.method)
+  return {
+    ...account,
+    mark: account.fingerprint || custom ? account.mark ?? null : null,
+    ...(account.address && { address: { ...account.address, custom } }),
+  }
+}
+
+type SignInRow = { id: string; version: number; agent: string; mark: string | null | undefined }
+
+export const sourceKey = ({ id, version, agent, mark }: SignInRow): string => (mark ? `${agent}/mark/${mark}` : `${id}/${version}`)
+
+export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; on: boolean; refusal: WorkFailure | null; buildRefusal: WorkFailure | null }
+
+const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected' }
+
+const computerState = (computer: Computer): SourceComputer['state'] => (computer.pausedAt ? 'paused' : computer.status === 'online' ? 'ready' : 'offline')
+
+function placeState(computer: Computer, signIn: SignInFacts, refusal: WorkFailure | null): SourceState {
+  const state = computerState(computer)
+  if (state !== 'ready') return state
+  const program = computer.agents.find(a => a.id === signIn.agent)
+  const refused = refusal && REFUSED[refusal]
+  if (!program) return refused ?? 'agent_missing'
+  if (program.problem === 'outdated') return 'agent_outdated'
+  if (program.problem && program.problem !== 'signed_out') return 'agent_not_ready'
+  return refused ?? (program.problem ? 'signed_out' : 'ready')
+}
+
+export function sourceFacts(computers: readonly Computer[], signIns: readonly SignInFacts[]): SourceFacts {
+  return {
+    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [] })),
+    places: computers.flatMap(computer => signIns.filter(signIn => signIn.machine === computer.id).map((signIn): SourcePlace => {
+      const { id, version, agent, label, on } = signIn
+      const state = placeState(computer, signIn, signIn.refusal)
+      const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
+      const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...old, ...unmarked, shares: !!computer.proxy }
+    })),
+  }
+}
+
+export async function accountsKey(q: Queryable, accountId: AccountId): Promise<string> {
+  const { rows } = await q.query<{ accounts_key: string }>(
+    `insert into machines_workspaces (account_id, accounts_key) values ($1, $2)
+     on conflict (account_id) do update set accounts_key = machines_workspaces.accounts_key returning accounts_key`,
+    [accountId, randomBytes(32).toString('hex')],
+  )
+  const key = rows[0]?.accounts_key
+  if (!key) throw new Error('The key of a workspace was not written.')
+  return key
+}

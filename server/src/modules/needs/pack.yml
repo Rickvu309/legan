@@ -1,0 +1,16 @@
+layer: server-needs
+dependencies:
+  - server/src/platform#runtime
+  - server/src/platform#testing
+  - server/src/modules/identity
+  - server/src/modules/workspace
+  - server/src/modules/files
+  - server/src/modules/machines
+  - server/src/modules/runs
+  - server/src/modules/decks
+  - server/src/modules/documents
+  - server/src/modules/factory
+  - shared
+public: [index.ts]
+enforce_public_types: true
+max_public_names: 2

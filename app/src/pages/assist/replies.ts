@@ -3,7 +3,8 @@ import type { RefObject } from 'react'
 import { getState, update, useStore } from '../../lib/store.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft } from '../../lib/drafts.ts'
-import { withQuote } from './quote.ts'
+import type { Touched } from './pick.ts'
+import { withQuote } from './kit/quote.ts'
 import { offline } from './online.ts'
 import type { hostedRuns } from './sessions.ts'
 import type { AppState } from '../../lib/store.ts'
@@ -18,7 +19,7 @@ type PendingReply = NonNullable<AppState['pendingReplies']>[string]
 
 type Quote = NonNullable<PendingReply['quote']>
 
-type Carried = { files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined }
+type Carried = { tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined }
 
 type Reply = PendingReply & { with?: Carried | undefined }
 
@@ -141,7 +142,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
       if (unsure) addStop(id, requestId)
       const reason = unsure ? 'unsure' : stopped ? 'stopped' : offline() || error?.network ? 'offline' : 'problem'
-      const note = !stopped && (error?.code === 'document_unsaved' || error?.code === 'file_not_found') ? error.message : null
+      const note = !stopped && (error?.code === 'document_unsaved' || error?.code === 'file_not_found' || error?.code === 'factory_off') ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note }))
       if (stopped && getState().pendingReplies?.[id]?.requestId === requestId) keepUnsent(id, { ...reply, reason })
       return { sent: false }

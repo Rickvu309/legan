@@ -23,7 +23,7 @@ function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN
 }
 
 const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing'] as const
-const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off'] as const
+const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'agent_settings', 'sandbox_unavailable', 'proxy_off'] as const
 
 test('a row says to fix something exactly when the server refuses the build', () => {
   const cases: Case[] = [
@@ -65,7 +65,7 @@ test('no checks and an unknown GitHub sign-in are advice, and the person can bui
 
 test('what the computer says about GitHub never stops a build', () => {
   const told = (state: 'signed_in' | 'signed_out' | 'no_cli') => read({ computer: { github: { host: 'github.com', state } } })
-  assert.equal(told('signed_in').says, 'All five checks passed.')
+  assert.equal(told('signed_in').says, 'Everything is set up.')
   for (const state of ['signed_out', 'no_cli'] as const) {
     const { states, says, blocked } = told(state)
     assert.deepEqual([states['github'], says, blocked], ['advice', 'You can build. Delivering needs the GitHub CLI, signed in.', null])
@@ -73,14 +73,59 @@ test('what the computer says about GitHub never stops a build', () => {
   assert.equal(told('no_cli').note, 'Legan can’t find the GitHub CLI on this computer.')
 })
 
-test('a fix the computer notices only later never offers to check again', () => {
-  const later = (found: ReturnType<typeof read>, id: string) => found.rows.find(one => one.id === id)?.fix
-  const slow = [
-    ...(['signed_out', 'no_cli'] as const).map(state => later(read({ computer: { github: { host: 'github.com', state } } }), 'github')),
-    ...(['agent_missing', 'agent_outdated'] as const).map(block => later(read({ block, about: 'account' }), 'account')),
+test('a fix that is made on a computer names that computer, so it can be asked to look again', () => {
+  const fixOf = (found: ReturnType<typeof read>, id: string) => found.rows.find(one => one.id === id)?.fix
+  const made = [
+    ...(['signed_out', 'no_cli'] as const).map(state => fixOf(read({ computer: { github: { host: 'github.com', state } } }), 'github')),
+    ...(['agent_missing', 'agent_outdated', 'agent_settings', 'account_signed_out'] as const).map(block => fixOf(read({ block, about: 'account' }), 'account')),
+    fixOf(read({ computer: { repos: [held({ checks: [] })] } }), 'checks'), fixOf(read({ block: 'repo_missing', computer: { repos: [] } }), 'repository'),
   ]
-  for (const fix of slow) assert.ok(fix?.later && fix.text?.endsWith('Legan looks again every 10 minutes.'), JSON.stringify(fix))
-  for (const [found, id] of [[read({ block: 'account_signed_out', about: 'account' }), 'account'], [read({ computer: { repos: [held({ checks: [] })] } }), 'checks'], [read({ block: 'repo_missing', computer: { repos: [] } }), 'repository']] as const) assert.equal(later(found, id)?.later, undefined)
+  for (const fix of made) {
+    assert.equal(fix?.machine, 'm1', JSON.stringify(fix))
+    assert.doesNotMatch(fix?.text ?? '', /minutes/)
+  }
+})
+
+test('a Windows computer gets no command to run there, because Legan starts no work on it', () => {
+  const { rows, says } = read({ block: 'machine_unsupported', computer: { os: 'Windows 11', repos: [], commands: false, github: { host: 'github.com', state: 'signed_out' } } })
+  assert.equal(says, 'One thing to fix.')
+  assert.deepEqual(rows.map(one => [one.id, one.state, one.fix?.command]), [['computer', 'fix', undefined], ['account', 'good', undefined], ['repository', 'waiting', undefined], ['checks', 'waiting', undefined], ['github', 'waiting', undefined]])
+  assert.equal(rows[0]!.fix?.does, 'choose_computer')
+})
+
+test('settings that stop a build are a row to fix, with the command that names them there', () => {
+  const found = read({ block: 'agent_settings', about: 'account' })
+  assert.deepEqual([found.fixes, found.value('account')], [['account'], 'Claude Code settings reach too far'])
+  assert.match(found.rows.find(one => one.id === 'account')?.fix?.command ?? '', /legan status$/)
+})
+
+test('the list never says that a check passed, because none has run', () => {
+  const all = [read({ computer: { github: { host: 'github.com', state: 'signed_in' } } }), read({ computer: { repos: [held({ host: 'other' })] } })]
+  for (const { says } of all) assert.equal(says, 'Everything is set up.')
+})
+
+test('a computer that hasn’t said whether it can run commands has a row that says so', () => {
+  for (const commands of [null, undefined]) {
+    const found = read({ computer: { commands } as Partial<Computer> })
+    assert.deepEqual([found.states['sandbox'], found.value('sandbox'), found.fixes, found.says], ['unknown', 'Not known yet on Studio Mac', [], 'You can build. Legan doesn’t know yet whether your checks can run.'])
+  }
+})
+
+const ADD = '~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"'
+
+const OLDER = ADD.replace('--install', '--online-check')
+
+test('with no repository on the computer, the list hands out the command that adds one', () => {
+  const fix = read({ repository: null, computer: { repos: [] } }).rows.find(one => one.id === 'repository')?.fix
+  assert.equal(fix?.command, ADD)
+  assert.equal(read({ repository: null, computer: { repos: [], runnerVersion: '0.2.32' } }).rows.find(one => one.id === 'repository')?.fix?.command, OLDER)
+  assert.doesNotMatch(fix?.text ?? '', /Properties/)
+  assert.match(read({ repository: null }).rows.find(one => one.id === 'repository')?.fix?.text ?? '', /under Properties/)
+})
+
+test('the command for checks installs the packages first, in the way that computer knows', () => {
+  const command = (runnerVersion: string | null) => read({ computer: { repos: [held({ checks: [] })], runnerVersion } }).rows.find(one => one.id === 'checks')?.fix?.command
+  assert.deepEqual(['0.2.39', '0.3.0', '1.0.0', '0.2.38', null].map(command), [ADD, ADD, ADD, OLDER, OLDER])
 })
 
 test('a repository that isn’t on GitHub has no GitHub row', () => {

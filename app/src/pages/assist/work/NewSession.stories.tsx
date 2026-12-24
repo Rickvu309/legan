@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
-import type { Computer, ComputerAgent } from '../../../../../shared/index.ts'
+import type { Computer, ComputerAgent, Doc } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
@@ -13,6 +13,7 @@ import { api } from '../../../lib/remote/index.ts'
 import { WorkFiles } from '../workFiles.tsx'
 import '../assist.css'
 import { saveDraft } from '../drafts.ts'
+import { extrasOf, keepExtras } from '../keptExtras.ts'
 import { settled } from '../../../design-system/testing/motion.ts'
 import { holdAnswers } from '../chat.tsx'
 
@@ -475,7 +476,7 @@ export const WorkHomeDestinations: Story = {
 
 const seen = '2027-01-15T09:12:00.000Z'
 const ready: ComputerAgent[] = [
-  { id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' },
+  { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' },
   { id: 'codex', name: 'Codex', version: '0.177.3', model: null },
 ]
 const STUDIO: Computer = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
@@ -560,7 +561,7 @@ export const WorkHomeNoComputer: Story = {
     const chip = c.getByRole('button', { name: 'Add computer' })
     await expect(chip).not.toHaveAttribute('aria-haspopup')
     await userEvent.click(chip)
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
   },
 }
 
@@ -572,7 +573,7 @@ export const WorkHomeNoComputerSend: Story = {
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the client FAQ{Enter}')
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(getState().agentSessions.some(s => s.title === 'Draft the client FAQ')).toBe(false)
   },
 }
@@ -923,6 +924,32 @@ export const WorkHomeManyIssues: Story = {
   },
 }
 
+const KEPT_SOURCE = 'doc-story-roast', HANDED_SOURCE = 'doc-story-stock'
+const twoSources = () => {
+  update(s => ({
+    documents: [...[[KEPT_SOURCE, 'Roast log'], [HANDED_SOURCE, 'Stock note']].map(([id, title]) => ({ id, title, team: null, owner: s.session.me, body: [] }) as unknown as Doc), ...s.documents],
+    workDraft: { sources: [HANDED_SOURCE] },
+  }))
+  saveDraft('work', 'Read both and compare')
+  keepExtras('work', { sources: [KEPT_SOURCE] })
+}
+
+export const WorkHomeSourcesSent: Story = {
+  ...page('/workbench', { setup: twoSources }),
+  name: 'Work home, a page that hands over a source adds it to the unsent ones, and sending clears them',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await expect(c.getByRole('button', { name: 'Remove Roast log' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Remove Stock note' })).toBeVisible()
+    await userEvent.click(c.getByRole('textbox', { name: 'Message Legan' }))
+    await userEvent.keyboard('{Control>}{Shift>}{Enter}{/Shift}{/Control}')
+    await waitFor(() => expect(c.queryByRole('button', { name: /^Remove (Roast log|Stock note)$/ })).toBeNull())
+    await expect(extrasOf('work').sources).toEqual([])
+    await expect(getState().runs.find(run => run.sources?.includes(KEPT_SOURCE))?.sources).toEqual([KEPT_SOURCE, HANDED_SOURCE])
+    await expect(getRoute().path).toBe('/workbench')
+  },
+}
+
 function OpensAddMenu({ Story }: { Story: StoryFn }) {
   useEffect(() => {
     const open = setInterval(() => {
@@ -1259,7 +1286,7 @@ export const WorkHomeOneOffline: Story = {
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist')
     await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('Your computer is offline. Wake it, or start Legan on it again.')
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull()
   },
 }

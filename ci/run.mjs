@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { LANES, PAGES_STORIES, changes, storiesReason } from './changes.mjs'
+import { LANES, PAGES_STORIES, changes, landedLanes, storiesReason } from './changes.mjs'
 import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
@@ -31,7 +31,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -45,6 +45,7 @@ try {
       'no-build': { type: 'boolean' },
       full: { type: 'boolean' },
       install: { type: 'boolean' },
+      since: { type: 'string' },
       fresh: { type: 'boolean' },
     },
     allowPositionals: true,
@@ -53,7 +54,7 @@ try {
   usage()
 }
 
-const { values: { json, shard, only, 'no-build': noBuild, full, install, fresh }, positionals: [mode, ...extra] } = args
+const { values: { json, shard, only, 'no-build': noBuild, full, install, fresh, since }, positionals: [mode, ...extra] } = args
 const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
@@ -68,9 +69,18 @@ if (json && (only !== undefined || extra.length)) usage()
 if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
 if (full && mode !== 'changed') usage()
+if (since !== undefined && mode !== 'all') usage()
 
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const list = out => out.split('\0').filter(Boolean)
+
+const landedPaths = commit => {
+  try {
+    return list(git('diff', '--name-only', '--no-renames', '-z', '--end-of-options', commit, 'HEAD'))
+  } catch {
+    return null
+  }
+}
 
 const changedPaths = () => {
   const base = git('merge-base', 'origin/main', 'HEAD').trim()
@@ -180,7 +190,7 @@ if (mode === 'changed' || mode === 'preflight') {
   if (selection.stories === 'affected') picked = selectStories(paths, root, undefined, baseText)
 } else if (mode === 'all') {
   ciTests = { tests: 'all', why: [] }
-  selection = { lanes: LANES, stories: 'all' }
+  selection = { lanes: since === undefined ? LANES : landedLanes(landedPaths(since)), stories: 'all' }
   picked = { all: true, reason: 'every push to main and node ci/run.mjs all run every story' }
 } else if (mode.startsWith('stories')) {
   selection = { lanes: ['stories'], stories: mode === 'stories:pages' ? 'pages' : 'all' }
@@ -292,9 +302,9 @@ const taggedSteps = tag => tagged(tag).flatMap(p => Object.entries(p.targets ?? 
   .filter(([, spec]) => spec.cache === true)
   .map(([target, spec]) => cached(`${p.name}:${target}`, atRoot(`${p.name}:${target}`, spec.command))))
 const serverStatic = [
-  cached('server:typecheck', atRoot('server:typecheck', 'bun --cwd server run --silent typecheck')),
-  cached('server:lint', atRoot('server:lint', 'bun --cwd server run --silent lint')),
-  cached('ci:boundaries', atRoot('server:boundaries', 'bun --cwd server run --silent check:boundaries')),
+  cached('server:typecheck', atRoot('server:typecheck', 'bun run --cwd server --silent typecheck')),
+  cached('server:lint', atRoot('server:lint', 'bun run --cwd server --silent lint')),
+  cached('ci:boundaries', atRoot('server:boundaries', 'bun run --cwd server --silent check:boundaries')),
 ]
 const STEPS = {
   comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
@@ -313,38 +323,41 @@ const STEPS = {
   ui: only
     ? [testsIn('.', atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`))]
     : [inApp('check:ui', 'bun run --silent check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
-  'cli-unit': [cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test')))],
-  'cli:stories': [testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories'))],
+  'cli-unit': [cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun run --cwd cli test')))],
+  'cli:stories': [testsIn('cli', atRoot('cli:stories', 'bun run --cwd cli test:stories'))],
   cli: [
-    cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test'))),
-    testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories')),
+    cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun run --cwd cli test'))),
+    testsIn('cli', atRoot('cli:stories', 'bun run --cwd cli test:stories')),
   ],
   'server:static': serverStatic,
   server: serverTests.length ? [
     ...serverStatic,
-    testsIn('server', atRoot('server:test', `bun --cwd server run test -- ${serverTests.join(' ')}`)),
+    testsIn('server', atRoot('server:test', `bun run --cwd server test -- ${serverTests.join(' ')}`)),
   ] : [
     ...serverStatic,
-    testsIn('server', atRoot('server:test', 'bun --cwd server run test')),
-    ...(hasRunner ? [cached('runner:test', atRoot('runner:test', 'bun --cwd runner run test'))] : []),
+    testsIn('server', atRoot('server:test', 'bun run --cwd server test')),
+    ...(hasRunner ? [cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))] : []),
   ],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atOnce(
-      [atRoot('site:check', 'bun --cwd site run check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
+      [atRoot('site:check', 'bun run --cwd site check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
       [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`))],
     ),
   ],
   docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
   image: [
-    cached('railway:typecheck', atRoot('railway:typecheck', 'bun --cwd .railway run --silent typecheck')),
+    cached('railway:typecheck', atRoot('railway:typecheck', 'bun run --cwd .railway --silent typecheck')),
     atRoot('image:check', 'node ci/image.mjs'),
   ],
   journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
-  install: [atRoot('install:check', 'node runner/install/check.mjs')],
+  install: [
+    atRoot('install:check', 'node runner/install/check.mjs'),
+    ...(process.platform === 'darwin' ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
+  ],
   windows: [
-    atRoot('runner:test', 'bun --cwd runner run test'),
+    atRoot('runner:test', 'bun run --cwd runner test'),
     atRoot('windows:check', 'node runner/install/check-windows.mjs'),
   ],
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
@@ -493,6 +506,7 @@ for (const name of order) {
     : ''
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
+    if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2})/.test(l))) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
   }
@@ -541,7 +555,7 @@ const skipped = LANES.flatMap(l => {
 })
 const lead = mode === 'changed' || mode === 'preflight' ? 'Skipped for this change' : 'Not run here'
 if (skipped.length) {
-  console.log(`${lead}: ${skipped.join(', ')}. Main runs every lane after merge.`)
+  console.log(`${lead}: ${skipped.join(', ')}. Main runs every lane after merge, but install and windows only when what they check changed.`)
 } else if (!preflight || !ciOnly.length) {
   console.log('Every lane ran.')
 }

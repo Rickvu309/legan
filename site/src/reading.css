@@ -1,0 +1,35 @@
+.header-row nav { grid-template-columns: auto; }
+
+.reading {
+  width: min(100% - 2 * var(--gutter), 42rem);
+  margin-inline: auto;
+  padding-block: clamp(56px, 8vw, 112px);
+  color: var(--body);
+  overflow-wrap: break-word;
+}
+.reading h1, .reading h2, .reading h3, .reading dt { color: var(--ink); }
+.reading h2 { margin-bottom: 16px; font-size: 1.5rem; font-weight: 560; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; }
+.reading h3 { font-size: 1.125rem; font-weight: 560; line-height: 1.3; }
+.reading p, .reading li { text-wrap: pretty; }
+.reading p a, .reading li a { color: var(--pine); text-underline-offset: 3px; }
+.reading section { margin-top: 56px; }
+.reading ul { display: grid; gap: 8px; padding-inline-start: 1.25rem; list-style: disc; }
+.reading dl { display: grid; gap: 16px; margin: 20px 0 0; }
+.reading dt { font-weight: 560; }
+.reading dd { margin: 0; }
+.reading h2 { scroll-margin-top: 16px; }
+.reading h2 a { text-decoration: none; }
+.reading code { font-size: .9375em; overflow-wrap: anywhere; }
+.reading mark { padding-inline: .25em; border-radius: 4px; background: var(--accent-tint); color: var(--ink); }
+.reading h1 + p { margin-top: 24px; }
+.reading p + p { margin-top: 16px; }
+.reading p + ul, .reading p + table { margin-top: 16px; }
+.reading ul + p, .reading table + p { margin-top: 20px; }
+.reading table { width: 100%; border-collapse: collapse; }
+.reading th, .reading td { padding: 12px 0; border-bottom: 1px solid var(--hairline); text-align: start; vertical-align: top; font-weight: 400; }
+.reading th { width: 58%; padding-inline-end: 24px; }
+.reading thead th { font-weight: 560; color: var(--ink); }
+
+@media (hover: hover) and (pointer: fine) {
+  .reading h2 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+}

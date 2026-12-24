@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AccountId, MachineId } from '../../platform/index.ts'
+import type { AccountId, FileId, MachineId } from '../../platform/index.ts'
 import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
-import { setPollHold, type RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, setPollHold, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
@@ -10,9 +10,9 @@ import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setu
 const REPO = 'github.com/acme/app'
 const BASE = 'a'.repeat(40)
 const HEAD = 'b'.repeat(40)
-const BUILDER = { version: '0.2.18', commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
+const BUILDER = { version: LATEST_RUNNER_VERSION, commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
 
-const build = (attempt = 1): WorkSpec => ({ action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Add the job', repository: REPO, from: null, account: 'agac_1', proxy: null })
+const build = (attempt = 1, account = 'agac_1'): WorkSpec => ({ action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Add the job', repository: REPO, from: null, account, proxy: null })
 const deliver: WorkSpec = { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1-attempt-1', base: BASE, head: HEAD, title: 'Add the job', body: '', pullRequest: null }
 const branchOf = (attempt: number) => `legan/wo-1-attempt-${attempt}`
 const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
@@ -31,10 +31,13 @@ async function bench() {
   const laptop = await s.pair(accountId, 'Laptop')
   const claim = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE], more: object = BUILDER) => (await s.poll(token, running, agents, more)).flatMap(c => (c.type === 'run' ? [c.run] : []))
   await claim(desk.token)
+  s.platform.clock.advance(1)
   await claim(laptop.token)
   const changed: WorkRunChanged[] = []
   s.platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async message => void changed.push(message.payload))
-  const start = (input: StartInput) => s.runs.start(accountId, input)
+  const accountOf = async (machineId: MachineId) => (await s.machines.signIns(s.platform.db, accountId, machineId))[0]?.id ?? ''
+  const account = await accountOf(laptop.machineId)
+  const start = (input: StartInput, options: Parameters<typeof s.start>[2] = {}) => s.start(accountId, input, options)
   const state = async (run: Pick<RunView, 'id'>) => (await s.runs.get(accountId, run.id))?.state
   const lose = async () => {
     s.platform.clock.advance(61_000)
@@ -42,10 +45,10 @@ async function bench() {
   }
   const accountEnds = async (change: AccountEnded['state'] = 'disconnected', more: Partial<AccountEnded> = {}) => {
     const now = s.platform.clock.now().toISOString()
-    await s.platform.db.tx(tx => s.platform.outbox.add(tx, ACCOUNT_ENDED_TOPIC, `ended-${++ends}`, { account: 'agac_1', accountId, machine: desk.machineId, state: change, at: now, ...more }))
+    await s.platform.db.tx(tx => s.platform.outbox.add(tx, ACCOUNT_ENDED_TOPIC, `ended-${++ends}`, { account, accountId, machine: laptop.machineId, state: change, at: now, ...more }))
     await s.platform.outbox.drain()
   }
-  return { ...s, accountId, desk, laptop, claim, start, state, lose, changed, accountEnds }
+  return { ...s, accountId, desk, laptop, claim, start, state, lose, changed, accountEnds, account, accountOf }
 }
 
 const only = (specs: RunSpec[]): RunSpec => {
@@ -62,10 +65,10 @@ test('a build goes only to its own computer with its work and its prompt untouch
   s.runs.promptRules(async () => ({ instructions: 'Write report.md' }))
   s.runs.keepResults()
   const run = await s.start(work(s.laptop.machineId))
-  assert.deepEqual([run.state, run.queuedReason, run.message, run.work], ['queued', null, 'Attempt 1', build()])
+  assert.deepEqual([run.state, run.queuedReason, run.message, run.work], ['queued', null, 'Attempt 1', build(1, s.account)])
   assert.deepEqual(await s.claim(s.desk.token), [])
   const spec = only(await s.claim(s.laptop.token))
-  assert.deepEqual([spec.id, spec.prompt, spec.model, spec.inputs, spec.resumeSessionId, spec.work], [run.id, 'Build the reminder job.', 'haiku', [], undefined, build()])
+  assert.deepEqual([spec.id, spec.prompt, spec.model, spec.inputs, spec.resumeSessionId, spec.work], [run.id, 'Build the reminder job.', 'haiku', [], undefined, build(1, s.account)])
   await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Added it.', files: [], evidence: evidence() }])
   const done = await s.runs.get(s.accountId, run.id)
   assert.deepEqual([done?.state, done?.saving, done?.evidence], ['done', false, evidence()])
@@ -105,12 +108,14 @@ test('a document run carries nothing about work in its record or in what its com
 
 test('a build waits for its computer by name, and for a runner that can build', async () => {
   const s = await bench()
+  const run = await s.start(work(s.laptop.machineId))
   s.platform.clock.advance(60_000)
   await s.claim(s.desk.token)
-  for (let i = 0; i < 5; i++) await s.runs.sweep()
   await s.machines.sweep()
-  const run = await s.start(work(s.laptop.machineId))
-  assert.deepEqual([run.queuedCause, /“Laptop” is offline/.test(run.queuedReason ?? '')], ['chosen_offline', true])
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  const silent = await s.runs.get(s.accountId, run.id)
+  assert.deepEqual([silent?.queuedCause, /“Laptop” is offline/.test(silent?.queuedReason ?? '')], ['chosen_offline', true])
+  await assert.rejects(s.start(work(s.laptop.machineId, 2, { sessionId: 'wo-2' })), { code: 'cannot_start' })
   assert.deepEqual(await s.claim(s.laptop.token, [], [CLAUDE], { version: '0.2.16' }), [])
   for (let i = 0; i < 5; i++) await s.runs.sweep()
   const waiting = await s.runs.get(s.accountId, run.id)
@@ -141,7 +146,7 @@ test('pausing or removing the computer ends a waiting build with the reason, nev
 test('the attempt and its run are saved together or not at all, and one press starts one run', async () => {
   const s = await bench()
   const crash = s.platform.db.tx(async tx => {
-    await s.runs.start(s.accountId, work(s.laptop.machineId), { tx })
+    await s.start(work(s.laptop.machineId), { tx })
     throw new Error('crash')
   })
   await assert.rejects(crash, /crash/)
@@ -162,11 +167,79 @@ test('lost contact is not an end: the computer can come back and finish, until a
   await s.report(s.laptop.token, first.id, old.leaseToken, [{ seq: 2, type: 'text', text: 'Back.' }])
   assert.equal(await s.state(first), 'running')
   await s.lose()
+  await s.claim(s.laptop.token, [first.id])
   const second = await s.start(work(s.laptop.machineId, 2))
   const late = await s.report(s.laptop.token, first.id, old.leaseToken, [{ seq: 3, type: 'done', text: 'Late', evidence: evidence() }])
   assert.deepEqual([late.status, await errorCode(late)], [409, 'lease_lost'])
   assert.deepEqual([await s.state(first), await s.state(second)], ['lost', 'queued'])
   assert.equal((await s.runs.get(s.accountId, first.id))?.evidence, null)
+})
+
+test('a build whose computer was away for two minutes arrives as finished with its files, and once however often it is sent', async () => {
+  const s = await bench()
+  const run = await s.start(work(s.laptop.machineId))
+  const { leaseToken } = only(await s.claim(s.laptop.token))
+  await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'started' }])
+  s.platform.clock.advance(120_000)
+  await s.runs.sweep()
+  assert.equal(await s.state(run), 'lost')
+  const form = new FormData()
+  form.set('leaseToken', leaseToken)
+  form.set('path', 'changes.patch')
+  form.set('file', new Blob(['diff']), 'changes.patch')
+  const sent = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${s.laptop.token}` }, body: form })
+  assert.equal(sent.status, 200)
+  const { fileId: patch } = (await sent.json()) as { fileId: FileId }
+  const finish = [{ seq: 2, type: 'done', text: 'Added it.', files: [], evidence: evidence({ patch }) }]
+  assert.equal((await s.report(s.laptop.token, run.id, leaseToken, finish)).status, 200)
+  await s.platform.outbox.drain()
+  const told = s.changed.length
+  assert.equal((await s.report(s.laptop.token, run.id, leaseToken, finish)).status, 200)
+  await s.platform.outbox.drain()
+  assert.equal(s.changed.length, told)
+  const done = await s.runs.get(s.accountId, run.id)
+  assert.deepEqual([done?.state, done?.evidence?.patch], ['done', patch])
+})
+
+test('a note on a check that is too long is shortened, and the build still counts as finished', async () => {
+  const s = await bench()
+  const run = await s.start(work(s.laptop.machineId))
+  const { leaseToken } = only(await s.claim(s.laptop.token))
+  const [check] = evidence().checks
+  assert.ok(check)
+  await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: evidence({ checks: [{ ...check, reason: 'n'.repeat(5000) }] }) }])
+  const done = await s.runs.get(s.accountId, run.id)
+  assert.deepEqual([done?.state, done?.evidence?.checks[0]?.reason], ['done', `${'n'.repeat(1999)}…`])
+})
+
+test('the package files a build changed are kept with it, and a list Legan can’t read never costs the build', async () => {
+  const s = await bench()
+  const changed = { changed: ['package.json', 'web/package-lock.json'] }
+  for (const [attempt, packages, kept] of [[1, changed, changed], [2, { changed: 'package.json' }, undefined], [3, undefined, undefined]] as const) {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    const reported = { ...evidence({ branch: branchOf(attempt) }), ...(packages && { packages }) }
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: reported }])
+    const done = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([done?.state, done?.evidence?.packages], ['done', kept], String(attempt))
+  }
+})
+
+test('what the computer measured beside the checks is kept, and one fact Legan can’t read costs neither the build nor the others', async () => {
+  const s = await bench()
+  const [check] = evidence().checks
+  assert.ok(check)
+  const facts = { touched: [{ path: 'test/a.js', how: 'switched_off' as const }], without: { result: 'not_run' as const, log: null, note: 'It took too long.' }, checks: [{ ...check, before: 'not_run' as const, beforeNote: 'It took too long.' }] }
+  const send = async (attempt: number, more: object) => {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: { ...evidence({ branch: branchOf(attempt) }), ...more } }])
+    const done = await s.runs.get(s.accountId, run.id)
+    return [done?.state, done?.evidence?.touched, done?.evidence?.without, done?.evidence?.checks[0]]
+  }
+  assert.deepEqual(await send(1, facts), ['done', facts.touched, facts.without, facts.checks[0]])
+  assert.deepEqual(await send(2, { ...facts, touched: [{ path: 'test/a.js', how: 'painted' }], checks: [{ ...check, before: 'perhaps', beforeNote: 'x' }] }), ['done', undefined, facts.without, check])
+  assert.deepEqual(await send(3, { ...facts, without: { result: 'maybe', log: null }, touched: [] }), ['done', [], undefined, facts.checks[0]])
 })
 
 test('a stop that races a finish keeps what the computer reports: finished if it finished, stopped if it stopped', async () => {
@@ -249,7 +322,7 @@ test('an answer continues the same attempt as a new run with everything in its p
   await assert.rejects(answer(s, s.accountId, asked, 'answer-2'), { code: 'session_busy' })
   assert.equal((await s.runs.stop(s.accountId, asked.id))?.state, 'waiting_input')
   const spec = only(await s.claim(s.laptop.token))
-  assert.deepEqual([spec.id, spec.work, spec.model], [next.id, build(), 'haiku'])
+  assert.deepEqual([spec.id, spec.work, spec.model], [next.id, build(1, s.account), 'haiku'])
   assert.match(spec.prompt, /^Build the reminder job\.[^]*Which time zone\?[^]*In UTC\.$/)
   const current = await s.platform.db.tx(tx => s.runs.buildOf(tx, s.accountId, { order: 'wor_1', attempt: 1 }))
   assert.equal(current?.id, next.id)
@@ -280,7 +353,7 @@ test('a build gets its grant when it is claimed, again when the command must be 
   let refusal: { reason: string; error: string } | null = null
   s.runs.workGrants({
     issue: async (_tx, grant) => {
-      assert.deepEqual([grant.owner, grant.caller, grant.account], [s.accountId, s.laptop.machineId, 'agac_1'])
+      assert.deepEqual([grant.owner, grant.caller, grant.account], [s.accountId, s.laptop.machineId, s.account])
       issued.push(grant.run)
       return refusal ?? { proxy: { machine: 'mach_2', address: null, grant: `grant-${issued.length}` } }
     },
@@ -305,13 +378,13 @@ test('a delivery needs no ready agent and no grant, keeps its pull request as re
   const s = await bench()
   s.runs.workGrants({ issue: async () => assert.fail('a delivery asked for a grant'), end: async () => {} })
   const pullRequest = { url: 'https://github.com/acme/app/pull/7', number: 7, title: 'Add the job', branch: 'legan/wo-1-attempt-1', head: HEAD, state: 'open', seenAt: '2026-12-22T10:00:00.000Z' }
-  for (const [i, reported] of [pullRequest, { ...pullRequest, url: 'javascript:alert(1)' }].entries()) {
+  for (const [i, reported] of [pullRequest, { ...pullRequest, url: 'javascript:alert(1)' }, { ...pullRequest, lost: false }, { ...pullRequest, lost: true }].entries()) {
     const run = await s.start({ ...work(s.laptop.machineId, 1, { work: deliver, requestId: `deliver-${i}`, message: 'Deliver attempt 1' }), prompt: null })
     const spec = only(await s.claim(s.laptop.token, [], []))
     assert.deepEqual(spec.work, deliver)
     await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: reported }])
     const after = await s.runs.get(s.accountId, run.id)
-    assert.deepEqual([after?.state, after?.pullRequest], i ? ['failed', null] : ['done', pullRequest])
+    assert.deepEqual([after?.state, after?.pullRequest], i === 1 || i === 2 ? ['failed', null] : ['done', reported])
   }
   const inbox = (await s.records.snapshot(s.accountId)).records.filter(r => r.collection === 'inbox')
   assert.deepEqual(inbox, [])
@@ -327,7 +400,7 @@ test('when an account ends, every build that uses it fails with that reason, kee
     await s.accountEnds(change)
     const after = await s.runs.get(s.accountId, run.id)
     assert.deepEqual([after?.state, after?.reason], ['failed', `account_${change}`])
-    assert.match(after?.error ?? '', /Claude Code on “Desk”/)
+    assert.match(after?.error ?? '', /Claude Code on “Laptop”/)
     assert.deepEqual((await s.runs.events(s.accountId, run.id))?.events.map(e => e.type), ['started', 'text', 'failed'])
     assert.deepEqual(await s.poll(s.laptop.token, [run.id], [CLAUDE], BUILDER), [{ type: 'stop', runId: run.id }])
     assert.deepEqual(await s.poll(s.laptop.token, [run.id], [CLAUDE], BUILDER), [])
@@ -340,7 +413,7 @@ test('when an account ends, every build that uses it fails with that reason, kee
 
 test('an account that ends touches no other account’s builds, no delivery, no chat, and no build started after it was connected again', async () => {
   const s = await bench()
-  const other = await s.start(work(s.laptop.machineId, 1, { sessionId: 'wo-2', work: { ...build(), order: 'wor_2', account: 'agac_2' } as WorkSpec }))
+  const other = await s.start(work(s.desk.machineId, 1, { sessionId: 'wo-2', work: { ...build(), order: 'wor_2' } as WorkSpec }))
   const delivery = await s.start(work(s.laptop.machineId, 1, { sessionId: 'wo-3', requestId: 'deliver', work: { ...deliver, order: 'wor_3' } }))
   const chat = await s.runs.start(s.accountId, { sessionId: 'ses-chat', agent: 'claude', message: 'Xin chào' })
   const endedAt = s.platform.clock.now().toISOString()
@@ -444,7 +517,7 @@ test('a stopped build whose computer went silent ends as stopped, whether the co
     await s.lose()
     assert.equal(await s.state(run), 'lost')
     if (back) await s.report(s.desk.token, run.id, claimed.leaseToken, [{ seq: 2, ...REFUSED_BY_STOP }])
-    else await s.accountEnds()
+    else await s.accountEnds('disconnected', { account: await s.accountOf(s.desk.machineId), machine: s.desk.machineId })
     const ended = await s.runs.get(s.accountId, run.id)
     assert.deepEqual([ended?.state, ended?.reason], ['stopped', null], String(back))
     if (!back) assert.deepEqual(await s.poll(s.desk.token, [run.id], [CLAUDE], BUILDER), [{ type: 'stop', runId: run.id }])
@@ -454,7 +527,7 @@ test('a stopped build whose computer went silent ends as stopped, whether the co
 test('a document run that fails or asks after a person stopped it ends as stopped too', async () => {
   const s = await bench()
   for (const [, end] of LATE_ENDS.slice(0, 3)) {
-    const run = await s.runs.start(s.accountId, { sessionId: `ses-${end.type}-${'reason' in end}`, agent: 'claude', message: 'Tóm tắt hợp đồng', machineId: s.desk.machineId })
+    const run = await s.start({ sessionId: `ses-${end.type}-${'reason' in end}`, agent: 'claude', message: 'Tóm tắt hợp đồng', machineId: s.desk.machineId })
     const claimed = only(await s.claim(s.desk.token))
     await s.report(s.desk.token, run.id, claimed.leaseToken, [{ seq: 1, type: 'started' }])
     await s.runs.stop(s.accountId, run.id)

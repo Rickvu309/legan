@@ -1,18 +1,22 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
-import { createAccounts, type AccountNow } from './accounts.ts'
+import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
+import { sourceFacts } from './sources.ts'
 import { targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
+import { createHubs } from './hubs.ts'
+import { createHubUsage } from './hub-usage.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { pollBody, text } from './poll.ts'
-import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
+import { accountsKey } from './sources.ts'
+import { createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { LATEST_RUNNER_VERSION }
@@ -30,10 +34,12 @@ export type RunSpec = {
   streams: Array<'textDelta' | 'writeDelta'>
   tools?: { path: string; token: string; allow: readonly string[] }
   closed?: true
+  mode?: 'chat' | 'outside' | 'work'
+  web?: boolean
   work?: WorkSpec
 }
 
-export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId }
+export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' }
 
 export type PollRequest = {
   machineId: MachineId
@@ -52,14 +58,17 @@ export type MachinesHandle = {
   onPoll(handler: PollHandler): void
   list(accountId: AccountId): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
-  createPairingCode(accountId: AccountId): Promise<PairingCode>
+  createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   onChange(handler: ChangeHandler): void
   workSwitch(read: WorkSwitch): void
+  buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
+  signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
+  sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
   sweep(): Promise<number>
@@ -68,6 +77,8 @@ export type MachinesHandle = {
 const POLL_HOLD_MS = 25_000
 const POLL_BEAT_MS = 3_000
 const SWEEP_EVERY_MS = 5_000
+const FORGET_EVERY_MS = 60_000
+const LOOK_WAITS_MS = 30_000
 
 const holds = new WeakMap<Platform, { holdMs: number; beatMs: number }>()
 
@@ -87,6 +98,8 @@ const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This compu
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
+const forPage = ({ owner: _owner, ...shown }: Computer) => shown
+
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
   migrations: new URL('./migrations/', import.meta.url),
@@ -95,11 +108,13 @@ export const machines: Module<MachinesHandle> = {
     const records = use(workspace)
     records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
     records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
+    records.policy('hubs', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     let switchedOff = neverOn
+    let buildGate = neverOn
     const context: PartContext = {
-      switchedOff: (tx, accountId) => switchedOff(tx, accountId),
+      mayBuild: async (tx, accountId) => (await switchedOff(tx, accountId)) ?? buildGate(tx, accountId),
       platform,
       records,
       requireAccount: accounts.requireAccount,
@@ -108,23 +123,32 @@ export const machines: Module<MachinesHandle> = {
     }
     const signIns = createAccounts(context)
     const permits = createGrants(context, signIns.now)
-    const parts: Part[] = [signIns.part, permits.part]
-    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep())
+    const hubs = createHubs(context)
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, permits.part]
+    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep())
     const store = createStore(
       platform,
       mirror,
       async (tx, machine, change) => {
+        if (change === 'revoked') await hubs.lock(tx, machine.machineId)
         for (const handler of changeHandlers) await handler(tx, machine, change)
         for (const part of parts) await part.changed?.(tx, machine, change)
       },
       async (tx, machine, report) => {
         for (const part of parts) await part.reported?.(tx, machine, report)
       },
+      async (tx, before, after) => {
+        for (const part of parts) await part.replaced?.(tx, before, after)
+      },
     )
     platform.every(SWEEP_EVERY_MS, () => {
       sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
     })
+    const forget = () => store.forgetPairFailures().catch((error: unknown) => platform.log.warn('machines.forget_failed', { error }))
+    platform.every(FORGET_EVERY_MS, forget)
     const held = new Map<MachineId, Set<AbortController>>()
+    const looking = new Map<MachineId, Set<AbortController>>()
+    const asked = new Map<MachineId, number>()
     let handler: PollHandler | null = null
     let listening: Promise<unknown> | null = null
 
@@ -132,22 +156,41 @@ export const machines: Module<MachinesHandle> = {
       for (const hold of held.get(machineId) ?? []) hold.abort(unauthorized())
     }
 
+    const look = (machineId: MachineId) => {
+      const waiting = looking.get(machineId)
+      if (waiting) return waiting.forEach(one => one.abort())
+      const now = platform.clock.now().getTime()
+      for (const [id, at] of asked) if (now - at > LOOK_WAITS_MS) asked.delete(id)
+      asked.set(machineId, now)
+    }
+
+    const askedJustNow = (machineId: MachineId): boolean => {
+      const at = asked.get(machineId)
+      asked.delete(machineId)
+      return at !== undefined && platform.clock.now().getTime() - at <= LOOK_WAITS_MS
+    }
+
     const recheck = async () => {
+      hubs.heard(null)
       for (const machineId of await store.revokedAmong([...held.keys()])) endHeld(machineId)
     }
 
     const listen = () => {
       listening ??= platform.db
         .listen(REVOKED_CHANNEL, payload => {
+          const toLook = payload?.startsWith(LOOK) ? parseId('mach', payload.slice(LOOK.length)) : null
           const machineId = parseId('mach', payload)
-          if (machineId) endHeld(machineId)
-          else if (payload === null) recheck().catch(error => platform.log.warn('machines.recheck_failed', { error }))
+          if (toLook) look(toLook)
+          else if (machineId) endHeld(machineId)
+          else if (payload !== null) hubs.heard(payload)
+          else recheck().catch(error => platform.log.warn('machines.recheck_failed', { error }))
         })
         .then(() => recheck())
         .catch(error => {
           listening = null
           platform.log.warn('machines.listen_failed', { error })
         })
+      return listening
     }
 
     async function requireMachine(c: Context<Env>) {
@@ -164,27 +207,42 @@ export const machines: Module<MachinesHandle> = {
     async function poll(c: Context<Env>) {
       const { machineId, accountId } = await requireMachine(c)
       const body = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
-      if (!(await store.heartbeat(machineId, body))) throw unauthorized()
-      listen()
+      await listen()
+      const hub = hubs.hold(machineId, accountId, body)
+      const alive = await store.heartbeat(machineId, body).catch(error => {
+        hub.end()
+        throw error
+      })
+      if (!alive) {
+        hub.end()
+        throw unauthorized()
+      }
       const running = body.running.flatMap(id => parseId('run', id) ?? [])
       const revoked = new AbortController()
       const set = held.get(machineId) ?? new Set()
       held.set(machineId, set.add(revoked))
       const left = new AbortController()
+      const looks = new AbortController()
+      const lookers = looking.get(machineId) ?? new Set()
+      looking.set(machineId, lookers.add(looks))
+      if (askedJustNow(machineId)) looks.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
-      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal])
+      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, hub.signal])
       const wait = async (): Promise<RunnerCommand[]> => {
         try {
           if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running, signal, closes: body.closes })
           if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
           return []
         } finally {
+          hub.end()
           set.delete(revoked)
           if (!set.size) held.delete(machineId)
+          lookers.delete(looks)
+          if (!lookers.size) looking.delete(machineId)
         }
       }
       const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
-      const answerOf = (commands: RunnerCommand[]) => ({ commands, ...hint })
+      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...hub.news() })
       const waiting = wait()
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
@@ -201,6 +259,12 @@ export const machines: Module<MachinesHandle> = {
     }
 
     return {
+      erase: {
+        async stop(accountId) {
+          for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
+        },
+        keeps: { machines_pair_failures: 'network addresses that gave a wrong code, without an account, deleted after ten minutes' },
+      },
       requireMachine,
       onPoll(next) {
         if (handler) throw new Error('machines.onPoll already has a handler. Only one module may answer runner polls.')
@@ -208,7 +272,9 @@ export const machines: Module<MachinesHandle> = {
       },
       list: accountId => store.list(accountId),
       get: (accountId, machineId) => store.get(accountId, machineId),
-      createPairingCode: accountId => store.createPairingCode(accountId),
+      createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
+      signIns: signIns.list,
+      sources: sourceFacts,
       account: signIns.now,
       grants: permits.grants,
       sweep,
@@ -225,11 +291,17 @@ export const machines: Module<MachinesHandle> = {
       workSwitch(read) {
         switchedOff = read
       },
-      switchedOff: context.switchedOff,
+      buildGate(read) {
+        buildGate = read
+      },
+      switchedOff: (tx, accountId) => switchedOff(tx, accountId),
       revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
-        app.get('/machines', async c => c.json({ computers: await store.list(await accounts.requireAccount(c)) }))
+        app.get('/machines', async c => {
+          const accountId = await accounts.requireAccount(c)
+          return c.json({ computers: (await store.list(accountId)).map(forPage), hubs: hubs.open(accountId) })
+        })
         app.get('/machines/targets', async c => {
           const accountId = await accounts.requireAccount(c)
           const repository = c.req.query('repository')?.slice(0, 200) || null
@@ -248,7 +320,13 @@ export const machines: Module<MachinesHandle> = {
           const { paused } = pauseBody.parse(await c.req.json())
           const computer = machineId && (await store.setPaused(accountId, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer })
+          return c.json({ computer: forPage(computer) })
+        })
+        app.post('/machines/:id/look', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const machineId = parseId('mach', c.req.param('id'))
+          if (!machineId || !(await store.askToLook(accountId, machineId))) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          return c.body(null, 202)
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())
@@ -256,8 +334,8 @@ export const machines: Module<MachinesHandle> = {
           return c.json(await store.pair(client, body, endHeld))
         })
         app.get('/runner/me', async c => {
-          const { machineId } = await requireMachine(c)
-          return c.json({ machineId })
+          const { machineId, accountId } = await requireMachine(c)
+          return c.json({ machineId, accountsKey: await accountsKey(platform.db, accountId), hub: hubs.open(accountId) })
         })
         app.delete('/runner/me', async c => {
           const { machineId, accountId } = await requireMachine(c)

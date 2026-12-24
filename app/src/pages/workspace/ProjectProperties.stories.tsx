@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 
@@ -86,5 +86,20 @@ export const ProjectThreeMembers: Story = {
     const members = await within(canvasElement).findByRole('button', { name: /^Members / })
     await expect(members.querySelector('.ws-pill-text')).toHaveTextContent(/^3 members$/)
     await expect(members.querySelectorAll('.avatar, [class*=avatar]').length, 'the pill keeps its avatar stack').toBeGreaterThan(0)
+  },
+}
+
+export const ProjectMenuKeys: Story = {
+  ...page('/project/q1-launch'),
+  name: 'Project status and priority menus name their keys',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    for (const [pill, placeholder, keys] of [[/^Status /, 'Change status…', ['P', 'then', 'S']], [/^Priority /, 'Change priority…', ['P', 'then', 'P']]] as const) {
+      await userEvent.click((await canvas.findAllByRole('button', { name: pill }))[0]!)
+      const search = (await screen.findByRole('textbox', { name: placeholder })).parentElement!
+      await expect([...search.querySelectorAll('.kbd, .keys-then')].map(key => key.textContent)).toEqual(keys)
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: placeholder })).toBeNull())
+    }
   },
 }

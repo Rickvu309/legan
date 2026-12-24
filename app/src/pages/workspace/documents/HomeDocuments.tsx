@@ -1,6 +1,6 @@
 import { useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Doc, DocumentFilter, HomeDocumentView, ParagraphBlock, Person, Team } from '../../../../../shared/index.ts'
-import { Avatar, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
@@ -244,7 +244,7 @@ export function useHomeDocuments(documents: Doc[], team: Team | undefined, activ
     {
       key: 'name', label: 'Name', sortable: true,
       render: doc => <a className="home-doc-name" data-doc={doc.id} href={hrefTo('/document/' + doc.id)}>
-        <Icon name={documentMark(doc)} /><span title={doc.title}>{doc.title}</span>
+        <Icon name={documentMark(doc)} /><span title={doc.title}>{doc.title}</span>{doc.sample && <Badge size="sm">Sample</Badge>}
       </a>,
     },
     ...(team ? [{

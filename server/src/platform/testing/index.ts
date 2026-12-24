@@ -4,7 +4,6 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import EmbeddedPostgres from 'embedded-postgres'
 import type { Hono } from 'hono'
 import pg from 'pg'
 import { fixedClock, type FixedClock } from '../clock.ts'
@@ -21,6 +20,7 @@ import { createOutbox } from '../outbox.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
 export { assertLinearWork } from './work.ts'
+export { countAccount, eraseAccount, keptTables, ownsAddress, type EraseOptions } from '../erase.ts'
 
 export const TEST_SITE_ORIGIN = 'https://legan.test'
 export const TEST_TASK_ORIGIN = 'https://task.legan.test'
@@ -34,10 +34,12 @@ export type TestPlatform = Platform & {
   mail: MemoryMail
   logs: Array<Record<string, unknown>>
   database: string
+  mayBuild(accountId: string, may?: boolean): void
+  mayTryWindows(accountId: string): void
   close(): Promise<void>
 }
 
-type Server = { url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; stop: () => Promise<void> }
+type Server = { url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; made: Map<string, number>; dropping: Set<Promise<void>>; stop: (() => Promise<void>) | null }
 
 let server: Promise<Server> | null = null
 let open = 0
@@ -63,15 +65,35 @@ function sharedServer(): Server | null {
       ? (database: string) => `postgres://${user}:${password}@/${database}?host=${encodeURIComponent(target)}&port=${port}`
       : (database: string) => `postgres://${user}:${password}@${target}:${port}/${database}`
   }
-  const admin = new pg.Pool({ connectionString: url('postgres'), max: 2 })
+  const admin = new pg.Pool({ connectionString: url('postgres'), max: 2, allowExitOnIdle: true })
   admin.on('error', () => {})
-  return {
-    url,
-    admin,
-    templates: new Map(),
-    stop: async () => {
-      await admin.end()
-    },
+  const shared: Server = { url, admin, templates: new Map(), made: new Map(), dropping: new Set(), stop: null }
+  process.once('beforeExit', () => void leaveNothing(shared))
+  return shared
+}
+
+async function leaveNothing(s: Server): Promise<void> {
+  const unclosed = [...s.made.values()].filter(users => users > 0).length
+  if (unclosed) process.stderr.write(`${unclosed} test platform${unclosed === 1 ? ' was' : 's were'} not closed. Close each one with t.after(() => platform.close()).\n`)
+  const templates = await Promise.allSettled(s.templates.values())
+  const names = [...s.made.keys(), ...templates.flatMap(template => (template.status === 'fulfilled' ? [template.value] : []))]
+  await Promise.all([...s.dropping, ...names.map(name => dropDatabase(s, name))])
+}
+
+async function dropDatabase(s: Server, database: string): Promise<void> {
+  s.made.delete(database)
+  try {
+    await s.admin.query(`drop database if exists ${database} with (force)`)
+  } catch (error) {
+    process.stderr.write(`The test database ${database} was not dropped: ${error instanceof Error ? error.message : String(error)}\n`)
+  }
+}
+
+function dropClosed(s: Server): void {
+  for (const [database, users] of s.made) {
+    if (users > 0) continue
+    const drop = dropDatabase(s, database).finally(() => s.dropping.delete(drop))
+    s.dropping.add(drop)
   }
 }
 
@@ -80,6 +102,7 @@ const postgresWatcher = join(import.meta.dirname, 'postgres-watcher.ts')
 async function boot(): Promise<Server> {
   const shared = sharedServer()
   if (shared) return shared
+  const { default: EmbeddedPostgres } = await import('embedded-postgres')
   const dir = mkdtempSync(join(tmpdir(), 'legan-pg-'))
   const watcher = spawn('sh', ['-c', '"$@" &', 'sh', process.execPath, postgresWatcher, dir], {
     cwd: '/',
@@ -113,6 +136,8 @@ async function boot(): Promise<Server> {
     url,
     admin,
     templates: new Map(),
+    made: new Map(),
+    dropping: new Set(),
     stop: async () => {
       await admin.end()
       await postgres.stop()
@@ -183,14 +208,16 @@ function getTemplate(s: Server, fingerprint: string, modules: readonly Module[])
 function release() {
   open--
   if (open > 0) return
-  stopTimer = setTimeout(() => {
+  stopTimer = setTimeout(async () => {
     const stopping = server
+    const stop = (await stopping)?.stop
+    if (!stop || open > 0 || server !== stopping) return
     server = null
-    void stopping?.then(s => s.stop())
+    await stop()
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -212,8 +239,12 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       release()
       throw error
     }
-  }
+    dropClosed(s)
+    s.made.set(database, 1)
+  } else if (s.made.has(database)) s.made.set(database, (s.made.get(database) ?? 0) + 1)
 
+  const builders = new Set<string>()
+  const windowsTries = new Set<string>()
   const config: Config = {
     databaseUrl: new Secret(s.url(database)),
     port: 0,
@@ -221,6 +252,8 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     siteOrigin: TEST_SITE_ORIGIN,
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
     ownOrigins: [TEST_SITE_ORIGIN, ...[options.taskOrigin, options.factoryOrigin].filter(origin => origin !== undefined)],
+    factoryBuilders: builders,
+    windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,
@@ -234,9 +267,13 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',
       worker: false,
+      perHour: { work: 20, chat: 60 },
       ...options.channels,
     },
+    router: options.router ?? true,
+    bot: { thread: 'off', accounts: new Set(), ...options.bot },
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
+    hub: { mode: 'off', accounts: new Set(), ...options.hub },
     s3: null,
     loopbackProxies: options.loopbackProxies ?? false,
     version: PACKAGE_VERSION,
@@ -257,15 +294,25 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     files: diskFileStore(config.filesDir),
     mail: memoryMail(),
     shutdown: shutdown.signal,
-    every: () => {},
+    every: options.every ?? (() => {}),
     logs,
     database,
+    mayBuild(accountId, may = true) {
+      if (may) builders.add(accountId)
+      else builders.delete(accountId)
+    },
+    mayTryWindows(accountId) {
+      windowsTries.add(accountId)
+    },
     async close() {
       if (closed) return
       closed = true
       shutdown.abort()
       await outbox.stop()
       await db.close()
+      const users = s.made.get(database)
+      if (users) s.made.set(database, users - 1)
+      await Promise.all(s.dropping)
       rmSync(config.filesDir, { recursive: true, force: true })
       release()
     },
@@ -312,4 +359,4 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
     throw error
   }
 }
-export { holdBack } from './outbox.ts'
+export { holdBack, outboxMessages } from './outbox.ts'

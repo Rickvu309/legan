@@ -1,18 +1,20 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import type { PullRequest, TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
+import type { PullRequest, TestCase, TestResult, TestRun, TestStatus, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useFreshPulls } from '../delivery/useFreshPulls.ts'
+import { comesToNothing } from '../fix.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
+import { stageIs } from '../kit/stages.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { useRepositories } from '../work-orders/repositories.ts'
 import { CaseActivity } from './CaseActivity.tsx'
 import { useEvidence } from './evidence.ts'
 import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
 import { Awaiting, RESULT, ResultTag } from './marks.tsx'
-import { STATUSES, changedSince, whenOf } from './model.ts'
+import { STATUSES, changedSince, isUnfixed, whenOf } from './model.ts'
 import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
 import { draftKey, record, useResultDraft, type ResultDraft } from './recording.ts'
@@ -162,13 +164,13 @@ function useFixRepository(project: string): string | null {
   return orders.findLast(one => one.repository)?.repository ?? (repositories.length === 1 ? repositories[0]!.key : null)
 }
 
-const CLOSED = new Set(['delivered', 'canceled'])
+const ENDED: Partial<Record<WorkOrderStage, string>> = { canceled: 'was canceled', closed: 'was closed without a merge' }
 
 function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase }) {
   const orders = useOrders()
   const fix = result.workOrder ? orders.get(result.workOrder) : null
   const repository = useFixRepository(testCase.project)
-  const open = useRecords('workOrders', testCase.project).filter(one => !CLOSED.has(one.stage)).toReversed()
+  const open = useRecords('workOrders', testCase.project).filter(one => !stageIs(one.stage, 'over') && !comesToNothing(one)).toReversed()
   const [busy, setBusy] = useState(false)
   const menu = usePopover<HTMLButtonElement>()
   const make = async (to: Parameters<typeof fixResult>[1]) => {
@@ -182,12 +184,13 @@ function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase
       <EvidenceFiles files={result.files} />
       {result.status === 'failed' && (
         <Section title="Fix">
-          {fix ? <div className="fac-refs"><RefRow kind="workOrder" record={fix} mark={<StageMark stage={fix.stage} />} end={stageOf(fix.stage).words} /></div> : (
+          {fix && <div className="fac-refs"><RefRow kind="workOrder" record={fix} mark={<StageMark stage={fix.stage} />} end={stageOf(fix.stage).words} /></div>}
+          {isUnfixed(result, orders) && (
             <div className="tst-make">
-              <Button icon="facWorkOrders" loading={busy} onClick={() => void make({ repository })}>Create work order</Button>
+              <Button icon="facWorkOrders" loading={busy} onClick={() => void make({ repository })}>{fix ? 'Create a new fix' : 'Create work order'}</Button>
               {open.length > 0 && <Button ref={menu.ref} kind="ghost" disabled={busy} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>Link existing</Button>}
               {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} label="Work order" search width={360} items={open.map(one => ({ id: one.id, label: one.title, trail: one.key, iconNode: <StageMark stage={one.stage} />, onSelect: () => void make({ workOrder: one.id }) }))} />}
-              <p className="tst-hint">It takes the steps, the reason and the names of the evidence files with it.</p>
+              <p className="tst-hint">{fix && `${fix.key} ${ENDED[fix.stage] ?? 'was archived'}, so this test needs a new fix. `}It takes the steps, the reason and the names of the evidence files with it.</p>
             </div>
           )}
         </Section>

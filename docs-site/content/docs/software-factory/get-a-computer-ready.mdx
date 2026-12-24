@@ -16,38 +16,60 @@ The commands on this page start with `~/.legan/bin/legan`, which is where the ru
 
 ## Add a repository
 
-Run this in the repository's folder, with the command that runs your tests:
+Run this in the repository's folder, with the commands that install your packages and run your tests:
 
 ```bash
-~/.legan/bin/legan repo add . --check "npm test"
+~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"
 ```
 
 Legan answers with the repository, the branch it builds from, and the checks it will run. Builds start from the newest commit of the remote's default branch. Your own files and the branch you are on are never changed.
 
+A build works in a clean copy, without the packages you installed. That's why `--install` comes first. Leave it out if your tests need no packages.
+
 A **check** is a command Legan runs after every build. You can add up to ten, and they run in the order you give them:
 
 ```bash
-~/.legan/bin/legan repo add . --check "npm run lint" --check "npm test"
+~/.legan/bin/legan repo add . --install "npm ci" --check "npm run lint" --check "npm test"
 ```
 
-To change the checks, add the repository again with the full list. Checks you leave out are removed.
+To change the checks, add the repository again with the full list. If you give no check at all, they stay as they were.
 
 | Command | What it does |
 | --- | --- |
 | `~/.legan/bin/legan repo list` | Shows the repositories Legan may build in, and what is wrong with any it can't use |
 | `~/.legan/bin/legan repo remove .` | Stops Legan from building in this one. Nothing in the folder changes |
 
+### Install the packages first
+
+Most checks need the packages of your repository. Legan runs the `--install` command with the internet, on the newest commit of your default branch, before the agent starts. The agent can then run your tests itself, and your checks find the same packages without the internet. If the command fails, the build ends with its output and no agent starts.
+
+A build that starts from the default branch may run the command. An attempt that builds on an earlier attempt's commit uses the packages that are already there and never runs it. If they are gone, the attempt goes on without them and says so.
+
+Only what Git ignores, such as `node_modules`, and what the command puts in the home folder are kept. A cache in the temp folder isn't.
+
+Adding the repository again keeps the command. To take it off, use `--install ""`.
+
 ### Checks that need the internet
 
-Checks run without the internet. If one needs it, for example to download packages, allow it for that check only:
+Checks run without the internet. To download packages, use `--install`. If a check itself needs the internet, allow it for that check only:
 
 ```bash
-~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"
+~/.legan/bin/legan repo add . --check "npm test" --online-check "npm audit"
 ```
+
+### Show Legan your tests
+
+The review says which tests a build touched, and whether they notice the change. Legan knows a test by its folder, such as `test` or `spec`, and by its name, such as `sum.test.ts` or `sum_test.go`. If yours are somewhere else, add a pattern for them:
+
+```bash
+~/.legan/bin/legan repo add . --install "npm ci" --check "npm test" --tests "checks/**/*.mjs"
+```
+
+You can add up to ten. Adding the repository again keeps them. To take them off, use `--tests ""`.
 
 ### Tools outside the usual places
 
-A build can use the tools of the system and of common version managers, such as nvm, pyenv and rustup. If a check says a command wasn't found, open its folder to builds with `--tools <folder>`. Legan refuses your home folder and folders that hold saved sign-ins.
+A build can use the tools of the system and of common version managers, such as nvm, pyenv and rustup. If a check says a command wasn't found, first make sure that a check before it installs your packages. If the tool is outside the usual places, open its folder to builds with `--tools <folder>`. Legan refuses your home folder and folders that hold saved sign-ins.
 
 ## Set up the safety sandbox
 
@@ -76,7 +98,7 @@ Run `~/.legan/bin/legan status` again. When it no longer mentions the sandbox, y
 
 ## Connect an account
 
-A build uses the Claude Code or Codex sign-in on your computer. Legan uses it for work orders only after you connect it.
+A build uses the Claude Code or Codex sign-in on your computer. Legan uses an account that is signed in there until you disconnect it, for builds and for your other work. Accounts work the same with the Factory off.
 
 <Steps>
 <Step title="Sign in on the computer">
@@ -91,14 +113,16 @@ This opens Claude Code's own sign-in. Legan never asks for your password and nev
 <Step title="Open the computer in Legan">
 Open **Settings**, then **Computers**, and select the computer.
 </Step>
-<Step title="Connect it">
-Under **Accounts**, select **Connect** next to the account.
+<Step title="Check that it's connected">
+Under **Accounts**, the account says **Connected**. If you disconnected it, or another account is signed in now, select **Connect** next to it.
 </Step>
 </Steps>
 
-<Screenshot story="pages-accounts--ready-and-found" alt="The Accounts section of a computer, with one account connected and one that can be connected" />
+<Screenshot story="pages-accounts--ready-and-found" alt="The Accounts section of a computer, with one account connected and one disconnected" />
 
-Only you can use an account you connect. Legan has no way to share one with someone else. **Disconnect account**, in the menu next to it, stops new builds from using it and tells one that is running to stop. Claude Code or Codex stays signed in on the computer.
+Only you can use your accounts. Legan has no way to share one with someone else. **Disconnect account**, in the menu next to it, stops the work that uses it, and Legan starts nothing new with it: no build, chat, document or message. Other work waits and says why. Claude Code or Codex stays signed in on the computer.
+
+If another person's account takes the place of yours on the computer, Legan asks before it uses the new one. For an API key, a token or a sign-in without an email address, Legan can't see such a change.
 
 ## See what is missing
 
@@ -110,9 +134,9 @@ In the Factory, **Settings**, **Computers** has a list called **Ready to build**
 | None set, on **Checks** | You can build, and the review will show no checks |
 | **Can't start**, on **Safety sandbox** | Claude Code can build without running commands. Codex can't build |
 | **Not signed in** or **Not found**, on **GitHub CLI** | You can build. Opening the pull request needs it |
-| **Not known** | The computer doesn't report this. It never stops a build |
+| **Not known**, or **Not known yet** | The computer hasn't reported this. It never stops a build |
 
-**Signed in**, on **GitHub CLI**, means `gh` holds a sign-in on that computer. Legan looks when it starts there and every 10 minutes. It never reads the sign-in itself.
+**Signed in**, on **GitHub CLI**, means `gh` holds a sign-in on that computer. Legan looks when it starts there, every 10 minutes, and when you select **Check again** in the fix. It never reads the sign-in itself.
 
 ## For delivery: GitHub's command line
 

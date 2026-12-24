@@ -143,7 +143,7 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
       `wait until ${siteUrl}/api/health answers version ${sha.slice(0, 7)}, then check that the backend accepts changes from ${[siteUrl, ...apps.map(app => app.origin)].map(hostOf).join(' and ')}`,
     ],
     site: [
-      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun --cwd site run deploy',
+      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun run --cwd site deploy',
       `wait until ${siteUrl}/version.json answers commit ${sha.slice(0, 7)}, ${siteUrl}/ loads and ${settle.files} new hashed files answer 200, on ${settle.answers} checks in a row ${settle.gapMs / 1000}s apart`,
       ...apps.map(app => `at the same time wait the same way for ${app.origin}/version.json, ${app.pages}, for at most ${waitMs / 1000}s${app.needed ? '' : '; nobody is sent there yet, so the deploy goes on without it'}`),
       ...(runnerVersion ? [`wait until ${siteUrl}/runner/manifest.json answers version ${runnerVersion} from runner/package.json`] : []),
@@ -182,7 +182,7 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
     site: async () =>
       (await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { timeout: 15 * MINUTE })) &&
       (await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { timeout: 15 * MINUTE })) &&
-      (await step('site-deploy', 'bun', ['--cwd', 'site', 'run', 'deploy'], { timeout: 30 * MINUTE })) &&
+      (await step('site-deploy', 'bun', ['run', '--cwd', 'site', 'deploy'], { timeout: 30 * MINUTE })) &&
       carried(join(logs, 'site-deploy.log')) &&
       (await settleAll()) &&
       (!runnerVersion || (await waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion))),

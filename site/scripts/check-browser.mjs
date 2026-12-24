@@ -8,6 +8,7 @@ import { Readable } from 'node:stream'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
+import { PUBLISHED } from './published.mjs'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
@@ -77,6 +78,33 @@ const origin = `http://localhost:${server.address().port}`
 const oldOrigin = `http://legan.localhost:${server.address().port}`
 const taskOrigin = `http://task.legan.localhost:${server.address().port}`
 
+const lab = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://x').pathname
+  if (fontDelay && path.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
+  const file = join(site, 'dist-lab', normalize(path === '/' ? '/index.html' : path))
+  const found = existsSync(file)
+  res.writeHead(found ? 200 : 404, { 'content-type': types[found ? extname(file) : '.html'] })
+  res.end(readFileSync(found ? file : join(site, 'dist-lab/404.html')))
+})
+await new Promise(ok => lab.listen(0, '127.0.0.1', ok))
+
+const OPEN_ASSETS = {
+  async fetch(input) {
+    const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
+    const found = [path === '/' ? '/index.html' : path, path + '.html'].map(name => join(site, 'dist-open', normalize(name))).find(file => existsSync(file) && extname(file))
+    return new Response(readFileSync(found ?? join(site, 'dist-open/404.html')), { status: found ? 200 : 404, headers: { 'content-type': types[found ? extname(found) : '.html'] ?? 'application/octet-stream' } })
+  },
+}
+const open = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`)
+  if (fontDelay && url.pathname.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
+  const response = await worker.fetch(new Request(url, { method: req.method, headers: req.headers }), { ASSETS: OPEN_ASSETS })
+  res.writeHead(response.status, nodeHeaders(response))
+  res.end(Buffer.from(await response.arrayBuffer()))
+})
+await new Promise(ok => open.listen(0, '127.0.0.1', ok))
+const openOrigin = `http://localhost:${open.address().port}`
+
 const backend = await startBackend()
 
 const failures = []
@@ -86,7 +114,10 @@ const cdp = await launch()
 try {
   const checks = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
     ...WIDTHS.map(width => [`landing-late-font-${width}`, () => checkLateFont(width)]),
-    ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['move', checkMove]]
+    ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
+    ['held-pages', checkHeld],
+    ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   for (const [name, check] of checks) {
     const before = failures.length
     try {
@@ -100,6 +131,8 @@ try {
 } finally {
   await cdp.close()
   server.close()
+  lab.close()
+  open.close()
   backend.close()
 }
 
@@ -139,21 +172,83 @@ async function checkLanding(width) {
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
+async function checkLab(width) {
+  await checkReading(`http://localhost:${lab.address().port}`, "the Lab's ", ['/', '/missing'], width)
+}
+
+async function checkLegal(width) {
+  await checkReading(openOrigin, 'with every page published, ', ['/privacy', '/terms'], width)
+  const where = `the footer with every page published, at ${width}px`
+  await cdp.open(openOrigin + '/', { width, height: 900 })
+  const seen = await cdp.evaluate(`({
+    scroll: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    links: [...document.querySelectorAll('.site-footer a')].map(a => a.getAttribute('href')),
+  })`)
+  if (seen.scroll) fail(where, 'the landing page scrolls horizontally')
+  if (seen.links.join(' ') !== '/privacy /terms https://docs.legan.app #top') fail(where, `links to ${seen.links.join(' ')}`)
+  for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function checkHeld() {
+  const answer = async (from, path) => {
+    const res = await fetch(from + path)
+    return { status: res.status, body: await res.text() }
+  }
+  const unknown = await answer(origin, '/pricing')
+  const [live, checked] = await Promise.all([origin, openOrigin].map(from => answer(from, '/sitemap.xml')))
+  for (const path of ['/privacy', '/terms']) {
+    const { status, body } = await answer(origin, path)
+    if (PUBLISHED.legal ? status !== 200 : status !== 404 || body !== unknown.body) fail(path, `answers ${status} while published.mjs says legal: ${PUBLISHED.legal}`)
+    if (live.body.includes(path) !== PUBLISHED.legal) fail('/sitemap.xml', `does not follow published.mjs for ${path}`)
+    if (!checked.body.includes(`<loc>https://legan.app${path}</loc>`)) fail('/sitemap.xml with every page published', `does not name ${path}`)
+  }
+}
+
+async function checkReading(from, name, paths, width) {
+  for (const path of paths) {
+    const where = `${name}${path} at ${width}px${fontDelay ? ' with the font late' : ''}`
+    await cdp.open(from + path, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+    if (shift.total > 0.001) fail(where, shiftMessage(shift))
+    const seen = await cdp.evaluate(`({
+      scroll: document.documentElement.scrollWidth,
+      view: document.documentElement.clientWidth,
+      h1: document.querySelectorAll('h1').length,
+      font: [...document.fonts].some(f => f.family === 'Inter Variable' && f.status === 'loaded'),
+      moving: document.getAnimations().length,
+      lost: [...document.querySelectorAll('a[href^="#"]')].map(a => a.getAttribute('href')).filter(href => !document.getElementById(href.slice(1))),
+    })`)
+    if (seen.scroll > seen.view) fail(where, `scrolls horizontally (${seen.scroll} > ${seen.view})`)
+    if (seen.h1 !== 1) fail(where, `expected one h1, found ${seen.h1}`)
+    if (!seen.font) fail(where, 'Inter Variable did not load')
+    if (seen.moving) fail(where, `${seen.moving} animations run with reduced motion`)
+    if (seen.lost.length) fail(where, `links to places that are not on it: ${seen.lost.join(', ')}`)
+    await axe(where)
+    for (const error of cdp.takeErrors()) if (path !== '/missing' || !error.includes('404')) fail(where, error)
+  }
+}
+
 async function checkLateFont(width) {
   const where = `/ at ${width}px with the font ${LATE_FONT}ms late`
-  await cdp.send('Network.enable')
-  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
-  fontDelay = LATE_FONT
-  try {
+  await withLateFont(async () => {
     await cdp.open(origin + '/', { width, height: 900 })
     const shift = await cdp.evaluate(SHIFT_ON_LOAD)
     if (!(shift.paintAt > 0 && shift.fontAt > shift.paintAt)) fail(where, `the font arrived at ${Math.round(shift.fontAt)}ms, not after the first paint at ${Math.round(shift.paintAt)}ms, so the page was never drawn in the fallback`)
     if (shift.total > 0.001) fail(where, shiftMessage(shift))
+  })
+  for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function withLateFont(check) {
+  await cdp.send('Network.enable')
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  fontDelay = LATE_FONT
+  try {
+    await check()
   } finally {
     fontDelay = 0
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
-  for (const error of cdp.takeErrors()) fail(where, error)
 }
 
 async function checkAutoplay(where) {
@@ -303,6 +398,7 @@ async function startBackend() {
       if (body.email === 'down@example.com') return refuse(res, 503, 'mail_failed')
       return json(res, 204, null)
     }
+    if (req.url === '/api/auth/link') return body.token === 'good-token' ? json(res, 200, { email: 'link@example.com' }) : refuse(res, 400, 'auth_code_invalid')
     if (req.url === '/api/auth/verify') {
       if (body.token === 'good-token') return signedIn('link@example.com')
       if (body.code === '123456') return signedIn(body.email.toLowerCase())
@@ -416,6 +512,25 @@ async function logOut(where) {
   if (backend.signOuts.length !== signOutsBefore + 1) fail(where, 'Log out in the app did not end the session on the server')
 }
 
+async function checkLicences(slug, width) {
+  const where = `/${slug}/settings at ${width}px`
+  const link = `[...document.querySelectorAll('a')].find(a => a.textContent === 'Licences of the software inside Legan')`
+  await cdp.open(origin + `/${slug}/settings`, { width, height: 900 })
+  if (!await until(where, `!!${link}`, 20000)) return
+  const { href, target, inside } = await cdp.evaluate(`(() => {
+    const a = ${link}
+    a.scrollIntoView({ block: 'center' })
+    const box = a.getBoundingClientRect()
+    return { href: a.href, target: a.target, inside: box.width > 0 && box.left >= 0 && box.right <= document.documentElement.clientWidth }
+  })()`)
+  if (!inside) fail(where, 'the licences link is cut off')
+  if (target !== '_blank') fail(where, 'the licences link leaves the app')
+  await cdp.open(href, { width, height: 900 })
+  const file = await cdp.evaluate(`({ type: document.contentType, charset: document.characterSet, text: document.body.textContent })`)
+  if (file.type !== 'text/plain' || file.charset !== 'UTF-8') fail(href, `opens as ${file.type} in ${file.charset}`)
+  for (const part of ['react-dom', 'docx', 'jszip', 'António Afonso', 'The Inter Project Authors', 'The Carlito Project Authors']) if (!file.text.includes(part)) fail(href, `does not name ${part}`)
+}
+
 async function checkSignIn() {
   backendOrigin = backend.origin
   for (const width of [390, 1440]) {
@@ -490,6 +605,8 @@ async function checkSignIn() {
       if (expected.endsWith('/') ? !at.startsWith(expected) : at !== expected) fail(`${path} signed in at ${width}px`, `landed on ${at}, expected ${expected}`)
     }
 
+    await checkLicences(slug, width)
+
     await cdp.open(origin + `/${slug}/projects`, { width, height: 900 })
     await until(`/${slug}/projects at ${width}px`, appAt(slug), 20000)
     await cdp.evaluate('(location.reload(), true)')
@@ -524,6 +641,7 @@ async function checkSignIn() {
 
   await cdp.open(origin + '/', { width: 390, height: 900 })
   await cdp.open(origin + '/login#token=good-token', { width: 390, height: 900 })
+  await pressLink('/login#token')
   await until('/login#token', visible('workspace'))
   if (await cdp.evaluate('location.hash')) fail('/login#token', 'the token stays in the address')
   await cdp.open(origin + '/', { width: 390, height: 900 })
@@ -567,6 +685,13 @@ async function expectFocus(where, expected) {
     at = await focused()
   }
   if (at !== expected) fail(where, `focus is on ${at}, expected ${expected}`)
+}
+
+async function pressLink(where) {
+  await until(where, visible('link') + ` && ${text('link-email')} === 'link@example.com'`)
+  const session = await cdp.evaluate(`fetch('/api/auth/session').then(r => r.status)`)
+  if (session !== 401) fail(where, `opening the link answered ${session} for the session before the press`)
+  await cdp.evaluate(`document.getElementById('link-log-in').click()`)
 }
 
 async function checkKeyboard() {
@@ -702,6 +827,34 @@ async function checkDeploySkew() {
   }
 }
 
+async function checkPageParts() {
+  const slug = 'parts-studio'
+  const where = 'Router when the connection drops before its settings part arrives'
+  const button = `[...document.querySelectorAll('.panel button')].find(b => b.textContent.trim() === 'Reload')`
+  const failed = `document.body.innerText.includes('Legan didn’t finish loading') && !!${button}`
+  const drawn = `[...document.querySelectorAll('.panel button')].some(b => b.textContent.trim() === 'Add computer')`
+  backendOrigin = backend.origin
+  await cdp.send('Network.enable')
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  try {
+    await signInAt(where, origin, 'parts@example.com', slug)
+    unreachable = path => /^\/assets\/app\/settings-[\w-]+\.js$/.test(path) || path === '/version.json'
+    await visit(`${origin}/${slug}/router`)
+    if (!await until(where, failed, 20000)) return
+    if (await cdp.evaluate(drawn)) fail(where, 'drew the page as well as the failure')
+    unreachable = () => false
+    await cdp.evaluate(`(${button}.click(), true)`)
+    await until(`${where}, after Reload`, `${drawn} && !(${failed})`, 20000)
+    if (await here() !== `/${slug}/router`) fail(where, `Reload led to ${await here()}`)
+  } finally {
+    unreachable = () => false
+    backendOrigin = ''
+    cdp.takeErrors()
+    await cdp.send('Network.clearBrowserCookies')
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+}
+
 async function visit(address) {
   await cdp.open(address, { width: 1440, height: 900 })
 }
@@ -736,7 +889,7 @@ async function checkMove() {
 
     let where = 'an old page address'
     await visit(oldOrigin + page)
-    await endsAt(where, `${taskOrigin}/login?next=${encodeURIComponent(page)}`)
+    await endsAt(where, `${taskOrigin}/login?next=${encodeURIComponent(page.split('#')[0])}`)
     await signInAt('signing in at the new address', taskOrigin, email, slug)
 
     where = 'another website'
@@ -800,6 +953,7 @@ async function checkMove() {
     move.TASK_MOVE = 'on'
     await visit(`${origin}/`)
     await visit(`${oldOrigin}/login#token=good-token`)
+    await pressLink(where)
     await until(where, `location.origin === ${JSON.stringify(taskOrigin)} && ${visible('workspace')}`)
   } finally {
     move = {}

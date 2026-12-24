@@ -68,7 +68,7 @@ for (const [step, [tests, lowStock]] of Object.entries(outcomes)) {
   })
 }
 
-test('wide changes more than 120 files, with a rename, a delete, a binary and a file over 3 MB', t => {
+test('wide changes more than 120 files, with a rename, a delete, a binary and a file over 5 MB', t => {
   const b = bench(t)
   const { path } = worktree(b)
   assert.equal(last(agent(b, path, work('wide'))).type, 'done')
@@ -153,6 +153,7 @@ test('each account state shows in auth status and in a run, the way the runner r
   const probe = () => probeAgents({ claude: build.env.LEGAN_CLAUDE }, join(b.dir, 'scratch'))
   assert.equal(JSON.parse(status().stdout).email, 'owner@stock-room.test')
   assert.equal((await probe())[0].problem, undefined)
+  assert.equal(JSON.parse(spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', env: envOf(b.computers.account) }).stdout).email, 'partner@stock-room.test')
   setMode(build.home, 'claude', 'changed')
   assert.equal(JSON.parse(status().stdout).email, 'someone.else@stock-room.test')
   setMode(build.home, 'claude', 'expired')
@@ -173,7 +174,7 @@ test('the agent is new enough to build with, unless its version is set or it is 
   assert.equal(version(), '2.1.347 (Claude Code)')
   assert.equal(version({ STAND_IN_CLAUDE_VERSION: '2.1.341' }), '2.1.341 (Claude Code)')
   setMode(build.home, 'claude', 'outdated')
-  assert.equal(version(), '2.1.0 (Claude Code)')
+  assert.equal(version(), '2.1.320 (Claude Code)')
   assert.equal(last(agent(b, worktree(b).path, work('good'))).type, 'done')
 })
 

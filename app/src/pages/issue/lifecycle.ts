@@ -49,3 +49,13 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
   }
   return { changes, restore }
 }
+
+export const isOutside = (item: { outside?: boolean; source?: object }): boolean => item.outside === true || (item.outside !== false && !!item.source)
+
+export function copyOf(issue: Issue): Omit<Issue, 'id' | 'web' | 'outside' | 'source'> & Partial<Pick<Issue, 'outside' | 'source'>> {
+  const { id: _id, web: _web, outside: _outside, source, ...copied } = issue
+  return { ...copied, ...(isOutside(issue) && { outside: true, ...(source && { source }) }) }
+}
+
+export const isSaidByOther = (comment: { who: string | null; outside?: boolean; source?: object }, onOutsideIssue: boolean, me: string | null): boolean =>
+  isOutside(comment) || (onOutsideIssue && comment.outside !== false && comment.who !== me)

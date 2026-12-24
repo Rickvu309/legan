@@ -10,8 +10,9 @@ const quoted = (text: unknown) => `“${String(text ?? '').trim() || 'Untitled'}
 const keyIn = (state: Known, id: string): string => FACTORY.flatMap(collection => state[collection] ?? []).find(record => record.id === id)?.key ?? 'a Factory record'
 
 function draftName(id: string, state: Known): string {
-  const [first = '', kind = '', , record = ''] = id.split(':')
-  if (first === 'comment') return `A comment on ${kind}`
+  const [first = '', kind = '', part = '', record = ''] = id.split(':')
+  if (first === 'issue') return 'A new issue'
+  if (first === 'comment') return part === 'tool' ? `Inputs for a tool on ${kind}` : `A comment on ${kind}`
   if (first === 'reply') return 'A reply to a comment'
   if (first === 'attempt') return 'An answer to Legan'
   if (first !== 'factory') return ['work', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : 'A review'

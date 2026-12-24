@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
-import { fakeClaude } from '../test/fake-agents.mjs'
+import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
 import { buildInstall } from './build.mjs'
 
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
@@ -34,18 +35,18 @@ export function serveFiles() {
   })))
 }
 
-export function serviceState(home) {
+export function serviceState(home, name = 'runner') {
   if (process.platform === 'darwin') {
-    const out = spawnSync('launchctl', ['print', `gui/${process.getuid()}/app.legan.runner`], { encoding: 'utf8' })
+    const out = spawnSync('launchctl', ['print', `gui/${process.getuid()}/app.legan.${name}`], { encoding: 'utf8' })
     if (out.status !== 0) return 'absent'
     return /state = running/.test(out.stdout) ? 'running' : 'stopped'
   }
-  const unit = join(process.env.XDG_CONFIG_HOME || join(home, '.config'), 'systemd/user/legan-runner.service')
+  const unit = join(process.env.XDG_CONFIG_HOME || join(home, '.config'), `systemd/user/legan-${name}.service`)
   if (existsSync(unit)) {
-    const out = spawnSync('systemctl', ['--user', 'is-active', 'legan-runner.service'], { encoding: 'utf8' })
+    const out = spawnSync('systemctl', ['--user', 'is-active', `legan-${name}.service`], { encoding: 'utf8' })
     return out.stdout.trim() === 'active' ? 'running' : 'stopped'
   }
-  return existsSync(join(home, '.legan/background.pid')) ? 'running' : 'absent'
+  return existsSync(join(home, name === 'hub' ? '.legan/hub/background.json' : '.legan/background.pid')) ? 'running' : 'absent'
 }
 
 export function runnerPid(legan) {
@@ -111,7 +112,7 @@ async function main() {
   const third = buildInstall(join(work, 'dist-3'), { version: bump(second) }).version
   const files = await serveFiles()
   files.use(join(work, 'dist-1'))
-  const backend = await fakeBackend({ holdMs: 1000 })
+  const backend = await fakeBackend({ holdMs: 1000, me: { hub: true } })
   const env = { ...baseEnv(home), LEGAN_SERVER: backend.url, LEGAN_DOWNLOADS: files.url }
   const results = []
   const step = async (name, body) => {
@@ -121,6 +122,21 @@ async function main() {
     const secs = ((Date.now() - started) / 1000).toFixed(1)
     results.push(`ok  ${name} (${secs}s)`)
     console.log(`✔ ${name} (${secs}s)`)
+  }
+  const hubEnv = { ...env, LEGAN_TAILSCALE: fakeAgent(work, 'tailscale', `console.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: ['127.0.0.1'] } }))})`) }
+  const hub = action => run('bash', [join(legan, 'bin/legan'), 'hub', action], hubEnv)
+  const hubPid = () => {
+    try {
+      const { pid } = JSON.parse(readFileSync(join(legan, 'hub/live.json'), 'utf8'))
+      process.kill(pid, 0)
+      return pid
+    } catch {
+      return null
+    }
+  }
+  const hubMoved = async (version, before) => {
+    await eventually(() => readFileSync(join(legan, 'hub.log'), 'utf8').includes(`The hub moves to Legan runner ${version}.`), `the hub to move to ${version}`, 45000)
+    await eventually(() => hubPid() && hubPid() !== before, 'the new hub', 45000)
   }
   const onlyMachine = () => [...backend.machines.values()].filter(m => !m.revoked)
   let machineId
@@ -200,6 +216,35 @@ async function main() {
       await backend.until(() => backend.machines.get(machineId).polls > polls, 30000, 'polls from the new process')
     })
 
+    await step('the hub is a service of its own: a killed one comes back, on again is the same one, off removes it', async () => {
+      const on = await hub('on')
+      assert.equal(on.status, 0, on.output)
+      assert.match(on.output, /The hub is on, at http:\/\/127\.0\.0\.1:\d+/)
+      assert.doesNotMatch(on.output, /isn’t installed/)
+      assert.equal(serviceState(home, 'hub'), 'running')
+      if (process.platform === 'linux') assert.equal(existsSync(join(home, '.config/systemd/user/legan-hub.service')), process.env.LEGAN_CHECK_SYSTEMD === '1', 'systemd runs the hub where it can')
+      const pid = hubPid()
+      process.kill(pid, 'SIGKILL')
+      await eventually(() => hubPid() && hubPid() !== pid, 'the hub to come back', 45000)
+      const next = hubPid()
+      const again = await hub('on')
+      assert.match(again.output, /The hub is already on/)
+      assert.equal(hubPid(), next)
+      const file = join(home, process.platform === 'darwin' ? 'Library/LaunchAgents/app.legan.hub.plist' : '.config/systemd/user/legan-hub.service')
+      if (existsSync(file)) {
+        rmSync(file)
+        const without = await hub('on')
+        assert.equal(without.status, 0, `a service that lost its file is still known as this one: ${without.output}`)
+        assert.ok(existsSync(file))
+      }
+      const runner = runnerPid(legan)
+      const off = await hub('off')
+      assert.equal(off.status, 0, off.output)
+      assert.equal(hubPid(), null)
+      assert.equal(serviceState(home, 'hub'), 'absent')
+      assert.equal(runnerPid(legan), runner, 'the runner kept running')
+    })
+
     await step('a used code says to copy a fresh command, and the existing link keeps working', async () => {
       const used = backend.pairingCode()
       const elsewhere = await fetch(`${backend.url}/api/runner/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: used, name: 'Elsewhere', os: 'Linux' }) })
@@ -216,6 +261,8 @@ async function main() {
     await step('running the command again without a code updates the runner and keeps the link', async () => {
       files.use(join(work, 'dist-2'))
       const machines = backend.machines.size
+      assert.equal((await hub('on')).status, 0)
+      const door = hubPid()
       const { status, output } = await installer(env, { files })
       assert.equal(status, 0, output)
       assert.match(output, new RegExp(`runner ${second.replaceAll('.', '\\.')} is running`))
@@ -223,11 +270,13 @@ async function main() {
       assert.equal(readlinkSync(join(legan, 'runner/current')), join(legan, 'runner', second))
       assert.deepEqual(readdirSync(join(legan, 'runner')).sort(), [second, 'current'].sort())
       await backend.until(() => backend.machines.get(machineId).version === second, 30000, 'the new version to poll')
+      await hubMoved(second, door)
     })
 
     await step('a running service updates itself, but only once no work is running', async () => {
       files.use(join(work, 'dist-3'))
       const pid = runnerPid(legan)
+      const door = hubPid()
       process.kill(pid, 'SIGKILL')
       await eventually(() => { const next = runnerPid(legan); return next && next !== pid }, 'a new runner process', 45000)
       const busy = backend.queueRun({ prompt: '[wait] keep working', folder: 'update-wait' })
@@ -243,6 +292,7 @@ async function main() {
       await backend.until(() => backend.machines.get(machineId).version === third, 90000, 'the runner to update itself')
       assert.equal(readlinkSync(join(legan, 'runner/current')), join(legan, 'runner', third))
       assert.match(readFileSync(join(legan, 'runner.log'), 'utf8'), new RegExp(`Switching to Legan runner ${third.replaceAll('.', '\\.')}`))
+      await hubMoved(third, door)
     })
 
     await step('running it again with a new code links again and retires the old link', async () => {
@@ -269,12 +319,23 @@ async function main() {
 
     await step('uninstall removes the service and the runner and keeps the task folders', async () => {
       assert.ok(existsSync(join(bin, 'legan')), 'the link is there before')
-      const result = await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
+      const door = hubPid()
+      assert.ok(door, 'the hub is on before')
+      const late = spawn('bash', ['-c', 'trap \'sleep 1; mkdir -p "$1/hub"; echo key | tee "$1/hub/joined.json" > "$1/hub-use.json"; exit 0\' TERM; echo ready; for i in {1..600}; do sleep 0.1; done', '-', legan], { stdio: ['ignore', 'pipe', 'inherit'] })
+      const ended = once(late, 'exit')
+      await once(late.stdout, 'data')
+      for (const name of ['background.pid', 'runner.lock']) writeFileSync(join(legan, name), String(late.pid))
+      const result = await run('bash', [join(legan, 'bin/legan-setup'), '--uninstall'], { ...env, LEGAN_HOME: `${legan}/` })
+      assert.deepEqual(await ended, [0, null], 'a runner that ends late wrote its hub files')
       assert.equal(result.status, 0, result.output)
       assert.equal(existsSync(join(bin, 'legan')), false, 'the link goes with it')
       assert.match(result.output, /Legan is removed from this computer/)
       assert.match(result.output, /Your task folders are still in .*tasks/)
+      assert.match(result.output, /The hub on this computer is gone too/)
+      assert.doesNotMatch(result.output, /The hub on this computer is gone, with/, 'the runner ended before the hub was deleted, so nothing was left for forget')
       assert.deepEqual(readdirSync(legan), ['tasks'])
+      assert.equal(serviceState(home, 'hub'), 'absent')
+      assert.throws(() => process.kill(door, 0), { code: 'ESRCH' })
       assert.equal(serviceState(home), 'absent')
       assert.equal(existsSync(join(home, 'Library/LaunchAgents/app.legan.runner.plist')), false)
       assert.equal(existsSync(join(home, '.config/systemd/user/legan-runner.service')), false)
@@ -300,16 +361,22 @@ async function main() {
         console.log(escape.stdout + escape.stderr)
         assert.deepEqual([check.status, escape.status], [0, 0], 'a build could leave its folder, or could not work inside it')
       })
+      await step('the real Claude Code asks only the source it was given, with the source’s own key', async () => {
+        const check = spawnSync(process.execPath, ['--test', join(import.meta.dirname, '../test/source.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
+        console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
+        assert.equal(check.status, 0, 'the real program asked somebody else, or sent another key')
+      })
     }
 
     console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)
   } catch (error) {
-    for (const name of ['runner.log', 'runner-errors.log']) {
+    for (const name of ['runner.log', 'runner-errors.log', 'hub.log', 'hub/errors.log']) {
       const file = join(legan, name)
       if (existsSync(file)) console.log(`\n--- last lines of ${file}\n${readFileSync(file, 'utf8').trim().split('\n').slice(-40).join('\n')}`)
     }
     throw error
   } finally {
+    if (existsSync(join(legan, 'hub'))) await hub('off')
     if (existsSync(join(legan, 'bin/legan'))) await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
     await backend.close()
     await files.close()

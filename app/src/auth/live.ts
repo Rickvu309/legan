@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { safeNext, slugFromName, slugShaped } from '../lib/address.ts'
+import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
 
@@ -15,6 +15,7 @@ export type Goal = { app?: string; next?: string }
 export type SignInAuth = {
   session(): Promise<AuthResult>
   start(email: string, goal?: Goal): Promise<AuthResult>
+  openLink(token: string): Promise<AuthResult>
   verify(proof: { token?: string; email?: string; code?: string }): Promise<AuthResult>
   workspace(details: { name: string; slug?: string }): Promise<AuthResult>
 }
@@ -63,7 +64,16 @@ export type WorkspaceProps = {
   onSubmit: () => void
 }
 
-export type LinkProps = { focus?: number }
+export type LinkProps = {
+  email?: string
+  failed?: boolean
+  error?: string
+  busy?: boolean
+  focus?: number
+  onSubmit: () => void
+  onRetry: () => void
+  onChangeEmail: () => void
+}
 
 export type AgainProps = { onRetry: () => void }
 
@@ -74,7 +84,7 @@ export type StepProps = { email: EmailProps; code: CodeProps; workspace: Workspa
 export type SignInFlow = {
   step: Step
   props: StepProps[Step]
-  verifyLink: (token: string, live?: () => boolean) => Promise<void>
+  openLink: (token: string) => Promise<void>
   enter: (answer: SessionData) => void
 }
 
@@ -91,6 +101,10 @@ type SignIn = {
   status: string
   resending: boolean
   wait: number
+  linkEmail: string
+  linkFailed: boolean
+  linkError: string
+  linkBusy: boolean
   accountEmail: string
   name: string
   slug: string
@@ -133,6 +147,7 @@ const START: SignIn = {
   step: 'email', focus: 0,
   email: '', emailError: '', emailBusy: false,
   address: '', code: '', codeError: '', codeBusy: false, status: '', resending: false, wait: 0,
+  linkEmail: '', linkFailed: false, linkError: '', linkBusy: false,
   accountEmail: '', name: '', slug: '', editing: false, nameError: '', slugError: '', workspaceBusy: false,
 }
 
@@ -145,6 +160,8 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   current.current = state
   const unlockAt = useRef(0)
   const onward = useRef<string | null>(null)
+  const link = useRef('')
+  const left = useRef(false)
   const set = (changes: Changes | ((s: SignIn) => Changes)): void => setState(s => {
     const next = { ...s, ...(typeof changes === 'function' ? changes(s) : changes) }
     current.current = next
@@ -175,41 +192,62 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     if (answer?.workspace?.slug) {
       const where = env.location()
       const ahead = onward.current ?? onwardFrom(where.search)
-      env.leave(ahead ?? safeNext(new URLSearchParams(where.search).get('next'), where.origin) ?? '/' + answer.workspace.slug)
+      const next = safeNext(new URLSearchParams(where.search).get('next'), where.origin)
+      env.leave(ahead ?? workspaceAddress(answer.workspace.slug, next ? new URL(next, where.origin) : {}))
       return
     }
     toWorkspace(answer?.account?.email || current.current.address)
   }
 
-  const verifyLink = async (token: string, live: () => boolean = () => true): Promise<void> => {
-    refocus({ step: 'link' })
-    const result = await env.auth.verify({ token })
-    if (!live()) return
-    if (result.ok) return enter(result.data as SessionData)
+  const linkUsed = async (asked?: string): Promise<void> => {
     const session = await env.auth.session()
-    if (!live()) return
-    if (session.ok) return enter(session.data as SessionData)
-    toEmail(result.code === 'auth_code_invalid' ? COPY.linkUsed : UNREACHABLE)
+    if (left.current) return
+    const open = session.ok ? (session.data as SessionData) : null
+    if (open && (asked === undefined || open.account?.email === asked)) return enter(open)
+    toEmail(COPY.linkUsed)
+  }
+
+  const openLink = async (token: string): Promise<void> => {
+    link.current = token
+    refocus({ step: 'link', linkEmail: '', linkFailed: false, linkError: '', linkBusy: false })
+    const result = await env.auth.openLink(token)
+    if (left.current) return
+    if (result.ok) return refocus({ linkEmail: (result.data as { email: string }).email })
+    if (result.code === 'auth_code_invalid') return linkUsed()
+    refocus({ linkFailed: true })
+  }
+
+  const submitLink = async (): Promise<void> => {
+    if (current.current.linkBusy) return
+    set({ linkBusy: true, linkError: '' })
+    const result = await env.auth.verify({ token: link.current })
+    if (left.current) return
+    if (result.ok) return enter(result.data as SessionData)
+    if (result.code === 'auth_code_invalid') return linkUsed(current.current.linkEmail)
+    set({ linkBusy: false, linkError: UNREACHABLE })
   }
 
   useEffect(() => {
-    let live = true
+    left.current = false
     const where = env.location()
     const token = new URLSearchParams(where.hash.slice(1)).get('token')
     if (where.hash) env.replaceAddress(where.pathname + where.search)
-    const waiting = () => live && ['email', 'again'].includes(current.current.step) && !current.current.emailBusy
+    const waiting = () => !left.current && ['email', 'again'].includes(current.current.step) && !current.current.emailBusy
     const look = async (): Promise<void> => {
       if (!waiting()) return
       const session = await env.auth.session()
       if (waiting() && session.ok) enter(session.data as SessionData)
     }
     const shown = () => { if (document.visibilityState === 'visible') look() }
-    if (token) verifyLink(token, () => live)
-    else look()
+    if (token) {
+      openLink(token)
+      return () => { left.current = true }
+    }
+    look()
     const second = setTimeout(look, SECOND_LOOK_MS)
     document.addEventListener('visibilitychange', shown)
     return () => {
-      live = false
+      left.current = true
       clearTimeout(second)
       document.removeEventListener('visibilitychange', shown)
     }
@@ -305,9 +343,12 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
       onSlugChange: (value: string) => set({ slug: cleanSlug(value), slugError: '' }),
       onSubmit: submitWorkspace,
     },
-    link: { focus: state.focus },
+    link: {
+      email: state.linkEmail, failed: state.linkFailed, error: state.linkError, busy: state.linkBusy, focus: state.focus,
+      onSubmit: submitLink, onRetry: () => openLink(link.current), onChangeEmail: () => toEmail(),
+    },
     again: { onRetry: retry },
     'still-in': { href: '/logout' },
   }
-  return { step: state.step, props: screen[state.step], verifyLink, enter }
+  return { step: state.step, props: screen[state.step], openLink, enter }
 }

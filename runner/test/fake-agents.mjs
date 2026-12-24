@@ -1,6 +1,5 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { newer } from '../update.mjs'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
@@ -17,7 +16,17 @@ export function fakeAgent(dir, name, script) {
   writeFileSync(shim, `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\nSET "_prog=node"\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${name}.js" %*\r\n`)
   return shim
 }
-export const fixture = name => readFileSync(new URL(`../fixtures/${name}.jsonl`, import.meta.url), 'utf8')
+export const fixture = (name, kind = 'jsonl') => readFileSync(new URL(`../fixtures/${name}.${kind}`, import.meta.url), 'utf8')
+const goneWords = (name, kind) => `${JSON.stringify(fixture(name, kind))}.replaceAll('00000000-0000-0000-0000-000000000000', resume)`
+
+const SAY = `if (prompt.startsWith('[say]')) {
+    const { lines, code = 0, stderr = '' } = JSON.parse(prompt.slice(5))
+    for (const line of lines) console.log(JSON.stringify(line))
+    process.stderr.write(stderr)
+    process.exitCode = code
+    return
+  }`
+export const saying = (lines, more) => `[say]${JSON.stringify({ lines, ...more })}`
 
 const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
   if (!dir) return
@@ -44,7 +53,13 @@ const say = text => out({ type: 'assistant', message: { model: 'claude-haiku-5-5
 const result = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.001, duration_ms: 900 })
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
-  fs.writeFileSync('.prompt', prompt)
+  if (process.argv[process.argv.indexOf('--tools') + 1] !== '') fs.writeFileSync('.prompt', prompt)
+  ${SAY}
+  if (resume && prompt.includes('[gone')) {
+    if (!prompt.includes('[gone-stderr]')) process.stdout.write(${goneWords('missing-session')})
+    process.stderr.write(${goneWords('missing-session', 'stderr.txt')})
+    process.exitCode = 1; return
+  }
   if (prompt.includes('[wait]')) {
     if (prompt.includes('[ignore-term]')) for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => {})
     if (prompt.includes('[grandchild]')) {
@@ -212,14 +227,9 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `)
 }
 
-const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume', '--settings', '--mcp-config']
-
-export function fakeOldClaude(dir, version = '2.1.168') {
-  const options = [...OLD_OPTIONS, ...(newer('2.0.60', version) ? [] : ['--disable-slash-commands'])]
+export function fakeOldClaude(dir, version) {
   const claude = fakeClaude(dir)
   return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('${version} (Claude Code)'); process.exit(0) }
-const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(options)}.includes(a))
-if (unknown) { console.error("error: unknown option '" + unknown + "'"); process.exit(1) }
 require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)
 }
@@ -242,31 +252,50 @@ if (process.argv[2] === 'debug') {
   return
 }
 const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
+const limits = ${JSON.stringify(join(dir, 'codex.limits.json'))}
 if (process.argv[2] === 'app-server') {
-  if (!fs.existsSync(planted)) process.exit(2)
-  const { stderr, ...result } = JSON.parse(fs.readFileSync(planted, 'utf8'))
+  if (!fs.existsSync(planted) && !fs.existsSync(limits)) process.exit(2)
+  const { stderr, ...result } = fs.existsSync(planted) ? JSON.parse(fs.readFileSync(planted, 'utf8')) : {}
   if (stderr) console.error(stderr)
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line)
     if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
     if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
+    if (method === 'account/rateLimits/read') {
+      fs.appendFileSync(limits + '.asked', '1')
+      if (!fs.existsSync(limits)) return console.log(JSON.stringify({ id, error: { code: -32600, message: 'codex account authentication required to read rate limits' } }))
+      const answer = JSON.parse(fs.readFileSync(limits, 'utf8'))
+      if (answer === 'slow') return setTimeout(() => console.log(JSON.stringify({ id, result: null })), 800)
+      console.log(JSON.stringify({ id, result: answer }))
+    }
   })
   return
 }
 if (process.argv[2] === 'login' && process.env.LEGAN_FAKE_API_KEY) { console.log('API key configured'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(process.env.LEGAN_FAKE_SIGNED_OUT ? 'Not logged in' : 'Logged in using ChatGPT'); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
+if (process.argv.includes('mcp')) {
+  const own = process.env.LEGAN_FAKE_CODEX_SERVERS
+  if (own === 'fail') process.exit(1)
+  console.log(own ?? '[]')
+  process.exit(0)
+}
 if (process.argv.includes('sandbox')) {
   if (process.env.LEGAN_FAKE_NO_SANDBOX) { console.error('bwrap: setting up uid map: Permission denied'); process.exit(1) }
   const path = require('node:path')
+  const shown = /^(?:cat|type) "(.+)"$/.exec(process.argv.at(-1))?.[1]
+  if (shown && process.env.LEGAN_FAKE_OPEN_SANDBOX) console.log(fs.readFileSync(shown, 'utf8'))
   const target = /^echo \\w+> "(.+)"$/.exec(process.argv.at(-1))?.[1]
   if (!target) process.exit(0)
   if (!path.resolve(target).startsWith(process.cwd() + path.sep)) { console.error('Access is denied.'); process.exit(1) }
   fs.writeFileSync(target, 'legan')
   process.exit(0)
 }
-fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? '') }) + '\\n')
 let prompt = ''
+const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  ${SAY}
+  if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
     fs.writeFileSync('late-1.md', '# Late\\n')
     setTimeout(() => { fs.writeFileSync('.exited', String(Date.now())); process.exit(0) }, 1000)

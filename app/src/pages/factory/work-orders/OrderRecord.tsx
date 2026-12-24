@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, PropertyList, Textarea } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { DeliveryProblem } from '../delivery/DeliverySlot.tsx'
 import { useFreshPulls } from '../delivery/useFreshPulls.ts'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveProblem } from '../kit/SaveNote.tsx'
+import { stageIs } from '../kit/stages.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { NewerCallout } from './Newer.tsx'
 import { newerRevision } from './newer.ts'
@@ -25,8 +26,6 @@ import './work-orders.css'
 import './order-sheet.css'
 
 const NONE: never[] = []
-const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'needs_input'])
-const CAN_MOVE: ReadonlySet<WorkOrderStage> = new Set(['draft', 'ready', 'failed', 'review', 'changes_requested', ...BUILDING])
 
 const TWO_COLUMNS = 640
 
@@ -58,7 +57,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   const latest = attempts.find(one => one.id === order.latestAttempt)
   const older = attempts.filter(one => one !== latest).toReversed()
   const row = rows.find(one => one.id === id) ?? rowsOf([order], { attempts, deliveries, blueprints })[0]!
-  const newer = CAN_MOVE.has(stage) ? newerRevision(order, { blueprints, revisions }) : null
+  const newer = stageIs(stage, 'takesRevision') ? newerRevision(order, { blueprints, revisions }) : null
   const { step, buildAgain } = useNextStep(saved, edits, attempts, row)
   const { ref, inline } = useInline()
   useFreshPulls([id, ...(order.blockedBy ?? [])])
@@ -90,7 +89,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
           {orphan && <Callout tone="pending" size="sm" icon="alert" title="This project was deleted"><p>{key} is kept, and you can still read, edit and copy it. Nothing new can start from it.</p></Callout>}
           <DeliveryProblem order={order} attempts={attempts} {...(buildAgain && { onBuildAgain: buildAgain })} />
           <OrderBlocked row={row} rows={rows} />
-          {newer && <NewerCallout order={order} newer={newer} building={BUILDING.has(stage) ? order.attempts : null} saved={edits.saved} />}
+          {newer && <NewerCallout order={order} newer={newer} building={stageIs(stage, 'beingBuilt') ? order.attempts : null} saved={edits.saved} />}
         </div>
         {(!closed || order.body.length > 0 || writing === 'body') && (
           <div className="wo-text" onFocus={() => setWriting('body')} onBlur={stopWriting}><RecordBody id={id} value={order.body} placeholder="What should the agent build?" onChange={body => edits.edit({ body })} /></div>

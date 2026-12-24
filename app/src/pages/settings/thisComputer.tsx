@@ -175,13 +175,13 @@ export function Permissions({ builds }: { builds: boolean }) {
     <SettingsSection className="s-section" title="What Legan may do">
       <SettingsCard flush>
         <SettingsRow label="Read and write files" description={builds ? 'Only inside the issue’s folder in ~/.legan/tasks, or a build’s own copy of a repository' : 'Only inside the issue’s folder in ~/.legan/tasks'}><Val strong>Allowed</Val></SettingsRow>
-        <SettingsRow label="Search the web" description="For research, sources and citations"><Val strong>Allowed</Val></SettingsRow>
+        <SettingsRow label="Search the web" description="For research, sources and citations, unless the issue came from a mail or holds anything forwarded, quoted or attached"><Val strong>Allowed</Val></SettingsRow>
         {builds && <SettingsRow label="Run commands for work orders" description="Only inside a copy of a repository you added, in a sandbox"><Val strong>Allowed</Val></SettingsRow>}
-        <SettingsRow label="Run commands for documents and chats" description="Legan doesn’t need them there"><Val strong>Blocked</Val></SettingsRow>
+        <SettingsRow label="Run commands for documents and chats" description="Claude Code can’t. Codex can, inside the issue’s folder and with no network."><Val strong>Codex only</Val></SettingsRow>
         {builds && <SettingsRow label="Read files outside the repository during a build" description="Only the tools a build needs"><Val strong>Blocked</Val></SettingsRow>}
         {builds && <SettingsRow label="Use the internet during a build" description="Only checks you allowed on that computer"><Val strong>Blocked</Val></SettingsRow>}
         {builds && <SettingsRow label="Change your own working folder" description="A build works in its own copy and its own branch"><Val strong>Blocked</Val></SettingsRow>}
-        <SettingsRow label="Open files outside the issue’s folder" description={builds ? 'Documents and chats never read the rest of your computer.' : 'Legan never reads the rest of your computer.'}><Val strong>Blocked</Val></SettingsRow>
+        <SettingsRow label="Open files outside the issue’s folder" description={builds ? 'A document or chat you start in the app reaches only its own folder, and the web. Codex can also read installed programs, and it follows your own rules in ~/.codex/AGENTS.md.' : 'Work you start in the app reaches only its own folder, and the web. Codex can also read installed programs, and it follows your own rules in ~/.codex/AGENTS.md.'}><Val strong>Blocked</Val></SettingsRow>
       </SettingsCard>
     </SettingsSection>
   )

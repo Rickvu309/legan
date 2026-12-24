@@ -1,11 +1,31 @@
 import type { Blueprint, Requirement } from '../../../../shared/index.ts'
-import { markOf } from './revisions.ts'
+import { approvalOf, type Approval } from './approval.ts'
+import { markOf, revisionId } from './revisions.ts'
 
-type Spec = Partial<Pick<Requirement, 'title' | 'body' | 'criteria' | 'revision' | 'revisionMark'> & Pick<Blueprint, 'requirements' | 'approved'>>
+type Text = Pick<Requirement, 'title' | 'body'>
+type Kept = Partial<Pick<Requirement, 'revision' | 'revisionMark'>>
 
-export function specState(data: Spec): string {
-  const revision = data.approved?.revision ?? data.revision
+export type Texts = { requirements: ReadonlyMap<string, string>; revisions: ReadonlyMap<string, string> }
+
+export function requirementWords(data: Partial<Text & Pick<Requirement, 'criteria'>> & Kept): string {
+  const { revision } = data
   if (!revision) return 'draft'
-  if (revision !== data.revision || markOf(data) !== data.revisionMark) return `edited since revision ${revision}`
-  return data.approved ? `approved, revision ${revision}` : `revision ${revision}`
+  return markOf(data) === data.revisionMark ? `revision ${revision}` : `edited since revision ${revision}`
+}
+
+type Drafted = Partial<Text> & Kept & Pick<Blueprint, 'approved' | 'requirements'>
+
+export function blueprintApproval(id: string, data: Drafted, { requirements, revisions }: Texts): Approval {
+  return approvalOf(data, {
+    text: markOf(data),
+    keptText: revision => revision === data.revision ? data.revisionMark : revisions.get(revisionId(id, revision)),
+    requirement: one => requirements.get(one) ?? null,
+    keptRequirement: (one, revision) => revisions.get(revisionId(one, revision)),
+  })
+}
+
+export function blueprintWords(id: string, data: Drafted, texts: Texts): string {
+  const { state } = blueprintApproval(id, data, texts)
+  if (state === 'draft') return 'draft'
+  return state === 'approved' ? `approved, revision ${data.approved!.revision}` : `edited since revision ${data.approved!.revision}`
 }

@@ -87,11 +87,11 @@ test('a check whose script the agent rewrote says so', UNIX, async t => {
   assert.deepEqual(evidence.checks.map(({ status, reason }) => [status, reason]), [['passed', 'The agent changed package.json, which this check runs.'], ['passed', undefined]])
 })
 
-test('a check whose command a build cannot find says how to open its folder', UNIX, async t => {
+test('a check whose command a build cannot find says how to install it or open its folder', UNIX, async t => {
   const b = await builder(t, { checks: ['no-such-tool --all'] })
   const [check] = (await b.last(b.order(FIX))).evidence.checks
   assert.deepEqual([check.status, check.exitCode], ['failed', 127])
-  assert.match(check.reason, /--tools <folder>/)
+  assert.match(check.reason, /--install "<command>".*--tools <folder>/)
 })
 
 test('a check that failed for want of the internet says how to allow it, and only the checks the owner chose go online', UNIX, async t => {
@@ -101,7 +101,21 @@ test('a check that failed for want of the internet says how to allow it, and onl
   const b = await builder(t, { checks: [lookup, 'exit 1'], sandbox: { problem: async () => null, contained } })
   b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, checks: [...repo.checks, { name: 'online', command: 'true', online: true }] })))
   const { evidence } = await b.last(b.order(FIX))
-  assert.deepEqual(seen.map(([, online]) => online), [false, false, true])
+  assert.deepEqual(seen.map(([, online]) => online), [false, false, true, false, false], 'the two that failed run once more on the code from before, without the internet')
   assert.equal(evidence.checks[0].reason, `This check needs the internet, and checks run without it. To allow it, run on that computer: ~/.legan/bin/legan repo add ${b.key} --online-check '${lookup}' --check "exit 1" --online-check "true"`)
   assert.equal(evidence.checks[1].reason, undefined)
+})
+
+test('a note too long for Legan is shortened, and never ends in half a command to run', UNIX, async t => {
+  const lookup = `echo "getaddrinfo ENOTFOUND registry.npmjs.org"; exit 1 # ${'x'.repeat(430)}`
+  const checks = [lookup, ...Array.from({ length: 8 }, (_, n) => `true ${n} ${'y'.repeat(480)}`)]
+  const files = Object.fromEntries(Array.from({ length: 150 }, (_, n) => [`packages/a-package-with-a-long-name-${n}/package.json`, '{}\n']))
+  const b = await builder(t, { checks: [...checks, 'npm --version'], files })
+  const { type, evidence } = await b.last(b.order("for (const name of fs.readdirSync('packages')) fs.writeFileSync('packages/' + name + '/package.json', '{\"private\":true}\\n'); done('Done.')"))
+  assert.equal(type, 'done')
+  const [online, scripts] = [evidence.checks[0].reason, evidence.checks[9].reason]
+  assert.match(online, /needs the internet.*--online-check.*repo list/)
+  assert.ok(!online.includes('xxx'))
+  assert.match(scripts, /^The agent changed packages\/.*…$/)
+  assert.ok(scripts.length <= 2000 && online.length <= 2000, `${scripts.length} and ${online.length}`)
 })

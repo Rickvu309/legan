@@ -5,12 +5,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { AgentAccount, WorkSpec } from '../../../../shared/index.ts'
 import { type AccountId, type MachineId, type Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -39,6 +38,12 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text: 'Fixing the sum.' }] } })
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed the sum.', total_cost_usd: 0.001 })
 })`
+
+const SANDBOX = `const args = process.argv.slice(2)
+const shell = args.indexOf('/bin/sh')
+if (shell < 0) process.exit(0)
+const { status } = require('node:child_process').spawnSync(args[shell], args.slice(shell + 1), { cwd: args[args.lastIndexOf('--chdir', shell) + 1], stdio: 'inherit', env: { ...process.env, TMPDIR: args[args.lastIndexOf('/tmp', shell) - 1] } })
+process.exit(status ?? 1)`
 
 function program(file: string, script: string) {
   writeFileSync(file, `#!${process.execPath}\n${script}`)
@@ -85,7 +90,7 @@ async function setup(t: TestContext) {
   let handles: { computers: MachinesHandle; runner: RunsHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       use(factory)
       handles = { computers: use(machines), runner: use(runs), records: use(workspace) }
@@ -111,14 +116,17 @@ async function setup(t: TestContext) {
   if (!handles) throw new Error('the modules did not start')
   const { computers, runner, records } = handles
   const owner = await testSignIn(app, platform)
+  platform.mayBuild(owner.accountId)
   const switched = await app.request('/api/sync/mutations', { method: 'POST', headers: { ...owner.headers, 'content-type': 'application/json' }, body: JSON.stringify({ mutations: [{ mutationId: 'switch', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: true } } } } }] }) })
   assert.equal(switched.status, 200)
 
   function computer(name: string, address: string, claude: string | null) {
     const root = join(dir, name)
     mkdirSync(join(root, 'tmp'), { recursive: true })
+    mkdirSync(join(root, 'bin'))
+    for (const tool of ['bwrap', 'socat']) program(join(root, 'bin', tool), SANDBOX)
     const tailscale = program(join(root, 'tailscale'), `const fs = require('node:fs')\nif (fs.existsSync(${JSON.stringify(join(root, 'tailscale-down'))})) process.exit(1)\nconsole.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: [address] } }))})`)
-    const env = { PATH: process.env['PATH'] ?? '', HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex') }
+    const env = { PATH: `${join(root, 'bin')}:${process.env['PATH'] ?? ''}`, HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex') }
     const start = (...args: string[]) => {
       const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       children.push(child)
@@ -164,10 +172,12 @@ async function setup(t: TestContext) {
   }
   await connect()
   let attempt = 0
-  const build = (prompt: string): Promise<RunView> => {
+  const build = async (prompt: string): Promise<RunView> => {
     attempt++
+    const [account] = await computers.signIns(platform.db, owner.accountId, id('mac'))
+    assert.ok(account)
     const work: WorkSpec = { action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Fix the sum', repository: KEY, from: null, account: found.id, proxy: null }
-    return runner.start(owner.accountId, { sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Fix the sum', message: `Attempt ${attempt}`, prompt, agent: 'claude', model: 'haiku', machineId: id('laptop'), work })
+    return runner.start(owner.accountId, { sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Fix the sum', message: `Attempt ${attempt}`, prompt, pick: { source: `${account.id}/${account.version}`, model: 'haiku', machine: id('laptop') }, machineId: id('laptop'), work })
   }
   const now = (run: RunView) => runner.get(owner.accountId, run.id)
   const ended = (run: RunView) => until(async () => { const view = await now(run); return view && ['done', 'failed', 'stopped'].includes(view.state) ? view : null }, 'the run to end', () => output)
@@ -188,6 +198,7 @@ test('a computer without Claude Code builds a work order with the account on ano
   const evidence = done.evidence
   assert.ok(evidence)
   assert.deepEqual(evidence.files, [{ path: 'src/sum.js', change: 'modified', added: 1, removed: 1 }])
+  assert.deepEqual(evidence.checks.map(({ command, status, exitCode }) => ({ command, status, exitCode })), [{ command: 'grep "a + b" src/sum.js', status: 'passed', exitCode: 0 }])
   assert.equal(git(s.folder, { HOME: s.laptop.root }, 'show', `${evidence.branch}:src/sum.js`), 'export const sum = (a, b) => a + b')
   assert.equal(git(s.folder, { HOME: s.laptop.root }, 'status', '--porcelain'), '')
   assert.deepEqual(readdirSync(join(s.mac.root, 'tmp')), [])
@@ -217,8 +228,7 @@ test('a run that is stopped, or loses its account or a computer, ends on both si
   assert.deepEqual([lost.state, lost.reason], ['failed', 'account_disconnected'], lost.error ?? '')
   await s.agentGone(pid)
 
-  const refused = await s.ended(await s.build('Fix the sum.'))
-  assert.deepEqual([refused.state, refused.reason], ['failed', 'account_disconnected'])
+  await assert.rejects(s.build('Fix the sum.'), { code: 'cannot_start', message: /Claude Code on “mac” is disconnected/ })
 
   await s.connect()
   const orphaned = await s.build('[wait]')
@@ -242,7 +252,5 @@ test('a proxy that is off, or a computer that vanishes, fails with its own reaso
   await until(async () => /proxy: on/.test(again.said()), 'the proxy to come back', s.output)
   assert.match(await s.mac.cli('proxy', 'off'), /The proxy is off/)
   await until(async () => !(await s.get('mac'))?.proxy, 'the proxy to be gone', s.output)
-  const refused = await s.ended(await s.build('Fix the sum.'))
-  assert.deepEqual([refused.state, refused.reason], ['failed', 'proxy_off'], refused.error ?? '')
-  assert.match(refused.error ?? '', /Run \S*legan proxy on there/)
+  await assert.rejects(s.build('Fix the sum.'), { code: 'cannot_start', message: /Run \S*legan proxy on there/ })
 })

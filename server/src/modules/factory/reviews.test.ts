@@ -164,6 +164,13 @@ test('missing evidence, no checks and no patch are gaps, and only "met" proves a
   assert.deepEqual(gapsOf({ ...facts, evidence: evidenceOf() }, [{ id: 'c1', verdict: 'unclear' }], true), [{ kind: 'criterion', id: 'c1', text: CRITERIA[0]?.text, verdict: 'unclear' }])
 })
 
+test('what could not be compared, or fails without the change, is no gap of its own', () => {
+  const met = [{ id: 'c1', verdict: 'met' as const }]
+  for (const result of ['fail', 'none', 'not_run'] as const) assert.deepEqual(gapsOf({ criteria: CRITERIA, checks: [], evidence: evidenceOf({ without: { result, log: null } }) }, met, true), [], result)
+  const failed = gapsOf({ criteria: CRITERIA, checks: [], evidence: evidenceOf({ checks: [check('failed')], without: { result: 'pass', log: null } }) }, met, true)
+  assert.deepEqual(failed.map(({ kind }) => kind), ['check'], 'the comparison counts only when every check passed')
+})
+
 test('an accept names the gap when the evidence contradicts itself or leaves something out', async () => {
   const lint = { name: 'Lint', command: 'npm run lint' }
   const cases: [string, Partial<WorkEvidence>, Partial<WorkAttempt>, ReviewGap[]][] = [
@@ -171,6 +178,7 @@ test('an accept names the gap when the evidence contradicts itself or leaves som
     ['a check passed with exit code 1', { checks: [{ ...check('passed'), exitCode: 1 }] }, {}, [{ kind: 'check', name: 'Tests', status: 'failed', reason: 'It was reported as passed, but without an exit code of 0.' }]],
     ['a check passed but never ran', { checks: [{ ...check('passed'), exitCode: null, reason: 'It never ran.' }] }, {}, [{ kind: 'check', name: 'Tests', status: 'not_run', reason: 'It never ran.' }]],
     ['the agent changed what a passed check runs', { checks: [{ ...check('passed'), reason: 'The agent changed test.sh, which this check runs.' }] }, {}, [{ kind: 'check_doubt', name: 'Tests', reason: 'The agent changed test.sh, which this check runs.' }]],
+    ['the new tests also pass without the change', { without: { result: 'pass', log: null } }, {}, [{ kind: 'weak_tests' }]],
     ['there is no commit', { head: null }, {}, [{ kind: 'changes' }]],
     ['the commit is the base', { head: 'aaa' }, {}, [{ kind: 'changes' }]],
     ['a file has no text to show', { files: [{ path: 'run.sh', change: 'modified', added: null, removed: null }] }, {}, [{ kind: 'unseen', files: ['run.sh'] }]],
@@ -248,4 +256,33 @@ test('only the newest finished attempt is reviewed, and only by its owner', asyn
   const second = await t.attempt({ state: 'running', evidence: null, endedAt: null })
   assert.equal((await t.review(first.id, { criteria: MET, after: 'x' })).body.error?.code, 'attempt_superseded')
   assert.equal((await t.review(second.id, { criteria: MET })).body.error?.code, 'attempt_not_finished')
+})
+
+test('when every later attempt ended without a result, the last finished one can still be accepted', async () => {
+  for (const state of ['failed', 'stopped', 'lost'] as const) {
+    const t = await built()
+    const first = await t.attempt()
+    await t.review(first.id, { decision: 'changes_requested', note: 'Again' })
+    await t.attempt({ state, evidence: null })
+    const { review } = (await t.review(first.id, { after: null })).body
+    assert.equal(review, undefined, 'a page that is behind is told')
+    const after = (await t.all<WorkReview>('workReviews'))[0]!.id
+    assert.equal((await t.review(first.id, { criteria: MET, after })).status, 200, state)
+    const order = await t.order()
+    assert.deepEqual([order.stage, order.acceptedAttempt, order.latestAttempt], ['accepted', first.id, 'att-2'])
+    await t.delivery('delivered')
+    assert.equal((await t.order()).stage, 'delivered')
+  }
+})
+
+test('taking back the acceptance of the earlier attempt leaves the later one as it ended', async () => {
+  const t = await built()
+  const first = await t.attempt()
+  const { review } = (await t.review(first.id, { decision: 'changes_requested', note: 'Again' })).body
+  await t.attempt({ state: 'failed', evidence: null })
+  const accepted = (await t.review(first.id, { criteria: MET, after: review.id })).body.review
+  await t.review(first.id, { decision: 'changes_requested', note: 'No', after: accepted.id })
+  const order = await t.order()
+  assert.deepEqual([order.stage, order.acceptedAttempt], ['failed', null])
+  assert.equal((await t.attempt()).n, 3)
 })

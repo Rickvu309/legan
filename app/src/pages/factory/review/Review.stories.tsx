@@ -64,7 +64,7 @@ export const NothingRan: Story = {
   name: 'No check could run on that computer',
   play: async ({ canvasElement }) => {
     const { c } = await parts(canvasElement)
-    const checks = within(c.getByRole('region', { name: 'Checks that didn’t run' }))
+    const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
     await expect(checks.getByRole('link', { name: 'Open Studio Mac in Settings' })).toHaveAttribute('href', expect.stringMatching(/\/factory\/invoices\/settings\/computers\/m1\?at=repository/))
   },
 }
@@ -91,7 +91,7 @@ export const LongCheck: Story = {
   name: 'A long command shows once',
   play: async ({ canvasElement }) => {
     const { c } = await parts(canvasElement)
-    const checks = c.getByRole('region', { name: 'Checks that didn’t pass' })
+    const checks = c.getByRole('region', { name: 'Tests and checks' })
     await expect(checks.textContent!.split('npm run test:all')).toHaveLength(2)
     await expect(within(checks).getByText(LONG_COMMAND)).toBeVisible()
   },
@@ -118,7 +118,7 @@ export const PassedButChanged: Story = {
   name: 'A passed check whose script the agent changed',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
-    const open = within(c.getByRole('region', { name: 'Checks to look at' }))
+    const open = within(c.getByRole('region', { name: 'Tests and checks' }))
     await expect(open.getByRole('button', { name: /^Types/ })).toHaveAttribute('aria-expanded', 'false')
     await expect(open.getByText('The agent changed scripts/types.sh, which this check runs.')).toBeVisible()
     await expect(c.getByRole('button', { name: /^3 checks passed/ })).toBeInTheDocument()
@@ -266,6 +266,86 @@ export const Offline: Story = {
   },
 }
 
+const askToAccept = async (canvasElement: HTMLElement) => {
+  const { c, decision } = await parts(canvasElement)
+  await userEvent.click(await decision.findByRole('button', { name: 'Decide again' }))
+  for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+  await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
+  await expect(getState().workOrders?.find(item => item.key === 'WO-7')?.stage, 'the first press only asks').toBe('failed')
+  await expect(await decision.findByText('Accepting attempt 1 stops attempt 2, even if the computer reconnects.')).toBeVisible()
+  return decision
+}
+
+export const EarlierWhileLost: Story = {
+  ...story(() => `${showReview({
+    attempts: [attempt(1, { evidence: textOnly(), review: 'rvw-1' }), attempt(2, { state: 'lost', evidence: null, summary: null })], reviews: [review(1, 'changes_requested')], order: { stage: 'failed' },
+  })}?attempt=1`),
+  name: 'The last finished attempt can be accepted, and says what that stops',
+  play: async ({ canvasElement }) => {
+    const decision = await askToAccept(canvasElement)
+    await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
+    await waitFor(() => expect(getState().workOrders?.find(item => item.key === 'WO-7')).toMatchObject({ stage: 'accepted', acceptedAttempt: getState().workAttempts?.[0]?.id }))
+  },
+}
+
+export const AskedToAccept: Story = {
+  ...EarlierWhileLost,
+  name: 'The question before an earlier attempt is accepted',
+  play: async ({ canvasElement }) => {
+    const decision = await askToAccept(canvasElement)
+    await expect(decision.getByRole('heading', { name: 'Accept attempt 1?' })).toBeVisible()
+    await expect(decision.getByRole('button', { name: 'Back' })).toBeVisible()
+  },
+}
+
+export const LostWithText: Story = {
+  ...EarlierWhileLost,
+  name: 'With new text, one question says what is dropped and what stops',
+  play: async ({ canvasElement }) => {
+    const first = await parts(canvasElement)
+    await userEvent.click(await first.decision.findByRole('button', { name: 'Decide again' }))
+    const { c, decision, spec } = await openChange(canvasElement)
+    await userEvent.type(await spec.findByRole('textbox', { name: /^Why/ }), 'Skip invoices paid this morning.')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(await decision.findByRole('button', { name: 'Back' }))
+    for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+    await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
+    await userEvent.click(await decision.findByRole('button', { name: /^Accept attempt 1/ }))
+    const asked = within(await screen.findByRole('dialog', { name: 'Accept without your new text?' }))
+    await waitFor(() => expect(asked.getByText(/Accepting drops it\. Accepting attempt 1 stops attempt 2, even if the computer reconnects\.$/)).toBeVisible())
+    await expect(getState().workOrders?.find(item => item.key === 'WO-7')?.stage, 'nothing is accepted before the answer').toBe('failed')
+  },
+}
+
+export const LastFinishedOnTheOrder: Story = {
+  ...page('/work-order/WO-7', { beforeEach: online, setup: () => {
+    showReview({ attempts: [attempt(1, { evidence: textOnly(), review: 'rvw-1' }), attempt(2, { state: 'failed', evidence: null, summary: null })], reviews: [review(1, 'changes_requested')], order: { stage: 'failed' } })
+    return '/work-order/WO-7'
+  } }),
+  name: 'After a failed build the work order offers the last finished attempt beside Build again',
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await expect(next.getByRole('button', { name: 'Build again' })).toBeVisible()
+    await expect(next.getByText('Attempt 1 was the last to finish. You can still accept it.')).toBeVisible()
+    await expect(next.getByRole('link', { name: 'Review attempt 1' })).toHaveAttribute('href', expect.stringContaining('/work-order/WO-7/review?attempt=1'))
+  },
+}
+
+export const AcceptedThenBuiltAgain: Story = {
+  ...story(() => `${showReview({
+    attempts: [attempt(1, { evidence: textOnly(), review: 'rvw-1' }), attempt(2, { state: 'failed', evidence: null, summary: null })], reviews: [review(1, 'accepted')], order: { stage: 'failed' },
+  })}?attempt=1`),
+  name: 'An acceptance that a later build replaced can be decided again',
+  play: async ({ canvasElement }) => {
+    const { decision } = await parts(canvasElement)
+    await expect(await decision.findByText(/^You accepted this attempt before it was built again,/)).toBeVisible()
+    await userEvent.click(decision.getByRole('button', { name: 'Decide again' }))
+    await expect(decision.queryByRole('textbox', { name: 'What should change?' }), 'it starts at the marks').toBeNull()
+    await userEvent.click(await decision.findByRole('button', { name: /^Accept/ }))
+    await waitFor(() => expect(getState().workOrders?.find(item => item.key === 'WO-7')?.acceptedAttempt).toBe(getState().workAttempts?.[0]?.id))
+  },
+}
+
 export const ChangedMind: Story = {
   ...story(clean),
   name: 'A changed requirement is accepted, approved and used',
@@ -297,6 +377,50 @@ export const ChangedMind: Story = {
     await userEvent.click(follow.getByRole('button', { name: 'Keep' }))
     await expect(await follow.findByText('Lesson kept')).toBeVisible()
     await expect(screen.queryByRole('dialog')).toBeNull()
+  },
+}
+
+const openChange = async (canvasElement: HTMLElement) => {
+  const { c, decision } = await parts(canvasElement)
+  await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+  await userEvent.click(await decision.findByRole('button', { name: 'Change the requirement or blueprint' }))
+  return { c, decision, spec: within(await c.findByRole('region', { name: 'Change REQ-1' })) }
+}
+
+export const ChangeIsKept: Story = {
+  ...story(clean),
+  name: 'New text is kept when the editor closes',
+  play: async ({ canvasElement }) => {
+    const { c, decision, spec } = await openChange(canvasElement)
+    await userEvent.type(await spec.findByRole('textbox', { name: /^Why/ }), 'Clients who paid still got it.')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Change REQ-1' })).toBeNull())
+    await expect(await decision.findByText('New text for REQ-1, not added yet')).toBeVisible()
+    await expect(decision.getByText('Add your new text to the review first, or remove it.')).toBeVisible()
+    await userEvent.click(decision.getByRole('button', { name: /^Edit/ }))
+    const again = within(await c.findByRole('region', { name: 'Change REQ-1' }))
+    const why = await again.findByRole('textbox', { name: /^Why/ })
+    await expect(why).toHaveValue('Clients who paid still got it.')
+    await waitFor(() => expect(why).toHaveFocus())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Change REQ-1' })).toBeNull())
+    await expect(decision.getByText('New text for REQ-1, not added yet')).toBeVisible()
+  },
+}
+
+export const OneNewText: Story = {
+  ...story(clean),
+  name: 'A second new text says it takes the first one’s place',
+  play: async ({ canvasElement }) => {
+    const { c, spec } = await openChange(canvasElement)
+    await userEvent.type(await spec.findByRole('textbox', { name: /^Why/ }), 'Clients who paid still got it.')
+    await userEvent.click(spec.getByRole('radio', { name: /^BP-1/ }))
+    const other = within(await c.findByRole('region', { name: 'Change BP-1' }))
+    await expect(await other.findByText('This review holds your new text for REQ-1')).toBeVisible()
+    await expect(other.queryByRole('textbox', { name: /^Why/ })).toBeNull()
+    await userEvent.click(other.getByRole('button', { name: 'Back to REQ-1' }))
+    const back = within(await c.findByRole('region', { name: 'Change REQ-1' }))
+    await expect(await back.findByRole('textbox', { name: /^Why/ })).toHaveValue('Clients who paid still got it.')
   },
 }
 

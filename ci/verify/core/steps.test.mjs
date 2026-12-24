@@ -5,10 +5,12 @@ import { forAgent, GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parse
 
 const EXAMPLES = {
   'sign-in [email]': ['sign-in', { verb: 'sign-in', email: null }],
+  'sign-in builder': ['sign-in builder', { verb: 'sign-in', email: null, builder: true }],
   'open <path>': ['open /login', { verb: 'open', path: '/login' }],
   'go <route>': ['go /workbench', { verb: 'go', route: '/workbench' }],
   reload: ['reload', { verb: 'reload' }],
   'tab <name>': ['tab B', { verb: 'tab', name: 'B' }],
+  'tab <name> in another browser': ['tab B in another browser', { verb: 'tab', name: 'B', another: true }],
   'close-tab <name>': ['close-tab A', { verb: 'close-tab', name: 'A' }],
   'session-expires': ['session-expires', { verb: 'session-expires' }],
   'kept-page held|answers': ['kept-page held', { verb: 'kept-page', held: true }],

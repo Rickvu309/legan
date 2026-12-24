@@ -8,6 +8,8 @@ The software factory takes a piece of software work from an idea to a pull reque
 
 ## Turn it on
 
+Building is by invitation for now.
+
 <Steps>
 <Step title="Open Settings">
 In the Task app, open **Settings**, then **Software factory**.
@@ -84,13 +86,14 @@ These are three different things, and Legan never mixes them up.
 | --- | --- |
 | **Ready for review** | The agent finished. Nobody has checked the work yet |
 | **Accepted, not delivered** | You accepted the work. It's still only on your computer |
-| **Delivered** | The pull request was opened on GitHub. It may be merged or closed since |
+| **Delivered** | The pull request was opened on GitHub. It may be merged since |
+| **Closed without a merge** | The pull request was closed on GitHub. Open it again there, or build again |
 
 Delivered doesn't mean merged, and it doesn't mean tested. Legan never merges a pull request and never deploys anything.
 
 ## What you need
 
-- A Mac or a Linux computer with [the runner](/your-computer/install). Windows computers write documents, but they can't build work orders.
+- A Mac or a Linux computer with [the runner](/your-computer/install). A Windows computer can connect, but Legan does not start work on it yet.
 - Claude Code or Codex, signed in on that computer with your own plan.
 - A Git repository on that computer. To deliver, it has to be on GitHub.
 

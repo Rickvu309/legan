@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkServer } from './api.mjs'
+import { errorLine } from './redact.mjs'
 
 const VERSION = /^\d+\.\d+\.\d+$/
 const FILE = /^[\w-]+\.(mjs|json)$/
 const TIMEOUT = 60000
+export const UPDATE_EXIT = 75
 
 export function newer(a, b) {
   const x = a.split('.').map(Number)
@@ -73,15 +75,15 @@ export function createUpdater({
   clock = Date.now, later = (run, ms) => setTimeout(run, ms).unref(),
 }) {
   let staged = null
-  let checking = false
+  let checking = null
   let waiting = false
   let switched = false
   let checkedAt = null
   let known = version
 
-  async function check() {
-    if (staged || checking) return
-    checking = true
+  const check = () => staged ? null : checking ??= download().finally(() => { checking = null })
+
+  async function download() {
     checkedAt = clock()
     try {
       const result = await stageUpdate({ home, origin: downloadsOf(home, config), version })
@@ -94,8 +96,6 @@ export function createUpdater({
       }
     } catch (error) {
       log(`Couldn't check for a runner update: ${error.message}`)
-    } finally {
-      checking = false
     }
   }
 
@@ -114,27 +114,44 @@ export function createUpdater({
     }, Math.random() * spreadMs)
   }
 
+  function takeOver() {
+    switchTo(home, staged.dir)
+    log(`Switching to Legan runner ${staged.version}.`)
+    switched = true
+  }
+
+  async function takeNow() {
+    await check()
+    if (staged && !switched) takeOver()
+    return switched
+  }
+
   function watch(runner) {
     const first = setTimeout(check, firstMs)
     const every = setInterval(check, everyMs)
     let waitingFor = ''
     const idle = setInterval(() => {
-      if (!staged) return
+      if (!staged || switched) return
       const working = runner.busy().join(', ')
       if (working) {
         if (working !== waitingFor) log(`The update waits for ${working}.`)
         waitingFor = working
         return
       }
+      try {
+        takeOver()
+      } catch (error) {
+        log(`Couldn't switch to Legan runner ${staged.version}. This version goes on working and tries again at its next check: ${errorLine(error, { home: home.home })}`)
+        known = staged.version
+        staged = null
+        return
+      }
       for (const timer of [every, idle]) clearInterval(timer)
       clearTimeout(first)
-      switchTo(home, staged.dir)
-      log(`Switching to Legan runner ${staged.version}.`)
-      switched = true
       void runner.close()
     }, idleMs)
     for (const timer of [first, every, idle]) timer.unref()
   }
 
-  return { hear, watch, switched: () => switched }
+  return { hear, watch, takeNow, switched: () => switched }
 }

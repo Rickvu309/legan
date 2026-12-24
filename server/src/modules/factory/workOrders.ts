@@ -6,6 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import type { Revisions } from './revisions.ts'
+import { stopDelivery } from './unwanted.ts'
 import { stageOf } from './stage.ts'
 import type { Draft, FactoryStore } from './store.ts'
 
@@ -30,7 +31,7 @@ export type Orders = {
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
 }
 
-type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'canceled'
+type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'closed' | 'canceled'
 
 const GATE: Record<WorkOrderStage, Gate> = {
   draft: 'open',
@@ -45,6 +46,7 @@ const GATE: Record<WorkOrderStage, Gate> = {
   delivery_failed: 'undelivered',
   delivering: 'delivering',
   delivered: 'delivered',
+  closed: 'closed',
   canceled: 'canceled',
 }
 
@@ -68,6 +70,7 @@ const MOVE: Refusals = {
   building: key => `${key} is being built. Move it to newer revisions when the build ends.`,
   accepted: acceptedAsIs,
   undelivered: acceptedAsIs,
+  closed: acceptedAsIs,
   delivering,
   delivered: key => `${key} was delivered with the revisions it has. Make a new work order for the newer ones.`,
   canceled,
@@ -105,6 +108,20 @@ const readyOf = (order: WorkOrder): Ready => {
   return { repository: chosen.data, title: name.data, body: text.data, outOfScope: excluded.data, criteria: listed.data, pins }
 }
 
+const complete = (order: WorkOrder): boolean => {
+  try {
+    return !!readyOf(order)
+  } catch (error) {
+    if (error instanceof HttpError) return false
+    throw error
+  }
+}
+
+export const stageOfText = (data: Readonly<Record<string, unknown>>): Partial<WorkOrder> => {
+  const order = data as WorkOrder
+  return order.attempts || order.canceledAt ? {} : { stage: order.ready && complete(order) ? 'ready' : 'draft' }
+}
+
 type FactCollection = 'workAttempts' | 'workReviews' | 'workDeliveries'
 
 type Stores = { platform: Platform; records: WorkspaceHandle; store: FactoryStore }
@@ -121,10 +138,11 @@ function createFacts({ platform, records, store }: Stores) {
 
   const settle = async (tx: Tx, accountId: AccountId, order: WorkOrder, change: Partial<WorkOrder>): Promise<WorkOrder> => {
     const next = { ...order, ...change }
-    const attempt = await read(tx, accountId, 'workAttempts', next.latestAttempt)
+    const current = next.acceptedAttempt ?? next.latestAttempt
+    const attempt = await read(tx, accountId, 'workAttempts', current)
     const review = await read(tx, accountId, 'workReviews', attempt?.review ?? null)
     const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
-    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready, attempt, review, delivery: delivery?.attempt === next.latestAttempt ? delivery : null })
+    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready && complete(next), attempt, review, delivery: delivery?.attempt === current ? delivery : null })
     const patch = Object.fromEntries(Object.entries({ ...change, stage }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
     if (!Object.keys(patch).length) return order
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() })).data as WorkOrder
@@ -139,6 +157,7 @@ function createFacts({ platform, records, store }: Stores) {
 }
 
 export function createOrders({ revisions, ...stores }: Stores & { revisions: Revisions }): Orders {
+  const { store } = stores
   const { read, save, settle, lock } = createFacts(stores)
 
   const pinned = async (tx: Tx, accountId: AccountId, { id, revision }: SpecPin): Promise<SpecRevisionContent> => {
@@ -153,7 +172,9 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
     async startAttempt(tx, accountId, id) {
       const order = await lock(tx, accountId, id)
       allow(order, START)
-      if (order.stage === 'draft') throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
+      if (order.archivedAt) throw new HttpError(409, 'work_order_archived', `${order.key} is archived. Restore it before you build it.`)
+      if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
+      if (!order.ready) throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
       const ready = readyOf(order)
       const blueprint = await pinned(tx, accountId, ready.pins.blueprint)
       const requirements: SpecRevisionContent[] = []
@@ -177,7 +198,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
         if (await read(tx, accountId, 'workReviews', review.id)) return order
         await save(tx, accountId, 'workReviews', review.id, review)
         await save(tx, accountId, 'workAttempts', review.attempt, { ...attempt, review: review.id })
-        return settle(tx, accountId, order, review.attempt === order.latestAttempt ? { acceptedAttempt: review.decision === 'accepted' ? review.attempt : null } : {})
+        return settle(tx, accountId, order, { acceptedAttempt: review.decision === 'accepted' ? review.attempt : null })
       }
       const { delivery } = fact
       const order = await lock(tx, accountId, delivery.order)
@@ -217,6 +238,7 @@ const createBody = z.object({
   outOfScope: longText.optional(),
   criteria: criteria.optional(),
   repository: repository.nullish(),
+  target: z.object({ machine: recordId, account: recordId, model: z.string().max(64).nullable() }).nullish(),
   priority: priority.optional(),
   assignee: recordId.nullish(),
   phase: recordId.nullish(),
@@ -244,12 +266,12 @@ async function pinsOf({ store, platform }: Pick<Factory, 'store' | 'platform'>, 
   return approvedPins(blueprint, platform.clock.now().toISOString())
 }
 
-export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { blueprint, body: text, outOfScope, criteria: listed, repository: chosen, ...planning }: Omit<z.infer<typeof createBody>, 'requestId'>): Promise<WorkOrder> {
+export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: Omit<z.infer<typeof createBody>, 'requestId'>): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
     ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
-    repository: chosen ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+    repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
   })
   return data as WorkOrder
 }
@@ -291,10 +313,11 @@ export function createWorkOrders(factory: Factory): Lane {
   const { read, lock, settle } = createFacts(factory)
   const now = () => platform.clock.now().toISOString()
 
-  const stopBuild = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
+  const stopWork = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
     const attempt = await platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
     const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
     if (run) await factory.runs.stop(accountId, run)
+    await stopDelivery(factory, accountId, order.id)
   }
 
   const ACTIONS: Record<'ready' | 'draft' | 'cancel' | 'reopen', (order: WorkOrder) => Partial<WorkOrder>> = {
@@ -360,7 +383,7 @@ export function createWorkOrders(factory: Factory): Lane {
             const order = await lock(tx, accountId, id)
             return settle(tx, accountId, order, change(order))
           })
-          if (action === 'cancel') await stopBuild(accountId, workOrder)
+          if (action === 'cancel') await stopWork(accountId, workOrder)
           return c.json({ workOrder })
         })
       }

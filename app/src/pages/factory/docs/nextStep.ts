@@ -18,7 +18,7 @@ export function orderStep(orders: readonly Order[]): { open: string | null; word
   const [needs, working] = [count('Needs you'), count('Working')]
   const alone = orders.length === 1
   const state = needs ? alone ? 'needs you' : waits(needs, 'needs you', 'need you')
-    : working ? alone ? 'being built' : waits(working, 'is being built', 'are being built')
+    : working ? alone ? 'under way' : waits(working, 'is under way', 'are under way')
       : count('Delivered') === orders.length ? alone ? 'delivered' : 'all delivered' : null
   return {
     open: orders.find(order => !OVER.has(order.group))?.key ?? null,

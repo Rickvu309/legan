@@ -7,8 +7,11 @@ dependencies:
   - server/src/modules/files
   - server/src/modules/machines
   - server/src/modules/runs
+  - server/src/modules/factory
   - server/src/modules/decks
   - server/src/modules/documents
+  - server/src/modules/bot
+  - server/src/modules/needs
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 9

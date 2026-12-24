@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { claudeArgs, codexArgs, questionOf } from '../agents.mjs'
+import { homedir } from 'node:os'
+import { claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
@@ -25,8 +26,11 @@ test('every recorded fixture replays to the same events as the original parsers'
   assert.deepEqual(golden['codex-document.jsonl'].map(e => e.type), ['started', 'text', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
 })
 
+const TASK = '/home/user/.legan/tasks/task-1'
+const CODEX_SESSION = '01a27d0b-9e00-7483-9b3b-68167cd22470'
+
 test('Codex sends reasoning summaries so a long think shows progress', () => {
-  for (const args of [codexArgs({}), codexArgs({ sessionId: '01a27d0b-9e00-7483-9b3b-68167cd22470' })]) {
+  for (const args of [codexArgs({ task: TASK }), codexArgs({ task: TASK, sessionId: CODEX_SESSION })]) {
     assert.equal(args[args.indexOf('model_reasoning_summary="detailed"') - 1], '-c')
   }
   const parse = createCodexParser({ cwd: FIXTURE_CWD })
@@ -161,22 +165,18 @@ test('a Codex that does not label its last message still gives it as the answer'
   assert.equal(answer([message('item_0', 'I will look first.', 'commentary')]), '')
 })
 
-test('Claude Code never gets a shell, and Codex stays in its workspace-write sandbox', () => {
+test('Claude Code never gets a shell', () => {
   const claude = claudeArgs({ model: 'haiku', sessionId: 'session-42' })
   assert.ok(claude.includes('--include-partial-messages'))
   assert.doesNotMatch(claude[claude.indexOf('--tools') + 1], /Bash/)
   assert.equal(claude[claude.indexOf('--setting-sources') + 1], 'user')
   assert.deepEqual(claude.slice(claude.indexOf('--resume'), claude.indexOf('--resume') + 2), ['--resume', 'session-42'])
-  const codex = codexArgs({})
-  assert.equal(codex[codex.indexOf('--sandbox') + 1], 'workspace-write')
-  const resume = codexArgs({ sessionId: '01a27d0b-9e00-7483-9b3b-68167cd22470' })
-  assert.ok(resume.includes('sandbox_mode="workspace-write"'))
-  for (const args of [claude, codex, resume]) assert.ok(!args.some(a => /danger|bypass/.test(a)))
+  assert.ok(!claude.some(a => /danger|bypass/.test(a)))
 })
 
 const TOOLS_OF_LEGAN = { allow: ['mcp__legan__read_record'] }
-const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true, version: '2.1.347' }))
-const closedCodex = [undefined, '01a27d0b-9e00-7483-9b3b-68167cd22470'].map(sessionId => codexArgs({ sessionId, closed: true }))
+const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true }))
+const closedCodex = [undefined, CODEX_SESSION].map(sessionId => codexArgs({ sessionId, closed: true, task: TASK, servers: [] }))
 const flagOf = (args, flag) => args[args.indexOf(flag) + 1]
 
 test('a closed run has no web, shell or network tool, first time and resumed', () => {
@@ -185,10 +185,39 @@ test('a closed run has no web, shell or network tool, first time and resumed', (
     assert.deepEqual(flagOf(args, '--allowedTools').split(' '), ['Read', 'Glob', 'Grep', 'TodoWrite', 'mcp__legan__read_record'])
   }
   for (const args of closedCodex) {
-    for (const wanted of ['web_search="disabled"', 'sandbox_workspace_write.network_access=false', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(args.includes(wanted), wanted)
-    assert.ok(args.includes('read-only') || args.includes('sandbox_mode="read-only"'))
-    assert.ok(!args.join(' ').includes('"workspace-write"'))
+    for (const wanted of ['web_search="disabled"', 'permissions.legan_document.network.enabled=false', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(args.includes(wanted), wanted)
+    assert.ok(!args.join(' ').includes('"write"'))
   }
+})
+
+test('a run without the web gets no web tool from either program, first time and resumed', () => {
+  for (const sessionId of [undefined, CODEX_SESSION]) {
+    const claude = claudeArgs({ sessionId, web: false, tools: TOOLS_OF_LEGAN })
+    assert.deepEqual(flagOf(claude, '--tools').split(','), ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite'])
+    assert.doesNotMatch(flagOf(claude, '--allowedTools'), /Web/)
+    assert.equal(JSON.parse(flagOf(claude, '--settings')).disableAllHooks, true)
+    assert.ok(claude.includes('--strict-mcp-config') && claude.includes('--disable-slash-commands'))
+    assert.match(flagOf(claudeArgs({ sessionId }), '--tools'), /WebSearch,WebFetch/)
+    const codex = codexArgs({ sessionId, web: false, task: TASK, servers: [] })
+    for (const wanted of ['web_search="disabled"', 'permissions.legan_document.network.enabled=false', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(codex.includes(wanted), wanted)
+    assert.match(codex.join(' '), new RegExp(`"${TASK}"="write"`))
+    assert.ok(!codexArgs({ sessionId, task: TASK, servers: [] }).includes('web_search="disabled"'))
+  }
+})
+
+test('a chat turn gets Legan’s own tools and no file or web tool, keeps no conversation on the computer, and works only with Claude Code', () => {
+  const chat = claudeArgs({ chat: true, tools: TOOLS_OF_LEGAN })
+  assert.equal(flagOf(chat, '--tools'), '')
+  assert.equal(flagOf(chat, '--allowedTools'), 'mcp__legan__read_record')
+  assert.equal(flagOf(claudeArgs({ chat: true }), '--allowedTools'), '')
+  assert.ok(chat.includes('--no-session-persistence'))
+  for (const other of [{}, { web: false }, { closed: true }]) assert.ok(!claudeArgs(other).includes('--no-session-persistence'))
+  assert.match(runProblem({ agent: 'codex', version: '0.139.0', chat: true }), /Choose Claude Code/)
+})
+
+test('the web opens only when the server says so, and a server from before modes keeps today’s tools', () => {
+  const said = [{}, { mode: 'work', web: true }, { mode: 'outside', web: true }, { mode: 'outside', web: false }, { mode: 'outside' }, { mode: 'chat', web: true }, { mode: 'later' }]
+  assert.deepEqual(said.map(spec => rightsOf(spec).web), [true, true, true, false, false, false, false])
 })
 
 test('a closed run can’t reach the person’s own MCP servers, apps, hooks or skills', () => {
@@ -197,11 +226,71 @@ test('a closed run can’t reach the person’s own MCP servers, apps, hooks or 
     assert.deepEqual(Object.keys(JSON.parse(flagOf(args, '--mcp-config')).mcpServers), ['legan'])
     assert.equal(JSON.parse(flagOf(args, '--settings')).disableAllHooks, true)
   }
-  for (const args of closedCodex) for (const wanted of ['--ignore-user-config', '--ignore-rules', 'features.apps=false']) assert.ok(args.includes(wanted), wanted)
+  for (const args of closedCodex) for (const wanted of ['--ignore-rules', ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
 })
 
-test('a closed run reads no file outside its folder', () => {
-  for (const args of closedClaude) assert.equal(JSON.parse(flagOf(args, '--settings')).permissions.blockReadsOutsideWorkingDirectories, true)
+const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const UNTRUSTED = `projects={"${TASK}"={"trust_level"="untrusted"}}`
+const SYSTEM = ['/usr', '/opt', '/nix'].filter(path => existsSync(path)).map(path => `"${path}"="read",`).join('')
+
+test('every Codex run is held inside its folder, first time and resumed', () => {
+  const reads = ['/home/user/.nvm/lib/node_modules/@openai']
+  for (const sessionId of [undefined, CODEX_SESSION]) for (const closed of [false, true]) {
+    const args = codexArgs({ sessionId, closed, model: 'gpt-6.3-astra', task: TASK, reads, servers: ['notes', 'my "own"'] })
+    assert.deepEqual(args.slice(0, 2), sessionId ? ['exec', 'resume'] : ['exec', '--json'])
+    assert.deepEqual(args.slice(-4), sessionId ? ['-m', 'gpt-6.3-astra', sessionId, '-'] : [args.at(-4), '-m', 'gpt-6.3-astra', '-'])
+    for (const wanted of ['--ignore-rules', UNTRUSTED, ...CODEX_ALONE, 'mcp_servers={"notes"={enabled=false},"my \\"own\\""={enabled=false}}']) assert.ok(args.includes(wanted), wanted)
+    const own = closed ? `"${TASK}"="read"` : `":tmpdir"="write","${TASK}"="write"`
+    assert.ok(args.includes(`permissions.legan_document.filesystem={":minimal"="read",${SYSTEM}"${reads[0]}"="read",${own}}`), args.join(' '))
+    assert.equal(args.includes('web_search="disabled"'), closed)
+    assert.ok(!args.some(a => /danger|bypass|sandbox_mode|--sandbox|--ignore-user-config|workspace_roots/.test(a)), 'an older sandbox setting would switch the profile off')
+  }
+})
+
+test('without the names of the person’s tool servers, Codex runs without the person’s own settings', () => {
+  for (const sessionId of [undefined, CODEX_SESSION]) for (const closed of [false, true]) {
+    const args = codexArgs({ sessionId, closed, task: TASK })
+    for (const wanted of ['--ignore-user-config', '--ignore-rules', UNTRUSTED, ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
+    assert.ok(!args.some(a => a.startsWith('mcp_servers')))
+  }
+  const none = codexArgs({ task: TASK, servers: [] })
+  assert.ok(!none.some(a => a === '--ignore-user-config' || a.startsWith('mcp_servers')), 'with no servers there is nothing to switch off')
+})
+
+const IN_FOLDER = { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true }
+const KINDS = [{}, { web: false }, { web: false, tools: TOOLS_OF_LEGAN, sessionId: 'session-42' }, { chat: true, tools: TOOLS_OF_LEGAN }, { sessionId: 'session-42' }, { tools: TOOLS_OF_LEGAN }, { closed: true }, { closed: true, tools: TOOLS_OF_LEGAN, sessionId: 'session-42' }]
+const WINDOWS = process.platform === 'win32'
+const adding = folders => personalGrants({ permissions: { additionalDirectories: folders } })
+const addsFolder = shown => `Your own Claude Code settings on this computer add the folder ${shown}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.`
+
+test('every Claude Code run is held inside its folder', () => {
+  for (const kind of KINDS) {
+    const plain = claudeArgs({ ...kind, grants: adding([]) })
+    assert.deepEqual(JSON.parse(flagOf(plain, '--settings')).permissions, IN_FOLDER)
+    assert.equal(flagOf(plain, '--setting-sources'), 'user')
+  }
+})
+
+test('a folder the person added to their own Claude Code is denied to every run', { skip: WINDOWS && 'on Windows such a folder stops the run' }, () => {
+  for (const kind of KINDS) {
+    const added = JSON.parse(flagOf(claudeArgs({ ...kind, grants: adding(['/srv/shared', '~/notes']) }), '--settings')).permissions
+    assert.deepEqual(added, { ...IN_FOLDER, deny: ['Read(//srv/shared/**)', 'Edit(//srv/shared/**)', `Read(/${homedir()}/notes/**)`, `Edit(/${homedir()}/notes/**)`] })
+  }
+})
+
+test('a run starts only when its agent can be held inside its folder', () => {
+  const cwd = '/home/user/.legan/tasks/task-1'
+  const problem = (version, folders = [], settings) => runProblem({ agent: 'claude', version, cwd, grants: settings ? personalGrants(settings) : adding(folders) })
+  const codex = version => runProblem({ agent: 'codex', version, cwd })
+  assert.equal(codex('0.139.0'), null)
+  assert.equal(codex('0.79.0'), 'Codex 0.79.0 is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
+  assert.equal(codex(undefined), 'Codex is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
+  assert.equal(problem('2.1.319'), null)
+  assert.equal(problem('2.1.347', ['/srv/shared']), WINDOWS ? addsFolder('/srv/shared') : null)
+  assert.equal(problem('2.1.318'), 'Claude Code 2.1.318 is too old to be kept inside the folder of its work. Update it to 2.1.319 or newer on this computer.')
+  assert.equal(problem(undefined), 'Claude Code is too old to be kept inside the folder of its work. Update it to 2.1.319 or newer on this computer.')
+  for (const [folders, shown] of [[['../docs'], '../docs'], [['', '../docs'], '""'], [['/'], '/'], [['/home/user/.legan/tasks'], '/home/user/.legan/tasks'], [[cwd], cwd]]) assert.equal(problem('2.1.347', folders), addsFolder(shown))
+  for (const settings of [{ permissions: null }, { sandbox: null }, {}]) assert.equal(problem('2.1.347', [], settings), null)
 })
 
 test('the last LEGAN_QUESTION line is the question', () => {

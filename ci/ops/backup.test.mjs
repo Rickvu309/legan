@@ -1,9 +1,31 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import days from '../../site/src/copy-days.json' with { type: 'json' }
+import { stamp } from './data/files.mjs'
 import { run } from './backup.mjs'
 import { CONTENT_MARK, DUMP, world } from './data/fixtures/world.mjs'
+
+const DAY = 86_400_000
+const ago = days => stamp(new Date(Date.now() - days * DAY))
+const PG_BACKUP = join(import.meta.dirname, '../../.railway/pg-backup.sh')
+const copies = w => readdirSync(w.out).sort()
+
+function dumpHere(w, days, suffix = '') {
+  const name = `legan-${ago(days)}.dump${suffix}`
+  mkdirSync(w.out, { recursive: true })
+  writeFileSync(join(w.out, name), 'dump')
+  return name
+}
+
+function filesHere(w, days, { suffix = '', manifest = true } = {}) {
+  const name = `files-${ago(days)}`
+  mkdirSync(join(w.out, name + suffix, 'acct_01A'), { recursive: true })
+  if (manifest) writeFileSync(join(w.out, `${name}.manifest.json`), JSON.stringify({ version: 1, root: '.', entries: [] }))
+  return name + suffix
+}
 
 const mode = path => statSync(path).mode & 0o777
 
@@ -14,9 +36,11 @@ test('backup db copies the dump, compares the hash and keeps it owner-only', asy
   assert.equal(w.lines.at(-1), `database dump ${DUMP} copied, hash matches`)
   assert.equal(mode(w.out), 0o700)
   assert.equal(mode(join(w.out, DUMP)), 0o600)
-  assert.match(w.text(), /saved +.*legan-backups\/legan-20261218T101500Z\.dump, 1\.\d KB/)
+  assert.match(w.text(), new RegExp(`saved +.*legan-backups/${DUMP}, 1\\.\\d KB`))
   assert.deepEqual(w.calls()[1], ['volume', 'files', '--volume', 'postgres-volume', 'download', `/legan-backups/${DUMP}`, join(w.out, `${DUMP}.partial`)])
   assert.equal(w.calls()[0].slice(0, 4).join(' '), 'ssh --service postgres --')
+  const script = Buffer.from(/^echo (\S+) /.exec(w.calls()[0][4])[1], 'base64').toString()
+  assert.ok(script.startsWith(`KEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${days.databaseCopyDays}\nset -eu\n`))
   assert.doesNotMatch(w.text(), new RegExp(CONTENT_MARK))
 })
 
@@ -50,24 +74,23 @@ test('backup files copies, checks every row, and writes a manifest with no names
   const w = world()
   t.after(w.cleanup)
   assert.equal(await run(['files'], w.io), 0)
-  assert.match(w.lines.at(-1), /^files copy files-\d{8}T\d{6}Z: 3 rows, 3 matched, 0 missing, 0 wrong, 1 without a row \(channels\/email\)$/)
-  assert.match(w.text(), /ok +no row +1 file in channels\/email, 1 of 1 match the hash in their name/)
+  assert.match(w.lines.at(-1), /^files copy files-\d{8}T\d{6}Z: 3 rows, 3 matched, 0 missing, 0 wrong$/)
   const folder = /saved +(\S+), /.exec(w.text())[1]
   assert.equal(mode(folder), 0o700)
   assert.equal(mode(join(folder, 'acct_01A/file_01A')), 0o600)
   const manifest = readFileSync(`${folder}.manifest.json`, 'utf8')
   assert.equal(mode(`${folder}.manifest.json`), 0o600)
-  assert.equal(JSON.parse(manifest).entries.length, 4)
+  assert.equal(JSON.parse(manifest).entries.length, 3)
   assert.doesNotMatch(manifest, new RegExp(CONTENT_MARK))
   assert.doesNotMatch(w.text(), new RegExp(CONTENT_MARK))
-  assert.deepEqual(w.calls()[1], ['volume', 'files', '--volume', 'api-files', 'download', '/files', folder])
+  assert.deepEqual(w.calls().slice(1), ['acct_01A', 'acct_01B'].map(id => ['volume', 'files', '--volume', 'api-files', 'download', `/files/${id}`, join(`${folder}.partial`, id)]))
   w.lines.length = 0
   assert.equal(await run(['check', folder], w.io), 0)
-  assert.match(w.lines.at(-1), /: 4 of 4 match the manifest$/)
+  assert.match(w.lines.at(-1), /: 3 of 3 match the manifest$/)
   writeFileSync(join(folder, 'acct_01B/file_01C'), 'changed')
   w.lines.length = 0
   assert.equal(await run(['check', folder], w.io), 1)
-  assert.match(w.text(), /4 in the manifest, 3 matched hash and size, 0 missing, 1 wrong/)
+  assert.match(w.text(), /3 in the manifest, 2 matched hash and size, 0 missing, 1 wrong/)
 })
 
 test('backup files exits 1 when a row has no file', async t => {
@@ -75,7 +98,7 @@ test('backup files exits 1 when a row has no file', async t => {
   t.after(w.cleanup)
   w.rows([...w.files, { account: 'acct_01B', id: 'file_01D', body: 'never uploaded' }])
   assert.equal(await run(['files'], w.io), 1)
-  assert.match(w.lines.at(-1), /4 rows, 3 matched, 1 missing, 0 wrong.*The copy is incomplete\.$/)
+  assert.match(w.lines.at(-1), /4 rows, 3 matched, 1 missing, 0 wrong.*The copy is incomplete and does not count\.$/)
 })
 
 test('backup files exits 1 when a file has the wrong hash', async t => {
@@ -86,12 +109,120 @@ test('backup files exits 1 when a file has the wrong hash', async t => {
   assert.match(w.lines.at(-1), /3 rows, 2 matched, 0 missing, 1 wrong/)
 })
 
-test('backup files exits 1 when a channels file does not match the hash in its name', async t => {
+test('backup files never downloads raw mail', async t => {
   const w = world()
   t.after(w.cleanup)
-  w.volumeFile(`channels/email/${'a'.repeat(64)}.eml`, 'not that')
+  assert.equal(await run(['files'], w.io), 0)
+  assert.ok(w.calls().every(call => !call.join(' ').includes('channels')))
+  assert.ok(w.calls().every(call => !call.includes('/files')))
+  const [folder] = copies(w).filter(name => !name.endsWith('.json'))
+  assert.deepEqual(readdirSync(join(w.out, folder)).sort(), ['acct_01A', 'acct_01B'])
+})
+
+test('a files copy that fails is set aside, is never the newest, and deletes no good copy', async t => {
+  const w = world()
+  t.after(w.cleanup)
+  const good = filesHere(w, 1)
+  dumpHere(w, 1)
+  w.volumeFile('acct_01A/file_01B', 'bit rot')
   assert.equal(await run(['files'], w.io), 1)
-  assert.match(w.text(), /failed +no row +2 files in channels\/email, 1 of 2 match the hash in their name/)
+  const [aside] = copies(w).filter(name => name.endsWith('.partial'))
+  assert.match(aside, /^files-\d{8}T\d{6}Z\.partial$/)
+  assert.ok(existsSync(join(w.out, good)))
+  w.lines.length = 0
+  assert.equal(await run(['check'], w.io), 0)
+  assert.match(w.text(), new RegExp(`ok +files +${good}, 24 hours old`))
+})
+
+test('a files copy whose download stops half way leaves nothing behind and deletes no good copy', async t => {
+  const w = world()
+  t.after(w.cleanup)
+  const good = filesHere(w, 1)
+  w.rows([...w.files, { account: 'acct_01C', id: 'file_01D', body: 'folder is gone' }])
+  assert.equal(await run(['files'], w.io), 1)
+  assert.deepEqual(copies(w), [good, `${good}.manifest.json`])
+})
+
+test('no copy, dump or leftover older than its limit stays, also when the new copy fails', async t => {
+  for (const what of ['db', 'files']) {
+    const w = world()
+    t.after(w.cleanup)
+    dumpHere(w, days.databaseCopyDays + 1)
+    dumpHere(w, 31.1, '.mismatch')
+    filesHere(w, days.fileCopyDays + 1)
+    filesHere(w, 32, { manifest: false })
+    dumpHere(w, 8, '.partial')
+    filesHere(w, 8, { suffix: '.partial', manifest: false })
+    const dump = dumpHere(w, days.databaseCopyDays - 1)
+    const files = filesHere(w, days.fileCopyDays - 1)
+    const fresh = dumpHere(w, 1, '.mismatch')
+    writeFileSync(join(w.out, 'notes.txt'), 'mine')
+    w.put('ssh-backup.txt', 'pg_dump: error\n')
+    w.put('ssh-rows.txt', 'psql: error\n')
+    assert.equal(await run([what], w.io), 1)
+    assert.deepEqual(copies(w), [dump, files, `${files}.manifest.json`, fresh, 'notes.txt'].sort())
+    assert.match(w.text(), /ok +deleted +6 copies older than 30 days or unfinished for 7/)
+  }
+})
+
+test('backup check prints the age of the newest copies and fails when one is missing or older than two days', async t => {
+  const w = world()
+  t.after(w.cleanup)
+  assert.equal(await run(['check'], w.io), 1)
+  assert.match(w.text(), /failed +files +no copy in/)
+  assert.match(w.text(), /failed +db +no copy in/)
+
+  filesHere(w, 1)
+  dumpHere(w, 3)
+  filesHere(w, 0, { suffix: '.partial', manifest: false })
+  dumpHere(w, 0, '.partial')
+  dumpHere(w, 0.1, '.mismatch')
+  w.lines.length = 0
+  assert.equal(await run(['check'], w.io), 1)
+  assert.match(w.text(), /ok +files +files-\S+Z, 24 hours old/)
+  assert.match(w.text(), /failed +db +legan-\S+\.dump, 72 hours old, older than 2 days/)
+
+  dumpHere(w, 1.5)
+  w.lines.length = 0
+  assert.equal(await run(['check'], w.io), 0)
+  assert.match(w.lines.at(-1), /^newest files copy 24 hours old, newest database dump 36 hours old$/)
+})
+
+test('pg-backup.sh deletes dumps by age on the volume and keeps good ones when the dump fails', t => {
+  const w = world()
+  t.after(w.cleanup)
+  const volume = join(w.dir, 'pg')
+  const folder = join(volume, 'legan-backups')
+  const bin = join(w.dir, 'pg-bin')
+  mkdirSync(folder, { recursive: true })
+  mkdirSync(bin)
+  const old = `legan-${ago(31)}.dump`
+  const good = `legan-${ago(29)}.dump`
+  const newer = `legan-${ago(1)}.dump`
+  const leftover = `legan-${ago(2)}.dump.partial`
+  for (const name of [old, good, newer, leftover]) writeFileSync(join(folder, name), name)
+  const twoDaysAgo = new Date(Date.now() - 2 * DAY)
+  utimesSync(join(folder, leftover), twoDaysAgo, twoDaysAgo)
+  const dump = body => writeFileSync(join(bin, 'pg_dump'), `#!/bin/sh\nfor a; do case "$a" in --file=*) f=\${a#--file=};; esac; done\necho half > "$f"\n${body}\n`, { mode: 0o755 })
+  const go = keep => spawnSync('sh', [PG_BACKUP], { env: { PATH: `${bin}:/usr/bin:/bin`, RAILWAY_VOLUME_MOUNT_PATH: volume, KEEP: keep }, encoding: 'utf8' })
+
+  dump('exit 1')
+  assert.equal(go('1').status, 1)
+  assert.deepEqual(readdirSync(folder).sort(), [good, newer].sort())
+
+  dump('exit 0')
+  const made = go('2')
+  assert.equal(made.status, 0, made.stderr)
+  const left = readdirSync(folder).sort()
+  assert.equal(left.length, 2)
+  assert.equal(left[0], newer)
+  assert.match(made.stdout, new RegExp(`^backup /legan-backups/${left[1]} sha256 [0-9a-f]{64} bytes 5\\n$`))
+})
+
+test('the timer files name commands and paths that exist', () => {
+  const read = name => readFileSync(join(import.meta.dirname, 'timer', name), 'utf8')
+  assert.match(read('legan-backup@.service'), /^ExecStart=\/usr\/bin\/env node ci\/ops\.mjs backup %i$/m)
+  assert.match(read('legan-backup@.timer'), /^OnCalendar=\*-\*-\* \d\d:\d\d:00 UTC$/m)
 })
 
 test('backup files refuses a row list cut short', async t => {
@@ -108,18 +239,4 @@ test('backup check needs a manifest', async t => {
   t.after(w.cleanup)
   assert.equal(await run(['check', w.dir], w.io), 2)
   assert.match(w.lines.at(-1), /No manifest at/)
-})
-
-test('backup files finds the files when the download nests them in a files folder', async t => {
-  const w = world()
-  t.after(w.cleanup)
-  const volume = join(w.dir, 'railway/volumes/api-files')
-  renameSync(join(volume, 'files'), join(volume, 'inner'))
-  mkdirSync(join(volume, 'files'))
-  renameSync(join(volume, 'inner'), join(volume, 'files/files'))
-  assert.equal(await run(['files'], w.io), 0)
-  assert.match(w.lines.at(-1), /3 rows, 3 matched, 0 missing, 0 wrong, 1 without a row/)
-  const folder = /saved +(\S+), /.exec(w.text())[1]
-  w.lines.length = 0
-  assert.equal(await run(['check', folder], w.io), 0)
 })

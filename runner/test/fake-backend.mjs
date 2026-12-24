@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutDraft = null, newest } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, signs = true, me = {}, joins = true } = {}) {
+  const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -16,7 +17,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const log = []
   const listeners = new Set()
   const answers = { hold: null }
-  const redirect = { now: null, sent: [] }
+  const stranger = { now: null, sent: [] }
   const grants = { asked: [], refuse: {}, answer: () => ({}) }
   const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
   const busy = async (kind, work) => {
@@ -50,13 +51,14 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     const raw = await read(req)
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
 
-    if (redirect.now?.only.test(route)) {
-      const { status, to } = redirect.now
-      redirect.sent.push(route)
+    if (stranger.now?.only.test(route)) {
+      const { status, to, type, headers, body = '' } = stranger.now
+      stranger.sent.push(route)
       changed()
-      res.writeHead(status, { location: to + req.url })
-      return res.end()
+      res.writeHead(status, { ...(to && { location: to + req.url }), ...(type && { 'content-type': type }), ...headers })
+      return res.end(body)
     }
+    if (signs) res.setHeader('x-legan-answer', '1')
 
     if (route === 'POST /api/runner/pair') {
       const { code, name, os, previousToken } = json()
@@ -71,10 +73,10 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     }
     const machineId = machineOf(req)
     log.push({ route, machineId, at: Date.now() })
-    if (!machineId) return send(res, 401, error('unauthorized', 'Sign in again.'))
+    if (!machineId) return send(res, 401, error('device_unauthorized', 'This computer is not linked to Legan, or it was removed.'))
     const machine = machines.get(machineId)
 
-    if (route === 'GET /api/runner/me') return send(res, 200, { machineId, name: machine.name })
+    if (route === 'GET /api/runner/me') return send(res, 200, { machineId, name: machine.name, ...me })
     if (route === 'DELETE /api/runner/me') {
       machine.revoked = true
       machine.forgotten = true
@@ -82,6 +84,18 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       changed()
       res.writeHead(204)
       return res.end()
+    }
+
+    const hubStep = joins && { 'GET /api/runner/hub': 'wanted', 'POST /api/runner/hub/offer': 'offer', 'POST /api/runner/hub/answer': 'answer' }[route]
+    if (hubStep) {
+      const body = json()
+      hub.asked.push({ step: hubStep, machineId, ...body })
+      const fault = hub.faults[hubStep]?.shift()
+      if (fault === 'before') return req.socket.destroy()
+      if (typeof fault === 'number') return send(res, fault, error('gap', 'Not now.'))
+      if (fault?.say) return send(res, 200, fault.say)
+      const { status = 200, code, ...answer } = hub[hubStep](machine, body)
+      return fault === 'after' ? req.socket.destroy() : send(res, status, code ? error(code, 'Refused.') : answer)
     }
 
     if (route === 'GET /api/runner/accounts') return send(res, 200, { accounts: machine.connected ?? [] })
@@ -97,14 +111,16 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const asked = { step, machineId, ...json() }
       grants.asked.push(asked)
       changed()
-      return grants.refuse[step] ? send(res, 403, error(...grants.refuse[step])) : send(res, 200, grants.answer(asked))
+      if (grants.refuse[step]) return send(res, 403, error(...grants.refuse[step]))
+      if (step === 'finish') return res.writeHead(204).end()
+      return send(res, 200, grants.answer(asked))
     }
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, hub: hubNow } = json()
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, hub: hubNow, polls: machine.polls + 1, seenAt: Date.now() })
       changed()
       const at = Date.now()
       for (const run of runs.values()) {
@@ -121,7 +137,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       if (beatMs) res.setHeader('x-legan-poll-beat', String(beatMs))
       let beating
       const mine = ({ run, runId = run?.id }) => (runs.get(runId)?.target ?? machineId) === machineId
-      if (!commands.some(mine)) {
+      const hubNews = () => (joins && hubNow && hub.wanted(machine).rev !== hubNow.rev ? { hub: hub.wanted(machine).rev } : {})
+      if (!commands.some(mine) && !hubNews().hub) {
         if (beatMs && !buffered) {
           res.writeHead(200, { 'content-type': 'application/json' })
           res.write(' ')
@@ -142,7 +159,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       }
       changed()
       if (out.length) await answers.hold
-      const answer = { commands: out, ...(newest && { newestRunner: newest }) }
+      const answer = { commands: out, ...hubNews(), ...(newest && { newestRunner: newest }) }
       if (res.headersSent) return res.end(JSON.stringify(answer))
       return send(res, 200, answer)
     }
@@ -180,8 +197,10 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const input = run.spec.inputs.find(i => i.fileId === parts[5])
       if (!input || !files.has(input.fileId)) return send(res, 404, error('not_found', 'No such input.'))
       return busy('input', () => {
-        res.writeHead(200, { 'content-type': 'application/octet-stream' })
-        res.end(files.get(input.fileId).bytes)
+        const { bytes } = files.get(input.fileId)
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': bytes.length })
+        if (cutInputs-- > 0) return res.write(bytes.subarray(0, 1), () => res.destroy())
+        res.end(bytes)
       })
     }
 
@@ -230,7 +249,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   }
 
   return {
-    url, log, answers, redirect, grants, machines, runs, files, transfers,
+    url, log, hub, answers, stranger, grants, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })
@@ -257,6 +276,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       wake()
       return run
     },
+    send(command) { commands.push(command); wake() },
     askStop(runId, { via = 'poll' } = {}) {
       const run = runs.get(runId)
       if (run.status === 'queued') { run.status = 'stopped'; return }
@@ -274,7 +294,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     },
     dropEvents(when) { drops.push(when) },
     pollModes, pollTimes,
-    behave(next) { ({ beatMs, holdMs, newest } = { beatMs, holdMs, newest, ...next }) },
+    behave(next) { ({ beatMs, holdMs, newest, cutUploads } = { beatMs, holdMs, newest, cutUploads, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),
@@ -292,4 +312,50 @@ async function read(req) {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   return Buffer.concat(chunks)
+}
+
+function fakeHub(changed) {
+  const rows = new Map()
+  let ids = 0
+  const mine = (machine, id) => { const row = rows.get(id); return row && [row.caller.id, row.hub.id].includes(machine.id) ? row : null }
+  const set = (row, next) => {
+    if (JSON.stringify(row) !== JSON.stringify({ ...row, ...next })) { Object.assign(row, next); changed() }
+    return { join: row.id, state: row.state }
+  }
+  const at = { address: null }
+  return {
+    rows, at, asked: [], faults: {},
+    press(caller, hub) {
+      for (const [id, row] of rows) if (row.caller === caller) rows.delete(id)
+      const id = `join_${String(++ids).padStart(26, '0')}`
+      rows.set(id, { id, caller, hub, state: 'asked', hash: null, address: null, refusal: null })
+      changed()
+      return rows.get(id)
+    },
+    stop(row) { rows.delete(row.id); changed() },
+    move(address) { at.address = address; changed() },
+    wanted(machine) {
+      const all = [...rows.values()]
+      const callers = all.filter(row => row.hub === machine && row.hash).map(row => ({ join: row.id, name: row.caller.name, hash: row.hash, address: row.address, state: row.state }))
+      const own = all.find(row => row.caller === machine)
+      const join = own ? { id: own.id, hub: { name: own.hub.name, address: at.address ?? own.hub.hub?.state?.address ?? '' }, state: own.state, hash: own.hash } : null
+      return { rev: createHash('sha256').update(JSON.stringify([callers, join])).digest('hex').slice(0, 32), callers, join }
+    },
+    offer(machine, { join, hash, address }) {
+      const row = mine(machine, join)
+      if (!row || row.caller !== machine) return { status: 404, code: 'hub_join_gone' }
+      if (row.state === 'refused') return { status: 409, code: 'hub_join_refused' }
+      if (!/^[0-9a-f]{64}$/.test(hash) || !/^[0-9a-f.:]+$/.test(address)) return { status: 400, code: 'invalid_request' }
+      return row.hash === hash && (row.state === 'joined' || row.address === address) ? { join, state: row.state } : set(row, { state: 'offered', hash, address })
+    },
+    answer(machine, { join, joined, refused }) {
+      const row = mine(machine, join)
+      if (!row) return { status: 404, code: 'hub_join_gone' }
+      if (refused) return row.state === 'refused' ? { join, state: row.state } : set(row, { state: 'refused', hash: null, address: null, refusal: { by: row.hub === machine && (row.caller !== machine || row.state !== 'asked') ? 'hub' : 'caller', reason: refused } })
+      if (!joined || row.hub !== machine) return { status: 403, code: 'hub_only' }
+      if (row.state === 'refused') return { status: 409, code: 'hub_join_refused' }
+      if (row.state === 'asked') return { status: 409, code: 'hub_not_offered' }
+      return set(row, { state: 'joined' })
+    },
+  }
 }

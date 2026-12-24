@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
 import JSZip from 'jszip'
 import type { Module, RunId } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -17,6 +13,8 @@ import { documents, type DocumentsHandle } from './index.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 const CODEX = { id: 'codex', name: 'Codex', version: '1.0.0', model: null }
+const ACCOUNTS = [['claude', 'claude.ai', 'c'], ['codex', 'chatgpt', 'e']].map(([agent, method, mark = '']) => ({ agent, method, plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: mark.repeat(64), address: null, expiresAt: null }))
+const CODEX_SOURCE = `codex/mark/${'e'.repeat(64)}`
 
 type Painted = { rev: number; width: number; slides: { id: string; title: string; html: string }[] }
 type Tools = NonNullable<RunSpec['tools']>
@@ -30,7 +28,7 @@ async function setup(engine: { on?: boolean } = {}) {
   let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       h = { records: use(workspace), machines: use(machines), runs: use(runs), documents: use(documents) }
       return {}
@@ -59,7 +57,7 @@ async function setup(engine: { on?: boolean } = {}) {
     return run
   }
   const claim = async ({ version = LATEST_RUNNER_VERSION, agents = [CLAUDE, CODEX] }: { version?: string; agents?: unknown[] } = {}): Promise<RunSpec> => {
-    const res = await app.request('/api/runner/poll', { method: 'POST', headers: auth, body: JSON.stringify({ agents, running: [], version }) })
+    const res = await app.request('/api/runner/poll', { method: 'POST', headers: auth, body: JSON.stringify({ agents, running: [], version, accounts: ACCOUNTS }) })
     const given = ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
     const run = given.find(({ id }) => id === newest) ?? given[0]
     if (!run) throw new Error('nothing to claim')
@@ -210,12 +208,10 @@ test('another account cannot see a run’s slides', async () => {
   assert.equal((await s.app.request(`/api/documents/deck-${run.id}/slides`, { headers: other.headers })).status, 404)
 })
 
-test('work without slides, Codex and computers that are not up to date get no deck tools, and can still make a deck the old way', async () => {
+test('work without slides, and Codex, get no deck tools, and can still make a deck the old way', async () => {
   const cases: [string, Record<string, unknown>, Parameters<typeof s.claim>[0]][] = [
     ['Write a report on Q1', {}, {}],
-    ['Make slides about Q1', { agent: 'codex' }, {}],
-    ['Make slides about Q1', {}, { version: '0.2.14' }],
-    ['Make slides about Q1', {}, { agents: [{ ...CLAUDE, version: '2.1.100' }] }],
+    ['Make slides about Q1', { pick: { source: CODEX_SOURCE, model: null, machine: null } }, {}],
   ]
   for (const [i, [message, more, how]] of cases.entries()) {
     await s.start(message, { sessionId: `ses-plain-${i}`, ...more })
@@ -311,19 +307,6 @@ test('a computer lost while it checks the slides leaves both the report and the 
     assert.deepEqual([versions[0]?.unchecked, versions[0]?.reason], [false, 'agent'], id)
   }
   assert.ok(!s.platform.logs.some(entry => entry['event'] === 'outbox.handler_failed' && entry['outboxKey'] === run.id))
-})
-
-test('a computer with an older runner gets the report’s check but nothing about checking slides, because it gets no deck tools', async () => {
-  const form = new FormData()
-  form.set('file', new Blob(['Revenue 12']), 'numbers.md')
-  const { 'content-type': _json, ...headers } = s.browser.headers as Record<string, string>
-  const file = (await (await s.app.request('/api/files', { method: 'POST', headers, body: form })).json()) as { id: string }
-  await s.start('Make slides', { sessionId: 'ses-older', files: [{ fileId: file.id }] })
-  const older = await s.claim({ version: '0.2.17' })
-  assert.equal(older.tools, undefined)
-  assert.match(older.prompt, /\.legan-check\.md/)
-  assert.doesNotMatch(older.prompt, /legan-check-deck/)
-  await ended(older)
 })
 
 test('the private note of the slides’ check is not in what the app reads about the run', async () => {
@@ -694,4 +677,27 @@ test('a title that was emptied can be filled again', async () => {
   assert.deepEqual(emptied.body.deck.slides[1]?.texts?.find(t => t.node === title.node), { node: title.node, text: '', title: true })
   const filled = await edit(id, { kind: 'text', node: title.node, was: '', text: 'Kế hoạch mới' })
   assert.equal(filled.body.deck.slides[1]?.texts?.find(t => t.node === title.node)?.text, 'Kế hoạch mới')
+})
+
+test('a chat turn that names a deck gets no deck tool and leaves no deck, and marked work that asks for one gets the deck tools and no web', async () => {
+  const { accountId } = s.browser
+  const claimOf = async (id: string, version?: string): Promise<RunSpec> => {
+    for (let i = 0; i < 20; i++) {
+      const spec = await s.claim(version ? { version } : {})
+      if (spec.id === id) return spec
+      await s.finish(spec)
+    }
+    throw new Error('the run was not given out')
+  }
+  await s.claim({ version: '1.0.0' }).then(s.finish, () => null)
+  const turn = await s.runs.start(accountId, { sessionId: 'ses-bot', message: 'Make the Q4 deck shorter', agent: 'claude', mode: 'chat' })
+  const chat = await claimOf(turn.id, '1.0.0')
+  assert.deepEqual([chat.mode, chat.tools, chat.web], ['chat', undefined, false])
+  await s.finish(chat)
+  assert.equal(await s.documentOf(chat.id), undefined)
+  const collection: string = 'issues'
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'marked-1', collection, id: 'ISS-1', op: 'put', data: { title: 'From a mail', outside: true } }])
+  const work = await s.start('Make a deck from this', { sessionId: 'ses-mail', issueId: 'ISS-1' })
+  const marked = await claimOf(work.id)
+  assert.deepEqual([marked.mode, marked.web, toolsOf(marked).path], ['outside', false, '/api/decks/tools'])
 })

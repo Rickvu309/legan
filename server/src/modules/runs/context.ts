@@ -5,14 +5,15 @@ import type { PromptDocument, PromptIssue, PromptProject, PromptSources } from '
 
 type Data = Record<string, unknown>
 
-export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; sha256?: string; size?: number }
+export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; aside?: true; sha256?: string; size?: number }
 
 export type Context = {
   issue: PromptIssue | null
   document: PromptDocument | null
   project: PromptProject | null
   sources: PromptSources
-  projectFiles: RunFile[]
+  projectFiles: Array<RunFile & { name: string }>
+  outsideNotes: ReadonlySet<string>
   projectId: string | null
 }
 
@@ -85,7 +86,8 @@ export function readContext(records: readonly WorkspaceRecord[], request: Contex
   const docData = find('documents', request.documentId)
   const projectId = (issueData && str(issueData['project'])) || request.projectId
   const projectData = find('projects', projectId)
-  const projectFiles: RunFile[] = []
+  const projectFiles: Context['projectFiles'] = []
+  const outsideNotes = new Set<string>()
   const notes: PromptProject['notes'] = []
   const taken = new Set<string>()
   if (projectData && Array.isArray(projectData['files'])) {
@@ -93,8 +95,11 @@ export function readContext(records: readonly WorkspaceRecord[], request: Contex
       if (file['usedByLegan'] === false) continue
       const fileId = parseId('file', file['fileId']) ?? parseId('file', file['id'])
       const name = str(file['name']) || 'file'
-      if (fileId) projectFiles.push({ fileId, path: inputPath(name, taken) })
-      else if (Array.isArray(file['excerpt'])) notes.push({ name, lines: file['excerpt'].map(String) })
+      if (fileId) projectFiles.push({ fileId, path: inputPath(name, taken), name })
+      else if (Array.isArray(file['excerpt'])) {
+        notes.push({ name, lines: file['excerpt'].map(String) })
+        if (file['outside'] === true) outsideNotes.add(name)
+      }
     }
   }
   const sources: PromptSources = { documents: [], issues: [] }
@@ -110,6 +115,7 @@ export function readContext(records: readonly WorkspaceRecord[], request: Contex
     project: projectData && projectId ? { id: projectId, name: str(projectData['name']) || str(projectId), client: str(projectData['client']) || null, description: str(projectData['description']) || null, notes } : null,
     sources,
     projectFiles,
+    outsideNotes,
     projectId: projectId || null,
   }
 }

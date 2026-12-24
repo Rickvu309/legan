@@ -79,6 +79,17 @@ test('text from Legan can’t notify people, close issues or change the shape of
   assert.doesNotMatch(pullRequestTitle({ key: 'WO-4', title: 'Fixes #12 for @acme' }), /@a|#1/)
 })
 
+const SKIPS = ['[skip ci]', '[ci skip]', '[no ci]', '[skip actions]', '[actions skip]']
+
+test('no mark in a title makes GitHub skip its checks, and the title reads the same', () => {
+  for (const mark of SKIPS.flatMap(one => [one, one.toUpperCase(), one.replace(' ', '\n'), one.replace(' ', ' /home/mai/')])) {
+    const title = pullRequestTitle({ key: 'WO-4', title: `Send ${mark} reminders` })
+    for (const skip of SKIPS) assert.ok(!title.toLowerCase().includes(skip), title)
+    assert.equal(title.replaceAll('\u2060', '').toLowerCase(), `wo-4 send ${mark.replaceAll('\n', ' ').replaceAll('/home/mai/', '').toLowerCase()} reminders`)
+  }
+  for (const title of ['Skip CI for drafts', '[ci] Skip drafts', '[skip city]']) assert.equal(pullRequestTitle({ key: 'WO-4', title }), `WO-4 ${title}`)
+})
+
 type Node = { type: string; value?: string; children?: Node[] }
 const nodes = (node: Node): Node[] => [node, ...(node.children ?? []).flatMap(nodes)]
 const read = (extra: Partial<PullRequestFacts>) => nodes(fromMarkdown(pullRequestBody(facts(extra))) as Node)
@@ -150,11 +161,11 @@ test('an accept with gaps says each one first, without the computer’s own word
   const unproved: PullRequestFacts['unproved'] = [
     { kind: 'evidence' }, { kind: 'checks' }, { kind: 'changes' },
     { kind: 'check', name: 'lint @team', status: 'not_run', reason: '/home/someone/app has no sandbox' },
-    { kind: 'check_doubt', name: 'e2e', reason: 'The agent changed /home/someone/e2e.sh.' }, { kind: 'unseen', files: ['secret-plan.bin'] }, { kind: 'unseen', files: ['a.bin', 'b.bin'] },
+    { kind: 'check_doubt', name: 'e2e', reason: 'The agent changed /home/someone/e2e.sh.' }, { kind: 'weak_tests' }, { kind: 'unseen', files: ['secret-plan.bin'] }, { kind: 'unseen', files: ['a.bin', 'b.bin'] },
     { kind: 'criterion', id: 'c1', text: 'It is **logged**.', verdict: 'unmet' }, { kind: 'criterion', id: 'c2', text: 'It stops.', verdict: null },
   ]
   const text = pullRequestBody(facts({ unproved }))
-  assert.match(text, /## Accepted without proof\n\n- The attempt sent no evidence\.\n- No checks were run on this attempt\.\n- Part of the diff was missing when this was reviewed\.\n- The check lint @\u2060team wasn’t run\.\n- e2e passed, but its result needed a look\.\n- 1 changed file had no text to show in the review\.\n- 2 changed files had no text to show in the review\.\n- Not met: It is \\\*\\\*logged\\\*\\\*\.\n- Not judged: It stops\.\n\n## Acceptance criteria/)
+  assert.match(text, /## Accepted without proof\n\n- The attempt sent no evidence\.\n- No checks were run on this attempt\.\n- Part of the diff was missing when this was reviewed\.\n- The check lint @\u2060team wasn’t run\.\n- e2e passed, but its result needed a look\.\n- The checks also passed without this change, so the new tests don’t show that it works\.\n- 1 changed file had no text to show in the review\.\n- 2 changed files had no text to show in the review\.\n- Not met: It is \\\*\\\*logged\\\*\\\*\.\n- Not judged: It stops\.\n\n## Acceptance criteria/)
   assert.doesNotMatch(text, /someone|secret-plan|\.bin/)
   assert.doesNotMatch(pullRequestBody(facts()), /without proof/)
 })

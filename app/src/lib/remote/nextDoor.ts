@@ -88,7 +88,7 @@ export function nextDoor({ app, origin, account, tab, session, named, took, open
       if (!isData(item)) continue
       const [place, text] = [String(item['place']), String(item['value'])]
       const parts = JSON.parse(place) as string[]
-      found.push({ place, tab: parts[0] === 'drafts' ? null : parts[0] === 'changes' ? parts[1]! : '', items: await took(place, text) ? [] : itemsOf(parts, JSON.parse(text)) })
+      found.push({ place, tab: parts[0] === 'drafts' ? null : parts[0] === 'changes' ? parts[1]! : parts[2] ?? '', items: await took(place, text) ? [] : itemsOf(parts, JSON.parse(text)) })
     }
     stored = found
     for (const fn of listeners) fn()

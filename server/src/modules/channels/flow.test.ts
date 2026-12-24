@@ -47,6 +47,7 @@ test('an email becomes a Triage work item with its attachment, runs, and gets on
   assert.equal(issue?.data?.['title'], 'Rà soát hợp đồng thuê nhà trước thứ Sáu')
   assert.match(String(issue?.data?.['description']), /Vui lòng rà soát hợp đồng/)
   assert.equal((issue?.data?.['source'] as { kind: string } | undefined)?.kind, 'email')
+  assert.equal(issue?.data?.['outside'], true)
   const [created] = await activity(s, accountId, 'ISS-1')
   const attach = created?.data?.['attach'] as Array<{ fileId: string; name: string; path: string }>
   assert.equal(attach[0]?.name, 'Hợp đồng thuê nhà.docx')
@@ -77,6 +78,24 @@ test('an email becomes a Triage work item with its attachment, runs, and gets on
   assert.equal(Buffer.from(reply?.attachments?.[0]?.content ?? []).toString(), 'Báo cáo')
 })
 
+test('mail from a second address the person allowed counts as started by them, and its run shows the address', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'binh@khachhang.vn')
+  const { verifyAddress } = await s.handle.addSender(accountId, 'an@khachhang.vn')
+  await sendEmail(s, NEW.replace('<CAF1a2b3c4d5@', '<proof@'), { to: verifyAddress! })
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  const [spec] = await computer.claim()
+  const [session] = await s.records.list(accountId, 'agentSessions')
+  const [shown] = (session?.data?.['runs'] ?? []) as Array<{ startedFrom?: string }>
+  assert.equal(shown?.startedFrom, 'an@khachhang.vn')
+  assert.doesNotMatch(JSON.stringify(s.platform.logs), /an@khachhang/)
+  await computer.finish(spec!, 'Xong.', [])
+  assert.equal((await s.runs.rerun(accountId, spec!.id as RunView['id'])).startedFrom, null)
+})
+
 test('a question goes back by email, and a reply to the item address answers it with the quote stripped', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)
@@ -88,6 +107,7 @@ test('a question goes back by email, and a reply to the item address answers it 
   assert.ok(first)
   await computer.ask(first, 'Hợp đồng cho năm nào?')
   await drain(s)
+  assert.equal((await issues(s, accountId))[0]?.data?.['outside'], true)
   const question = s.platform.mail.sent.at(-1)
   assert.match(question?.text ?? '', /Hợp đồng cho năm nào\?/)
   assert.match(question?.text ?? '', /Reply to this message/)
@@ -103,12 +123,27 @@ test('a question goes back by email, and a reply to the item address answers it 
   assert.ok(second)
   const answered = await run(s, accountId, second.id)
   assert.equal(answered.message, 'Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.')
+  assert.match(second.prompt, /<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\nCảm ơn\. Thêm giúp mình điều khoản về tiền cọc nhé\.\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>/)
   assert.equal(answered.sessionId, (await run(s, accountId, first.id)).sessionId)
   const comments = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'comment' && a.data?.['source'])
   assert.equal(comments[0]?.data?.['text'], 'Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.')
   assert.deepEqual([comments[0]?.data?.['session'], comments[0]?.data?.['run']], [answered.sessionId, second.id])
   const [created] = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'event')
   assert.deepEqual([created?.data?.['session'], created?.data?.['run']], [undefined, undefined])
+})
+
+test('a message that joins an item the person typed marks the item before its run starts', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'typed-1', collection: 'issues' as string, id: 'ISS-1', op: 'put', data: { title: 'Typed', description: 'By the person', status: 'todo' } }])
+  const replyTo = (await s.handle.replyAddress(accountId, 'ISS-1')) ?? ''
+  assert.equal((await sendEmail(s, REPLY.replace('task+w-7kq2xz9mpa@in.legan.app', replyTo), { to: replyTo })).status, 202)
+  await s.handle.processNext()
+  assert.deepEqual((await issues(s, accountId)).map(issue => [issue.id, issue.data?.['outside']]), [['ISS-1', true]])
+  const [spec] = await computer.claim()
+  assert.deepEqual([spec?.mode, spec?.web], ['outside', false])
 })
 
 test('a reply citing a sent Message-ID continues the item, and a new subject starts another', async t => {
@@ -180,7 +215,7 @@ test('with no computer online the email reply says so in plain words, and the ru
   assert.match(s.platform.mail.sent[0]?.text ?? '', /^Legan saved your request as work item ISS-1 .*\. No computer is connected to Legan yet, so it starts by itself/)
 })
 
-test('a message while the item is busy is kept on the item as unsent, starts nothing, gets the same short receipt by email, and the result reply says so', async t => {
+test('a message while the item is busy is kept on the item as unsent, gets the same short receipt by email, and starts the next run when the current one ends', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)
   const computer = await runner(s, accountId)
@@ -197,11 +232,12 @@ test('a message while the item is busy is kept on the item as unsent, starts not
   assert.equal(kept.length, 1)
   assert.deepEqual([kept[0]?.data?.['session'], kept[0]?.data?.['run'], kept[0]?.data?.['unsent']], [undefined, undefined, true])
   await drain(s)
-  assert.deepEqual(s.platform.mail.sent.map(m => m.text), ['Legan is still working on ISS-1 (Rà soát hợp đồng thuê nhà trước thứ Sáu). Your message is saved on it. When the current work finishes, reply again and Legan will act on it.'])
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text), ['Legan is still working on ISS-1 (Rà soát hợp đồng thuê nhà trước thứ Sáu). Your message is saved on it, and Legan starts on it when the current work finishes.'])
   assert.equal(s.platform.mail.sent[0]?.headers?.['In-Reply-To'], '<CAF9z8y7x6@mail.khachhang.vn>', 'the receipt answers the follow-up itself')
   await computer.finish(spec, 'Xong.')
   await drain(s)
-  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /A message you sent before this was done is saved/)
+  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /Legan now starts on the message you sent in the meantime\./)
+  assert.equal((await agentRuns(s, accountId)).length, 2)
 })
 
 test('Telegram: a message makes an item with an acknowledgement, the result comes back with its file, and a reply continues it', async t => {
@@ -269,7 +305,7 @@ test('Telegram: a plain message joins the newest item only while it runs or wait
 
   const busy = await receipt('Thêm phần chi phí', 3002)
   assert.equal((await issues(s, accountId)).length, 1, 'a plain message while the item runs joins it')
-  assert.match(busy, /^Legan is still working on ISS-1 \(Làm báo cáo quý 4\)\. Your message is saved on it\./)
+  assert.match(busy, /^Legan is still working on ISS-1 \(Làm báo cáo quý 4\)\. Your message is saved on it, and Legan starts on it when the current work finishes\./)
   assert.match(busy, /To make this a new task instead, send \/new and your request\.$/)
 
   await computer.ask(first, 'Năm nào?')
@@ -278,7 +314,7 @@ test('Telegram: a plain message joins the newest item only while it runs or wait
   assert.equal((await issues(s, accountId)).length, 1, 'a plain message while the item waits for an answer joins it')
   assert.equal(answered, 'Got it. Added to ISS-1 (Làm báo cáo quý 4). To make this a new task instead, send /new and your request.')
   const [second] = await computer.claim()
-  assert.equal((await run(s, accountId, second?.id ?? '')).message, 'Năm 2026')
+  assert.equal((await run(s, accountId, second?.id ?? '')).message, 'Thêm phần chi phí\n\nNăm 2026', 'the message that waited goes along with the answer')
 
   await computer.finish(second as never, 'Xong.')
   await drain(s)
@@ -407,14 +443,17 @@ test('Telegram: a bare /new makes no item and starts no run, and the next messag
   assert.deepEqual(titles, ['Làm báo cáo tháng 12', 'Soạn slide giới thiệu'])
 })
 
-test('the account default agent from its settings record is used', async t => {
-  const s = await setup(t)
+test('the program and model chosen in Settings do the work, and Claude Code does what came from someone else', async t => {
+  const s = await setup(t, { router: false })
   const accountId = await signedIn(s)
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: { codex: 'gpt-5-codex' } } }])
+  await linkTelegram(s, accountId)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: { codex: 'gpt-5-codex', claude: 'claude-opus-5-6' } } }])
+  await postUpdate(s, privateMessage(an, { text: '/new Draft the lease summary' }, 300))
+  await s.handle.processNext()
   await sendEmail(s, NEW)
   await s.handle.processNext()
-  const [first] = await agentRuns(s, accountId)
-  assert.deepEqual([first?.['agent'], first?.['model']], ['codex', 'gpt-5-codex'])
+  const by = (await agentRuns(s, accountId)).map(made => [made['agent'], made['model'], made['state']]).toSorted()
+  assert.deepEqual(by, [['claude', 'claude-opus-5-6', 'queued'], ['codex', 'gpt-5-codex', 'queued']])
 })
 
 test('the worker loop picks up an accepted message without being asked', async t => {

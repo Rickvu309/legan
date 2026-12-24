@@ -1,7 +1,7 @@
-sign-in
+sign-in builder
 feature factory on
 note 3.0: one computer has the repository, and another has the sign-in
-go /settings/agents/computer
+go /router
 drawn
 click button Add computer
 find dialog Add computer
@@ -10,7 +10,7 @@ see Claude Code is ready
 click button Done
 repository add
 server computers has github.com/acme/stock-room
-go /settings/agents/computer
+go /router
 drawn
 click button Add computer
 find dialog Add computer
@@ -20,10 +20,25 @@ click button Done
 second-computer proxy-on
 click link ~Second computer
 drawn
-click button Connect Claude Code
 find button ~Actions for the Claude Code account
 server agentAccounts has "state":"ready"
 shot a-second-computer
+note a kind of work set to the second account goes there and says it was the person's setting
+go /router
+drawn
+click button Issues, chats and tools: Default (Claude Code)
+click menuitemradio ~Claude Code, p•••
+find button ~Model for Issues, chats and tools
+server settings has "source":"claude/mark/
+shot a-what-goes-where of region What goes where
+go /workbench
+drawn
+click textbox Message Legan
+type [stand-in:report] Write a short note on stock counts
+press Enter
+url /workbench/
+wait run settled done
+server new agentRuns has "reason":"your_setting"
 go /projects
 drawn
 click button New project
@@ -36,8 +51,10 @@ url /factory/
 drawn
 click link Requirements
 drawn
+note setup: a requirement is written
 click button New requirement
 fill textbox Requirement title = Show what to reorder
+fill textbox Description = The shop owner opens the stock list each morning and wants to see at once what to reorder.
 fill textbox Add a criterion = Items at or below their threshold are listed
 press Enter
 fill textbox Add a criterion = Items above their threshold are not listed
@@ -46,6 +63,26 @@ find-no dialog New requirement
 click link ~Show what to reorder
 url /requirement/REQ-1
 drawn
+note chat with the agent: it suggests with the Factory's own tools through the real runner, and the record changes only when the person accepts
+click button Agent
+fill textbox Ask Legan, @ to mention a record = {stand-in:chat:suggest} By when does the list have to be there?
+press Enter
+wait run settled done
+see I suggested the time by which the list has to be there.
+find region Suggestions in this chat
+server factorySuggestions has "state":"open"
+in toolbar Suggestions: click button Review
+see before 8:00
+shot a-suggested
+server requirements has no before 8:00
+in toolbar Review suggestions: click button Accept
+server factorySuggestions has "state":"accepted"
+server requirements has each morning before 8:00
+reload
+drawn
+see each morning before 8:00
+shot a-accepted
+note setup: a blueprint is written and approved
 click button New blueprint
 fill textbox Blueprint title = Low stock list in the stock module
 fill textbox Description = Add lowStock(items) to src/stock.mjs.
@@ -69,9 +106,15 @@ url /work-order/WO-1
 drawn
 click button Mark ready
 find button Build
+see Build needs an account.
+click button Account: Choose account
+click menuitemradio ~On Second computer
+find button ~on Second computer
+see The prompt and a copy of the files go from Verify computer to Second computer
 shot b-ready
 go /work-order/WO-1
 drawn
+find button ~on Second computer
 click button Build
 wait run settled done
 see Ready for review
@@ -128,6 +171,10 @@ go /work-order/WO-2
 drawn
 click button Mark ready
 find button Build
+see Build needs an account.
+click button Account: Choose account
+click menuitemradio ~On Second computer
+find button ~on Second computer
 second-computer proxy-off
 see proxy
 find button ~legan proxy on
@@ -148,7 +195,7 @@ click button Build again
 see Building on Verify computer.
 agents-ran 0 here, 2 there
 shot d-building
-go /settings/agents/computer
+go /router
 drawn
 click link ~Second computer
 drawn
@@ -160,7 +207,7 @@ go /work-order/WO-2
 drawn
 see Build failed
 shot d-disconnected
-go /settings/agents/computer
+go /router
 drawn
 click link ~Second computer
 drawn

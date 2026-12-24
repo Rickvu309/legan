@@ -3,14 +3,14 @@ import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { LATEST_RUNNER_VERSION, setPollHold, type RunnerCommand } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
-import { closesRuns } from './store.ts'
-import { CLAUDE, newAccount, setup } from './testing/setup.ts'
+import { holdsRuns } from './store.ts'
+import { CLAUDE, newAccount, setup, sharedAccounts } from './testing/setup.ts'
 
 const HOLD_MS = 12_000
 const AT_ONCE_MS = 6000
 const NOTHING: unknown[] = []
 const REPO = 'github.com/acme/app'
-const BUILDER = { version: '0.2.18', commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
+const BUILDER = { commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
 const DOCUMENT = {}
 const BUILD: Partial<StartInput> = { prompt: 'Build it.', work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add the job', repository: REPO, from: null, account: 'agac_1', proxy: null } }
 
@@ -21,7 +21,7 @@ async function connected() {
   const s = await setup()
   const accountId = newAccount()
   const { token, machineId } = await s.pair(accountId)
-  const poll = async (agents: unknown[] = [CLAUDE], running: string[] = [], of = token) => runsOf(await s.poll(of, running, agents, BUILDER))
+  const poll = async (agents: unknown[] = [CLAUDE], running: string[] = [], of = token) => runsOf(await s.poll(of, running, agents, { ...BUILDER, accounts: sharedAccounts([CLAUDE]) }))
   await poll()
   const start = (more: Partial<StartInput> = {}) => s.start(accountId, { machineId, ...more })
   const hold = async (apartMs: number, olderAgents: unknown[], newerAgents: unknown[], holdMs = HOLD_MS) => {
@@ -99,7 +99,7 @@ test('a run the computer received stays with it when a dropped poll reached the 
   await pause(300)
   assert.equal(await s.confirm(run.id, spec?.leaseToken), 200)
   s.platform.clock.advance(5000)
-  await s.start({ agent: 'codex' })
+  await s.start()
   assert.deepEqual(await late, [])
   assert.equal(await s.confirm(run.id, spec?.leaseToken), 200)
 })
@@ -145,7 +145,17 @@ test('two computers of one account wake for each other’s runs and take only th
   assert.deepEqual(await again, [])
 })
 
-test('the runner this server gives out can close a Factory run, so none waits for a version that doesn’t exist', () => {
-  assert.ok(closesRuns(LATEST_RUNNER_VERSION))
-  for (const version of [null, '0.2.27', '0.1.99', 'x']) assert.equal(closesRuns(version), false)
+test('the runner this server gives out holds a run, on every system but Windows', () => {
+  for (const [agent, first, before] of [['claude', '0.2.30', '0.2.29'], ['codex', '0.2.34', '0.2.33']] as const) {
+    for (const os of ['Ubuntu 24.04', 'macOS 15.2']) {
+      assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os }), true)
+      assert.equal(holdsRuns(agent, { runnerVersion: first, os }), true)
+      for (const runnerVersion of [null, before, '0.1.99', 'x']) assert.equal(holdsRuns(agent, { runnerVersion, os }), false)
+    }
+    for (const os of ['Windows 11 Pro', 'windows', 'Windows Server 2022 Datacenter', null]) {
+      assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os }), false)
+      assert.equal(holdsRuns(agent, { runnerVersion: before, os }, true), false)
+    }
+    assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os: 'Windows 11 Pro' }, true), true)
+  }
 })

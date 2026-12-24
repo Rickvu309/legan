@@ -5,11 +5,10 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { type Module, type RunId } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, type MachinesHandle } from '../machines/index.ts'
@@ -24,7 +23,7 @@ const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 function agentScript(calls: string): string {
   return `#!${process.execPath}
 const fs = require('node:fs')
-if (process.argv.includes('--version')) { console.log('2.1.0 (Claude Code)'); process.exit(0) }
+if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ cwd: process.cwd(), pid: process.pid }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 let prompt = ''
@@ -61,7 +60,7 @@ test('the real runner edits report.md for a document and the result lands in the
   let h: { runs: RunsHandle; machines: MachinesHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       h = { runs: use(runs), machines: use(machines), records: use(workspace) }
       return {}

@@ -41,7 +41,7 @@ type Finding = {
 
 type PopoverMenu = (popover: Popover) => ReactNode
 
-type NewIssueOptions = Partial<Pick<Issue, 'team' | 'status' | 'priority' | 'assignee' | 'labels' | 'project' | 'parent' | 'title' | 'description'>> & {
+type NewIssueOptions = Partial<Pick<Issue, 'team' | 'status' | 'priority' | 'assignee' | 'labels' | 'project' | 'parent' | 'title' | 'description' | 'outside'>> & {
   due?: string | null
   mode?: 'issue' | 'chat' | 'action'
 }
@@ -53,7 +53,11 @@ type StartWorkOptions = {
   document?: string | null
   agent?: string
   model?: string | null
+  touched?: { agent?: string | undefined; model?: string | null | undefined } | null
   sources?: string[]
+  files?: readonly (string | { fileId: string })[]
+  tool?: { id: string; template?: string }
+  toolDraft?: string
 }
 
 type PromptExtras = {
@@ -80,15 +84,20 @@ type FactoryAgent = {
 }
 
 type ComputersAt = {
+  part?: 'computers' | 'ai' | 'work' | 'models'
+  defaultOnHome?: boolean
+  jobs?: (computer: string, around?: (rows: ReactNode) => ReactNode) => ReactNode
+  leaves?: (computer: string) => string | null
   list: string
   one: (id: string) => string
   sub?: { list: string; one: string }
   add?: 'primary' | 'secondary'
   defaults?: { title: string; description: string }
-  says?: { ready: (agent: AgentId, builds: boolean) => string; windowsLine: string; windowsRow: string }
+  says?: { ready: (agent: AgentId, builds: boolean) => string }
   may?: readonly { label: string; description: string; allowed: boolean }[]
   show?: string | undefined
   ready?: (computer: string | null) => ReactNode
+  mayBuild?: boolean | null
 }
 
 type Actions = {
@@ -110,7 +119,9 @@ type Actions = {
   ProjectChat: ComponentType<{ project: string; session?: string; chatId?: string; onOpen: (id: string | null) => void }> | null
   startWork: ((options: StartWorkOptions) => unknown) | null
   stopWork: ((sessionId: string) => unknown) | null
+  markSeen: ((sessionId: string) => void) | null
   canStartWork: (() => boolean) | null
+  canUseTools: (() => boolean) | null
   canMakeDeckFrom: ((doc: Doc, state: AppState) => boolean) | null
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
   askLegan: ((prompt?: string, context?: AgentContext) => unknown) | null
@@ -148,7 +159,9 @@ export const actions: Actions = {
   ProjectChat: null,
   startWork: null,
   stopWork: null,
+  markSeen: null,
   canStartWork: null,
+  canUseTools: null,
   canMakeDeckFrom: null,
   makeDeckFrom: null,
   askLegan: null,

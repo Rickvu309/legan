@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync } from 'node:fs'
+import { appendFileSync, closeSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readCalls } from '../core/call-log.mjs'
 import { processesUnder } from '../core/homes.mjs'
 import { repo } from '../core/runs.mjs'
 import { client, signInLocal } from '../core/session.mjs'
@@ -24,7 +25,7 @@ export async function until(look, what, ms = 30_000) {
 export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing], factory = true }) {
   const cli = join(state.source ?? repo, 'runner/cli.mjs')
   const bench = makeBench(dir)
-  const person = await signInLocal(state)
+  const person = await signInLocal(state, { builder: true })
   const api = client(state.site, person.token)
   const runners = new Map()
   const made = {}
@@ -88,7 +89,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   }
 
   const connectAccount = async (name, machine) => {
-    const { data: { agent, method, label, person: who = null } } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === machine), `the ${name} computer to report its account`)
+    const { data: { agent, method, label, person: who = null } } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === machine && row.data.method !== 'unread'), `the ${name} computer to report which account it has`)
     return (await must('POST', `/machines/${machine}/accounts`, { agent, method, label, person: who })).account.id
   }
 
@@ -142,7 +143,10 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     return workOrder.id
   }
 
-  const press = (id, target, request = requestId()) => ask('POST', `/factory/work-orders/${id}/attempts`, { requestId: request, ...target, model: 'haiku' })
+  const press = async (id, { machine, account }, request = requestId()) => {
+    const source = (await all('agentAccounts')).find(row => row.id === account)?.data?.source
+    return ask('POST', `/factory/work-orders/${id}/attempts`, { requestId: request, machine, account, model: 'haiku', ...(source && { pick: { source, machine, model: 'haiku' } }) })
+  }
   const attempt = async (id, n = 1) => (await ask('GET', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}`)).data?.attempt ?? null
   const reached = (id, n, states, ms) => until(async () => {
     const now = await attempt(id, n)
@@ -198,14 +202,11 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
       await db.end()
     }
   }
-  const agentCalls = name => {
-    const { calls } = bench.computers[name]
-    return existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(call => call.work) : []
-  }
+  const agentCalls = name => readCalls(bench.computers[name].calls).filter(call => call.work)
   const server = (path, body = {}) => fetch(`${state.control}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(res => res.json())
 
-  const stranger = async () => {
-    const someone = await signInLocal(state)
+  const stranger = async ({ builder = true } = {}) => {
+    const someone = await signInLocal(state, { builder })
     const theirs = client(state.site, someone.token)
     await turnOn(theirs)
     const theirAsk = async (path, body) => {

@@ -114,6 +114,14 @@ test('mutations from the browser apply as origin browser, and the snapshot retur
   assert.ok(!changes.resync && changes.changes[0]?.origin === 'browser')
 })
 
+test('a late request that says the value it was made on is a conflict over HTTP, and one from a page that says nothing still saves', async () => {
+  const a = await testSignIn(app, platform)
+  await send(a.headers, [put('projects', 'late', { name: 'Newer' })])
+  const change = { op: 'patch' as const, collection: 'projects', id: 'late', data: { name: 'Late' } }
+  const results = await send(a.headers, [{ ...change, mutationId: 'late-1', from: { name: 'Old' } }, { ...change, mutationId: 'late-2' }, { ...change, mutationId: 'late-3', fromLong: { name: '9.9.9' }, data: { name: 'Later' } }])
+  assert.deepEqual(results.map(r => r.status), ['conflict', 'applied', 'conflict'])
+})
+
 test('the mutations route refuses bad requests by name', async () => {
   const a = await testSignIn(app, platform)
   const tooMany = await app.request('/api/sync/mutations', json(a.headers, { mutations: Array.from({ length: 501 }, (_, i) => put('p', `x${i}`, {})) }))
@@ -339,6 +347,24 @@ async function waitFor(check: () => boolean, ms = 5000) {
 }
 
 
+test('a logout ends the live connections of that session and of no other', async () => {
+  const out = await testSignIn(app, platform)
+  const stays = await testSignIn(app, platform)
+  const listen = async (headers: Record<string, string>) => {
+    const stream = reader((await app.request('/api/sync/stream?after=0', { headers })).body as ReadableStream<Uint8Array>)
+    await stream.until(() => stream.events.some(event => event.event === 'ready'))
+    return stream
+  }
+  const [ended, open] = [await listen(out.headers), await listen(stays.headers)]
+  assert.equal((await app.request('/api/auth/sign-out', { method: 'POST', headers: out.headers })).status, 204)
+  await ended.until(ended.ended)
+  assert.equal((await app.request('/api/sync/stream?after=0', { headers: out.headers })).status, 401)
+  await send(stays.headers, [put('projects', 'after-logout', { name: 'Still here' })])
+  await open.until(() => open.changes().length === 1)
+  assert.equal(open.ended(), false)
+  await open.cancel()
+})
+
 const cookies = (res: Response) => res.headers.getSetCookie().map(line => line.split(';')[0] ?? '')
 
 test('a live connection from before the switch ends, at the next request or the next beat, and one from after it stays', async t => {
@@ -415,7 +441,7 @@ test('a live connection from before the switch ends, at the next request or the 
   assert.equal(await asksOnBeat(), 0, 'a closed connection is forgotten')
 })
 
-test('a live connection ends when its browser belongs to someone else now, at the next request or the next beat', async t => {
+async function twoAddresses(t: test.TestContext) {
   const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
   const jobs: Array<() => unknown> = []
   const shared = { ...(await testPlatform({ edgeSecret, taskOrigin: TEST_TASK_ORIGIN })), every: (_ms: number, job: () => unknown) => void jobs.push(job) }
@@ -427,9 +453,9 @@ test('a live connection ends when its browser belongs to someone else now, at th
   const beat = async () => {
     for (const job of jobs) await job()
   }
-  const ask = async (origin: string, path: string, cookie = '', body?: unknown, at = server) =>
+  const ask = async (origin: string, path: string, cookie = '', body?: unknown, at = server, method = body === undefined ? 'GET' : 'POST') =>
     at.request(path, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       headers: { 'x-legan-edge': edgeSecret, 'x-legan-origin': origin, 'x-legan-sign-in': said, origin, 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
@@ -455,7 +481,11 @@ test('a live connection ends when its browser belongs to someone else now, at th
     await stream.until(() => stream.events.some(event => event.event === 'ready'))
     return stream
   }
+  return { shared, elsewhere, beat, ask, signIn, handOver, listen }
+}
 
+test('a live connection ends when its browser belongs to someone else now, at the next request or the next beat', async t => {
+  const { shared, elsewhere, beat, ask, signIn, handOver, listen } = await twoAddresses(t)
   const ada = await signIn('ada@example.com')
   const adaAtTask = await handOver(ada)
   assert.equal((await ask(TEST_TASK_ORIGIN, '/api/sync/stream?after=0', adaAtTask)).status, 401)
@@ -477,4 +507,21 @@ test('a live connection ends when its browser belongs to someone else now, at th
   await again.until(again.ended)
   shared.clock.advance(6000)
   assert.equal((await inMemory()).status, 401)
+})
+
+test('ending another session ends its live connection at an app too, and leaves the current one open', async t => {
+  const { beat, ask, signIn, handOver, listen } = await twoAddresses(t)
+  const [laptop, phone] = [await signIn('ada@example.com'), await signIn('ada@example.com')]
+  const atTask = async (person: typeof laptop) => `${await handOver(person)}; ${person.family}`
+  const [laptopAtTask, phoneAtTask] = [await atTask(laptop), await atTask(phone)]
+  const [stays, ends] = [await listen(laptopAtTask), await listen(phoneAtTask)]
+  const { sessions } = (await (await ask(TEST_TASK_ORIGIN, '/api/auth/sessions', laptopAtTask)).json()) as { sessions: { id: string; current: boolean }[] }
+  assert.deepEqual(sessions.map(session => session.current), [true, false])
+  assert.equal((await ask(TEST_TASK_ORIGIN, `/api/auth/sessions/${sessions[1]?.id}`, laptopAtTask, undefined, undefined, 'DELETE')).status, 204)
+  await ends.until(ends.ended)
+  assert.equal((await ask(TEST_TASK_ORIGIN, '/api/sync/snapshot', phoneAtTask)).status, 401)
+  assert.equal((await ask(TEST_SITE_ORIGIN, '/api/auth/session', `${phone.session}; ${phone.family}`)).status, 401)
+  await beat()
+  assert.equal(stays.ended(), false)
+  await stays.cancel()
 })

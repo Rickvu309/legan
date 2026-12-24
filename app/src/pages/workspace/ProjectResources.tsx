@@ -51,7 +51,7 @@ export function ProjectResources({ p, who, set, sources, reads }: ProjectResourc
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => { resumeUploads() }, [])
 
-  const linkable = documents.filter(d => documentRole(d, meId) && !(p.resources || []).includes(d.id))
+  const linkable = documents.filter(d => !d.sample && documentRole(d, meId) && !(p.resources || []).includes(d.id))
   const choose = () => input.current?.click()
   const addItems: MenuItem[] = [
     { id: 'upload', label: 'Upload files…', icon: 'wsUpload', trail: `Up to ${MAX_SIZE}`, onSelect: choose },

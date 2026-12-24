@@ -12,6 +12,8 @@ export type IssueSource = MessageSource & { message: string; at: string }
 
 export type IssueDeclined = { reason?: string }
 
+export type IssueWeb = { by: string; at: string }
+
 export type Issue = {
   id: string
   team: string | null
@@ -44,6 +46,8 @@ export type Issue = {
   importedPrivate?: boolean
   declined?: IssueDeclined
   source?: IssueSource
+  outside?: boolean
+  web?: IssueWeb | null
   document?: string
 }
 
@@ -88,6 +92,7 @@ export type ActivityItem = {
   reactions?: Record<string, string[]>
   delivery?: Delivery
   source?: MessageSource
+  outside?: boolean
   document?: string
   version?: number
 }

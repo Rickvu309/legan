@@ -21,6 +21,13 @@ if (args[0] === 'ssh') {
   if (!encoded) answer('ssh-unknown')
   const script = Buffer.from(encoded[1], 'base64').toString('utf8')
   if (encoded[2]) appendFileSync(join(dir, 'calls.jsonl'), `${JSON.stringify(['script-args', encoded[2]])}\n`)
+  const erase = /^cd \/app && node src\/erase\.ts (\w+)/.exec(script)
+  if (erase) {
+    appendFileSync(join(dir, 'calls.jsonl'), `${JSON.stringify(['erase', script.trim().split('erase.ts ')[1]])}\n`)
+    answer(`ssh-erase-${erase[1]}.txt`)
+  }
+  if (script.includes('RAILWAY_DEPLOYMENT_ID')) answer('ssh-deployment.txt')
+  if (script.includes('legan_erase_rehearsal')) answer(`ssh-rehearsal-${encoded[2]}.txt`)
   if (script.includes('pg_restore') && script.includes('legan_restore_drill')) answer('ssh-drill.txt')
   if (script.includes('pg_dump')) answer('ssh-backup.txt')
   if (script.includes('files_files') && script.includes('default_transaction_read_only=on')) answer('ssh-rows.txt')

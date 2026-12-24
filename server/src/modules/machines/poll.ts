@@ -5,6 +5,7 @@ import { withMinimum } from './minimum.ts'
 
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
+const LONGEST_LOOK_MS = 30 * 86_400_000
 
 const MAX_REPOS_BYTES = 100_000
 const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
@@ -18,8 +19,9 @@ const agentSchema = z.object({
   version: text(40),
   model: z.string().max(64).nullable().optional().transform(value => value ?? null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
+  settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
-}).transform(({ models, ...agent }) => withMinimum({ ...agent, ...(models?.length && { models }) }))
+}).transform(({ models, settings, ...agent }) => withMinimum({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
@@ -31,9 +33,11 @@ const repoSchema = z.object({
   name: text(100),
   defaultBranch: z.string().max(200).regex(/^\S+$/).refine(readable).nullable().optional().transform(value => value ?? null),
   host: z.enum(['github', 'other']).catch('other'),
+  install: text(500).optional().catch(undefined),
+  tests: z.array(text(200)).max(10).optional().catch(undefined),
   checks: z.array(checkSchema).max(MAX_CHECKS).optional().transform(value => value ?? []),
   problem: z.string().optional().transform(value => value === undefined ? undefined : readable(value) ? value.trim().slice(0, 300) || 'Something is wrong with it.' : 'Something is wrong with it.'),
-}).transform(({ problem, ...repo }): MachineRepository => ({ ...repo, ...(problem && { problem }) }))
+}).transform(({ problem, install, tests, ...repo }): MachineRepository => ({ ...repo, ...(install && { install }), ...(tests?.length && { tests }), ...(problem && { problem }) }))
 
 function readableRepos(value: unknown): MachineRepository[] | null {
   if (!Array.isArray(value)) return null
@@ -50,9 +54,11 @@ const TAILNET = /^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|\[fd7
 
 const LOOPBACK = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}$/
 
+export const hostAndPort = (loopback: boolean): z.ZodType<string> => z.string().refine(value => TAILNET.test(value) || (loopback && LOOPBACK.test(value)))
+
 const proxySchema = (loopback: boolean): z.ZodType<MachineProxy | null> =>
   z
-    .object({ address: z.string().refine(value => TAILNET.test(value) || (loopback && LOOPBACK.test(value))), name: text(253).nullable().catch(null) })
+    .object({ address: hostAndPort(loopback), name: text(253).nullable().catch(null) })
     .nullable()
     .catch(null)
 
@@ -60,6 +66,7 @@ const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal
 
 export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10),
+  looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
   version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
   repos: z.unknown().optional().transform(readableRepos),
@@ -67,6 +74,7 @@ export const pollBody = (loopback: boolean) => z.object({
   closes: z.boolean().optional().catch(false).transform(value => value === true),
   accounts: z.unknown().optional().transform(readableAccounts),
   github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
+  hub: z.unknown().optional(),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 

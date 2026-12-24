@@ -16,7 +16,7 @@ import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
-import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
+import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { OF_FACTORY, browserStorage, draftedOn, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
@@ -239,7 +239,7 @@ export async function startRemote({
   const { account } = answer
   pageAccount = account.id
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
-  void locks?.request(`${NEW_TAB}${said('legan-places') ? 'split' : 'one'}.${account.id}.${tab}`, {}, () => new Promise(() => {})).catch(() => {})
+  for (const name of [`${PLACE}${account.id}.${tab}`, `${NEW_TAB}${said('legan-places') ? 'split' : 'one'}.${account.id}.${tab}`]) void locks?.request(name, {}, () => new Promise(() => {})).catch(() => {})
   const goingOn = !(await startUnmarked(storage, account.id, locks))
   const left = () => isLeft(storage, account.id)
   const kept = storage && unlessLeft(storage, account.id)
@@ -269,8 +269,6 @@ export async function startRemote({
     return !!on && !!client?.gone(...on)
   }
   keepDrafts({ store: drafts, storage: kept, account: account.id, locks, useless, onFull: onStorageFull })
-  const land = () => opened?.landed(drafts)
-  land()
   subscribe(() => {
     const shown = getState().workspace
     if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR)) return
@@ -551,7 +549,7 @@ export async function startRemote({
     }
   }
   client = started
-  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: account.id })
+  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: account.id, tab, locks })
   showSaveState(createSaveState({ client: started, saver }))
   let restored = false
   const restoring = saver
@@ -569,13 +567,14 @@ export async function startRemote({
       cover(false)
     })
     void toLeave().catch(() => { leaver = null })
-    void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB).then(() => m.clearOthers(indexedDB, account.id))).catch(() => {})
+    void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB).then(() => m.clearOthers(indexedDB, account.id)).then(() => m.tidyDrafts(kept, account.id, tab, locks))).catch(() => {})
     restoreLater()
   }
   if (globalThis.document?.readyState === 'complete') drawn()
   else globalThis.addEventListener?.('load', drawn, { once: true })
   const hidden = (closing = false) => {
     if (wiped || signingOut) return
+    if (closing) leaveField()
     if (closing && left() && part && unasked(part)) {
       markLeft(storage, account.id, false)
       flushDrafts()

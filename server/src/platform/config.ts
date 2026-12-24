@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+import { parseId } from './ids.ts'
 
 export const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version
 
@@ -30,6 +31,12 @@ const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])
 const origin = z.url({ protocol: /^https?$/, message: 'must be an address like https://legan.app' }).transform(url => new URL(url).origin)
 const isLocal = (url: string) => LOCAL.has(new URL(url).hostname)
 
+const workspaceIds = z
+  .string()
+  .default('')
+  .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
+  .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
+
 const schema = z.object({
   DATABASE_URL: secret,
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
@@ -37,6 +44,10 @@ const schema = z.object({
   SITE_ORIGIN: origin,
   TASK_ORIGIN: optionalText.pipe(origin.optional()),
   FACTORY_ORIGIN: optionalText.pipe(origin.optional()),
+  FACTORY_BUILDERS: workspaceIds,
+  WINDOWS_TRIES: workspaceIds,
+  BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
+  BOT_THREAD_ACCOUNTS: workspaceIds,
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -71,6 +82,8 @@ const schema = z.object({
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
     .default('in.legan.app'),
+  CHANNELS_WORK_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(20),
+  CHANNELS_CHAT_TURNS_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(60),
   TASK_EMAIL_FROM: z
     .string()
     .optional()
@@ -95,9 +108,12 @@ const schema = z.object({
     .transform(value => (value ? new Secret(value) : null)),
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
+  ROUTER: z.enum(['on', 'off']).default('on'),
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(4),
   DECK_MEMORY_MB: z.coerce.number().int().min(300).max(8000).default(700),
   DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),
+  HUB: z.enum(['off', 'list', 'on']).default('off'),
+  HUB_ACCOUNTS: workspaceIds,
   LEGAN_LOOPBACK_PROXIES: z.enum(['on', 'off', '']).default('off').transform(value => value === 'on'),
   RAILWAY_GIT_COMMIT_SHA: optionalText,
   LEGAN_VERSION: optionalText,
@@ -128,9 +144,14 @@ export type ChannelsConfig = {
   taskEmailFrom: string | null
   telegramApiUrl: string
   worker: boolean
+  perHour: { work: number; chat: number }
 }
 
+export type BotConfig = { thread: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
+
 export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
+
+export type HubConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
 
 export type S3Config = {
   endpoint: string
@@ -147,6 +168,8 @@ export type Config = {
   siteOrigin: string
   taskOrigin: string
   ownOrigins: readonly string[]
+  factoryBuilders: ReadonlySet<string>
+  windowsTries: ReadonlySet<string>
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   edgeSecret: Secret<string> | null
@@ -154,7 +177,10 @@ export type Config = {
   taskResendApiKey: Secret<string> | null
   mailFrom: string | null
   channels: ChannelsConfig
+  bot: BotConfig
   decks: DecksConfig
+  router: boolean
+  hub: HubConfig
   s3: S3Config | null
   loopbackProxies: boolean
   version: string
@@ -174,6 +200,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     siteOrigin: e.SITE_ORIGIN,
     taskOrigin: e.TASK_ORIGIN ?? e.SITE_ORIGIN,
     ownOrigins: [...new Set([e.SITE_ORIGIN, e.TASK_ORIGIN, e.FACTORY_ORIGIN].filter(own => own !== undefined))],
+    factoryBuilders: e.FACTORY_BUILDERS,
+    windowsTries: e.WINDOWS_TRIES,
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,
     edgeSecret: e.EDGE_SECRET,
@@ -187,8 +215,12 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       taskEmailFrom: e.TASK_EMAIL_FROM,
       telegramApiUrl: 'https://api.telegram.org',
       worker: true,
+      perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },
+    bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
+    router: e.ROUTER === 'on',
+    hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },
     s3:
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
         ? { endpoint: e.S3_ENDPOINT, bucket: e.S3_BUCKET, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY, region: e.S3_REGION }

@@ -20,7 +20,9 @@ test('a stopped build says who stopped it and what is left', () => {
   assert.equal(stoppedLine(attempt('stopped', null), { began: false, byYou: true }), 'You stopped this build before it started, so nothing was written.')
   assert.doesNotMatch(stoppedLine(attempt('stopped', null), { began: true, byYou: false })!, /You stopped/)
   assert.equal(stoppedLine(attempt('failed', null), { began: true, byYou: true }), null)
+  assert.doesNotMatch(stoppedLine(attempt('stopped', 'build_not_open'), { began: false, byYou: true })!, /You stopped/)
   assert.match(stoppedLine(attempt('stopped', 'factory_off'), { began: false, byYou: false })!, /because the software factory was turned off/)
+  assert.equal(stoppedLine(attempt('stopped', 'build_not_open'), { began: false, byYou: false }), 'This build stopped before it started. Building isn’t open for your account yet.')
 })
 
 test('a computer or account reason names it and carries its own way out', () => {
@@ -28,6 +30,17 @@ test('a computer or account reason names it and carries its own way out', () => 
   assert.deepEqual(failureOf(attempt('failed', 'machine_paused')), { title: 'Studio Mac is paused, so it takes no new work', text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open computer', at: 'take' }, about: 'm1', blocks: 'machine_paused' })
   assert.equal(failureOf(attempt('failed', 'machine_unsupported'))?.title, 'Studio Mac runs Windows, and builds need macOS or Linux')
   assert.equal(failureOf(attempt('failed', 'tree_too_large'))?.title, 'client-portal is too large to send to Workstation')
+})
+
+test('a build stopped at a plan’s limit says which limit and keeps the program’s own text', () => {
+  const past = { window: 'five_hour', resetsAt: '2020-01-05T10:00:00.000Z' }
+  const failure = failureOf({ ...attempt('failed', 'plan_limit', 'Claude usage limit reached.'), limit: past })
+  assert.deepEqual([failure?.title, failure?.about], ['Stopped at your plan’s five-hour limit', 'm2'])
+  assert.match(failure!.text, /^It was due to reset Jan 5, 2020, \d{1,2}:00 [AP]M\. Claude usage limit reached\.$/)
+  assert.match(failureOf({ ...attempt('failed', 'plan_limit'), limit: { resetsAt: new Date(Date.now() + 3 * 86400000).toISOString() } })!.text, /^It resets \w{3} \d{1,2}, .+\.$/)
+  assert.deepEqual(failureOf(attempt('failed', 'plan_limit', 'Out of credits.')), { title: 'Stopped at your plan’s limit', text: 'Out of credits.', about: 'm2' })
+  assert.deepEqual(failureOf({ ...attempt('failed', 'plan_limit', 'Out of credits.'), limit: { window: 'monthly' } }), { title: 'Stopped at your plan’s limit', text: 'Out of credits.', about: 'm2' })
+  assert.equal(reasonOf(attempt('failed', 'plan_limit', 'Out of credits.')), 'Stopped at your plan’s limit')
 })
 
 test('a reason nobody knows shows the server’s own sentence, and so does none at all', () => {
@@ -50,6 +63,7 @@ test('a build that never got the code says so, and which computer to look at', (
   assert.match(away.text, /^Git on Studio Mac can’t reach the remote.*git fetch/)
   const gone = 'github.com/kestrel/client-portal no longer has a branch named main. Add the repository again.'
   assert.equal(failureOf(attempt('failed', 'fetch_failed', gone))?.text, gone)
+  assert.equal(failureOf(attempt('failed', 'install_failed'))?.title, 'The install command failed on Studio Mac')
   assert.equal(failureOf(attempt('failed', 'commit_missing'))?.title, 'The attempt this one builds on isn’t on Studio Mac any more')
 })
 

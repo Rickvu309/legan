@@ -4,7 +4,6 @@ import { Button, Callout, Icon, PropertyRow, PropertySection } from '../../../de
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { blueprintState } from '../blueprints/state.ts'
-import { useRequirements } from '../blueprints/useRequirements.ts'
 import { DocPage } from '../docs/DocPage.tsx'
 import { History } from '../docs/History.tsx'
 import { blueprintStep } from '../docs/nextStep.ts'
@@ -16,7 +15,7 @@ import { recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { RecordNotFound } from '../kit/RecordPage.tsx'
 import { markOf, specState } from '../kit/spec.ts'
-import { useEdits, useRecords } from '../kit/useEdits.ts'
+import { useEdits, useEvery, useRecords } from '../kit/useEdits.ts'
 import { eventsOf } from './events.ts'
 
 export function RequirementPage({ params, query }: { params: Record<string, string>; query: Record<string, string> }) {
@@ -37,7 +36,7 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
   const project = useStore(s => s.projects.find(p => p.id === requirement.project))
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
   const blueprints = useRecords('blueprints', requirement.project).filter(b => b.requirements.includes(id))
-  const requirements = useRequirements(requirement.project)
+  const requirements = useEvery('requirements', requirement.project)
   const attempts = useStore(s => s.workAttempts) ?? NONE
   const proposals = useStore(s => s.specProposals) ?? NONE
   const allOrders = useStore(s => s.workOrders) ?? NONE

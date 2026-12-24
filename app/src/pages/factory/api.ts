@@ -121,10 +121,10 @@ const standIns = {
     insert('requirements', requirement)
     return requirement
   }),
-  createWorkOrder: ({ requestId, project, blueprint, title, body, outOfScope, criteria, repository, ...planning }) => once(requestId, () => {
+  createWorkOrder: ({ requestId, project, blueprint, title, body, outOfScope, criteria, repository, target, ...planning }) => once(requestId, () => {
     const at = nowISO()
     const order = {
-      ...planning, id: uid('wor'), key: nextKey('WO', getState().workOrders), project, title, body: body ?? [], outOfScope: outOfScope ?? '', criteria: criteria ?? [], ready: false, repository: repository ?? null, target: null,
+      ...planning, id: uid('wor'), key: nextKey('WO', getState().workOrders), project, title, body: body ?? [], outOfScope: outOfScope ?? '', criteria: criteria ?? [], ready: false, repository: repository ?? null, target: target ?? null,
       pins: blueprint ? approvedPins(blueprint) : null, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: at, updatedAt: at,
     } as WorkOrder
     insert('workOrders', order)
@@ -155,7 +155,7 @@ const standIns = {
     linkWork(from, make, record.id)
     return record
   },
-  startAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model })),
+  startAttempt: (id, { requestId, machine, account, model, answer }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer)),
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
   decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),

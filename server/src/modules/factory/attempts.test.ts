@@ -7,6 +7,7 @@ import { branchFor } from './attempts.ts'
 import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { answersToPass } from './answers.ts'
 import { tooLong } from './prompt.ts'
+import { stopLater } from './unwanted.ts'
 
 const only = (specs: RunSpec[]): RunSpec => {
   const [spec, ...rest] = specs
@@ -54,6 +55,16 @@ test('the commit a build makes from the title can’t close an issue or notify a
   assert.equal((await s.press('go')).status, 200)
   const { work } = only(await s.desk.claim())
   assert.equal(work?.action === 'build' && work.title, 'Add the job, fixes #\u206012 for @\u2060octocat')
+  assert.equal((await s.attempt(1)).title, title)
+})
+
+test('the commit a build makes from the title leaves out a home folder and still lets GitHub run its checks', async () => {
+  const s = await setupBuilds()
+  const title = 'Move /home/mai.tran/app/cron.ts into the job [Skip CI]'
+  await s.sync(s.person, { mutationId: 'title', collection: 'workOrders', id: s.id, op: 'patch', data: { title } })
+  assert.equal((await s.press('go')).status, 200)
+  const { work } = only(await s.desk.claim())
+  assert.equal(work?.action === 'build' && work.title, 'Move app/cron.ts into the job [\u2060Skip CI]')
   assert.equal((await s.attempt(1)).title, title)
 })
 
@@ -132,6 +143,16 @@ test('lost contact is not success and not final, and a late report from an old a
   assert.equal(await s.desk.report(old, [{ seq: 3, type: 'done', text: 'Late', evidence: evidence() }]), 409)
   assert.deepEqual(await s.attempt(1), first)
   assert.deepEqual([first.state, (await s.attempt(2)).state, (await s.order()).stage], ['lost', 'queued', 'queued'])
+})
+
+test('an attempt stopped at a plan’s limit keeps which limit it was and when it resets', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const run = only(await s.desk.claim())
+  const limit = { window: 'five_hour', resetsAt: '2026-12-24T14:00:00.000Z' }
+  await s.desk.report(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Claude usage limit reached.', reason: 'plan_limit', limit }])
+  const { state, reason, error, limit: kept } = await s.attempt(1)
+  assert.deepEqual({ state, reason, error, limit: kept }, { state: 'failed', reason: 'plan_limit', error: 'Claude usage limit reached.', limit })
 })
 
 test('a stopped attempt keeps its record and its events, and trying again makes a new one beside it', async () => {
@@ -312,6 +333,45 @@ test('a question nobody answered is not passed on, and a first attempt hears of 
   assert.doesNotMatch(only(await s.desk.claim()).prompt, /earlier-question|Which time zone/)
 })
 
+test('an answer that could not be sent goes with the next build beside its question, and stays for the builds after it', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const first = only(await s.desk.claim())
+  await s.desk.report(first, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+  const lab = await s.computer(s.person, 'Lab')
+  await s.settle(s.machines.revoke(s.person.accountId, s.desk.machineId))
+  const refused = await s.call<{ error: { code: string; message: string } }>(s.person, 'POST', `/runs/${first.id}/answer`, { requestId: 'a1', text: 'Giờ Việt Nam' })
+  assert.deepEqual([refused.status, refused.body.error], [409, { code: 'machine_revoked', message: 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.' }])
+  assert.equal((await s.attempt(1)).state, 'waiting_input')
+  await s.settle(s.runs.stop(s.person.accountId, first.id as Parameters<typeof s.runs.stop>[1]))
+  const there = { machine: lab.machineId, account: lab.account }
+  const second = await s.press('again', { ...there, answer: 'Giờ Việt Nam' })
+  const said = [{ attempt: 1, question: 'Which time zone?', answer: 'Giờ Việt Nam', withNextBuild: true }]
+  assert.equal(second.status, 200, JSON.stringify(second.body))
+  assert.deepEqual(second.body.attempt.answers, said)
+  const run = only(await lab.claim())
+  assert.match(run.prompt, /<earlier-question attempt="1">\nWhich time zone\?\n<\/earlier-question>\n\n<earlier-answer attempt="1">\nGiờ Việt Nam\n<\/earlier-answer>/)
+  await s.settle(s.runs.stop(s.person.accountId, run.id as Parameters<typeof s.runs.stop>[1]))
+  assert.equal(await lab.report(run, [{ seq: 1, type: 'stopped' }]), 200)
+  const third = await s.press('third', { ...there, answer: 'Nobody asked this.' })
+  assert.equal(third.status, 200, JSON.stringify(third.body))
+  assert.deepEqual(third.body.attempt.answers, [...said, { attempt: 2, question: '', answer: 'Nobody asked this.', withNextBuild: true }])
+  const { prompt } = only(await lab.claim())
+  assert.match(prompt, /An earlier-answer with no earlier-question before it is something the person wrote/)
+  assert.match(prompt, /<earlier-answer attempt="2">\nNobody asked this\.\n<\/earlier-answer>/)
+  assert.equal(prompt.match(/<earlier-question /g)?.length, 1)
+})
+
+test('an answer that did reach the agent is not passed on twice when the page still held it', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const first = only(await s.desk.claim())
+  await s.desk.report(first, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+  assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${first.id}/answer`, { requestId: 'a1', text: 'UTC' }))).status, 200)
+  await s.settle(s.runs.stop(s.person.accountId, (await s.attempt(1)).run as Parameters<typeof s.runs.stop>[1]))
+  assert.deepEqual((await s.press('again', { answer: 'UTC' })).body.attempt.answers, [{ attempt: 1, question: 'Which time zone?', answer: 'UTC' }])
+})
+
 test('when the answers are too long to pass on, the newest ones stay, oldest first, and a cut one says so', () => {
   const answers = Array.from({ length: 9 }, (_, i) => ({ attempt: i + 1, question: 'Why?', answer: `${i + 1}`.repeat(9_000) }))
   assert.deepEqual(answersToPass(answers).map(item => item.attempt), [6, 7, 8, 9])
@@ -440,4 +500,122 @@ test('a work order that is too long names the part that is long, and how to shor
   const { status, body } = await s.press('two')
   assert.deepEqual([status, body.error], [422, { code: 'too_much_text', message: 'WO-1 is too long for one build. What you asked for in earlier reviews is the longest part, and it can’t be shortened. Make a new work order with what is left.' }])
   assert.equal(tooLong('WO-1', { body: 5, requirements: 9, blueprint: 7 }).message, 'WO-1 is too long for one build. Its requirements are the longest part. Shorten them, approve the blueprint again, then use the new revision here.')
+})
+
+test('accepting the earlier attempt stops a later one whose computer was lost, and its late result changes nothing', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  await s.desk.report((await s.desk.claim())[0]!, [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  const decide = async (requestId: string, more: Record<string, unknown>) => (await s.settle(s.call<{ review: { id: string } }>(s.person, 'POST', `/factory/attempts/${s.id}:1/review`, { requestId, after: null, changesShown: true, acceptUnproved: true, ...more }))).body.review
+  const first = await decide('r1', { decision: 'changes_requested', note: 'Again' })
+  await s.press('two')
+  const [second] = await s.desk.claim()
+  await s.desk.report(second!, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  assert.equal((await s.attempt(2)).state, 'lost')
+  assert.ok(await decide('r2', { decision: 'accepted', after: first.id }))
+  const run = await s.runs.get(s.person.accountId, second!.id as Parameters<typeof s.runs.get>[1])
+  assert.deepEqual([(await s.order()).stage, run?.lostWhile], ['accepted', 'stopping'])
+  await s.desk.report(second!, [{ seq: 2, type: 'done', text: 'Late', evidence: evidence({ branch: branchOf(2) }) }])
+  assert.deepEqual([(await s.attempt(2)).state, (await s.order()).stage, (await s.order()).acceptedAttempt], ['done', 'accepted', `${s.id}:1`])
+})
+
+test('the same acceptance sent twice does not stop a build the person started in between, even while its computer is out of reach', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  const decide = async (requestId: string, more: Record<string, unknown>) => (await s.settle(s.call<{ review: { id: string } }>(s.person, 'POST', `/factory/attempts/${s.id}:1/review`, { requestId, changesShown: true, acceptUnproved: true, ...more }))).body.review
+  const accept = (after: string) => decide('accept', { decision: 'accepted', after })
+  const first = await decide('r1', { decision: 'changes_requested', note: 'Again', after: null })
+  await s.press('two')
+  const second = only(await s.desk.claim())
+  await s.desk.report(second, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  const accepted = await accept(first.id)
+  await decide('r3', { decision: 'changes_requested', note: 'Again', after: accepted.id })
+  assert.deepEqual(await s.desk.claim(), [])
+  const third = await s.press('three')
+  assert.equal(third.status, 200, JSON.stringify(third.body))
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'started' }])
+  await s.lose()
+  await accept(first.id)
+  const run = await s.runs.get(s.person.accountId, (await s.attempt(3)).run as Parameters<typeof s.runs.get>[1])
+  assert.deepEqual([run?.state, run?.lostWhile, (await s.order()).acceptedAttempt], ['lost', 'running', null])
+})
+
+test('a later attempt that is running again when the earlier one is accepted is stopped', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: { ...review(s.id, `${s.id}:1`, 'Again'), n: 1 } }))
+  await s.press('two')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'started' }])
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: { ...review(s.id, `${s.id}:1`, ''), id: 'review-2', n: 2, decision: 'accepted' } }))
+  assert.deepEqual([(await s.attempt(2)).state, (await s.order()).acceptedAttempt], ['running', `${s.id}:1`])
+  await s.settle(stopLater(s, s.person.accountId, { id: `${s.id}:1`, order: s.id }))
+  assert.equal((await s.attempt(2)).state, 'stopping')
+})
+
+test('a build pressed on a page from before the pick starts by the rule, and the account it names does not count', async () => {
+  const s = await setupBuilds()
+  const pressed = await s.call<{ attempt: { target: { machineName: string; account: string; model: string | null } } }>(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: 'old-page', machine: 'mach_another', account: 'agac_another', model: 'opus' })
+  assert.equal(pressed.status, 200)
+  const { machineName, account, model } = pressed.body.attempt.target
+  assert.deepEqual([machineName, account, model], ['Desk', s.desk.account, null])
+  const spec = only(await s.desk.claim())
+  assert.deepEqual([buildOf(spec).account, spec.model], [s.desk.account, null])
+})
+
+test('a build that can’t use another computer’s account says exactly why, on Build and on Build again', async () => {
+  const s = await setupBuilds()
+  const laptop = await s.computer(s.person, 'Laptop')
+  const lent = { machine: laptop.machineId, account: s.desk.account }
+  const refused = async (request: string) => { const { status, body } = await s.press(request, lent); return [status, body.error?.code] }
+  assert.deepEqual(await refused('lent'), [409, 'proxy_off'])
+  await s.press('go')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'failed', error: 'x' }])
+  assert.deepEqual(await refused('lent-again'), [409, 'proxy_off'])
+})
+
+test('Build again stays with the account of the build before, and stops when that account was disconnected, also when another one is ready', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'failed', error: 'x' }])
+  const laptop = await s.computer(s.person, 'Laptop')
+  const again = await s.press('again', { pick: null })
+  assert.deepEqual([again.body.attempt.target.machineName, again.body.attempt.target.account, again.body.attempt.target.model], ['Desk', s.desk.account, 'haiku'])
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'failed', error: 'x' }])
+  assert.equal((await s.request(`/api/machines/${s.desk.machineId}/accounts/${s.desk.account}`, { method: 'DELETE', headers: s.person.headers })).status, 204)
+  const { status, body } = await s.press('off', { pick: null })
+  assert.deepEqual([status, body.error?.code], [409, 'account_disconnected'])
+  assert.deepEqual(await laptop.claim(), [])
+  const picked = await s.press('picked', { machine: laptop.machineId, account: laptop.account })
+  assert.equal(picked.body.attempt.target.machineName, 'Laptop')
+})
+
+test('an agent that is too old to build is refused with that reason, on Build and on Build again', async () => {
+  const s = await setupBuilds()
+  const outdated = { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.320', model: 'sonnet', problem: 'outdated' }] }
+  const refused = async (request: string) => { const { status, body } = await s.press(request); return [status, body.error?.code] }
+  await s.desk.claim([], outdated)
+  assert.deepEqual(await refused('old'), [409, 'agent_outdated'])
+  await s.desk.claim()
+  await s.press('go')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'failed', error: 'x' }])
+  await s.desk.claim([], outdated)
+  assert.deepEqual(await refused('old-again'), [409, 'agent_outdated'])
+  assert.equal((await s.order()).attempts, 1)
+})
+
+test('with ROUTER=off a build uses the computer, the account and the model the page names', async () => {
+  const s = await setupBuilds({}, { router: false })
+  const laptop = await s.computer(s.person, 'Laptop')
+  const named = { machine: laptop.machineId, account: laptop.account, model: 'opus' }
+  const pressed = await s.call(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: 'off', ...named })
+  assert.equal(pressed.status, 200)
+  assert.deepEqual(await s.desk.claim(), [])
+  const spec = only(await laptop.claim())
+  assert.deepEqual([buildOf(spec).account, spec.model], [laptop.account, 'opus'])
+  const shown = await s.call<{ chosen: unknown; refused: unknown }>(s.person, 'POST', '/runs/resolve', { kind: 'build', repository: REPO })
+  assert.deepEqual([shown.body.chosen, shown.body.refused], [null, null])
 })

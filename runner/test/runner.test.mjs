@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
 import { alive } from '../home.mjs'
-import { calls, fakeOldClaude } from './fake-agents.mjs'
-import { eventually, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
+import { repo } from '../repos.mjs'
+import { calls, fakeAgent, fakeOldClaude } from './fake-agents.mjs'
+import { repository } from './git-fixture.mjs'
+import { eventually, gated, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
@@ -73,8 +75,8 @@ test('a server that does not say it takes live pieces never gets one, and the ru
   assert.deepEqual(types(backend.events(live.id)), ['started', 'step', 'writeDelta', 'stepDone', 'textDelta', 'text', 'done'])
 })
 
-test('a Codex run uses the workspace-write sandbox and names the model it was given', async t => {
-  const { backend, start, dir } = await setup(t)
+test('a Codex run stays in its folder, has its own place for temporary files and names the model it was given', async t => {
+  const { backend, home, start, dir } = await setup(t)
   start()
   const run = backend.queueRun({ agent: 'codex', model: 'gpt-5-codex-mini', prompt: 'Gia hạn', folder: 'issue-c' })
   await backend.settled(run.id)
@@ -83,13 +85,18 @@ test('a Codex run uses the workspace-write sandbox and names the model it was gi
   assert.equal(events[0].model, 'gpt-5-codex-mini')
   assert.deepEqual(events.at(-1).tokens, { input: 57398, output: 334 })
   const [call] = calls(dir, 'codex')
-  assert.equal(call.args[call.args.indexOf('--sandbox') + 1], 'workspace-write')
+  assert.ok(call.args.some(a => a.startsWith('permissions.legan_document.filesystem=') && a.endsWith(`"write",${JSON.stringify(realpathSync.native(join(home.tasks, 'issue-c')))}="write"}`)), call.args.join(' '))
+  assert.ok(!call.args.includes('--ignore-user-config'), 'the person’s own model provider stays')
+  assert.match(call.temp, /legan-run-/)
+  assert.ok(call.tempOpen)
+  await eventually(() => !existsSync(call.temp), 'the temporary folder to go')
   assert.equal(call.args[call.args.indexOf('-m') + 1], 'gpt-5-codex-mini')
   if (process.platform === 'win32') assert.ok(call.args.includes('windows.sandbox=mxc'), 'Codex is told which Windows sandbox passed the check')
   else assert.ok(!call.args.some(a => a.startsWith('windows.sandbox')))
 })
 
 const machineOf = backend => [...backend.machines.values()][0]
+const claudeOf = backend => machineOf(backend).agents?.find(a => a.id === 'claude')
 const codexOf = backend => machineOf(backend).agents?.find(a => a.id === 'codex')
 
 function fakeEnv(t, name, value) {
@@ -150,20 +157,145 @@ test('checks that find nothing new cut no open poll, and the models are saved wi
   assert.deepEqual(home.readState().agents.find(a => a.id === 'codex').models, codexOf(backend).models)
 })
 
-test('a Codex whose sandbox cannot start is reported as not usable, and the runner never starts it', async t => {
-  process.env.LEGAN_FAKE_NO_SANDBOX = '1'
-  t.after(() => { delete process.env.LEGAN_FAKE_NO_SANDBOX })
+test('each Codex run asks for the person’s tool servers and switches them off, or leaves the person’s settings out', async t => {
+  const { backend, start, dir } = await setup(t)
+  start()
+  for (const [listed, wanted] of [[JSON.stringify([{ name: 'notes', transport: { env: { KEY: 'planted' } } }]), 'mcp_servers={"notes"={enabled=false}}'], ['fail', '--ignore-user-config'], ['{}', '--ignore-user-config'], ['[{}]', '--ignore-user-config']]) {
+    process.env.LEGAN_FAKE_CODEX_SERVERS = listed
+    t.after(() => { delete process.env.LEGAN_FAKE_CODEX_SERVERS })
+    const run = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-servers' })
+    await backend.settled(run.id)
+    const { args } = calls(dir, 'codex').at(-1)
+    assert.ok(args.includes(wanted), args.join(' '))
+    assert.ok(!args.join(' ').includes('planted'))
+  }
+})
+
+const UNIX = { skip: process.platform === 'win32' }
+
+const lookable = async (t, options) => {
+  const can = { problem: null }
+  const s = await setup(t, { backend: { holdMs: 600000 }, sandbox: { problem: async () => can.problem }, ...options })
+  const settings = process.env.CLAUDE_CONFIG_DIR
+  mkdirSync(settings, { recursive: true })
+  s.commands.gh = fakeAgent(s.dir, 'gh', "require('node:fs').existsSync(__filename + '.in') ? process.stdout.write('gho_x') : (console.error('no oauth token found for github.com'), process.exitCode = 1)")
+  const machine = () => machineOf(s.backend)
+  const lookedAt = () => machine()?.looked ? machine().seenAt - machine().looked.agoMs : 0
+  const look = async () => {
+    const asked = Date.now()
+    const ask = () => s.backend.send({ type: 'look' })
+    ask()
+    const again = setInterval(ask, 1000)
+    await eventually(() => lookedAt() >= asked, 'the answer').finally(() => clearInterval(again))
+    return asked
+  }
+  return { ...s, can, settings, machine, lookedAt, look }
+}
+
+test('asked to look, the runner checks agents, settings, sandbox, repositories and GitHub at once, and answers', UNIX, async t => {
+  const { dir, backend, home, can, settings, machine, look, start } = await lookable(t)
+  start()
+  await eventually(() => machine()?.agents?.length === 2 && machine().runsCommands && machine().repos && machine().github?.state === 'signed_out', 'the first facts')
+  assert.equal(claudeOf(backend).settings, undefined)
+
+  can.problem = 'No sandbox.'
+  writeFileSync(join(settings, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/'] } }))
+  writeFileSync(join(dir, 'gh.in'), '')
+  const { folder, key } = repository(dir)
+  assert.equal(await repo(home, ['add', folder], () => {}), 0)
+  await look()
+  const { agents, runsCommands, github, repos } = machine()
+  assert.equal(agents.find(one => one.id === 'claude').settings, 'too_wide')
+  assert.deepEqual([runsCommands, github.state, repos.map(one => one.key)], [false, 'signed_in', [key]])
+  assert.ok(!JSON.stringify(agents).includes('/'), 'no path is reported')
+})
+
+test('a model list that arrives after a newer look changes nothing', UNIX, async t => {
+  fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'hang')
+  const modelListMs = 2000
+  const { backend, settings, lookedAt, look, start } = await lookable(t, { modelListMs })
+  start()
+  await eventually(() => lookedAt(), 'the first look')
+  writeFileSync(join(settings, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/'] } }))
+  const asked = await look()
+  const seen = new Set()
+  while (Date.now() < asked + modelListMs + 500) {
+    seen.add(claudeOf(backend).settings)
+    await sleep(20)
+  }
+  assert.deepEqual([...seen], ['too_wide'])
+})
+
+test('a look that finds nothing new still answers, each time it is asked for', UNIX, async t => {
+  const { machine, look, start } = await lookable(t)
+  start()
+  await eventually(() => machine()?.agents?.length === 2, 'the first facts')
+  await look()
+  const { mark } = machine().looked
+  await look()
+  assert.notEqual(machine().looked.mark, mark, 'each look has its own mark')
+})
+
+test('an ask that comes again during the look it asked for starts no second one', UNIX, async t => {
+  const { backend, dir, lookedAt, start } = await lookable(t)
+  const { lines } = start()
+  const looks = () => lines.filter(line => line.startsWith('Agents on this computer')).length
+  await eventually(() => lookedAt(), 'the first look')
+  await sleep(500)
+  const [before, probes] = [looks(), gated(t, dir)]
+  const asked = Date.now()
+  backend.send({ type: 'look' })
+  await eventually(() => probes.started().length, 'the look')
+  backend.send({ type: 'look' })
+  await sleep(300)
+  probes.open()
+  await eventually(() => lookedAt() >= asked, 'the answer')
+  await sleep(500)
+  assert.equal(looks(), before + 1)
+})
+
+test('a command the runner does not know is passed over, and work goes on', async t => {
+  const { backend, start } = await setup(t)
+  const { lines } = start()
+  await eventually(() => machineOf(backend)?.polls > 2 && machineOf(backend).looked, 'the first facts')
+  backend.send({ type: 'something_later', any: 'thing' })
+  await eventually(() => lines.some(line => line.includes('something_later')), 'the note')
+  const run = backend.queueRun({ prompt: 'Say hello.' })
+  assert.equal((await backend.settled(run.id)).status, 'done')
+})
+
+test('with a server that never asks, the runner still looks by itself', async t => {
+  const { backend, start } = await setup(t, { probeEveryMs: 1000 })
+  start()
+  const at = () => machineOf(backend)?.looked ? machineOf(backend).seenAt - machineOf(backend).looked.agoMs : 0
+  await eventually(at, 'the first look')
+  const first = at()
+  await eventually(() => at() > first + 900, 'a later look')
+})
+
+test('when it is time for the next look before one has ended, that look still ends and is reported', async t => {
+  const { backend, start } = await setup(t, { probeEveryMs: 20 })
+  start()
+  const marks = new Set()
+  await eventually(() => {
+    const { mark } = machineOf(backend)?.looked ?? {}
+    if (mark) marks.add(mark)
+    return marks.size > 2
+  }, 'three looks')
+})
+
+for (const fault of ['LEGAN_FAKE_NO_SANDBOX', 'LEGAN_FAKE_OPEN_SANDBOX']) test(`a Codex that can’t be held inside its folder is reported as not usable, and the runner never starts it (${fault})`, async t => {
+  fakeEnv(t, fault, '1')
   const { backend, start, dir } = await setup(t)
   start()
   await backend.until(() => [...backend.machines.values()][0].agents?.length, WIDE, 'the agents')
   const codex = [...backend.machines.values()][0].agents.find(a => a.id === 'codex')
-  if (process.platform === 'darwin') return assert.equal(codex.problem, undefined)
   assert.equal(codex.problem, 'sandbox')
   assert.ok(!('windowsSandbox' in codex), 'the sandbox choice stays on this computer')
   const run = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-no-sandbox' })
   await backend.settled(run.id)
   assert.equal(backend.events(run.id).at(-1).type, 'failed')
-  assert.match(backend.events(run.id).at(-1).error, /safety sandbox can't start on this computer/)
+  assert.match(backend.events(run.id).at(-1).error, /safety sandbox can't start on this computer, so Legan won't run it here\. Update Codex there, or use Claude Code\.$/)
   assert.deepEqual(calls(dir, 'codex'), [])
 })
 
@@ -292,6 +424,36 @@ test('a question ends the run, and the answer resumes the same agent session', a
   const resumed = calls(dir)[1].args
   assert.equal(resumed[resumed.indexOf('--resume') + 1], events[0].sessionId)
   assert.deepEqual(answer.uploads.map(u => u.path).sort(), ['draft.md', 'note.md'])
+})
+
+test('a saved conversation that is gone is reported as its own reason, wherever the program says so, and any other failure is not', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const id = 'b5a0c2d4-0000-4000-8000-000000000009'
+  const said = `No conversation found with session ID: ${id}`
+  const cases = [
+    { prompt: '[gone]', error: said, reason: 'conversation_gone' },
+    { prompt: '[gone-stderr]', error: said, reason: 'conversation_gone' },
+    { prompt: '[gone]', agent: 'codex', error: `Error: thread/resume: thread/resume failed: no rollout found for thread id ${id} (code -32600)`, reason: 'conversation_gone' },
+    { prompt: '[fail]', error: 'boom: the agent fell over' },
+  ]
+  for (const [i, { error, reason, ...spec }] of cases.entries()) {
+    const run = backend.queueRun({ ...spec, folder: `gone-${i}`, resumeSessionId: id })
+    await backend.settled(run.id)
+    const last = backend.events(run.id).at(-1)
+    assert.deepEqual([last.type, last.error, last.reason], ['failed', error, reason], JSON.stringify(spec))
+    if (reason) assert.deepEqual(types(backend.events(run.id)), ['failed'])
+  }
+})
+
+test('a run whose saved conversation is gone is off the list of running ones at once, so the server can give it out again', async t => {
+  const { backend, start } = await setup(t, { backend: { holdMs: 60_000 } })
+  start()
+  await eventually(() => backend.pollTimes.length, 'the first poll')
+  const run = backend.queueRun({ prompt: '[gone]', folder: 'again', resumeSessionId: 'b5a0c2d4-0000-4000-8000-000000000009' })
+  await backend.settled(run.id)
+  const [machine] = backend.machines.values()
+  await eventually(() => !machine.running.includes(run.id), 'a poll without the ended run', 5000)
 })
 
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {
@@ -487,6 +649,8 @@ test('Claude Code starts without the person’s own setup, asked through its env
 })
 
 const DECK_TOOLS = { path: '/api/decks/tools', token: 'deck_only-this-run', allow: ['mcp__legan__airdesign_execute'] }
+const IN_FOLDER = { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true }
+const settingsOf = call => JSON.parse(call.args[call.args.indexOf('--settings') + 1])
 
 test('a deck run reaches Legan’s deck tools and nothing of the person’s own setup, and its token stays off the command line, the log and the disk', async t => {
   const { backend, start, dir, home } = await setup(t)
@@ -498,7 +662,7 @@ test('a deck run reaches Legan’s deck tools and nothing of the person’s own 
   assert.deepEqual([call.safeMode, call.noMemory], [null, '1'])
   assert.deepEqual(call.tools, { url: `${backend.url}/api/decks/tools`, token: DECK_TOOLS.token })
   assert.deepEqual(Object.keys(JSON.parse(after('--mcp-config')).mcpServers), ['legan'])
-  assert.deepEqual(JSON.parse(after('--settings')), { disableAllHooks: true })
+  assert.deepEqual(settingsOf(call), { disableAllHooks: true, permissions: IN_FOLDER })
   for (const flag of ['--strict-mcp-config', '--disable-slash-commands']) assert.ok(call.args.includes(flag), flag)
   assert.ok(after('--allowedTools').split(' ').includes('mcp__legan__airdesign_execute'))
   assert.ok(!after('--allowedTools').includes('*'))
@@ -521,6 +685,41 @@ test('a run the server marks as closed starts closed, and one it doesn’t mark 
   assert.deepEqual(first, ['Read', 'Glob', 'Grep', 'TodoWrite'])
   assert.ok(second.includes('WebFetch'))
   assert.deepEqual([...backend.machines.values()].map(machine => machine.closes), [true])
+})
+
+test('a run the server gives no web, and a chat turn, start without those tools', async t => {
+  const { backend, start, dir } = await setup(t)
+  start()
+  for (const [folder, spec] of [['outside-1', { mode: 'outside', web: false }], ['outside-2', { mode: 'outside', web: true }], ['chat-1', { mode: 'chat', web: false }]]) {
+    await backend.settled(backend.queueRun({ prompt: 'write a note', folder, ...spec }).id)
+  }
+  const tools = calls(dir).map(call => call.args[call.args.indexOf('--tools') + 1])
+  assert.deepEqual(tools, ['Read,Write,Edit,Glob,Grep,TodoWrite', 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,TodoWrite', ''])
+})
+
+test('a chat turn leaves no folder behind, however it ends', async t => {
+  const { backend, home, start } = await setup(t)
+  start()
+  const chat = { mode: 'chat', web: false }
+  const gone = folder => eventually(() => !existsSync(join(home.tasks, folder)) && !home.readState().folders[folder], `tasks/${folder} to go`)
+  const done = backend.queueRun({ prompt: '[burst] hello', folder: 'chat-done', ...chat })
+  await backend.settled(done.id)
+  assert.equal(done.status, 'done')
+  await gone('chat-done')
+  const failed = backend.queueRun({ prompt: '[fail] hello', folder: 'chat-failed', ...chat })
+  await backend.settled(failed.id)
+  assert.equal(failed.status, 'failed')
+  await gone('chat-failed')
+  const stopped = backend.queueRun({ prompt: '[wait] hello', folder: 'chat-stopped', ...chat })
+  await backend.until(() => backend.events(stopped.id).some(e => e.type === 'started'), WIDE, 'the chat turn to start')
+  assert.ok(existsSync(join(home.tasks, 'chat-stopped')))
+  backend.askStop(stopped.id)
+  await backend.settled(stopped.id)
+  assert.equal(stopped.status, 'stopped')
+  await gone('chat-stopped')
+  const work = backend.queueRun({ prompt: 'write a note', folder: 'work-1', mode: 'work', web: true })
+  await backend.settled(work.id)
+  assert.ok(existsSync(join(home.tasks, 'work-1', 'note.md')))
 })
 
 test('a computer whose owner turned on safe mode starts as if no deck tools were given', async t => {
@@ -546,39 +745,61 @@ test('Codex, and tools this runner does not know, start as if no tools were give
   assert.ok(!call.args.includes('--mcp-config'))
 })
 
-test('a Claude Code without safe mode starts without the person’s own setup through the switches its version has', async t => {
-  const { backend, start, dir, commands } = await setup(t)
-  for (const [version, skills] of [['2.1.168', true], ['2.0.60', true], ['2.0.59', false], ['2.0.31', false]]) {
-    const { runner } = start({ commands: { ...commands, claude: fakeOldClaude(dir, version) } })
-    for (const tools of [undefined, DECK_TOOLS]) {
-      const run = backend.queueRun({ prompt: 'write a note', folder: `old-${version}-${tools ? 'deck' : 'plain'}`, tools })
-      await backend.settled(run.id)
-      assert.deepEqual([run.status, backend.events(run.id).at(-1).error], ['done', undefined], version)
-      const call = calls(dir).at(-1)
-      assert.deepEqual(JSON.parse(call.args[call.args.indexOf('--settings') + 1]), { disableAllHooks: true })
-      assert.equal(call.args.filter(arg => arg === '--settings').length, 1)
-      assert.deepEqual([call.noMemory, call.args.includes('--disable-slash-commands')], ['1', skills], version)
-      assert.equal(call.args.includes('--mcp-config'), !!tools)
-    }
-    await runner.close()
-  }
-})
-
-test('a Claude Code with safe mode, or one whose owner turned safe mode off, starts with no other switch', async t => {
-  const { backend, start, dir, commands } = await setup(t)
+test('every Claude Code run starts held inside its folder, and one whose owner turned safe mode off gets no other switch', async t => {
+  const { backend, start, dir } = await setup(t)
   const plain = async folder => {
     const run = backend.queueRun({ prompt: 'write a note', folder })
     await backend.settled(run.id)
     const call = calls(dir).at(-1)
-    assert.deepEqual([run.status, call.noMemory, call.args.includes('--settings'), call.args.includes('--disable-slash-commands')], ['done', null, false, false])
+    assert.deepEqual([run.status, call.noMemory, call.args.includes('--disable-slash-commands')], ['done', null, false])
+    assert.deepEqual(settingsOf(call), { permissions: IN_FOLDER })
+    assert.equal(call.args.filter(arg => arg === '--settings').length, 1)
+    assert.equal(call.args[call.args.indexOf('--setting-sources') + 1], 'user')
     return call.safeMode
   }
-  const { runner } = start({ commands: { ...commands, claude: fakeOldClaude(dir, '2.1.169') } })
+  const { runner } = start()
   assert.equal(await plain('safe-2'), '1')
   await runner.close()
   withEnv(t, { CLAUDE_CODE_SAFE_MODE: '0' })
-  start({ commands: { ...commands, claude: fakeOldClaude(dir) } })
+  start()
   assert.equal(await plain('own-1'), '0')
+})
+
+test('a Claude Code older than 2.1.319 starts no run and says what to update', async t => {
+  const { backend, start, dir, commands } = await setup(t)
+  start({ commands: { ...commands, claude: fakeOldClaude(dir, '2.1.318') } })
+  for (const tools of [undefined, DECK_TOOLS]) {
+    const run = backend.queueRun({ prompt: 'write a note', folder: `old-${tools ? 'deck' : 'plain'}`, tools })
+    await backend.settled(run.id)
+    assert.deepEqual(backend.events(run.id).map(event => [event.type, event.error]), [['failed', 'Claude Code 2.1.318 is too old to be kept inside the folder of its work. Update it to 2.1.319 or newer on this computer.']])
+  }
+  assert.deepEqual(calls(dir), [])
+})
+
+test('a folder the person added to their own Claude Code is denied to a run, and one Legan can’t deny stops the run before it starts', async t => {
+  const { backend, start, dir, home } = await setup(t)
+  const own = folders => {
+    mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
+    writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: folders } }))
+  }
+  const ran = async folder => {
+    const run = backend.queueRun({ prompt: 'write a note', folder })
+    await backend.settled(run.id)
+    return backend.events(run.id).at(-1)
+  }
+  start()
+  if (process.platform !== 'win32') {
+    own(['/srv/shared'])
+    assert.equal((await ran('held-1')).type, 'done')
+    assert.deepEqual(settingsOf(calls(dir).at(-1)).permissions, { ...IN_FOLDER, deny: ['Read(//srv/shared/**)', 'Edit(//srv/shared/**)'] })
+  }
+  const started = calls(dir).length
+  for (const [at, folder] of ['../notes', home.tasks].entries()) {
+    own([folder])
+    const last = await ran(`unheld-${at}`)
+    assert.deepEqual([last.type, last.error], ['failed', `Your own Claude Code settings on this computer add the folder ${folder}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.`])
+  }
+  assert.equal(calls(dir).length, started)
 })
 
 test('an input with the longest name a folder allows comes down', async t => {

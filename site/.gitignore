@@ -1,2 +1,4 @@
 dist/
+dist-lab/
+dist-open/
 .wrangler/

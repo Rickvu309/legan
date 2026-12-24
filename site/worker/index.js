@@ -75,6 +75,8 @@ function pageKind(path) {
 
 const isWorkspace = segment => slugShaped(segment) && !RESERVED.has(segment)
 
+const nextIn = (next, origin) => safeNext(next, origin, isWorkspace)
+
 const hasCookie = (request, name) => (request.headers.get('cookie') || '').split(';').some(part => part.trim().startsWith(name + '='))
 
 const hasSession = request => hasCookie(request, SESSION_COOKIE)
@@ -118,10 +120,12 @@ function redirect(url, path) {
   return new Response(null, { status: 302, headers: { location: new URL(path, url).toString(), ...PRIVATE_REDIRECT } })
 }
 
-function moveTo(origin, url, kind) {
+function moveTo(origin, url, kind, end = '') {
   console.log(JSON.stringify({ event: 'address.moved', page: kind }))
-  return new Response(null, { status: 302, headers: { location: samePageAt(origin, url), ...PRIVATE_REDIRECT } })
+  return new Response(null, { status: 302, headers: { location: samePageAt(origin, url) + end, ...PRIVATE_REDIRECT } })
 }
+
+const leaveLogin = (url, path) => redirect(url, path.includes('#') ? path : path + '#')
 
 function move(request, env, url, at, kind) {
   return moveTo((kind === 'workspace' && elsewhere(at, url.origin, url.pathname)) || at.other, url, kind)
@@ -132,7 +136,7 @@ function atItsAddress(serve) {
     if (at.home && isWorkspaceRoot(url.pathname)) return redirect(url, homeOf(at, url.pathname.split('/')[1]) + url.search)
     const origin = elsewhere(at, url.origin, url.pathname)
     if (origin) return moveTo(origin, url, kind)
-    if (at.app && !hasSession(request)) return redirect(url, withNext('/login', safeNext(url.pathname + url.search, url.origin)))
+    if (at.app && !hasSession(request)) return redirect(url, withNext('/login', nextIn(url.pathname + url.search, url.origin)))
     return serve(request, env, url, at, kind)
   }
 }
@@ -210,31 +214,29 @@ async function landing(request, env, url, at) {
 
 async function appLogin(request, env, url, at, kind) {
   const params = url.searchParams
-  const asked = safeNext(params.get('next'), url.origin)
   if (params.has('mail')) return redirect(new URL(at.hub), '/login?mail')
+  const asked = nextIn(params.get('next'), url.origin)
   const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
-  if (origin) return moveTo(origin, url, kind)
+  if (origin) return moveTo(origin, url, kind, '#')
   const session = await lookup(request, env, url)
-  if (session?.workspace) return redirect(url, asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug))
-  if (request.method === 'GET' && !params.has('here')) return redirect(url, withNext(HANDOVER + 'begin', asked))
+  if (session?.workspace) return leaveLogin(url, asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug))
+  if (request.method === 'GET' && !params.has('here')) return leaveLogin(url, withNext(HANDOVER + 'begin', asked))
   return loginPage(env, url, 'again')
 }
 
 async function login(request, env, url, at, kind) {
   if (at.app) return appLogin(request, env, url, at, kind)
+  if (url.searchParams.has('mail')) return loginPage(env, url)
   const place = at.places && Object.hasOwn(at.places, url.searchParams.get('app')) ? at.places[url.searchParams.get('app')] : null
   if (place) {
-    if (url.searchParams.has('open') || (await lookup(request, env, url))?.workspace) return redirect(new URL(place), withNext('/login', safeNext(url.searchParams.get('next'), place)))
+    if (url.searchParams.has('open') || (await lookup(request, env, url))?.workspace) return leaveLogin(new URL(place), withNext('/login', nextIn(url.searchParams.get('next'), place)))
     return loginPage(env, url)
   }
-  const asked = safeNext(url.searchParams.get('next'), url.origin)
+  const asked = nextIn(url.searchParams.get('next'), url.origin)
   const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
-  if (origin) return moveTo(origin, url, kind)
+  if (origin) return moveTo(origin, url, kind, '#')
   const session = await lookup(request, env, url)
-  if (session?.workspace) {
-    const next = asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug)
-    return redirect(url, next.includes('#') ? next : next + '#')
-  }
+  if (session?.workspace) return leaveLogin(url, asked ? outOfApp(asked, session.workspace.slug) : homeOf(at, session.workspace.slug))
   return loginPage(env, url)
 }
 
@@ -369,7 +371,8 @@ async function appAsset(env, url) {
   const asset = await env.ASSETS.fetch(new URL(url.pathname, url))
   if (!asset.ok) return notFound()
   const hashed = /-[\w-]{8,}\.[a-z0-9]+$/i.test(name)
-  return withHeaders(asset, { ...APP_HEADERS, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
+  const text = name.endsWith('.txt') ? { 'content-type': 'text/plain; charset=utf-8' } : {}
+  return withHeaders(asset, { ...APP_HEADERS, ...text, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
 }
 
 async function version(env, url) {
@@ -395,7 +398,7 @@ async function download(request, env, url) {
 async function handover(request, env, url) {
   const answer = addressOf(url, env).hub ? await proxy(request, env, url, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)).catch(() => null) : null
   if (answer && answer.status < 400) return answer
-  return redirect(url, withNext('/login?here', safeNext(url.searchParams.get('next'), url.origin)))
+  return redirect(url, withNext('/login?here', nextIn(url.searchParams.get('next'), url.origin)))
 }
 
 async function proxy(request, env, url, signal) {

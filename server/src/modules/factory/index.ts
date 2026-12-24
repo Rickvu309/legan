@@ -1,4 +1,5 @@
-import type { Module } from '../../platform/index.ts'
+import type { Need } from '../../../../shared/index.ts'
+import type { AccountId, Module } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -11,16 +12,17 @@ import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
 import { createCustomerFeedback } from './customerFeedback.ts'
 import { createDeliveries } from './deliveries.ts'
+import { createNeeds, type Known } from './needs.ts'
 import { createRequirements } from './requirements.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
 import { createStore } from './store.ts'
 import { createSuggestionLane } from './suggestions.ts'
-import { createSwitch, createSwitchState, factoryOn } from './switch.ts'
+import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './switch.ts'
 import { createTests } from './tests.ts'
-import { createOrders, createWorkOrders } from './workOrders.ts'
+import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
-export type FactoryHandle = object
+export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]> }
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
 const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
@@ -38,6 +40,7 @@ export const factory: Module<FactoryHandle> = {
       owner: 'factory',
       serverCreated: true,
       openWhile: factoryOn,
+      derived: stageOfText,
       serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
@@ -58,14 +61,18 @@ export const factory: Module<FactoryHandle> = {
       revisions,
       orders: createOrders({ platform, records, store, revisions }),
       attempts: createAttemptReader(platform.db, records),
+      buildGate: createBuildGate(platform),
     }
     context.machines.workSwitch(createSwitch(records))
+    context.machines.buildGate(context.buildGate)
     context.runs.workGrants(context.machines.grants)
+    context.runs.buildGate(context.buildGate)
     const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })
     return {
+      needs: createNeeds(platform, records),
       routes(app) {
         for (const lane of lanes) lane.routes(app)
       },

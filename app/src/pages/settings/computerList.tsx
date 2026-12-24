@@ -3,15 +3,15 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import type { AgentId, Computer } from '../../../../shared/index.ts'
-import { useDates } from './channels.ts'
-import { problemWords } from './computerFacts.ts'
+import { useDates } from './dates.ts'
+import { NOT_WINDOWS, ON_WINDOWS, isWindows, problemWords } from './computerFacts.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500
 
 type Tone = ComponentProps<typeof Badge>['tone']
 
-type Listed = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'agents' | 'lastSeenAt' | 'runnerVersion' | 'updateAvailable'>>
+type Listed = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'agents' | 'lastSeenAt' | 'runnerVersion' | 'updateAvailable'>>
 
 type Readiness = { ok: boolean; missing?: boolean; text: ReactNode }
 
@@ -88,6 +88,7 @@ function Agents({ computer }: { computer: Listed }) {
     <ul className="pc-agents">
       {lines.map(([id, line]) => <li key={id} className="pc-agent"><span className="pc-mark"><Badge dot tone={line.ok ? 'review' : 'pending'} /></span><span>{line.text}</span></li>)}
       {lines.some(([, line]) => line.missing) && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>This updates by itself once it’s installed.</span></li>}
+      {isWindows(computer) && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>{ON_WINDOWS}. {NOT_WINDOWS}</span></li>}
       {computer.updateAvailable && (
         <li className="pc-agent pc-agent-note">
           <span className="pc-mark" />

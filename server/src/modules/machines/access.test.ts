@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
 import { newId, type MachineId, type Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -24,10 +20,11 @@ async function setup(t: TestContext) {
   let handles: { computers: MachinesHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       handles = { computers: use(machines), records: use(workspace) }
       handles.computers.workSwitch(async () => null)
+      handles.computers.buildGate(async () => null)
       return {}
     },
   }
@@ -56,7 +53,7 @@ async function setup(t: TestContext) {
     assert.equal(connected.status, 200, connected.text)
     const { id: account } = connected.body['account'] as { id: string }
     const granted = async () => {
-      const issued = await platform.db.tx(tx => computers.grants.issue(tx, { run: newId('run'), owner: owner.accountId, caller: build.machineId, account }))
+      const issued = await platform.db.tx(tx => computers.grants.issue(tx, { run: newId('run'), owner: owner.accountId, startedBy: owner.accountId, caller: build.machineId, account }))
       assert.ok('proxy' in issued, JSON.stringify(issued))
       const { grant } = issued.proxy
       assert.equal((await ask('POST', '/runner/grants/open', device(build), { grant, address: CALLER })).status, 200)

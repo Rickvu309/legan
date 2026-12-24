@@ -39,8 +39,9 @@ export function client(site, token = '') {
   const json = async (method, path, body) => {
     const headers = { origin: site }
     if (session) headers.cookie = cookieHeader(session)
-    if (body !== undefined) headers['content-type'] = 'application/json'
-    const res = await fetch(`${site}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(30_000) })
+    const sent = body === undefined && method !== 'GET' ? {} : body
+    if (sent !== undefined) headers['content-type'] = 'application/json'
+    const res = await fetch(`${site}/api${path}`, { method, headers, body: sent === undefined ? undefined : JSON.stringify(sent), redirect: 'manual', signal: AbortSignal.timeout(30_000) })
     for (const c of res.headers.getSetCookie?.() ?? []) {
       if (c.startsWith(`${SESSION_COOKIE}=`)) session = /Max-Age=0/i.test(c) ? '' : c.slice(SESSION_COOKIE.length + 1).split(';')[0]
     }
@@ -71,8 +72,12 @@ export function localRun(run) {
   return state
 }
 
-export async function signInLocal(state, { workspace, email } = {}) {
+export async function signInLocal(state, { workspace, email, builder = false } = {}) {
   const address = email ?? `verify-${randomBytes(4).toString('hex')}@verify-legan.test`
+  if (builder) {
+    const listed = await fetch(`${state.control}/builder`, { method: 'POST', body: JSON.stringify({ email: address }), signal: AbortSignal.timeout(30_000) }).then(r => r.json())
+    if (listed.error) throw new Error(listed.error)
+  }
   const api = client(state.site)
   const started = await api.json('POST', '/auth/start', { email: address })
   if (started.status !== 204) throw new Error(`/auth/start answered ${started.status}`)
@@ -82,8 +87,8 @@ export async function signInLocal(state, { workspace, email } = {}) {
   if (verified.status !== 200) throw new Error(`/auth/verify answered ${verified.status}`)
   let slug = verified.data.workspace?.slug ?? null
   if (!slug) {
-    const created = await api.json('POST', '/auth/workspace', { name: workspace ?? `Verify ${randomBytes(2).toString('hex')}` })
-    if (![200, 201].includes(created.status)) throw new Error(`/auth/workspace answered ${created.status}`)
+    const created = await api.json('POST', '/auth/workspace', { name: workspace ?? `Verify ${randomBytes(4).toString('hex')}` })
+    if (![200, 201].includes(created.status)) throw new Error(`/auth/workspace answered ${[created.status, created.data?.error?.code].filter(Boolean).join(' ')}`)
     slug = created.data.workspace.slug
   }
   return { email: address, slug, token: api.session(), account: verified.data.account.id }

@@ -1,4 +1,5 @@
 export const ROWS = {
+  overview: ['Licences of the software inside Legan'],
   'project-statuses': ['Project health'],
   'project-updates': ['Update reminders', 'Reminder schedule', 'Reminder day'],
   agents: ['Who can assign work', 'Drafts this month', 'Share draft feedback', 'Read linked items', 'Send email'],
@@ -19,6 +20,6 @@ export const ROWS = {
   preferences: ['Default home view', 'Display names', 'First day of the week', 'Time format', 'Language', 'Show sources beside drafts'],
   appearance: ['App sidebar', 'Use pointer cursors', 'Interface theme'],
   notifications: ['Draft ready for review', 'Agent needs input', 'Connection lost', 'Email sent', 'Assigned to me', 'Mentions', 'Digest'],
-  computer: ['Add computer', 'Remove computer', 'Default agent', 'Claude Code', 'Codex', 'Model', 'Read and write files', 'Search the web', 'Run commands for work orders', 'Run commands for documents and chats', 'Change your own working folder', 'Take new work', 'Default computer', 'Repositories', 'Use its accounts from your other computers', 'Legan worker on this computer'],
-  account: ['Profile picture', 'Full name', 'Username', 'Workspace access', 'Sessions'],
+  router: ['Accounts', 'What goes where', 'Add computer', 'Remove computer', 'Default agent', 'Claude Code', 'Codex', 'Model', 'Read and write files', 'Search the web', 'Run commands for work orders', 'Run commands for documents and chats', 'Change your own working folder', 'Take new work', 'Default computer', 'Repositories', 'Use its accounts from your other computers', 'Legan worker on this computer'],
+  account: ['Profile picture', 'Full name', 'Username', 'Workspace access', 'Where you’re logged in'],
 }

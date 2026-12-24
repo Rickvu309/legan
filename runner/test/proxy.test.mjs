@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect as dial, createServer as tcp } from 'node:net'
 import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
@@ -86,8 +86,9 @@ async function setup(t, { host: hostOptions = {}, client = {}, legan: answers = 
   proxySwitch(home).turn(true)
   const lines = []
   const grants = { check: act('check', { ok: true }), redeem: act('redeem', { agent: 'claude', proof: PROOF }), beat: act('beat', {}), finish: act('finish', {}) }
+  const commands = { claude: fakeAgent(dir, 'claude', AGENT), codex: join(dir, 'no-codex') }
   const host = createProxyHost({
-    home, api: { grants }, signedIn: async () => [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }], commands: { claude: fakeAgent(dir, 'claude', AGENT), codex: join(dir, 'no-codex') },
+    home, api: { grants }, signedIn: async () => [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }], commands,
     log: line => lines.push(line), address: async () => '127.0.0.1', allowed: () => true, port: 0, killGraceMs: 200, times: quick, scratch: join(dir, 'scratch'), ...hostOptions,
   })
   t.after(async () => {
@@ -100,7 +101,7 @@ async function setup(t, { host: hostOptions = {}, client = {}, legan: answers = 
   const run = (prompt, options = {}, extra = {}) => proxiedAgent({
     api: { grants }, proxy: { machine: 'mach_x', address: host.reported()?.address ?? '127.0.0.1:1', grant: GRANT }, signedIn: async () => [], address: async () => '127.0.0.1', allowed: () => true, times: quick, ...client, ...extra,
   })({ agent: 'claude', model: 'haiku', prompt, cwd: repo, base, onLine: line => seen.push(JSON.parse(line)), ...options })
-  return { dir, repo, base, home, host, calls, lines, seen, run, grants }
+  return { dir, repo, base, home, host, commands, calls, lines, seen, run, grants }
 }
 
 const refused = (reason, pattern) => error => {
@@ -162,6 +163,44 @@ test('the account computer learns how its own sign-in fared', POSIX, async t => 
   await run('[good]')
   await run('[same]')
   assert.deepEqual(ended, [['claude', 'Failed to authenticate. API Error: 401'], ['claude', null]])
+})
+
+const CODEX = `const fs = require('node:fs')
+const args = process.argv.slice(2)
+if (args.includes('sandbox')) { if (args.at(-1).includes('.legan-check-')) console.log('shown'); else process.exitCode = 1; return }
+if (args[0] === 'app-server') {
+  const at = Math.floor(Date.UTC(2030, 0, 1) / 1000)
+  return require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+    const { id, method } = JSON.parse(line)
+    const result = method === 'account/rateLimits/read' ? { ordinaryUsageAllowed: false, rateLimits: { primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: at }, secondary: null, rateLimitReachedType: null } } : {}
+    if (id) console.log(JSON.stringify({ id, result }))
+  })
+}
+let prompt = ''
+process.stdin.on('data', d => prompt += d).on('end', () => {
+  fs.writeFileSync('half.txt', 'half\\n')
+  const out = m => console.log(JSON.stringify(m))
+  if (prompt.includes('[good]')) return out({ type: 'turn.completed', usage: {} })
+  out({ type: 'error', message: 'Reconnecting... 1/5' })
+  out({ type: 'turn.failed', error: { message: 'Codex stopped.' } })
+  process.exitCode = 1
+})`
+
+async function lentCodex(t) {
+  const { CODEX_HOME } = process.env
+  const ctx = await setup(t, { legan: { redeem: { agent: 'codex', proof: PROOF } } })
+  process.env.CODEX_HOME = ctx.dir
+  t.after(() => { if (CODEX_HOME === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = CODEX_HOME })
+  ctx.commands.codex = fakeAgent(ctx.dir, 'codex', CODEX)
+  return { ...ctx, build: prompt => ctx.run(prompt, { agent: 'codex', model: null }) }
+}
+
+test('a Codex build on another computer’s account learns from that computer that its plan is at a limit, and keeps its files', POSIX, async t => {
+  const { build, repo } = await lentCodex(t)
+  assert.deepEqual(await build('[same]'), { code: 1, signal: null, stderr: '', limit: { window: 'seven_day', resetsAt: '2030-01-01T00:00:00.000Z' } })
+  assert.equal(readFileSync(join(repo, 'half.txt'), 'utf8'), 'half\n')
+  rmSync(join(repo, 'half.txt'))
+  assert.equal((await build('[good]')).limit, null, 'a run that finished asks nothing')
 })
 
 test('a long answer arrives whole through a slow reader', POSIX, async t => {
@@ -622,7 +661,7 @@ test('a run that goes on too long is ended', POSIX, async t => {
 
 test('a runner that starts again ends the agent the last one left behind', POSIX, async t => {
   const { home, dir } = await setup(t)
-  const work = mkdtempSync(join(tmpdir(), 'legan-proxy-'))
+  const work = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proxy-')))
   const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
   mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
   writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: left.pid, started: await startedAt(left.pid) }))
@@ -644,9 +683,9 @@ test('the proxy follows Tailscale going down, coming back and moving', POSIX, as
   await host.check()
   assert.equal(host.reported(), null)
   assert.ok(lines.some(line => /waiting for Tailscale/.test(line)))
-  at = '127.0.0.2'
+  at = '::1'
   await host.check()
-  assert.match(host.reported().address, /^127\.0\.0\.2:/)
+  assert.match(host.reported().address, /^\[::1\]:/)
   assert.equal(changes, 3)
 })
 

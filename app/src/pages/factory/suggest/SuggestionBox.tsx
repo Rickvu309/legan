@@ -5,6 +5,7 @@ import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
 import { otherAddress } from '../../../lib/places/places.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { contentMark } from '../mark.ts'
 import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
 import { decide, undo } from './decide.ts'
 import { NewRecordDialog } from './NewRecordDialog.tsx'
@@ -14,6 +15,8 @@ import { COLLECTION, openCount } from './useSuggestions.ts'
 import './suggest.css'
 
 type Decision = 'accept' | 'reject'
+const askOf = (decision: Decision, { id, record }: FactorySuggestion): DecideAsk => ({ suggestion: id, ...(decision === 'accept' && record && { seen: contentMark(record) }) })
+
 type RowData = { suggestion: FactorySuggestion; title: string; key: string | null; count: number; stale: number }
 
 const fits = ({ count, stale }: RowData) => stale < count
@@ -97,17 +100,17 @@ export function SuggestionBox({ session }: { session: string }) {
   const total = rows.reduce((n, row) => n + row.count, 0)
   if (!rows.length) return note && <p className="fac-sug-note" role="status">{note}</p>
   const away = awayFrom(rows[0]!.suggestion)
-  const every = rows.map(row => ({ suggestion: row.suggestion.id }))
+  const every = (decision: Decision) => press(decision, rows.map(row => askOf(decision, row.suggestion)))
   const scope = `all ${counted(total, 'suggestion', 'suggestions')} in this chat`
   return (
     <section className="fac-sug" aria-label="Suggestions in this chat">
       <header className="fac-sug-head">
         <Button kind="ghost" size="sm" className="fac-sug-fold" aria-expanded={!folded} onClick={() => setFolded(now => !now)}>
-          <Icon name="chevronDown" size={12} />{counted(total, 'suggestion', 'suggestions')} in this chat
+          <Icon name="chevronDown" size={12} />{counted(total, 'suggestion', 'suggestions')}
         </Button>
         {away && <Button size="sm" to={away}>Open in the Factory</Button>}
-        {!away && <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void press('reject', every)}>Reject all</Button>}
-        {!away && rows.some(fits) && <Button size="sm" disabled={busy} aria-label={`Accept ${scope}`} onClick={() => void press('accept', every)}>Accept all</Button>}
+        {!away && <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void every('reject')}>Reject all</Button>}
+        {!away && rows.some(fits) && <Button size="sm" disabled={busy} aria-label={`Accept ${scope}`} onClick={() => void every('accept')}>Accept all</Button>}
       </header>
       {!folded && <ul className="fac-sug-rows">{rows.map(row => <Row key={row.suggestion.id} row={row} busy={busy} press={press} />)}</ul>}
       {note && <p className="fac-sug-note" role="status">{note}</p>}
@@ -122,12 +125,12 @@ function awayFrom({ kind, project }: FactorySuggestion): string | null {
 
 function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decision: Decision, items: DecideAsk[]) => Promise<void> }) {
   const { suggestion, title, key, count, stale } = row
-  const { kind, id } = suggestion
-  const one = [{ suggestion: id }]
+  const { kind } = suggestion
+  const choose = (decision: Decision) => void press(decision, [askOf(decision, suggestion)])
   const what = key ? `${counted(count, 'change', 'changes')} to ${title}` : `new ${KINDS[kind].name.toLowerCase()} ${title}`
   const away = awayFrom(suggestion)
   const to = key ? recordPath(kind, key) : away
-  const open = () => to ? navigate(to) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); void press(decision, one) }} />)
+  const open = () => to ? navigate(to) : openDialog(close => <NewRecordDialog suggestion={suggestion} close={close} decide={decision => { close(); choose(decision) }} />)
   return (
     <li className="fac-sug-row">
       <Button kind="ghost" className="fac-sug-open" onClick={open} title={title}>
@@ -136,8 +139,8 @@ function Row({ row, busy, press }: { row: RowData; busy: boolean; press: (decisi
         <span className="fac-sug-count">{!key ? <>New<span className="sr-only"> {KINDS[kind].name.toLowerCase()}</span></> : stale === count ? 'Outdated' : stale ? `${stale} of ${count} outdated` : <>{count}<span className="sr-only"> {plural.select(count) === 'one' ? 'change' : 'changes'}</span></>}</span>
       </Button>
       {!away && <span className="fac-sug-acts">
-        <IconButton size="sm" icon="close" label={`Reject ${what}`} disabled={busy} onClick={() => void press('reject', one)} />
-        {fits(row) && <IconButton size="sm" icon="check" label={`Accept ${what}`} disabled={busy} onClick={() => void press('accept', one)} />}
+        <IconButton size="sm" icon="close" label={`Reject ${what}`} disabled={busy} onClick={() => choose('reject')} />
+        {fits(row) && <IconButton size="sm" icon="check" label={`Accept ${what}`} disabled={busy} onClick={() => choose('accept')} />}
       </span>}
     </li>
   )

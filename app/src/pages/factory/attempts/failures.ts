@@ -1,8 +1,11 @@
-import type { WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
+import type { PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
+import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
+import { NOT_OPEN } from '../target/notOpen.ts'
 import { explainBlock, type Fix, type TargetNames, type TargetReason } from '../target/target.ts'
+import { stoppedByServer } from './stops.ts'
 
-type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'error' | 'target' | 'repository'>
+type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'target' | 'repository'>
 
 export type Failure = { title: string; text: string; command?: string; action?: NonNullable<Fix['action']>; about: string; blocks?: TargetReason }
 
@@ -13,6 +16,7 @@ const BUILD_ONLY: Record<string, Words> = {
     title: `${n.computer} couldn’t get the latest code of ${n.folder}`,
     text: /no longer has a branch/.test(error) ? error : `Git on ${n.computer} can’t reach the remote, or isn’t signed in to an account that can read it. Check that git fetch works in the repository’s folder, then build again.`,
   }),
+  install_failed: (n, error) => ({ title: `The install command failed on ${n.computer}`, text: error || 'No agent started. Correct the command on that computer, then build again.' }),
   commit_missing: n => ({ title: `The attempt this one builds on isn’t on ${n.computer} any more`, text: 'Build again. The next attempt starts from the default branch, with the earlier report.' }),
   no_changes: () => ({ title: 'The agent finished without changing a file', text: 'Say in the work order what should change, then build again.' }),
   timed_out: () => ({ title: 'The build ran out of time', text: 'Split the work order into smaller ones, or build again.' }),
@@ -29,20 +33,28 @@ const LOST: Words = n => ({
 })
 const NOT_REACHED: Words = n => ({ title: `Lost contact with ${n.computer}`, text: `Legan kept everything it had sent. Check that ${n.computer} is on, then build again.` })
 
+const WINDOWS: Partial<Record<string, string>> = { five_hour: 'five-hour ', seven_day: 'weekly ', seven_day_opus: 'weekly Opus ', seven_day_sonnet: 'weekly Sonnet ' }
+
+const atLimit = ({ window, resetsAt }: PlanLimit, error: string) => ({
+  title: `Stopped at your plan’s ${WINDOWS[window ?? ''] ?? ''}limit`,
+  text: [resetsAt && `${Date.parse(resetsAt) > Date.now() ? 'It resets' : 'It was due to reset'} ${whenText(resetsAt, { mid: true })}.`, error].filter(Boolean).join(' ') || 'Build again once it resets.',
+})
+
 const UNKNOWN = 'The build failed'
 const LINE = 160
 
 const withoutStop = (sentence: string) => sentence.replace(/\.$/, '')
 
-export function failureOf({ state, reason, error, target, repository }: Attempt): Failure | null {
+export function failureOf({ state, reason, limit, error, target, repository }: Attempt): Failure | null {
   if (state !== 'failed' && state !== 'lost') return null
   const names = {
     computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), folder: repository.split('/').at(-1) || repository,
   }
-  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' ? target.accountMachine : target.machine
+  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' ? target.accountMachine : target.machine
   const unknown = { title: UNKNOWN, text: error?.trim() || 'Legan has no reason for it. Build again.', about }
   if (state === 'lost') return { ...LOST(names, ''), about, blocks: 'machine_offline' }
   if (!reason) return unknown
+  if (reason === 'plan_limit') return { ...atLimit(limit ?? {}, error?.trim() ?? ''), about }
   if (reason === 'machine_revoked' && target.accountMachine !== target.machine) return { ...unknown, title: 'A computer this build used was removed from Legan' }
   if (reason === 'machine_offline') return { ...NOT_REACHED(names, ''), about, blocks: 'machine_offline' }
   if (reason === 'repo_unsupported') return { title: `${names.folder} on ${names.computer} isn’t a repository Legan can build`, text: error?.trim() || 'Choose another repository, then build again.', about }
@@ -66,6 +78,7 @@ export function reasonOf(attempt: Attempt): string {
 export function stoppedLine({ state, reason, target }: Pick<WorkAttempt, 'state' | 'reason' | 'target'>, { began, byYou }: { began: boolean; byYou: boolean }): string | null {
   if (state !== 'stopped') return null
   if (reason === 'factory_off') return 'This build stopped because the software factory was turned off. Build again when you’re ready.'
-  if (!byYou) return 'This build stopped before it finished. Build again when you’re ready.'
+  if (reason === 'build_not_open') return `This build stopped before it started. ${NOT_OPEN}`
+  if (!byYou || stoppedByServer({ reason })) return 'This build stopped before it finished. Build again when you’re ready.'
   return began ? `You stopped this build. What it had written is kept on ${target.machineName}.` : 'You stopped this build before it started, so nothing was written.'
 }

@@ -108,6 +108,7 @@ export const SenderLongAddress: Story = {
   render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteEmail /></div>,
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByText((_, el) => !!el?.classList.contains('setlist-label') && el.textContent === LONG_SENDER)
+    await expect(within(canvasElement).getByRole('region', { name: 'Allowed senders' })).toHaveTextContent('Add only your own addresses. Work from these runs on your AI plan.')
   },
 }
 

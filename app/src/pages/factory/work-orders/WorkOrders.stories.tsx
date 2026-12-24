@@ -37,7 +37,7 @@ const phone = (story: string): Story => {
 const field = (canvas: HTMLElement, name: string) => within(canvas).findByRole('textbox', { name })
 const current = () => getState().workOrders!.find(one => one.key === 'WO-1')!
 
-const STAGES: WorkOrderStage[] = ['draft', 'ready', 'queued', 'running', 'needs_input', 'failed', 'review', 'changes_requested', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'canceled']
+const STAGES: WorkOrderStage[] = ['draft', 'ready', 'queued', 'running', 'needs_input', 'failed', 'review', 'changes_requested', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'closed', 'canceled']
 
 export const List: Story = {
   ...page(LIST, { setup: () => { startOver(); for (const stage of STAGES) addOrder(stage); addOrder('failed', {}, 'stopped'); addOrder('failed', { title: LONG }, 'lost'); update({ factoryViews: { workOrders: { invoices: { now: { ...DEFAULT_VIEW, group: 'stage' } } } } }) } }),
@@ -183,6 +183,18 @@ export const NewerRevision: Story = {
   },
 }
 
+const shutBuild = (name: string, says: string, change: () => void): Story => ({
+  ...page('/work-order/WO-1', { setup: () => { startOver(); addOrder('ready'); change() } }),
+  name,
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await expect(next.getByRole('button', { name: 'Build' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(next.getByText(says)).toBeVisible()
+  },
+})
+export const ArchivedReady: Story = shutBuild('An archived work order is restored before it is built', 'WO-1 is archived. Restore it before you build it.', () => update(s => ({ workOrders: s.workOrders!.map(one => ({ ...one, archivedAt: '2027-01-13T03:00:00.000Z' })) })))
+export const ProjectDeleted: Story = shutBuild('Nothing is built in a deleted project', 'This project was deleted, so nothing can be built in it.', () => update(s => ({ projects: s.projects.filter(one => one.id !== s.workOrders![0]!.project) })))
+
 export const NewerRevisionOpen: Story = {
   ...page('/work-order/WO-1', { setup: () => { startOver(); addOrder('ready'); addNewerRevision() } }),
   play: async ({ canvasElement }) => {
@@ -216,6 +228,17 @@ export const Composer: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /kestrel\/client-portal/ }))
   },
 }
+export const ComposerNoRepository: Story = {
+  ...page(LIST, { setup: () => { startOver(); update({ computers: [] }) } }),
+  name: 'With no repository, the menu copies a command that installs the packages first',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New work order' }))[0]!)
+    const dialog = within(await screen.findByRole('dialog', { name: 'New work order' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Repository' }))
+    const copy = await screen.findByRole('menuitem', { name: /repo add \. --online-check "npm ci" --check "npm test"/ })
+    await expect(copy).toHaveTextContent('Copy the command')
+  },
+}
 export const ComposerOnAPhone: Story = { ...phone('composer') }
 
 export const CreateOne: Story = {
@@ -225,7 +248,7 @@ export const CreateOne: Story = {
     const dialog = within(screen.getByRole('dialog', { name: 'New work order' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
     await waitFor(() => expect(screen.getByText('WO-1 created')).toBeVisible())
-    await expect(current().criteria.map(one => one.id)).toEqual(['c1', 'c2', 'c4'])
+    await expect(current().criteria.map(one => one.id)).toEqual(['c1-rqm-1', 'c2-rqm-1', 'c4-rqm-1'])
     await expect(current().pins?.blueprint).toEqual({ id: 'bpr-1', revision: 2 })
   },
 }

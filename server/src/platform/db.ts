@@ -37,6 +37,10 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   const connectionTimeoutMillis = options.connectMs ?? CONNECT_MS
   const pool = new pg.Pool({ connectionString: url.reveal(), max: resolvePoolMax(options.max), connectionTimeoutMillis })
   pool.on('error', error => log.warn('db.idle_client_error', { error: error.message }))
+  const lostClients = new WeakMap<pg.ClientBase, Error>()
+  pool.on('connect', client => client.on('error', error => {
+    if (!lostClients.has(client)) lostClients.set(client, error)
+  }))
 
   const listeners = new Set<() => Promise<void>>()
   let closed = false
@@ -146,11 +150,23 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
     async tx(fn) {
       const client = await pool.connect()
       const hooks: Array<() => void> = []
-      let broken: unknown
+      let unusable: Error | undefined
+      let failed: unknown
+      const query: Queryable['query'] = async (sql, params) => {
+        try {
+          return await run(client, sql, params)
+        } catch (error) {
+          failed ??= error
+          throw error
+        }
+      }
       try {
         await client.query('begin')
-        const result = await fn({ query: (sql, params) => run(client, sql, params), afterCommit: hook => void hooks.push(hook) })
-        await client.query('commit')
+        const result = await fn({ query, afterCommit: hook => void hooks.push(hook) })
+        const gone = lostClients.get(client)
+        if (gone) throw gone
+        const { command } = await client.query('commit')
+        if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })
         for (const hook of hooks) {
           try {
             hook()
@@ -163,11 +179,13 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         try {
           await client.query('rollback')
         } catch (rollbackError) {
-          broken = rollbackError
+          unusable = rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError))
         }
         throw error
       } finally {
-        client.release(broken instanceof Error ? broken : undefined)
+        unusable = lostClients.get(client) ?? unusable
+        if (unusable) log.warn('db.client_lost', { error: unusable.message })
+        client.release(unusable)
       }
     },
     async ping() {

@@ -1,4 +1,40 @@
 sign-in
+url /workspace
+drawn
+see Get started
+find link ~Second kitchen: client memo
+find link ~Second kitchen: board deck
+server documents has Second kitchen: board deck
+shot get-started
+click link ~Second kitchen: client memo
+url /document/sample-memo
+drawn
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as Word
+see-download docx
+go /document/sample-deck
+drawn
+click button Document options
+click menuitem Download
+click menuitem Download as PowerPoint
+see-download pptx
+click button Document options
+click menuitem Delete
+find alertdialog ~Second kitchen: board deck
+click button Delete sample
+see Sample deleted
+server documents has no Second kitchen: board deck
+reload
+drawn
+go /documents/recently-deleted
+drawn
+see-no Second kitchen: board deck
+go /workspace
+drawn
+find link ~Second kitchen: client memo
+see-no Second kitchen: board deck
 go /person/mv
 drawn
 see-no Ho Chi Minh City

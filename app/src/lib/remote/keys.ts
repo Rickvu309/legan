@@ -73,6 +73,7 @@ export const SYNCED: SyncedKinds = {
   guidanceNotes: 'records',
   workDeliveries: 'records',
   agentAccounts: 'records',
+  hubs: 'records',
   factoryPhases: 'records',
   factoryComments: 'records',
   factorySuggestions: 'records',
@@ -87,7 +88,7 @@ export const SYNCED: SyncedKinds = {
 export type Mirror<K extends keyof SyncedValues> = { collection: string; id: string; fields: readonly (keyof SyncedValues[K] & string)[] }
 
 export const MIRRORS: { [K in keyof SyncedValues]?: Mirror<K> } = {
-  computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models'] },
+  computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models', 'machine', 'routes'] },
 }
 
 export const FOLDS: Partial<Record<keyof SyncedKinds, string>> = {
@@ -106,6 +107,12 @@ export const DERIVED: Record<string, Derived> = {
 
 export const STRICT: Partial<Record<string, readonly string[]>> = {
   documents: ['body', 'slides', 'design'],
+}
+
+export const ASKED: Partial<Record<string, readonly string[]>> = {
+  issues: ['title', 'status', 'description', 'priority', 'assignee'],
+  projects: ['name', 'status'],
+  documents: ['title', 'status'],
 }
 
 export const VALUES = 'storeValues'

@@ -16,13 +16,15 @@ const CODE = /\.(ts|mts|cts|js|mjs|cjs)$/
 
 const OWNED_PATHS: Record<string, readonly string[]> = {
   identity: ['/auth'],
-  workspace: ['/sync'],
+  workspace: ['/issues', '/sync'],
   files: ['/files'],
-  machines: ['/machines', '/runner/accounts', '/runner/grants', '/runner/me', '/runner/pair', '/runner/poll'],
+  machines: ['/machines', '/runner/accounts', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
   decks: ['/decks'],
   documents: ['/documents'],
   factory: ['/factory'],
+  needs: ['/needs'],
+  bot: ['/bot'],
   channels: ['/channels'],
 }
 

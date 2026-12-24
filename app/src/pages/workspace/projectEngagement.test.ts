@@ -77,3 +77,8 @@ test('a linked document its team keeps from Legan is still listed, but does not 
   assert.equal(reads, 1)
   assert.deepEqual(deliverables.map(d => d.id), ['report'])
 })
+
+test('a sample is never a result or a source of a project', () => {
+  const samples = [doc('sample-memo', 'p', { sample: true }), doc('sample-deck', null, { sample: true })]
+  assert.deepEqual(engagement({ id: 'p', resources: ['sample-deck'] }, samples, [], access), { deliverables: [], work: [], sources: [], reads: 0 })
+})

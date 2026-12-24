@@ -5,7 +5,11 @@ import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 export const TOKEN_SHAPE: RegExp = /^\d{3,20}:[A-Za-z0-9_-]{20,100}$/
 export const HOOK_PATTERN: RegExp = /^[A-Za-z0-9_-]{32}$/
 const CONNECT_TIMEOUT_MS = 10_000
-export const COMMANDS: ReadonlyArray<{ command: string; description: string }> = [{ command: 'new', description: 'Start a new task' }]
+export const COMMANDS: ReadonlyArray<{ command: string; description: string }> = [
+  { command: 'new', description: 'Start a new task' },
+  { command: 'now', description: 'See what is going on' },
+  { command: 'stop', description: 'Stop what you started here' },
+]
 
 export type TelegramBot = {
   username: string
@@ -39,7 +43,7 @@ type BotRow = {
 export type Bots = {
   state(accountId: AccountId): Promise<TelegramState>
   connect(accountId: AccountId, token: string): Promise<TelegramBot>
-  disconnect(accountId: AccountId): Promise<boolean>
+  disconnect(accountId: AccountId): Promise<'told' | 'not_told' | null>
   byHook(hookId: string): Promise<Hook | null>
   own(accountId: AccountId): Promise<OwnBot | null>
 }
@@ -90,16 +94,18 @@ export function createBots(platform: Platform): Bots {
   const api = (token: string, timeoutMs?: number) => telegramApi(c.telegramApiUrl, token, timeoutMs)
   const hookUrl = (hookId: string) => `${platform.config.siteOrigin}/api/channels/telegram/hook/${hookId}`
 
-  async function retire(k: Uint8Array, row: BotRow, why: string): Promise<void> {
+  async function retire(k: Uint8Array, row: BotRow, why: string): Promise<boolean> {
     const token = tokenOf(k, row)
     if (!token) {
       log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why, reason: 'token_unreadable' })
-      return
+      return false
     }
     try {
       await api(token, CONNECT_TIMEOUT_MS).deleteWebhook()
+      return true
     } catch (error) {
       log.warn('channels.telegram_retire_failed', { botId: row.bot_id, why, status: error instanceof TelegramError ? error.status : null })
+      return false
     }
   }
 
@@ -177,12 +183,12 @@ export function createBots(platform: Platform): Bots {
       return db.tx(async tx => {
         await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(accountId)])
         const row = (await tx.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])).rows[0]
-        if (!row) return false
-        if (k) await retire(k, row, 'disconnected')
-        else log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why: 'disconnected', reason: 'no_key' })
+        if (!row) return null
+        const told = k !== null && (await retire(k, row, 'disconnected'))
+        if (!k) log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why: 'disconnected', reason: 'no_key' })
         await tx.query('delete from channels_telegram_bots where account_id = $1', [accountId])
         log.info('channels.telegram_disconnected', { accountId, botId: row.bot_id })
-        return true
+        return told ? 'told' : 'not_told'
       })
     },
 

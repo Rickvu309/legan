@@ -1,0 +1,570 @@
+import assert from 'node:assert/strict'
+import { createHash, randomBytes } from 'node:crypto'
+import { test, type TestContext } from 'node:test'
+import type { Hub, HubReport, HubWanted } from '../../../../shared/index.ts'
+import type { AccountId, MachineId, Module } from '../../platform/index.ts'
+import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
+
+const HUB_AT = '100.64.0.9:47820'
+const LAPTOP_AT = '100.64.0.7'
+const HASH = 'a'.repeat(64)
+const OTHER_HASH = 'b'.repeat(64)
+
+const report = (over: Partial<HubReport> = {}): HubReport => ({
+  address: HUB_AT,
+  version: '0.2.40',
+  accounts: [{ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }],
+  callers: [],
+  ...over,
+})
+
+type Paired = { token: string; machineId: MachineId }
+type Told = { commands: unknown[]; hub?: string }
+type Reply = { status: number; code: string | undefined; message: string | undefined; body: unknown }
+
+const by = (machine: Paired) => ({ authorization: `Bearer ${machine.token}` })
+
+const refused = async (res: Promise<Reply>, code: string, words: RegExp) => {
+  const { status, code: got, message } = await res
+  assert.ok(status >= 400 && status < 500, `${status}`)
+  assert.equal(got, code)
+  assert.match(message ?? '', words)
+}
+
+async function until(check: () => Promise<boolean> | boolean, label: string) {
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 10))) if (await check()) return
+  throw new Error(`Timed out waiting for ${label}`)
+}
+
+async function setup(t: TestContext, options: TestPlatformOptions = { hub: { mode: 'on' } }) {
+  let handle: MachinesHandle | undefined
+  let records: WorkspaceHandle | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: NO_MIGRATIONS,
+    start(_platform, use) {
+      handle = use(machines)
+      records = use(workspace)
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, machines, probe], options)
+  t.after(() => platform.close())
+  if (!handle || !records) throw new Error('machines did not start')
+  const [computers, workspaceHandle] = [handle, records]
+  setPollHold(platform, 0)
+
+  const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown): Promise<Reply> => {
+    const res = await app.request(`/api${path}`, { method, headers: { ...headers, ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) })
+    const text = await res.text()
+    const parsed: unknown = text ? JSON.parse(text) : null
+    const error = (parsed as { error?: { code: string; message: string } } | null)?.error
+    return { status: res.status, code: error?.code, message: error?.message, body: parsed }
+  }
+  const pair = async (accountId: AccountId, name: string, os = 'Linux'): Promise<Paired> => {
+    const { code } = await computers.createPairingCode(accountId)
+    return (await send('POST', '/runner/pair', {}, { code, name, os })).body as Paired
+  }
+  const poll = async (machine: Paired, hub?: unknown): Promise<Told> => {
+    const res = await send('POST', '/runner/poll', by(machine), { agents: [], running: [], version: LATEST_RUNNER_VERSION, ...(hub !== undefined && { hub }) })
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    return res.body as Told
+  }
+  const owner = await testSignIn(app, platform)
+  const laptop = await pair(owner.accountId, 'Laptop')
+  const desktop = await pair(owner.accountId, 'Desktop')
+  const wanted = async (machine: Paired) => {
+    const res = await send('GET', '/runner/hub', by(machine))
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    return res.body as HubWanted
+  }
+  const settled = async (machine: Paired, state: HubReport | null) => poll(machine, { rev: (await wanted(machine)).rev, state })
+  const awake = async () => {
+    await poll(laptop, { rev: null, state: null })
+    await poll(desktop, { rev: null, state: report() })
+  }
+  const press = (caller: { machineId: string } = laptop, hub: { machineId: string } = desktop, headers = owner.headers) => send('PUT', `/machines/${caller.machineId}/hub`, headers, { hub: hub.machineId })
+  const stop = (caller: Paired = laptop, headers = owner.headers) => send('DELETE', `/machines/${caller.machineId}/hub`, headers)
+  const offer = (machine: Paired, body: object) => send('POST', '/runner/hub/offer', by(machine), body)
+  const answer = (machine: Paired, body: object) => send('POST', '/runner/hub/answer', by(machine), body)
+  const asked = async (caller = laptop, hub = desktop) => {
+    const res = await press(caller, hub)
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    return (res.body as { join: { id: string } }).join.id
+  }
+  const joined = async () => {
+    const id = await asked()
+    assert.equal((await offer(laptop, { join: id, hash: HASH, address: LAPTOP_AT })).status, 200)
+    assert.equal((await answer(desktop, { join: id, joined: true })).status, 200)
+    return id
+  }
+  const rows = async (account = owner.accountId) => (await workspaceHandle.snapshot(account)).records.filter(r => r.collection === 'hubs')
+  const shown = async () => (await rows()).map(r => ({ ...(r.data as Omit<Hub, 'id'>), id: r.id }))
+  const only = async () => {
+    const all = await shown()
+    assert.equal(all.length, 1, JSON.stringify(all))
+    return all[0]!
+  }
+  const hold = async (machine: Paired, rev: string, state: HubReport | null) => {
+    setPollHold(platform, 20_000)
+    const waiting = poll(machine, { rev, state })
+    let done = false
+    void waiting.then(() => (done = true), () => (done = true))
+    const heard = async () => (await platform.db.query("select 1 from pg_stat_activity where datname = current_database() and query = 'listen machines_revoked'")).rowCount === 1
+    await until(heard, 'the server to listen')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(done, false, 'the poll is held')
+    return { told: waiting }
+  }
+  const dump = async () => {
+    const { rows: tables } = await platform.db.query<{ name: string }>("select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")
+    const all = await Promise.all(tables.map(async ({ name }) => (await platform.db.query<{ row: string }>(`select x::text as row from ${name} x`)).rows.map(r => r.row).join('\n')))
+    return `${all.join('\n')}\n${platform.logs.map(line => JSON.stringify(line)).join('\n')}`
+  }
+  const use = (hub: TestPlatformOptions['hub']) => void Object.assign(platform.config.hub, hub)
+  return { app, platform, computers, workspaceHandle, send, by, pair, poll, owner, laptop, desktop, wanted, settled, awake, press, stop, offer, answer, asked, joined, rows, shown, only, hold, dump, use }
+}
+
+test('one press is asked, offered and joined, and every call may arrive twice', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop } = ctx
+  await ctx.awake()
+  assert.equal(JSON.stringify((await ctx.wanted(laptop)).join), 'null')
+
+  const first = await ctx.press()
+  assert.equal(first.status, 200)
+  const id = await ctx.asked()
+  assert.deepEqual((await ctx.press()).body, first.body)
+  assert.deepEqual((await ctx.wanted(laptop)).join, { id, hub: { name: 'Desktop', address: HUB_AT }, state: 'asked', hash: null })
+  assert.deepEqual((await ctx.wanted(desktop)).callers, [])
+  assert.deepEqual((await ctx.only()).callers, [{ join: id, machine: laptop.machineId, name: 'Laptop', state: 'asked', refusal: null, lastUsedAt: null }])
+
+  const offer = { join: id, hash: HASH, address: LAPTOP_AT }
+  for (let i = 0; i < 2; i++) assert.deepEqual((await ctx.offer(laptop, offer)).body, { join: id, state: 'offered' })
+  assert.deepEqual((await ctx.wanted(desktop)).callers, [{ join: id, name: 'Laptop', hash: HASH, address: LAPTOP_AT, state: 'offered' }])
+  assert.equal((await ctx.wanted(desktop)).join, null)
+  assert.equal((await ctx.wanted(laptop)).join?.state, 'offered')
+
+  for (let i = 0; i < 2; i++) assert.deepEqual((await ctx.answer(desktop, { join: id, joined: true })).body, { join: id, state: 'joined' })
+  assert.equal((await ctx.wanted(laptop)).join?.state, 'joined')
+  assert.deepEqual((await ctx.offer(laptop, offer)).body, { join: id, state: 'joined' })
+  assert.equal((await ctx.only()).callers[0]?.state, 'joined')
+})
+
+test('a computer that lost its key offers a new one, and the hub checks it again', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const id = await ctx.joined()
+  assert.deepEqual((await ctx.offer(ctx.laptop, { join: id, hash: OTHER_HASH, address: LAPTOP_AT })).body, { join: id, state: 'offered' })
+  assert.equal((await ctx.wanted(ctx.desktop)).callers[0]?.hash, OTHER_HASH)
+})
+
+test('a late second delivery of an old offer is seen by the computer it came from, and by the hub', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop } = ctx
+  await ctx.awake()
+  const id = await ctx.joined()
+  await ctx.offer(laptop, { join: id, hash: OTHER_HASH, address: LAPTOP_AT })
+  await ctx.answer(desktop, { join: id, joined: true })
+  const { rev, join: own } = await ctx.wanted(laptop)
+  assert.deepEqual([own?.state, own?.hash], ['joined', OTHER_HASH])
+  assert.equal((await ctx.wanted(desktop)).callers[0]?.state, 'joined')
+
+  const held = await ctx.hold(laptop, rev, null)
+  await ctx.offer(laptop, { join: id, hash: HASH, address: LAPTOP_AT })
+  assert.equal((await held.told).hub, (await ctx.wanted(laptop)).rev)
+  await ctx.answer(desktop, { join: id, joined: true })
+  const after = await ctx.wanted(laptop)
+  assert.deepEqual([after.join?.state, after.join?.hash], ['joined', HASH])
+  assert.notEqual(after.rev, rev)
+})
+
+test('a press after the hub turned the computer away starts again, and one that the hub still lets in stays', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const id = await ctx.joined()
+  const hears = (refusal: 'other_device' | null) => ctx.poll(ctx.desktop, { rev: null, state: report({ callers: [{ join: id, lastUsedAt: null, refused: refusal }] }) })
+  await hears(null)
+  assert.equal(await ctx.asked(), id)
+  await hears('other_device')
+  const again = await ctx.asked()
+  assert.notEqual(again, id)
+  const [caller, ...others] = (await ctx.only()).callers
+  assert.deepEqual([caller?.join, caller?.state, caller?.refusal, others.length], [again, 'asked', null, 0])
+})
+
+test('a change that waits for a hub never holds the workspace meanwhile', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop, owner, platform, computers } = ctx
+  await ctx.awake()
+  await ctx.joined()
+  const studio = await ctx.pair(owner.accountId, 'Studio')
+  await ctx.poll(studio, { rev: null, state: report({ address: '100.64.0.11:47820' }) })
+  const workspaceKey = "hashtextextended('workspace:' || $1, 0)"
+  computers.onChange(async tx => void (await tx.query(`select pg_advisory_xact_lock(${workspaceKey})`, [owner.accountId])))
+
+  const whileHeld = async (hub: Paired, change: () => Promise<unknown>) => {
+    let changing: Promise<unknown> | undefined
+    await platform.db.tx(async tx => {
+      await tx.query('select 1 from machines_hubs where machine_id = $1 for update', [hub.machineId])
+      changing = change()
+      changing.catch(() => {})
+      await until(async () => (await platform.db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rowCount === 1, 'the change to wait')
+      const { rows } = await tx.query<{ free: boolean }>(`select pg_try_advisory_xact_lock(${workspaceKey}) as free`, [owner.accountId])
+      assert.equal(rows[0]?.free, true)
+    })
+    return changing
+  }
+  for (const [from, to] of [[desktop, studio], [studio, desktop]] as const) {
+    await whileHeld(from, () => ctx.asked(laptop, to))
+    await whileHeld(to, () => ctx.asked(laptop, from))
+    await ctx.asked(laptop, to)
+  }
+  await ctx.asked(studio, desktop)
+  await whileHeld(desktop, () => computers.revoke(owner.accountId, studio.machineId))
+  assert.deepEqual((await ctx.only()).callers.map(caller => caller.machine), [laptop.machineId])
+})
+
+test('after the listener comes back, one question answers for every computer that waits', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop, owner, platform } = ctx
+  await ctx.awake()
+  await ctx.joined()
+  const third = await ctx.pair(owner.accountId, 'Tablet')
+  await ctx.poll(third, { rev: null, state: null })
+  const held = []
+  for (const [machine, state] of [[laptop, null], [desktop, report()], [third, null]] as const) held.push(await ctx.hold(machine, (await ctx.wanted(machine)).rev, state))
+
+  const asked: string[] = []
+  const real = platform.db.query
+  platform.db.query = ((sql: string, params?: unknown[]) => (asked.push(sql), real(sql, params))) as typeof real
+  t.after(() => { platform.db.query = real })
+  await real('delete from machines_hub_joins')
+  await real("select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and query = 'listen machines_revoked'")
+  for (const [i, machine] of [laptop, desktop].entries()) assert.equal((await held[i]!.told).hub, (await ctx.wanted(machine)).rev)
+  assert.equal(asked.filter(sql => /machines_hub_joins/.test(sql) && !sql.startsWith('delete')).length - 2, 1)
+})
+
+test('either end refuses with a reason from the list, the first refusal stays, and a new press starts again', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop } = ctx
+  await ctx.awake()
+  const byCaller = await ctx.asked()
+  for (let i = 0; i < 2; i++) assert.deepEqual((await ctx.answer(laptop, { join: byCaller, refused: 'tailscale_off' })).body, { join: byCaller, state: 'refused' })
+  assert.equal((await ctx.answer(desktop, { join: byCaller, refused: 'other_user' })).status, 200)
+  assert.deepEqual((await ctx.only()).callers[0]?.refusal, { by: 'caller', reason: 'tailscale_off' })
+  assert.equal((await ctx.wanted(laptop)).join?.state, 'refused')
+  assert.equal((await ctx.offer(laptop, { join: byCaller, hash: HASH, address: LAPTOP_AT })).code, 'hub_join_refused')
+
+  const again = await ctx.asked()
+  assert.notEqual(again, byCaller)
+  assert.equal((await ctx.answer(laptop, { join: byCaller, refused: 'tagged' })).code, 'hub_join_gone')
+  await ctx.offer(laptop, { join: again, hash: HASH, address: LAPTOP_AT })
+  assert.equal((await ctx.answer(desktop, { join: again, refused: 'other_user' })).status, 200)
+  assert.deepEqual((await ctx.only()).callers[0]?.refusal, { by: 'hub', reason: 'other_user' })
+  assert.deepEqual((await ctx.wanted(desktop)).callers, [])
+  assert.equal((await ctx.answer(desktop, { join: again, joined: true })).code, 'hub_join_refused')
+  assert.equal((await ctx.answer(desktop, { join: again, refused: 'I just don’t like it' })).status, 400)
+
+  await ctx.joined()
+  const { join: own } = await ctx.wanted(laptop)
+  assert.equal((await ctx.answer(desktop, { join: own?.id, refused: 'removed_on_hub' })).status, 200)
+  assert.deepEqual((await ctx.wanted(desktop)).callers, [])
+  assert.deepEqual((await ctx.only()).callers[0]?.refusal, { by: 'hub', reason: 'removed_on_hub' })
+})
+
+test('calls in the wrong order, and calls from a computer that is not part of the join, change nothing', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop } = ctx
+  await ctx.awake()
+  const third = await ctx.pair(ctx.owner.accountId, 'Studio')
+  const stranger = await testSignIn(ctx.app, ctx.platform)
+  const theirs = await ctx.pair(stranger.accountId, 'Theirs')
+  const id = await ctx.asked()
+  const offer = { join: id, hash: HASH, address: LAPTOP_AT }
+
+  assert.equal((await ctx.answer(desktop, { join: id, joined: true })).code, 'hub_not_offered')
+  for (const machine of [third, theirs, desktop]) assert.equal((await ctx.offer(machine, offer)).code, 'hub_join_gone')
+  for (const machine of [third, theirs]) {
+    assert.equal((await ctx.answer(machine, { join: id, joined: true })).code, 'hub_join_gone')
+    assert.equal((await ctx.answer(machine, { join: id, refused: 'tagged' })).code, 'hub_join_gone')
+    const { callers, join: own } = await ctx.wanted(machine)
+    assert.deepEqual([callers, own], [[], null])
+  }
+  assert.equal((await ctx.wanted(laptop)).join?.state, 'asked')
+
+  await ctx.offer(laptop, offer)
+  assert.equal((await ctx.answer(laptop, { join: id, joined: true })).code, 'hub_only')
+  assert.equal((await ctx.wanted(laptop)).join?.state, 'offered')
+  assert.equal((await ctx.send('GET', '/runner/hub', {})).status, 401)
+  assert.equal((await ctx.send('POST', '/runner/hub/offer', ctx.owner.headers, offer)).status, 401)
+})
+
+test('a computer that can’t take part is refused with its own code and a sentence that names it', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop, owner } = ctx
+  await refused(ctx.press(), 'computer_too_old', /Laptop.*update/i)
+  await ctx.poll(laptop, { rev: null, state: null })
+  await refused(ctx.press(), 'computer_too_old', /Desktop.*update/i)
+  await ctx.poll(desktop, { rev: null, state: null })
+  await refused(ctx.press(), 'hub_off', /Desktop/)
+  await ctx.poll(desktop, { rev: null, state: report() })
+
+  const windows = await ctx.pair(owner.accountId, 'Office PC', 'Windows 11')
+  await ctx.poll(windows, { rev: null, state: report() })
+  await refused(ctx.press(laptop, windows), 'windows_hub', /Office PC.*Windows/)
+  assert.equal((await ctx.press(windows, desktop)).status, 200)
+
+  const stranger = await testSignIn(ctx.app, ctx.platform)
+  const theirs = await ctx.pair(stranger.accountId, 'Theirs')
+  await ctx.poll(theirs, { rev: null, state: report() })
+  await refused(ctx.press(laptop, theirs), 'computer_not_found', /account/)
+  await refused(ctx.press(theirs, desktop), 'computer_not_found', /account/)
+  await refused(ctx.press(laptop, desktop, stranger.headers), 'computer_not_found', /account/)
+  await refused(ctx.press(laptop, { machineId: 'desktop' }), 'computer_not_found', /account/)
+  assert.equal((await ctx.stop(laptop, stranger.headers)).code, 'computer_not_found')
+
+  for (const machine of [laptop, desktop]) {
+    await ctx.computers.setPaused(owner.accountId, machine.machineId, true)
+    await refused(ctx.press(), 'computer_paused', /paused/)
+    await ctx.computers.setPaused(owner.accountId, machine.machineId, false)
+  }
+  await ctx.computers.revoke(owner.accountId, desktop.machineId)
+  await refused(ctx.press(), 'computer_removed', /Desktop was removed/)
+  assert.deepEqual((await ctx.wanted(laptop)).join, null)
+})
+
+test('a pause refuses a new join and keeps the one that is there', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  await ctx.joined()
+  await ctx.computers.setPaused(ctx.owner.accountId, ctx.desktop.machineId, true)
+  assert.equal((await ctx.wanted(ctx.desktop)).callers.length, 1)
+  assert.equal((await ctx.wanted(ctx.laptop)).join?.state, 'joined')
+})
+
+test('a key in a wrong field is refused, and no table, log or answer holds it', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop } = ctx
+  await ctx.awake()
+  const id = await ctx.asked()
+  const key = `lgh_${randomBytes(32).toString('base64url')}`
+  const provider = `sk-ant-${randomBytes(32).toString('base64url')}`
+  const hash = createHash('sha256').update(key).digest('hex')
+  const good = { join: id, hash, address: LAPTOP_AT }
+  const answers: Reply[] = []
+  for (const wrong of [{ hash: key }, { address: key }, { key }, { name: key }, { join: key }, { more: { deep: [provider] } }]) {
+    const res = await ctx.offer(laptop, { ...good, ...wrong })
+    assert.deepEqual([res.status, res.code], [400, 'key_refused'], JSON.stringify(Object.keys(wrong)))
+    answers.push(res)
+  }
+  for (const wrong of [{ joined: true, key }, { refused: key }, { refused: 'tagged', note: provider }]) {
+    const res = await ctx.answer(desktop, { join: id, ...wrong })
+    assert.deepEqual([res.status, res.code], [400, 'key_refused'])
+    answers.push(res)
+  }
+  for (const wrong of ['A'.repeat(64), 'a'.repeat(63), 'g'.repeat(64), ` ${HASH}`, `${HASH}\n`, null]) assert.equal((await ctx.offer(laptop, { ...good, hash: wrong })).status, 400)
+  for (const wrong of ['8.8.8.8', '192.168.1.4', '100.64.0.7:80', '100.64.0.7; rm', '127.0.0.1', '']) assert.equal((await ctx.offer(laptop, { ...good, address: wrong })).status, 400, wrong)
+  assert.equal((await ctx.wanted(laptop)).join?.state, 'asked')
+
+  assert.equal((await ctx.offer(laptop, good)).status, 200)
+  const planted = report({ accounts: [
+    { id: 'acc-1', label: `Work ${key}`, kind: 'key', form: 'anthropic', on: true },
+    { id: 'acc-2', label: provider, kind: 'key', form: 'anthropic', on: true },
+    { id: key, label: 'Id', kind: 'key', form: 'anthropic', on: true },
+    { id: 'acc-3', label: 'Fine', kind: 'local', form: 'responses', on: true, key } as HubReport['accounts'][number],
+  ], version: key, callers: [{ join: id, lastUsedAt: null, refused: key as 'tagged' }] })
+  await ctx.poll(desktop, { rev: provider, state: planted })
+  await ctx.poll(laptop, { rev: key, state: null })
+  assert.deepEqual((await ctx.only()).accounts, [{ id: 'acc-3', label: 'Fine', kind: 'local', form: 'responses', on: true }])
+
+  const seen = `${await ctx.dump()}\n${JSON.stringify([answers, await ctx.wanted(laptop), await ctx.wanted(desktop)])}`
+  assert.ok(seen.includes(hash), 'the hash is what is stored')
+  for (const secret of [key, provider]) assert.ok(!seen.includes(secret))
+})
+
+test('stopping, removing the caller and removing the hub each end the held poll of the other computer at once', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop, owner } = ctx
+  await ctx.awake()
+  await ctx.joined()
+  let before = (await ctx.wanted(desktop)).rev
+  let held = await ctx.hold(desktop, before, report())
+  for (let i = 0; i < 2; i++) assert.equal((await ctx.stop()).status, 204)
+  const after = await ctx.wanted(desktop)
+  assert.deepEqual((await held.told).hub, after.rev)
+  assert.notEqual(after.rev, before)
+  assert.deepEqual(after.callers, [])
+  assert.equal((await ctx.wanted(laptop)).join, null)
+  assert.deepEqual((await ctx.only()).callers, [])
+
+  await ctx.joined()
+  before = (await ctx.wanted(desktop)).rev
+  held = await ctx.hold(desktop, before, report())
+  await ctx.computers.revoke(owner.accountId, laptop.machineId)
+  assert.equal((await held.told).hub, after.rev)
+  assert.deepEqual((await ctx.only()).callers, [])
+
+  const tablet = await ctx.pair(owner.accountId, 'Tablet')
+  setPollHold(ctx.platform, 0)
+  await ctx.poll(tablet, { rev: null, state: null })
+  const id = await ctx.asked(tablet)
+  held = await ctx.hold(tablet, (await ctx.wanted(tablet)).rev, null)
+  await ctx.offer(tablet, { join: id, hash: HASH, address: LAPTOP_AT })
+  assert.equal((await held.told).hub, (await ctx.wanted(tablet)).rev)
+  held = await ctx.hold(tablet, (await ctx.wanted(tablet)).rev, null)
+  await ctx.computers.revoke(owner.accountId, desktop.machineId)
+  assert.equal((await held.told).hub, (await ctx.wanted(tablet)).rev)
+  assert.equal((await ctx.wanted(tablet)).join, null)
+  assert.deepEqual(await ctx.shown(), [])
+})
+
+test('choosing another hub moves the computer, and the first hub forgets it', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  await ctx.joined()
+  const studio = await ctx.pair(ctx.owner.accountId, 'Studio')
+  await ctx.poll(studio, { rev: null, state: report({ address: '100.64.0.11:47820' }) })
+  const held = await ctx.hold(ctx.desktop, (await ctx.wanted(ctx.desktop)).rev, report())
+  await ctx.asked(ctx.laptop, studio)
+  assert.equal((await held.told).hub, (await ctx.wanted(ctx.desktop)).rev)
+  assert.deepEqual((await ctx.wanted(ctx.desktop)).callers, [])
+  assert.equal((await ctx.wanted(ctx.laptop)).join?.hub.name, 'Studio')
+  const callers = Object.fromEntries((await ctx.shown()).map(hub => [hub.machine, hub.callers.length]))
+  assert.deepEqual(callers, { [ctx.desktop.machineId]: 0, [studio.machineId]: 1 })
+})
+
+test('a hub may use itself, and its new address reaches the computers that use it', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop } = ctx
+  await ctx.awake()
+  await ctx.joined()
+  const id = await ctx.asked(desktop, desktop)
+  await ctx.offer(desktop, { join: id, hash: OTHER_HASH, address: '100.64.0.9' })
+  assert.equal((await ctx.answer(desktop, { join: id, joined: true })).status, 200)
+  const both = await ctx.wanted(desktop)
+  assert.deepEqual([both.callers.length, both.join?.state], [2, 'joined'])
+
+  const held = await ctx.hold(laptop, (await ctx.wanted(laptop)).rev, null)
+  setPollHold(ctx.platform, 0)
+  await ctx.settled(desktop, report({ address: '100.64.0.9:50000' }))
+  assert.equal((await held.told).hub, (await ctx.wanted(laptop)).rev)
+  assert.equal((await ctx.wanted(laptop)).join?.hub.address, '100.64.0.9:50000')
+})
+
+test('older and newer runners poll as before, and an unreadable field counts as absent', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop } = ctx
+  assert.deepEqual(await ctx.poll(laptop), { commands: [] })
+  for (const odd of [null, 7, 'hub', [], [1]]) assert.deepEqual(await ctx.poll(laptop, odd), { commands: [] }, JSON.stringify(odd))
+  assert.equal((await ctx.press()).code, 'computer_too_old')
+
+  const newer = { rev: { odd: true }, extra: 1, state: { ...report(), plans: 3, callers: 'none', accounts: [{ id: 'p', label: 'A plan', kind: 'plan', form: 'anthropic', on: true, rests: 1 }, ...report().accounts, 'odd'] } }
+  const { hub } = await ctx.poll(desktop, newer)
+  assert.equal(hub, (await ctx.wanted(desktop)).rev)
+  assert.deepEqual(await ctx.only(), { id: desktop.machineId, machine: desktop.machineId, on: true, ...report() })
+  await ctx.poll(desktop, { rev: null, state: { ...report(), address: '8.8.8.8:80' } })
+  assert.deepEqual(await ctx.shown(), [])
+})
+
+test('an unchanged computer is told nothing, writes nothing, and its poll costs one query more', async t => {
+  const ctx = await setup(t)
+  const { laptop, desktop, platform } = ctx
+  await ctx.awake()
+  await ctx.joined()
+  const used = report({ callers: [{ join: (await ctx.wanted(laptop)).join!.id, lastUsedAt: '2026-12-24T10:07:00.000Z', refused: null }] })
+  await ctx.settled(desktop, used)
+  const [{ rev: shownRev } = { rev: -1 }] = await ctx.rows()
+  assert.equal((await ctx.only()).callers[0]?.lastUsedAt, '2026-12-24T10:00:00.000Z')
+
+  const { rev } = await ctx.wanted(desktop)
+  const count = async (hub?: unknown) => {
+    const asked: string[] = []
+    const real = platform.db.tx
+    platform.db.tx = fn => real(tx => fn({ ...tx, query: (sql, params) => (asked.push(sql), tx.query(sql, params)) }))
+    const told = await ctx.poll(desktop, hub).finally(() => (platform.db.tx = real))
+    assert.deepEqual(told, { commands: [] })
+    return asked.filter(sql => /machines_hub/.test(sql))
+  }
+  assert.equal((await count({ rev, state: used })).length, 1)
+  assert.equal((await count({ rev, state: { ...used, callers: [{ ...used.callers[0], lastUsedAt: '2026-12-24T10:14:59.000Z' }] } })).length, 1)
+  assert.equal((await count()).length, 0)
+  assert.equal((await ctx.rows())[0]?.rev, shownRev)
+})
+
+test('the page reads who refused and when a computer last used the hub, and never a hash or an address of a caller', async t => {
+  const ctx = await setup(t)
+  const { desktop, laptop } = ctx
+  await ctx.awake()
+  const id = await ctx.joined()
+  await ctx.settled(desktop, report({ callers: [{ join: id, lastUsedAt: '2026-12-24T10:07:00.000Z', refused: 'other_device' }, { join: 'gone', lastUsedAt: null, refused: null }] }))
+  const hub = await ctx.only()
+  assert.deepEqual(hub, {
+    id: desktop.machineId, machine: desktop.machineId, on: true, address: HUB_AT, version: '0.2.40', accounts: report().accounts,
+    callers: [{ join: id, machine: laptop.machineId, name: 'Laptop', state: 'joined', refusal: { by: 'hub', reason: 'other_device' }, lastUsedAt: '2026-12-24T10:00:00.000Z' }],
+  })
+  const { records } = await ctx.workspaceHandle.snapshot(ctx.owner.accountId)
+  assert.ok(!JSON.stringify(records).includes(HASH))
+  assert.ok(!JSON.stringify(records).includes(LAPTOP_AT))
+  const [rejected] = await ctx.workspaceHandle.mutate(ctx.owner.accountId, 'browser', [{ mutationId: 'mine', collection: 'hubs', id: desktop.machineId, op: 'delete' }])
+  assert.equal(rejected?.status, 'refused')
+
+  await ctx.settled(desktop, null)
+  const off = await ctx.only()
+  assert.deepEqual([off.on, off.address, off.callers.length], [false, HUB_AT, 1])
+  await ctx.stop()
+  assert.deepEqual(await ctx.shown(), [])
+})
+
+test('the switch decides for each workspace, also while computers are joined', async t => {
+  const ctx = await setup(t, { hub: { mode: 'off' } })
+  const { laptop, desktop, owner } = ctx
+  const may = async (machine: Paired) => ((await ctx.send('GET', '/runner/me', ctx.by(machine))).body as { hub: boolean }).hub
+  const shownOpen = async () => ((await ctx.send('GET', '/machines', owner.headers)).body as { hubs: boolean }).hubs
+  const closed = async () => {
+    assert.equal(await may(laptop), false)
+    assert.equal(await shownOpen(), false)
+    const res = await ctx.press()
+    assert.deepEqual([res.status, res.code], [403, 'hub_closed'])
+    await ctx.awake()
+    await ctx.computers.sweep()
+    assert.deepEqual(await ctx.shown(), [])
+    for (const machine of [laptop, desktop]) {
+      const { callers, join: own } = await ctx.wanted(machine)
+      assert.deepEqual([callers, own], [[], null])
+    }
+  }
+  await closed()
+  ctx.use({ mode: 'list', accounts: new Set([newAccount()]) })
+  await closed()
+
+  ctx.use({ mode: 'list', accounts: new Set([owner.accountId]) })
+  assert.equal(await may(laptop), true)
+  assert.equal(await shownOpen(), true)
+  await ctx.awake()
+  const id = await ctx.joined()
+  const { rev } = await ctx.wanted(desktop)
+  assert.equal((await ctx.only()).callers.length, 1)
+
+  ctx.use({ mode: 'off' })
+  assert.equal((await ctx.poll(desktop, { rev, state: report() })).hub, (await ctx.wanted(desktop)).rev)
+  await closed()
+  assert.equal((await ctx.offer(laptop, { join: id, hash: HASH, address: LAPTOP_AT })).code, 'hub_closed')
+  assert.equal((await ctx.answer(desktop, { join: id, joined: true })).code, 'hub_closed')
+
+  ctx.use({ mode: 'on' })
+  await ctx.computers.sweep()
+  assert.equal((await ctx.only()).callers.length, 1)
+  assert.equal((await ctx.wanted(desktop)).rev, rev)
+
+  ctx.use({ mode: 'off' })
+  assert.equal((await ctx.answer(desktop, { join: id, refused: 'removed_on_hub' })).status, 200)
+  assert.equal((await ctx.stop()).status, 204)
+  ctx.use({ mode: 'on' })
+  assert.equal((await ctx.wanted(laptop)).join, null)
+})
+
+const newAccount = () => `acct_${'0'.repeat(26)}`

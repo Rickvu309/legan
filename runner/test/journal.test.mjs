@@ -33,7 +33,7 @@ test('a runner that has probed before polls at once with those agents, and the n
   home.writeState({ folders: {}, agents: CACHED })
   start()
   const machine = await backend.until(() => [...backend.machines.values()].find(m => m.polls > 0), WIDE, 'the first poll, with the probe still held')
-  assert.deepEqual(machine.agents.map(a => [a.id, a.version]), [['claude', '1.0.0']])
+  assert.deepEqual(machine.agents.map(a => [a.id, a.version]), [['claude', '2.1.319']])
   probe.open()
   await backend.until(() => machine.agents.some(a => a.version === '2.1.347'), WIDE, 'the fresh agents')
   assert.deepEqual(machine.agents.map(a => [a.id, a.version]), [['claude', '2.1.347'], ['codex', '0.177.3']])
@@ -149,7 +149,7 @@ test('a first probe that hangs holds a run only for the wait limit, then the cac
 test('the probe asks each agent its version, sign-in and sandbox at the same time', async t => {
   const { commands, dir } = await setup(t)
   const probe = gated(t, dir)
-  const checks = ['claude-sign-in', 'claude-version', ...(process.platform === 'darwin' ? [] : ['codex-sandbox']), 'codex-sign-in', 'codex-version']
+  const checks = ['claude-sign-in', 'claude-version', 'codex-sandbox', 'codex-sign-in', 'codex-version']
   const probing = probeAgents(commands, dir)
   await eventually(() => probe.started().length === checks.length, `every check to start while the others wait (started: ${probe.started()})`, WIDE)
   assert.deepEqual(probe.started(), checks)
@@ -260,7 +260,7 @@ test('a later probe that finds a change is reported at once too', async t => {
 })
 
 test('a change cuts the open poll once, and probes that find nothing new leave it alone', async t => {
-  const { backend, home, start } = await setup(t, HOLD)
+  const { backend, home, start } = await setup(t, { backend: { ...HOLD.backend, joins: false } })
   home.writeState({ folders: {}, agents: CACHED })
   const { lines } = start({ probeEveryMs: 300 })
   const machine = await backend.until(() => [...backend.machines.values()].find(m => m.polls === 2), WIDE, 'the poll after the change')
@@ -365,4 +365,21 @@ test('files left by a save that was killed half way are removed on start', async
   start()
   await eventually(() => !existsSync(left), 'the leftover to be removed', WIDE)
   assert.ok(existsSync(other))
+})
+
+test('a chat turn cut off by a killed runner leaves no folder after the next start', async t => {
+  const ctx = await setup(t)
+  const { backend, home } = ctx
+  const first = cli(ctx)
+  t.after(() => first.child.kill('SIGKILL'))
+  const run = backend.queueRun({ prompt: '[wait] hello', folder: 'chat-cut', mode: 'chat', web: false })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'the chat turn to start')
+  first.child.kill('SIGKILL')
+  await first.exited
+  assert.ok(existsSync(join(home.tasks, 'chat-cut')))
+  const restarted = cli(ctx)
+  t.after(() => restarted.child.kill('SIGKILL'))
+  await backend.settled(run.id, WIDE)
+  assert.equal(backend.events(run.id).at(-1).reason, 'runner_restarted')
+  await eventually(() => !existsSync(join(home.tasks, 'chat-cut')), 'the empty folder to go', WIDE)
 })

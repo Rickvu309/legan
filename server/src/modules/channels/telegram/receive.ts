@@ -1,8 +1,14 @@
-import type { AccountId, Platform, Tx } from '../../../platform/index.ts'
+import type { Platform, Tx } from '../../../platform/index.ts'
+import type { BotHandle } from '../../bot/index.ts'
+import type { Origin } from '../channel.ts'
 import type { Hook } from './bots.ts'
 import { sameSecret } from '../crypto.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
-import { classify, type Classified, type TelegramUpdate } from './telegram.ts'
+import { telegramHeard } from './heard.ts'
+import { originOf } from './origin.ts'
+import { telegramRef } from '../refs.ts'
+import { SAY_TOPIC, type Say } from './say.ts'
+import { classify, type Classified, type TelegramMessage, type TelegramUpdate } from './telegram.ts'
 
 export type TelegramPayload = {
   botId: number
@@ -12,11 +18,8 @@ export type TelegramPayload = {
   username: string | null
   messageId: number | null
   message: Classified | null
+  origin?: Origin
 }
-
-export const SAY_TOPIC = 'channels.telegram.say'
-
-export type Say = { accountId: AccountId; botId: number; chatId: number; what: 'linked' | 'unlinked' | 'private' | 'armed' }
 
 export const ARMED_MS: number = 30 * 60_000
 
@@ -24,18 +27,20 @@ type Effect = (tx: Tx) => Promise<boolean>
 
 const held = (reason: Decision['reason'], kind: string): Decision => ({ status: 'held', reason, accountId: null, kind, continuesItemId: null })
 
-async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUpdate, message: Classified | null): Promise<{ decision: Decision; effect?: Effect }> {
+type Route = Awaited<ReturnType<BotHandle['route']>>
+
+const isOwner = (hook: Hook, m: TelegramMessage) => hook.chatId !== null && m.chat.type === 'private' && m.chat.id === hook.chatId && !!m.from && !m.from.is_bot
+
+async function decide(tx: Tx, platform: Platform, conversation: BotHandle, hook: Hook, update: TelegramUpdate, message: Classified | null, route: Route): Promise<{ decision: Decision; effect?: Effect }> {
   const m = update.message
   if (!m || !message) return { decision: { status: 'ignored', reason: 'unsupported', accountId: null, kind: 'other', continuesItemId: null } }
   if (!m.from || m.from.is_bot) return { decision: held('not_private', message.kind) }
   const accountId = hook.accountId
-  const say = (what: Say['what'], key: string): Effect => async t => {
-    await platform.outbox.add(t, SAY_TOPIC, `${hook.botId}:${hook.connectedAt.getTime()}:${key}`, { accountId, botId: hook.botId, chatId: m.chat.id, what } satisfies Say)
+  const say = (what: Say['what'], key: string, replyTo: number | null = null): Effect => async t => {
+    await platform.outbox.add(t, SAY_TOPIC, `${hook.botId}:${hook.connectedAt.getTime()}:${key}`, { accountId, botId: hook.botId, chatId: m.chat.id, what, replyTo } satisfies Say)
     return true
   }
-  const owner = hook.chatId !== null && m.chat.type === 'private' && m.chat.id === hook.chatId
-
-  if (!owner) {
+  if (!isOwner(hook, m)) {
     if (hook.chatId === null && m.chat.type === 'private' && message.kind === 'start' && message.code && hook.startCode && sameSecret(message.code, hook.startCode)) {
       const from = m.from
       return {
@@ -54,7 +59,15 @@ async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUp
     return { decision: held(reason, message.kind), effect: say(hook.chatId === null ? 'unlinked' : 'private', String(m.chat.id)) }
   }
 
+  if (message.kind === 'unsupported') {
+    return {
+      decision: { status: 'ignored', reason: 'unsupported', accountId, kind: message.kind, continuesItemId: null },
+      effect: say(message.what, `${message.what}:${m.media_group_id ?? update.update_id}`, m.message_id),
+    }
+  }
   if (message.kind === 'other' || message.kind === 'start') return { decision: { status: 'ignored', reason: 'empty', accountId, kind: message.kind, continuesItemId: null } }
+
+  if (route === 'command') return { decision: { status: 'processed', reason: null, accountId, kind: 'command', continuesItemId: null } }
 
   const now = platform.clock.now()
   const cutoff = new Date(now.getTime() - ARMED_MS)
@@ -82,13 +95,15 @@ async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUp
       "select work_item_id from channels_outbound where account_id = $1 and channel = 'telegram' and bot_id = $2 and chat_id = $3 and telegram_message_id = $4",
       [accountId, hook.botId, m.chat.id, repliedTo],
     )
-    continuesItemId = sent.rows[0]?.work_item_id ?? null
+    continuesItemId = sent.rows[0]?.work_item_id ?? (conversation.isOn(accountId) ? (await conversation.byRef(tx, accountId, [telegramRef(hook.botId, m.chat.id, repliedTo)]))?.itemId : null) ?? null
   }
   const state = await tx.query<{ new_armed_at: Date | null }>('select new_armed_at from channels_telegram_bots where account_id = $1 and bot_id = $2 for update', [accountId, hook.botId])
   const armedAt = state.rows[0]?.new_armed_at ?? null
   const armed = continuesItemId === null && armedAt !== null && armedAt > cutoff
-  const kind = armed ? 'new' : message.kind === 'reply' && !continuesItemId ? 'text' : message.kind
-  const decision: Decision = { status: 'accepted', reason: null, accountId, kind, continuesItemId }
+  const chat = route === 'turn' && !armed && !continuesItemId
+  const apart = conversation.isOn(accountId) && !chat && !continuesItemId && route !== 'needs_claude'
+  const kind = armed || apart ? 'new' : message.kind === 'reply' && !continuesItemId ? 'text' : message.kind
+  const decision: Decision = { status: chat ? 'processed' : 'accepted', reason: null, accountId, kind, continuesItemId }
   if (!armed) return { decision }
   return {
     decision,
@@ -101,9 +116,10 @@ async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUp
 
 export class RaceLost extends Error {}
 
-export async function receiveTelegram(platform: Platform, hook: Hook, update: TelegramUpdate): Promise<Stored> {
+export async function receiveTelegram(platform: Platform, conversation: BotHandle, hook: Hook, update: TelegramUpdate): Promise<Stored> {
   const m = update.message
   const message = m ? classify(m, hook.username) : null
+  const origin = m ? originOf(m) : 'outside'
   const payload: TelegramPayload = {
     botId: hook.botId,
     updateId: update.update_id,
@@ -112,11 +128,20 @@ export async function receiveTelegram(platform: Platform, hook: Hook, update: Te
     username: m?.from?.username ?? null,
     messageId: m?.message_id ?? null,
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
+    origin,
   }
+  const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
+  const heard = telegramHeard(payload)
+  const typed = m && origin === 'own' && isOwner(hook, m) && (message?.kind === 'text' || message?.kind === 'reply') ? message.text : null
+  const route = typed === null ? 'work' : await conversation.route(hook.accountId, typed)
   return platform.db.tx(async tx => {
-    const { decision, effect } = await decide(tx, platform, hook, update, message)
-    const result = await storeInbound(tx, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now() }, decision)
+    const { decision, effect } = await decide(tx, platform, conversation, hook, update, message, route)
+    const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && { ...heard, origin })
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')
+    if (result.stored && decision.accountId) {
+      if (decision.status === 'processed' || (route === 'needs_claude' && decision.kind === 'text')) await conversation.hear(tx, decision.accountId, result.id, route)
+      else if (origin === 'outside' && decision.status === 'accepted') await conversation.hear(tx, decision.accountId, result.id, 'work')
+    }
     return result
   })
 }

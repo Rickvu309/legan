@@ -1,7 +1,7 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
-import { leganCommand } from '../../../lib/agent/fixes.ts'
-import { repositoryName } from '../kit/repository.ts'
+import { addRepository } from '../../../lib/agent/fixes.ts'
+import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
 import { NOT_OPEN } from './notOpen.ts'
 import { explain, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
@@ -10,7 +10,7 @@ export type RowId = 'computer' | 'account' | 'repository' | 'checks' | 'github' 
 
 export type RowState = 'good' | 'fix' | 'advice' | 'unknown' | 'waiting'
 
-export type RowFix = { verb: string; text?: string; command?: string; does?: FixAction | 'resume'; machine?: string | null; at?: string | undefined; later?: boolean }
+export type RowFix = { verb: string; text?: string; command?: string; does?: FixAction | 'resume'; machine?: string | null; at?: string | undefined }
 
 export type ReadyRow = { id: RowId; label: string; state: RowState; value: string; fix?: RowFix }
 
@@ -41,11 +41,9 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   account_windows: (_, home) => [`${home} runs Windows`, 'Choose another'],
   agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
+  agent_settings: agent => [`${agent} settings reach too far`, 'How to fix'],
   proxy_off: (_, home) => [`${home} doesn’t share it`, 'Share it'],
 }
-
-const LATER = 'Legan looks again every 10 minutes.'
-const LOOKED_AT_LATER: ReadonlySet<TargetReason> = new Set(['agent_missing', 'agent_outdated'])
 
 const RESUMES: ReadonlySet<TargetReason> = new Set(['machine_paused', 'account_paused'])
 const CHOOSES: ReadonlySet<TargetReason> = new Set(['windows', 'machine_revoked'])
@@ -54,7 +52,6 @@ const fixOf = ({ reason, says, fix: { text, command, action } }: Blocked, verb: 
   if (RESUMES.has(reason)) return { verb, does: 'resume', machine }
   if (CHOOSES.has(reason)) return { verb, does: 'choose_computer' }
   if (reason === 'account_windows') return { verb, does: 'choose_account' }
-  if (LOOKED_AT_LATER.has(reason)) return { verb, text: `${says} ${text} ${LATER}`, ...(command && { command }), machine, later: true }
   if (command || !action) return { verb, text: `${says} ${text}`.trim(), ...(command && { command }), machine }
   return { verb, does: action.does, machine, at: action.at }
 }
@@ -98,10 +95,14 @@ function accountRow(asked: Asked): ReadyRow {
 }
 
 function repositoryRow({ repository, state: { computer } }: Asked, held: MachineRepository | undefined): ReadyRow {
-  if (!repository) return row('repository', 'fix', 'None chosen', { verb: 'Choose', text: explain('no_repository').fix.text })
+  if (!repository) {
+    const empty = computer?.computer.repos?.length === 0 ? computer.computer : null
+    if (empty) return row('repository', 'fix', `None on ${empty.name}`, fixOf(explain('repo_missing', { computer: empty.name, os: empty.os, runnerVersion: empty.runnerVersion }), 'Add repository', empty.id))
+    return row('repository', 'fix', 'None chosen', { verb: 'Choose', text: explain('no_repository').fix.text })
+  }
   if (!computer) return row('repository', 'waiting', 'Waiting for a computer')
-  const { name, os, repos, id } = computer.computer
-  const names = { computer: name, repository: repositoryName(repository), os }
+  const { name, os, repos, id, runnerVersion } = computer.computer
+  const names = { computer: name, repository: repositoryName(repository), os, runnerVersion }
   if (!repos) return row('repository', 'waiting', 'Waiting for the update')
   if (computer.blocked && REPOSITORY.has(computer.blocked.reason)) return row('repository', 'fix', computer.blocked.reason === 'repo_missing' ? `Not on ${name}` : `${names.repository} can’t be used`, fixOf(computer.blocked, computer.blocked.reason === 'repo_missing' ? 'Add repository' : 'How to fix', id))
   if (!held) return row('repository', 'fix', `Not on ${name}`, fixOf(explain('repo_missing', names), 'Add repository', id))
@@ -113,8 +114,8 @@ function checksRow(computer: Computer | undefined, held: MachineRepository | und
   if (!held || !computer) return row('checks', 'waiting', 'Waiting for a repository')
   if (held.checks.length) return row('checks', 'good', checksOf(held))
   return row('checks', 'advice', 'None set', {
-    verb: 'Set checks', text: `Run this in the folder of ${repositoryName(held.key)} on ${computer.name}, with your own commands. Each build runs them before the review.`,
-    command: leganCommand('repo add . --check "npm test"', computer.os), machine: computer.id,
+    verb: 'Set checks', text: `Run this in the folder of ${repositoryName(held.key)} on ${computer.name}, with your own commands. Each build runs them before the review. ${CLEAN_COPY}`,
+    command: addRepository(computer), machine: computer.id,
   })
 }
 
@@ -124,8 +125,8 @@ function gitHubRow(computer: Computer | undefined): ReadyRow {
   if (state === 'signed_in') return row('github', 'good', 'Signed in')
   if (!state) return row('github', 'unknown', 'Not known')
   return state === 'signed_out'
-    ? row('github', 'advice', 'Not signed in', { verb: 'Sign in', text: `Opening a pull request needs this. Run it on ${computer.name}. ${LATER}`, command: 'gh auth login', machine: computer.id, later: true })
-    : row('github', 'advice', 'Not found', { verb: 'How to add it', text: `Opening a pull request needs the GitHub CLI. Install it on ${computer.name} from cli.github.com, then sign in with this command. ${LATER}`, command: 'gh auth login', machine: computer.id, later: true })
+    ? row('github', 'advice', 'Not signed in', { verb: 'Sign in', text: `Opening a pull request needs this. Run it on ${computer.name}.`, command: 'gh auth login', machine: computer.id })
+    : row('github', 'advice', 'Not found', { verb: 'How to add it', text: `Opening a pull request needs the GitHub CLI. Install it on ${computer.name} from cli.github.com, then sign in with this command.`, command: 'gh auth login', machine: computer.id })
 }
 
 const GITHUB_NOTE: Partial<Record<string, string>> = { 'Not known': 'This computer doesn’t report its GitHub sign-in.', 'Not found': 'Legan can’t find the GitHub CLI on this computer.' }
@@ -133,7 +134,9 @@ const GITHUB_NOTE: Partial<Record<string, string>> = { 'Not known': 'This comput
 function sandboxRow({ state: { computer, account } }: Asked): ReadyRow[] {
   const stops = [computer?.blocked, account?.blocked].find(one => one && SANDBOX.has(one.reason))
   const at = stops && stops === account?.blocked ? account.computer : computer?.computer
-  if (!at || (!stops && at.commands !== false)) return []
+  if (!at) return []
+  if (!stops && at.commands == null) return [row('sandbox', 'unknown', `Not known yet on ${at.name}`)]
+  if (!stops && at.commands !== false) return []
   return [row('sandbox', stops ? 'fix' : 'advice', `Can’t start on ${at.name}`, { verb: 'Repair', does: 'open_computers', machine: at.id, at: 'commands' })]
 }
 
@@ -145,9 +148,9 @@ function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
   const fixes = rows.filter(one => one.state === 'fix').length
   if (!mayBuild) return `${NOT_OPEN} ${fixes ? `${COUNT[fixes]} to fix before then.` : 'Everything it needs is set up.'}`
   if (fixes) return `${COUNT[fixes]} to fix.`
-  const without = rows.flatMap(one => one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : ['Delivering needs the GitHub CLI, signed in.'])
+  const without = rows.flatMap(one => one.id === 'sandbox' && one.state === 'unknown' ? ['Legan doesn’t know yet whether your checks can run.'] : one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : ['Delivering needs the GitHub CLI, signed in.'])
   if (without.length) return ['You can build.', ...without].join(' ')
-  return rows.length === 5 && rows.every(one => one.state === 'good') ? 'All five checks passed.' : 'You can build.'
+  return rows.every(one => one.state === 'good') ? 'Everything is set up.' : 'You can build.'
 }
 
 export function readinessOf(asked: Asked, mayBuild = true): Readiness {
@@ -156,6 +159,10 @@ export function readinessOf(asked: Asked, mayBuild = true): Readiness {
   if (facts.failed && !none) return { rows: WAITING(FIVE, 'Not known', 'unknown'), says: explain('unchecked').says, note: null }
   if (none) return { rows: [computerRow(asked), ...WAITING(FIVE.slice(1), 'Waiting for a computer')], says: 'Connect a computer to start.', note: null }
   if (!facts.answer) return { rows: WAITING(FIVE, 'Checking'), says: 'Checking your computers…', note: null }
+  if (computer?.blocked?.reason === 'windows') {
+    const rows = [computerRow(asked), accountRow(asked), ...WAITING(FIVE.slice(2), 'Waiting for a Mac or Linux computer')]
+    return { rows, says: summary(rows, mayBuild), note: null }
+  }
   const held = computer?.computer.repos?.find(one => one.key === repository)
   const elsewhere = held?.host === 'other'
   const rows = [

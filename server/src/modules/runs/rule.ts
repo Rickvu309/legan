@@ -1,0 +1,156 @@
+import type { AgentId, ComputerReason, SourceComputer, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind } from '../../../../shared/index.ts'
+
+export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null }
+
+export type RuleFacts = { places: readonly SourcePlace[]; computers: readonly SourceComputer[]; home: string | null; starter: string }
+
+export type RuleAsk = {
+  kind: WorkKind
+  pick?: SourcePick | null
+  earlier?: Earlier | null
+  setting: SourceSetting
+  repository?: string | null
+  machine?: string | null
+}
+
+export type WaitsFor = { state: SourceState | 'choose' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null }
+
+export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean }
+
+export type Placed = { source: string | null; label: string | null; machine: string | null; lender: string | null; because: ComputerReason | null; waits: WaitsFor | null }
+
+export type Chosen = Placed & { agent: AgentId | null; model: string | null; reason: SourceReason; bound: Bound | null }
+
+export type Refusal = 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'cannot_start'
+
+export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null }
+
+export const NO_AI: ReadonlySet<WorkKind> = new Set(['delivery', 'checks'])
+export const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat'])
+const NEVER_WAITS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
+
+const holds = (place: SourcePlace, key: string): boolean => place.source === key || place.own === key
+
+export const mayUse = ({ owner }: { owner: string }, starter: string): boolean => owner === starter
+
+const mine = (facts: RuleFacts): RuleFacts => ({ ...facts, places: facts.places.filter(place => mayUse(place, facts.starter)) })
+
+export function notYours({ source, only }: Pick<Bound, 'source' | 'only'>, { places, computers, starter }: Pick<RuleFacts, 'places' | 'starter'> & { computers: readonly { id: string; owner: string }[] }): boolean {
+  if (!computers.length) return false
+  const asked = computers.find(c => c.id === only)
+  if (asked ? !mayUse(asked, starter) : !computers.some(c => mayUse(c, starter))) return true
+  const held = places.filter(place => source !== null && holds(place, source))
+  return held.length > 0 && !held.some(place => mayUse(place, starter))
+}
+
+function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }: RuleFacts): { source: string | null; choose: boolean } {
+  const own = places.filter(place => place.agent === agent && (only === null || place.machine === only))
+  const held = own.find(place => place.machine === prefer)
+  if (held) return { source: held.source, choose: false }
+  const on = own.filter(place => place.on)
+  const usable = on.length ? on : own
+  const able = usable.filter(place => place.state !== 'windows')
+  const others = able.length ? able : usable
+  const several = on.length > 0 && new Set(others.map(place => place.source)).size > 1
+  const alike = repository === null && others.some(place => place.unmarked) && new Set(others.map(place => place.label)).size === 1
+  const usual = usable.find(place => place.machine === home) ?? (several && !alike ? null : others.find(place => place.state === 'ready') ?? others[0])
+  return { source: usual?.source ?? null, choose: several && !usual }
+}
+
+const waitAt = ({ state, machineName, version }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(version && { version }) })
+
+const first = <T extends { machine: string }>(list: readonly T[], order: readonly (string | null)[]): T[] => {
+  const rank = ({ machine }: T) => { const at = order.indexOf(machine); return at < 0 ? order.length : at }
+  return list.toSorted((a, b) => rank(a) - rank(b))
+}
+
+function lentPlace(bound: Bound, facts: RuleFacts, source: string, all: readonly SourcePlace[]): Placed {
+  const target = facts.computers.find(c => c.id === bound.only)
+  const lenders = first(all, [facts.home])
+  const lender = lenders.find(place => place.state === 'ready' && place.shares)
+  const waits: WaitsFor | null = !target ? { state: 'no_place', computer: null }
+    : target.state !== 'ready' ? { state: target.state, computer: target.name }
+    : bound.repository !== null && !target.repositories.includes(bound.repository) ? { state: 'no_repository', computer: target.name }
+    : lender ? null
+    : !lenders[0] ? { state: 'no_place', computer: null }
+    : lenders[0].state === 'ready' ? { state: 'not_shared', computer: lenders[0].machineName } : waitAt(lenders[0])
+  return { source, label: all[0]?.label ?? null, machine: bound.only, lender: waits ? null : lender?.machine ?? null, because: waits ? null : 'picked', waits }
+}
+
+export function placeFor(asked: Bound, all: RuleFacts): Placed {
+  const facts = mine(all)
+  const removed = asked.repository === null && !facts.computers.some(c => c.id === asked.only)
+  const bound = removed ? { ...asked, only: null } : asked
+  const found = bound.source === null ? sourceFor(bound, facts) : null
+  if (found?.choose) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'choose', computer: null } }
+  const known = found ? found.source : facts.places.find(place => holds(place, bound.source ?? ''))?.source ?? bound.source
+  const held = facts.places.filter(place => place.source === known)
+  if (bound.lent && known !== null) return lentPlace(bound, facts, known, held)
+  const label = held[0]?.label ?? null
+  const has = (place: SourcePlace) => bound.repository === null || !!facts.computers.find(c => c.id === place.machine)?.repositories.includes(bound.repository)
+  const here = held.filter(place => bound.only === null || place.machine === bound.only)
+  const ranked = first(here.filter(has), [bound.prefer, facts.home])
+  const chosen = ranked.find(place => place.state === 'ready')
+  if (!chosen) {
+    const nearest = ranked.find(place => place.state !== 'windows') ?? ranked[0]
+    const near = nearest ?? here[0]
+    const waits: WaitsFor = nearest ? waitAt(nearest) : { state: near ? 'no_repository' : 'no_place', computer: near?.machineName ?? facts.computers.find(c => c.id === bound.only)?.name ?? null }
+    return { source: known, label, machine: bound.only, lender: null, because: null, waits }
+  }
+  const because = chosen.machine === bound.only ? 'picked'
+    : chosen.machine === bound.prefer ? 'holds_conversation'
+    : chosen.machine === facts.home ? 'your_default'
+    : bound.repository !== null ? 'has_repository'
+    : 'same_source'
+  return { source: known, label, machine: chosen.machine, lender: null, because, waits: null }
+}
+
+function picked({ earlier, setting }: RuleAsk, pick: SourcePick, { places }: RuleFacts): { source: string | null; agent: AgentId | null } {
+  if (pick.source) {
+    const place = places.find(p => holds(p, pick.source ?? ''))
+    return { source: place?.source ?? null, agent: place?.agent ?? null }
+  }
+  const usual = [earlier, setting].find(one => one?.agent === pick.agent)?.source ?? null
+  const place = places.find(p => usual !== null && holds(p, usual) && (!pick.machine || p.machine === pick.machine))
+  return { source: place?.source ?? null, agent: pick.agent ?? null }
+}
+
+export function decide(ask: RuleAsk, all: RuleFacts): Decision {
+  const facts = mine(all)
+  const { kind, pick, earlier, setting } = ask
+  if (NO_AI.has(kind)) {
+    const machine = facts.computers.find(c => c.id === ask.machine)
+    if (!machine) return { refused: 'machine_unknown', waits: null }
+    return { agent: null, model: null, reason: 'built_here', bound: null, source: null, label: null, machine: machine.id, lender: null, because: 'built_here', waits: null }
+  }
+  const claudeOnly = CLAUDE_ONLY.has(kind)
+  const repository = ask.repository ?? null
+  let bound: Bound
+  let model: string | null
+  let reason: SourceReason
+  if (pick) {
+    if (notYours({ source: pick.source ?? null, only: pick.machine ?? null }, all)) return { refused: 'not_your_source', waits: null }
+    const { source, agent } = picked(ask, pick, facts)
+    if (!agent) return { refused: 'source_unknown', waits: null }
+    const there = !pick.machine || facts.places.some(p => p.machine === pick.machine && (source === null ? p.agent === agent : p.source === source))
+    const lent = !there && source !== null && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
+    if (!there && !lent) return { refused: 'machine_unknown', waits: null }
+    bound = { agent, source, only: pick.machine ?? null, prefer: earlier?.machine ?? null, repository, lent }
+    model = pick.model ?? null
+    reason = 'picked'
+  } else if (earlier && !(claudeOnly && earlier.agent !== 'claude')) {
+    const only = ask.machine ?? null
+    bound = { agent: earlier.agent, source: earlier.source, only, prefer: earlier.machine, repository, lent: only !== null && earlier.source !== null && !facts.places.some(p => p.machine === only && holds(p, earlier.source ?? '')) }
+    model = earlier.model
+    reason = 'continues'
+  } else {
+    bound = { agent: setting.agent, source: setting.source, only: null, prefer: null, repository, lent: false }
+    model = setting.model
+    reason = bound.source === null ? 'default_agent' : 'your_setting'
+  }
+  if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
+  if (claudeOnly && bound.agent !== 'claude') return { refused: 'needs_claude', waits: null }
+  const placed = placeFor(bound, facts)
+  if (placed.waits && NEVER_WAITS.has(kind) && !(reason === 'continues' && ask.machine)) return { refused: 'cannot_start', waits: placed.waits }
+  return { ...placed, agent: bound.agent, model, reason, bound: { ...bound, source: placed.source } }
+}

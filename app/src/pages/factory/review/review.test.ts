@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Blueprint, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
-import { EMPTY, readDraft, verdictsOf, writeDraft } from './draft.ts'
+import { EMPTY, finished, readDraft, typedInto, verdictsOf, writeDraft, type SpecChange } from './draft.ts'
 import { gapsOf } from '../gaps.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
-import { evidenceShort, gapWords, plainText, resultOf, tookText, verdictShort } from './words.ts'
+import { evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
 
 const c = (id: string, text = id) => ({ id, text })
 
@@ -18,6 +18,22 @@ test('a damaged saved draft opens as an empty or partly filled review, never as 
   assert.deepEqual(readDraft('{'), EMPTY)
   assert.deepEqual(readDraft('[]'), EMPTY)
   assert.deepEqual(readDraft(JSON.stringify({ verdicts: { c1: 'great', c2: 'met' }, notes: 4, step: 'x', note: 1, change: { kind: 'other' } })), { ...EMPTY, verdicts: { c2: 'met' } })
+})
+
+test('new text is kept as it is typed, stays unfinished until it is added, and is dropped when nothing is left of it', () => {
+  const start: SpecChange = { kind: 'requirement', of: 'rqm-1', title: 'Remind', body: [], criteria: [], why: '' }
+  const isSame = (change: SpecChange) => change.title === start.title
+  const typed = typedInto(null, start, { why: 'Paid' }, isSame)
+  assert.deepEqual(typed, { ...start, why: 'Paid', unfinished: true })
+  const draft = { ...EMPTY, change: typed }
+  assert.deepEqual(readDraft(writeDraft(draft)), draft)
+  const whole = typedInto(typed, start, { title: 'Remind once' }, isSame)
+  assert.deepEqual(whole, { ...start, why: 'Paid', title: 'Remind once', unfinished: true })
+  const added = finished(whole!)
+  assert.deepEqual(typedInto(added, start, { title: 'Remind twice' }, isSame), { ...added, title: 'Remind twice' })
+  assert.equal(typedInto(added, start, { why: ' ' }, isSame)?.unfinished, true)
+  assert.equal(typedInto(typed, start, { why: '' }, isSame), null)
+  assert.deepEqual(typedInto(added, { ...start, of: 'rqm-2' }, { why: 'Other' }, isSame), { ...start, of: 'rqm-2', why: 'Other', unfinished: true })
 })
 
 test('a note without a verdict is sent as unclear, so it reaches the next attempt', () => {
@@ -38,8 +54,22 @@ test('a check that did not run never reads as a result', () => {
   assert.deepEqual((['failed', 'timed_out', 'not_run', 'passed'] as const).map(status => resultOf({ ...check, status })), ['Failed, exit code 1, 10 min', 'Timed out after 10 min', 'Not run', 'Passed, 10 min'])
 })
 
+test('a check that fails since this build comes before one that failed before it, and each says which it is', () => {
+  const check = { name: 'Lint', command: 'l', status: 'failed' as const, exitCode: 1, durationMs: 1, log: null }
+  const checks = [{ ...check, status: 'not_run' as const }, { ...check, before: 'failed' as const }, { ...check, before: 'not_run' as const, beforeNote: 'It took too long.' }, { ...check, before: 'passed' as const }, check]
+  assert.deepEqual(ranked(checks).map(sinceOf), ['Fails since this build', 'Failed before this build too', 'Legan doesn’t know whether it failed before this build. It took too long.', null, null])
+})
+
+test('checks that pass without the change are not a proof, and that is only said when every check passed', () => {
+  const check = { name: 'Tests', command: 't', status: 'passed' as const, exitCode: 0, durationMs: 1, log: null }
+  const gaps = (checks: object[], result: 'pass' | 'fail') => gapsOf({ criteria: [], checks: [], evidence: { repository: 'r', base: 'a', head: 'b', branch: 'x', files: [], patch: null, patchTruncated: false, redacted: false, checks: checks as typeof check[], without: { result, log: null } } }, [], true).filter(gap => gap.kind === 'weak_tests')
+  assert.deepEqual(gaps([check], 'pass').map(gap => gapWords(gap, [])), ['The new tests don’t show that it works. Without the change, the checks still pass.'])
+  assert.equal(evidenceShort(gaps([check], 'pass')), 'The new tests don’t show that it works')
+  assert.deepEqual([gaps([check], 'fail'), gaps([check, { ...check, status: 'failed' }], 'pass')], [[], []])
+})
+
 test('moving to a newer revision takes its criteria, and keeps what was reworded for this work order', () => {
-  const change = (id: string, change: 'added' | 'changed' | 'removed', before: string | null, after: string | null) => ({ id, requirement: 'REQ-1', change, before, after })
+  const change = (id: string, change: 'added' | 'changed' | 'removed', before: string | null, after: string | null) => ({ id, of: 'r', criterion: id, requirement: 'REQ-1', change, before, after })
   const move = moveOf([c('a', 'A'), c('b', 'B, for iPhone'), c('own', 'Own')], [change('a', 'changed', 'A', 'A2'), change('b', 'changed', 'B', 'B2'), change('e', 'added', null, 'E'), change('left', 'removed', 'L', null)])
   assert.deepEqual(move.criteria, [c('a', 'A2'), c('b', 'B, for iPhone'), c('own', 'Own'), c('e', 'E')])
   assert.deepEqual(move.changes.map(item => item.id), ['a', 'e'])

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { SignInEnv, Step, StepProps } from './live.ts'
+import type { AuthResult, SignInEnv, Step, StepProps } from './live.ts'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
@@ -110,6 +110,133 @@ export const LogOutFailed: Story = {
 }
 export const LogOutFailedDark = { ...LogOutFailed, ...dark, name: 'Still logged in, dark' }
 export const LogInLinkDark = { ...LogInLink, ...dark, name: 'Link, dark' }
+export const LogInLinkAsks = screen('link', { email: 'linh@tranadvisory.example' }, 'Link asks')
+export const LogInLinkAsksDark = { ...LogInLinkAsks, ...dark, name: 'Link asks, dark' }
+export const LogInLinkLongEmail = screen('link', { email: 'nguyen.thi.minh.chau.partner@longfirmname-legal-advisory.com.vn' }, 'Link asks, long email')
+export const LogInLinkLongEmailDark = { ...LogInLinkLongEmail, ...dark, name: 'Link asks, long email, dark' }
+export const LogInLinkBusy = screen('link', { email: 'linh@tranadvisory.example', busy: true }, 'Link logging in')
+export const LogInLinkBusyDark = { ...LogInLinkBusy, ...dark, name: 'Link logging in, dark' }
+export const LogInLinkRefused = screen('link', { email: 'linh@tranadvisory.example', error: UNREACHABLE }, 'Link not reached after the press')
+export const LogInLinkRefusedDark = { ...LogInLinkRefused, ...dark, name: 'Link not reached after the press, dark' }
+export const LogInLinkUnchecked = screen('link', { failed: true }, 'Link not checked')
+export const LogInLinkUncheckedDark = { ...LogInLinkUnchecked, ...dark, name: 'Link not checked, dark' }
+
+const reached = (data: unknown) => ({ ok: true as const, status: 200, data })
+const unreached = { ok: false as const, status: 0, code: 'network' }
+const pressed = {
+  openLink: fn<SignInEnv['auth']['openLink']>(),
+  verify: fn<SignInEnv['auth']['verify']>(),
+  session: fn<SignInEnv['auth']['session']>(),
+  leave: fn<SignInEnv['leave']>(),
+  replaceAddress: fn<SignInEnv['replaceAddress']>(),
+}
+const pressedEnv: SignInEnv = {
+  auth: { openLink: pressed.openLink, verify: pressed.verify, session: pressed.session, start: async () => unreached, workspace: async () => unreached },
+  location: () => ({ pathname: '/login', search: '?mail', hash: '#token=good-token', origin: location.origin }),
+  replaceAddress: pressed.replaceAddress,
+  leave: pressed.leave,
+  now: () => Date.now(),
+}
+export const LogInLinkPress: Story = {
+  name: 'Link logs in on the press alone',
+  beforeEach: () => {
+    pressed.openLink.mockReset().mockResolvedValueOnce(unreached).mockResolvedValue(reached({ email: 'linh@tranadvisory.example' }))
+    pressed.session.mockReset().mockResolvedValue(unreached)
+    pressed.verify.mockReset().mockResolvedValueOnce(unreached).mockResolvedValue(reached({ account: { email: 'linh@tranadvisory.example' }, workspace: { slug: 'kestrel-co' } }))
+    pressed.leave.mockReset()
+    pressed.replaceAddress.mockReset()
+  },
+  render: () => <Login env={pressedEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Try again' }))
+    const press = await c.findByRole('button', { name: 'Log in' })
+    const question = c.getByRole('heading', { name: /^Log in as\s*linh@tranadvisory\.example\?$/ })
+    await waitFor(() => expect(question).toHaveFocus())
+    await expect(pressed.replaceAddress).toHaveBeenCalledWith('/login?mail')
+    await expect(pressed.verify).not.toHaveBeenCalled()
+    await userEvent.click(press)
+    await expect(await c.findByRole('alert')).toHaveTextContent(UNREACHABLE)
+    await expect(pressed.leave).not.toHaveBeenCalled()
+    const again = c.getByRole('button', { name: 'Log in' })
+    await waitFor(() => expect(again).toHaveFocus())
+    await userEvent.click(again)
+    await waitFor(() => expect(pressed.leave).toHaveBeenCalledWith('/kestrel-co'))
+    await expect(pressed.verify).toHaveBeenLastCalledWith({ token: 'good-token' })
+  },
+}
+const used = { ok: false as const, status: 400, code: 'auth_code_invalid' }
+const loggedInAs = (email: string) => reached({ account: { email }, workspace: { slug: 'kestrel-co' } })
+const linkFor = (session: AuthResult, opened: AuthResult = reached({ email: 'linh@tranadvisory.example' })) => () => {
+  pressed.openLink.mockReset().mockResolvedValue(opened)
+  pressed.verify.mockReset().mockResolvedValue(used)
+  pressed.session.mockReset().mockResolvedValue(session)
+  pressed.leave.mockReset()
+}
+const emailStepStays = async (canvasElement: HTMLElement) => {
+  const email = await within(canvasElement).findByRole('textbox', { name: 'Email address' }, { timeout: 3000 })
+  await waitFor(() => expect(email).toHaveFocus())
+  document.dispatchEvent(new Event('visibilitychange'))
+  await new Promise(done => setTimeout(done, 2500))
+  await expect(email).toBeVisible()
+  await expect(pressed.leave).not.toHaveBeenCalled()
+}
+export const LogInLinkUsedMeanwhile: Story = {
+  name: 'Link used elsewhere before the press',
+  beforeEach: linkFor(unreached),
+  render: () => <Login env={pressedEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Log in' }))
+    await waitFor(() => expect(c.getByText(COPY.linkUsed)).toBeVisible(), { timeout: 3000 })
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus())
+  },
+}
+export const LogInLinkUsedOtherAccount: Story = {
+  name: 'Link used before the press, logged in with another address',
+  beforeEach: linkFor(loggedInAs('mira@kestrel.example')),
+  render: () => <Login env={pressedEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Log in' }))
+    await waitFor(() => expect(c.getByText(COPY.linkUsed)).toBeVisible(), { timeout: 3000 })
+    await emailStepStays(canvasElement)
+  },
+}
+export const LogInLinkUsedSameAccount: Story = {
+  name: 'Link used before the press, logged in with its address',
+  beforeEach: linkFor(loggedInAs('linh@tranadvisory.example')),
+  render: () => <Login env={pressedEnv} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Log in' }))
+    await waitFor(() => expect(pressed.leave).toHaveBeenCalledWith('/kestrel-co'))
+  },
+}
+export const LogInLinkOpenedAgain: Story = {
+  name: 'Used link opened while logged in',
+  beforeEach: linkFor(loggedInAs('mira@kestrel.example'), used),
+  render: () => <Login env={pressedEnv} />,
+  play: async () => {
+    await waitFor(() => expect(pressed.leave).toHaveBeenCalledWith('/kestrel-co'))
+  },
+}
+export const LogInNextPage: Story = {
+  name: 'The page after logging in is one of the workspace',
+  beforeEach: linkFor(loggedInAs('linh@tranadvisory.example')),
+  render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', search: '?next=%2Flogout', hash: '', origin: location.origin }) }} />,
+  play: async () => {
+    await waitFor(() => expect(pressed.leave).toHaveBeenCalledWith('/kestrel-co'))
+  },
+}
+export const LogInLinkOtherEmail: Story = {
+  name: 'Use another email while logged in',
+  beforeEach: linkFor(loggedInAs('mira@kestrel.example')),
+  render: () => <Login env={pressedEnv} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Use another email' }))
+    await emailStepStays(canvasElement)
+  },
+}
 
 function DemoPage({ path }: { path: string }) {
   useState(() => {
@@ -168,7 +295,7 @@ function otherTab() {
   const leave = fn<SignInEnv['leave']>()
   const refuse = async () => ({ ok: false as const, status: 401, code: 'unauthenticated' })
   const env: SignInEnv = {
-    auth: { session, start: refuse, verify: refuse, workspace: refuse },
+    auth: { session, openLink: refuse, start: refuse, verify: refuse, workspace: refuse },
     location: () => ({ pathname: '/login', search: '?here&next=%2Fkestrel-co%2Finbox', hash: '', origin: location.origin }),
     replaceAddress: noop,
     leave,
@@ -211,5 +338,44 @@ export const LogInOtherTabLater: Story = {
     later.signedIn()
     document.dispatchEvent(new Event('visibilitychange'))
     await waitFor(() => expect(later.leave).toHaveBeenCalledWith('/kestrel-co/inbox'))
+  },
+}
+const plainEnv: SignInEnv = { ...pressedEnv, auth: { ...pressedEnv.auth, session: async () => unreached }, location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }) }
+const tagged = () => {
+  const tag = document.createElement('meta')
+  tag.name = 'legan-legal'
+  tag.content = 'on'
+  document.head.append(tag)
+  return () => tag.remove()
+}
+const formEnd = (canvasElement: HTMLElement) => canvasElement.querySelector('.auth-col')!.lastElementChild!
+export const LogInLegalLinks: Story = {
+  name: 'Privacy and Terms are open',
+  beforeEach: tagged,
+  render: () => <Login env={plainEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const email = await c.findByRole('textbox', { name: 'Email address' })
+    for (const [name, href] of [['Privacy', 'https://legan.app/privacy'], ['Terms', 'https://legan.app/terms']] as const) {
+      const link = c.getByRole('link', { name: `${name}, opens in a new tab` })
+      await waitFor(() => expect(link).toBeVisible())
+      await expect(link).toHaveTextContent(name)
+      await expect(link).toHaveAttribute('href', href)
+      await expect(link).toHaveAttribute('target', '_blank')
+      await expect(link).toHaveAttribute('rel', 'noreferrer')
+      await expect(formEnd(canvasElement)).toContainElement(link)
+    }
+    await expect(formEnd(canvasElement)).not.toContainElement(email)
+  },
+}
+export const LogInLegalLinksDark = { ...LogInLegalLinks, ...dark, name: 'Privacy and Terms are open, dark' }
+export const LogInLegalLinksHeld: Story = {
+  name: 'Privacy and Terms are held',
+  render: () => <Login env={plainEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const email = await c.findByRole('textbox', { name: 'Email address' })
+    await expect(c.queryByRole('link', { name: /Privacy|Terms/ })).toBeNull()
+    await expect(formEnd(canvasElement)).toContainElement(email)
   },
 }

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { chmod, lstat, readdir, readFile, writeFile } from 'node:fs/promises'
+import { createReadStream, existsSync } from 'node:fs'
+import { chmod, lstat, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
-export const CHANNEL_FILE = /^channels\/[a-z]+\/([0-9a-f]{64})\.[a-z]+$/
+const COPY = /^(legan|files)-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z(.*)$/
 
 export async function sha256(file) {
   const hash = createHash('sha256')
@@ -89,4 +89,32 @@ export async function checkCopy(root, entries) {
 
 export function copyRoot(folder, manifest) {
   return manifest.root === '.' ? folder : join(folder, manifest.root)
+}
+
+async function copiesIn(out) {
+  if (!existsSync(out)) return []
+  const found = []
+  for (const name of await readdir(out)) {
+    const [, kind, y, m, d, h, min, s, rest] = COPY.exec(name) ?? []
+    if (kind) found.push({ name, kind, at: Date.UTC(y, m - 1, d, h, min, s), leftover: /\.(partial|mismatch)$/.test(rest) })
+  }
+  return found.sort((a, b) => a.at - b.at)
+}
+
+export async function newestCopies(out) {
+  const found = await copiesIn(out)
+  const pick = test => {
+    const copy = found.findLast(({ name }) => test(name))
+    return copy ? { name: copy.name, at: copy.at } : null
+  }
+  return {
+    files: pick(name => /^files-\w+$/.test(name) && found.some(other => other.name === `${name}.manifest.json`)),
+    dump: pick(name => /^legan-\w+\.dump$/.test(name)),
+  }
+}
+
+export async function pruneCopies(out, isOld) {
+  const old = (await copiesIn(out)).filter(isOld)
+  for (const { name } of old) await rm(join(out, name), { recursive: true, force: true })
+  return old.filter(({ name }) => !name.endsWith('.manifest.json')).length
 }

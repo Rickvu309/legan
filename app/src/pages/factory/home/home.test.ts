@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Feedback, FeedbackTheme, Requirement, TestResult, TestRun, TestStatus, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Feedback, FeedbackTheme, GuidanceNote, Requirement, RunState, TestCase, TestResult, TestRun, TestStatus, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { data } from '../demo.ts'
 import { DEMO_BUILT } from '../kit/fleet.ts'
-import { buildingNow, leftOff, needsYou, starters, summary, thingsIn, tracks, waitingIn, type HomeFacts } from './home.ts'
+import { buildingNow, buildsIn, leftOff, needsYou, starters, summary, thingsIn, tracks, waitingIn, type HomeFacts } from './home.ts'
 
 const all = data()
 const only = <T extends { key: string }>(list: readonly T[], ...keys: string[]): T[] => keys.map(key => list.find(one => one.key === key)!)
@@ -13,13 +13,14 @@ const demo = {
   workOrders: only(all.workOrders, 'WO-1', 'WO-2'), workAttempts: all.workAttempts.filter(one => one.order === 'wor-1'),
 }
 const facts = (changes: Partial<HomeFacts> = {}): HomeFacts => ({
+  every: { requirements: changes.requirements ?? demo.requirements, orders: changes.orders ?? demo.workOrders, testRuns: changes.testRuns ?? [] }, lessons: [],
   project: 'invoices', requirements: demo.requirements, blueprints: demo.blueprints, orders: demo.workOrders, attempts: demo.workAttempts, deliveries: [], revisions: demo.factoryRevisions,
   proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], chats: [], documents: [], ...changes,
 })
 const order = demo.workOrders[1]!
 
 test('what waits for the person says the next step and comes newest first', () => {
-  assert.deepEqual(needsYou(facts()).map(one => [one.key, one.step]), [['WO-1', 'Build it again'], ['BP-2', 'Approve revision 2']])
+  assert.deepEqual(needsYou(facts()).map(one => [one.key, one.step]), [['WO-1', 'Build it again'], ['WO-2', 'Build it'], ['BP-2', 'Approve revision 2']])
 })
 
 test('a blueprint that can’t be approved yet does not ask for approval', () => {
@@ -37,12 +38,29 @@ test('open suggestions count once per record, and suggested records lead to thei
 })
 
 test('only the newest result of a test case counts as failed, and one with a fix doesn’t', () => {
+  const testCases = [{ id: 'c' } as TestCase]
   const run = (n: number): TestRun => ({ id: `t${n}`, key: `TR-${n}`, project: 'invoices', title: `Run ${n}`, body: [], createdAt: `2027-01-0${n}T00:00:00Z`, cases: ['c'], attempt: null, completedAt: null })
   const result = (n: number, status: TestStatus, more: Partial<TestResult> = {}): TestResult => ({ id: `r${n}`, project: 'invoices', run: `t${n}`, case: 'c', status, step: null, note: '', files: [], tested: { title: 'Reminder', preconditions: '', steps: [] }, recordedAt: `2027-01-0${n}T00:00:00Z`, at: `2027-01-0${n}T00:00:00Z`, ...more })
-  const waiting = (...testResults: TestResult[]) => needsYou(facts({ orders: [], blueprints: [], testRuns: [run(1), run(2)], testResults })).map(one => [one.key, one.step])
+  const fix: WorkOrder = { ...order, id: 'w1', stage: 'delivered' }
+  const waiting = (...testResults: TestResult[]) => needsYou(facts({ orders: [fix], blueprints: [], testCases, testRuns: [run(1), run(2)], testResults })).map(one => [one.key, one.step])
   assert.deepEqual(waiting(result(1, 'failed'), result(2, 'passed')), [])
   assert.deepEqual(waiting(result(1, 'passed'), result(2, 'failed')), [['TR-2', 'Look at 1 failed test']])
   assert.deepEqual(waiting(result(2, 'failed', { workOrder: 'w1' })), [])
+})
+
+test('a delivered order whose accepted commit is gone asks for a check, until that can’t be mended', () => {
+  const delivered: WorkOrder = { ...order, stage: 'delivered', latestDelivery: 'd1' }
+  const step = (state: 'open' | 'merged', lost?: true) => needsYou(facts({ orders: [delivered], blueprints: [], deliveries: [{ id: 'd1', order: order.id, pullRequest: { state, ...(lost && { lost }) } } as WorkDelivery] })).map(one => one.step)
+  assert.deepEqual(step('open', true), ['Check the accepted commit'])
+  assert.deepEqual(step('open'), [])
+  assert.deepEqual(step('merged', true), [])
+})
+
+test('accepted work outside GitHub leads to its branch and not to a delivery', () => {
+  const step = (repository: string, stage: WorkOrder['stage'] = 'accepted') => needsYou(facts({ orders: [{ ...order, stage, repository }], blueprints: [] })).map(one => one.step)
+  assert.deepEqual(step('git.example/k/p'), ['See the branch'])
+  assert.deepEqual(step('git.example/k/p', 'delivery_failed'), ['See the branch'])
+  assert.deepEqual(step('github.com/k/p'), ['Deliver it'])
 })
 
 test('a running build names its computer and is not also waiting', () => {
@@ -89,7 +107,7 @@ test('a chat with an answer is there to go on with, and an empty one is not', ()
 test('the counts in the sidebar add up to what Home lists', () => {
   const rows = needsYou(facts())
   const counts = waitingIn(rows)
-  assert.deepEqual(counts, { 'work-orders': 1, blueprints: 1 })
+  assert.deepEqual(counts, { 'work-orders': 2, blueprints: 1 })
   assert.equal(Object.values(counts).reduce((sum, n) => sum + n, 0), rows.length)
 })
 
@@ -110,7 +128,7 @@ test('new feedback and tests to run again are one row each and count for all the
   const merged = { id: 'fixed', order: 'fix', startedAt: '2027-01-12T00:00:00Z', pullRequest: { url: '', number: 57, title: '', branch: '', head: '', state: 'merged', seenAt: '2027-01-12T00:00:00Z' } } as WorkDelivery
   const run: TestRun = { id: 'run', key: 'TR-9', project: 'invoices', title: 'Run', body: [], createdAt: '2027-01-11T00:00:00Z', cases: ['c1', 'c2'], attempt: null, completedAt: null }
   const failed = (id: string): TestResult => ({ id: `${id}-result`, project: 'invoices', run: 'run', case: id, status: 'failed', step: null, note: '', files: [], workOrder: 'fix', tested: { title: '', preconditions: '', steps: [] }, after: [], recordedAt: '2027-01-11T01:00:00Z' })
-  const rows = needsYou(facts({ orders: [fix], deliveries: [merged], blueprints: [], testRuns: [run], testResults: [failed('c1'), failed('c2')], feedback: [item('a'), item('b'), item('c', { status: 'dismissed' })] }))
+  const rows = needsYou(facts({ orders: [fix], deliveries: [merged], blueprints: [], testCases: [{ id: 'c1' }, { id: 'c2' }] as TestCase[], testRuns: [run], testResults: [failed('c1'), failed('c2')], feedback: [item('a'), item('b'), item('c', { status: 'dismissed' })] }))
   assert.deepEqual(rows.map(one => [one.title, one.to, one.count]), [['2 new pieces of feedback', '/factory/invoices/feedback', 2], ['2 test cases are ready to test again', '/test-run/TR-9', 2]])
   assert.deepEqual(waitingIn(rows), { feedback: 2, tests: 2 })
   assert.equal(thingsIn(rows), 4)
@@ -120,4 +138,71 @@ test('test cases, feedback and themes are among what was opened last', () => {
   const theme = { id: 'thm', key: 'THM-1', project: 'invoices', title: 'Paid late', body: [], type: 'bug', status: 'new', priority: 'none', assignee: null, labels: [], requirements: [], workOrders: [], createdAt: '2027-01-02T00:00:00Z' } satisfies FeedbackTheme
   const found = leftOff(facts({ themes: [theme] }), [{ kind: 'theme', id: 'thm', at: '2027-01-13T00:00:00Z' }], new Set())
   assert.deepEqual(found.map(one => [one.title, one.to]), [['Paid late', '/theme/THM-1']])
+})
+
+test('a work order that is ready to build waits for the person, unless another one has to be merged first', () => {
+  const [, ready] = demo.workOrders as [WorkOrder, WorkOrder]
+  const steps = (orders: WorkOrder[]) => needsYou(facts({ orders, blueprints: [] })).map(one => [one.key, one.step])
+  assert.deepEqual(steps([ready]), [['WO-2', 'Build it']])
+  const first: WorkOrder = { ...ready, id: 'first', key: 'WO-9', stage: 'running' }
+  assert.deepEqual(steps([first, { ...ready, blockedBy: ['first'] }]), [])
+  assert.deepEqual(steps([{ ...first, stage: 'canceled' }, { ...ready, blockedBy: ['first'] }]), [['WO-2', 'Build it']])
+})
+
+const failedIn = (run: TestRun, workOrder: string | null): TestResult => ({ id: 'r', project: 'invoices', run: run.id, case: 'c', status: 'failed', step: null, note: '', files: [], tested: { title: '', preconditions: '', steps: [] }, workOrder, recordedAt: '2027-01-02T00:00:00Z' })
+const testRun: TestRun = { id: 't', key: 'TR-1', project: 'invoices', title: 'Run', body: [], createdAt: '2027-01-01T00:00:00Z', cases: ['c'], attempt: null, completedAt: null }
+const failure = (fix: Partial<WorkOrder> | null, more: Partial<HomeFacts> = {}) => {
+  const orders = fix ? [{ ...order, id: 'fix', stage: 'ready' as const, ...fix }] : []
+  const live = orders.filter(one => !one.archivedAt)
+  return needsYou(facts({ orders: live, blueprints: [], testCases: [{ id: 'c' } as TestCase], testRuns: [testRun], testResults: [failedIn(testRun, fix && 'fix')], every: { requirements: [], orders, testRuns: [testRun] }, ...more })).filter(one => one.module === 'tests').map(one => [one.key, one.step])
+}
+
+test('a failed test comes back when its fix was canceled or put away unfinished', () => {
+  const back = [['TR-1', 'Look at 1 failed test']]
+  assert.deepEqual(failure(null), back)
+  assert.deepEqual(failure({}), [])
+  assert.deepEqual(failure({ stage: 'canceled' }), back)
+  assert.deepEqual(failure({ stage: 'review', archivedAt: '2027-01-03T00:00:00Z' }), back)
+  assert.deepEqual(failure({ stage: 'delivered', archivedAt: '2027-01-03T00:00:00Z' }), [])
+})
+
+test('a failed test leaves when its case is archived, and stays when only its run is', () => {
+  assert.deepEqual(failure(null, { testCases: [] }), [])
+  assert.deepEqual(failure(null, { testRuns: [] }), [['TR-1', 'Look at 1 failed test']])
+})
+
+test('a lesson that waits for a yes opens the review it came from', () => {
+  const note = (id: string, attempt: string, state: GuidanceNote['state'] = 'proposed'): GuidanceNote => ({ id, project: 'invoices', text: `Lesson ${id}`, order: 'wor-1', attempt, review: 'v', state, at: '2027-01-13T00:00:00Z', decidedAt: null })
+  const [first] = demo.workAttempts as [WorkAttempt]
+  const attempts = [first, { ...first, id: 'wor-1:2', n: 2 }]
+  const orders = [{ ...demo.workOrders[0]!, latestAttempt: 'wor-1:2', stage: 'running' as const }]
+  const rows = needsYou(facts({ orders, attempts, blueprints: [], lessons: [note('a', 'wor-1:1'), note('b', 'wor-1:2'), note('c', 'wor-1:2', 'kept')] }))
+  assert.deepEqual(rows.map(one => [one.title, one.to, one.step]), [['Lesson a', '/work-order/WO-1/review?attempt=1', 'Keep this lesson?'], ['Lesson b', '/work-order/WO-1/review', 'Keep this lesson?']])
+})
+
+test('a stop you pressed says so, and one you did not press does not', () => {
+  const [first] = demo.workAttempts as [WorkAttempt]
+  const step = (state: RunState, reason: string | null = null, interrupted = false) => {
+    const session = { id: first.session, runs: [{ id: 'r', state, startedAt: '', agent: 'claude', ...(interrupted && { interrupted: true }) }] } as unknown as AgentSession
+    return needsYou(facts({ orders: [{ ...demo.workOrders[0]!, stage: 'failed' }], blueprints: [], attempts: [{ ...first, state, reason }], sessions: [session] }))[0]?.step
+  }
+  assert.equal(step('stopped'), 'You stopped it. Build it again')
+  for (const reason of ['factory_off', 'build_not_open']) assert.equal(step('stopped', reason), 'See what went wrong')
+  assert.equal(step('stopped', null, true), 'See what went wrong')
+  assert.equal(step('failed'), 'See what went wrong')
+})
+
+test('only what is building counts as being built', () => {
+  const [first] = demo.workAttempts as [WorkAttempt]
+  const count = (stage: WorkOrder['stage'], state: RunState) => buildsIn(buildingNow(facts({ orders: [{ ...demo.workOrders[0]!, stage }], attempts: [{ ...first, state }] })))
+  assert.deepEqual([count('running', 'running'), count('running', 'stopping'), count('queued', 'queued'), count('delivering', 'done')], [1, 0, 0, 0])
+  assert.equal(summary(0, 0), 'Nothing needs you right now.')
+})
+
+test('a blueprint whose requirement was archived as it was approved reads approved on Home too', () => {
+  const requirements = demo.requirements.filter(one => one.id !== 'rqm-1')
+  const archived = demo.requirements.map(one => one.id === 'rqm-1' ? { ...one, archivedAt: '2027-01-13T00:00:00Z' } : one)
+  const now = facts({ requirements, blueprints: [demo.blueprints[0]!], orders: [], every: { requirements: archived, orders: [], testRuns: [] } })
+  assert.deepEqual(needsYou(now), [])
+  assert.equal(starters(now)[1]?.label ?? starters(now)[0]?.label, `Split up ${demo.blueprints[0]!.title}`)
 })

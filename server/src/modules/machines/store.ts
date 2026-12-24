@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Computer as SharedComputer } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type MachineId, type Platform, type Tx } from '../../platform/index.ts'
+import days from './days.json' with { type: 'json' }
 import { installCommands, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
 import type { ChangeHandler, MachineRef, Part } from './parts.ts'
@@ -10,18 +11,18 @@ const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
 const CODE_LENGTH = 8
 const CODE_TTL_MS = 10 * 60_000
 const PAIR_FAILURE_LIMIT = 10
-const PAIR_FAILURE_WINDOW_MS = 10 * 60_000
+const PAIR_FAILURE_WINDOW_MS = days.pairingFailureMinutes * 60_000
 const TOKEN_PREFIX = 'lgn_'
 
 export type ComputerAgent = SharedComputer['agents'][number]
 
-export type Computer = Shown & { id: MachineId }
+export type Computer = Shown & { id: MachineId; owner: AccountId }
 
 export type PairingCode = { code: string; expiresAt: string; commands: InstallCommands }
 
 export type PairInput = { code: string; name: string; os: string; previousToken?: string | undefined }
 
-type ListedRow = ComputerRow & { id: MachineId }
+type ListedRow = ComputerRow & { id: MachineId; owner: AccountId }
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
 
@@ -38,7 +39,8 @@ function newCode(): string {
 const newToken = (): string => TOKEN_PREFIX + randomBytes(32).toString('base64url')
 
 export type Store = {
-  createPairingCode(accountId: AccountId): Promise<PairingCode>
+  createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
+  forgetPairFailures(): Promise<void>
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId }>
   byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
@@ -46,19 +48,21 @@ export type Store = {
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
+  askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
 export const REVOKED_CHANNEL: string = 'machines_revoked'
+export const LOOK: string = 'look:'
 
-export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>): Store {
+export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>): Store {
   const { db, clock } = platform
 
-  const toComputer = ({ id, ...row }: ListedRow): Computer => ({ id, ...shownComputer(row, clock.now()) })
+  const toComputer = ({ id, owner, ...row }: ListedRow): Computer => ({ id, owner, ...shownComputer(row, clock.now()) })
 
-  const COLUMNS = `id, ${COMPUTER_COLUMNS}`
+  const COLUMNS = `id, coalesce(owner_id, account_id) as owner, ${COMPUTER_COLUMNS}`
 
   async function drop(tx: Tx, machine: MachineRef, onRevoked: () => void) {
     await tx.query('update machines_computers set revoked_at = $2 where id = $1', [machine.machineId, clock.now()])
@@ -69,18 +73,22 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
   }
 
   return {
-    async createPairingCode(accountId: AccountId): Promise<PairingCode> {
+    async createPairingCode(accountId: AccountId, owner = accountId): Promise<PairingCode> {
       const now = clock.now()
       const expiresAt = new Date(now.getTime() + CODE_TTL_MS)
       await db.query('delete from machines_pairing_codes where account_id = $1 and (expires_at <= $2 or used_at is not null)', [accountId, now])
       for (;;) {
         const code = newCode()
         const { rowCount } = await db.query(
-          'insert into machines_pairing_codes (code_hash, account_id, created_at, expires_at) values ($1, $2, $3, $4) on conflict do nothing',
-          [sha256(code), accountId, now, expiresAt],
+          'insert into machines_pairing_codes (code_hash, account_id, owner_id, created_at, expires_at) values ($1, $2, $3, $4, $5) on conflict do nothing',
+          [sha256(code), accountId, owner, now, expiresAt],
         )
         if (rowCount === 1) return { code, expiresAt: expiresAt.toISOString(), commands: installCommands(platform.config.siteOrigin, code) }
       }
+    },
+
+    async forgetPairFailures(): Promise<void> {
+      await db.query('delete from machines_pair_failures where failed_at <= $1', [new Date(clock.now().getTime() - PAIR_FAILURE_WINDOW_MS)])
     },
 
     async pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId }> {
@@ -93,28 +101,32 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       const token = newToken()
       const machineId = newId('mach', now.getTime())
       const paired = await db.tx(async tx => {
-        const used = await tx.query<{ account_id: AccountId }>(
-          'update machines_pairing_codes set used_at = $2 where code_hash = $1 and used_at is null and expires_at > $2 returning account_id',
+        const used = await tx.query<{ account_id: AccountId; owner: AccountId }>(
+          'update machines_pairing_codes set used_at = $2 where code_hash = $1 and used_at is null and expires_at > $2 returning account_id, coalesce(owner_id, account_id) as owner',
           [sha256(normalizeCode(input.code)), now],
         )
-        const accountId = used.rows[0]?.account_id
-        if (!accountId) return false
+        const code = used.rows[0]
+        if (!code) return false
+        const { account_id: accountId, owner } = code
+        await tx.query(
+          'insert into machines_computers (id, account_id, owner_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6, $7)',
+          [machineId, accountId, owner, input.name, input.os, sha256(token), now],
+        )
         if (input.previousToken) {
           const replaced = await tx.query<{ id: MachineId; name: string }>(
             'select id, name from machines_computers where token_hash = $1 and account_id = $2 and revoked_at is null for update',
             [sha256(input.previousToken), accountId],
           )
-          for (const { id, name } of replaced.rows) await drop(tx, { accountId, machineId: id, name }, () => onRevoked(id))
+          for (const { id, name } of replaced.rows) {
+            const before = { accountId, machineId: id, name }
+            await takeOver(tx, before, { accountId, machineId, name: input.name })
+            await drop(tx, before, () => onRevoked(id))
+          }
         }
-        await tx.query(
-          'insert into machines_computers (id, account_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)',
-          [machineId, accountId, input.name, input.os, sha256(token), now],
-        )
         await mirror.reconcile(tx, machineId)
         return true
       })
       if (!paired) {
-        await db.query('delete from machines_pair_failures where client = $1 and failed_at <= $2', [client, since])
         await db.query('insert into machines_pair_failures (client, failed_at) values ($1, $2)', [client, now])
         throw new HttpError(400, 'pairing_code_invalid', 'That pairing code is not valid. It may be mistyped, used already, or older than 10 minutes.')
       }
@@ -133,9 +145,9 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
       return db.tx(async tx => {
         const { rows } = await tx.query<{ account_id: AccountId; name: string }>(
-          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8
+          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10
            where id = $1 and revoked_at is null returning account_id, name`,
-          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github)],
+          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null],
         )
         const row = rows[0]
         if (!row) return false
@@ -189,6 +201,14 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         await mirror.reconcile(tx, machineId)
         return toComputer(next)
       })
+    },
+
+    async askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean> {
+      const { rowCount } = await db.query(
+        'select pg_notify($3, $4 || id) from machines_computers where account_id = $1 and id = $2 and revoked_at is null',
+        [accountId, machineId, REVOKED_CHANNEL, LOOK],
+      )
+      return rowCount === 1
     },
 
     async mayClaim(tx: Tx, machineId: MachineId): Promise<boolean> {

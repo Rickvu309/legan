@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { inWords, onlyMatch, readTimes } from './times.mjs'
+
+const times = await readTimes()
+
+test('every time the pages name is read from the code, and none is typed in the text', () => {
+  for (const page of ['privacy.html', 'terms.html']) {
+    const html = readFileSync(join(import.meta.dirname, '../src', page), 'utf8')
+    for (const [, key] of html.matchAll(/\{\{time:(\w+)\}\}/g)) assert.ok(Object.hasOwn(times, key), `${page} asks for ${key}`)
+    const typed = [...html.matchAll(/\b\d+(?: more)? (?:minutes?|hours?|days?)\b/g)].map(([text]) => text)
+    assert.deepEqual(typed, page === 'privacy.html' ? ['7 days', '30 days', '7 more days'] : [], `${page} may type only the times of other companies`)
+  }
+})
+
+test('every time that is read is used', () => {
+  const html = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  for (const key of Object.keys(times)) assert.ok(html.includes(`{{time:${key}}}`), key)
+})
+
+test('a time is a count, or names the issue it waits for', () => {
+  for (const [key, time] of Object.entries(times)) assert.match(time, /^(?:\d+ (?:minute|day)s?|\[LEG-\d+: (?:minute|day)s\])$/, key)
+  assert.equal(times.cookie, times.signedOutCookie)
+  assert.deepEqual([inWords(1, 'day'), inWords(2, 'day')], ['1 day', '2 days'])
+})
+
+test('a pattern that is found twice, or not at all, stops the build', () => {
+  assert.equal(onlyMatch('TTL = 30 * DAY', /TTL = (\d+) \* DAY/g, 'a.ts'), 30)
+  assert.throws(() => onlyMatch('TTL = 1 TTL = 2', /TTL = (\d+)/g, 'a.ts'), /a\.ts should say this once, and says it 2 times/)
+  assert.throws(() => onlyMatch('', /TTL = (\d+)/g, 'a.ts'), /says it 0 times/)
+})

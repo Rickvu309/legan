@@ -429,8 +429,6 @@
 .ws-bcard-date { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--muted); }
 .ws-bcard-foot { display: flex; width: 100%; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--body); }
 .ws-bcard-foot .avatar { margin-left: auto; }
-.ws-statusmenu .menu-search > .kbd:has(.ws-chord) { padding: 0; border: 0; background: none; }
-.ws-chord .kbd { min-width: 18px; height: 18px; }
 .ws-crumb { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-crumb > .ico, .ws-crumb > .avatar { flex: none; }
 .ws-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -561,8 +559,6 @@ input.ws-mname { font-weight: var(--weight-regular); }
 .ws-burnup .wx-started { stroke: var(--pending); }
 .ws-burnup .wx-started-area { fill: color-mix(in srgb, var(--pending) 10%, transparent); stroke: none; }
 .ws-burnup .wx-done { stroke: var(--accent-dot); }
-.ws-burnup .wx-proj { stroke: var(--accent-dot); stroke-width: 1; stroke-dasharray: 2 2; }
-.ws-burnup .wx-proj-area { fill: var(--accent-tint); stroke: none; opacity: .8; }
 .ws-burnup .wx-started-dot { fill: var(--pending); }
 .ws-burnup .wx-done-dot { fill: var(--accent-dot); }
 .ws-burnup .wx-tick { font-size: var(--text-2xs); font-weight: var(--weight-medium); fill: var(--muted); }
@@ -570,7 +566,7 @@ input.ws-mname { font-weight: var(--weight-regular); }
 .ws-pby > * { flex: 1; }
 .ws-pgroups { display: flex; flex-direction: column; padding: 0 0 2px; }
 .ws-pgroup { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px; font-size: var(--text-sm); color: var(--heading); }
-.ws-pgroup > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-pgroup-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-pgroup > .ico { color: var(--muted); }
 .ws-dgrid { margin: 8px 12px 28px; }
 .ws-share-btn { color: var(--body); }

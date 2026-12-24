@@ -37,7 +37,7 @@ export function addOrder(stage: WorkOrderStage, extra: Partial<WorkOrder> = {}, 
   const n = getNext()
   const plain = sampleOrder(n, stage, extra)
   const built = stage !== 'draft' && stage !== 'ready' && stage !== 'canceled'
-  const second = stage === 'review' || stage === 'accepted' || stage === 'delivering' || stage === 'delivery_failed' || stage === 'delivered'
+  const second = stage === 'review' || stage === 'accepted' || stage === 'delivering' || stage === 'delivery_failed' || stage === 'delivered' || stage === 'closed'
   const attempts = !built ? [] : second
     ? [sampleAttempt(plain, 1, 'done', { review: `rev-${plain.id}:1` }), sampleAttempt(plain, 2, 'done', stage === 'review' ? {} : { review: `rev-${plain.id}:2` })]
     : [sampleAttempt(plain, 1, state ?? ATTEMPT_STATE[stage] ?? 'done', stage === 'changes_requested' ? { review: `rev-${plain.id}:1` } : {})]

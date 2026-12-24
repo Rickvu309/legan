@@ -200,6 +200,65 @@ export const Merged: Story = {
   },
 }
 
+export const ClosedPull: Story = {
+  ...at({ ...delivered({ state: 'closed' }), stage: 'closed' }),
+  name: 'Closed without a merge: open it again and check, or build again',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Closed without a merge', { selector: '.callout-title' })).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Open pull request #128' })).toHaveAttribute('href', pullRequest().url)
+    await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: /^Deliver/ })).toBeNull()
+    await expect(canvas.getAllByRole('button', { name: 'Check GitHub' }), 'there is one place to check').toHaveLength(1)
+    await section(canvasElement)
+  },
+}
+
+export const OpenedLate: Story = {
+  ...at({ stage: 'canceled', delivery: { state: 'failed', reason: 'opened_late', error: 'Pull request #128 is open, though you decided against this work.', pullRequest: pullRequest(), endedAt: ago(5) } }),
+  name: 'A pull request that is open for a canceled work order is linked, not called delivered',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Pull request #128 is still open')).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Open pull request #128' })).toHaveAttribute('href', pullRequest().url)
+    await expect(canvas.getByRole('button', { name: 'Reopen' })).toBeVisible()
+  },
+}
+
+export const LostCommit: Story = {
+  ...at(delivered({ lost: true, head: 'd'.repeat(40) })),
+  name: 'The accepted commit is gone from the pull request, and the page names it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('The accepted commit is no longer in this pull request')).toBeVisible()
+    await expect(canvas.getByText(/^Restore commit c70d2e9 on the branch/)).toBeVisible()
+    await expect(canvas.queryByText(/It has commits that were added/)).toBeNull()
+    await expect(canvas.getAllByRole('button', { name: 'Check GitHub' })).toHaveLength(1)
+  },
+}
+
+export const MergedWithout: Story = {
+  ...at(delivered({ state: 'merged', lost: true, head: 'd'.repeat(40) })),
+  name: 'Merged without the accepted commit: there is nothing left to check',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('This pull request was merged without the accepted commit')).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Open pull request #128' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Check GitHub' })).toBeNull()
+  },
+}
+
+export const OtherHost: Story = {
+  ...at({ stage: 'accepted', repository: 'git.example/kestrel/client-portal' }),
+  name: 'Accepted outside GitHub: the page says where the branch is and offers no Deliver',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('The branch legan/wo-1-attempt-2 is on Studio Mac. Legan opens pull requests only on github.com.')).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: /^Deliver/ })).toBeNull()
+    await expect(canvas.queryByRole('region', { name: 'Pull request' })).toBeNull()
+  },
+}
+
 const LONG: Partial<Case> = {
   title: LONG_TITLE, repository: 'github.com/kestrel-financial-services-holdings/cong-thong-tin-khach-hang-doanh-nghiep-dong-nam-a', branch: 'legan/wo-1048576-attempt-2-with-a-suffix-that-never-breaks',
   computer: 'Máy tính của Nguyễn Thị Phương Thảo Trần-Hoàng ở văn phòng', os: 'Ubuntu 24.04',
@@ -221,3 +280,4 @@ const narrow = (id: string, name: string): Story => ({
 })
 export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')
 export const DeliveredAt320 = narrow('delivered', 'Delivered at 320 px')
+export const ClosedPullAt320 = narrow('closed-pull', 'Closed without a merge at 320 px')

@@ -10,5 +10,7 @@ dependencies:
   - server/src/modules/decks
   - server/src/modules/documents
   - server/src/modules/factory
+  - server/src/modules/needs
+  - server/src/modules/bot
   - server/src/modules/channels
 public: [modules.ts]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -194,6 +194,43 @@ async function main() {
     assert.equal(restored.code, 0, restored.err || restored.out)
     assert.equal(sql('select count(*) from platform_migrations'), before)
     return `${name} put back ${before} migration rows`
+  })
+
+  await step('erase', () => {
+    const [gone, stays] = ['acct_01KD0000000000000000000001', 'acct_01KD0000000000000000000002']
+    const volume = ['--volume', `${run}-files:/data`]
+    const erase = (...args) => {
+      const r = docker(['run', '--rm', '--network', run, '--user', '0', ...volume, '-e', `DATABASE_URL=${databaseUrl}`, '-e', 'SITE_ORIGIN=https://legan.app', tag, 'node', 'src/erase.ts', ...args], { allowFail: true })
+      const line = r.out.split('\n').findLast(one => one.startsWith('erase {'))
+      assert.ok(line, `erase ${args[0]} said ${r.err || r.out}`)
+      return JSON.parse(line.slice('erase '.length))
+    }
+    const people = () => sql('select id from identity_accounts order by id').split('\n').filter(id => [gone, stays].includes(id))
+    const hash = createHash('sha256').update('gone@example.com').digest('hex')
+    sql(`insert into identity_accounts (id, email, created_at) values ('${gone}', 'gone@example.com', now()), ('${stays}', 'stays@example.com', now())`)
+    execFileSync('sleep', ['1'])
+    assert.equal(pgScript('pg-backup.sh').code, 0)
+    const inBackups = script => docker(['exec', ...pgEnv.flatMap(e => ['-e', e]), pg, 'sh', '-euc', `cd "$RAILWAY_VOLUME_MOUNT_PATH/legan-backups"; ${script}`]).out.trim()
+    const newest = inBackups("ls -1 | grep '^legan-[0-9TZ]*\\.dump$' | sort | tail -n 1")
+    inBackups(`head -c -100 ${newest} > legan-20991231T000000Z.dump`)
+    const cut = pgScript('pg-erase-rehearsal.sh', ['open'])
+    assert.notEqual(cut.code, 0, 'a dump that misses its end does not open a rehearsal')
+    assert.doesNotMatch(cut.out, /rehearsal open/)
+    inBackups('mv legan-20991231T000000Z.dump legan-20991231T000000Z.dump.partial')
+    const open = pgScript('pg-erase-rehearsal.sh', ['open'])
+    assert.equal(open.code, 0, `after a rehearsal that was cut off: ${open.err || open.out}`)
+    assert.match(open.out, new RegExp(`^rehearsal open ${newest}$`, 'm'), 'a dump still being written is not the newest one')
+    inBackups('rm legan-20991231T000000Z.dump.partial')
+    assert.deepEqual(erase('rehearse', gone), { outcome: 'erased', rows: { identity_accounts: 1 }, rawMails: 0 })
+    assert.equal(pgScript('pg-erase-rehearsal.sh', ['close']).code, 0)
+    assert.equal(sql("select count(*) from pg_database where datname = 'legan_erase_rehearsal'"), '0')
+    assert.deepEqual(people(), [gone, stays], 'the rehearsal left the live database alone')
+    assert.equal(erase('count', gone).outcome, 'counted')
+    assert.equal(erase('confirm', gone, 'f'.repeat(64)).outcome, 'wrong_address')
+    assert.equal(erase('erase', gone, hash).outcome, 'erased')
+    assert.deepEqual(people(), [stays])
+    assert.deepEqual(erase('again', gone), { outcome: 'erased', rows: {}, rawMails: 0 })
+    return 'one account of two, rehearsed first, and never on half a dump'
   })
 }
 

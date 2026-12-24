@@ -9,6 +9,7 @@ import type { HomeFacts } from '../home/home.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { specState } from '../kit/spec.ts'
+import { stageIs } from '../kit/stages.ts'
 import { buildAnyway } from '../work-orders/OrderBlocked.tsx'
 import { useOrderRows } from '../work-orders/rows.ts'
 import { reviewPath } from '../review/paths.ts'
@@ -62,8 +63,6 @@ function Head({ built: { order, attempt } }: { built: Built }) {
 
 const NOTHING_TO_SAVE = () => Promise.resolve()
 
-const BUILDS: ReadonlySet<Built['order']['stage']> = new Set(['ready', 'failed', 'changes_requested'])
-
 function BuildNext({ order, attempts }: { order: Built['order']; attempts: HomeFacts['attempts'] }) {
   const waitsFor = useOrderRows(order.project).find(one => one.id === order.id)?.waitsFor ?? []
   const step = useBuild(order, attempts, NOTHING_TO_SAVE, buildAnyway({ key: order.key, waitsFor }), false)
@@ -77,7 +76,7 @@ function Review({ built, attempts }: { built: Built; attempts: HomeFacts['attemp
   return (
     <>
       <Head built={built} />
-      {BUILDS.has(order.stage) && <BuildNext key={order.id} order={order} attempts={attempts.filter(one => one.order === order.id)} />}
+      {stageIs(order.stage, 'buildNext') && <BuildNext key={order.id} order={order} attempts={attempts.filter(one => one.order === order.id)} />}
       {attempt.summary && <p className="fac-work-said">{attempt.summary}</p>}
       <section className="fac-at" aria-label="Checks">
         <h3>Checks</h3>
@@ -157,7 +156,6 @@ function Pulls({ pulls }: { pulls: readonly Pull[] }) {
 }
 
 function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
-  const revisions = useStore(s => s.factoryRevisions)
   const [all, setAll] = useState(false)
   if (!requirements.length) return <EmptyState variant="compact" title="No requirements yet" text="Ask Legan to suggest the first one, or write it yourself." />
   return (
@@ -166,7 +164,7 @@ function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
         {(all ? requirements : requirements.slice(0, FIRST)).map(one => (
           <li key={one.id}>
             <a href={hrefTo(recordPath('requirement', one.key))}>
-              <Icon name="docRow" /><span className="fac-work-name">{one.title || one.key}</span><span className="fac-work-state">{specState(one, revisions).words}</span>
+              <Icon name="docRow" /><span className="fac-work-name">{one.title || one.key}</span><span className="fac-work-state">{specState(one).words}</span>
             </a>
           </li>
         ))}

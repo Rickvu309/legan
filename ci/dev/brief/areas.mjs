@@ -86,7 +86,7 @@ export const AREAS = [
     ui: true,
     read: ['cli/README.md#LeganDsCli'],
     find: UI_FIND,
-    check: ['bun --cwd cli run test', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['bun run --cwd cli test', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
     prove: ['node ci/dev.mjs remote cli'],
   },
   {

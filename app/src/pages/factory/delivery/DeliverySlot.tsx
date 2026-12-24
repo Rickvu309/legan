@@ -1,16 +1,18 @@
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import type { Computer, MachineRepository, PullRequest, SpecPin, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
-import { Button, Callout, Collapse, Icon, Tooltip, copyWithToast, useDelayedPending } from '../../../design-system/index.ts'
+import { Button, Callout, Collapse, Icon, Tooltip, useDelayedPending } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { CopyCommand } from '../kit/CopyCommand.tsx'
 import { recordPath, type RecordKind } from '../kit/kinds.ts'
 import { Section } from '../kit/RecordPage.tsx'
+import { onGitHub } from '../kit/repository.ts'
 import { revisionPath } from '../work-orders/links.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords, holdsKey, openedOf, waitingWords, type Opened } from './words.ts'
+import { failureWords, holdsKey, isLate, openedOf, pullTrouble, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import './delivery.css'
 
@@ -18,12 +20,16 @@ type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[] }
 
 export function DeliveryProblem({ order, attempts, onBuildAgain }: SlotProps & { onBuildAgain?: () => void }) {
   const found = useDelivering(order, attempts)
-  if (!found) return null
+  const last = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery))
+  const late = last?.pullRequest && isLate(last) && order.stage !== 'delivering' && <Late delivery={last} pullRequest={last.pullRequest} stage={order.stage} computer={attempts.find(one => one.id === last.attempt)?.target.machineName ?? 'The computer'} />
+  if (!found || !onGitHub(found.attempt.repository)) return late || null
   const { attempt, delivery } = found
   return (
     <>
-      {delivery && order.stage === 'delivery_failed' && <Failure delivery={delivery} attempt={attempt} {...(onBuildAgain && { onBuildAgain })} />}
-      {holdsKey(attempt) && order.stage !== 'delivered' && (
+      {late}
+      {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} />}
+      {delivery && order.stage === 'delivery_failed' && !late && <Failure delivery={delivery} attempt={attempt} {...(onBuildAgain && { onBuildAgain })} />}
+      {holdsKey(attempt) && order.stage !== 'delivered' && order.stage !== 'closed' && (
         <Callout tone="error" size="sm" title="These changes contain what looks like a key">
           <p>Delivering them publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
         </Callout>
@@ -34,13 +40,46 @@ export function DeliveryProblem({ order, attempts, onBuildAgain }: SlotProps & {
 
 export function DeliverySlot({ order, attempts }: SlotProps) {
   const found = useDelivering(order, attempts)
-  if (!found) return null
+  if (!found || !onGitHub(found.attempt.repository)) return null
   const { attempt, delivery } = found
+  const pull = delivery?.pullRequest
+  const above = pull && (isLate(delivery) || pullTrouble(pull, delivery.head))
   return (
-    <Section title="Pull request" action={delivery?.pullRequest && delivery.pullRequest.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
+    <Section title="Pull request" action={pull && !above && pull.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
       <Card key={attempt.id} order={order} attempt={attempt} delivery={delivery} />
       <Trace order={order} attempt={attempt} pullRequest={delivery?.pullRequest ?? null} />
     </Section>
+  )
+}
+
+function PullActs({ delivery, pullRequest: { number, url }, computer, check = true }: { delivery: WorkDelivery; pullRequest: PullRequest; computer: string; check?: boolean }) {
+  return (
+    <div className="fac-callout-acts">
+      <Button size="sm" icon="openOut" href={url} target="_blank" rel="noreferrer">Open pull request #{number}</Button>
+      {check && <CheckAgain delivery={delivery} computer={computer} kind="secondary" />}
+    </div>
+  )
+}
+
+function Trouble({ delivery, pullRequest, computer }: { delivery: WorkDelivery; pullRequest: PullRequest; computer: string }) {
+  const trouble = pullTrouble(pullRequest, delivery.head)
+  if (!trouble) return null
+  const { title, text, tone, check } = trouble
+  return (
+    <Callout tone={tone} size="sm" icon={tone === 'error' ? 'alert' : 'woPullClosed'} title={title}>
+      {text.map(one => <p key={one}>{one}</p>)}
+      <PullActs delivery={delivery} pullRequest={pullRequest} computer={computer} check={check} />
+    </Callout>
+  )
+}
+
+function Late({ delivery, pullRequest, stage, computer }: { delivery: WorkDelivery; pullRequest: PullRequest; stage: WorkOrder['stage']; computer: string }) {
+  const { title, text } = failureWords(delivery, { computer, os: '', repository: delivery.repository })
+  return (
+    <Callout tone="pending" size="sm" icon="alert" title={title}>
+      <p>{text}{stage === 'delivery_failed' && ' Deliver again if you want to use it.'}</p>
+      <PullActs delivery={delivery} pullRequest={pullRequest} computer={computer} />
+    </Callout>
   )
 }
 
@@ -54,7 +93,7 @@ function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; 
       <p>{text}</p>
       {(command || link || build) && (
         <div className="fac-callout-acts">
-          {command && <Button size="sm" className="dlv-command" aria-label={`Copy ${command}`} onClick={() => copyWithToast(command, 'Command copied')}><code>{command}</code><Icon name="copy" /></Button>}
+          {command && <CopyCommand command={command} />}
           {link && <Button size="sm" icon="openOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
           {build && <Button size="sm" kind={act === 'build' ? 'primary' : 'secondary'} onClick={build}>Build again</Button>}
         </div>
@@ -85,7 +124,7 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
         </div>
         {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">{OPENED[openedOf(tries)]}</span>}
       </div>
-      {pullRequest && delivery && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
+      {pullRequest && delivery && !pullRequest.lost && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
       <WhatItSays attempt={attempt.id} />
     </div>
   )
@@ -101,7 +140,7 @@ const seenText = (at: string | undefined, time: (text: string) => string): strin
 
 const ENDED_BADLY = new Set(['failed', 'stopped', 'lost'])
 
-function CheckAgain({ delivery, computer }: { delivery: WorkDelivery; computer: string }) {
+function CheckAgain({ delivery, computer, kind = 'ghost' }: { delivery: WorkDelivery; computer: string; kind?: 'ghost' | 'secondary' }) {
   const time = useTime()
   const [asked, setAsked] = useState('')
   const run = useStore(s => s.agentRuns?.find(one => one.id === asked))
@@ -110,13 +149,14 @@ function CheckAgain({ delivery, computer }: { delivery: WorkDelivery; computer: 
   const waiting = waitingWords(run ?? null, computer, `This is from ${seenText(delivery.pullRequest?.seenAt, time)}.`)
   const trouble = waiting ?? (run && ENDED_BADLY.has(run.state) ? run.error ?? 'Legan couldn’t check GitHub. Try again.' : null)
   const check = async () => {
+    setAsked('')
     const id = await ask('refresh', input => factoryApi().refreshDelivery(delivery.id, input))
     if (id) setAsked(id)
   }
   return (
     <span className="dlv-check">
       <span className="dlv-trouble" role="status">{trouble}</span>
-      <Button kind="ghost" size="sm" loading={busy || live} onClick={() => void check()}>Check GitHub</Button>
+      <Button kind={kind} size="sm" loading={busy || live} onClick={() => void check()}>Check GitHub</Button>
     </span>
   )
 }

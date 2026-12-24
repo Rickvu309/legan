@@ -3,8 +3,10 @@ import { factoryOn } from '../../../lib/available.ts'
 import { navigate } from '../../../lib/router.ts'
 import type { AppState } from '../../../lib/store.ts'
 import type { actions } from '../../../shell/actions.ts'
+import { blueprintState } from '../blueprints/state.ts'
 import { dayText, KINDS, recordPath, type DraftCollection, type DraftOf, type RecordKind } from '../kit/kinds.ts'
 import { specState } from '../kit/spec.ts'
+import { stageIs } from '../kit/stages.ts'
 import type { FactoryModule } from './modules.ts'
 import { visits } from './recent.ts'
 import { createIn, isOpen, modulePath, resultsPath, spoken, type ModuleId } from './paths.ts'
@@ -16,7 +18,7 @@ type Listed = Pick<FactoryModule, 'id' | 'label' | 'icon' | 'key' | 'create' | '
 type StageWords = (stage: WorkOrderStage, latestAttempt?: RunState) => string
 
 const KIND_IDS = Object.keys(KINDS) as RecordKind[]
-const ENDED = new Set(['delivered', 'canceled', 'done', 'dismissed'])
+const ENDED = new Set(['done', 'dismissed'])
 const FEEDBACK_WORDS: Record<FeedbackStatus, string> = { new: 'New', planned: 'Planned', done: 'Done', dismissed: 'Dismissed' }
 
 const LIST_KEYS: Finding['shortcuts'] = [
@@ -45,7 +47,8 @@ type AnyRecord = DraftOf<DraftCollection>
 
 function wordsOf(one: AnyRecord, state: AppState, stageWords: StageWords): string {
   if ('stage' in one) return stageWords(one.stage, state.workAttempts?.find(attempt => attempt.id === one.latestAttempt)?.state)
-  if ('revisionMark' in one) return specState(one, state.factoryRevisions).words
+  if ('approved' in one) return blueprintState(one, state.requirements ?? [], state.factoryRevisions ?? []).words
+  if ('revisionMark' in one) return specState(one).words
   if ('cases' in one) return one.completedAt ? 'Completed' : 'In progress'
   return 'status' in one ? FEEDBACK_WORDS[one.status] : ''
 }
@@ -68,7 +71,7 @@ function recordsOf(state: AppState, modules: readonly Listed[], stageWords: Stag
       when: () => dayText(one.updatedAt ?? one.createdAt),
       project: one.project,
       place: places.get(one.project)!,
-      done: ENDED.has('stage' in one ? one.stage : 'status' in one ? one.status : ''),
+      done: 'stage' in one ? stageIs(one.stage, 'over') : 'status' in one && ENDED.has(one.status),
       lead: 'assignee' in one ? one.assignee ?? null : null,
       created: one.createdAt,
       updated: one.updatedAt ?? one.createdAt,

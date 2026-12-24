@@ -82,6 +82,16 @@ export const CaseOverTheList: Story = {
   },
 }
 
+export const ArchivedRunKeepsItsResult: Story = {
+  ...page('/test-case/TC-1', { setup: () => update(s => ({ testRuns: s.testRuns!.map(one => ({ ...one, archivedAt: one.createdAt })) })) }),
+  name: 'A case tested only in archived runs lists those results',
+  play: async ({ canvasElement }) => {
+    const results = within(await within(canvasElement).findByRole('region', { name: 'Results' }))
+    await expect(results.getAllByRole('link').map(one => /, archived/.test(one.textContent!))).toEqual([true, true])
+    await expect(results.queryByText('Not tested yet.')).toBeNull()
+  },
+}
+
 export const CommentOnACase: Story = {
   ...page('/test-run/TR-2?case=TC-3'),
   name: 'A comment made during a run stays with the test case',
@@ -271,6 +281,18 @@ export const AFixWaitsForItsMerge: Story = {
     await expect(sheet.getByRole('button', { name: /^Passed/ })).toBeEnabled()
     await userEvent.keyboard('{Escape}')
     await expect(await canvas.findByRole('row', { name: /An invoice paid this morning.*Fix in #124/ })).toBeVisible()
+  },
+}
+
+export const AFixThatCameToNothing: Story = {
+  ...page('/test-run/TR-2?case=TC-2', { setup: () => patch('workOrders', 'wor-25', { stage: 'canceled' }) }),
+  name: 'A canceled fix is named, and the failed test offers a new one',
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
+    await expect(sheet.getByText(/^WO-25 was canceled, so this test needs a new fix\./)).toBeVisible()
+    await userEvent.click(sheet.getByRole('button', { name: 'Create a new fix' }))
+    await waitFor(() => expect(now('trn-2', 'tcs-2')?.workOrder).not.toBe('wor-25'))
+    await waitFor(() => expect(sheet.queryByRole('button', { name: 'Create a new fix' })).toBeNull())
   },
 }
 

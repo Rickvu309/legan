@@ -7,20 +7,24 @@ import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { account } from './accounts.mjs'
-import { computerName, probeAgents, systemName } from './agents.mjs'
+import { computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
+import { hubCommand } from './hub-command.mjs'
+import { removeHub } from './hub-service.mjs'
 import { proxyCommand } from './proxy.mjs'
-import { repo } from './repos.mjs'
+import { errorLine } from './redact.mjs'
+import { installLines, repo } from './repos.mjs'
+import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { createUpdater, installed } from './update.mjs'
+import { UPDATE_EXIT, createUpdater, installed } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
 const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
-const UPDATE_EXIT = 75
+const TAKE_NEWER_MS = 2 * 60 * 1000
 const FRESH_COMMAND = 'Copy a fresh command from Legan (Settings, Computers) and run it again.'
 const DISCONNECTED = 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Settings, Computers) and run it.'
 
@@ -31,15 +35,17 @@ const USAGE = `Usage:
   legan repo add|remove|list                         the repositories Legan may build in
   legan account list | login | disconnect            the Claude Code and Codex sign-ins here
   legan proxy on|off|status                          let your other computers use the accounts here
+  legan hub on|off|status|add|list|allow             let your other computers use the keys and local models here
   legan version`
 
-const ASKED = new Set(['repo', 'account', 'proxy', 'status', 'link'])
+const ASKED = new Set(['repo', 'account', 'proxy', 'hub', 'status', 'link'])
 const print = line => console.log(line)
 const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', gh: process.env.LEGAN_GH || 'gh' })
 
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
+  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, ['service', 'background'].includes(argv[1]) ? { log: fileLog(home, join(home.home, 'hub.log')) } : {})
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
   })
@@ -65,7 +71,6 @@ async function pair(home, code, { server, name }) {
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
     name ||= await computerName()
     const { token, machineId } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
-    if (typeof token !== 'string' || !token) throw new Error('The server answered without a device token.')
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
@@ -94,25 +99,34 @@ function linked(home, say) {
   return null
 }
 
-async function start(home, log, updater) {
+async function start(home, log) {
   const config = linked(home, log)
   if (!config) return 1
-  const runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, log, onNewest: updater?.hear })
-  updater?.watch(runner)
-  const quit = () => { log('Stopping. Runs cut off now are reported as failed when the runner starts again.'); runner.close().then(() => process.exit(130)) }
-  process.once('SIGINT', quit)
-  process.once('SIGTERM', quit)
   try {
-    const reason = await runner.run()
-    return reason === 'revoked' ? 2 : 0
+    return await work(home, config, log) === 'revoked' ? 2 : 0
   } catch (error) {
     log(error.message)
     return 1
   }
 }
 
-function fileLog(home) {
-  const file = home.log
+async function work(home, config, log, held = {}) {
+  const { updater } = held
+  const runner = held.runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, log, onNewest: updater?.hear })
+  updater?.watch(runner)
+  let quitting = null
+  const quit = () => {
+    log('Stopping. Runs cut off now are reported as failed when the runner starts again.')
+    quitting = runner.close().catch(() => {}).then(() => process.exit(130))
+  }
+  process.once('SIGINT', quit)
+  process.once('SIGTERM', quit)
+  const reason = await runner.run()
+  await quitting
+  return reason
+}
+
+function fileLog(home, file = home.log) {
   let writes = 0
   home.ensure()
   return line => {
@@ -121,32 +135,77 @@ function fileLog(home) {
         if (statSync(file).size > LOG_LIMIT) renameSync(file, `${file}.1`)
       } catch {}
     }
-    appendFileSync(file, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 })
+    const text = `${new Date().toISOString()} ${line}\n`
+    try {
+      appendFileSync(file, text, { mode: 0o600 })
+    } catch {
+      process.stderr.write(text)
+    }
   }
 }
 
 async function service(home) {
   const log = fileLog(home)
+  const broken = Promise.withResolvers()
+  const held = {}
+  let ending = false
+  const tell = error => log(`The runner stopped on an error and will start again: ${errorLine(error, { secrets: [held.token, ...held.runner?.secrets ?? []], home: home.home })}`)
+  process.stderr.on('error', () => {})
   process.on('uncaughtException', error => {
-    log(`The runner stopped on an error and will start again: ${error.stack || error.message}`)
-    process.exit(1)
+    if (ending) tell(error)
+    else broken.reject(error)
   })
+  try {
+    return await Promise.race([broken.promise, serve(home, log, held)])
+  } catch (error) {
+    ending = true
+    tell(error)
+    return comeBack(home, log, held)
+  }
+}
+
+async function serve(home, log, held) {
   if (existsSync(home.disconnected)) { log(DISCONNECTED); return 0 }
   const config = home.readConfig()
-  if (!config?.token) { log(`This computer is not connected to Legan. ${FRESH_COMMAND}`); return 0 }
+  if (!config && !existsSync(join(home.home, 'runner.json'))) { log(`This computer is not connected to Legan. ${FRESH_COMMAND}`); return 0 }
+  if (!config?.token || !config.server) throw new Error('runner.json has no key for this computer in it.')
   log(`Legan runner ${VERSION} starting.`)
-  const updater = installed(home) ? createUpdater({ home, config, version: VERSION, log }) : undefined
-  const code = await start(home, log, updater)
-  if (updater?.switched()) return UPDATE_EXIT
-  if (code !== 2) return code
+  held.token = config.token
+  if (installed(home)) held.updater = createUpdater({ home, config, version: VERSION, log })
+  const working = work(home, config, log, held)
+  if (held.runner) restarts(home).forgetOnce(held.runner)
+  const reason = await working
+  if (held.updater?.switched()) {
+    await leave(held.runner)
+    return UPDATE_EXIT
+  }
+  if (reason !== 'revoked') return 0
   writeFileSync(home.disconnected, `${new Date().toISOString()}\n`, { mode: 0o600 })
   log(DISCONNECTED)
   return 0
 }
 
+async function comeBack(home, log, { runner, updater }) {
+  await leave(runner)
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
+  const { count, waitMs } = restarts(home).failed()
+  if (waitMs) log(`It stopped ${count} times without working well in between, so it waits ${waitMs / 1000} seconds before it starts again.`)
+  const waited = sleep(waitMs)
+  if (count > 1 && updater) {
+    const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { home: home.home })}`))
+    if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) return UPDATE_EXIT
+  }
+  await waited
+  return 1
+}
+
 async function background(home) {
   const log = fileLog(home)
-  writeFileSync(home.background, String(process.pid), { mode: 0o600 })
+  try {
+    writeFileSync(home.background, String(process.pid), { mode: 0o600 })
+  } catch (error) {
+    log(`Couldn't save the number of this process: ${errorLine(error, { home: home.home })}`)
+  }
   let child = null
   const quit = () => {
     child?.kill('SIGTERM')
@@ -157,7 +216,7 @@ async function background(home) {
   process.once('SIGINT', quit)
   for (;;) {
     child = spawn(process.execPath, [process.argv[1], 'service'], { stdio: 'ignore', env: process.env, windowsHide: true })
-    const [code, signal] = await once(child, 'exit')
+    const [code, signal] = await once(child, 'exit').catch(error => [error.code])
     child = null
     if (code === 0) break
     log(`The runner ended (${signal ?? `exit ${code}`}). Starting it again in ${RESTART_AFTER_MS / 1000} seconds.`)
@@ -183,6 +242,10 @@ export function agentLines(agents) {
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
+    if (agent.settings) {
+      const { unheld, tooWide } = personalGrants()
+      return `${name}: installed (version ${agent.version}). Legan ${unheld ? "doesn't start work" : "doesn't build"} with it, because its own settings give it access to ${tooWide}. Remove that from ~/.claude/settings.json, then run this again.`
+    }
     return `${name}: ready (version ${agent.version}).`
   })
   if (!agents.some(a => !a.problem)) lines.push('Legan needs Claude Code or Codex ready on this computer to do work here.')
@@ -205,11 +268,18 @@ async function status(home) {
     }
   }
   for (const line of agentLines(await probeAgents(commands(), home.tasks))) print(line)
-  if (home.readRepos().length) for (const line of await sandboxLines()) print(line)
+  const repos = home.readRepos()
+  if (repos.length) for (const line of [...await sandboxLines(), ...installLines(repos)]) print(line)
   return code
 }
 
 async function forget(home) {
+  try {
+    if (await removeHub(home)) print('The hub on this computer is gone, with every account and key in it.')
+  } catch (error) {
+    print(error.message)
+    return 1
+  }
   const config = home.readConfig()
   if (!config?.token) return 0
   try {
@@ -221,4 +291,8 @@ async function forget(home) {
   return 0
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2))
+if (import.meta.main) {
+  const running = main(process.argv.slice(2))
+  if (process.argv[2] === 'service') process.exit(await running.catch(error => { process.stderr.write(`${errorLine(error)}\n`); return 1 }))
+  process.exitCode = await running
+}

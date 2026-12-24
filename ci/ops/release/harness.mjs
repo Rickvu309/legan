@@ -5,6 +5,9 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
+process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'legan-ops-tests-'))
+process.on('exit', () => rmSync(process.env.TMPDIR, { recursive: true, force: true }))
+
 const FAKE = `#!${process.execPath}\n` + String.raw`const { appendFileSync, readFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { join, basename } = require('node:path')
@@ -50,7 +53,7 @@ async function main() {
   }
   if (name === 'npm' || name === 'bun') {
     if (name === 'bun' && args[0] === '--version') return finish(0)
-    if (args.join(' ') === '--prefix site run build' || args.join(' ') === '--cwd site run build') {
+    if (args.join(' ') === '--prefix site run build' || args.join(' ') === 'run --cwd site build') {
       if (config.siteBuildFails) return finish(1)
       const { mkdirSync, writeFileSync } = require('node:fs')
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
@@ -58,7 +61,7 @@ async function main() {
       writeFileSync('site/dist/version.json', JSON.stringify({ commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '' }))
       return finish(0)
     }
-    if (args.join(' ') === '--prefix site run deploy' || args.join(' ') === '--cwd site run deploy') {
+    if (args.join(' ') === '--prefix site run deploy' || args.join(' ') === 'run --cwd site deploy') {
       if (config.siteDeployFails) return finish(1)
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
       const runner = config.staleManifest ? '0.0.0' : JSON.parse(readFileSync('runner/package.json', 'utf8')).version

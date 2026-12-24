@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { gitSaid } from '../git.mjs'
 import { legan } from '../home.mjs'
 import { redact, redactAll } from '../redact.mjs'
-import { mayOpen, toolFolders } from '../reach.mjs'
-import { allowOnline, repo, reportRepos, repositoryKey } from '../repos.mjs'
+import { installOf, mayOpen, toolFolders } from '../reach.mjs'
+import { allowOnline, installLines, repo, reportRepos, repositoryKey } from '../repos.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
-import { setup } from './harness.mjs'
+import { setup, withEnv } from './harness.mjs'
 
-const UNIX = { skip: process.platform === 'win32' && 'Windows keeps document work only' }
+const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
 
 function place(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-repos-'))
@@ -36,17 +36,49 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   const { folder, key } = repository(dir)
   const { code, text } = await repo('add', join(folder, 'src'), '--check', 'npm test', '--check', 'npm run lint', '--check', 'npm test')
   assert.equal(code, 0, text)
+  assert.match(text, /only on github\.com\. Work you accept here stays on its own branch/)
   const [saved] = home.readRepos()
   assert.deepEqual(saved, { key, path: run(folder, 'rev-parse', '--show-toplevel'), remote: 'origin', defaultBranch: 'main', host: 'other', name: 'app', checks: [{ name: 'npm test', command: 'npm test', online: false }, { name: 'npm run lint', command: 'npm run lint', online: false }] })
   assert.equal(statSync(home.repos).mode & 0o777, 0o600)
   const list = await repo('list')
   assert.match(list.text, /git\.example\.com\/acme\/app in .*\n {2}npm test\n {2}npm run lint/)
 
-  await repo('add', folder, '--name', 'Shop')
-  assert.deepEqual(home.readRepos().map(({ name, checks }) => ({ name, checks })), [{ name: 'Shop', checks: [] }], 'adding it again replaces its checks')
-  assert.equal((await repo('remove', 'Shop')).code, 0)
+  await repo('add', folder, '--check', 'npm run e2e')
+  assert.deepEqual(home.readRepos()[0].checks.map(({ command }) => command), ['npm run e2e'], 'checks given again replace the saved ones')
+  assert.equal((await repo('remove', 'app')).code, 0)
   assert.deepEqual(home.readRepos(), [])
-  assert.equal((await repo('remove', 'Shop')).code, 1)
+  assert.equal((await repo('remove', 'app')).code, 1)
+})
+
+test('adding a repository again keeps every option that was left out, and says which checks stay', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder } = repository(dir)
+  const tools = join(dir, 'sdk')
+  mkdirSync(tools)
+  await repo('add', folder, '--name', 'Shop', '--online-check', 'npm ci', '--check', 'npm test', '--tools', tools)
+  const before = home.readRepos()
+  const { code, text } = await repo('add', folder)
+  assert.equal(code, 0, text)
+  assert.deepEqual(home.readRepos(), before)
+  assert.match(text, /these checks, as before:\n {2}npm ci {2}\(with the internet\)\n {2}npm test/)
+  await repo('add', folder, '--name', 'Store')
+  assert.deepEqual(home.readRepos(), [{ ...before[0], name: 'Store' }])
+  await repo('remove', 'Store')
+  await repo('add', folder)
+  assert.deepEqual(home.readRepos().map(({ name, checks, tools: opened }) => ({ name, checks, opened })), [{ name: 'app', checks: [], opened: undefined }], 'removing it first starts over')
+})
+
+test('only a repository outside GitHub is told that Legan can’t open its pull requests', UNIX, async t => {
+  const { dir, repo } = place(t)
+  const { folder } = repository(dir)
+  const url = 'https://github.com/acme/app.git'
+  run(folder, 'config', '--add', `url.${join(dir, 'app.git')}.insteadOf`, url)
+  assert.match((await repo('add', folder)).text, /pull requests only on github\.com/)
+  run(folder, 'remote', 'set-url', 'origin', url)
+  const { code, text } = await repo('add', folder)
+  assert.equal(code, 0, text)
+  assert.match(text, /^Legan may now build work in github\.com\/acme\/app/)
+  assert.doesNotMatch(text, /pull requests only/)
 })
 
 test('the owner allows the internet per check and names extra tool folders, and adding it again keeps the name and the folders', UNIX, async t => {
@@ -72,6 +104,38 @@ test('the owner allows the internet per check and names extra tool folders, and 
   assert.equal((await repo('add', folder, '--tools', join(dir, 'nowhere'))).code, 1)
 })
 
+test('the owner names one install command, adding the repository again keeps it, and an empty one takes it off', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder, key } = repository(dir)
+  assert.equal((await repo('add', folder, '--online-check', 'npm ci', '--check', 'npm test')).code, 0)
+  assert.equal(home.readRepos()[0].install, undefined)
+  assert.deepEqual(installLines(home.readRepos()), [`${key}: Add your install command with --install, so the agent can run your tests.`])
+  const { code, text } = await repo('add', folder, '--install', ' npm ci ', '--check', 'npm test')
+  assert.equal(code, 0)
+  assert.match(text, /Before the agent starts it runs, with the internet: npm ci/)
+  assert.match((await repo('list')).text, /Installs with npm ci {2}\(with the internet\)\n {2}npm test/)
+  assert.deepEqual([(await reportRepos(home))[0].install, installLines(home.readRepos())], ['npm ci', []])
+  await repo('add', folder, '--check', 'npm test')
+  assert.equal(home.readRepos()[0].install, 'npm ci')
+  await repo('add', folder, '--install', '', '--check', 'npm test')
+  assert.equal(Object.hasOwn(home.readRepos()[0], 'install'), false)
+  for (const wrong of ['a\nb', 'x'.repeat(501)]) assert.equal((await repo('add', folder, '--install', wrong)).code, 1)
+  assert.match((await repo('help')).text, /--install "<command>"/)
+})
+
+test('the owner names files that hold tests, and adding the repository again keeps them', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder } = repository(dir)
+  assert.equal((await repo('add', folder, '--tests', 'checks/**', '--tests', '*.t')).code, 0)
+  assert.match((await repo('list')).text, /Test files also match checks\/\*\*, \*\.t/)
+  assert.deepEqual((await reportRepos(home))[0].tests, ['checks/**', '*.t'])
+  await repo('add', folder, '--check', 'npm test')
+  assert.deepEqual(home.readRepos()[0].tests, ['checks/**', '*.t'])
+  await repo('add', folder, '--tests', '')
+  assert.equal(Object.hasOwn(home.readRepos()[0], 'tests'), false)
+  assert.equal((await repo('add', folder, '--tests', 'x'.repeat(201))).code, 1)
+})
+
 test('a folder that is home, holds a sign-in or sits inside one is never opened to a build', UNIX, t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-reach-'))
   const old = process.env.HOME
@@ -84,6 +148,27 @@ test('a folder that is home, holds a sign-in or sits inside one is never opened 
   symlinkSync(join(dir, '.ssh'), join(dir, '.pyenv'))
   assert.deepEqual(toolFolders([join(dir, 'work')]).map(path => path.slice(dir.length + 1)), ['.nvm', '.local/bin', 'work'])
   for (const path of [dir, '/', join(dir, '.local'), join(dir, '.local/share'), join(dir, '.ssh/keys'), join(dir, '.pyenv'), join(dir, 'gone')]) assert.equal(mayOpen(path), null, path)
+})
+
+test('a run may read the folder of a Codex that lives under its own home, and nothing beside or above it', UNIX, t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-install-')))
+  const { HOME } = process.env
+  t.after(() => {
+    process.env.HOME = HOME
+    rmSync(dir, { recursive: true, force: true })
+  })
+  withEnv(t, { CODEX_HOME: join(dir, '.codex') })
+  process.env.HOME = dir
+  const release = join(dir, '.codex/packages/standalone/releases/0.177.3/bin')
+  for (const folder of [release, join(dir, '.local/bin')]) mkdirSync(folder, { recursive: true })
+  const at = path => {
+    writeFileSync(path, '')
+    rmSync(join(dir, '.local/bin/codex'), { force: true })
+    symlinkSync(path, join(dir, '.local/bin/codex'))
+    return installOf(join(dir, '.local/bin/codex'))
+  }
+  assert.deepEqual(at(join(release, 'codex')), [release])
+  for (const path of ['.codex/packages/codex', '.codex/codex']) assert.deepEqual(at(join(dir, path)), [], path)
 })
 
 test('a repository Legan cannot build is refused when it is added, and says why', UNIX, async t => {

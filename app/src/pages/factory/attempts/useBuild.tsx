@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Button, toast } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
@@ -10,17 +11,23 @@ import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { useTarget } from '../target/useTarget.ts'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
-import { focusAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
+import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
 import { nowMs } from '../kit/clock.ts'
 
-const SAFE_AFTER_MS = 600
+export const SAFE_AFTER_MS = 600
 
 function useSettled(stage: WorkOrderStage): () => boolean {
   const seen = useRef({ stage, at: 0 })
   useEffect(() => { if (seen.current.stage !== stage) seen.current = { stage, at: nowMs() } }, [stage])
   return () => nowMs() - seen.current.at > SAFE_AFTER_MS
+}
+
+const useShut = ({ key, project, archivedAt }: WorkOrder): string | null => {
+  const deleted = useStore(s => !s.projects.some(one => one.id === project))
+  if (archivedAt) return `${key} is archived. Restore it before you build it.`
+  return deleted ? 'This project was deleted, so nothing can be built in it.' : null
 }
 
 const step = (note: ReactNode, primary: ReactNode): Step => ({ note, primary })
@@ -35,20 +42,29 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
-  const { choice: { machine, account, model }, state: { blocked, sends, warning, computer } } = target
+  const { choice: { machine, account, model }, state: { blocked, sends, warning, computer, account: shown } } = target
   const n = order.attempts + 1
+  const shut = useShut(order)
 
   const start = () => {
+    if (shut) return void toast(shut, { tone: 'error' })
     if (!mayBuild) return void toast(NOT_OPEN, { tone: 'error' })
     if (blocked && blocked.reason !== 'no_repository') {
       const { action } = blocked.fix
       return action ? target.act(action.does, target.about, action.at) : target.open(machine ? 'account' : 'computer')
     }
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? 'Legan is still checking your computers. Try again in a moment.', { tone: 'error' })
-    before(() => send(`build:${order.id}:${n}`, requestId => saved().then(() => factoryApi().startAttempt(order.id, { requestId, machine, account, model })), error => toast(refusalOf(error), { tone: 'error' })))
+    const source = target.touched && shown?.account.source
+    const answer = unsentAnswer(latest)
+    before(() => send(`build:${order.id}:${n}`, async requestId => {
+      await saved()
+      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: { source, machine, model } }), ...(answer && { answer }) })
+      if (latest && answer) dropAnswer(latest.id, answer)
+    }, error => toast(refusalOf(error), { tone: 'error' })))
   }
   const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => {
+    if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
     const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={busy} reason={!mayBuild ? NOT_OPEN : target.ready ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={start}>{label}</ReasonButton>
     const note = (
       <>
@@ -63,6 +79,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
 
   switch (stage) {
     case 'ready': return build('Build')
+    case 'closed':
     case 'failed': return build('Build again')
     case 'changes_requested': return build(`Build attempt ${n}`)
     case 'queued': return step(runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)

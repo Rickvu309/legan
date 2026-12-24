@@ -1,4 +1,4 @@
-import type { AgentAccount, SlideEdit, SlideEditResult } from '../../../../shared/index.ts'
+import type { AgentAccount, DeviceSession, SlideEdit, SlideEditResult } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -230,9 +230,25 @@ export function createApi({
         await request('DELETE', `/machines/${segment(machineId)}`)
       },
       setPaused: async (machineId: string, paused: boolean) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/paused`, { json: { paused } })).computer,
+      look: async (machineId: string) => {
+        await request('POST', `/machines/${segment(machineId)}/look`)
+      },
       connectAccount: async (machineId: string, input: Pick<AgentAccount, 'agent' | 'method' | 'label' | 'person'>) => (await request<{ account: AgentAccount }>('POST', `/machines/${segment(machineId)}/accounts`, { json: input })).account,
       disconnectAccount: async (machineId: string, accountId: string) => {
         await request('DELETE', `/machines/${segment(machineId)}/accounts/${segment(accountId)}`)
+      },
+    },
+    sessions: {
+      list: async (options?: ReadOptions) => (await request<{ sessions: DeviceSession[] }>('GET', '/auth/sessions', options)).sessions,
+      end: async (sessionId: string) => {
+        try {
+          await request('DELETE', `/auth/sessions/${segment(sessionId)}`)
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 404) throw error
+        }
+      },
+      endOthers: async () => {
+        await request('DELETE', '/auth/sessions')
       },
     },
     runs: {
@@ -242,6 +258,11 @@ export function createApi({
       stop: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/stop`)).run,
       answer: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
       rerun: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,
+    },
+    issues: {
+      allowWeb: async (issueId: string, allowed: boolean) => {
+        await request('POST', `/issues/${segment(issueId)}/web`, { json: { requestId: newRequestId('web'), allowed } })
+      },
     },
     documents: {
       save: async (documentId: string, input: WithRequestId, options: { keepalive?: boolean } = {}) => request<Fields>('POST', `/documents/${segment(documentId)}/save`, { json: needsRequestId(input), keepalive: options.keepalive }),

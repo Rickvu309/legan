@@ -13,7 +13,7 @@ const CLIENT: MachineRepository = { key: REPO, name: 'client-portal', defaultBra
 
 const computer = (id: string, name: string, changes: Partial<Computer> = {}): Computer => ({
   id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-19T11:00:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, repos: [CLIENT], proxy: null,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra'] }], ...changes,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra'] }], ...changes,
 })
 const account = (id: string, machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
   id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
@@ -182,6 +182,19 @@ export const BlockedAccount: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('The Codex sign-in on Workstation has expired.')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })).toBeVisible()
+  },
+}
+
+export const CommandOfTwoLines: Story = {
+  ...BlockedAccount,
+  name: 'A command of two lines keeps clear of the edge of its box',
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })
+    const text = document.createRange()
+    text.selectNodeContents(box.querySelector('code')!)
+    await expect(text.getClientRects(), 'the command takes two lines here').toHaveLength(2)
+    const [outer, inner] = [box.getBoundingClientRect(), text.getBoundingClientRect()]
+    await expect(Math.min(inner.top - outer.top, outer.bottom - inner.bottom)).toBeGreaterThanOrEqual(4)
   },
 }
 

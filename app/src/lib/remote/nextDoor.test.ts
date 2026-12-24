@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readDrafts } from './drafts.ts'
+import type { DraftStorage } from './drafts.ts'
 import { Browser } from './testing/browser.test.ts'
 import type { Page } from './testing/browser.test.ts'
 
@@ -27,7 +29,8 @@ async function open(browser: Browser, ...origins: string[]): Promise<Page[]> {
 }
 
 const put = (browser: Browser, origin: string, text: string, key = TEXT[origin]!) => browser.at(origin).storage.set(KEY, JSON.stringify({ composerDrafts: { [key]: text } }))
-const textsAt = (browser: Browser, origin: string) => JSON.parse(browser.at(origin).storage.get(KEY) ?? '{}').composerDrafts ?? {}
+const deviceOf = (box: Map<string, string>): DraftStorage => ({ length: box.size, key: i => [...box.keys()][i] ?? null, getItem: key => box.get(key) ?? null, setItem: (key, text) => void box.set(key, text), removeItem: key => void box.delete(key) })
+const textsAt = (browser: Browser, origin: string) => readDrafts(deviceOf(browser.at(origin).storage), 'acct_1').composerDrafts
 const named = (page: Page) => page.leaving?.left.map(({ collection, id, app }) => [collection, id, app])
 
 for (const [here, there] of PAIRS) {
@@ -261,4 +264,20 @@ test('a second tab that logs out while the question is open in the first leaves 
     await browser.clock.run(3000)
     assert.deepEqual([c.path, a.closed, browser.left(there)], ['/logout', true, []], APPS[here])
   }
+})
+
+test('document text of a closed Task tab is named by a logout of the Factory, also while another Task tab stays open', async () => {
+  const browser = split()
+  browser.net = path => (path.endsWith('/save') ? { fail: 'refused' } : null)
+  const [a, first, second] = await open(browser, FACTORY, TASK, TASK) as [Page, Page, Page]
+  assert.ok(first.type('document', 'typed there'))
+  await browser.clock.run(2000)
+  first.close()
+  assert.equal(second.closed, false)
+  void a.logOut()
+  await browser.clock.run(1500)
+  assert.deepEqual([a.leaving?.state, named(a)], ['asking', [['documents', 'd', 'task']]])
+  a.lose()
+  await browser.clock.run(3000)
+  assert.deepEqual([a.path, browser.left(TASK), browser.lost()], ['/logout', [], []])
 })

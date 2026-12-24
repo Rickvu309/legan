@@ -1,0 +1,7 @@
+.reading .lab-lead { margin: 24px 0 12px; font-family: var(--font-lead); font-size: 1.25rem; line-height: 1.45; color: var(--ink); }
+.reading .lab-lead + p { margin-top: 0; }
+.reading .lab-nothing { margin: 0; padding-block: 24px; border-block: 1px solid var(--hairline); }
+.reading .lab-end { margin-top: 56px; }
+.lab-entry { padding-block: 24px; border-top: 1px solid var(--hairline); }
+.lab-entry > p { margin-top: 8px; }
+.lab-entry > a { display: inline-block; margin-top: 20px; color: var(--pine); text-underline-offset: 3px; }

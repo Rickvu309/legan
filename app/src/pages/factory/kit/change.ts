@@ -9,10 +9,17 @@ const NOTHING: Change = { state: 'none', pull: null }
 const NONE: never[] = []
 
 export function changeOf(order: Pick<WorkOrder, 'stage' | 'latestDelivery'>, deliveries: readonly WorkDelivery[]): Change {
-  if (order.stage !== 'delivered') return NOTHING
+  if (order.stage !== 'delivered' && order.stage !== 'closed') return NOTHING
   const pull = deliveries.find(one => one.id === order.latestDelivery)?.pullRequest
   return pull ? { state: pull.state, pull } : NOTHING
 }
+
+export const waitingOn = (blockedBy: readonly string[], orders: ReadonlyMap<string, WorkOrder>, deliveries: readonly WorkDelivery[]): { order: WorkOrder; pull: PullRequest | null }[] => blockedBy.flatMap(id => {
+  const order = orders.get(id)
+  if (!order || order.stage === 'canceled') return []
+  const { state, pull } = changeOf(order, deliveries)
+  return state === 'merged' ? [] : [{ order, pull }]
+})
 
 export const changesOf = (orders: readonly WorkOrder[], deliveries: readonly WorkDelivery[]): ReadonlyMap<string, Change> => new Map(orders.map(one => [one.id, changeOf(one, deliveries)]))
 

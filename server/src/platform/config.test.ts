@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loadConfig } from './index.ts'
+import { loadConfig, type Config } from './index.ts'
 
 const base = { DATABASE_URL: 'postgres://legan@127.0.0.1/legan', SITE_ORIGIN: 'https://legan.app' }
 const SHA = '0123456789abcdef0123456789abcdef01234567'
@@ -27,6 +27,12 @@ test('CHANNELS_TOKEN_KEY is 32 bytes of base64 or absent, and never prints', () 
   assert.equal(loadConfig({ ...base, CHANNELS_TOKEN_KEY: ' ' }).channels.tokenKey, null)
   assert.throws(() => loadConfig({ ...base, CHANNELS_TOKEN_KEY: Buffer.alloc(16).toString('base64') }), /CHANNELS_TOKEN_KEY: must be 32 random bytes/)
   assert.throws(() => loadConfig({ ...base, CHANNELS_TOKEN_KEY: 'not base64 at all!' }), /CHANNELS_TOKEN_KEY/)
+})
+
+test('the hourly limits for messages are 20 pieces of work and 60 chat turns unless they are set', () => {
+  assert.deepEqual(loadConfig(base).channels.perHour, { work: 20, chat: 60 })
+  assert.deepEqual(loadConfig({ ...base, CHANNELS_WORK_PER_HOUR: '5', CHANNELS_CHAT_TURNS_PER_HOUR: '100' }).channels.perHour, { work: 5, chat: 100 })
+  assert.throws(() => loadConfig({ ...base, CHANNELS_WORK_PER_HOUR: '0' }), /CHANNELS_WORK_PER_HOUR/)
 })
 
 test('loopback proxy addresses are off by default and refused anywhere but a local site', () => {
@@ -59,9 +65,46 @@ test('an address without http or https is refused, because its origin reads as n
   }
 })
 
+test('jobs follow the one rule unless ROUTER says off, and a misspelt value is refused', () => {
+  assert.deepEqual([loadConfig(base).router, loadConfig({ ...base, ROUTER: 'off' }).router], [true, false])
+  assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
+})
+
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {
   assert.equal(loadConfig(base).decks.on, true)
   assert.equal(loadConfig({ ...base, DECK_ENGINE: 'on' }).decks.on, true)
   assert.equal(loadConfig({ ...base, DECK_ENGINE: 'off' }).decks.on, false)
   assert.throws(() => loadConfig({ ...base, DECK_ENGINE: 'Off' }), /DECK_ENGINE/)
+})
+
+test('the workspaces that may build, those that may try Windows and those that may have a hub are the ids in their setting, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
+  const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  for (const [name, read] of [['FACTORY_BUILDERS', (config: Config) => config.factoryBuilders], ['WINDOWS_TRIES', (config: Config) => config.windowsTries], ['HUB_ACCOUNTS', (config: Config) => config.hub.accounts]] as const) {
+    for (const none of [undefined, '', ' ', ',']) assert.deepEqual([...read(loadConfig({ ...base, [name]: none }))], [])
+    assert.deepEqual([...read(loadConfig({ ...base, [name]: ` ${one}, ${two},${one}` }))], [one, two])
+    for (const wrong of ['owner@example.com', '*', `${one} ${two}`, `${one};${two}`]) {
+      assert.throws(() => loadConfig({ ...base, [name]: wrong }), (error: Error) => error.message.includes(`${name}: must be workspace ids`) && !error.message.includes(wrong))
+    }
+  }
+})
+
+test('the conversation is off unless BOT_THREAD says so, its list holds workspace ids, and a wrong entry stops the server without showing it', () => {
+  const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  assert.deepEqual(loadConfig(base).bot, { thread: 'off', accounts: new Set() })
+  assert.deepEqual(loadConfig({ ...base, BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: ` ${one}, ${two},` }).bot, { thread: 'list', accounts: new Set([one, two]) })
+  assert.throws(() => loadConfig({ ...base, BOT_THREAD: 'On' }), /BOT_THREAD/)
+  assert.throws(() => loadConfig({ ...base, BOT_THREAD_ACCOUNTS: 'owner@example.com' }), (error: Error) => /BOT_THREAD_ACCOUNTS: must be workspace ids/.test(error.message) && !error.message.includes('owner@'))
+})
+
+const hub = (env: Record<string, string>) => {
+  const { mode, accounts } = loadConfig({ ...base, ...env }).hub
+  return [mode, ...accounts]
+}
+
+test('nobody has a hub until the setting says so, and a misspelt value is refused', () => {
+  const workspace = `acct_${'0'.repeat(26)}`
+  assert.deepEqual(hub({}), ['off'])
+  assert.deepEqual(hub({ HUB: 'on' }), ['on'])
+  assert.deepEqual(hub({ HUB: 'list', HUB_ACCOUNTS: ` ${workspace}, ` }), ['list', workspace])
+  assert.throws(() => loadConfig({ ...base, HUB: 'yes' }), /HUB/)
 })

@@ -1,16 +1,19 @@
 import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type RunId, type Tx } from '../../platform/index.ts'
-import type { WorkAnswer } from '../../../../shared/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, type Tx } from '../../platform/index.ts'
+import type { SourceAnswer, SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { inputPath, type RunFile } from './context.ts'
+import { readPick } from './choose.ts'
+import { latestRuns, type SessionLatest } from './latest.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   ACCOUNT_ENDED_TOPIC,
@@ -20,6 +23,7 @@ import {
   SESSIONS_COLLECTION,
   type AccountEnded,
   type Agent,
+  type BuildGate,
   type EventPage,
   type IncomingEvent,
   type PromptRules,
@@ -27,15 +31,19 @@ import {
   type RunEvent,
   type RunSettled,
   type RunState,
+  type ResolveAsk,
   type RunView,
   type StartInput,
   type SlidesReady,
+  type ToolCheck,
   type ToolsProvider,
   type WorkAttemptRef,
   type WorkGrants,
   type WorkRunChanged,
   WORK_TOPIC,
+  neverOpen,
 } from './store.ts'
+import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
@@ -46,29 +54,37 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; requestId?: string | null }
-export type RerunInput = { requestId?: string | null; agent?: Agent; model?: string | null }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
+  resolve(accountId: AccountId, ask: ResolveAsk, options?: { tx?: Tx }): Promise<SourceAnswer>
+  readPick(value: unknown): SourcePick | null
   answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   workGrants(grants: WorkGrants): void
+  buildGate(gate: BuildGate): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean }): Promise<boolean>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider): void
+  chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
+  checkTool(check: ToolCheck, file?: string): void
+  chatTurns(keeper: TurnKeeper): ChatTurns
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
+  latest(accountId: AccountId): Promise<SessionLatest[]>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
 }
@@ -150,6 +166,9 @@ const path = z
     return parts.every(p => p.length > 0 && !p.startsWith('.') && !/[\\\p{Cc}]/u.test(p)) && !value.startsWith('/')
   }, 'A path must stay inside the task folder, and no part of it may start with a dot.')
 
+const pick = z.unknown().optional().transform(readPick)
+const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick })
+
 const startBody = z.object({
   requestId,
   sessionId: recordId,
@@ -158,15 +177,17 @@ const startBody = z.object({
   projectId: recordId.nullish(),
   title: z.string().max(200).nullish(),
   message: z.string().max(100_000).nullish(),
-  agent,
+  pick,
+  agent: agent.optional(),
   model: model.nullish(),
   machineId: machineId.nullish(),
   sources: z.array(recordId).max(50).optional(),
   files: z.array(z.object({ fileId })).max(50).optional(),
   factory: z.object({ record: recordId.nullable() }).nullish(),
+  tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId, text: z.string().trim().min(1).max(100_000) })
-const rerunBody = z.object({ requestId, agent: agent.optional(), model: model.nullish() })
+const answerBody = z.object({ requestId, pick, text: z.string().trim().min(1).max(100_000) })
+const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: model.nullish() })
 const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
   events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES) })).max(200),
@@ -179,6 +200,8 @@ function documentsOf(data: Record<string, unknown>): string[] {
   const latest = text(data['document'])
   return [...new Set(latest ? [...listed, latest] : listed)]
 }
+
+const kindOf = (run: Pick<RunView, 'choice' | 'factory' | 'documentId'>): WorkKind => run.choice?.kind ?? (run.factory ? 'factory_chat' : run.documentId ? 'document' : 'chat')
 
 const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
@@ -210,7 +233,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null } = { providers: [], tools: [], slidesReady: null, keeper: false, grants: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -253,7 +276,7 @@ export const runs: Module<RunsHandle> = {
         if (!message || !computer) throw new Error('A work run needs a message and a computer.')
         const queueWork = (tx: Tx) => store.queueWork(tx, accountId, {
           sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
-          agent: input.agent, model: input.model ?? null, machineId: computer, work,
+          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy ?? accountId,
         })
         return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
       }
@@ -271,15 +294,23 @@ export const runs: Module<RunsHandle> = {
         projectId: input.projectId ?? null,
         title: input.title ?? null,
         message,
+        quoted: input.quoted ?? [],
         ask: message.length > 0,
-        agent: input.agent,
+        kind: input.kind ?? (input.factory ? 'factory_chat' : input.documentId ? 'document' : 'chat'),
+        pick: input.pick ?? null,
+        agent: input.agent ?? null,
         model: input.model ?? null,
+        whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
         inputs,
         retry: false,
         previous: null,
         factory: input.factory ?? null,
+        chat: input.mode === 'chat',
+        tool: input.tool ?? null,
+        startedBy: input.startedBy ?? accountId,
+        startedFrom: input.startedFrom ?? null,
       })
     }
 
@@ -296,15 +327,23 @@ export const runs: Module<RunsHandle> = {
         projectId: null,
         title: null,
         message: input.text.trim(),
+        quoted: input.quoted ?? [],
         ask: true,
+        kind: kindOf(run),
+        pick: input.pick ?? null,
         agent: run.agent,
         model: run.model,
+        whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
         sources: [],
         inputs: [],
         retry: false,
         previous: run.id,
         factory: run.factory,
+        chat: run.mode === 'chat',
+        tool: run.tool,
+        startedBy: accountId,
+        startedFrom: input.startedFrom ?? null,
       })
     }
 
@@ -324,15 +363,23 @@ export const runs: Module<RunsHandle> = {
         projectId: null,
         title: null,
         message: run.message,
+        quoted: null,
         ask: false,
+        kind: kindOf(run),
+        pick: input.pick ?? null,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
+        whenHeld: null,
         machineId: run.requestedMachineId,
         sources: run.sources,
         inputs: run.inputs,
         retry: run.state !== 'done',
         previous: run.id,
         factory: run.factory,
+        chat: run.mode === 'chat',
+        tool: run.tool,
+        startedBy: accountId,
+        startedFrom: null,
       })
     }
 
@@ -370,18 +417,35 @@ export const runs: Module<RunsHandle> = {
       return best && { sessionId: best.sessionId, runId: best.runId, state: best.state }
     }
 
-    const handle: RunsHandle = {
+    const handle: RunsHandle & ModuleHandle = {
       start,
+      resolve: (accountId, ask, options = {}) => store.resolve(accountId, ask, options.tx),
+      readPick,
       answer,
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       get: (accountId, runId) => store.find(accountId, runId),
+      erase: {
+        async stop(accountId, waitMs) {
+          for (const runId of await store.unfinished(accountId)) await store.stop(accountId, runId)
+          for (const end = Date.now() + waitMs; Date.now() < end && (await store.unfinished(accountId)).length; ) await sleep(500)
+        },
+        lock: 'select 1 from runs_runs where account_id = (select id from erasing) order by n for update',
+        rows: {
+          runs_events: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
+          runs_artifacts: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
+        },
+      },
+      wroteOutside: store.wroteOutside,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
       answersOf: (tx, accountId, order) => store.answersOf(tx, accountId, order),
       workGrants(grants) {
         rules.grants = grants
+      },
+      buildGate(gate) {
+        rules.buildGate = gate
       },
       onWorkChange(handler) {
         platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async ({ payload }) => {
@@ -394,6 +458,7 @@ export const runs: Module<RunsHandle> = {
       session,
       linkDocument,
       latestForIssue,
+      latest: accountId => latestRuns(platform.db, accountId),
       keepResults() {
         rules.keeper = true
       },
@@ -404,9 +469,21 @@ export const runs: Module<RunsHandle> = {
       tools(provider) {
         rules.tools.push(provider)
       },
+      chatTools(provider) {
+        rules.chatTools.push(provider)
+      },
+      checkTool(check, file) {
+        rules.toolCheck = check
+        rules.toolFile = file ?? null
+      },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')
         rules.slidesReady = listener
+      },
+      chatTurns(keeper) {
+        if (rules.turns) throw new Error('runs already has a keeper of chat turns')
+        rules.turns = keeper
+        return { questionPrefix: TURN_QUESTION, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, run: store.turnRun }
       },
     }
 
@@ -431,14 +508,20 @@ export const runs: Module<RunsHandle> = {
             projectId: body.projectId ?? null,
             title: body.title ?? null,
             message: body.message ?? '',
-            agent: body.agent,
+            pick: body.pick,
+            ...(body.agent && { agent: body.agent }),
             model: body.model ?? null,
             machineId: body.machineId ?? null,
             sources: body.sources ?? [],
             inputs,
             factory: body.factory ?? null,
+            tool: body.tool ?? null,
           })
           return c.json({ run })
+        })
+        app.post('/runs/resolve', async c => {
+          const accountId = await accounts.requireAccount(c)
+          return c.json(await store.resolve(accountId, resolveBody.parse(await c.req.json())))
         })
         app.get('/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)

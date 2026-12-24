@@ -35,9 +35,10 @@ const rewriteImages = (text, images) => images.reduce(
   text,
 )
 
-export const buildCss = ({ font, styles = [], images = [] }) =>
+export const buildCss = ({ font, display = 'swap', styles = [], images = [] }) =>
   rewriteImages([tokens, ...['base.css', ...styles].map(name => readFileSync(join(src, name), 'utf8'))].join('\n'), images)
     .replaceAll('{{font}}', font.url)
+    .replaceAll('{{display}}', display)
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\n\s*\n/g, '\n')
 
@@ -61,6 +62,15 @@ export function buildPage(name, { css, font, images = [], values = {} }) {
     })
   return rewriteImages(html, images)
 }
+
+export const legalLinks = ({ legal }, origin = '') =>
+  legal ? ['Privacy', 'Terms'].map(name => `<a href="${origin}/${name.toLowerCase()}">${name}</a>\n      `).join('') : ''
+
+export const sitemap = (origin, paths) => `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${paths.map(path => `  <url>\n    <loc>${origin}${path}</loc>\n  </url>`).join('\n')}
+</urlset>
+`
 
 export function openDist(name) {
   const dist = join(site, name)

@@ -5,28 +5,29 @@ import { getState, patch, remove, uid, update, useStore } from '../../lib/store.
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
-import { ReplyPill, Thread, useFollow, copyChatItem, startTask, useConversation } from './chat.tsx'
+import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
+import { useFollow } from './kit/follow.tsx'
 import { newRun, patchRun } from './runs.ts'
 import { MODELS } from './data.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 import { replyDraftKey, useReplySending } from './replies.ts'
-import { COMPUTER_LINK, canStartWork, followUp, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
+import { COMPUTER_LINK, canStartWork, followUp, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.tsx'
 import { sessionName } from './workList.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { available } from '../../lib/available.ts'
-import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.tsx'
-import { askedText, promptTitle, withQuote } from './quote.ts'
+import { QuoteChip, removeQuoteOnBackspace } from './kit/QuotedText.tsx'
+import { askedText, promptTitle, withQuote } from './kit/quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { panelHistory } from './panelHistory.ts'
-import { runModel } from './runModel.ts'
-import { COMPUTERS_LABEL, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { runModel, touched } from './runModel.ts'
+import { modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { documentMark } from '../../lib/documentMark.ts'
-import { RecordLinks } from './RecordText.tsx'
+import { RecordLinks } from './kit/RecordText.tsx'
 import { actions } from '../../shell/actions.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { AgentChat, ThisComputer } from '../../../../shared/index.ts'
@@ -317,16 +318,17 @@ export function AgentPanel({ path }: { path: string }) {
 }
 
 const NO_COMPUTER = {} as ThisComputer
+const NO_RUNS: Pick<Session, 'runs'> = { runs: [] }
 
 function useRunChoice(session: Session | null, issueId: string | null | undefined, claudeOnly: boolean) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
   const { target, agentIds: known } = useMemo(() => workTarget(computer, listed), [computer, listed])
   const agentIds = claudeOnly ? known.filter(id => id === 'claude') : known
-  const runId = session ? latestRun(session)?.id : null
+  const issueSession = useStore(s => issueId && !session ? sessionOfIssue(s, issueId) ?? null : null)
+  const runId = latestRun(session ?? issueSession ?? NO_RUNS)?.id
   const record = useStore(s => runId ? s.agentRuns?.find(r => r.id === runId) ?? null : null)
   const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
-  const issueSession = useStore(s => issueId && !session ? sessionOfIssue(s, issueId) ?? null : null)
   const pick = useStore(s => s.workView?.runWith ?? null)
   const choice = runModel({ target: claudeOnly ? { ...target, agent: 'claude' } : target, agentIds, session, record, issue, issueSession, pick })
   const ready = agentIds.includes(choice.agent)
@@ -452,6 +454,8 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const session = useSessionOrPending(sessionId)
   const runChoice = useRunChoice(session, context.issue, !!place)
   const live = !!session && isLive(latestRun(session))
+  const lastAt = session?.activities.at(-1)?.at
+  useEffect(() => { if (sessionId && lastAt) markSeen(sessionId) }, [sessionId, lastAt])
   const question = place && latestRun(session ?? { runs: [] })?.state === 'waiting_input' ? session?.activities.findLast(a => a.type === 'elicitation') : null
   const sending = useReplySending(session)
   const attach = useReplySources(session)
@@ -576,7 +580,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: touched(runChoice), issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)
@@ -629,7 +633,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       {runChoice.onlyCodex && (
         <Callout tone="pending" size="sm" icon="server" title="The Factory needs Claude Code">
           <p>Only Codex is ready on your computer. Install Claude Code there or sign in to it, then send your message.</p>
-          <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open {COMPUTERS_LABEL}</Button>
+          <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open Router</Button>
         </Callout>
       )}
       {session && factory && <factory.Suggestions session={session.id} />}

@@ -15,8 +15,8 @@ On the work order, select **Review attempt 1**.
 | Part | What it tells you |
 | --- | --- |
 | **What the agent says it did** | The agent's own words. Nobody has checked them |
-| **Checks that didn't pass** | Each check that failed, timed out or didn't run. Open one to read its log. If none of them ran, it says **Checks that didn't run**. If a check didn't run, the button under them opens the computer's page |
 | **Acceptance criteria** | The list you judge |
+| **Tests and checks** | What Legan measured on your computer. Open a check to read its log |
 | **Built from** | The blueprint and requirement revisions, the repository and the branch |
 | The changed files | Every line that was added or removed |
 
@@ -26,6 +26,24 @@ Mark each criterion **Met**, **Not met** or **Unclear**. With the keyboard, <Kbd
 
 A passed check doesn't judge a criterion for you, and neither does a [test case](/software-factory/test-the-work). Legan also points out when the agent changed a file that a check runs, because then the check may no longer test the same thing.
 
+## See what the checks prove
+
+A green check can pass without testing the change, and a red one may have been red for weeks. So Legan runs the checks once more on the code from before the build, and shows what it found under **Tests and checks**.
+
+| What it says | What it means |
+| --- | --- |
+| **Fails since this build** | The check passed on the code from before |
+| **Failed before this build too** | The check failed there as well, so this build may not be the cause |
+| **Without the change, the checks fail** | Legan took the old code and added only the new and changed tests. They noticed that the change is missing. That doesn't mean they cover all of it |
+| **Without the change, the checks still pass** | The new tests don't show that it works. Legan asks about this before you accept |
+| **No test was added or changed** | Nothing new tests this change |
+
+The code from before is the commit of the default branch that the work stands on, also when you review a later attempt, because you accept the whole change and not only its last step.
+
+**Tests and checks in this change** lists the tests the agent added, changed, deleted or switched off, and the files that decide what a check does, such as a package script. Select one to see it in the changes. If your tests have unusual names, [tell Legan where they are](/software-factory/get-a-computer-ready#show-legan-your-tests).
+
+The extra runs together get as long as one check may take. If that isn't enough, the review says that it isn't known.
+
 ## Ask for changes
 
 <Steps>
@@ -33,7 +51,7 @@ A passed check doesn't judge a criterion for you, and neither does a [test case]
 Say what should change. The agent also gets the criteria you marked **Not met** or **Unclear**, and each check that didn't pass with the end of its log. You don't need to copy them.
 </Step>
 <Step title="Add more if it helps">
-**Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Neither takes effect until you confirm it on the work order with **Keep** or **Accept change**.
+**Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Legan keeps what you type in the review, also when you close the editor or reload the page. Select **Add to the review** when the text is ready. Neither takes effect until you confirm it on the work order with **Keep** or **Accept change**.
 </Step>
 <Step title="Select Request changes again">
 The work order shows **Changes requested**. Select **Build attempt 2** when you are ready.
@@ -46,7 +64,7 @@ Select **Accept**. If anything isn't proved, such as a check that didn't pass or
 
 The work order now shows **Accepted, not delivered**. On the work order, each criterion shows how you judged it. Until you deliver it, you can still open the review and select **Request changes**.
 
-You can review only the newest attempt, and only when it finished. Earlier ones stay readable. If the newest one failed or was stopped, build again to get one you can review.
+You can review the newest attempt that finished. Earlier ones stay readable. If you built again and every later attempt failed, was stopped or lost contact, the work order offers the finished one beside **Build again**. Open it and select **Decide again** to accept it after all. If a later attempt lost contact, Legan says that accepting stops it.
 
 ## If Legan finds something like a key
 

@@ -108,3 +108,12 @@ export function useRecords<C extends DraftCollection>(collection: C, project?: s
     [records, unsaved, collection, project],
   )
 }
+
+export function useEvery<C extends DraftCollection>(collection: C, project: string): DraftOf<C>[] {
+  const live = useRecords(collection, project)
+  const saved = useStore(s => s[collection]) as DraftOf<C>[] | undefined
+  return useMemo(() => {
+    const ids = new Set(live.map(one => one.id))
+    return [...live, ...(saved ?? []).filter(one => one.project === project && !ids.has(one.id)).map(one => ({ ...one, archivedAt: one.archivedAt ?? one.createdAt }))]
+  }, [live, saved, project])
+}

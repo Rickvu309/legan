@@ -6,6 +6,10 @@ export const TELEGRAM_CAPTION_LIMIT = 1024
 const oneLine = (text: string) => text.trim().replace(/\s+/g, ' ')
 const QUOTE_HEADER = /^(on .+ wrote:|vào .+ đã viết:|.+ đã viết:|le .+ a écrit :?|-----\s*original message\s*-----)$/i
 
+const REPLY_PREFIX = /^((re|fwd?|tr|aw|wg|rv|enc|sv|vs)\s*:\s*)+/i
+
+export const hasReplyPrefix = (subject: string): boolean => REPLY_PREFIX.test(subject.trim())
+
 export function stripQuoted(text: string): string {
   const reply = new EmailReplyParser().parseReply(text.replace(/\r\n/g, '\n'))
   const lines = reply.split('\n')
@@ -46,7 +50,7 @@ function firstSentence(text: string): string {
 }
 
 export function titleFrom(subject: string | null, text: string, fallback: string): string {
-  const title = (subject && oneLine(subject.replace(/^((re|fwd?|tr|aw)\s*:\s*)+/i, ''))) || firstSentence(text)
+  const title = (subject && oneLine(subject.trim().replace(REPLY_PREFIX, ''))) || firstSentence(text)
   return title ? shorten(title) : fallback
 }
 

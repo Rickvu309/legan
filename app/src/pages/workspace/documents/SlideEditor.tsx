@@ -4,7 +4,7 @@ import type { PaintedDeck, PaintedSlide, SlideEdit } from '../../../../../shared
 import { Button, Icon, Textarea, toast } from '../../../design-system/index.ts'
 import { localeOf } from './deckSlides.ts'
 import { EditNotice } from './EditNotice.tsx'
-import { holdEdits } from './openEdits.ts'
+import { askBeforeClosing, holdEdits } from './openEdits.ts'
 import type { slideServer } from './paintedDeck.ts'
 import { PaintedChartData } from './PaintedChartData.tsx'
 import { createSlideEdits, editOf, moved, NOT_A_NUMBER, type OpenEdit, type SlideEdits } from './slideEdits.ts'
@@ -182,6 +182,7 @@ export function SlideEditor({ id, server, slides, slide, below, onDeck, onSelect
   useLayoutEffect(() => { latest.current = { onDeck, onSelect, slides, slide } })
   const [edits] = useState(() => createEdits(id, server, latest))
   const entries = useSyncExternalStore(edits.subscribe, edits.entries)
+  const editing = entries.length > 0
   const places = usePlaces(root, slide)
   const [point, setPoint] = useState<Point | null>(null)
   const focusLeft = useRef<string | null>(null)
@@ -201,6 +202,7 @@ export function SlideEditor({ id, server, slides, slide, below, onDeck, onSelect
       void edits.settled().then(release)
     }
   }, [edits, id])
+  useEffect(() => (editing ? askBeforeClosing(edits.unsaved) : undefined), [edits, editing])
   useEffect(() => () => edits.flush(), [edits, slide.id])
   useLayoutEffect(() => {
     if (!focusLeft.current) return

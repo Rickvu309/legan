@@ -88,9 +88,11 @@ type HomePageProps = {
   automations?: ReactNode
   canAutomate?: boolean
   children?: ReactNode
+  first?: ReactNode
+  restore?: { id: string; icon: string; label: string; onSelect: () => void }[]
 }
 
-export function HomePage({ team, tab, options, description, details, automations, canAutomate, children }: HomePageProps) {
+export function HomePage({ team, tab, options, description, details, automations, canAutomate, children, first, restore: more = [] }: HomePageProps) {
   const workspace = useStore(s => s.workspace)
   const all = useStore(s => s.documents)
   const projects = useStore(s => s.projects)
@@ -98,7 +100,7 @@ export function HomePage({ team, tab, options, description, details, automations
   const access = useStore(s => s.settings.features?.documents?.access)
   const docs = useMemo(() => documentsForTab({ documents: all, projects, me, place: placement }, team ? 'team' : 'workspace', team?.id),
     [all, projects, me, access, team?.id])
-  const latest = useMemo(() => team ? docs : documentsForTab({ documents: all, projects, me }, 'recent'), [team, docs, all, projects, me])
+  const latest = useMemo(() => (team ? docs : documentsForTab({ documents: all, projects, me }, 'recent')).filter(doc => !doc.sample), [team, docs, all, projects, me])
   const { tools, filters, list } = useHomeDocuments(docs, team, tab === 'documents')
   const results = useTabScroll(tab)
   const name = (team || workspace).name
@@ -111,7 +113,7 @@ export function HomePage({ team, tab, options, description, details, automations
   const create = () => actions.newDocument!()
   const [home, setHome] = useDocumentView(team ? 'home:team:' + team.id : 'home:workspace', { recentHidden: false })
   const recentHidden = home.recentHidden && latest.length > 0
-  const restore = recentHidden ? [{ id: 'show-recent', icon: 'docRow', label: 'Show recently updated', onSelect: () => setHome({ recentHidden: false }) }] : []
+  const restore = [...more, ...recentHidden ? [{ id: 'show-recent', icon: 'docRow', label: 'Show recently updated', onSelect: () => setHome({ recentHidden: false }) }] : []]
   const resources = homeResources({ workspace, team, documents: docs, create, restore })
   const mark = (size: number) => team ? <Icon name={team.icon} size={size} /> : <WorkspaceAvatar label={workspace.initials} color={workspace.color} size={size} />
   const title = <>
@@ -139,6 +141,7 @@ export function HomePage({ team, tab, options, description, details, automations
             {description}
             {details && <div className="home-details">{details}</div>}
           </header>
+          {first}
           <Pins team={team} documents={docs} readable={latest.length > 0} me={me} create={create} />
           {resources.groups}
           {!recentHidden && (

@@ -153,6 +153,121 @@ describe('text from each kind of file', () => {
   })
 })
 
+const NUMBER_FORMATS = ['General', 'dd/mm/yyyy', 'd "tháng" m, yyyy', 'dd/mm/yyyy hh:mm', 'h:mm AM/PM', '[h]:mm:ss', 'mm:ss', '#,##0.00 "đồng/ngày"', '[Red]0.0%', '[$-42A]mmmm yyyy;@', '0.00E+00']
+const styleOf = (format: string) => NUMBER_FORMATS.indexOf(format) + 1
+
+const xmlPart = (body: string) => Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>${body}`)
+
+function workbook(rows: string, { from1904 = false, sheets = [rows] } = {}): Buffer {
+  return zip([
+    { name: 'xl/workbook.xml', data: xmlPart(`<workbook><workbookPr${from1904 ? ' date1904="1"' : ''}/><sheets/></workbook>`) },
+    {
+      name: 'xl/styles.xml',
+      data: xmlPart(
+        `<styleSheet><numFmts>${NUMBER_FORMATS.map((code, i) => `<numFmt numFmtId="${164 + i}" formatCode="${code.replaceAll('"', '&quot;')}"/>`).join('')}</numFmts>`
+          + `<cellStyleXfs><xf numFmtId="14"/><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/>${NUMBER_FORMATS.map((_, i) => `<xf numFmtId="${164 + i}" applyNumberFormat="1"><alignment/></xf>`).join('')}`
+          + `<xf numFmtId="14"/><xf numFmtId="22"/><xf numFmtId="20"/><xf numFmtId="46"/><xf numFmtId="4"/></cellXfs></styleSheet>`,
+      ),
+    },
+    ...sheets.map((sheet, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: xmlPart(`<worksheet><sheetData>${sheet}</sheetData></worksheet>`) })),
+  ])
+}
+
+const BUILT_IN = { date: 12, dateTime: 13, time: 14, elapsed: 15, money: 16 }
+const words = (ref: string, text: string) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`
+const number = (value: number | string, style = 0, ref?: string) => `<c${ref ? ` r="${ref}"` : ''} s="${style}"><v>${value}</v></c>`
+const linesOf = async (book: Buffer) => (await putAndRead('book.xlsx', book)).text.lines.map(line => line.text)
+
+describe('a workbook keeps each value in its column and each date a date', () => {
+  test('an empty Plan cell leaves Actual third, and the date reads as a date', async () => {
+    const book = workbook(
+      `<row r="1">${words('A1', 'Region')}${words('B1', 'Plan')}${words('C1', 'Actual')}${words('D1', 'Date')}</row>`
+        + `<row r="2">${words('A2', 'Huế')}${number(120, 0, 'B2')}${number(118, 0, 'C2')}${number(46380, BUILT_IN.date, 'D2')}</row>`
+        + `<row r="3">${words('A3', 'Đà Nẵng')}${number(95, 0, 'C3')}${number(46381, BUILT_IN.date, 'D3')}</row>`
+        + `<row r="4">${words('A4', 'Cần Thơ')}<c r="B4" s="1"/>${number(80, 0, 'C4')}${number(46382, BUILT_IN.date, 'D4')}</row>`
+        + `<row r="5"><c r="A5"/><c r="B5" t="s"><v></v></c>${number(293, 0, 'C5')}</row>`,
+    )
+    const { text } = await putAndRead('plan.xlsx', book)
+    assert.deepEqual(text.lines, [
+      { text: 'Region\tPlan\tActual\tDate', sheet: 'Sheet1', row: 1 },
+      { text: 'Huế\t120\t118\t2026-12-24', sheet: 'Sheet1', row: 2 },
+      { text: 'Đà Nẵng\t\t95\t2026-12-25', sheet: 'Sheet1', row: 3 },
+      { text: 'Cần Thơ\t\t80\t2026-12-26', sheet: 'Sheet1', row: 4 },
+      { text: '\t\t293', sheet: 'Sheet1', row: 5 },
+    ])
+  })
+
+  test('a cell with no reference follows the cell before it, and a tab inside a cell makes no new column', async () => {
+    const head = `<row>${number(1)}${number(2)}${number(3)}${number(4)}</row>`
+    assert.deepEqual(await linesOf(workbook(`${head}<row>${number(5)}<c/>${number(6)}</row><row>${number(7, 0, 'B3')}${number(8)}</row><row>${words('A4', 'a\tb')}${number(9)}</row>`)), ['1\t2\t3\t4', '5\t\t6', '\t7\t8', 'a b\t9'])
+  })
+
+  test('dates and times follow the number format, and durations and plain numbers stay as they are', async () => {
+    const cases: Array<[value: number | string, style: number, reads: string]> = [
+      [46380, BUILT_IN.date, '2026-12-24'],
+      [46380.375, BUILT_IN.dateTime, '2026-12-24 09:00'],
+      [0.375, BUILT_IN.time, '09:00'],
+      [1.25, BUILT_IN.elapsed, '1.25'],
+      [46380, BUILT_IN.money, '46380'],
+      [46380, 0, '46380'],
+      [46380, styleOf('General'), '46380'],
+      [46380, styleOf('dd/mm/yyyy'), '2026-12-24'],
+      [46380, styleOf('d "tháng" m, yyyy'), '2026-12-24'],
+      [46380.75, styleOf('dd/mm/yyyy hh:mm'), '2026-12-24 18:00'],
+      [0.7500116, styleOf('h:mm AM/PM'), '18:00:01'],
+      [1.25, styleOf('[h]:mm:ss'), '1.25'],
+      [0.002, styleOf('mm:ss'), '0.002'],
+      [46380, styleOf('#,##0.00 "đồng/ngày"'), '46380'],
+      [0.5, styleOf('[Red]0.0%'), '0.5'],
+      [46357, styleOf('[$-42A]mmmm yyyy;@'), '2026-12-01'],
+      [46380, styleOf('0.00E+00'), '46380'],
+      [59, BUILT_IN.date, '1900-02-28'],
+      [60, BUILT_IN.date, '1900-02-29'],
+      [61, BUILT_IN.date, '1900-03-01'],
+      [0, BUILT_IN.date, '0'],
+      [-5, BUILT_IN.date, '-5'],
+      [99999999, BUILT_IN.date, '99999999'],
+    ]
+    assert.deepEqual(await linesOf(workbook(cases.map(([value, style]) => `<row>${number(value, style)}</row>`).join(''))), cases.map(([, , reads]) => reads))
+    assert.deepEqual(await linesOf(workbook('<row><c t="d"><v>2026-12-24T00:00:00</v></c><c t="d"><v>2026-12-24T09:30:00</v></c></row>')), ['2026-12-24\t2026-12-24 09:30:00'])
+  })
+
+  test('a workbook that counts its days from 1904 gives the same dates', async () => {
+    assert.deepEqual(await linesOf(workbook(`<row>${number(44918, BUILT_IN.date)}${number(44918, styleOf('dd/mm/yyyy'))}${number(0, BUILT_IN.date)}${number(44918)}</row>`, { from1904: true })), ['2026-12-24\t2026-12-24\t1904-01-01\t44918'])
+  })
+
+  test('columns the whole sheet leaves empty take no room, and a sheet that is mostly gaps is cut at the text limit', async () => {
+    const far = Array.from({ length: 3000 }, (_, i) => `<row r="${i + 1}">${number(i, 0, `A${i + 1}`)}${number(i, 0, `XFD${i + 1}`)}</row>`).join('')
+    const { text } = await putAndRead('far.xlsx', workbook(far))
+    assert.deepEqual([text.truncated, text.lines.length, text.lines[2999]?.text], [false, 3000, '2999\t2999'])
+    const wide = `<row r="1">${number(1).repeat(16_384)}</row>`
+    const cut = (await putAndRead('wide.xlsx', workbook(wide + far.replaceAll(/<row r="(\d+)">/g, (_, n: string) => `<row r="${Number(n) + 1}">`)))).text
+    assert.equal(cut.truncated, true)
+    assert.ok(cut.lines.reduce((sum, line) => sum + line.text.length, 0) <= 2_000_000)
+  })
+
+  test('a workbook read before this release is read again, and so is the copy runs were given', async () => {
+    const account = newId('acct')
+    const book = await handle.put(account, { name: 'old.xlsx', body: workbook(`<row>${number(1)}${number(2)}</row><row>${number(46380, BUILT_IN.date, 'B2')}</row>`), source: 'upload' })
+    const note = await handle.put(account, { name: 'note.docx', body: fixture('report.docx'), source: 'upload' })
+    const copyOf = (fileId: string, body: string) => handle.put(account, { name: 'copy.txt', body: Buffer.from(body), source: 'export', idempotencyKey: `runs:text:${fileId}` })
+    const [bookCopy, noteCopy] = [await copyOf(book.id, 'old'), await copyOf(note.id, 'note')]
+    await platform.db.query(`update files_files set text_lines = '[{"text":"46380"}]' where id = $1`, [book.id])
+    await platform.db.query(readFileSync(new URL('./migrations/002_read_workbooks_again.sql', import.meta.url), 'utf8'))
+    assert.deepEqual((await handle.text(account, book.id))?.lines.map(line => line.text), ['1\t2', '\t2026-12-24'])
+    assert.notEqual((await copyOf(book.id, 'new')).id, bookCopy.id)
+    assert.equal((await copyOf(note.id, 'note')).id, noteCopy.id)
+    assert.ok(await handle.open(account, bookCopy.id))
+  })
+})
+
+const wordCell = (text: string) => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`
+
+test('an empty first cell keeps its place in a Word table too', async () => {
+  const { text } = await putAndRead('table.docx', zip([{ name: 'word/document.xml', data: documentXml(`<w:tbl><w:tr>${wordCell('')}${wordCell('Quý 1')}</w:tr></w:tbl>`) }]))
+  assert.deepEqual(text.lines, [{ text: '\tQuý 1' }])
+})
+
 describe('files with no text say why', () => {
   test('a scanned PDF with no text layer is none, not an empty ok', async () => {
     const { ref, text } = await putAndRead('scan.pdf')
@@ -240,6 +355,47 @@ describe('put', () => {
     assert.notEqual(other.id, first.id)
     const opened = await handle.open(account, first.id)
     assert.equal((await buffer(opened!.stream)).toString(), 'một')
+  })
+
+  test('a file is marked when it is saved: from a channel always, an upload never, anything else as its writer says', async () => {
+    const account = newId('acct')
+    const cases = [
+      [{ source: 'channel' }, true],
+      [{ source: 'channel', outside: false }, true],
+      [{ source: 'upload' }, false],
+      [{ source: 'run', outside: true }, true],
+      [{ source: 'export', outside: false }, false],
+      [{ source: 'run' }, null],
+      [{ source: 'export' }, null],
+    ] as const
+    for (const [i, [from, mark]] of cases.entries()) {
+      const input = { name: 'a.txt', body: Buffer.from('a'), idempotencyKey: `mark-${i}` }
+      const { id } = await handle.put(account, { ...input, ...from })
+      assert.equal((await handle.meta(account, id))?.outside, mark, JSON.stringify(from))
+    }
+  })
+
+  test('a repeated key never gives back a weaker mark than the one asked for', async () => {
+    const account = newId('acct')
+    const cases = [
+      [false, true, true], [false, null, true], [null, true, true],
+      [true, false, true], [true, null, true], [false, false, false], [null, false, null], [null, null, null],
+    ] as const
+    for (const [first, second, mark] of cases) {
+      const input = { name: 'a.txt', body: Buffer.from('a'), source: 'export' as const, idempotencyKey: `${first}-${second}` }
+      const { id } = await handle.put(account, { ...input, outside: first })
+      assert.equal((await handle.put(account, { ...input, outside: second })).id, id)
+      assert.equal((await handle.meta(account, id))?.outside, mark, input.idempotencyKey)
+    }
+  })
+
+  test('files from before the marks are filled in from where they came, and a run’s stay without one', async () => {
+    const account = newId('acct')
+    const sources = ['channel', 'upload', 'run', 'export'] as const
+    const ids = await Promise.all(sources.map(async source => (await handle.put(account, { name: 'a.txt', body: Buffer.from('a'), source, outside: true })).id))
+    await platform.db.query('alter table files_files drop column outside')
+    await platform.db.query(readFileSync(new URL('./migrations/003_outside.sql', import.meta.url), 'utf8'))
+    assert.deepEqual(await Promise.all(ids.map(async id => (await handle.meta(account, id))?.outside)), [true, false, null, null])
   })
 
   test('two puts racing on one key give one file', async () => {
@@ -341,6 +497,7 @@ describe('reading files', () => {
       files: {
         put: platform.files.put,
         remove: platform.files.remove,
+        removeFolder: platform.files.removeFolder,
         open(key: string) {
           opens++
           return platform.files.open(key)

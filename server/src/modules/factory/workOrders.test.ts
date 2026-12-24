@@ -53,6 +53,51 @@ test('a work order is marked ready only with text, a repository and criteria, an
   assert.equal((await t.act(t.an, t.id, 'draft')).body.error?.code, 'work_order_started')
 })
 
+test('an archived work order is not built until it is restored', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  await t.edit(t.an, 'workOrders', t.id, { archivedAt: AT }, 'm1')
+  await assert.rejects(t.start(), { code: 'work_order_archived', message: 'WO-1 is archived. Restore it before you build it.' })
+  await t.edit(t.an, 'workOrders', t.id, { archivedAt: null }, 'm2')
+  assert.equal((await t.start()).n, 1)
+})
+
+test('nothing is built in a deleted project, not even again after a failed build', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  const attempt = attemptOf(await t.start())
+  await t.record({ attempt: { ...attempt, state: 'failed', endedAt: AT } })
+  assert.equal((await t.start()).n, 2)
+  await t.sync(t.an, { mutationId: 'm1', collection: 'projects', id: (await t.order()).project, op: 'delete' })
+  await assert.rejects(t.start(), { code: 'project_deleted', message: 'This project was deleted, so nothing can be built in it.' })
+})
+
+test('a ready work order whose text is cleared reads Draft, and is ready again when the text is back', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  const { title, body, criteria } = await t.order()
+  for (const [field, empty, full] of [['title', '', title], ['body', [], body], ['criteria', [], criteria]] as const) {
+    const before = Number(await t.revOf())
+    const cleared = await t.edit(t.an, 'workOrders', t.id, { [field]: empty }, `clear-${field}`)
+    assert.equal(cleared?.status === 'applied' && (cleared.record.data as Partial<WorkOrder>).stage, 'draft', `${field} is gone`)
+    assert.equal(await t.revOf(), before + 1)
+    await t.edit(t.an, 'workOrders', t.id, { [field]: full }, `fill-${field}`)
+    assert.equal((await t.order()).stage, 'ready', `${field} is back`)
+  }
+  await t.act(t.an, t.id, 'draft')
+  await t.edit(t.an, 'workOrders', t.id, { title: 'Another title' }, 'm-draft')
+  assert.equal((await t.order()).stage, 'draft', 'an edit never marks it ready')
+})
+
+test('a work order that was built keeps its stage when its text is cleared, and Build says what is missing', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  await t.record({ attempt: { ...attemptOf(await t.start()), state: 'failed', endedAt: AT } })
+  await t.edit(t.an, 'workOrders', t.id, { criteria: [] }, 'm1')
+  assert.equal((await t.order()).stage, 'failed')
+  await assert.rejects(t.start(), { code: 'criteria_required' })
+})
+
 test('criteria removed after ready are missed when the attempt starts', async () => {
   const t = await ready()
   await t.act(t.an, t.id, 'ready')
@@ -195,6 +240,14 @@ test('another account can’t change or start someone else’s work order, and t
   await assert.rejects(t.inTx(tx => t.orders.startAttempt(tx, binh.accountId, t.id)), { status: 404 })
   assert.equal((await t.edit(t.an, 'workOrders', t.id, { stage: 'delivered' }, 'm1'))?.status, 'refused')
   assert.equal((await t.edit(t.an, 'workOrders', t.id, { latestDelivery: 'x' }, 'm2'))?.status, 'refused')
+})
+
+test('a new work order keeps the computer and account the person picked, and has none when they picked none', async () => {
+  const t = await ready()
+  const made = async (requestId: string, more: object) => (await t.call<{ workOrder: WorkOrder }>(t.an, 'POST', '/factory/work-orders', { requestId, project: 'portal', title: 'x', ...more })).body.workOrder.target
+  const target = { machine: 'studio', account: 'claude', model: null }
+  assert.deepEqual(await made('with', { target }), target)
+  assert.equal(await made('without', {}), null)
 })
 
 test('an archived blueprint makes no new work order, and the ones made from it stay', async () => {

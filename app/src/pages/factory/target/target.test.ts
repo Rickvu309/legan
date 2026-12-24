@@ -8,7 +8,7 @@ const FINE = { block: null, warning: null }
 const block = (reason: WorkBlock['reason'], about: WorkBlock['about'], detail?: string) => ({ block: { reason, about, text: 'The server’s words.', ...(detail && { detail }) }, warning: null })
 
 const computer = (id: string, name: string, changes: Partial<Computer> = {}): Computer => ({
-  id, name, os: 'macOS 26.1', status: 'online', lastSeenAt: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }], repos: [], proxy: null, runnerVersion: '0.3.0', updateAvailable: false, ...changes,
+  id, name, os: 'macOS 26.1', status: 'online', lastSeenAt: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }], repos: [], proxy: null, runnerVersion: '0.3.0', updateAvailable: false, ...changes,
 })
 const account = (id: string, machine: string): AgentAccount => ({
   id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'a…n@example.com', state: 'ready', connectedAt: '2026-01-01T00:00:00.000Z', checkedAt: null, expiresAt: null,
@@ -39,7 +39,7 @@ test('what the server refuses is refused here, in the person’s words, with the
 test('every command can be pasted as it is, and a sandbox that can’t start leads to the computer’s own page', () => {
   const names = { computer: 'Studio Mac', accountComputer: 'Workstation', repository: 'acme/app' }
   const fix = (reason: WorkBlock['reason'], about: WorkBlock['about'], os?: string) => explainBlock(block(reason, about).block, { ...names, os }).fix
-  assert.equal(fix('repo_missing', 'computer').command, '~/.legan/bin/legan repo add .')
+  assert.equal(fix('repo_missing', 'computer').command, '~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"')
   assert.equal(fix('proxy_off', 'account').command, '~/.legan/bin/legan proxy on')
   assert.equal(fix('account_signed_out', 'account').command, '~/.legan/bin/legan account login claude')
   assert.equal(fix('account_signed_out', 'account', 'Windows 11').command, '& "$env:USERPROFILE\\.legan\\bin\\legan.cmd" account login claude')
@@ -132,4 +132,17 @@ test('a look-alike host is always shown, only github.com itself is left out', ()
 
 test('a plan reads like a name, however the computer reports it', () => {
   assert.deepEqual([accountName({ agent: 'claude', plan: 'max' }), accountName({ agent: 'claude', plan: null })], ['Claude Code Max', 'Claude Code'])
+})
+
+test('an untouched build shows what the server’s rule answers, and the last one used only when there is no rule', () => {
+  const last = choose('desk', 'a-desk')
+  const ruled = facts({ usual: { machine: 'studio', account: 'a-studio', model: 'opus' } } as Partial<WorkTargets>)
+  assert.deepEqual(usualChoice(ruled, REPO, last), { machine: 'studio', account: 'a-studio', model: 'opus' })
+  assert.deepEqual(usualChoice(facts({ usual: null } as Partial<WorkTargets>), REPO, last), last)
+})
+
+test('when the server’s rule asks which account to use, the page asks too and never fills one in', () => {
+  const asks = (over: Partial<Facts['answer'] & object>) => ({ ...ONE, answer: { ...ONE.answer!, ...over, usual: choose(null, null) } })
+  const choice = usualChoice(asks({}), REPO, choose('studio', 'a-studio'))
+  assert.deepEqual([choice, reason(asks({}), choice)], [choose('studio', null), 'account_not_chosen'])
 })

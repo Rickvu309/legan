@@ -94,7 +94,7 @@ export function duplicateDocument(id: string): ReturnType<typeof toast> | void {
     duplicateDeck(doc, { id: nid, title, place: { visibility: 'Restricted', draft: true, team: undefined, project: undefined, access: undefined, ...touch() } })
     return toast('Deck duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
   }
-  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, body: cloneBlocks(doc.body || []), ...firstRevision(me, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
+  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, ...(doc.outside && { outside: true }), body: cloneBlocks(doc.body || []), ...firstRevision(me, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
   toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
 }
 
@@ -217,7 +217,7 @@ export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | 
   const listed: (MenuItem | false | null | undefined)[] = [
     ...(editable && page?.comparing === 'use' ? [{ id: 'use', label: 'Use Legan’s version', icon: 'docHistory', onSelect: () => page.useKept?.() }, { separator: true }] : []),
     ...(page || !canPin ? [] : [pinItem, { separator: true }]),
-    editable && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
+    editable && !doc.sample && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
     page && !deck && !page.comparing && actions.canMakeDeckFrom?.(doc, state) && { id: 'deck', label: 'Make a deck from this', icon: 'deck', onSelect: () => { page.flush?.(); const now = getState(); actions.makeDeckFrom?.(doc, workOf(doc, now.agentSessions, now.issues)) } },
     editable && !deck && !page?.comparing && { id: 'page', label: 'Add document page', icon: 'docAddPage', onSelect: () => (page?.addPage ? page.addPage() : addDocumentPage(doc.id)) },
     { separator: true },

@@ -547,6 +547,51 @@ export const TriageButtons: Story = {
   },
 }
 
+const patchRequest = (more: Partial<AppState['issues'][number]>) => update(s => ({ issues: s.issues.map(i => i.id === ID ? { ...i, ...more } : i) }))
+const markedRequest = () => {
+  const path = channelRequest()
+  patchRequest({ outside: true, project: getState().projects[0]!.id, files: [{ fileId: 'file_story_notes', name: 'launch-notes.pdf', size: 48213, text: 'ok', lineCount: 40, truncated: false }] })
+  return path
+}
+
+export const IssueWebAccess: Story = {
+  ...page('/issue', { setup: markedRequest }),
+  name: 'Allow the web for one issue, after reading what the run will read',
+  play: async () => {
+    const issues = api().issues
+    const { allowWeb } = issues
+    const asked: [string, boolean][] = []
+    issues.allowWeb = async (id, allowed) => {
+      asked.push([id, allowed])
+      patchRequest({ web: allowed ? { by: 'me', at: at(10, 0) } : null })
+    }
+    try {
+      const row = await screen.findByRole('group', { name: 'Web access' })
+      expect(row).toHaveTextContent('Includes text or a file from someone else, so Legan works without the web')
+      await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+      const dialog = await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })
+      expect(dialog).toHaveTextContent('launch-notes.pdf')
+      expect(dialog).toHaveTextContent(`every file and note of ${getState().projects[0]!.name}`)
+      expect(asked).toEqual([])
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Allow the web' }))
+      await waitFor(() => expect(row).toHaveTextContent('You allowed Legan to use the web here'))
+      const off = within(row).getByRole('button', { name: 'Turn off' })
+      await waitFor(() => expect(off).toBeEnabled())
+      await userEvent.click(off)
+      await waitFor(() => expect(asked).toEqual([[ID, true], [ID, false]]))
+    } finally { issues.allowWeb = allowWeb }
+  },
+}
+
+export const IssueWebDialog: Story = {
+  ...page('/issue', { setup: markedRequest }),
+  name: 'Allow the web, the question',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow the web' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: `Allow the web for ${ID}?` })).toBeVisible())
+  },
+}
+
 export const TriageButtonsDark: Story = { ...page('/issue', { setup: channelRequest }), name: 'Accept and Decline read as buttons, dark', globals: { theme: 'dark' } }
 
 export const IssueNotFound: Story = {
@@ -563,7 +608,7 @@ export const IssueNotFound: Story = {
 export const IssueNotFoundDark: Story = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
 
 const WORK_DOCS = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [] }
-const withWorkDocs = () => update(s => ({ computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer], documents: [
+const withWorkDocs = () => update(s => ({ computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer], documents: [
   { ...WORK_DOCS, id: 'summary-report', title: 'Summary report', project: 'q1-launch', issue: null },
   { ...WORK_DOCS, id: 'deck-notes', title: 'Deck notes', project: null, issue: 'ADV-87' },
   { ...WORK_DOCS, id: 'webinar-plan', title: 'Webinar plan', project: 'q1-webinar', issue: null },
@@ -598,7 +643,7 @@ const BUILD_FILES = [
   { fileId: 'file_story_quote', name: 'venue-quote.pdf', size: 20480, text: 'ok', lineCount: 12, truncated: false },
 ]
 const withBuildInputs = () => update(s => ({
-  computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer],
+  computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer],
   projects: [...s.projects, { ...s.projects.find(p => p.id === 'q1-launch'), id: 'story-report', name: 'Launch report', resources: ['doc-story-voice'] } as Project],
   issues: s.issues.map(i => i.id === 'ADV-87' ? { ...i, project: 'story-report', files: BUILD_FILES } : i),
   documents: [
@@ -1625,5 +1670,14 @@ export const IssueShortAssigneeNoTip: Story = {
     await new Promise(done => setTimeout(done, 300))
     expect(tipOf(doc), 'no tooltip on focus').toBeNull()
     chip.blur()
+  },
+}
+
+export const IssueOpensResult: Story = {
+  ...page('/issue/ADV-87', { setup: () => serverRecords() }),
+  name: 'Opening an issue marks its finished result as opened',
+  play: async () => {
+    await screen.findByText('The launch report is ready.')
+    await waitFor(() => expect(getState().agentSessions.find(x => x.id === BUILT.sessionId)!.seenAt).toBe(at(9, 2)))
   },
 }
