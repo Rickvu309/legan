@@ -17,7 +17,7 @@ export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: 
     }
   }
   await tx.query(
-    `update channels_inbound set payload = '{}', raw_file_key = null, sender = null, fingerprint = null, outcome = outcome - 'notes', text_deleted_at = $2 where id = $1`,
+    `update channels_inbound set payload = '{}', raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes', text_deleted_at = $2 where id = $1`,
     [row.id, now],
   )
   return { file }
