@@ -6,6 +6,7 @@ import { getRoute, hrefTo, navigate } from '../../../lib/router.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { access } from '../api.ts'
+import { data } from '../demo.ts'
 import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
 import { MODULES } from './modules.ts'
@@ -16,6 +17,8 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
+const READY = data().workOrders.find(one => one.key === 'WO-2')!
+
 const sidebar = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
 
 export const Home: Story = {
@@ -23,7 +26,7 @@ export const Home: Story = {
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await expect(side.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
-    await expect(side.getByRole('link', { name: /^Work orders 1 needs you$/ })).toBeVisible()
+    await expect(side.getByRole('link', { name: /^Work orders 2 need you$/ })).toBeVisible()
     await userEvent.keyboard('gb')
     await expect(await side.findByRole('button', { name: 'Blueprints, back to the main menu' })).toBeVisible()
     await userEvent.keyboard('gw')
@@ -143,10 +146,10 @@ export const NeedsYou: Story = {
     await userEvent.keyboard('gn')
     const list = within(await screen.findByRole('dialog', { name: 'Needs you' }))
     const rows = list.getAllByRole('link')
-    await expect(rows.map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWork orders / WO-1 / Build it again', 'Late payment reportBlueprints / BP-2 / Approve revision 2', 'All on Home'])
+    await expect(rows.map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWork orders / WO-1 / Build it again', `${READY.title}Work orders / WO-2 / Build it`, 'Late payment reportBlueprints / BP-2 / Approve revision 2', 'All on Home'])
     await waitFor(() => expect(rows[0]).toHaveFocus())
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
-    await expect(rows[2]).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}')
+    await expect(rows[3]).toHaveFocus()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(side.getByRole('button', { name: /^Needs you/ })).toHaveFocus())
     await expect(getRoute().path, 'the page stays').toBe('/factory/invoices/documents')

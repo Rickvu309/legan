@@ -1,4 +1,5 @@
 import type { Block, Blueprint, Requirement, SpecRevision } from '../../../../../shared/index.ts'
+import { approvalOf } from '../approval.ts'
 import { byId } from '../kit/byId.ts'
 import { markOf, specState } from '../kit/spec.ts'
 
@@ -31,17 +32,14 @@ const written = (block: Block): boolean =>
 
 const linksOf = (blueprint: Blueprint): string[] => (Array.isArray(blueprint.requirements) ? [...new Set(blueprint.requirements)] : [])
 
-function link(blueprint: Blueprint, id: string, requirements: readonly Requirement[], revisions: readonly Kept[]): LinkedRequirement {
+function link(blueprint: Blueprint, id: string, requirements: readonly Requirement[], changed: boolean): LinkedRequirement {
   const record = byId(requirements).get(id) ?? null
   const { approved } = blueprint
   const revision = approved?.requirements.find(pin => pin.id === id)?.revision ?? null
-  if (!record) return { id, record, revision, changed: revision !== null, words: 'Not found' }
-  if (record.archivedAt) return { id, record, revision, changed: false, words: 'Archived' }
-  if (revision !== null) {
-    const changed = byId(revisions).get(`${id}:${revision}`)?.mark !== markOf(record)
-    return { id, record, revision, changed, words: changed ? `Edited since revision ${revision}` : `Revision ${revision}` }
-  }
-  return { id, record, revision, changed: false, words: approved ? `Added since revision ${approved.revision}` : specState(record, revisions).words }
+  if (!record) return { id, record, revision, changed, words: 'Not found' }
+  if (record.archivedAt) return { id, record, revision, changed, words: 'Archived' }
+  if (revision !== null) return { id, record, revision, changed, words: changed ? `Edited since revision ${revision}` : `Revision ${revision}` }
+  return { id, record, revision, changed, words: approved ? `Added since revision ${approved.revision}` : specState(record).words }
 }
 
 function whyNot(blueprint: Blueprint, linked: readonly LinkedRequirement[]): string | null {
@@ -56,10 +54,18 @@ function whyNot(blueprint: Blueprint, linked: readonly LinkedRequirement[]): str
 }
 
 export function blueprintState(blueprint: Blueprint, requirements: readonly Requirement[], revisions: readonly Kept[]): BlueprintState {
-  const linked = linksOf(blueprint).map(id => link(blueprint, id, requirements, revisions))
-  const textChanged = !!blueprint.approved && specState(blueprint, revisions).state === 'edited'
+  const markIn = (id: string, revision: number) => byId(revisions).get(`${id}:${revision}`)?.mark
+  const { state, textChanged, moved: movedIds } = approvalOf(blueprint, {
+    text: markOf(blueprint),
+    keptText: revision => revision === blueprint.revision ? blueprint.revisionMark : markIn(blueprint.id, revision),
+    requirement: id => {
+      const record = byId(requirements).get(id)
+      return record ? markOf(record) : null
+    },
+    keptRequirement: markIn,
+  })
+  const linked = linksOf(blueprint).map(id => link(blueprint, id, requirements, movedIds.includes(id)))
   const moved = linked.filter(r => r.changed)
-  const state = !blueprint.approved ? 'draft' : textChanged || moved.length ? 'edited' : 'approved'
   return {
     state,
     words: state === 'draft' ? 'Draft' : state === 'approved' ? 'Approved' : `Edited since revision ${blueprint.approved!.revision}`,

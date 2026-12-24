@@ -4,7 +4,7 @@ import { data } from '../../demo.ts'
 import { blueprintStatus, requirementStatus } from './useStates.ts'
 
 const { requirements, blueprints, factoryRevisions } = data()
-const requirement = (key: string) => requirementStatus(requirements.find(one => one.key === key)!, factoryRevisions)
+const requirement = (key: string) => requirementStatus(requirements.find(one => one.key === key)!)
 const blueprint = (key: string) => blueprintStatus(blueprints.find(one => one.key === key)!, requirements, factoryRevisions)
 
 test('a requirement says if its text is a kept revision, and never asks by itself', () => {

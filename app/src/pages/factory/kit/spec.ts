@@ -1,6 +1,5 @@
-import type { Block, Blueprint, Criterion, Requirement, SpecKind } from '../../../../../shared/index.ts'
+import type { Block, Criterion, Requirement, SpecKind } from '../../../../../shared/index.ts'
 import { contentMark } from '../mark.ts'
-import { byId } from './byId.ts'
 
 export type DocKind = SpecKind
 
@@ -22,15 +21,10 @@ export function markOf({ title: named, body, criteria, requirements }: Content):
   return mark
 }
 
-export type SpecState = { state: 'draft' | 'approved' | 'frozen' | 'edited'; revision: number | null; words: string; short: string }
+export type SpecState = { state: 'draft' | 'frozen' | 'edited'; revision: number | null; words: string }
 
-type Kept = { id: string; mark: string }
-
-export function specState(record: Requirement | Blueprint, revisions: readonly Kept[] = []): SpecState {
-  const approved = 'approved' in record ? record.approved : null
-  const revision = approved?.revision ?? record.revision
-  if (revision == null) return { state: 'draft', revision: null, words: 'Draft', short: 'Draft' }
-  const kept = revision === record.revision ? record.revisionMark : byId(revisions).get(`${record.id}:${revision}`)?.mark
-  if (markOf(record) !== kept) return { state: 'edited', revision, words: `Edited since revision ${revision}`, short: 'Edited' }
-  return approved ? { state: 'approved', revision, words: 'Approved', short: 'Approved' } : { state: 'frozen', revision, words: `Revision ${revision}`, short: `Revision ${revision}` }
+export function specState(record: Requirement): SpecState {
+  const { revision } = record
+  if (revision == null) return { state: 'draft', revision: null, words: 'Draft' }
+  return markOf(record) === record.revisionMark ? { state: 'frozen', revision, words: `Revision ${revision}` } : { state: 'edited', revision, words: `Edited since revision ${revision}` }
 }

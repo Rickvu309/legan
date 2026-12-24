@@ -14,6 +14,13 @@ export function changeOf(order: Pick<WorkOrder, 'stage' | 'latestDelivery'>, del
   return pull ? { state: pull.state, pull } : NOTHING
 }
 
+export const waitingOn = (blockedBy: readonly string[], orders: ReadonlyMap<string, WorkOrder>, deliveries: readonly WorkDelivery[]): { order: WorkOrder; pull: PullRequest | null }[] => blockedBy.flatMap(id => {
+  const order = orders.get(id)
+  if (!order || order.stage === 'canceled') return []
+  const { state, pull } = changeOf(order, deliveries)
+  return state === 'merged' ? [] : [{ order, pull }]
+})
+
 export const changesOf = (orders: readonly WorkOrder[], deliveries: readonly WorkDelivery[]): ReadonlyMap<string, Change> => new Map(orders.map(one => [one.id, changeOf(one, deliveries)]))
 
 export function useChanges(): ReadonlyMap<string, Change> {
