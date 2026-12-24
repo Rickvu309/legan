@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from 'node:util'
 import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Factory } from './context.ts'
-import { finish, follow, LATER_MS, letGo, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
+import { finish, follow, keepSeen, LATER_MS, letGo, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
 import { createSwitch } from './switch.ts'
 
 const LOOK_EVERY_MS = 60_000
@@ -26,7 +27,14 @@ const REMOVED = { reason: 'machine_revoked', error: 'The computer that delivered
 
 const isOpen = (order: Pick<WorkOrder, 'stage'>, delivery: WorkDelivery): boolean => order.stage === 'delivered' && delivery.pullRequest?.state === 'open'
 
+const saysNothingNew = ({ seenAt: _seen, ...now }: PullRequest, { unseen, pullRequest }: WorkDelivery): boolean => {
+  if (unseen || !pullRequest) return false
+  const { seenAt: _known, ...known } = pullRequest
+  return isDeepStrictEqual(now, known)
+}
+
 export type Answers = {
+  lastSeen(tx: Tx, accountId: AccountId, delivery: WorkDelivery): Promise<string | null>
   delivered(tx: Tx, accountId: AccountId, order: WorkOrder, delivery: WorkDelivery, machine: string): Promise<void>
   seen(tx: Tx, accountId: AccountId, order: WorkOrder, delivery: WorkDelivery, run: RunView, seen: PullRequest): Promise<RunId | null>
   missed(tx: Tx, accountId: AccountId, delivery: WorkDelivery, run: RunView): Promise<void>
@@ -147,9 +155,18 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 })
     },
 
-    async seen(tx, accountId, before, { unseen: _unseen, ...delivery }, run, seen) {
+    async lastSeen(tx, accountId, { id, order, pullRequest }) {
+      const pull = await pullOf(tx, accountId, order)
+      const kept = pull?.delivery === id ? pull.seen_at?.toISOString() : undefined
+      return pullRequest && kept && kept > pullRequest.seenAt ? kept : pullRequest?.seenAt ?? null
+    },
+
+    async seen(tx, accountId, before, known, run, seen) {
+      const { unseen: _unseen, ...delivery } = known
       const found = { ...delivery, pullRequest: seen }
-      const order = await orders.record(tx, accountId, { delivery: found })
+      const same = run.work?.action === 'deliver' && run.work.quiet === true && saysNothingNew(seen, known)
+      if (same) await keepSeen(tx, accountId, before.id, seen.seenAt)
+      const order = same ? before : await orders.record(tx, accountId, { delivery: found })
       const pull = await pullOf(tx, accountId, before.id)
       const out = pull?.run && pull.run !== run.id ? pull.run : null
       if (!isOpen(order, found)) {

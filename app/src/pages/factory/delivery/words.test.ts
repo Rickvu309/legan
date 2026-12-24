@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { branchPlace, failureWords, isLate, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
+import { branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -44,6 +44,11 @@ test('when Legan can’t check a pull request, the words say why and what to do'
   for (const reason of ['gh_signed_out', 'gh_missing', 'repo_missing', 'machine_revoked', 'github_unreachable']) assert.match(words(reason).text, /Studio Mac/, reason)
   assert.equal(words('delivery_failed').text, 'The disk is full. Choose Check GitHub to try again.')
   assert.equal(words('machine_revoked').text, 'Studio Mac was removed from Legan. Follow this pull request on GitHub.')
+})
+
+test('the time of the last check is the later of the two, or the record’s when the server has no answer', () => {
+  const [early, late] = ['2026-01-01T08:00:00Z', '2026-01-01T08:00:00.500Z']
+  assert.deepEqual([laterOf(early, late), laterOf(late, early), laterOf(early, null), laterOf(early, undefined)], [late, late, early, early])
 })
 
 test('only a Mac is told to use brew', () => {

@@ -4,6 +4,7 @@ create table factory_pulls (
   delivery text not null,
   machine text not null,
   asked_at timestamptz,
+  seen_at timestamptz,
   next_at timestamptz,
   soon_until timestamptz not null,
   until timestamptz not null,

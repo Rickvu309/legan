@@ -1,4 +1,4 @@
-import { Fragment, useId, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import type { Computer, MachineRepository, PullRequest, SpecPin, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Collapse, Icon, Tooltip, useDelayedPending } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
@@ -12,7 +12,7 @@ import { revisionPath } from '../work-orders/links.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords, holdsKey, isLate, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
+import { failureWords, holdsKey, isLate, laterOf, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import type { BuildAgain } from '../work-orders/slots.ts'
 import './delivery.css'
@@ -40,10 +40,26 @@ export function DeliveryProblem({ order, attempts, buildAgain }: SlotProps & { b
   )
 }
 
+function useLastChecked(delivery: WorkDelivery | null): WorkDelivery | null {
+  const [checked, setChecked] = useState<{ attempt: string; at: string | null | undefined } | null>(null)
+  const pull = delivery?.pullRequest
+  const attempt = pull?.state === 'open' ? delivery?.attempt : undefined
+  const seenAt = pull?.seenAt
+  useEffect(() => {
+    if (!attempt) return
+    let shown = true
+    factoryApi().pullRequestText(attempt).then(({ checkedAt }) => { if (shown) setChecked({ attempt, at: checkedAt }) }, () => {})
+    return () => { shown = false }
+  }, [attempt, seenAt])
+  if (!delivery || !pull || !attempt) return delivery
+  return { ...delivery, pullRequest: { ...pull, seenAt: laterOf(pull.seenAt, checked?.attempt === attempt ? checked.at : null) } }
+}
+
 export function DeliverySlot({ order, attempts }: SlotProps) {
   const found = useDelivering(order, attempts)
+  const delivery = useLastChecked(found?.delivery ?? null)
   if (!found || !onGitHub(found.attempt.repository)) return null
-  const { attempt, delivery } = found
+  const { attempt } = found
   const pull = delivery?.pullRequest
   const above = pull && (isLate(delivery) || pullTrouble(pull, delivery.head))
   return (

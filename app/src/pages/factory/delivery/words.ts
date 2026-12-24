@@ -41,6 +41,8 @@ export function pullTrouble(pull: Closing, accepted: string): PullTrouble | null
     : { title: gone, text: [restore], tone: 'error', check: true }
 }
 
+export const laterOf = (seenAt: string, checkedAt: string | null | undefined): string => (checkedAt && Date.parse(checkedAt) > Date.parse(seenAt) ? checkedAt : seenAt)
+
 export type UnseenWords = { title: string; text: string; command?: string }
 
 export function unseenWords({ reason, error }: Pick<NonNullable<WorkDelivery['unseen']>, 'reason' | 'error'>, { computer, repository }: Omit<Place, 'os'>): UnseenWords {

@@ -323,6 +323,73 @@ test('four open pull requests of one account are asked three in the first round 
   assert.equal((await t.quiet()).length, 4)
 })
 
+async function counted() {
+  const t = await pulls()
+  await t.waiting()
+  const writes = async () => {
+    const page = await t.records.changesSince(t.accountId, 0, { limit: 500 })
+    assert.ok(!page.resync && !page.more)
+    return page.changes.filter(one => one.collection === 'workDeliveries' || one.collection === 'workOrders').length
+  }
+  const next = async () => (await t.after((await t.minutesLeft())!))[0]
+  const says = async (who = t.person) => {
+    const { status, body } = await t.call<{ pullRequest?: { checkedAt: string | null } }>(who, 'GET', `/factory/attempts/${t.attemptId}/pull-request`)
+    return [status, body.pullRequest?.checkedAt]
+  }
+  return { ...t, writes, next, says }
+}
+
+test('ten answers with nothing new write nothing to the workspace, and the time is told to the account only', async () => {
+  const t = await counted()
+  const [before, known] = [await t.writes(), await t.delivery()]
+  assert.deepEqual(await t.says(), [200, known?.pullRequest?.seenAt])
+  for (let i = 0; i < 10; i++) await t.answer(await t.next())
+  assert.equal(await t.writes(), before)
+  assert.deepEqual(await t.delivery(), known)
+  const now = t.clock.now().toISOString()
+  assert.notEqual(now, known?.pullRequest?.seenAt)
+  assert.deepEqual(await t.says(), [200, now])
+  assert.deepEqual(await t.says(await t.someone('binh@example.com')), [404, undefined])
+})
+
+test('a changed head, a merge and a check a person pressed are each written once', async () => {
+  const t = await counted()
+  const before = await t.writes()
+  await t.answer(await t.next(), { head: 'd'.repeat(40) })
+  assert.deepEqual([await t.writes(), (await t.delivery())?.pullRequest?.head], [before + 1, 'd'.repeat(40)])
+  await t.answer(await t.next(), { head: 'd'.repeat(40) })
+  assert.equal(await t.writes(), before + 1)
+  t.clock.advance(MINUTE)
+  await t.beat()
+  await t.refresh((await t.delivery())!.id, 'pressed')
+  await t.answer((await t.beat())[0], { head: 'd'.repeat(40) })
+  assert.deepEqual([await t.writes(), (await t.delivery())?.pullRequest?.seenAt], [before + 2, t.clock.now().toISOString()])
+  await t.answer(await t.next(), { head: 'd'.repeat(40), state: 'merged' })
+  assert.deepEqual([await t.writes(), (await t.delivery())?.pullRequest?.state], [before + 3, 'merged'])
+})
+
+test('an older answer that comes late changes nothing after a newer one that said nothing new', async () => {
+  const t = await counted()
+  const older = t.clock.now().getTime() + MINUTE
+  await t.answer(await t.next())
+  const [before, told, known] = [await t.writes(), await t.says(), await t.delivery()]
+  await t.answer(await t.next(), { state: 'closed', seenAt: new Date(older).toISOString() })
+  assert.deepEqual([await t.writes(), await t.says(), await t.delivery()], [before, told, known])
+  await t.refresh(known!.id, 'late')
+  await t.answer((await t.beat())[0], { state: 'closed', seenAt: new Date(older).toISOString() })
+  assert.deepEqual([await t.writes(), await t.delivery()], [before, known])
+})
+
+test('the first good answer clears why Legan couldn’t check, with one write', async () => {
+  const t = await counted()
+  await t.fail(await t.next(), 'gh_signed_out')
+  assert.ok((await t.delivery())?.unseen)
+  const before = await t.writes()
+  await t.answer(await t.next())
+  await t.answer(await t.next())
+  assert.deepEqual([await t.writes(), (await t.delivery())?.unseen], [before + 1, undefined])
+})
+
 test('pull requests that were open before the server could ask are taken up once, and no others', async () => {
   const t = await pulls()
   const restart = async () => {
