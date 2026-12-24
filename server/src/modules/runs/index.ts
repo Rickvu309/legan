@@ -53,7 +53,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null }
 
 export type RunsHandle = {
@@ -274,7 +274,7 @@ export const runs: Module<RunsHandle> = {
         if (!message || !computer) throw new Error('A work run needs a message and a computer.')
         const queueWork = (tx: Tx) => store.queueWork(tx, accountId, {
           sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
-          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null,
+          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy ?? accountId,
         })
         return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
       }
@@ -307,6 +307,8 @@ export const runs: Module<RunsHandle> = {
         factory: input.factory ?? null,
         chat: input.mode === 'chat',
         tool: input.tool ?? null,
+        startedBy: input.startedBy ?? accountId,
+        startedFrom: input.startedFrom ?? null,
       })
     }
 
@@ -338,6 +340,8 @@ export const runs: Module<RunsHandle> = {
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
+        startedBy: accountId,
+        startedFrom: input.startedFrom ?? null,
       })
     }
 
@@ -372,6 +376,8 @@ export const runs: Module<RunsHandle> = {
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
+        startedBy: accountId,
+        startedFrom: null,
       })
     }
 

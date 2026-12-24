@@ -19,6 +19,7 @@ export type SourcePlace = {
   label: string
   machine: string
   machineName: string
+  owner: string
   state: SourceState
   buildState?: SourceState
   on: boolean
@@ -27,7 +28,7 @@ export type SourcePlace = {
   shares: boolean
 }
 
-export type SourceComputer = { id: string; name: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[] }
+export type SourceComputer = { id: string; name: string; owner: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[] }
 
 export type SourceSetting = { agent: AgentId; source: string | null; model: string | null }
 

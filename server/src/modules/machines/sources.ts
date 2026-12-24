@@ -44,13 +44,13 @@ function placeState(computer: Computer, signIn: SignInFacts, refusal: WorkFailur
 
 export function sourceFacts(computers: readonly Computer[], signIns: readonly SignInFacts[]): SourceFacts {
   return {
-    computers: computers.map(c => ({ id: c.id, name: c.name, state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [] })),
+    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [] })),
     places: computers.flatMap(computer => signIns.filter(signIn => signIn.machine === computer.id).map((signIn): SourcePlace => {
       const { id, version, agent, label, on } = signIn
       const state = placeState(computer, signIn, signIn.refusal)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
       const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...old, ...unmarked, shares: !!computer.proxy }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...old, ...unmarked, shares: !!computer.proxy }
     })),
   }
 }

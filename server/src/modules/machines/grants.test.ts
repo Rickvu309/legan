@@ -67,8 +67,8 @@ async function setup(t: TestContext, options: TestPlatformOptions = {}) {
   }
   const signIn = await connect(mac, claude())
   const disconnect = () => app.request(`/api/machines/${mac.machineId}/accounts/${signIn}`, { method: 'DELETE', headers: owner.headers })
-  const issue = async (over: Partial<{ run: RunId; owner: AccountId; caller: MachineId; account: string }> = {}) =>
-    platform.db.tx(tx => computers.grants.issue(tx, { run: newId('run'), owner: owner.accountId, caller: build.machineId, account: signIn, ...over }))
+  const issue = async (over: Partial<{ run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string }> = {}) =>
+    platform.db.tx(tx => computers.grants.issue(tx, { run: newId('run'), owner: owner.accountId, startedBy: owner.accountId, caller: build.machineId, account: signIn, ...over }))
   const granted = async (over: Parameters<typeof issue>[0] = {}) => {
     const issued = await issue(over)
     assert.ok('proxy' in issued, JSON.stringify(issued))
@@ -118,6 +118,15 @@ test('a grant is opened by the build computer, redeemed once by the account comp
   assert.equal((await send(mac.token, 'grants/finish', { session })).status, 204)
   denied(await beat(session), 'grant_refused', /used already/)
   denied(await redeem(proxy.grant, { session }), 'grant_refused', /used already/)
+})
+
+test('a build borrows an account only for the person who paired the computer that has it', async t => {
+  const { platform, owner, mac, issue, granted } = await setup(t)
+  const colleague = newId('acct')
+  failed(await issue({ startedBy: colleague }), 'not_your_source', /somebody else’s/)
+  await platform.db.query('update machines_computers set owner_id = $2 where id = $1', [mac.machineId, colleague])
+  failed(await issue({ startedBy: owner.accountId }), 'not_your_source', /somebody else’s/)
+  await granted({ startedBy: colleague })
 })
 
 test('a workspace that may not build gets no grant, and one given before is refused, while a run that has started goes on', async t => {

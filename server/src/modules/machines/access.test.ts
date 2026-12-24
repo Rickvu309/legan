@@ -53,7 +53,7 @@ async function setup(t: TestContext) {
     assert.equal(connected.status, 200, connected.text)
     const { id: account } = connected.body['account'] as { id: string }
     const granted = async () => {
-      const issued = await platform.db.tx(tx => computers.grants.issue(tx, { run: newId('run'), owner: owner.accountId, caller: build.machineId, account }))
+      const issued = await platform.db.tx(tx => computers.grants.issue(tx, { run: newId('run'), owner: owner.accountId, startedBy: owner.accountId, caller: build.machineId, account }))
       assert.ok('proxy' in issued, JSON.stringify(issued))
       const { grant } = issued.proxy
       assert.equal((await ask('POST', '/runner/grants/open', device(build), { grant, address: CALLER })).status, 200)
