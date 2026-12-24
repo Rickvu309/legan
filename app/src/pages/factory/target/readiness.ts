@@ -41,7 +41,6 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   account_windows: (_, home) => [`${home} runs Windows`, 'Choose another'],
   agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
-  agent_settings: agent => [`${agent} settings reach too far`, 'How to fix'],
   proxy_off: (_, home) => [`${home} doesn’t share it`, 'Share it'],
 }
 

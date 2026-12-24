@@ -136,6 +136,23 @@ test('the owner names files that hold tests, and adding the repository again kee
   assert.equal((await repo('add', folder, '--tests', 'x'.repeat(201))).code, 1)
 })
 
+test('the owner names variables for builds, adding the repository again keeps them, and an empty one takes them off', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder } = repository(dir)
+  assert.match((await repo('add', folder, '--env', 'SHOP_HOST', '--env', ' SHOP_REGION ')).text, /Builds can also see the variables SHOP_HOST, SHOP_REGION\./)
+  assert.deepEqual((await reportRepos(home))[0].env, ['SHOP_HOST', 'SHOP_REGION'])
+  assert.match((await repo('list')).text, /Builds can also see the variables SHOP_HOST, SHOP_REGION/)
+  await repo('add', folder, '--check', 'npm test')
+  assert.deepEqual(home.readRepos()[0].env, ['SHOP_HOST', 'SHOP_REGION'])
+  for (const [wrong, why] of [['SHOP_TOKEN', /looks like a password, a key or a token/], ['SHOP_HOST=db.test', /Give only the name/], ['two words', /isn’t the name of a variable/]]) {
+    const { code, text } = await repo('add', folder, '--env', wrong)
+    assert.equal(code, 1)
+    assert.match(text, why)
+  }
+  await repo('add', folder, '--env', '')
+  assert.equal(Object.hasOwn(home.readRepos()[0], 'env'), false)
+})
+
 test('a folder that is home, holds a sign-in or sits inside one is never opened to a build', UNIX, t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-reach-'))
   const old = process.env.HOME

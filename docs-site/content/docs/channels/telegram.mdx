@@ -35,6 +35,8 @@ Write to your bot in plain words. Say what you want back and in what form.
 - **An album** is one request with all its photos and files. Put your words in the caption.
 - **Voice messages, audio, videos, stickers and locations** do not work yet. The bot says so and asks you to write it as text.
 
+If you forward a message or send a quote without a word of your own, Legan saves it and starts nothing. The bot asks what to do with it. Answer in the chat, for example with "Summarise it". After a day, answer with a reply to the bot's question. A quote that you send as a reply to a message from Legan counts as your answer, and work starts. If you add a comment when you forward, the comment tells Legan what to do<When held="conversation">, and both go to the same issue</When>.
+
 The bot answers each <When held="conversation">message</When><When open="conversation">request</When> so you know where it went, for example "Got it. This is a new task, LEG-42, and Legan is working on it." If no computer is online, it also tells you the task starts by itself when one is.
 
 If Legan cannot read a message after several tries, the bot says which one and asks you to send it again.
@@ -50,7 +52,7 @@ Telegram has no threads, so Legan uses these rules:
 | You send | It goes to |
 | --- | --- |
 | A reply to a Legan message | The issue that message was about |
-| A message while Legan works on an issue or waits for your answer | Your newest issue |
+| A message while Legan works on an issue or waits for your answer, also about a forward | Your newest issue |
 | Any other message | A new issue |
 | A message that starts with `/new` | Always a new task |
 | `/now` | Nothing new. The bot lists what needs you, what is working and what is done, also when your computer is off |
@@ -67,7 +69,7 @@ Your chat with the bot is [your conversation with Legan](/channels/your-conversa
 | You send | What happens |
 | --- | --- |
 | A reply to a Legan message about an issue | It goes to that issue, also with a file |
-| A file, a photo or a forwarded message | A new issue |
+| A file, a photo or a forwarded message | A new issue, or your newest one while Legan works on it or waits for your answer |
 | A message that starts with `/new` | Always a new issue |
 | Any other message | Legan answers it, starts a new issue or adds it to one that is still open |
 | `/now` | The bot lists what needs you, what is working and what is done, also when your computer is off |

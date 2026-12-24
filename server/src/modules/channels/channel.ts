@@ -93,7 +93,7 @@ export type ChannelDeps = {
 
 export type NewestItem = { id: string; working: boolean; asked: boolean }
 
-export type Placement = { continues: string | null; instead: string | null; beside?: 'work' | 'message' }
+export type Placement = { continues: string | null; instead: string | null; beside?: 'work' | 'words' | 'question' }
 
 export const NEW_REQUEST: Placement = { continues: null, instead: null }
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { readAccount } from '../accounts.mjs'
@@ -109,4 +109,19 @@ test('a build holds to the same rule, before the start and at it, and leaves no 
   refused({ last: await b.last(b.order('wait()', { attempt: 2 }, { signIn: source })) }, 'account_changed', /started with an API key instead/)
   process.env.LEGAN_FAKE_AUTH = JSON.stringify({ ...PERSON, email: 'lan@example.org' })
   refused({ last: await b.last(b.order(FIX, { attempt: 3 }, { signIn: source })) }, 'account_changed', /signed in another way/)
+})
+
+test('a build sent to an address that is only in the person’s own settings does not start; the same address on the computer itself runs it', UNIX, async t => {
+  withEnv(t, { LEGAN_FAKE_AUTH: JSON.stringify({ loggedIn: true, authMethod: 'oauth_token' }), LEGAN_FAKE_KEY_SOURCE: 'none' })
+  const b = await builder(t)
+  const env = { ANTHROPIC_BASE_URL: 'https://ai.example.net/team', ANTHROPIC_AUTH_TOKEN: 'PLANTED-token' }
+  mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ env }))
+  const source = await sourceOf(b)
+  assert.equal(source.address, 'ai.example.net')
+  const order = b.order(FIX, {}, { signIn: source })
+  refused({ last: await b.last(order) }, 'agent_signed_out', /isn't signed in for builds on this computer\. .*a model address that is only there/)
+  assert.ok(!existsSync(join(b.home.work, order.id, 'code')), 'no copy was made')
+  withEnv(t, env)
+  assert.equal((await b.last(b.order(FIX, { attempt: 2 }, { signIn: source }))).type, 'done')
 })

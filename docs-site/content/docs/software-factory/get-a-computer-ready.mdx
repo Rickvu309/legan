@@ -71,6 +71,18 @@ You can add up to ten. Adding the repository again keeps them. To take them off,
 
 A build can use the tools of the system and of common version managers, such as nvm, pyenv and rustup. If a check says a command wasn't found, first make sure that a check before it installs your packages. If the tool is outside the usual places, open its folder to builds with `--tools <folder>`. Legan refuses your home folder and folders that hold saved sign-ins.
 
+### Variables your checks need
+
+Your checks don't see the environment variables of the computer, apart from [a short list](/software-factory/what-a-build-can-do#what-a-build-can-reach). If one of yours is missing, add its name:
+
+```bash
+~/.legan/bin/legan repo add . --check "npm test" --env DATABASE_HOST
+```
+
+Give only the name. The value comes from the environment that the Legan runner starts in, which can differ from the one in your terminal. Legan refuses names that look like a password, key or token.
+
+Adding the repository again keeps the names. To take them all off, use `--env ""`.
+
 ## Set up the safety sandbox
 
 The agent's commands and your checks run inside a sandbox. macOS has one built in. Linux needs two small programs, and Ubuntu 24.04 also needs a rule that lets them start.
