@@ -16,8 +16,9 @@ import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './proc
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
 import { CHANNELS } from './registry.ts'
 import { createReplies, type RunWaiting } from './reply.ts'
+import { startDeleting } from './retention.ts'
 import { createSendKit, createSender } from './send.ts'
-import { INBOUND_NOTIFY } from './store.ts'
+import { INBOUND_NOTIFY, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
 import { createBots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
 import { SAY_TOPIC, type Say } from './telegram/receive.ts'
 import { TelegramError } from './telegram/telegram-api.ts'
@@ -39,8 +40,6 @@ export type ChannelsHandle = {
   processNext(): Promise<boolean>
 }
 
-const SETTLED_TOPIC = 'runs.settled.channels'
-const WAITING_TOPIC = 'runs.waiting.channels'
 const POLL_MS = 5000
 
 const senderBody = z.object({ address: z.string().max(320) })
@@ -105,7 +104,10 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       }
       return true
     }
-    if (c.worker) startWorker(platform, processNext)
+    if (c.worker) {
+      startWorker(platform, processNext)
+      startDeleting(platform)
+    }
 
     return {
       inboundNotifyChannel: INBOUND_NOTIFY,
