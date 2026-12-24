@@ -10,21 +10,21 @@ import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { answersWhen, readiness } from './computers.ts'
-import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, place, readPage, record, sent, shownAt, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, lockConversation, place, readPage, record, sent, shownAt, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
 import { createNotices, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
-import { createSteps, proposed, type TakeWork } from './steps.ts'
+import { createSteps, proposed, type Over, type TakeWork } from './steps.ts'
 import { createTools } from './tools.ts'
 import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
 import { createVoice, type Speak } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -40,6 +40,7 @@ export type BotHandle = {
   byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null>
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
+  isOpen(tx: Queryable, accountId: AccountId, keys: readonly string[]): Promise<boolean>
   route(accountId: AccountId, typed: string): Promise<Route>
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
@@ -73,9 +74,10 @@ export const bot: Module<BotHandle> = {
     const work = use(runs)
     const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files) })
     const facts = createFacts(platform, voice)
-    const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null)
+    const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
+    const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
     const tools = createTools(platform, work, reader, steps, facts)
-    const turns = createTurns({ ...outside, records, documents: use(documents), names: reader, steps, computers, isOn, typing })
+    const turns = createTurns({ ...outside, records, documents: use(documents), names: reader, steps, computers, isOn, typing, over })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended })
     parts.thinking = chatTurns
     const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
@@ -121,6 +123,7 @@ export const bot: Module<BotHandle> = {
         Object.assign(parts, more)
       },
       isOn,
+      isOpen,
       shownAt: (accountId, entryId) => shownAt(db, accountId, entryId),
       async route(accountId, typed) {
         if (commandIn(typed)) return 'command'
