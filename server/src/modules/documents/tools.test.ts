@@ -181,6 +181,51 @@ test('a document made from a template is named by the title the run wrote, and a
   }
 })
 
+const outlined = (blocks: object[]) => ({ ...OFFER, blocks: blocks.map((block, i) => ({ id: `o${i}`, ...block })) })
+const h = (text: string) => ({ type: 'h', text })
+const sections = (...names: string[]) => names.map(name => `## ${name}\n\nText.\n`).join('\n')
+
+test('a report with no title keeps a translated heading in the body and takes the name of its work item, and a written title is never lost', async () => {
+  const blank = { type: 'p', text: '' }
+  const item = 'Lift works at Harbor Point'
+  const title = 'Sign once 6 March is confirmed'
+  await s.put('issues', 'MKT-translated', { team: 'mkt', title: item, status: 'todo' })
+  await s.put('documentTemplates', 'dt-memo', outlined([h('Khuyến nghị'), blank, h('Bối cảnh'), { type: 'li', text: '' }, h('Phương án'), blank, h('Bước tiếp theo'), { type: 'ol', text: '' }]))
+  await s.put('documentTemplates', 'dt-legal', outlined([h('I. Tóm tắt'), blank, h('II. Vấn đề pháp lý'), blank, h('III. Cơ sở pháp lý'), blank, h('IV. Khuyến nghị'), { type: 'li', text: '' }]))
+  await s.put('documentTemplates', 'dt-letter', outlined([{ type: 'p', text: 'Căn cứ …;' }, { type: 'p', text: 'Trân trọng cảm ơn./.' }]))
+  await s.put('documentTemplates', 'dt-blank', outlined([blank]))
+  await s.put('documentTemplates', 'dt-opening', outlined([{ type: 'p', text: 'Our fixed opening.' }, h('Goals'), blank]))
+
+  const four = ['Recommendation', 'Background', 'Options', 'Next steps']
+  const legal = ['I. Summary', 'II. Legal issues', 'III. Legal basis', 'IV. Recommendation']
+  const cases: [string, string, string, string, string][] = [
+    ['translated, no title', 'dt-memo', sections(...four), item, 'Recommendation'],
+    ['translated, no title, numbered headings', 'dt-legal', sections(...legal), item, 'I. Summary'],
+    ['translated, no title, one section left out', 'dt-memo', sections('Recommendation', 'Options', 'Next steps'), item, 'Recommendation'],
+    ['not translated, no title', 'dt-memo', sections('Khuyến nghị', 'Bối cảnh', 'Phương án', 'Bước tiếp theo'), item, 'Khuyến nghị'],
+    ['title and translated headings', 'dt-memo', `# ${title}\n\n${sections(...four)}`, title, 'Recommendation'],
+    ['title, an opening line and one section left out', 'dt-memo', `# ${title}\n\nIn short.\n\n${sections(...four.slice(1))}`, title, 'In short.'],
+    ['title and one section added', 'dt-legal', `# ${title}\n\n${sections(...legal, 'V. Annex')}`, title, 'I. Summary'],
+    ['title and every heading at its level', 'dt-memo', `# ${title}\n\n${sections('Recommendation', 'Background', 'Options').replaceAll('## ', '# ')}`, title, 'Recommendation'],
+    ['title at the level of a section', 'dt-memo', `## ${title}\n\n${sections(...four.slice(1))}`, title, title],
+    ['title at the level of a section, with an opening line', 'dt-memo', `## ${title}\n\nIn short.\n\n${sections(...four)}`, title, title],
+    ['title and sections one level down, with an opening line', 'dt-memo', `## ${title}\n\nIn short.\n\n${sections(...four).replaceAll('## ', '### ')}`, title, title],
+    ['an outline without headings', 'dt-letter', `## ${title}\n\nText.\n`, title, title],
+    ['a blank outline', 'dt-blank', `## ${title}\n\nText.\n`, title, title],
+    ['an outline that opens with fixed words', 'dt-opening', `## ${title}\n\nText.\n`, title, title],
+  ]
+  const wrong: unknown[] = []
+  for (const [what, template, report, name, first] of cases) {
+    const spec = await s.claim((await s.start({ id: 'proposal', template }, 'Client notes: x', { issueId: 'MKT-translated' })).id)
+    await s.finish(spec, { 'report.md': report })
+    const made = await s.documentOf(`doc-${spec.id}`)
+    const got = [made?.['title'], (made?.['body'] as { text: string }[] | undefined)?.[0]?.text]
+    if (got[0] !== name || got[1] !== first) wrong.push({ what, got, wanted: [name, first] })
+    await s.put('documents', `doc-${spec.id}`, null)
+  }
+  assert.deepEqual(wrong, [])
+})
+
 test('a memo counts as agreed only what both sides said, and a recommendation the source does not make is marked as the writer’s own', () => {
   assert.ok(rulesOf('client-memo').some(rule => /only what both sides have said/.test(rule)))
   for (const id of ['client-memo', 'one-page-brief']) assert.ok(rulesOf(id).some(rule => /writer’s own judgement[\s\S]*strongest reason against it[\s\S]*still open/.test(rule)), id)
