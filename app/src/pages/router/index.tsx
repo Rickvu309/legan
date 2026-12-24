@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ComponentProps, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, useHotkey } from '../../design-system/index.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { docsUrl } from '../../lib/docs/docs.ts'
@@ -6,6 +6,10 @@ import { api, type ApiError } from '../../lib/remote/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
+import { factoryOn } from '../../lib/available.ts'
+import { useTime } from '../../lib/presentation.ts'
+import { recentText, whenText } from '../../lib/when.ts'
+import { happened, type Past } from './happened.ts'
 import { headlineOf } from './headline.ts'
 import { HubHome, HubPage } from './hub.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
@@ -39,6 +43,45 @@ function Jobs({ id, around = rows => rows }: { id: string; around?: ((rows: Reac
   return jobs.length > 0 && around(jobs.map(job => <JobRow key={job.run} job={job} />))
 }
 
+const FIRST = 10
+const MORE = 20
+
+function stayInList({ currentTarget }: MouseEvent<HTMLElement>) {
+  const card = currentTarget.closest<HTMLElement>('.setlist-card')
+  requestAnimationFrame(() => {
+    if (!card || document.activeElement !== document.body) return
+    card.tabIndex = -1
+    card.focus({ preventScroll: true })
+  })
+}
+
+const PastRow = ({ job: { title, state, at, says, to }, time }: { job: Past; time: (text: string) => string }) => {
+  const when = recentText(at) ?? time(whenText(at))
+  return (
+    <SettingsRow className="pc-row pc-past" label={title} description={`${when.charAt(0).toUpperCase()}${when.slice(1)}. ${says}`} {...(to && { to })}>
+      <span className="pc-state">{state}</span>
+    </SettingsRow>
+  )
+}
+
+function WhatHappened() {
+  const time = useTime()
+  const [shown, setShown] = useState(FIRST)
+  const runs = useStore(s => s.agentRuns) ?? NONE
+  const sessions = useStore(s => s.agentSessions) ?? NONE
+  const computers = useStore(s => s.computers)
+  const factory = useStore(factoryOn)
+  const jobs = useMemo(() => happened({ runs, sessions, computers, factory }), [runs, sessions, computers, factory])
+  return (
+    <SettingsSection className="s-section" title="What happened" description="Your latest jobs, and why each ran where it did.">
+      <SettingsCard flush>
+        {jobs.length ? jobs.slice(0, shown).map(job => <PastRow key={job.run} job={job} time={time} />) : <SettingsRow label="No jobs yet" description="They show here when Legan starts one." />}
+        {jobs.length > shown && <SettingsRow compact label="Show more" onClick={event => { stayInList(event); setShown(shown + MORE) }} />}
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 const AT: ComputersAt = {
   list: ROUTER, one: computerPath,
   defaults: { title: 'Models', description: 'Choose the model each program uses for new work.' },
@@ -57,6 +100,7 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
   const running = useStore(s => runningNow(s.computers ?? NONE, s.agentRuns ?? NONE))
   const { title, text } = headlineOf(computers, accounts, running)
   const none = !computers.length
+  const ran = useStore(s => !!s.agentRuns?.length)
   return (
     <SettingsPage className="s-page" title={title} description={none ? <>{text} <a className="s-learn" href={docsUrl('connectComputer')} target="_blank" rel="noreferrer">Learn more</a></> : text}
       actions={<Button kind={none ? 'primary' : 'secondary'} onClick={() => actions.addComputer?.()}>Add computer</Button>}>
@@ -71,6 +115,7 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
       {!none && <Parts at={AI_AT} id={null} />}
       {!none && <Parts at={WORK_AT} id={null} />}
       <HubHome />
+      {(!none || ran) && <WhatHappened />}
     </SettingsPage>
   )
 }
