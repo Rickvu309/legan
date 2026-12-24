@@ -6,6 +6,8 @@ export const NEVER_REDIRECT = ['/api', '/api/health', '/install.sh', '/install.p
 export const OLD_LINK = '/previous-release/issues?from=old-link'
 export const FACTORY_LINK = '/previous-release/factory?from=old-link'
 const FOREIGN = 'https://smoke.invalid'
+const HANDS_OVER = '/api/auth/handover/begin'
+const SIGN_IN_STEPS = 6
 const FRESH = { cache: 'no-store', headers: { connection: 'close' } }
 
 export const hostOf = origin => new URL(origin).host
@@ -85,7 +87,21 @@ export async function pageProblem(origin, app, { sendsTo = null, ...options } = 
   }
   const [home, login] = await Promise.all([ask(origin, '/', options), ask(origin, '/login', options)])
   if (!isRedirect(home.status) || home.location !== `${origin}/login`) return { path: '/', res: home }
-  return isPage(login) ? null : { path: '/login', res: login }
+  if (isPage(login)) return null
+  if (login.status !== 302 || login.location !== origin + HANDS_OVER) return { path: '/login', res: login }
+  const here = await ask(origin, '/login?here', options)
+  return isPage(here) ? null : { path: '/login?here', res: here }
+}
+
+export async function signInProblem(origin, end, options = {}) {
+  let at = `${origin}/login`
+  for (let step = 0; step < SIGN_IN_STEPS; step++) {
+    const url = new URL(at)
+    const res = await ask(url.origin, url.pathname + url.search, options)
+    if (!isRedirect(res.status) || !res.location) return at === end && isPage(res) ? null : { at, res }
+    at = res.location
+  }
+  return { at, res: { status: 0, type: '', json: null, failure: `more than ${SIGN_IN_STEPS} redirects` } }
 }
 
 export async function readTask({ root, site, live }) {

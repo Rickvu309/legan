@@ -2,11 +2,59 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { smoke } from '../smoke.mjs'
 import { followLinks } from '../verify/live.mjs'
-import { readMove } from './release/address.mjs'
+import worker from '../../site/worker/index.js'
+import { pageProblem, readMove, signInProblem } from './release/address.mjs'
 import { startPlatform } from './release/harness.mjs'
 
 const VERSION = '0123456789abcdef0123456789abcdef01234567'
 const failures = results => Object.fromEntries(results.filter(r => !r.ok).map(r => [r.name, r.detail]))
+
+const SITE = 'https://legan.app'
+const TASK = 'https://task.legan.app'
+const FACTORY = 'https://factory.legan.app'
+const API = 'https://api.example.test'
+const PAGE = { fetch: async () => new Response('<!doctype html><title>Legan</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) }
+
+function realWorker(t, move, { handsOver = true } = {}) {
+  const env = { ASSETS: PAGE, BACKEND_ORIGIN: API, TASK_ORIGIN: TASK, FACTORY_ORIGIN: FACTORY, TASK_MOVE: move, ...(move === 'split' && { SPLIT_SINCE: '1798000000000' }) }
+  const backend = request => {
+    const url = new URL(request.url)
+    const app = new URL(request.headers.get('x-legan-origin')).host.split('.')[0]
+    if (handsOver && url.pathname === '/api/auth/handover/begin') return new Response(null, { status: 302, headers: { location: `${SITE}/api/auth/handover/issue?app=${app}&challenge=c` } })
+    if (handsOver && url.pathname === '/api/auth/handover/issue') return new Response(null, { status: 302, headers: { location: `/login?app=${url.searchParams.get('app')}` } })
+    return Response.json({ error: { code: 'not_found' } }, { status: 404 })
+  }
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const request = new Request(input, init)
+    return new URL(request.url).origin === API ? backend(request) : worker.fetch(request, env)
+  })
+}
+
+test('the page check and the sign-in check read the real Worker right in every state, signed out', async t => {
+  for (const move of ['on', 'back', 'split']) {
+    await t.test(move, async t => {
+      realWorker(t, move)
+      assert.equal(await pageProblem(SITE, false), null)
+      assert.equal(await pageProblem(TASK, true), null)
+      assert.equal(await pageProblem(FACTORY, true, move === 'split' ? {} : { sendsTo: TASK }), null)
+    })
+  }
+  await t.test('split: the sign-in of each app ends on the one sign-in page, which names the app', async t => {
+    realWorker(t, 'split')
+    for (const app of ['task', 'factory']) assert.equal(await signInProblem(`https://${app}.legan.app`, `${SITE}/login?app=${app}`), null, app)
+  })
+  await t.test('split: a backend that hands nothing over leaves the sign-in at the app, and the check says where it ended', async t => {
+    realWorker(t, 'split', { handsOver: false })
+    assert.equal(await pageProblem(TASK, true), null)
+    const problem = await signInProblem(TASK, `${SITE}/login?app=task`)
+    assert.equal(problem.at, `${TASK}/login?here`)
+    assert.equal(problem.res.status, 200)
+  })
+  await t.test('on: the sign-in of the task app is its own page, so it does not end on the one sign-in page', async t => {
+    realWorker(t, 'on')
+    assert.equal((await signInProblem(TASK, `${SITE}/login?app=task`)).at, `${TASK}/login`)
+  })
+})
 
 test('two addresses: both are checked, the new one may be missing only while the move is off, and no installer or api path may redirect', async t => {
   const platform = await startPlatform({ site: { commit: VERSION, dirty: false }, backend: VERSION })
@@ -34,8 +82,15 @@ test('two addresses: both are checked, the new one may be missing only while the
   state.move = 'back'
   assert.deepEqual(failures(await look({ move: 'back' })), {})
   state.move = 'split'
-  assert.deepEqual(failures(await look({ move: 'split' })), {})
+  const inSplit = await look({ move: 'split' })
+  assert.deepEqual(failures(inSplit), {})
+  for (const app of ['task', 'factory']) assert.match(inSplit.find(r => r.name === `${app} page`).detail, new RegExp(`which ends on the one sign-in at .*/login\\?app=${app}$`))
   assert.match(failures(await look({ move: 'on' })).move, /the split is on.*expected on/)
+  state.handsOver = false
+  const stuck = failures(await look())
+  assert.deepEqual(Object.keys(stuck), ['task page', 'factory page'])
+  assert.match(stuck['task page'], /\/login ended at .*\/login\?here, which answered 200: expected it to end on the page .*\/login\?app=task, the one sign-in$/)
+  state.handsOver = true
   state.accepts = [site, task]
   assert.deepEqual(Object.keys(failures(await look())), ['factory saves'])
   state.accepts = null
