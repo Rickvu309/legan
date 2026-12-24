@@ -19,7 +19,7 @@ import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, hiding, redact, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
-import { forgetSources, managedFor, openSource } from './source.mjs'
+import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { watchNetwork } from './network.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
@@ -371,11 +371,12 @@ export function createRunner({
   async function sourceOf(run) {
     if (!run.source && !run.hub) return null
     if (run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-    if (run.hub) return run.near = await openHub(run, { home, network, limits: hubLimits, log: line => log(`run ${run.id}: ${line}`) })
+    const loads = run.job || run.agent === 'codex' ? [] : [settingsOfPerson()]
+    if (run.hub) return run.near = await openHub(run, { home, network, limits: hubLimits, loads, log: line => log(`run ${run.id}: ${line}`) })
     const known = home.readSources()
     if (!Object.hasOwn(known, run.source)) throw Object.assign(new Error('This AI address is no longer on this computer. Choose another one, or add it again there.'), { reason: 'source_missing' })
     if ((known[run.source].agent ?? 'claude') !== run.agent) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent })
+    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent, loads })
     hide(source.secrets)
     return source
   }

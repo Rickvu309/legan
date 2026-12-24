@@ -1,6 +1,6 @@
 import { hubUse } from './hub-join.mjs'
 import { openNear } from './hub-near.mjs'
-import { openSource, pastProxies, settingsOfPerson } from './source.mjs'
+import { openSource } from './source.mjs'
 
 const KIND = /^[a-z_]{1,40}$/
 
@@ -13,18 +13,17 @@ const endOf = ({ reason, message, until }) => ({
   ...(reason === 'plan_limit' && { limit: until ? { resetsAt: until } : {} }),
 })
 
-export async function openHub(run, { home, network, limits, log }) {
+export async function openHub(run, { home, network, limits, loads, log }) {
   const { join, name, kind } = run.hub
   if (hubUse(home).read()?.join !== join) throw Object.assign(new Error(`This computer no longer uses the hub on ${name}.`), { reason: 'hub_left' })
   const door = await openNear({ home, join, kind: KIND.test(kind ?? '') ? kind : null, network, limits, log })
   let source
   try {
-    source = openSource(door, { sources: home.sources })
+    source = openSource(door, { sources: home.sources, loads })
   } catch (error) {
     await door.close()
     throw error
   }
-  const past = pastProxies(process.env, run.job ? [] : [settingsOfPerson()])
   const gone = new AbortController()
   let closing = null
   let end = null
@@ -42,8 +41,6 @@ export async function openHub(run, { home, network, limits, log }) {
 
   return {
     ...source, close, gone: gone.signal,
-    settings: own => source.settings({ ...own, env: { ...own.env, ...past } }),
-    env: own => ({ ...source.env(own), ...past }),
     end: () => end,
     during: runAgent => async options => {
       try {

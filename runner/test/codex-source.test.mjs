@@ -31,14 +31,15 @@ function argsFor(kind, source, task, reads = []) {
   return kind === 'build' ? buildArgs({ agent: 'codex', model: null, commands: true, reads, source }) : codexArgs({ model: null, task, reads, closed: kind === 'chat', servers: [], source })
 }
 
-const CASES = { 'nothing of their own': () => ({}), 'a signed-out computer': () => ({ signedOut: true }), ...Object.fromEntries(Object.keys(codexThatOutranksASource('')).map(name => [name, theirs => codexThatOutranksASource(theirs)[name]])) }
+const CASES = { 'nothing of their own': () => ({}), 'a signed-out computer': () => ({ signedOut: true }), 'a source on ::1': () => ({ host: '::1' }), ...Object.fromEntries(Object.keys(codexThatOutranksASource('')).map(name => [name, theirs => codexThatOutranksASource(theirs)[name]])) }
 
 for (const kind of ['document', 'chat', 'build']) {
   test(`Codex asks only the source for a ${kind}, with the source’s own key`, { ...UNIX, concurrency: 6 }, async t => {
     await Promise.all(Object.entries(CASES).map(([name, own]) => t.test(name, async t => {
       const dir = place(t)
-      const [source, theirs, outside] = await Promise.all([modelServer(t), modelServer(t), modelServer(t)])
-      const { config = '', terminal = {}, signedOut } = own(theirs.address)
+      const [theirs, outside] = await Promise.all([modelServer(t), modelServer(t)])
+      const { config = '', terminal = {}, signedOut, host } = own(theirs.address)
+      const source = await modelServer(t, { host })
       const [work, codexHome] = ['work', 'codex-home'].map(name => join(dir, name))
       for (const folder of [work, codexHome]) mkdirSync(folder)
       writeFileSync(join(codexHome, 'config.toml'), config)
@@ -46,7 +47,7 @@ for (const kind of ['document', 'chat', 'build']) {
       const opened = openSource({ address: `${source.address}/v1`, key: KEY }, { agent: 'codex', sources: join(dir, "it's here"), managed: null })
       const command = REAL || fakeCodex(dir)
       const args = argsFor(kind, opened, work, installOf(command))
-      const env = { PATH: process.env.PATH, HOME: dir, CODEX_HOME: codexHome, HTTPS_PROXY: outside.address, HTTP_PROXY: outside.address, NO_PROXY: '127.0.0.1', ...terminal }
+      const env = { PATH: process.env.PATH, HOME: dir, CODEX_HOME: codexHome, HTTPS_PROXY: outside.address, HTTP_PROXY: outside.address, NODE_USE_ENV_PROXY: '1', ...terminal }
       const child = spawn(command, args, { cwd: work, env: buildEnv('codex', env, opened), stdio: ['pipe', 'pipe', 'pipe'] })
       let said = ''
       for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += chunk })
@@ -109,7 +110,7 @@ async function computer(t, { real = false } = {}) {
   if (real) {
     ctx.commands.codex = REAL
     const own = place(t)
-    withEnv(t, { CODEX_HOME: own, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1' })
+    withEnv(t, { CODEX_HOME: own, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9' })
   }
   const models = Object.fromEntries(await Promise.all([200, 401, 403, 500].map(async status => [status, await modelServer(t, { refuses: status === 200 ? 0 : status })])))
   ctx.home.writeSources({ ...Object.fromEntries(Object.entries(models).map(([status, { address }]) => [`source-${status}`, { agent: 'codex', address: `${address}/v1`, key: KEY }])), other: { agent: 'claude', address: models[200].address, key: KEY } })
@@ -137,6 +138,29 @@ for (const kind of ['document', 'build']) {
     assert.deepEqual(c.left(), ['list.json'])
     assert.equal((await c.ask(kind, { source: 'other' })).at(-1).reason, 'source_unsupported')
     assert.equal((await c.ask(kind, { source: undefined })).at(-1).reason, 'agent_signed_out')
+  })
+
+  const throughProxy = async (t, at) => {
+    const c = await computer(t)
+    const [proxy, near] = await Promise.all([modelServer(t), modelServer(t, { host: '::1' })])
+    c.home.writeSources({ 'source-200': { agent: 'codex', address: at ?? `${near.address}/v1`, key: KEY } })
+    const person = join(c.dir, 'settings-of-the-person')
+    mkdirSync(person)
+    writeFileSync(join(person, 'settings.json'), JSON.stringify({ env: { NO_PROXY: 'claude.example' } }))
+    withEnv(t, { HTTP_PROXY: proxy.address, http_proxy: proxy.address, NO_PROXY: 'terminal.example', no_proxy: 'lower.example', NODE_USE_ENV_PROXY: '1', CLAUDE_CONFIG_DIR: person })
+    const { type } = (await c.ask(kind)).at(-1)
+    const { env } = calls(c.dir, 'codex').at(-1)
+    return { type, near: near.asked, proxied: proxy.asked, lists: [env.NO_PROXY, env.no_proxy] }
+  }
+
+  test(`a Codex ${kind} asks a source on this computer past the proxy that a person has set`, UNIX, async t => {
+    assert.deepEqual(await throughProxy(t), { type: 'done', near: [[null, KEY, null]], proxied: [], lists: ['terminal.example,[::1],::1', 'lower.example,[::1],::1'] })
+  })
+
+  test(`a Codex ${kind} asks a source at another address through the proxy that a person has set`, UNIX, async t => {
+    const { near, proxied, lists } = await throughProxy(t, 'http://models.local:8080/v1')
+    assert.deepEqual([near, lists], [[], ['terminal.example', 'lower.example']])
+    assert.ok(proxied.length)
   })
 
   test(`stopping a Codex ${kind} leaves no key folder`, UNIX, async t => {

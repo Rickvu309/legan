@@ -167,7 +167,7 @@ export function buildProblem({ agent, version, commands }) {
 
 const NO_SITES = ['WebFetch(domain:*)']
 
-function claudeSettings(commands, reads, alsoDeny, names, alsoClosed) {
+function claudeSettings(commands, reads, alsoDeny, names, source) {
   return {
     disableAllHooks: true,
     permissions: inFolder([], [...NO_SITES, ...alsoDeny]),
@@ -179,7 +179,7 @@ function claudeSettings(commands, reads, alsoDeny, names, alsoClosed) {
         credentials: {
           preset: 'standard',
           files: secretFiles().map(path => ({ path, mode: 'deny' })),
-          envVars: [...new Set([...closedNames(names, buildEnv('claude')), ...alsoClosed])].map(name => ({ name, mode: 'deny' })),
+          envVars: [...new Set([...closedNames(names, buildEnv('claude', process.env, source)), ...(source ? NAMES_OF_A_SOURCE : [])])].map(name => ({ name, mode: 'deny' })),
         },
         network: { strictAllowlist: true, allowAllUnixSockets: false },
       },
@@ -223,7 +223,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
     '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', ...WITHOUT_OWN_SETTINGS,
-    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny, open, source ? NAMES_OF_A_SOURCE : []), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
+    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny, open, source), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
 }

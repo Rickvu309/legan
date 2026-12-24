@@ -27,7 +27,7 @@ const wrote = (model, turn, [name, input] = []) => {
   ]
 }
 
-export async function modelServer(t, { refuses = 0, calls = null } = {}) {
+export async function modelServer(t, { refuses = 0, calls = null, host = '127.0.0.1' } = {}) {
   const asked = []
   const answers = []
   let turn = 0
@@ -47,9 +47,9 @@ export async function modelServer(t, { refuses = 0, calls = null } = {}) {
     res.writeHead(200, { 'content-type': 'text/event-stream' }).end(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
   })
   server.on('connect', (req, socket) => { asked.push(['CONNECT', req.url]); socket.on('error', () => {}); socket.end('HTTP/1.1 502 no\r\n\r\n') })
-  await new Promise(ok => server.listen(0, '127.0.0.1', ok))
+  await new Promise(ok => server.listen(0, host, ok))
   t.after(() => { server.closeAllConnections(); server.close() })
-  return { asked, answers, address: `http://127.0.0.1:${server.address().port}` }
+  return { asked, answers, address: `http://${host.includes(':') ? `[${host}]` : host}:${server.address().port}` }
 }
 
 export const settingsThatOutrankAKey = theirs => ({

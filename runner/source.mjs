@@ -5,7 +5,6 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const LOCAL_KEY = 'local'
-const HERE = '127.0.0.1'
 const SHORTEST_KEY = 8
 const REFUSALS = new Set([401, 403])
 const KEY = /^[\x21\x23-\x5b\x5d-\x7e]+$/
@@ -89,7 +88,7 @@ function statusOf(event) {
   return Number(status)
 }
 
-export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent) }) {
+export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [] }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
   const { address, key } = checkedSource(source)
   if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${managed}), so Legan sends no work to another source here.`, 'source_managed')
@@ -97,6 +96,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
   const folder = mkdtempSync(join(sources, 'run-'))
   const [keyFile, settingsFile] = ['key', 'settings.json'].map(name => join(folder, name))
   writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
+  const past = pastProxies(address, loads)
   let refusal = false
   return {
     secrets: secretsOf({ key }),
@@ -110,7 +110,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
     },
     usedBy(pid) { try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
     settings(own) {
-      const env = { ...own.env, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
+      const env = { ...own.env, ...past, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
       writeFileSync(settingsFile, JSON.stringify({ ...own, customHeadersHelper: '', apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
@@ -119,12 +119,12 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
       const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
       return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
     },
-    env: own => agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name))),
+    env: own => ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...past }),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
 }
 
-export const settingsOfPerson = (env = process.env) => join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json')
+export const settingsOfPerson = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json')
 
 function envIn(file) {
   try {
@@ -134,11 +134,15 @@ function envIn(file) {
   }
 }
 
-export function pastProxies(env, files = []) {
-  const own = Object.assign({}, env, ...files.map(envIn))
-  const lists = [own.NO_PROXY, own.no_proxy].map(list => String(list ?? '').trim())
-  const except = lists.includes('*') ? '*' : [...new Set([...lists.flatMap(list => list.split(',')).map(one => one.trim()).filter(Boolean), HERE])].join(',')
-  return { NO_PROXY: except, no_proxy: except }
+function pastProxies(address, files) {
+  const host = new URL(address).hostname
+  if (!loopback(host)) return {}
+  const set = Object.assign({}, process.env, ...files.map(envIn))
+  const except = list => {
+    const own = String(list ?? '').trim()
+    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), host, host.replace(/^\[|\]$/g, '')])].join(',')
+  }
+  return { NO_PROXY: except(set.NO_PROXY ?? set.no_proxy), no_proxy: except(set.no_proxy ?? set.NO_PROXY) }
 }
 
 export async function forgetSources(sources, endAgent) {

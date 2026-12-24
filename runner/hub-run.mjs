@@ -7,7 +7,7 @@ import { hubUse } from './hub-join.mjs'
 import { openNear } from './hub-near.mjs'
 import { endTree } from './launch.mjs'
 import { plain } from './proxy-wire.mjs'
-import { openSource, pastProxies, settingsOfPerson } from './source.mjs'
+import { openSource, settingsOfPerson } from './source.mjs'
 
 const GRACE_MS = 3000
 
@@ -50,10 +50,9 @@ export async function hubRun(home, [name, ...args], print, { network, program, g
   try {
     if (!await door.answers()) return no(`The hub on ${plain(use.name)} can’t be reached. Check that it is turned on there, and that Tailscale runs on both computers, then run this again.`)
     folder = claimSessions(home)
-    const source = openSource(door, { sources: folder, ...(managed !== undefined && { managed }) })
-    const past = pastProxies(process.env, [settingsOfPerson(), join('.claude', 'settings.local.json')])
-    const settings = source.settings({ disableAgentView: true, env: past })
-    return await runs(program, ['--settings', settings, ...args], { ...source.env(process.env), ...past })
+    const source = openSource(door, { sources: folder, loads: [settingsOfPerson(), join('.claude', 'settings.local.json')], ...(managed !== undefined && { managed }) })
+    const settings = source.settings({ disableAgentView: true })
+    return await runs(program, ['--settings', settings, ...args], source.env(process.env))
   } catch (error) {
     if (error.code === 'ENOENT') return no('Claude Code wasn’t found on this computer. Install it, or open a terminal in which “claude” starts, then run this again.')
     return no(error.code ? `Claude Code couldn’t be started (${error.code}).` : error.message)
