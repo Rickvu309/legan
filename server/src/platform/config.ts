@@ -109,6 +109,7 @@ const schema = z.object({
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
   ROUTER: z.enum(['on', 'off']).default('on'),
+  OWN_SOURCES: z.enum(['on', 'off']).default('off'),
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(4),
   DECK_MEMORY_MB: z.coerce.number().int().min(300).max(8000).default(700),
   DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),
@@ -181,6 +182,7 @@ export type Config = {
   decks: DecksConfig
   router: boolean
   hub: HubConfig
+  ownSources: boolean
   s3: S3Config | null
   loopbackProxies: boolean
   version: string
@@ -221,6 +223,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
     router: e.ROUTER === 'on',
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },
+    ownSources: e.OWN_SOURCES === 'on',
     s3:
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
         ? { endpoint: e.S3_ENDPOINT, bucket: e.S3_BUCKET, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY, region: e.S3_REGION }

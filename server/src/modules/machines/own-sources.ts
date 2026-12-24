@@ -1,0 +1,203 @@
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import type { Context } from 'hono'
+import { z } from 'zod'
+import type { AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkFailure } from '../../../../shared/index.ts'
+import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { agentBlock, computerBlock, repositoryBlock, warningFor } from './availability.ts'
+import { isBehind, SOURCES_FROM } from './install.ts'
+import type { Part, PartContext } from './parts.ts'
+import { computerState } from './sources.ts'
+import type { Computer } from './store.ts'
+
+const COLLECTION = 'aiSources'
+const MOST = 20
+
+type OwnSourceId = Id<'asrc'>
+
+export type OwnSource = {
+  id: OwnSourceId
+  account_id: AccountId
+  machine_id: MachineId
+  local_id: string
+  agent: 'claude'
+  name: string
+  kind: 'key' | 'local'
+  host: string
+  model: string | null
+  rev: number
+  refused_rev: number | null
+  version: number
+  problem: 'company_settings' | null
+  is_on: boolean
+  gone_at: Date | null
+  shown: Omit<AiSource, 'id'> | null
+}
+
+const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
+
+const sourceSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_-]{4,40}$/i),
+  agent: z.literal('claude'),
+  name: z.string().trim().min(1).max(60).refine(name => name.isWellFormed() && !UNREADABLE.test(name)),
+  kind: z.enum(['key', 'local']),
+  host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u),
+  model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullable().catch(null),
+  rev: z.number().int().min(1).max(2_147_483_647),
+  problem: z.literal('company_settings').nullable().catch(null),
+})
+
+export type ReportedSource = z.output<typeof sourceSchema>
+
+export function readableSources(value: unknown): ReportedSource[] | null {
+  if (!Array.isArray(value)) return null
+  const found = new Map<string, ReportedSource>()
+  for (const item of value.slice(0, MOST)) {
+    const source = sourceSchema.safeParse(item)
+    if (source.success && !found.has(source.data.id)) found.set(source.data.id, source.data)
+  }
+  return [...found.values()]
+}
+
+const keyOf = ({ id, version }: Pick<OwnSource, 'id' | 'version'>) => `${id}/${version}`
+
+export const ownSourceId = (source: string | null | undefined): OwnSourceId | null => parseId('asrc', source?.split('/')[0] ?? '')
+
+const refused = ({ refused_rev, rev }: OwnSource) => refused_rev !== null && refused_rev >= rev
+
+const stateOf = (row: OwnSource): AiSource['state'] => (!row.is_on ? 'off' : row.problem ?? (refused(row) ? 'key_refused' : 'ready'))
+
+const NOT_READY: Record<Exclude<AiSource['state'], 'ready'>, SourceState> = { off: 'source_off', key_refused: 'key_refused', company_settings: 'company_settings' }
+
+function placeState(row: OwnSource, computer: Computer): SourceState {
+  if (row.gone_at) return 'source_removed'
+  const at = computerState(computer)
+  if (at !== 'ready') return at
+  if (isBehind(computer.runnerVersion ?? null, SOURCES_FROM)) return 'runner_outdated'
+  const program = computer.agents.find(a => a.id === row.agent)
+  if (!program) return 'agent_missing'
+  if (program.problem === 'outdated') return 'agent_outdated'
+  if (program.problem && program.problem !== 'signed_out') return 'agent_not_ready'
+  const state = stateOf(row)
+  return state === 'ready' ? 'ready' : NOT_READY[state]
+}
+
+export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSource[]): SourcePlace[] {
+  return rows.flatMap((row): SourcePlace[] => {
+    const computer = computers.find(c => c.id === row.machine_id)
+    if (!computer) return []
+    const state = placeState(row, computer)
+    const buildState = state === 'ready' && agentBlock(row.agent, computer)?.reason === 'agent_outdated' ? 'agent_outdated' : state
+    const old = buildState === 'agent_outdated' && { version: computer.agents.find(a => a.id === row.agent)?.version ?? null }
+    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: row.is_on && !row.gone_at, ...old, shares: false, custom: { kind: row.kind, model: row.model } }]
+  })
+}
+
+const SAYS: Partial<Record<SourceState, (name: string, computer: string) => { reason: WorkFailure; text: string }>> = {
+  source_removed: (name, computer) => ({ reason: 'source_missing', text: `“${name}” is no longer on ${computer}. Choose another AI, or add it there again.` }),
+  source_off: (name, computer) => ({ reason: 'source_missing', text: `“${name}” is off. Turn it on in Settings, Computers, ${computer}.` }),
+  key_refused: (name, computer) => ({ reason: 'source_refused', text: `“${name}” refused its key. Change the key on ${computer}.` }),
+  company_settings: (name, computer) => ({ reason: 'source_managed', text: `Company settings on ${computer} decide which AI Claude Code uses, so “${name}” can’t be used there.` }),
+  runner_outdated: (name, computer) => ({ reason: 'runner_outdated', text: `Legan on ${computer} is too old for “${name}”. It updates itself when it isn’t working.` }),
+  agent_missing: (_name, computer) => ({ reason: 'agent_missing', text: `Claude Code isn’t installed on ${computer}. Install it there.` }),
+  agent_outdated: (_name, computer) => ({ reason: 'agent_outdated', text: `Claude Code on ${computer} is too old to build. Update it there.` }),
+  agent_not_ready: (_name, computer) => ({ reason: 'sandbox_unavailable', text: `Claude Code can’t run on ${computer} yet. Settings, Computers says what to fix there.` }),
+}
+
+const missing = () => new HttpError(404, 'not_found', 'Nothing is here.')
+const onBody = z.object({ on: z.boolean() })
+
+const rowsOf = async (q: Queryable, machineId: MachineId) => (await q.query<OwnSource>('select * from machines_sources where machine_id = $1 order by id for update', [machineId])).rows
+
+const list = async (q: Queryable, owner: AccountId): Promise<OwnSource[]> => (await q.query<OwnSource>('select * from machines_sources where account_id = $1 order by id', [owner])).rows
+
+export type Addresses = Pick<ReturnType<typeof createOwnSources>, 'places' | 'localId' | 'keyRefused'>
+
+export function createOwnSources({ platform, records, requireAccount }: Pick<PartContext, 'platform' | 'records' | 'requireAccount'>) {
+
+  async function mirror(tx: Tx, row: OwnSource, gone = row.gone_at !== null) {
+    const { machine_id: machine, agent, name, kind, host, model } = row
+    const next = gone ? null : { machine, agent, name, kind, host, model, source: keyOf(row), state: stateOf(row) }
+    if (isDeepStrictEqual(next, row.shown)) return
+    const target = { mutationId: `machines:source:${row.id}:${randomUUID()}`, collection: COLLECTION, id: row.id }
+    const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', data: next } : { ...target, op: 'delete' }], { tx })
+    if (result && result.status !== 'applied' && result.status !== 'duplicate') platform.log.warn('machines.source_mirror_refused', { machineId: machine, status: result.status })
+    if (row.shown || next) await tx.query('update machines_sources set shown = $2 where id = $1', [row.id, next && JSON.stringify(next)])
+  }
+
+  const part: Part = {
+    async reported(tx, { accountId, machineId }, body) {
+      const sources = platform.config.ownSources ? body.sources : []
+      if (!sources) return
+      const now = platform.clock.now()
+      const known = await rowsOf(tx, machineId)
+      for (const { id: local, agent, name, kind, host, model, rev, problem } of sources) {
+        const row = known.find(r => r.local_id === local)
+        if (row && !row.gone_at && row.name === name && row.kind === kind && row.host === host && row.model === model && row.rev === rev && row.problem === problem) continue
+        const { rows } = await tx.query<OwnSource>(
+          `insert into machines_sources (id, account_id, machine_id, local_id, agent, name, kind, host, model, rev, problem) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           on conflict (machine_id, local_id) do update set name = excluded.name, kind = excluded.kind, host = excluded.host, model = excluded.model, rev = excluded.rev, problem = excluded.problem, gone_at = null,
+             version = machines_sources.version + case when machines_sources.host <> excluded.host or machines_sources.kind <> excluded.kind then 1 else 0 end returning *`,
+          [newId('asrc', now.getTime()), accountId, machineId, local, agent, name, kind, host, model, rev, problem],
+        )
+        if (rows[0]) await mirror(tx, rows[0])
+      }
+      for (const row of known.filter(r => !r.gone_at && !sources.some(s => s.id === r.local_id))) {
+        await tx.query('update machines_sources set gone_at = $2 where id = $1', [row.id, now])
+        await mirror(tx, { ...row, gone_at: now })
+      }
+    },
+    async replaced(tx, before, after) {
+      const { rows } = await tx.query<OwnSource>('update machines_sources set machine_id = $2 where machine_id = $1 returning *', [before.machineId, after.machineId])
+      for (const row of rows) await mirror(tx, row)
+    },
+    async changed(tx, { machineId }, change) {
+      if (change !== 'revoked') return
+      const rows = await rowsOf(tx, machineId)
+      for (const row of rows) await mirror(tx, row, true)
+      await tx.query('delete from machines_sources where machine_id = $1', [machineId])
+    },
+    routes(app) {
+      app.put('/machines/:id/sources/:sourceId', async (c: Context<Env>) => {
+        const accountId = await requireAccount(c)
+        const { on } = onBody.parse(await c.req.json())
+        await platform.db.tx(async tx => {
+          const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [c.req.param('sourceId'), c.req.param('id'), accountId, on])
+          if (!rows[0]) throw missing()
+          await mirror(tx, rows[0])
+        })
+        return c.body(null, 204)
+      })
+    },
+  }
+
+  return {
+    part,
+    places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner)),
+    async localId(q: Queryable, { machineId, version }: { machineId: MachineId; version: string | null }, source: string | null): Promise<string | null> {
+      if (!platform.config.ownSources || isBehind(version, SOURCES_FROM)) return null
+      const { rows } = await q.query<OwnSource>('select * from machines_sources where id = $1 and machine_id = $2 and gone_at is null', [ownSourceId(source), machineId])
+      const row = rows[0]
+      return row && keyOf(row) === source && stateOf(row) === 'ready' ? row.local_id : null
+    },
+    async keyRefused(tx: Tx, machineId: MachineId, source: string | null): Promise<void> {
+      const { rows } = await tx.query<OwnSource>('update machines_sources set refused_rev = rev where id = $1 and machine_id = $2 returning *', [ownSourceId(source), machineId])
+      if (rows[0]) await mirror(tx, rows[0])
+    },
+    async target(tx: Tx, owner: AccountId, ask: TargetAsk, computers: readonly Computer[]): Promise<TargetAnswer> {
+      const computer = computers.find(c => c.id === ask.machine)
+      const row = (await list(tx, owner)).find(r => r.id === ownSourceId(ask.account))
+      const place = row && computer && ownPlaces([computer], [row])[0]
+      if (!computer || !row || !place) return { target: null, block: { reason: 'source_missing', about: 'account', text: 'The AI chosen for this work is not on this computer. Choose another one.' } }
+      const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, ask.repository)
+      if (here) return { target: null, block: here }
+      const at = place.buildState ?? place.state
+      const says = at === 'ready' ? null : SAYS[at]?.(row.name, computer.name) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
+      if (says) return { target: null, block: { ...says, about: 'account' } }
+      return {
+        target: { machine: computer.id, machineName: computer.name, account: row.id, accountLabel: row.name, accountMachine: computer.id, accountMachineName: computer.name, agent: row.agent, model: ask.model ?? row.model },
+        warning: warningFor(computer, computer),
+      }
+    },
+  }
+}

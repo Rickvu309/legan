@@ -70,6 +70,11 @@ test('jobs follow the one rule unless ROUTER says off, and a misspelt value is r
   assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
+test('AI sources with a key stay off until OWN_SOURCES says on, and a misspelt value is refused', () => {
+  assert.deepEqual([loadConfig(base).ownSources, loadConfig({ ...base, OWN_SOURCES: 'on' }).ownSources], [false, true])
+  assert.throws(() => loadConfig({ ...base, OWN_SOURCES: 'yes' }), /OWN_SOURCES/)
+})
+
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {
   assert.equal(loadConfig(base).decks.on, true)
   assert.equal(loadConfig({ ...base, DECK_ENGINE: 'on' }).decks.on, true)

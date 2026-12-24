@@ -12,7 +12,21 @@ export type HubBecause = 'no_sign_in' | 'no_sign_in_there'
 
 export type SourcePick = ({ source: string; agent?: AgentId } | { source?: null; agent: AgentId }) & { model?: string | null; machine?: string | null }
 
-export type SourceState = 'ready' | 'offline' | 'paused' | 'agent_missing' | 'agent_not_ready' | 'agent_outdated' | 'runner_outdated' | 'windows' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'hub_off'
+export type SourceState = 'ready' | 'offline' | 'paused' | 'agent_missing' | 'agent_not_ready' | 'agent_outdated' | 'runner_outdated' | 'windows' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'hub_off' | 'source_removed' | 'source_off' | 'key_refused' | 'company_settings'
+
+export type OwnSourceKind = 'key' | 'local'
+
+export type AiSource = {
+  id: string
+  machine: string
+  agent: AgentId
+  name: string
+  kind: OwnSourceKind
+  host: string
+  model: string | null
+  source: string
+  state: 'ready' | 'off' | 'key_refused' | 'company_settings'
+}
 
 export type SourcePlace = {
   source: string
@@ -30,6 +44,7 @@ export type SourcePlace = {
   shares: boolean
   hub?: string
   off?: true
+  custom?: { kind: OwnSourceKind; model: string | null }
 }
 
 export type SourceComputer = { id: string; name: string; owner: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[] }

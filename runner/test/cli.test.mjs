@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -63,35 +63,40 @@ test('the code can come from LEGAN_CODE so it never shows in the process list, a
 
 const REPOS = [{ key: 'github.com/acme/app', path: '/work/app', name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test' }] }]
 
+const SOURCES = { 'src-0123456789abcdef': { name: 'My gateway', address: 'https://ai.example.net', key: 'PLANTED-source-key', model: 'big-model', rev: 1 } }
+
 async function pairedAgain(t, sameAccount, server = url => url) {
   const ctx = await setup(t)
   ctx.home.writeRepos(REPOS)
+  ctx.home.writeSources(SOURCES)
   proxySwitch(ctx.home).turn(true)
   ctx.backend.behave({ sameAccount })
   const run = cli({ ...envOf(ctx), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', server(ctx.backend.url), '--name', 'Again'])
   assert.equal(await run.exited, 0, run.output())
-  return { ...ctx, output: run.output(), kept: [ctx.home.readRepos(), proxySwitch(ctx.home).on()] }
+  return { ...ctx, output: run.output(), kept: [ctx.home.readRepos(), proxySwitch(ctx.home).on(), ctx.home.readSources()] }
 }
 
-test('paired by another account, a computer starts with no repositories and no sharing, leaves the earlier account and says so', async t => {
+test('paired by another account, a computer starts with no repositories, no sharing and no AI source or key, leaves the earlier account and says so', async t => {
   const { backend, config, home, output, kept } = await pairedAgain(t, false)
-  assert.deepEqual(kept, [[], false])
+  assert.deepEqual(kept, [[], false, {}])
   assert.equal(backend.machines.get(config.machineId).revoked, true)
   assert.notEqual(home.readConfig().machineId, config.machineId)
   assert.match(output, /account it was connected to before no longer lists it/)
-  assert.match(output, /it starts empty. Legan removed the repositories it may build in, with their checks, and turned off the sharing of its AI accounts/)
+  assert.match(output, /it starts empty. Legan removed the repositories it may build in, with their checks, removed its AI sources, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* repo add, .* source add and .* proxy on\./)
+  assert.ok(!output.includes('PLANTED-source-key'))
+  assert.deepEqual(readdirSync(home.sources), [])
 })
 
 test('paired again by the same account, everything stays and nothing is said about it', async t => {
   const { output, kept } = await pairedAgain(t, true)
-  assert.deepEqual(kept, [REPOS, true])
+  assert.deepEqual(kept, [REPOS, true, SOURCES])
   assert.doesNotMatch(output, /empty|no longer/)
 })
 
 test('without a clear yes the computer is cleared: a server that says nothing, a word instead of a yes, and another address', async t => {
   for (const [said, server] of [[undefined], ['true'], [true, url => url.replace('127.0.0.1', 'localhost')]]) {
     const { output, kept } = await pairedAgain(t, said, server)
-    assert.deepEqual(kept, [[], false], String(said))
+    assert.deepEqual(kept, [[], false, {}], String(said))
     assert.match(output, /it starts empty/)
     assert.doesNotMatch(output, /no longer lists/)
   }
@@ -113,6 +118,10 @@ test('a first pairing with nothing to clear says nothing about it, and one that 
   proxySwitch(uninstalled).turn(true)
   assert.match(await pair('uninstalled'), /it starts empty. Legan turned off the sharing of its AI accounts. To/)
   assert.equal(proxySwitch(uninstalled).on(), false)
+  const sourced = legan(join(ctx.dir, 'sourced'))
+  sourced.writeSources(SOURCES)
+  assert.match(await pair('sourced'), /it starts empty. Legan removed its AI sources, with their keys\. To set it up again, use \S+ source add\./)
+  assert.deepEqual(sourced.readSources(), {})
 })
 
 test('status says the computer is connected and which agents are ready, with the one line that fixes each one that is not', async t => {
