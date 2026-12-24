@@ -69,7 +69,7 @@ function filesLine(files: string[], earlier: string[], resuming: boolean): strin
   ].filter(Boolean).join('\n')
 }
 
-type Piece = { id: string; title: string; state: 'new' | 'changed' | 'held'; label: string; body: string }
+type Piece = { id: string; title: string; state: 'new' | 'changed' | 'held'; label: string; body: string; wrap: ((text: string) => string) | null }
 
 const versioned = (held: readonly string[], outside: PromptInput['outside']) => (id: string, title: string, lines: string[]): Piece => {
   const body = lines.map(line => '  ' + line).join('\n')
@@ -80,8 +80,8 @@ const versioned = (held: readonly string[], outside: PromptInput['outside']) => 
   const last = held.find(prompt => prompt.includes(mark))
   const state = !last ? 'new' : last.includes(`${mark}${version})`) ? 'held' : 'changed'
   const label = `${foreign ? 'From someone else' : title} ${mark}${version})` + (state === 'changed' ? ', changed since you last read it. Use this text, not the earlier one.' : '')
-  if (!foreign) return { id, title, state, label, body }
-  return { id, title: `the text with id ${named}`, state, label, body: indentAll(outsideBlock([title, ...lines].join('\n'))) }
+  if (!foreign) return { id, title, state, label, body, wrap: null }
+  return { id, title: `the text with id ${named}`, state, label, body: [title, ...lines].join('\n'), wrap: text => indentAll(outsideBlock(text)) }
 }
 
 const textLines = (text: string | null | undefined): string[] => (text?.trim() ? [indent(text)] : [])
@@ -93,6 +93,37 @@ function list(heading: string, pieces: Piece[]): string | null {
   return shown.length ? [heading, ...shown.map(listed)].join('\n') : null
 }
 
+export const CONTEXT_CHARS = 160_000
+const CUT = '[Cut here, because it is too long for one message. If the answer may depend on the rest, say so.]'
+const NAMED = 20
+
+function room() {
+  let left = CONTEXT_CHARS
+  const out: string[] = []
+  const fit = (text: string, wrap: Piece['wrap'] = null): string => {
+    const shown = (kept: string) => wrap?.(kept) ?? kept
+    if (text.length <= left) {
+      left -= text.length
+      return shown(text)
+    }
+    const kept = text.slice(0, left).replace(/[\uD800-\uDBFF]$/, '')
+    left = 0
+    return kept ? `${shown(kept)}\n${CUT}` : CUT
+  }
+  const keep = (pieces: Piece[]): Piece[] => pieces.flatMap(piece => {
+    if (!unread(piece)) return [piece]
+    if (piece.label.length < left) {
+      left -= piece.label.length
+      return [{ ...piece, body: fit(piece.body, piece.wrap) }]
+    }
+    left = 0
+    out.push(piece.title)
+    return []
+  })
+  const missing = () => out.length > 0 && `Not in this message, because there is no more room: ${out.slice(0, NAMED).join(', ')}${out.length > NAMED ? ` and ${out.length - NAMED} more` : ''}. If the answer may depend on them, say so.`
+  return { fit, keep, missing }
+}
+
 function contextParts({ issue, project, sources, leftOut = 0, attached, held, resuming, retry, outside }: PromptInput) {
   const piece = versioned(resuming ? held : [], outside)
   const item = (i: PromptIssue) => piece(i.id, `${i.id}: ${i.title}`, textLines(i.description))
@@ -102,16 +133,22 @@ function contextParts({ issue, project, sources, leftOut = 0, attached, held, re
   const documents = sources.documents.map(d => piece(d.id, d.title, d.lines))
   const issues = sources.issues.map(item)
   const again = [work, about, ...notes, ...documents, ...issues].filter(p => p !== null).filter(p => !unread(p) && (retry || attached.includes(p.id)))
+  const { fit, keep, missing } = room()
+  const text = (value: string | null | undefined) => value?.trim() && fit(value.trim())
+  const workText = work && unread(work) ? [work.label, work.wrap ? fit(work.body, work.wrap) : text(issue?.description)].filter(Boolean).join('\n\n') : null
+  const aboutText = about && unread(about) && [about.label, text(project?.description)].filter(Boolean).join('\n')
+  const [toUse, items, ofProject] = [keep(documents), keep(issues), keep(notes)]
   return {
-    work: work && unread(work) ? [work.label, outside?.has(work.id) ? work.body : issue?.description?.trim()].filter(Boolean).join('\n\n') : null,
+    work: workText,
     project: [
-      about && unread(about) && [about.label, project?.description?.trim()].filter(Boolean).join('\n'),
-      list('Project documents you may use. Their text is below; the files are not in this folder.', notes),
+      aboutText,
+      list('Project documents you may use. Their text is below; the files are not in this folder.', ofProject),
     ].filter(Boolean).join('\n'),
     sources: [
-      list('Documents to use. Their text is below; they are not in this folder.', documents),
-      list('Work items to use:', issues),
+      list('Documents to use. Their text is below; they are not in this folder.', toUse),
+      list('Work items to use:', items),
       leftOut > 0 && `${leftOut === 1 ? 'One linked work item is private and was' : 'Some linked work items are private and were'} left out. Say so in your answer if that matters.`,
+      missing(),
       again.length > 0 && ['Also use these. They have not changed, and their text is earlier in this conversation:', ...again.map(p => `- ${p.title}`)].join('\n'),
     ].filter(Boolean).join('\n'),
   }

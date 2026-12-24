@@ -75,6 +75,17 @@ export function installOf(command) {
 
 export const toolHomes = () => Object.fromEntries(Object.entries(TOOL_HOMES).map(([name, folder]) => [name, join(homedir(), folder)]).filter(([, folder]) => existsSync(folder)))
 
+const ORDINARY = new Set(['Library', '.config'])
+const SECRET_INSIDE = SECRET_PATHS.filter(path => !ORDINARY.has(path)).map(path => `/${path.toLowerCase()}/`)
+const SECRET_FILE = /^(?:\.env(?:\..+)?|.+\.(?:pem|key|p12|pfx)|\.(?:pem|key|p12|pfx)|id_(?:rsa|ed25519|ecdsa))$/
+const EXAMPLE = /^\.env\.(?:example|sample|template)$/
+
+export function secretInRepository(path) {
+  const lower = path.toLowerCase()
+  const name = lower.slice(lower.lastIndexOf('/') + 1)
+  return SECRET_INSIDE.some(secret => `/${lower}/`.includes(secret)) || (SECRET_FILE.test(name) && !EXAMPLE.test(name))
+}
+
 const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', OWN_KEY, SHARED_KEY]
 const LEFT_BEHIND = /\.\d+\.tmp$/
 const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }

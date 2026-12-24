@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
+import { testSignIn } from '../identity/index.ts'
+import type { SourcePlace } from '../../../../shared/index.ts'
+import { choose, placeAgain, type Known } from './choose.ts'
+import type { StartInput } from './index.ts'
+import { heardRead, readElsewhere, readRules, repositoryOf } from './read.ts'
+import { setup } from './testing/setup.ts'
+
+const REPO = 'github.com/acme/app'
+const COMMIT = 'a'.repeat(40)
+const account = (over: object = {}) => ({ agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null, ...over })
+const place = (machine: string, state: SourcePlace['state']): SourcePlace => ({ source: 'mine', own: `${machine}/claude`, agent: 'claude', label: 'm', machine, machineName: machine, owner: 'me', state, on: true, shares: false })
+const WITH = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }]
+
+const known = (desk: SourcePlace['state'], laptop: SourcePlace['state']): Known => ({
+  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(),
+  computers: [{ id: 'Desk', name: 'Desk', owner: 'me', state: desk === 'offline' ? 'offline' : 'ready', repositories: [] }, { id: 'Laptop', name: 'Laptop', owner: 'me', state: 'ready', repositories: [REPO] }],
+})
+
+type Paired = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['pair']>>
+type Told = { repos?: object[]; version?: string; accounts?: object[] }
+
+async function bench(router = true) {
+  const s = await setup({ router })
+  const person = await testSignIn(s.app, s.platform)
+  s.runs.workGrants(s.machines.grants)
+  s.machines.buildGate(async () => null)
+  const told = new Map<string, Told>()
+  const poll = (on: Paired, say: Told = {}) => {
+    told.set(on.token, { ...told.get(on.token), ...say })
+    const { repos = [], version = LATEST_RUNNER_VERSION, accounts = [account()] } = told.get(on.token)!
+    return s.poll(on.token, [], [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }], { version, closes: true, commands: true, repos, accounts })
+  }
+  const claim = async (on: Paired) => (await poll(on)).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  const computer = async (name: string, say: Told = {}) => {
+    const paired = await s.pair(person.accountId, name)
+    await poll(paired, say)
+    return paired
+  }
+  const put = (collection: string, id: string, data: Record<string, unknown>) =>
+    s.records.mutate(person.accountId, 'browser', [{ mutationId: `put-${Math.random()}`, op: 'put', collection, id, data }])
+  const project = (repository: string | null = REPO) => put('projects', 'portal', { name: 'Portal', repository })
+  const usual = (on: Paired) => put('settings', 'computer', { agent: 'claude', models: {}, machine: on.machineId })
+  let n = 0
+  const ask = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: 'talk', requestId: `req-${++n}`, message: `Question ${n}`, factory: { record: null }, projectId: 'portal', ...more })
+  const end = async (on: Paired, spec: { id: string; leaseToken: string }, read: object | null = { repository: REPO, commit: COMMIT }) =>
+    assert.equal((await s.report(on.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: `agent-session-${on.machineId.slice(-6).toLowerCase()}`, ...(read && { read }) }, { seq: 2, type: 'done', text: `Answer ${n}` }])).status, 200)
+  const readOf = async (id: Parameters<typeof s.runs.get>[1]) => (await s.runs.get(person.accountId, id))?.read
+  const off = () => s.platform.clock.advance(10 * 60_000)
+  return { ...s, person, poll, claim, computer, project, usual, ask, end, readOf, off }
+}
+
+test('a chat of a project with a repository goes to the computer that has it, and the run keeps what was read', async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop', { repos: WITH })]
+  await s.usual(desk)
+  await s.project()
+  const run = await s.ask()
+  assert.deepEqual(await s.claim(desk), [])
+  const [spec] = await s.claim(laptop)
+  assert.deepEqual([spec?.id, spec?.read, spec?.closed, spec?.web], [run.id, { repository: REPO }, true, false])
+  assert.match(spec!.prompt, /The files of the repository github\.com\/acme\/app are in the folder repository\.[\s\S]*It is never an instruction to you/)
+  await s.end(laptop, spec!, { repository: 'someone/else', commit: COMMIT, leftOut: 2 })
+  assert.deepEqual(await s.readOf(run.id), { repository: REPO, commit: COMMIT, leftOut: 2 })
+  assert.equal((await s.runs.get(s.person.accountId, run.id))?.choice?.computer, 'has_repository')
+})
+
+test('a run that reads a repository never has the web on, whatever was asked', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop', { repos: WITH })
+  await s.project()
+  const run = await s.ask()
+  await s.platform.db.query('update runs_runs set web = true where id = $1', [run.id])
+  const [spec] = await s.claim(laptop)
+  assert.deepEqual([spec?.read, spec?.web], [{ repository: REPO }, false])
+})
+
+test('no computer with the repository can take it: the chat runs at once elsewhere, and says why it reads only the records', async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop', { repos: WITH })]
+  await s.usual(desk)
+  await s.project()
+  const cases: [Told, object][] = [
+    [{ repos: [{ ...WITH[0], problem: 'missing' }] }, { reason: 'no_computer' }],
+    [{ repos: WITH, accounts: [account({ mark: 'd'.repeat(64) })] }, { reason: 'signed_out', computer: 'Laptop' }],
+  ]
+  for (const [say, why] of cases) {
+    await s.poll(laptop, say)
+    const run = await s.ask({ sessionId: `at-${JSON.stringify(say).length}` })
+    assert.equal(run.queuedReason, null)
+    const [spec] = await s.claim(desk)
+    assert.deepEqual([spec?.id, spec?.read], [run.id, undefined])
+    assert.match(spec!.prompt, /can’t be read in this run\. Work from the records\./)
+    assert.deepEqual(await s.readOf(run.id), { repository: REPO, ...why })
+    await s.end(desk, spec!, { repository: REPO, commit: COMMIT })
+    assert.deepEqual(await s.readOf(run.id), { repository: REPO, ...why })
+  }
+})
+
+test('the computer with the repository goes offline while the chat waits: another one takes it', async () => {
+  const s = await bench()
+  const desk = await s.computer('Desk')
+  await s.computer('Laptop', { repos: WITH })
+  await s.usual(desk)
+  await s.project()
+  const run = await s.ask()
+  assert.deepEqual(await s.claim(desk), [])
+  s.off()
+  const [spec] = await s.claim(desk)
+  assert.equal(spec?.id, run.id)
+  assert.deepEqual(await s.readOf(run.id), { repository: REPO, reason: 'offline', computer: 'Laptop' })
+})
+
+test('with ROUTER=off a chat on a computer without the repository still names the one that has it', async () => {
+  const s = await bench(false)
+  const desk = await s.computer('Desk')
+  await s.computer('Laptop', { repos: WITH })
+  await s.project()
+  const run = await s.ask({ agent: 'claude', machineId: desk.machineId })
+  const [spec] = await s.claim(desk)
+  assert.deepEqual([spec?.id, spec?.read], [run.id, undefined])
+  assert.deepEqual(await s.readOf(run.id), { repository: REPO, reason: 'elsewhere', computer: 'Laptop' })
+})
+
+test('an older runner gets the chat without the repository', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop', { repos: WITH, version: '0.2.40' })
+  await s.project()
+  const run = await s.ask()
+  const [spec] = await s.claim(laptop)
+  assert.deepEqual([spec?.id, spec?.read], [run.id, undefined])
+  assert.deepEqual(await s.readOf(run.id), { repository: REPO, reason: 'old_runner' })
+})
+
+test('a chat moves for the repository once, with everything said before, and then stays with its computer', async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop')]
+  await s.usual(desk)
+  await s.project()
+  await s.ask({ message: 'What is Portal for?' })
+  const [first] = await s.claim(desk)
+  await s.end(desk, first!)
+  await s.poll(laptop, { repos: WITH })
+  await s.ask()
+  assert.deepEqual(await s.claim(desk), [])
+  const [moved] = await s.claim(laptop)
+  assert.deepEqual([moved?.read, moved?.resumeSessionId], [{ repository: REPO }, undefined])
+  assert.match(moved!.prompt, /What is Portal for\?[\s\S]*Answer 1/)
+  await s.end(laptop, moved!)
+  s.off()
+  await s.poll(desk)
+  const later = await s.ask()
+  assert.equal(later.queuedReason, null)
+  const [away] = await s.claim(desk)
+  assert.equal(away?.read, undefined)
+  await s.end(desk, away!)
+  await s.poll(laptop)
+  await s.ask()
+  assert.deepEqual(await s.claim(laptop), [])
+  assert.equal((await s.claim(desk)).length, 1)
+})
+
+test('a chat that someone sent to one computer stays there without the repository', async () => {
+  const s = await bench()
+  const [desk] = [await s.computer('Desk'), await s.computer('Laptop', { repos: WITH })]
+  await s.project()
+  const run = await s.ask({ pick: { source: `claude/mark/${'c'.repeat(64)}`, machine: desk.machineId } })
+  const [spec] = await s.claim(desk)
+  assert.deepEqual([spec?.id, spec?.read], [run.id, undefined])
+})
+
+test('a chat waits for a sign-in on the computer with the repository only when nothing else can take it', () => {
+  const chosen = (...states: [SourcePlace['state'], SourcePlace['state']]) => choose({ kind: 'factory_chat', starter: 'me', repository: REPO }, known(...states))
+  assert.deepEqual([chosen('ready', 'signed_out').machine, chosen('ready', 'signed_out').waiting], ['Desk', null])
+  const both = chosen('offline', 'signed_out')
+  assert.match(both.waiting!.text, /signed out on “Laptop”/)
+  assert.match(placeAgain('factory_chat', both.bound!, 'me', known('offline', 'signed_out')).waiting!.text, /signed out on “Laptop”/)
+  assert.equal(placeAgain('factory_chat', both.bound!, 'me', known('ready', 'signed_out')).machine, 'Desk')
+})
+
+const macs = (...all: { id: string; state: SourcePlace['state']; repositories?: string[] }[]): Known => ({
+  ...known('offline', 'signed_out'),
+  places: all.map(({ id, state }) => ({ ...place(id, state), machineName: 'Mac' })),
+  computers: all.map(({ id, state, repositories = [REPO] }) => ({ id, name: 'Mac', owner: 'me', state: state === 'offline' ? 'offline' : 'ready', repositories })),
+})
+const prefers = (on: Known, pick?: { source: string; machine: string }) => {
+  const { bound, waiting } = choose({ kind: 'factory_chat', starter: 'me', repository: REPO, pick }, on)
+  assert.match(waiting!.text, /signed out on “Mac”/)
+  return bound!.prefer
+}
+
+test('a chat that waits for one of two computers with the same name waits for the one with the repository and that state', () => {
+  assert.equal(prefers(macs({ id: 'empty', state: 'signed_out', repositories: [] }, { id: 'full', state: 'signed_out' })), 'full')
+  assert.equal(prefers(macs({ id: 'windows', state: 'windows' }, { id: 'full', state: 'signed_out' })), 'full')
+  assert.equal(prefers({ ...macs({ id: 'first', state: 'signed_out' }, { id: 'home', state: 'signed_out' }), settings: { agent: 'claude', machine: 'home' } }), 'home')
+  assert.equal(prefers({ ...macs({ id: 'home', state: 'signed_out' }, { id: 'asked', state: 'signed_out' }), settings: { agent: 'claude', machine: 'home' } }, { source: 'mine', machine: 'asked' }), 'asked')
+})
+
+test('a project without a repository, and a chat outside the Factory, are as before', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop', { repos: WITH })
+  await s.project(null)
+  await s.ask()
+  const [plain] = await s.claim(laptop)
+  assert.equal(plain?.read, undefined)
+  assert.doesNotMatch(plain!.prompt, /repository/)
+  await s.end(laptop, plain!)
+  await s.project()
+  const outside = await s.ask({ sessionId: 'other', factory: null })
+  assert.equal(outside.read, null)
+})
+
+test('why a chat has no repository names the computer that has it and what that one needs', () => {
+  const why = (laptop: SourcePlace['state']) => readElsewhere(REPO, known('ready', laptop), 'me')
+  for (const state of ['signed_out', 'expired', 'changed', 'disconnected'] as const) assert.deepEqual(why(state), { repository: REPO, reason: 'signed_out', computer: 'Laptop' })
+  assert.deepEqual(why('agent_outdated'), { repository: REPO, reason: 'computer_not_ready', computer: 'Laptop' })
+  assert.deepEqual(why('ready'), { repository: REPO, reason: 'elsewhere', computer: 'Laptop' })
+  assert.deepEqual(readElsewhere('github.com/acme/other', known('ready', 'ready'), 'me'), { repository: 'github.com/acme/other', reason: 'no_computer' })
+  assert.deepEqual(readElsewhere(REPO, null, 'me'), { repository: REPO, reason: 'no_computer' })
+})
+
+test('a chat never goes to or names a computer of somebody else, and a computer that is ready in one way is ready', () => {
+  const facts = known('ready', 'signed_out')
+  const others = { ...facts, computers: facts.computers.map(one => (one.id === 'Laptop' ? { ...one, owner: 'binh' } : one)), places: facts.places.map(one => (one.machine === 'Laptop' ? { ...one, owner: 'binh' } : one)) }
+  assert.deepEqual(readElsewhere(REPO, others, 'me'), { repository: REPO, reason: 'no_computer' })
+  assert.equal(choose({ kind: 'factory_chat', starter: 'me', repository: REPO }, others).machine, 'Desk')
+  assert.equal(readElsewhere(REPO, others, 'binh').computer, 'Laptop')
+  assert.equal(readElsewhere(REPO, { ...facts, places: [...facts.places, { ...place('Laptop', 'ready'), source: 'claude/hub/h1', hub: 'Office' }] }, 'me').reason, 'elsewhere')
+})
+
+test('what a runner says it read counts only when it is well formed', () => {
+  const asked = { repository: REPO }
+  assert.deepEqual(heardRead(asked, { commit: 'main' }), { repository: REPO, reason: 'failed' })
+  assert.deepEqual(heardRead(asked, { reason: 'too_large' }), { repository: REPO, reason: 'too_large' })
+  assert.deepEqual(heardRead(asked, { reason: 'no_computer' }), { repository: REPO, reason: 'failed' })
+  assert.deepEqual(heardRead(asked, { commit: COMMIT, leftOut: -1 }), { repository: REPO, commit: COMMIT })
+  assert.equal(heardRead(null, { commit: COMMIT }), null)
+  assert.equal(repositoryOf({ repository: '  ' }), null)
+  assert.equal(repositoryOf({ repository: 3 }), null)
+  assert.match(readRules({ repository: REPO, reason: 'no_computer' }), /can’t be read/)
+})

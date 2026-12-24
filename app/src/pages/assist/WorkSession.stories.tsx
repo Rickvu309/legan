@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { queries } from 'storybook/test'
-import type { AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunRead, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../lib/store.ts'
@@ -574,6 +574,28 @@ export const SessionSentByEmail: Story = {
     const line = await within(root).findByText(`Sent by email from ${MAILED_FROM}.`)
     await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
     await expect(within(root).getAllByText(/^Sent by email from/)).toHaveLength(1)
+  },
+}
+
+const readCode = (read: RunRead) => () => {
+  const session = codeSession({ runs: 2 })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, read } : r) } : x) }))
+  return session
+}
+
+export const SessionReadTheCode: Story = {
+  ...page('/workbench', { setup: readCode({ repository: 'github.com/kestrel/portal', commit: '4f1d2c9'.padEnd(40, '0'), leftOut: 2 }) }),
+  name: 'Session that could read the code says which commit',
+  play: async ({ canvasElement }) => {
+    await expect(await within(thread(canvasElement)).findByText('Could read kestrel/portal at 4f1d2c9. 2 files that may hold keys or passwords were left out.')).toBeVisible()
+  },
+}
+
+export const SessionWithoutTheCode: Story = {
+  ...page('/workbench', { setup: readCode({ repository: 'github.com/kestrel/portal', reason: 'signed_out', computer: 'Studio Mac' }) }),
+  name: 'Session without the code says why and what to do',
+  play: async ({ canvasElement }) => {
+    await expect(await within(thread(canvasElement)).findByText('Answered without the code. kestrel/portal is on “Studio Mac”, where Claude Code needs a sign-in. Sign in there, then ask again.')).toBeVisible()
   },
 }
 

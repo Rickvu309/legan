@@ -7,6 +7,7 @@ import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, una
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
+import { COPY_FOLDER, copyNote, copyRepository, dropCopy } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive } from './home.mjs'
@@ -69,6 +70,8 @@ export function createRunner({
   let agents = Array.isArray(state.agents) ? state.agents : null
   const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys() })
   const gathering = { open: false, turn: 0 }
+  const copies = new Map()
+  const fetched = new Map()
   const signedIn = async () => {
     const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
@@ -93,7 +96,7 @@ export function createRunner({
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.read && { read: r.read }) })
 
   let snapshotted = null
 
@@ -156,6 +159,7 @@ export function createRunner({
       else if (effect.send) queue(run, effect.send)
     }
     if (run.state === 'ended') Object.assign(known(run.folder), run.sent)
+    if (run.seen?.commit && !UNSETTLED.has(run.state)) removeCopy(run)
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
@@ -282,7 +286,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
     }
@@ -499,8 +503,29 @@ export function createRunner({
       if (run.state === 'preparing') dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
       return
     }
+    if (run.closed) await readRepository(run)
+    if (run.state !== 'preparing') return
     await forgetCheck(run.cwd).catch(error => log(`run ${run.id}: ${error.message}`))
     if (run.state === 'preparing') await spawnAgent(run)
+  }
+
+  function removeCopy(run) {
+    const { folder, cwd } = run
+    const removed = dropCopy(cwd).catch(error => log(`run ${run.id}: couldn't remove its copy of the repository: ${error.message}`)).finally(() => { if (copies.get(folder) === removed) copies.delete(folder) })
+    copies.set(folder, removed)
+  }
+
+  async function readRepository(run) {
+    await copies.get(run.folder)
+    const repo = run.read && home.readRepos().find(({ key }) => key === run.read)
+    try {
+      await dropCopy(run.cwd)
+      if (run.read) run.seen = repo ? { repository: run.read, ...await copyRepository(repo, run.cwd, { signal: run.work.signal, log, fetched }) } : { repository: run.read, reason: 'not_ready' }
+    } catch (error) {
+      if (run.state !== 'preparing') return removeCopy(run)
+      log(`run ${run.id}: no copy of ${run.read ?? 'a repository'}: ${error.message}`)
+      if (run.read) run.seen = { repository: run.read, reason: error.reason ?? 'failed' }
+    }
   }
 
   async function spawnAgent(run) {
@@ -550,7 +575,7 @@ export function createRunner({
     dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd, streams: run.streams, secrets })
     run.rest = parse.rest
-    const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
+    const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }) } : event
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
     let differs = null
@@ -575,7 +600,7 @@ export function createRunner({
       }
     })
     child.stderr.on('data', chunk => { stderr = hiding(child, secrets).tail(chunk, 2000) })
-    child.stdin.end(run.prompt)
+    child.stdin.end(run.prompt + copyNote(run.seen))
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
       void drop()
@@ -703,7 +728,7 @@ export function createRunner({
   async function uploadEarly(run) {
     const sent = new Map()
     try {
-      const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder))
+      const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       await inOrder(changed, transfers, async file => {
         const { fileId, sha256 } = await sendFile(run, file)
         sent.set(file.path, { sha: sha256 ?? file.sha, fileId })
@@ -719,7 +744,7 @@ export function createRunner({
     try {
       const early = await run.early
       if (run.state !== 'uploading') return
-      const { changed, skipped, cache } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder))
+      const { changed, skipped, cache } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       state.folders[run.folder].stat = cache
       let reused = 0
       const files = await inOrder(changed, transfers, async file => {
@@ -798,6 +823,7 @@ export function createRunner({
         continue
       }
       await killOrphan(run.pid, run.command)
+      if (run.read && validFolder(run.folder)) removeCopy({ ...run, cwd: join(home.tasks, run.folder) })
       log(`run ${run.id}: it was working when the runner stopped, so it is reported as failed (runner_restarted).`)
       dispatch(run, { type: 'restarted' })
     }
@@ -1062,7 +1088,7 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run) }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
       if (saveTimer) saveAll()
       journals.closeAll()
     },
