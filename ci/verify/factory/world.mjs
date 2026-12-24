@@ -88,7 +88,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   }
 
   const connectAccount = async (name, machine) => {
-    const { data: { agent, method, label, person: who = null } } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === machine), `the ${name} computer to report its account`)
+    const { data: { agent, method, label, person: who = null } } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === machine && row.data.method !== 'unread'), `the ${name} computer to report which account it has`)
     return (await must('POST', `/machines/${machine}/accounts`, { agent, method, label, person: who })).account.id
   }
 

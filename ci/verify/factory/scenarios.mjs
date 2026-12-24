@@ -624,7 +624,7 @@ export const SCENARIOS = {
     },
   },
   'switched-off': {
-    what: 'turning the factory off refuses new work, and a build that runs finishes and keeps its result',
+    what: 'turning the factory off refuses new work, a build that runs finishes and keeps its result, and accounts still work',
     async run(w) {
       const turn = enabled => w.write([{ collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled } } } } }])
       const target = await w.connect('build')
@@ -636,8 +636,12 @@ export const SCENARIOS = {
       assert.equal(done.state, 'done', done.error)
       assert.ok(done.evidence?.head)
       const { data: found } = (await w.all('agentAccounts')).find(row => row.id === target.account)
-      const asks = [w.press(order, target), w.review(order, 1, { decision: 'accepted' }), w.ask('POST', '/factory/requirements', { requestId: 'off', project: await w.project(), title: 'New' }), w.ask('POST', `/machines/${target.machine}/accounts`, { agent: found.agent, method: found.method, label: found.label, person: found.person })]
+      const asks = [w.press(order, target), w.review(order, 1, { decision: 'accepted' }), w.ask('POST', '/factory/requirements', { requestId: 'off', project: await w.project(), title: 'New' })]
       for (const answer of await Promise.all(asks)) assert.deepEqual([answer.status, answer.code], [403, 'factory_off'])
+      const account = `/machines/${target.machine}/accounts`
+      await w.must('DELETE', `${account}/${target.account}`)
+      const connected = await w.must('POST', account, { agent: found.agent, method: found.method, label: found.label, person: found.person })
+      assert.equal(connected.account.state, 'ready', 'an account is disconnected and connected with the factory off')
       assert.equal(w.agentCalls('build').length, 1)
       await turn(true)
       await w.accept(order)

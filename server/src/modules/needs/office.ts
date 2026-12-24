@@ -21,6 +21,7 @@ const GET_GOING: Record<QueuedCause, string> = {
   chosen_offline: 'Wake up its computer',
   chosen_paused: 'Resume its computer',
   chosen_not_ready: 'Get its computer ready',
+  sign_in: 'Get its AI account ready',
   still_held: 'Stop it and send it again',
 }
 
