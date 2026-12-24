@@ -1,4 +1,4 @@
-import type { ActivityFile, DataOf, Delivery, MessageSource, RunOutcome, ValueRecord } from '../../../../shared/index.ts'
+import type { ActivityFile, DataOf, Delivery, IssueWeb, MessageSource, RunOutcome, ValueRecord } from '../../../../shared/index.ts'
 import type { Mutation } from './index.ts'
 import { WorkspaceError } from './mutate.ts'
 
@@ -48,6 +48,7 @@ export type NewIssue = {
   subscribed: boolean
   createdAt: string
   source: MessageSource & { message: string; at: string }
+  outside: boolean
 }
 
 export type Write<T> = { mutationId: string; id: string } & T
@@ -67,6 +68,18 @@ export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation<'issue
 
 export const issueDocumentSet = (write: Write<{ document: string }>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })
+
+export const issueMarked = (write: Write<object>): Mutation<'issues'> =>
+  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { outside: true } })
+
+export const issueWebSet = (write: Write<{ web: IssueWeb | null }>): Mutation<'issues'> =>
+  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { web: write.web } })
+
+const objectOf = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+
+export const isOutside = (data: Readonly<Record<string, unknown>>): boolean =>
+  data['outside'] === true || (data['outside'] !== false && objectOf(data['source']) !== null)
 
 export type { RunOutcome }
 
@@ -90,9 +103,6 @@ const NOTICES: Record<RunOutcome, NoticeRule> = {
 export const noticeRewrites = (outcome: RunOutcome): boolean => NOTICES[outcome].rewrites !== undefined
 
 export const noticeAdds = (outcome: RunOutcome): boolean => NOTICES[outcome].adds !== undefined
-
-const objectOf = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
 
 export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation<'inbox'> => {
   const rule = NOTICES[write.notice.outcome]

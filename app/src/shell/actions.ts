@@ -41,7 +41,7 @@ type Finding = {
 
 type PopoverMenu = (popover: Popover) => ReactNode
 
-type NewIssueOptions = Partial<Pick<Issue, 'team' | 'status' | 'priority' | 'assignee' | 'labels' | 'project' | 'parent' | 'title' | 'description'>> & {
+type NewIssueOptions = Partial<Pick<Issue, 'team' | 'status' | 'priority' | 'assignee' | 'labels' | 'project' | 'parent' | 'title' | 'description' | 'outside'>> & {
   due?: string | null
   mode?: 'issue' | 'chat' | 'action'
 }

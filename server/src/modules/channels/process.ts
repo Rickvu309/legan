@@ -106,7 +106,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
           team, title: titleFrom(m.subject, m.text, fallback), description: m.text, status: 'triage', priority: 'none',
           assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null,
           parent: null, subscribed: true, createdAt: at,
-          source: { kind: m.channel, from: m.from, name: m.name, message: claim.id, at },
+          source: { kind: m.channel, from: m.from, name: m.name, message: claim.id, at }, outside: true,
         },
       })
       if (issue.status === 'applied' || issue.status === 'duplicate') {
@@ -259,6 +259,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const save = (tx: Tx, busy: boolean) => saveThread(tx, claim.accountId, item, m.channel, columns, busy ? [claim.id] : [], claim.receivedAt)
     const title = (await records.issue(claim.accountId, itemId))?.title ?? itemId
     await db.tx(tx => save(tx, false))
+    if (!created) await records.markOutside(claim.accountId, origin, { mutationId: `${claim.mutationId}:outside`, id: itemId })
     const { run, busy, blockedBy } = m.bare ? NOT_STARTED : await startWork(claim, m, itemId, created, title, attached)
     if (!created) await addMessage(claim, m, itemId, attached, run, busy)
     if (run && !created) await linkMessage(claim.accountId, claim.id, run)

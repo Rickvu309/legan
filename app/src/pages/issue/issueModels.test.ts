@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { issueDefaults } from './creation.ts'
-import { detachIssue } from './lifecycle.ts'
+import { detachIssue, isOutside } from './lifecycle.ts'
 import { issueIdSource } from '../../lib/issueFields.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { Issue } from '../../../../shared/index.ts'
@@ -113,4 +113,9 @@ test('a new label or project whose id is taken gets the next number, like teams'
   assert.equal(labelId('Q1 launch', [{ id: 'q1-launch' }, { id: 'q1-launch-2' }]), 'q1-launch-3')
   assert.equal(projectId('', [{ id: 'project' }]), 'project-2')
   assert.equal(labelId('', [{ id: 'label' }]), 'label-2')
+})
+
+test('an item or a comment from a channel counts as someone else’s, unless the server says it is not', () => {
+  const source = { kind: 'email' }
+  assert.deepEqual([{}, { outside: true }, { source }, { source, outside: false }, { outside: false }].map(isOutside), [false, true, true, false, false])
 })

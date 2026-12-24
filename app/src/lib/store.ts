@@ -45,6 +45,7 @@ type AgentPanel = {
 
 type IssueDraft = {
   team: string
+  outside?: true
   status: string
   priority: string
   assignee: string | null
