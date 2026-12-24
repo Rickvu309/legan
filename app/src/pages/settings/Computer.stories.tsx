@@ -190,7 +190,7 @@ export const ComputerNoRepositories: Story = {
   name: 'One computer, no repositories',
   play: async ({ canvasElement }) => {
     const repos = await region(canvasElement, 'Repositories')
-    await expect(repos.getByText('Add your first repository. Run this in its folder on Studio Mac:')).toBeVisible()
+    await expect(repos.getByText(/^Add your first repository\. Run this in its folder on Studio Mac, with your own commands\./)).toBeVisible()
     await expect(rowOf(await region(canvasElement, 'What it can run'), 'Run commands')).toHaveTextContent('Not known yet')
     const sharing = await region(canvasElement, 'Use its accounts from your other computers')
     await expect(sharing.getByText('Not shared')).toBeVisible()

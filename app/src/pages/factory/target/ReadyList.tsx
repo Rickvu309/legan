@@ -7,7 +7,7 @@ import type { FixAction } from './target.ts'
 import './ready.css'
 
 const MARKS: Record<RowState, { icon: string; words: string }> = {
-  good: { icon: 'facTests', words: 'Passed' },
+  good: { icon: 'facTests', words: 'Set up' },
   fix: { icon: 'alert', words: 'To fix' },
   advice: { icon: 'alert', words: 'Not needed to build' },
   unknown: { icon: 'help', words: '' },

@@ -753,10 +753,12 @@ export const SCENARIOS = {
     what: 'an agent too old to build with is refused with what to do',
     async run(w) {
       setMode(w.bench.computers.build.home, 'claude', 'outdated')
-      const { attempt } = await built(w, 'good')
-      assert.equal(attempt.state, 'failed')
-      assert.match(attempt.error, /2\.1\.320.*2\.1\.341/)
-      return `${attempt.reason}: "${attempt.error}"`
+      const target = await w.connect('build')
+      const { code, message } = refused(await w.press(await w.order('good'), target), 409)
+      assert.equal(code, 'agent_outdated')
+      assert.match(message, /too old to build/)
+      assert.equal(w.agentCalls('build').length, 0, 'no agent ran')
+      return `"${message}"`
     },
   },
   'no-secrets': {
