@@ -309,7 +309,7 @@ const shownEnd = text => text.length <= MAX_SHOWN ? text : `…${text.slice(-MAX
 async function install(commit, place, kept, context) {
   const { repo, home, signal, checkMs, contained, secrets = [] } = context
   const log = join(place.dir, 'out/install.log')
-  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => runCheck(contained(repo.install, sandboxOf(place, home, true)), { log, timeout: checkMs, signal, clean: cleaner(place, secrets) }), passed)
+  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => runCheck(contained(repo.install, sandboxOf(place, home, true)), { log, timeout: checkMs, signal, clean: cleaner(place, secrets), say: context.log }), passed)
   signal.throwIfAborted()
   if (status !== 'passed') {
     const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
@@ -418,7 +418,7 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
     if (timeout <= 0) throw new Error(TOO_LONG)
     if (index) await place.putBack(commit, { ignored: false })
     const log = join(place.dir, `out/${prefix}-${index + 1}.log`)
-    const { needs, unsaved, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => runCheck(contained(command, sandboxOf(place, home, online)), { log, timeout, signal, clean: cleaner(place, secrets) }), okOf)
+    const { needs, unsaved, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => runCheck(contained(command, sandboxOf(place, home, online)), { log, timeout, signal, clean: cleaner(place, secrets), say: context.log }), okOf)
     signal.throwIfAborted()
     if (outcome.status === 'timed_out' && timeout < checkMs) throw new Error(TOO_LONG)
     left -= outcome.durationMs ?? 0

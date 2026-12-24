@@ -70,3 +70,27 @@ export async function eventually(check, label, ms = WIDE) {
 export const types = events => events.map(e => e.type)
 
 export const rememberAccounts = ({ commands, home }) => watchAccounts({ commands, home }).check()
+
+export function killsMiss(t, { always = false } = {}) {
+  const real = process.kill.bind(process)
+  const groups = new Map()
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid >= 0 || signal !== 'SIGKILL') return real(pid, signal)
+    const group = groups.get(pid) ?? { sent: 0, gone: false, afterGone: 0 }
+    groups.set(pid, group)
+    group.sent++
+    if (group.gone) group.afterGone++
+    if (always) return true
+    try {
+      return real(group.sent === 1 ? -pid : pid, signal)
+    } catch (error) {
+      group.gone ||= error.code === 'ESRCH'
+      throw error
+    }
+  })
+  const left = () => [...groups.keys()].filter(pid => {
+    try { return real(pid, 0) } catch (error) { return error.code !== 'ESRCH' }
+  })
+  t.after(() => { for (const pid of left()) real(pid, 'SIGKILL') })
+  return { left, late: () => [...groups.values()].some(group => group.afterGone > 0) }
+}

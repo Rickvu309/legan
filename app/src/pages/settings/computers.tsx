@@ -16,7 +16,7 @@ import './computer.css'
 
 const NONE: ComputerRecord[] = []
 const NO_MODEL = undefined as unknown as string
-const fieldPick: Pick<ComponentProps<typeof Select>, 'variant' | 'align'> = { variant: 'field', align: 'end' }
+export const fieldPick: Pick<ComponentProps<typeof Select>, 'variant' | 'align'> = { variant: 'field', align: 'end' }
 
 export function ComputerRows() {
   const list = useStore(s => s.computers) ?? NONE

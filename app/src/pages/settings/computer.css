@@ -93,3 +93,9 @@
   .pc-account .setlist-control { order: 1; }
   .pc-account .setlist-note { order: 2; flex: 1 1 100%; min-width: 0; padding-inline-start: var(--space-10); }
 }
+.pc-goes .setlist-control { flex-wrap: wrap; flex-shrink: 1; max-width: 60%; }
+.pc-goes .sel { max-width: 240px; }
+@container settings-card (max-width: 400px) {
+  .pc-goes .setlist-control { flex-basis: 100%; max-width: 100%; }
+  .pc-goes .sel { max-width: 100%; }
+}

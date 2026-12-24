@@ -1,0 +1,40 @@
+import type { SourcePick } from '../../../../shared/index.ts'
+import type { AppState } from '../../lib/store.ts'
+import { useStore } from '../../lib/store.ts'
+import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
+import { pendingOf, pendingStarts } from './pendingWork.ts'
+import type { Start } from './pendingWork.ts'
+import { REPLY_REASON, replyInFlight, usePendingReply } from './replies.ts'
+
+type State = Pick<AppState, 'agentSessions' | 'pendingWork' | 'stoppedWork' | 'composerDrafts'>
+
+const issueOf = (start: Start) => (start.input as { issueId?: string | null }).issueId
+const failed = (start: Start) => !!start.error || (!!start.unsent && !start.elsewhere)
+
+function startOn(state: State, issueId: string): [string, Start] | null {
+  return Object.entries(pendingStarts(state)).find(([id, start]) => issueOf(start) === issueId && !state.agentSessions.some(session => session.id === id)) ?? null
+}
+
+export function heldStart(state: State, issueId: string): [string, Start] | null {
+  const found = startOn(state, issueId)
+  return found && (failed(found[1]) || found[1].stoppedAt) ? found : null
+}
+
+type Ask = { message?: string | null | undefined; tool?: { id: string; template?: string } | null | undefined; files?: unknown[] | undefined; sources?: string[] | undefined; pick?: SourcePick | null | undefined }
+
+export function sameWork(before: Ask, next: Ask): boolean {
+  const [a, b] = [before, next].map(({ message, tool, files = [], sources = [], pick }) => JSON.stringify([message, tool?.id, tool?.template, files, sources, pick && Object.entries(pick).toSorted()]))
+  return a === b
+}
+
+export function useIssueWork(issueId: string): { id: string | null; busy: boolean; refused: string | null } {
+  const session = useStore(s => s.agentSessions.find(x => x.issue === issueId))
+  const startId = useStore(s => startOn(s, issueId)?.[0] ?? null)
+  const start = useStore(s => (startId ? pendingOf(s, startId) : null))
+  const reply = usePendingReply(session)
+  const id = session?.id ?? startId
+  const going = !!start && !failed(start) && !start.stoppedAt
+  const refused = start && failed(start) ? (start.input as { tool?: object }).tool ? start.error ?? '' : null
+    : reply?.state === 'failed' && reply.with?.tool ? reply.note ?? REPLY_REASON[reply.reason as keyof typeof REPLY_REASON] ?? REPLY_REASON.problem : null
+  return { id, busy: going || isLive(session && latestRun(session)) || replyInFlight(session, reply), refused }
+}

@@ -10,6 +10,7 @@ import { deliver, gitHubSignIn } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
+import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
@@ -329,7 +330,7 @@ export function createRunner({
     let open = null
     const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
     const event = await deliver(run.job, {
-      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, signal: run.work.signal,
+      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
       onStep(label) {
         finish(true)
         open = { id: `deliver-${++steps}`, tool: 'Legan', label, detail: '' }
@@ -798,7 +799,7 @@ export function createRunner({
   }
 
   async function learnGitHub() {
-    gitHub = await gitHubSignIn({ commands, signal: lifetime.signal }).catch(() => null)
+    gitHub = await gitHubSignIn({ commands, signal: lifetime.signal, log }).catch(() => null)
     refreshPoll()
   }
 
@@ -984,6 +985,7 @@ export function createRunner({
       await recover()
       await forgetSources(home.sources, endAgent)
       watchForWake()
+      void sendHubUsage({ home, api, log, signal: lifetime.signal })
       loop().catch(failed)
       return done
     },

@@ -43,7 +43,7 @@ test('/now and /stop are answered by code and make no item, and /stop ends work 
   await write('/NOW@Bot7000123456')
   await postUpdate(s, privateMessage(an, { text: '/NOW@Bot7000123456' }, id))
   await settleAll(s)
-  assert.deepEqual(texts(s).slice(1), ['Needs you\n• ABC-12 Client memo [Click]([link]: Answer the question\n\nWorking\n• ABC-14 Q4 deck'])
+  assert.deepEqual(texts(s).slice(1), ['Needs you\n• ABC-12 Client memo Click: Answer the question\n\nWorking\n• ABC-14 Q4 deck'])
 
   await write('/stop')
   assert.equal(texts(s)[2], 'Stopped:\n• ISS-2 Make a plan\n• ISS-1 Write a memo')
