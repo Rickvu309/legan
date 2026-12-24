@@ -283,12 +283,34 @@ test('split: signing in leads to the page that offers the apps at legan.app, and
   for (const [app, origin] of [['task', TASK], ['factory', FACTORY]]) assert.deepEqual(await end(origin + '/', { [SITE]: 'new-site' }), [hubLogin(app), 'login'])
 })
 
+const CLOSED = ['https://router.legan.app', 'https://bot.legan.app']
+
+test('an app page may ask a product that opens while it is open, and nothing else names that address before', async () => {
+  for (const page of [TASK + '/acme/issues', FACTORY + '/acme/factory']) {
+    const res = await ask(page, { cookie: 'site-token', env: settings('split') })
+    const policy = Object.fromEntries(res.headers.get('content-security-policy').split('; ').map(part => [part.split(' ')[0], part.split(' ').slice(1)]))
+    assert.deepEqual(policy['frame-src'].slice(-2), CLOSED, page)
+    for (const [name, sources] of Object.entries(policy)) if (name !== 'frame-src') assert.deepEqual(sources.filter(source => CLOSED.includes(source)), [], name)
+    const text = await res.text()
+    for (const address of CLOSED) assert.equal(text.includes(address), false)
+  }
+  for (const origin of ALL) {
+    const kept = await ask(origin + '/kept', { env: settings('split') })
+    const said = JSON.stringify([...kept.headers]) + await kept.text()
+    for (const address of CLOSED) assert.equal(said.includes(address), false, `${origin}/kept`)
+  }
+  for (const state of STATES.filter(state => state !== 'split')) for (const page of [TASK + '/acme/issues', SITE + '/acme/issues']) for (const address of CLOSED) {
+    assert.equal(JSON.stringify([...(await ask(page, { cookie: 'site-token', env: settings(state) })).headers]).includes(address), false, `${page}, ${state}`)
+  }
+  assert.ok(!(await ask(TASK + '/acme/issues', { cookie: 'site-token', env: settings('split') })).headers.get('content-security-policy').includes(OFFICE), 'office. is asked only from ready on')
+})
+
 test('split: every app page and the page that offers the apps say where each app lives, the apps alone name the addresses their text may be at, and no other state says it', async () => {
   const tag = `<meta name="legan-places" content="task=${TASK} factory=${FACTORY}">\n`
   for (const [page, body, others] of [[FACTORY + '/acme/factory', SHELL, `${SITE} ${TASK}`], [TASK + '/acme/issues', SHELL, SITE], [TASK + '/acme', SHELL, SITE], [SITE + '/acme', CHOOSE, null]]) {
     const res = await ask(page, { cookie: 'site-token', env: settings('split') })
     assert.equal(await res.text(), body.replace('</head>', (others ? `<meta name="legan-other-address" content="${others}">\n` : '') + tag + '</head>'), page)
-    const framed = ALL.filter(origin => origin !== new URL(page).origin).join(' ')
+    const framed = [...ALL.filter(origin => origin !== new URL(page).origin), ...CLOSED].join(' ')
     assert.equal(res.headers.get('content-security-policy'), others ? `${APP_CSP}; frame-src 'self' ${framed}` : APP_CSP, 'each app asks the other one before a logout')
     assert.equal(res.headers.get('x-robots-tag'), 'noindex')
     assert.match(res.headers.get('cache-control'), /no-store/)
@@ -435,7 +457,7 @@ test('going back sends everyone to task. again, and the text left at office. is 
   assert.equal(roleOf(FACTORY, 'split', next('back')).textAt, `${SITE} ${TASK} ${OFFICE}`)
   for (const path of ['/', '/acme/issue/LEG-1?tab=a', '/login']) assert.equal((await ask(OFFICE + path, { env })).headers.get('location'), TASK + path)
   const shell = await ask(TASK + '/acme/issues', { cookie: 'task-token', env })
-  assert.ok(shell.headers.get('content-security-policy').endsWith(`frame-src 'self' ${SITE} ${FACTORY} ${OFFICE}`))
+  assert.ok(shell.headers.get('content-security-policy').endsWith(`frame-src 'self' ${[SITE, FACTORY, OFFICE, ...CLOSED].join(' ')}`))
   assert.equal((await ask(OFFICE + '/kept', { env })).status, 200)
   assert.equal((await ask(OFFICE + UNSENT_PAGE, { env })).status, 200)
 })

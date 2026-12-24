@@ -1,7 +1,7 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt } from './addresses.js'
+import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet } from './addresses.js'
 import { handleEmail } from './email.js'
 import { AN_HOUR, APP_HEADERS, IMMUTABLE, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
@@ -380,7 +380,7 @@ async function shell(request, env, url, at) {
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const [, first, ...rest] = url.pathname.split('/')
   const path = isWorkspace(first) ? '/' + rest.join('/') : '/'
-  const headers = { ...(at.textAt ? appHeadersFraming(at.app ? at.others.join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
+  const headers = { ...(at.textAt ? appHeadersFraming(at.app ? [...at.others, ...notOpenYet(env)].join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
   const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.places && placesTag(at.places)]
   return withPreloads(page, headers, path, tags.filter(Boolean).map(tag => tag + '\n').join(''))
 }
