@@ -231,8 +231,8 @@ const asks = (text: string, answers: [string, string], more: object = {}) => ent
 
 export const AsksFirst: Story = {
   ...show(() => ({ ...scripted({ entries: [
-    asks('Still want these answered?', ['Yes', 'No'], { at: at(8, 0), reason: 'still_wanted', expiresAt: at(9, 0).toISOString() }),
-    asks('Still want these answered?', ['Yes', 'No'], { at: at(8, 30), reason: 'still_wanted', answer: 'e-other-words', answeredAt: at(8, 40).toISOString() }),
+    asks('Still want these answered? Answer yes or no.', ['Yes', 'No'], { at: at(8, 0), reason: 'still_wanted', expiresAt: at(9, 0).toISOString() }),
+    asks('Still want these answered? Answer yes or no.', ['Yes', 'No'], { at: at(8, 30), reason: 'still_wanted', answer: 'e-other-words', answeredAt: at(8, 40).toISOString() }),
     entry({ at: at(10, 29), author: 'person', text: 'Read Mira’s mail and add what she asks for to the agenda.' }),
     asks('Start “Read Mira’s mail and add what she asks for to the agenda.”?\n\nI ask because I read text from someone else first. Answer yes or no.', ['Do it', 'Leave it']),
     entry({ at: at(10, 31), kind: 'notice', subkind: 'finished', text: 'The name tags are ready.' }),

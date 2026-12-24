@@ -226,6 +226,8 @@ const UNHEARD_WAIT_MS = 1000
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
 const FINAL = new Set<RunState>(['done', 'failed', 'stopped', 'waiting_input'])
+const ENDED_UNDONE = new Set<RunState>(['failed', 'lost', 'stopped'])
+const ITEM_CLOSED = new Set(['done', 'canceled', 'duplicate'])
 const isOver = (row: Pick<RunRow, 'state' | 'turn'>): boolean => FINAL.has(row.state) || (row.turn !== null && row.state === 'lost')
 const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
 const AGENT_SESSION = /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/
@@ -263,6 +265,8 @@ export function folderFor(sessionId: string): string {
 const notYourSource = () => new HttpError(403, 'not_your_source', NOT_YOUR_SOURCE)
 const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const noTool = () => new HttpError(422, 'tool_unknown', 'Legan can’t start this tool. Describe what you need in a message instead.')
+const superseded = () => new HttpError(409, 'run_superseded', 'A newer run has started here since. Answer or run that one instead.')
+const movedOn = () => new HttpError(409, 'work_moved_on', 'This work has moved on since, so it was not started again.')
 const busy = () => new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
 const leaseLost = () => new HttpError(409, 'lease_lost', 'This run is no longer yours to report on. Stop the agent.')
 
@@ -865,6 +869,7 @@ export type QueueInput = {
   retry: boolean
   previous: RunId | null
   repeats?: RunId
+  unlessMoved?: boolean
   factory: FactoryPlace | null
   chat: boolean
   tool: RunTool | null
@@ -1415,6 +1420,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { isPrivate: gathered.isPrivate, factory: gathered.factory, ...(await judge(accountId, gathered, inputs)) }
   }
 
+  async function stillToDo(tx: Tx, run: RunRow): Promise<void> {
+    if (!ENDED_UNDONE.has(run.state)) throw movedOn()
+    if (!run.issue_id) return
+    const issue = await records.issue(run.account_id, run.issue_id, { tx })
+    if (!issue || ITEM_CLOSED.has(String(issue.status))) throw movedOn()
+    const newer = await tx.query('select 1 from runs_runs where account_id = $1 and issue_id = $2 and turn is null and n > (select n from runs_runs where id = $3) and not (state = any($4)) limit 1', [run.account_id, run.issue_id, run.id, [...ENDED_UNDONE]])
+    if (newer.rowCount) throw superseded()
+  }
+
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
     for (let tries = 0; tries < QUEUE_TRIES; tries++) {
       const run = await queueOnce(accountId, input)
@@ -1460,10 +1474,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (repeat) return view(repeat)
       const off = factory && (await machines.switchedOff(tx, accountId))
       if (off) throw new HttpError(403, off.reason, off.error)
-      const latest = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, input.sessionId])
+      const latest = await latestOf(tx, accountId, input.sessionId, input.unlessMoved)
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
-      if (input.previous && latest?.id !== input.previous) throw new HttpError(409, 'run_superseded', 'A newer run has started here since. Answer or run that one instead.')
+      if (input.previous && latest?.id !== input.previous) throw superseded()
+      if (input.unlessMoved && latest) await stillToDo(tx, latest)
       if (latest && LIVE.includes(latest.state)) throw busy()
       if (latest?.id !== earlier.at(-1)?.id) return null
       if (input.tool && !rules.toolCheck) throw noTool()

@@ -3,6 +3,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { addressesIn, isUnder, withoutAddresses } from './addresses.ts'
+import type { Buttons, Decide, Decided, Question } from './buttons.ts'
 import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
 import { answer, couldBeSeen, lockConversation, saidLater } from './entries.ts'
@@ -43,6 +44,7 @@ type Heard = { id: string; channel: string; at: Date; writtenAt: Date | null; te
 export type Turns = {
   hear(tx: Tx, accountId: AccountId, message: Heard): Promise<void>
   waitLonger(tx: Tx, accountId: AccountId, at: Date): Promise<void>
+  decide: Decide
   look(): Promise<number>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
@@ -54,7 +56,7 @@ export type Turns = {
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
 
-export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
+export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
 
 const NO = /^(no|nope|no thanks?|no,? thank you|không|khong|ko|thôi|thoi|không cần)[\s.!]*$/iu
 const YES = /^(yes|yes,? please|yep|yeah|ok|okay|sure|please do|có|co|vâng|vang|dạ|ừ|được)[\s.!]*$/iu
@@ -70,7 +72,7 @@ async function stillWaiting(tx: Tx, turnId: string): Promise<boolean> {
   return (await tx.query("select 1 from bot_turns where id = $1 and state = 'waiting' and held_by is null for update", [turnId])).rowCount === 1
 }
 
-export function createTurns({ platform, records, documents, names, steps, computers, voice, isOn, thinking, needs, typing, over }: TurnDeps): Turns {
+export function createTurns({ platform, records, documents, names, steps, buttons, computers, voice, isOn, thinking, needs, typing, over }: TurnDeps): Turns {
   const { db, clock, log } = platform
 
   async function waitingTurn(tx: Tx, accountId: AccountId, channel: string, at: Date, quietAt: Date): Promise<string> {
@@ -93,22 +95,24 @@ export function createTurns({ platform, records, documents, names, steps, comput
     if (rows[0]) await over(tx, rows[0].account_id)
   }
 
+  async function letGo(tx: Tx, accountId: AccountId, message: Pick<Heard, 'id' | 'channel' | 'at'>, held: { id: string; held_by: string }, given: string | null): Promise<void> {
+    await buttons.settle(tx, accountId, held.held_by, given)
+    if (given === 'no') {
+      await end(tx, held.id, 'stopped')
+      await voice.say(tx, accountId, { key: `turn:${held.id}:left`, channel: message.channel, text: 'All right, I’ll leave them.', belongsTo: message.id, ownOnly: true })
+      return
+    }
+    await tx.query('update bot_turns set held_by = null, first_at = $2, look_at = $2, channel = $3 where id = $1', [held.id, message.at, message.channel])
+  }
+
   async function release(tx: Tx, accountId: AccountId, message: Heard): Promise<boolean> {
     const { rows } = await tx.query<{ id: string; held_by: string }>("select id, held_by from bot_turns where account_id = $1 and state = 'waiting' and held_by is not null for update", [accountId])
     const held = rows[0]
     if (!held) return false
-    return letGo(tx, accountId, message, held, (await couldBeSeen(tx, held.held_by, message)) ? givenIn(message) : null)
-  }
-
-  async function letGo(tx: Tx, accountId: AccountId, message: Heard, held: { id: string; held_by: string }, given: 'yes' | 'no' | null): Promise<boolean> {
+    const given = (await couldBeSeen(tx, held.held_by, message)) ? givenIn(message) : null
     await answer(tx, accountId, held.held_by, given ?? message.id, message.at)
-    if (given === 'no') {
-      await end(tx, held.id, 'stopped')
-      await voice.say(tx, accountId, { key: `turn:${held.id}:left`, channel: message.channel, text: 'All right, I’ll leave them.', belongsTo: message.id, ownOnly: true })
-      return true
-    }
-    await tx.query('update bot_turns set held_by = null, first_at = $2, look_at = $2, channel = $3 where id = $1', [held.id, message.at, message.channel])
-    return given === 'yes'
+    await letGo(tx, accountId, message, held, given)
+    return given !== null
   }
 
   async function sayOf(tx: Tx, turn: Pick<Waiting, 'id' | 'account_id' | 'channel'>, what: string, text: string, { asks, origin = 'legan', ownOnly = true }: { asks?: { reason: string; expiresAt: Date }; origin?: 'legan' | 'outside'; ownOnly?: boolean } = {}): Promise<string | null> {
@@ -169,7 +173,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
     if (await saysWait(turn, await mind.waits(accountId), now)) return
     if (now >= after(turn.first_at, DAY)) {
       return inTurn(turn, async tx => {
-        const question = await sayOf(tx, turn, `wanted:${now.getTime()}`, 'Still want these answered?', { asks: { reason: 'still_wanted', expiresAt: after(now, 7 * DAY) } })
+        const question = await sayOf(tx, turn, `wanted:${now.getTime()}`, 'Still want these answered? Answer yes or no.', { asks: { reason: 'still_wanted', expiresAt: after(now, 7 * DAY) } })
         if (question) await tx.query('update bot_turns set held_by = $2 where id = $1', [turn.id, question])
         else await end(tx, turn.id, 'stopped')
       })
@@ -219,6 +223,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
     const question = await openQuestion(tx, accountId)
     if (!question) return []
     await answer(tx, accountId, question.id, question.reason === 'step' ? 'no' : by, clock.now())
+    if (question.reason === 'step') await buttons.settle(tx, accountId, question.id, null)
     await steps.drop(tx, accountId, question.turn)
     return atHand(tx, question.turn)
   }
@@ -233,22 +238,35 @@ export function createTurns({ platform, records, documents, names, steps, comput
       [question.id, accountId, message.channel],
     )
     if (rowCount || !(await answer(tx, accountId, question.id, given, message.at)).taken) return false
+    await buttons.settle(tx, accountId, question.id, given)
     await steps.decide(tx, accountId, message, question.turn, given === 'yes')
     return true
   }
 
-  async function press(tx: Tx, accountId: AccountId, message: Heard, { to, is }: Pressed): Promise<void> {
-    const { rows } = await tx.query<{ reason: string; turn: string; expired: boolean }>(
-      "select reason, split_part(key, ':', 2) as turn, expires_at <= $3 as expired from bot_entries where account_id = $1 and id = $2 and kind = 'question' and reason in ('step', 'still_wanted') and answered_at is null",
-      [accountId, to, message.at],
-    )
-    const question = rows[0]
-    if (question?.reason === 'step' && (await answer(tx, accountId, to, is, message.at)).taken) return steps.decide(tx, accountId, message, question.turn, is === 'yes')
-    if (question?.reason === 'still_wanted' && !question.expired) {
-      const held = await tx.query<{ id: string; held_by: string }>("select id, held_by from bot_turns where account_id = $1 and state = 'waiting' and held_by = $2 for update", [accountId, to])
-      if (held.rows[0]) return void (await letGo(tx, accountId, message, held.rows[0], is))
+  async function choose(tx: Tx, accountId: AccountId, question: Pick<Question, 'id' | 'reason' | 'turn'>, given: string, message: Pick<Heard, 'id' | 'channel' | 'at'>): Promise<Decided> {
+    await lockConversation(tx, accountId)
+    const { rows } = await tx.query<{ id: string; held_by: string }>("select id, held_by from bot_turns where account_id = $1 and state = 'waiting' and held_by = $2 for update", [accountId, question.id])
+    const held = rows[0]
+    const step = question.reason === 'step'
+    if (!step && !held) return 'closed'
+    const taken = await answer(tx, accountId, question.id, given, message.at)
+    if (!taken.taken) {
+      if (taken.why !== 'expired') return 'closed'
+      await buttons.settle(tx, accountId, question.id, null)
+      return 'expired'
     }
-    await voice.say(tx, accountId, { key: `pressed:${message.id}`, channel: message.channel, text: question?.expired ? QUESTION_EXPIRED : QUESTION_CLOSED, belongsTo: message.id, ownOnly: true })
+    if (held) await letGo(tx, accountId, message, held, given)
+    else {
+      await buttons.settle(tx, accountId, question.id, given)
+      await steps.decide(tx, accountId, message, question.turn, given === 'yes')
+    }
+    return 'taken'
+  }
+
+  async function press(tx: Tx, accountId: AccountId, message: Heard, { to, is }: Pressed): Promise<void> {
+    const { rows } = await tx.query<Pick<Question, 'id' | 'reason' | 'turn'>>("select id, reason, split_part(key, ':', 2) as turn from bot_entries where account_id = $1 and id = $2 and kind = 'question'", [accountId, to])
+    const outcome = rows[0] ? await choose(tx, accountId, rows[0], is, message) : 'closed'
+    if (outcome !== 'taken') await voice.say(tx, accountId, { key: `pressed:${message.id}`, channel: message.channel, text: outcome === 'expired' ? QUESTION_EXPIRED : QUESTION_CLOSED, belongsTo: message.id, ownOnly: true })
   }
 
   async function clean(tx: Tx, accountId: AccountId, text: string): Promise<string> {
@@ -296,6 +314,8 @@ export function createTurns({ platform, records, documents, names, steps, comput
         [accountId, at, WAIT.quiet, WAIT.longest],
       )
     },
+
+    decide: (tx, accountId, question, given) => choose(tx, accountId, question, given, { id: question.id, channel: question.channel, at: clock.now() }),
 
     async look() {
       await letExpire()
@@ -375,14 +395,16 @@ export function createTurns({ platform, records, documents, names, steps, comput
 
     async close(tx, accountId) {
       await lockConversation(tx, accountId)
-      const { rows } = await tx.query<{ id: string }>("select id from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
-      for (const { id } of rows) {
+      const { rows } = await tx.query<{ id: string; held_by: string | null }>("select id, held_by from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
+      for (const { id, held_by: heldBy } of rows) {
+        if (heldBy) await buttons.settle(tx, accountId, heldBy, null)
         await end(tx, id, 'stopped')
         await steps.drop(tx, accountId, id)
       }
       const question = await openQuestion(tx, accountId)
       if (question?.reason !== 'step') return { turns: rows.map(row => row.id), dropped: [] }
       await answer(tx, accountId, question.id, 'no', clock.now())
+      await buttons.settle(tx, accountId, question.id, null)
       return { turns: rows.map(row => row.id), dropped: await steps.drop(tx, accountId, question.turn) }
     },
 

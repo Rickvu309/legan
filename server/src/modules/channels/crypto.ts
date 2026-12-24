@@ -52,6 +52,8 @@ export function unseal(key: Uint8Array, sealed: Uint8Array, context: string): st
   return Buffer.concat([decipher.update(all.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]).toString('utf8')
 }
 
+export const hookSecret = (key: Uint8Array, hookId: string): string => createHmac('sha256', key).update(`telegram-hook:${hookId}`).digest('base64url')
+
 export function startCode(key: Uint8Array, hookId: string): string {
   return createHmac('sha256', key).update(`telegram-start:${hookId}`).digest().subarray(0, 16).toString('base64url')
 }
