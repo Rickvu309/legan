@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util'
-import { FACTORY_LINK, NEVER_REDIRECT, OLD_LINK, answerOf, hostOf, isRedirect, isSettled, isSplit, isUsed, keptProblem, moveLine, pageProblem, readMove, readSaves, refusedLine } from './ops/release/address.mjs'
+import { FACTORY_LINK, NEVER_REDIRECT, OLD_LINK, answerOf, hostOf, isRedirect, isSettled, isSplit, isUsed, keptProblem, moveLine, pageProblem, readMove, readSaves, refusedLine, signInProblem } from './ops/release/address.mjs'
 import { ask } from './ops/release/platform.mjs'
 
 const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--task <second site origin>] [--factory <third site origin>] [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
@@ -83,11 +83,16 @@ export async function smoke({ site, origin = site, task = null, factory = null, 
       return `${moveLine(found)}: ${found.state === 'split' ? `${OLD_LINK} goes to ${hostOf(task)}, ${FACTORY_LINK} to ${hostOf(factory)}, and /login stays` : `${hostOf(site)}/login and ${OLD_LINK} ${found.state === 'on' ? `go to ${hostOf(task)}` : 'stay'}`}`
     })
     const from = results.length
-    await check('task page', async () => {
-      const problem = await pageProblem(task, true, { timeout })
-      if (problem) throw new Error(`${hostOf(task)}${problem.path} answered ${answerOf(problem.res)}: expected / to go to its own /login, and /login to be a page`)
-      return '/ goes to /login, 200 text/html'
-    })
+    const appPage = async (own, app) => {
+      const problem = await pageProblem(own, true, { timeout })
+      if (problem) throw new Error(`${hostOf(own)}${problem.path} answered ${answerOf(problem.res)}: expected / to go to its own /login, and /login to be a page or to hand over to the one sign-in with /login?here a page`)
+      if (found.state !== 'split') return '/ goes to /login, 200 text/html'
+      const end = `${site}/login?app=${app}`
+      const lost = await signInProblem(own, end, { timeout })
+      if (lost) throw new Error(`${hostOf(own)}/login ended at ${lost.at}, which answered ${answerOf(lost.res)}: expected it to end on the page ${end}, the one sign-in`)
+      return `/ goes to /login, which ends on the one sign-in at ${hostOf(site)}/login?app=${app}`
+    }
+    await check('task page', () => appPage(task, 'task'))
     if (siteVersion) await check('task version', () => stamped(task))
     await check('task health', () => health(task))
     await check('task saves', () => saves(task, task))
@@ -107,9 +112,10 @@ export async function smoke({ site, origin = site, task = null, factory = null, 
       const split = isSplit(found.state)
       const start = results.length
       await check('factory page', async () => {
-        const problem = await pageProblem(factory, true, { timeout, ...(!split && { sendsTo: task }) })
-        if (problem) throw new Error(`${hostOf(factory)}${problem.path} answered ${answerOf(problem.res)}: expected ${split ? '/ to go to its own /login, and /login to be a page' : `/ to go to ${hostOf(task)} until the split`}`)
-        return split ? '/ goes to /login, 200 text/html' : `/ goes to ${hostOf(task)} until the split`
+        if (split) return appPage(factory, 'factory')
+        const problem = await pageProblem(factory, true, { timeout, sendsTo: task })
+        if (problem) throw new Error(`${hostOf(factory)}${problem.path} answered ${answerOf(problem.res)}: expected / to go to ${hostOf(task)} until the split`)
+        return `/ goes to ${hostOf(task)} until the split`
       })
       if (siteVersion) await check('factory version', () => stamped(factory))
       await check('factory health', () => health(factory))

@@ -122,8 +122,11 @@ const body = req => new Promise(resolve => {
   req.on('end', () => resolve(text ? JSON.parse(text) : {}))
 })
 
+const HANDS_OVER = '/api/auth/handover/begin'
+const ISSUES = '/api/auth/handover/issue'
+
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -160,7 +163,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
   const serve = place => async (req, res) => {
     const second = place === 'task'
     const third = place === 'factory'
-    const path = new URL(req.url, 'http://site').pathname
+    const { pathname: path, searchParams: asked } = new URL(req.url, 'http://site')
     if ((second && !state.taskUp) || (third && !state.factoryUp) || (!second && !third && !state.siteUp && !path.startsWith('/__control/'))) return req.socket.destroy()
     if (state.redirects.includes(path)) {
       res.writeHead(302, { location: origins.task + req.url })
@@ -235,6 +238,16 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
       const used = now !== 'never'
       res.writeHead(used ? 200 : 404, { 'content-type': 'text/html', ...(used ? { 'content-security-policy': `default-src 'none'; frame-ancestors ${state.framedBy ?? (second ? origins.site : origins.task)}` } : {}) })
       return res.end()
+    }
+    if (now === 'split') {
+      const to = (second || third) && path === '/login' && !asked.has('here') ? HANDS_OVER
+        : (second || third) && path === HANDS_OVER ? (state.handsOver ? `${origins.site}${ISSUES}?app=${place}&challenge=c` : '/login?here')
+        : place === 'site' && path === ISSUES ? `/login?app=${asked.get('app')}`
+        : null
+      if (to) {
+        res.writeHead(302, { location: to })
+        return res.end()
+      }
     }
     const inFactory = /^\/[^/]+\/factory(\/|$)/.test(path)
     const lives = now !== 'split' ? (third || (place === 'site' && now === 'on') ? 'task' : place) : path === '/login' ? place : inFactory ? 'factory' : 'task'
