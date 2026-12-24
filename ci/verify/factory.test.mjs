@@ -173,7 +173,7 @@ test('the agent is new enough to build with, unless its version is set or it is 
   assert.equal(version(), '2.1.347 (Claude Code)')
   assert.equal(version({ STAND_IN_CLAUDE_VERSION: '2.1.341' }), '2.1.341 (Claude Code)')
   setMode(build.home, 'claude', 'outdated')
-  assert.equal(version(), '2.1.0 (Claude Code)')
+  assert.equal(version(), '2.1.320 (Claude Code)')
   assert.equal(last(agent(b, worktree(b).path, work('good'))).type, 'done')
 })
 

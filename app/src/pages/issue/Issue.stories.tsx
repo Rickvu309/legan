@@ -563,7 +563,7 @@ export const IssueNotFound: Story = {
 export const IssueNotFoundDark: Story = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
 
 const WORK_DOCS = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [] }
-const withWorkDocs = () => update(s => ({ computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer], documents: [
+const withWorkDocs = () => update(s => ({ computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer], documents: [
   { ...WORK_DOCS, id: 'summary-report', title: 'Summary report', project: 'q1-launch', issue: null },
   { ...WORK_DOCS, id: 'deck-notes', title: 'Deck notes', project: null, issue: 'ADV-87' },
   { ...WORK_DOCS, id: 'webinar-plan', title: 'Webinar plan', project: 'q1-webinar', issue: null },
@@ -598,7 +598,7 @@ const BUILD_FILES = [
   { fileId: 'file_story_quote', name: 'venue-quote.pdf', size: 20480, text: 'ok', lineCount: 12, truncated: false },
 ]
 const withBuildInputs = () => update(s => ({
-  computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] } as Computer],
+  computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer],
   projects: [...s.projects, { ...s.projects.find(p => p.id === 'q1-launch'), id: 'story-report', name: 'Launch report', resources: ['doc-story-voice'] } as Project],
   issues: s.issues.map(i => i.id === 'ADV-87' ? { ...i, project: 'story-report', files: BUILD_FILES } : i),
   documents: [

@@ -308,6 +308,9 @@ test('the arguments hold Claude Code to its folder, whatever the person’s own 
   assert.deepEqual(grants.commands, ['docker *'])
   assert.deepEqual(grants.paths, ['/data', '/data/shared', join(process.env.HOME, 'notes')])
   assert.equal(grants.tooWide, null)
+  assert.deepEqual([grants.added, grants.unheld], [['/data/shared'], null])
+  assert.equal(personalGrants({ permissions: { additionalDirectories: ['../docs'] } }).tooWide, '../docs')
+  assert.equal(personalGrants({ sandbox: { network: { allowUnixSockets: ['', '/var/run/docker.sock'] } } }).tooWide, '/var/run/docker.sock')
   assert.equal(personalGrants({ sandbox: { filesystem: { allowWrite: ['~'] } } }).tooWide, process.env.HOME)
   assert.equal(personalGrants({ sandbox: { network: { allowUnixSockets: ['/var/run/docker.sock'] } } }).tooWide, '/var/run/docker.sock')
 
