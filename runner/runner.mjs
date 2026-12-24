@@ -220,7 +220,7 @@ export function createRunner({
         if (!(error instanceof Unreachable) || lifetime.signal.aborted) throw error
         if (attempt === 0) log(`run ${run.id}: ${error.message} Trying again.`)
         if (run.sentAt !== sentAt) tries++
-        if (!run.built && tries > retryMs.length) throw error
+        if (tries > retryMs.length) throw error
         sentAt = run.sentAt
         await pause(retryMs[Math.min(attempt, retryMs.length - 1)], run.work.signal)
       }
