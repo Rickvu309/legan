@@ -560,10 +560,24 @@ export type TestResult = {
   by?: string
 }
 
+export type TestPlanItem = { case: string; command: string; expected: string; why?: string }
+
+export type TestAgentRun = {
+  run: string
+  state: 'queued' | 'planning' | 'running' | 'stopping' | 'ended' | 'stopped' | 'failed'
+  machineName: string
+  cases: string[]
+  plan: TestPlanItem[] | null
+  reason: string | null
+  startedAt: string
+  endedAt: string | null
+}
+
 export type TestRun = FactoryRecord & {
   cases: string[]
   attempt: string | null
   workOrder?: string | null
+  agentRun?: TestAgentRun | null
   completedAt: string | null
   completedBy?: string | null
 }
