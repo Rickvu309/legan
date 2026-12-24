@@ -83,12 +83,13 @@ function accountBlock({ state: { account, computer } }: Asked): Blocked | null {
 
 function accountRow(asked: Asked): ReadyRow {
   const { facts, choice, state: { account, computer } } = asked
-  if (!facts.accounts.length) return row('account', 'fix', 'None connected', fixOf(explain('no_accounts'), 'Sign in', null))
+  if (!facts.accounts.length && !account) return row('account', 'fix', 'None connected', fixOf(explain('no_accounts'), 'Sign in', null))
   if (!choice.account) return row('account', 'fix', 'Not chosen', { verb: 'Choose', does: 'choose_account' })
   const blocked = accountBlock(asked)
   const agent = AGENTS[account?.account.agent ?? 'claude'].label
   const home = account?.computer
   if (!blocked && computer?.blocked && account?.account.state === 'unknown') return row('account', 'waiting', `Waiting for ${home?.name}`)
+  if (!blocked && account?.address) return row('account', 'good', account.address.name)
   if (!blocked || SANDBOX.has(blocked.reason)) return row('account', 'good', `${agent} signed in${home && home.id !== computer?.computer.id ? ` on ${home.name}` : ''}`)
   const [value, verb] = ON_ACCOUNT[blocked.reason]?.(agent, home?.name ?? 'Its computer') ?? [blocked.short, 'How to fix']
   return row('account', 'fix', value, blocked.reason === 'account_removed' ? { verb, does: 'choose_account' } : fixOf(blocked, verb, account?.account.machine ?? null))

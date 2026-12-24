@@ -1,4 +1,5 @@
-import type { AgentAccount, AgentId, Computer, WorkAttempt, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AgentId, AiSource, Computer, WorkAttempt, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
+import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -8,7 +9,7 @@ type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machin
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'agent_settings' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused'
+  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'agent_settings' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
 
@@ -36,11 +37,11 @@ export type TargetNames = {
 
 export type Choice = { machine: string | null; account: string | null; model: string | null }
 
-export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
+export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; addresses?: readonly AiSource[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
 
 export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null }
 
-export type AccountOption = { account: AgentAccount; computer: Computer | null; blocked: Blocked | null; warning: string | null }
+export type AccountOption = { account: AgentAccount; computer: Computer | null; blocked: Blocked | null; warning: string | null; address?: { name: string; pays: string | null; model: string | null } }
 
 export type TargetState = {
   computer: ComputerOption | null
@@ -75,6 +76,8 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_disconnected: n => ({ says: `${agentName(n)} on ${n.accountComputer} isn’t connected to Legan.`, fix: { text: 'Connect it to use it for builds.', action: { does: 'connect', label: 'Connect account', at: `account:${n.agent}` } } }),
   account_unknown: n => ({ says: `${n.accountComputer} is offline, so Legan can’t check its ${agentName(n)} sign-in.`, fix: wake(n.accountComputer) }),
   account_removed: () => ({ says: 'The account you chose is no longer in Legan.', fix: { text: 'Choose another account.', action: CHOOSE.account } }),
+  address_blocked: n => ({ says: n.detail ?? 'The AI address you chose can’t be used now.', fix: { text: '', action: { does: 'open_computers', label: 'Open computer', at: 'source' }, also: CHOOSE.account } }),
+  address_removed: () => ({ says: 'The AI address you chose is no longer on your computers.', fix: { text: 'Choose another account, or add the address there again.', action: CHOOSE.account } }),
   proxy_version: n => ({ says: `${n.computer} and ${n.accountComputer} have different versions of Legan.`, fix: { text: 'Update the older one, then build again.', action: { does: 'open_computers', label: 'Open Computers', at: 'both' } } }),
   proxy_busy: n => ({ says: `${n.accountComputer} is running another build with this account.`, fix: { text: 'Wait for it, then build again.' } }),
   account_paused: n => ({ says: `${n.accountComputer} is paused, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open computer', at: 'take' } } }),
@@ -148,6 +151,19 @@ export function accountOptions({ computers, accounts, answer }: Facts, machine: 
   return usableFirst(options.sort((a, b) => Number(b.account.machine === machine) - Number(a.account.machine === machine)))
 }
 
+export function addressOptions({ computers, addresses = [], answer }: Facts, machine: string | null): AccountOption[] {
+  const chosen = answer?.computers.find(c => c.id === machine)
+  const listed = accountsOf({ computers, aiSources: addresses })
+  return usableFirst(addresses.flatMap(({ id, agent, name: label, source, model, machine: home }): AccountOption[] => {
+    const shown = listed.find(one => one.source === source)
+    const found = (chosen && !chosen.block ? chosen : answer)?.accounts[id]
+    if (!shown || (answer && !found)) return []
+    const blocked = found?.block ? explain('address_blocked', { detail: found.block.text }) : null
+    const account: AgentAccount = { id, machine: home, agent, source, label, method: 'address', plan: null, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
+    return [{ account, computer: shown.computer, blocked, warning: found?.warning ?? null, address: { name: shown.name, pays: shown.cost, model } }]
+  }))
+}
+
 const sendsTo = (computer: Computer, home: Computer | null): string | null => home && home.id !== computer.id
   ? `The prompt and a copy of the files go from ${computer.name} to ${home.name} over Tailscale, because the account is there.` : null
 
@@ -165,7 +181,7 @@ function whatBlocks(facts: Facts, repository: string | null, choice: Choice, com
   if (choice.machine && !computer) return explain('machine_revoked')
   if (!computers.length) return explain('no_computers')
   if (computer?.blocked) return computer.blocked
-  if (choice.account && !account) return explain('account_removed')
+  if (choice.account && !account) return explain(isAddress(choice.account) ? 'address_removed' : 'account_removed')
   if (account?.blocked) return account.blocked
   if (computers.every(c => c.blocked)) return explain('no_usable_computer', { count: computers.length })
   if (!accounts.length) return explain('no_accounts')
@@ -176,7 +192,7 @@ function whatBlocks(facts: Facts, repository: string | null, choice: Choice, com
 
 export function readTarget(facts: Facts, repository: string | null, choice: Choice): TargetState {
   const computers = computerOptions(facts, repository)
-  const accounts = accountOptions(facts, choice.machine)
+  const accounts = [...accountOptions(facts, choice.machine), ...addressOptions(facts, choice.machine)]
   const computer = computers.find(c => c.computer.id === choice.machine) ?? null
   const account = accounts.find(a => a.account.id === choice.account) ?? null
   const blocked = whatBlocks(facts, repository, choice, computers, accounts)
@@ -211,9 +227,17 @@ export function filledIn(facts: Facts, repository: string | null, choice: Choice
   return { machine, account, model: choice.account ? choice.model : null }
 }
 
+export function picked(facts: Facts, repository: string | null, choice: Choice, next: Partial<Choice>): Choice {
+  const agentOf = (id: string | null) => facts.accounts.find(a => a.id === id)?.agent
+  const now = { ...choice, ...next }
+  const changed = now.account !== choice.account
+  const otherModels = changed && (isAddress(now.account) || isAddress(choice.account) || agentOf(now.account) !== agentOf(choice.account))
+  return filledIn(facts, repository, otherModels ? { ...now, model: null } : now)
+}
+
 export function usualChoice(facts: Facts, repository: string | null, last: Choice | null): Choice {
   const usual = repository ? facts.answer?.usual : null
-  if (usual?.account) return usual
+  if (usual?.account) return isAddress(usual.account) ? { ...usual, model: null } : usual
   if (usual) return { ...usual, machine: usual.machine ?? filledIn(facts, repository, usual).machine }
   const machine = facts.computers.find(c => c.id === last?.machine)?.id ?? null
   const account = facts.accounts.find(a => a.id === last?.account)?.id ?? null
@@ -232,6 +256,7 @@ export type ModelOption = { value: string | null; name: string }
 export function modelOptions(option: AccountOption | null): ModelOption[] {
   if (!option) return []
   const { agent } = option.account
+  if (option.address) return [{ value: null, name: option.address.model ?? `${AGENTS[agent].label} default` }]
   const offered = modelsOf({ agents: recordAgents(option.computer) }, agent).filter(m => m.value !== 'default')
   return [{ value: null, name: `${AGENTS[agent].label} default` }, ...offered.map(m => ({ value: m.value, name: modelShortName(m.value) ?? m.label }))]
 }

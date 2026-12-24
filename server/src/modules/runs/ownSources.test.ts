@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AiSource } from '../../../../shared/index.ts'
+import type { AiSource, WorkTargets } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { account, AGENTS, bench, MARK, REPO, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
@@ -306,6 +306,20 @@ test('a chat set to an address uses the address’s model, a model picked togeth
   assert.deepEqual(await ran('ses-both', { pick: { source, model: 'small-model' } }), ['src-one', 'small-model'])
 })
 
+test('a build on an address uses the address’s own model, whatever model was saved with the choice', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY], { agents: OUT })
+  const { id, source } = await s.only()
+  const target = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: 'opus' }))
+  assert.equal(target.target?.model, 'big-model')
+  await s.runs.start(s.person.accountId, {
+    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source, machine: desk.machineId, model: 'opus' }, model: 'opus', machineId: desk.machineId,
+    work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
+  })
+  assert.deepEqual((await s.jobs(desk, [KEY], { agents: OUT })).map(job => [job.source, job.model]), [['src-one', 'big-model']])
+})
+
 test('a build that waits for a source that is gone ends with its name, and holds up no other job', async () => {
   const s = await start()
   const desk = await s.computer('Desk')
@@ -322,6 +336,23 @@ test('a build that waits for a source that is gone ends with its name, and holds
   assert.deepEqual([state, reason], ['failed', 'source_missing'])
   assert.match(error ?? '', /“My gateway” can’t be used on its computer now/)
   assert.deepEqual([...first, ...(await s.jobs(desk, []))].map(job => job.id), [usual.id])
+})
+
+test('the build targets say whether an address can build, only on its own computer, and never ask for a sign-in', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  const spare = await s.computer('Spare')
+  const signedOut = { accounts: [], agents: OUT }
+  const targets = async () => (await (await s.request('GET', `/api/machines/targets?repository=${encodeURIComponent(REPO)}`, { headers: s.person.headers })).json()) as WorkTargets
+  await s.report(desk, [KEY], signedOut)
+  const { id } = await s.only()
+  const at = async (on: Paired) => (await targets()).computers.find(one => one.id === on.machineId)?.accounts[id]?.block
+  assert.deepEqual([await at(desk), (await targets()).accounts[id]?.block], [null, null])
+  assert.deepEqual(await at(spare), { reason: 'source_missing', about: 'account', text: '“My gateway” is on Desk, and only work on Desk can use it.' })
+  await s.request('PUT', `/api/machines/${desk.machineId}/sources/${id}`, { headers: s.person.headers, body: { on: false } })
+  assert.equal((await at(desk))?.text, '“My gateway” is off. Turn it on in Settings, Computers, Desk.')
+  await s.report(desk, [], signedOut)
+  assert.equal((await targets()).accounts[id], undefined)
 })
 
 test('a computer that leaves takes its sources off the page', async () => {
@@ -439,10 +470,10 @@ test('with the router switched off the page offers no address, and a saved choic
   const before = await s.only()
   await s.set({ routes: { chat: { agent: 'claude', source: before.source, model: null } } })
   s.platform.config.router = false
-  await s.report(desk, [KEY])
+  await s.machines.sweep()
   assert.deepEqual(await s.rows(), [])
   s.platform.config.router = true
-  await s.report(desk, [KEY])
+  await s.machines.sweep()
   assert.deepEqual(await s.only(), before)
   const { choice } = await s.start()
   assert.deepEqual([choice?.source, choice?.reason], [before.source, 'your_setting'])

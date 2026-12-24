@@ -73,9 +73,8 @@ export function useAccounts(): Account[] {
 }
 
 const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat'])
-const NO_ADDRESS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
 
-const takes = (kind: WorkKind, { agent, called }: Account): boolean => (agent === 'claude' || !CLAUDE_ONLY.has(kind)) && !(called === 'address' && NO_ADDRESS.has(kind))
+const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || !CLAUDE_ONLY.has(kind)
 
 const toldApart = ({ name, computer }: Account): string => (computer ? `${name} on ${computer.name}` : name)
 
