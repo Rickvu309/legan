@@ -15,9 +15,10 @@
   & .choose-head h1 { font: var(--type-editor-heading); font-weight: var(--weight-medium); }
   & .choose-list { width: 100%; min-height: calc(var(--choose-apps) * var(--choose-row)); display: grid; place-items: center; }
   & nav { width: 100%; }
-  & .setlist-row { flex-wrap: nowrap; cursor: pointer; transition: background var(--duration-base) var(--ease-out); }
-  & .setlist-row:hover { background: var(--hover-control); transition-duration: var(--speed-highlight-in); }
-  & .setlist-row:active { background: var(--pressed); }
+  & .setlist-row { flex-wrap: nowrap; }
+  & a.setlist-row { cursor: pointer; transition: background var(--duration-base) var(--ease-out); }
+  & a.setlist-row:hover { background: var(--hover-control); transition-duration: var(--speed-highlight-in); }
+  & a.setlist-row:active { background: var(--pressed); }
   & .setlist-icon { width: var(--space-10); height: var(--space-10); background: var(--accent-tint); color: var(--accent-text); border-radius: var(--r-card); }
   & .setlist-row:not([data-app]) .setlist-icon { background: var(--hover-row); color: var(--muted); }
   & .setlist-note { margin-top: var(--space-1); }

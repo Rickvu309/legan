@@ -9,6 +9,7 @@ import './choose.css'
 
 type Answer = Awaited<ReturnType<ReturnType<typeof createAuthApi>['session']>>
 type Workspace = { slug: string; name: string }
+type Access = { enabled: boolean; mayEnable: boolean; mayBuild: boolean }
 
 export type ChooseEnv = {
   session: () => Promise<Answer>
@@ -27,12 +28,13 @@ const browser: ChooseEnv = {
   leave: path => location.replace(path),
 }
 
+const OPEN: Access = { enabled: true, mayEnable: true, mayBuild: true }
 const SHORT_LIST = 3
 const STEPS: Partial<Record<string, number>> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
 
 function useChoose(env: ChooseEnv) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
-  const [factoryOff, setFactoryOff] = useState(false)
+  const [factory, setFactory] = useState(OPEN)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   useEffect(() => {
@@ -50,11 +52,11 @@ function useChoose(env: ChooseEnv) {
       else setFailed(true)
     })
     void env.factory().then(answer => {
-      if (live && answer.ok) setFactoryOff((answer.data as { enabled?: boolean } | null)?.enabled === false)
+      if (live && answer.ok) setFactory({ ...OPEN, ...(answer.data as Partial<Access> | null) })
     })
     return () => { live = false }
   }, [env, tries])
-  return { workspace, factoryOff, failed, tries, retry: () => setTries(n => n + 1) }
+  return { workspace, factory, failed, tries, retry: () => setTries(n => n + 1) }
 }
 
 const focusIfFree = (element: HTMLElement | null | undefined) => {
@@ -62,7 +64,7 @@ const focusIfFree = (element: HTMLElement | null | undefined) => {
 }
 
 export function Choose({ env = browser, apps = APPS }: { env?: ChooseEnv; apps?: readonly AppLink[] }) {
-  const { workspace, factoryOff, failed, tries, retry } = useChoose(env)
+  const { workspace, factory, failed, tries, retry } = useChoose(env)
   return (
     <DesignSystemProvider>
       <main className="choose" data-chosen-from={workspace?.slug} data-long={apps.length > SHORT_LIST || undefined} style={{ '--choose-apps': apps.length } as CSSProperties}>
@@ -73,7 +75,7 @@ export function Choose({ env = browser, apps = APPS }: { env?: ChooseEnv; apps?:
             {workspace && <Text as="h2" size="md" weight="regular" tone="muted">{workspace.name}</Text>}
           </Stack>
           <div className="choose-list">
-            {workspace ? <AppLinks slug={workspace.slug} apps={apps} factoryOff={factoryOff} /> : failed ? <Failed again={tries > 0} retry={retry} /> : (
+            {workspace ? <AppLinks workspace={workspace} apps={apps} factory={factory} /> : failed ? <Failed again={tries > 0} retry={retry} /> : (
               <Inline gap={2} role="status">
                 <span aria-hidden="true"><Spinner /></span>
                 <Text size="md" weight="regular" tone="muted">Checking your session…</Text>
@@ -103,13 +105,13 @@ function Failed({ again, retry }: { again: boolean; retry: () => void }) {
   )
 }
 
-function AppLinks({ slug, apps, factoryOff }: { slug: string; apps: readonly AppLink[]; factoryOff: boolean }) {
+function AppLinks({ workspace: { slug, name }, apps, factory }: { workspace: Workspace; apps: readonly AppLink[]; factory: Access }) {
   const list = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const links = Array.from(list.current?.querySelectorAll('a') ?? [])
     const last = readLastApp()
     focusIfFree(links.find(link => link.dataset['app'] === last) ?? links[0])
-  }, [factoryOff])
+  }, [factory.enabled])
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing) return
@@ -131,13 +133,13 @@ function AppLinks({ slug, apps, factoryOff }: { slug: string; apps: readonly App
   return (
     <nav ref={list} aria-label="Apps" onKeyDown={onKeyDown}>
       <SettingsCard flush>
-        {apps.map((app, i) => app.id === 'factory' && factoryOff ? <FactoryOff key={app.id} icon={app.icon} href={factorySettings(slug)} /> : (
+        {apps.map((app, i) => app.id === 'factory' && !factory.enabled ? <FactoryOff key={app.id} icon={app.icon} workspace={name} href={factory.mayEnable ? factorySettings(slug) : null} /> : (
           <SettingsRow key={app.id} href={app.href(slug)} data-app={app.id} aria-keyshortcuts={String(i + 1)}
             onClick={() => keepLastApp(app.id)}
             onAuxClick={event => { if (event.button === 1) keepLastApp(app.id) }}
             icon={<Icon name={app.icon} size={20} />}
             label={<Text size="lg" weight="medium" tone="heading">{app.name}</Text>}
-            description={<Text size="sm" weight="regular" tone="muted">{app.text}</Text>}
+            description={<Text size="sm" weight="regular" tone="muted">{app.id === 'factory' && !factory.mayBuild ? 'Building isn’t open for your account yet.' : app.text}</Text>}
             control={<><Kbd aria-hidden="true">{String(i + 1)}</Kbd><Icon name="chevronRight" size={14} /></>} />
         ))}
       </SettingsCard>
@@ -145,12 +147,11 @@ function AppLinks({ slug, apps, factoryOff }: { slug: string; apps: readonly App
   )
 }
 
-function FactoryOff({ icon, href }: { icon: string; href: string }) {
+function FactoryOff({ icon, workspace, href }: { icon: string; workspace: string; href: string | null }) {
   return (
-    <SettingsRow href={href}
+    <SettingsRow {...(href && { href, control: <Icon name="arrowRight" /> })}
       icon={<Icon name={icon} size={20} />}
       label={<Text size="lg" weight="medium" tone="heading">Factory is off</Text>}
-      description={<Text size="sm" weight="regular" tone="accent">Turn it on in Settings</Text>}
-      control={<Icon name="arrowRight" />} />
+      description={<Text size="sm" weight="regular" tone={href ? 'accent' : 'muted'}>{href ? 'Turn it on in Settings' : `Ask someone who manages ${workspace} to turn it on.`}</Text>} />
   )
 }

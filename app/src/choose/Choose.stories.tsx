@@ -109,6 +109,28 @@ export const FactoryOff: Story = {
 }
 export const FactoryOffDark: Story = { ...FactoryOff, ...dark, name: 'Factory off, dark' }
 
+export const MayNotBuild: Story = {
+  args: { env: env({ factory: async () => answer({ enabled: true, mayEnable: true, mayBuild: false }) }) },
+  play: async ({ canvasElement }) => {
+    const { c } = await ready(canvasElement)
+    const factory = await c.findByRole('link', { name: /^Factory\s*Building isn’t open for your account yet\.$/ })
+    await expect(factory).toHaveAttribute('href', FACTORY + '/kestrel-co/factory')
+    await expect(factory).toHaveAttribute('aria-keyshortcuts', '2')
+  },
+}
+export const MayNotBuildDark: Story = { ...MayNotBuild, ...dark, name: 'May not build, dark' }
+
+export const OffAndMayNotBuild: Story = { ...FactoryOff, args: { env: env({ factory: async () => answer({ enabled: false, mayEnable: true, mayBuild: false }) }) } }
+
+export const MayNotTurnOn: Story = {
+  args: { env: env({ factory: async () => answer({ enabled: false, mayEnable: false, mayBuild: false }) }) },
+  play: async ({ canvasElement }) => {
+    const { c, task } = await ready(canvasElement)
+    await expect(await c.findByText('Ask someone who manages Kestrel Co to turn it on.')).toBeVisible()
+    await expect(within(c.getByRole('navigation', { name: 'Apps' })).getAllByRole('link')).toEqual([task])
+  },
+}
+
 export const FactoryUnknown: Story = { ...Both, args: { env: env({ factory: async () => NETWORK }) } }
 
 export const FactorySlow: Story = { ...Both, args: { env: env({ factory: () => new Promise(() => {}) }) } }
