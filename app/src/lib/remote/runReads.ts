@@ -2,6 +2,6 @@ export const RUN_READS: Readonly<Record<string, readonly string[]>> = {
   documents: ['title', 'kind', 'body', 'design', 'slides', 'issue', 'project', 'template', 'fields', 'guidelines'],
   issues: ['title', 'description', 'project', 'document'],
   projects: ['name', 'client', 'description', 'files'],
-  documentTemplates: ['name', 'standard', 'summary', 'fields', 'guidelines'],
+  documentTemplates: ['name', 'standard', 'summary', 'fields', 'guidelines', 'blocks'],
   documentGuidelines: ['name', 'text'],
 }

@@ -13,6 +13,7 @@ import type { ExportedFile } from './files.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import type { DocumentBody } from './model.ts'
 import { createSamples } from './samples.ts'
+import { checkTool } from './tools.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
@@ -94,6 +95,7 @@ export const documents: Module<DocumentsHandle> = {
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
+    agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options))
     agentRuns.keepResults()
 
     const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), markdown: body => writeReport(body as DocumentBody), blocks }
