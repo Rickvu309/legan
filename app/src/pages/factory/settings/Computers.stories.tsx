@@ -263,6 +263,17 @@ const fresh = (computers: Computer[], accounts = [account('mach_studio')]) => ()
   update(s => ({ workOrders: s.workOrders!.map(one => ({ ...one, repository: PORTAL })) }))
 }
 
+export const SharingNotOpen: Story = {
+  ...page(`${LIST}/mach_studio`, { setup: fleet(), beforeEach: mayNotBuild }),
+  name: 'A person who may not build yet reads that lending an account isn’t open yet',
+  play: async ({ canvasElement }) => {
+    const sharing = within(await inPage(canvasElement).findByRole('region', { name: 'Use its accounts from your other computers' }))
+    await waitFor(() => expect(sharing.getByText('Not open yet')).toBeVisible())
+    await expect(sharing.getByText('Building isn’t open for your account yet.')).toBeVisible()
+    await expect(sharing.queryByText(/proxy on/)).toBeNull()
+  },
+}
+
 export const ReadyFromAnOrder: Story = {
   ...page('/work-order/WO-11', { setup: fresh([studio({ commands: false, repos: [repo(PORTAL, { checks: [] })] })]) }),
   name: 'Ready to build opens from a work order, and advice leaves Build on',

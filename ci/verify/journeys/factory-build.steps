@@ -12,7 +12,6 @@ repository add
 server computers has github.com/acme/stock-room
 click link ~Verify computer
 drawn
-click button Connect Claude Code
 find button ~Actions for the Claude Code account
 server agentAccounts has "state":"ready"
 shot a-account-connected
