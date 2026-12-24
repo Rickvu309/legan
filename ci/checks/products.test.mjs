@@ -1,0 +1,96 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { COPIES, LIST, problemsIn, readList } from '../products.mjs'
+import { check } from './products.mjs'
+
+const list = () => readList(resolve(import.meta.dirname, '../..'))
+const product = (from, key) => from.products.find(one => one.key === key)
+
+function setup(t) {
+  const root = mkdtempSync(join(tmpdir(), 'legan-products-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  const write = (file, text) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    writeFileSync(join(root, file), text)
+  }
+  const publish = now => {
+    write(LIST, JSON.stringify(now))
+    for (const [file, render] of Object.entries(COPIES)) write(file, render(now))
+  }
+  publish(list())
+  return { write, publish, problems: () => check({ root }) }
+}
+
+test('a changed stage is one edit, and a copy left behind is named', t => {
+  const { write, publish, problems } = setup(t)
+  assert.deepEqual(problems(), [])
+  const now = list()
+  product(now, 'factory').stage = 'Available'
+  write(LIST, JSON.stringify(now))
+  assert.deepEqual(problems(), ['site/products.js', 'docs-site/src/products.mjs'].map(file => `${file} is not what ${LIST} says.`))
+  publish(now)
+  assert.deepEqual(problems(), [])
+})
+
+test('a product address written by hand in code is a problem; a test, a mail address and another of our sites are not', t => {
+  const { write, problems } = setup(t)
+  write('site/worker/links.js', "export const at = 'https://task.legan.app'\n")
+  write('app/src/lib/links.ts', "export const docs = 'https://docs.legan.app'\nexport const mail = 'task@in.legan.app'\n")
+  write('app/src/lib/links.test.ts', "const at = 'https://factory.legan.app'\n")
+  assert.deepEqual(problems(), ['site/worker/links.js writes task.legan.app by hand.'])
+})
+
+test('a public page may link to an open address, and to a closed one only after it opens', t => {
+  const { write, publish, problems } = setup(t)
+  write('site/src/index.html', '<a href="https://task.legan.app">Task</a><a href="https://router.legan.app/hubs">Router</a>')
+  write('docs-site/content/docs/bot.mdx', 'Open [Bot](https://bot.legan.app).')
+  assert.deepEqual(problems(), ['docs-site/content/docs/bot.mdx names bot.legan.app, which is not open.', 'site/src/index.html names router.legan.app, which is not open.'])
+  const now = list()
+  for (const key of ['router', 'bot']) Object.assign(product(now, key), { open: true, icon: 'project' })
+  publish(now)
+  assert.deepEqual(problems(), [])
+})
+
+test('a list that is not whole says what is wrong', () => {
+  const wrong = change => {
+    const now = list()
+    change(now)
+    return problemsIn(now).join('; ')
+  }
+  assert.equal(wrong(() => {}), '')
+  assert.match(wrong(now => (product(now, 'task').stage = 'beta')), /stage of task/)
+  assert.match(wrong(now => (product(now, 'router').parts[0].stage = 'Soon')), /stage of hub/)
+  assert.match(wrong(now => product(now, 'router').pages.push('factory')), /two products own the pages under \/factory/)
+  assert.match(wrong(now => (product(now, 'task').pages = ['issues'])), /exactly one open product/)
+  assert.match(wrong(now => (product(now, 'bot').address = 'https://bot.example.com')), /not an address like/)
+  assert.match(wrong(now => (product(now, 'task').oldAddresses = ['https://factory.legan.app'])), /written twice/)
+  assert.match(wrong(now => (product(now, 'bot').open = true)), /needs its icon/)
+  assert.match(wrong(now => delete now.onForEveryone.BOT_THREAD), /not in onForEveryone/)
+})
+
+test('the site copy gives the full line only when its setting is on for everyone, and no link to an address that is not open', async () => {
+  const from = async now => import('data:text/javascript,' + encodeURIComponent(COPIES['site/products.js'](now)))
+  const { PRODUCTS, lineOf, linkOf } = await from(list())
+  const bot = PRODUCTS.find(one => one.key === 'bot')
+  assert.equal(lineOf(bot), bot.line)
+  assert.equal(lineOf(bot, { BOT_THREAD: true }), bot.fullLine)
+  assert.deepEqual(PRODUCTS.map(linkOf), ['https://task.legan.app', 'https://factory.legan.app', null, null])
+  const on = list()
+  on.onForEveryone.BOT_THREAD = true
+  const live = await from(on)
+  assert.equal(live.lineOf(live.PRODUCTS.find(one => one.key === 'bot')), bot.fullLine)
+})
+
+test('a new open product is on the choose page with its own words, from the list alone', () => {
+  const now = list()
+  now.products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: 'https://crm.legan.app', open: true, pages: ['customers'], home: '/customers', oldAddresses: [], stage: 'Beta' })
+  assert.deepEqual(problemsIn(now), [])
+  const choose = COPIES['app/src/choose/products.ts'](now)
+  assert.ok(choose.includes('{"key":"crm","name":"CRM","icon":"project","line":"Keep customers.","home":"/customers"}'))
+  assert.ok(!choose.includes('"bot"'))
+})

@@ -36,6 +36,14 @@ function assertSelects(paths, want) {
   return reason
 }
 
+test('a change to the product list alone runs every surface that reads it', () => {
+  const { lanes, stories } = changes(['server/src/platform/products.json'])
+  for (const lane of ['static', 'ui', 'stories', 'server', 'site', 'docs']) assert.ok(lanes.includes(lane), lane)
+  assert.equal(stories, 'affected')
+  assert.deepEqual(changes(['site/products.js']).lanes, ['static', 'site', 'journeys'])
+  assert.deepEqual(changes(['docs-site/src/products.mjs']).lanes, ['static', 'docs'])
+})
+
 test('each row selects its lanes', () => {
   for (const [path, want] of [
     ['app/package.json', withDocs(appEverything)], ['app/bun.lock', withDocs(appEverything)], ['cli/package.json', everything],

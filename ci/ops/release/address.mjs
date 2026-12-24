@@ -73,7 +73,7 @@ function names(root, commit, word, path) {
 }
 
 export const siteCanMove = (root, commit) => names(root, commit, MOVE, 'site/worker/*.js')
-export const siteCanSplit = (root, commit) => names(root, commit, 'FACTORY_ORIGIN', 'site/worker/*.js')
+export const siteCanSplit = (root, commit) => ['FACTORY_ORIGIN', 'products.js'].some(word => names(root, commit, word, 'site/worker/*.js'))
 export const backendKnows = (root, commit, name) => names(root, commit, name, 'server/src/platform/config.ts')
 
 export async function pageProblem(origin, app, { sendsTo = null, ...options } = {}) {

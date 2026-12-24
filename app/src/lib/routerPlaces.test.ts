@@ -26,7 +26,7 @@ const put = (_state: unknown, _title: string, to: string) => {
 globalThis.history = { state: null, pushState: put, replaceState: put } as unknown as History
 globalThis.addEventListener = ((type: string, fn: (event: unknown) => void) => (handlers[type] ??= []).push(fn)) as typeof globalThis.addEventListener
 
-const { appHere, otherAddress, placeOf, placesFrom, placesTag } = await import('./places/places.ts')
+const { homeHere, otherAddress, placeOf, placesFrom, placesTag } = await import('./places/places.ts')
 const { hrefTo, navigate, routeByPath } = await import('./router.ts')
 const { pageLink } = await import('./pageLink.ts')
 
@@ -57,7 +57,7 @@ for (const [own, other, mine, theirs] of [[TASK, FACTORY, '/issue/LEG-1?tab=a', 
     assert.equal(hrefTo(theirs), other + '/acme' + theirs)
     assert.equal(pageLink(theirs), other + '/acme' + theirs)
     assert.equal(hrefTo(''), '/acme')
-    assert.equal(appHere(), own === FACTORY ? 'factory' : 'task')
+    assert.equal(homeHere(), own === FACTORY ? '/factory' : '')
     assert.deepEqual([otherAddress(mine), otherAddress(theirs)], [null, other])
     navigate(mine)
     assert.equal(url.href, own + '/acme' + mine)
@@ -77,6 +77,19 @@ for (const [own, other, mine, theirs] of [[TASK, FACTORY, '/issue/LEG-1?tab=a', 
   })
 }
 
+test('the pages of a product whose address is not open stay in the app the person is in', () => {
+  for (const own of [TASK, FACTORY]) {
+    openAt(own + '/acme')
+    for (const path of ['/router', '/router/hubs?a=b', '/bot']) {
+      assert.equal(otherAddress(path), null, path)
+      assert.equal(hrefTo(path), '/acme' + path)
+      navigate(path)
+      assert.equal(url.href, own + '/acme' + path)
+    }
+    assert.deepEqual(loads, [])
+  }
+})
+
 test('without the tag every page stays at the address it is opened at', () => {
   for (const own of [FACTORY, TASK]) {
     openAt(own + '/acme', null)
@@ -86,7 +99,7 @@ test('without the tag every page stays at the address it is opened at', () => {
       navigate(path)
       assert.equal(url.href, own + '/acme' + path)
     }
-    assert.equal(appHere(), null)
+    assert.equal(homeHere(), '')
     assert.deepEqual(loads, [])
   }
 })
