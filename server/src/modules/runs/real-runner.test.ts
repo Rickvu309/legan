@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
@@ -50,9 +50,9 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `
 }
 
-async function until(check: () => Promise<boolean> | boolean, label: string, ms = 20_000) {
+async function until(check: () => Promise<boolean> | boolean, label: string, ms = 20_000, seen: () => Promise<string> | string = () => '') {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) if (await check()) return
-  throw new Error(`Timed out waiting for ${label}`)
+  throw new Error(`Timed out waiting for ${label}${await seen()}`)
 }
 
 test('the real runner takes runs from the real backend: inputs in, result out, a question and its answer, a stop, and a killed runner', async t => {
@@ -115,8 +115,13 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
     assert.equal(res.status, 200, await res.clone().text())
     return ((await res.json()) as { run: RunView }).run
   }
-  const settled = (runId: string, states: string[]) =>
-    until(async () => states.includes((await handle.get(accountId, runId as RunView['id']))?.state ?? ''), `run ${runId} to reach ${states.join(' or ')}`)
+  const lastLines = () => {
+    const { token } = JSON.parse(readFileSync(join(dir, 'home', 'runner.json'), 'utf8')) as { token: string }
+    return [token, url, dir, homedir()].reduce((text, secret) => text.replaceAll(secret, '…'), runner.output()).trim().split('\n').slice(-15).join('\n')
+  }
+  const stateOf = async (runId: string) => (await handle.get(accountId, runId as RunView['id']))?.state ?? 'missing'
+  const settled = (runId: string, states: string[], ms?: number) =>
+    until(async () => states.includes(await stateOf(runId)), `run ${runId} to reach ${states.join(' or ')}`, ms, async () => `. It is ${await stateOf(runId)}. The runner said last:\n${lastLines()}`)
 
   const brief = await stored.put(accountId, { name: 'brief.md', body: new TextEncoder().encode('thuê văn phòng\n'), source: 'upload' })
   const run = await post('/api/runs', { requestId: 'real-1', sessionId: 'ses-real', issueId: 'MKT-1', agent: 'claude', message: '[summarize] the brief', files: [{ fileId: brief.id }] })
@@ -156,6 +161,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   await until(async () => ((await handle.events(accountId, slow.id))?.events.length ?? 0) >= 2, 'the slow run to start')
   const stopping = await post(`/api/runs/${slow.id}/stop`, {})
   assert.equal(stopping.state, 'stopping')
+  await assert.rejects(settled(slow.id, ['done'], 1), /It is stopp(ing|ed)\. The runner said last:\n.*\w/)
   await settled(slow.id, ['stopped'])
 
   const killed = await post('/api/runs', { requestId: 'real-5', sessionId: 'ses-kill', agent: 'claude', message: '[wait] then die' })

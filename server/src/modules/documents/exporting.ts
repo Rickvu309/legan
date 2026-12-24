@@ -18,21 +18,23 @@ async function projectName(accountId: AccountId, records: WorkspaceHandle, id: u
   return typeof name === 'string' ? name.trim() || null : null
 }
 
-async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody): Promise<DocumentBody> {
+async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody): Promise<{ body: DocumentBody; outside: boolean }> {
   const refs = new Map<string, { collection: string; ref: string }>()
   for (const block of body) {
     if (block.type === 'issue') refs.set(`${ISSUES}\n${block.ref}`, { collection: ISSUES, ref: block.ref })
     else if (block.type === 'doc') refs.set(`${DOCUMENTS_COLLECTION}\n${block.ref}`, { collection: DOCUMENTS_COLLECTION, ref: block.ref })
   }
   const titles = new Map<string, string>()
+  let outside = false
   await Promise.all(
     [...refs.entries()].map(async ([key, { collection, ref }]) => {
       const record = await records.get(accountId, collection, ref)
       const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
       titles.set(key, title)
+      if (title && record?.data && records.isOutside(record.data)) outside = true
     }),
   )
-  return body.map((block): Block => {
+  const titled = body.map((block): Block => {
     if (block.type === 'issue') {
       const title = titles.get(`${ISSUES}\n${block.ref}`) ?? ''
       return { type: 'p', id: block.id, text: title ? `${block.ref} ${title}` : block.ref }
@@ -43,26 +45,30 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
     }
     return block
   })
+  return { body: titled, outside }
 }
 
-export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; version?: number | null; format?: 'pdf' | undefined }) => Promise<ExportedFile | null>
+export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; version?: number | null; format?: 'pdf' | undefined }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
 export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable): ExportFor {
   return async (accountId, documentId, { nameProject = false, version = null, format } = {}) => {
     const doc = await store.read(accountId, documentId)
     if (!doc) return null
     const kept = version === null ? null : await store.versions.one(db, accountId, documentId, version)
+    const outside = doc.outside || (version !== null && (await store.versions.origin(db, accountId, documentId, version))?.outside !== false)
     const title = kept?.title ?? doc.title
     const design = kept ? kept.design : 'design' in doc.content ? doc.content.design : undefined
     if (design) {
       const kind = format ?? 'pptx'
-      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes: await decks.file(kind, design) }
+      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes: await decks.file(kind, design), outside }
     }
     if (format || 'design' in doc.content) return null
     const content = kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
     const at = clock.now().toISOString()
-    if ('slides' in content) return exportFile({ op: 'pptx', title, slides: content.slides, at })
-    return exportFile({ op: 'docx', title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: await withTitles(accountId, records, content.body), template: await exportTemplate(records, accountId, doc), at })
+    if ('slides' in content) return { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at })), outside }
+    const titled = await withTitles(accountId, records, content.body)
+    const word = await exportFile({ op: 'docx', title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template: await exportTemplate(records, accountId, doc), at })
+    return { ...word, outside: outside || titled.outside }
   }
 }
 

@@ -13,7 +13,7 @@ export function Asked({ feedback: { attempt, note, unmet } }: { feedback: WorkFe
 export function Answered({ answer: { attempt, question, answer } }: { answer: WorkAnswer }) {
   return (
     <div className="fac-at-asked">
-      <p className="fac-at-caption">The agent asked in attempt {attempt}: {question}</p>
+      <p className="fac-at-caption">{question ? `The agent asked in attempt ${attempt}: ${question}` : `You wrote in attempt ${attempt}`}</p>
       <p className="fac-at-typed">{answer}</p>
     </div>
   )

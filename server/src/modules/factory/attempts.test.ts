@@ -58,6 +58,16 @@ test('the commit a build makes from the title can’t close an issue or notify a
   assert.equal((await s.attempt(1)).title, title)
 })
 
+test('the commit a build makes from the title leaves out a home folder and still lets GitHub run its checks', async () => {
+  const s = await setupBuilds()
+  const title = 'Move /home/mai.tran/app/cron.ts into the job [Skip CI]'
+  await s.sync(s.person, { mutationId: 'title', collection: 'workOrders', id: s.id, op: 'patch', data: { title } })
+  assert.equal((await s.press('go')).status, 200)
+  const { work } = only(await s.desk.claim())
+  assert.equal(work?.action === 'build' && work.title, 'Move app/cron.ts into the job [\u2060Skip CI]')
+  assert.equal((await s.attempt(1)).title, title)
+})
+
 test('the attempt and the work order follow the run live, through a question and its answer, to finished and not accepted', async () => {
   const s = await setupBuilds()
   await s.press('go')
@@ -321,6 +331,45 @@ test('a question nobody answered is not passed on, and a first attempt hears of 
   await s.settle(s.runs.stop(s.person.accountId, first.id as Parameters<typeof s.runs.stop>[1]))
   await s.press('again')
   assert.doesNotMatch(only(await s.desk.claim()).prompt, /earlier-question|Which time zone/)
+})
+
+test('an answer that could not be sent goes with the next build beside its question, and stays for the builds after it', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const first = only(await s.desk.claim())
+  await s.desk.report(first, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+  const lab = await s.computer(s.person, 'Lab')
+  await s.settle(s.machines.revoke(s.person.accountId, s.desk.machineId))
+  const refused = await s.call<{ error: { code: string; message: string } }>(s.person, 'POST', `/runs/${first.id}/answer`, { requestId: 'a1', text: 'Giờ Việt Nam' })
+  assert.deepEqual([refused.status, refused.body.error], [409, { code: 'machine_revoked', message: 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.' }])
+  assert.equal((await s.attempt(1)).state, 'waiting_input')
+  await s.settle(s.runs.stop(s.person.accountId, first.id as Parameters<typeof s.runs.stop>[1]))
+  const there = { machine: lab.machineId, account: lab.account }
+  const second = await s.press('again', { ...there, answer: 'Giờ Việt Nam' })
+  const said = [{ attempt: 1, question: 'Which time zone?', answer: 'Giờ Việt Nam', withNextBuild: true }]
+  assert.equal(second.status, 200, JSON.stringify(second.body))
+  assert.deepEqual(second.body.attempt.answers, said)
+  const run = only(await lab.claim())
+  assert.match(run.prompt, /<earlier-question attempt="1">\nWhich time zone\?\n<\/earlier-question>\n\n<earlier-answer attempt="1">\nGiờ Việt Nam\n<\/earlier-answer>/)
+  await s.settle(s.runs.stop(s.person.accountId, run.id as Parameters<typeof s.runs.stop>[1]))
+  assert.equal(await lab.report(run, [{ seq: 1, type: 'stopped' }]), 200)
+  const third = await s.press('third', { ...there, answer: 'Nobody asked this.' })
+  assert.equal(third.status, 200, JSON.stringify(third.body))
+  assert.deepEqual(third.body.attempt.answers, [...said, { attempt: 2, question: '', answer: 'Nobody asked this.', withNextBuild: true }])
+  const { prompt } = only(await lab.claim())
+  assert.match(prompt, /An earlier-answer with no earlier-question before it is something the person wrote/)
+  assert.match(prompt, /<earlier-answer attempt="2">\nNobody asked this\.\n<\/earlier-answer>/)
+  assert.equal(prompt.match(/<earlier-question /g)?.length, 1)
+})
+
+test('an answer that did reach the agent is not passed on twice when the page still held it', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const first = only(await s.desk.claim())
+  await s.desk.report(first, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+  assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${first.id}/answer`, { requestId: 'a1', text: 'UTC' }))).status, 200)
+  await s.settle(s.runs.stop(s.person.accountId, (await s.attempt(1)).run as Parameters<typeof s.runs.stop>[1]))
+  assert.deepEqual((await s.press('again', { answer: 'UTC' })).body.attempt.answers, [{ attempt: 1, question: 'Which time zone?', answer: 'UTC' }])
 })
 
 test('when the answers are too long to pass on, the newest ones stay, oldest first, and a cut one says so', () => {

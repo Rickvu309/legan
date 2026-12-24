@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { canStartWork, markSeen, startWork, stopWork } from './sessions.ts'
+import { canStartWork, canUseTools, markSeen, startWork, stopWork } from './sessions.ts'
 import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.ts'
 import { actions } from '../../shell/actions.ts'
 import { navigate, useRoute } from '../../lib/router.ts'
@@ -28,6 +28,7 @@ export const routes = [
   { path: '/search', area: 'search', layout: 'rail', Component: Search },
 ]
 
+actions.canUseTools = canUseTools
 actions.startWork = startWork as NonNullable<typeof actions.startWork>
 actions.canStartWork = canStartWork
 actions.stopWork = stopWork

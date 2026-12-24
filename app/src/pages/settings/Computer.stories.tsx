@@ -76,7 +76,7 @@ export const ComputerReady: Story = {
     await expect((await region(canvasElement, 'Use its accounts from your other computers')).getByText('Shared')).toBeVisible()
     await expect(c.queryByText(/^As of/)).toBeNull()
     await noAddress(canvasElement)
-    await expect(rowOf(c, 'Default computer')).toHaveTextContent('New work runs here unless you pick another computer.')
+    await expect(c.queryByText('Default computer')).toBeNull()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe(HOME))
   },
@@ -97,9 +97,14 @@ export const ComputerWithAccount: Story = {
   },
 }
 
+function OutsideRouter() {
+  useState(() => update({ computers: [STUDIO, LINUX] }))
+  return <ComputerPage id={LINUX.id} builds={false} />
+}
+
 export const ComputerMakeDefault: Story = {
-  ...shows({}, [LINUX], '/router/computer/mach_linux'),
-  name: 'One computer, making it the default',
+  render: () => <OutsideRouter />,
+  name: 'One computer outside Router, making it the default',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Make default' }))

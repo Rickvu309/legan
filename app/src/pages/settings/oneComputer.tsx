@@ -72,7 +72,7 @@ function Use({ computer }: { computer: Computer }) {
             <Toggle size="lg" checked={!paused} label="Take new work" onChange={on => setPaused(!on)} />
           </SettingsRow>
         )}
-        <DefaultComputer computer={computer} />
+        {!use(ComputersPlace).defaultOnHome && <DefaultComputer computer={computer} />}
         {computer.updateAvailable && (
           <SettingsRow data-part="update" label="Update available"
             description={`${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when it’s online and not working. To update now, run the command from Add computer on it.`} />

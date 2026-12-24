@@ -357,6 +357,47 @@ describe('put', () => {
     assert.equal((await buffer(opened!.stream)).toString(), 'một')
   })
 
+  test('a file is marked when it is saved: from a channel always, an upload never, anything else as its writer says', async () => {
+    const account = newId('acct')
+    const cases = [
+      [{ source: 'channel' }, true],
+      [{ source: 'channel', outside: false }, true],
+      [{ source: 'upload' }, false],
+      [{ source: 'run', outside: true }, true],
+      [{ source: 'export', outside: false }, false],
+      [{ source: 'run' }, null],
+      [{ source: 'export' }, null],
+    ] as const
+    for (const [i, [from, mark]] of cases.entries()) {
+      const input = { name: 'a.txt', body: Buffer.from('a'), idempotencyKey: `mark-${i}` }
+      const { id } = await handle.put(account, { ...input, ...from })
+      assert.equal((await handle.meta(account, id))?.outside, mark, JSON.stringify(from))
+    }
+  })
+
+  test('a repeated key never gives back a weaker mark than the one asked for', async () => {
+    const account = newId('acct')
+    const cases = [
+      [false, true, true], [false, null, true], [null, true, true],
+      [true, false, true], [true, null, true], [false, false, false], [null, false, null], [null, null, null],
+    ] as const
+    for (const [first, second, mark] of cases) {
+      const input = { name: 'a.txt', body: Buffer.from('a'), source: 'export' as const, idempotencyKey: `${first}-${second}` }
+      const { id } = await handle.put(account, { ...input, outside: first })
+      assert.equal((await handle.put(account, { ...input, outside: second })).id, id)
+      assert.equal((await handle.meta(account, id))?.outside, mark, input.idempotencyKey)
+    }
+  })
+
+  test('files from before the marks are filled in from where they came, and a run’s stay without one', async () => {
+    const account = newId('acct')
+    const sources = ['channel', 'upload', 'run', 'export'] as const
+    const ids = await Promise.all(sources.map(async source => (await handle.put(account, { name: 'a.txt', body: Buffer.from('a'), source, outside: true })).id))
+    await platform.db.query('alter table files_files drop column outside')
+    await platform.db.query(readFileSync(new URL('./migrations/003_outside.sql', import.meta.url), 'utf8'))
+    assert.deepEqual(await Promise.all(ids.map(async id => (await handle.meta(account, id))?.outside)), [true, false, null, null])
+  })
+
   test('two puts racing on one key give one file', async () => {
     const account = newId('acct')
     const results = await Promise.all(

@@ -58,6 +58,7 @@ type IssueDraft = {
   delegate: boolean
   links: string[]
   subs: string[]
+  tool?: unknown
 }
 
 type ImportDraft = { file: string; source: string; headers: string[]; rows: string[][] }

@@ -11,7 +11,7 @@ const named = (id: string, collection = 'unsent') => unsentName({ collection, id
 
 test('the question before logging out names what is unsent the way its own page does', () => {
   const names = {
-    'comment:ENG-1': 'A comment on ENG-1', 'reply:c-1': 'A reply to a comment', 'issue:eng': 'A new issue', work: 'A message to Legan', 'session:s-1': 'A message to Legan', 'pr-1': 'A review',
+    'comment:ENG-1': 'A comment on ENG-1', 'comment:ENG-1:tool': 'Inputs for a tool on ENG-1', 'reply:c-1': 'A reply to a comment', 'issue:eng': 'A new issue', work: 'A message to Legan', 'session:s-1': 'A message to Legan', 'pr-1': 'A review',
     'factory:comment:requirement:r-1': 'A comment on REQ-1', 'factory:comment:requirement:r-1:block-2': 'A comment on REQ-1', 'factory:reply:c-2': 'A reply to a comment',
     'factory:edit:workOrders:w-1': 'An edit to WO-12', 'factory:edit:feedbackThemes:t-1': 'An edit to THM-3', 'factory:result:run:case': 'A test result', 'factory:review:a-1': 'A review',
     'attempt:a-1:answer': 'An answer to Legan', 'factory:p': 'A message to Legan', 'factory-chat:p': 'A message to Legan',
