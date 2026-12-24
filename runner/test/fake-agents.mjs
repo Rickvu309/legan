@@ -257,7 +257,10 @@ if (process.argv[2] === 'debug') {
 }
 const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
 const limits = ${JSON.stringify(join(dir, 'codex.limits.json'))}
+const quiet = ${JSON.stringify(join(dir, 'codex.silences'))}
 if (process.argv[2] === 'app-server') {
+  const silences = Number(fs.existsSync(quiet) && fs.readFileSync(quiet, 'utf8'))
+  if (silences > 0) { fs.writeFileSync(quiet, String(silences - 1)); process.exit(2) }
   if (!fs.existsSync(planted) && !fs.existsSync(limits)) process.exit(2)
   const { stderr, ...result } = fs.existsSync(planted) ? JSON.parse(fs.readFileSync(planted, 'utf8')) : {}
   if (stderr) console.error(stderr)
@@ -275,6 +278,8 @@ if (process.argv[2] === 'app-server') {
   })
   return
 }
+const status = ${JSON.stringify(join(dir, 'codex.status.txt'))}
+if (process.argv[2] === 'login' && fs.existsSync(status)) { console.error(fs.readFileSync(status, 'utf8')); process.exit(fs.existsSync(${JSON.stringify(join(dir, 'codex.signed-out'))}) ? 1 : 0) }
 if (process.argv[2] === 'login' && process.env.LEGAN_FAKE_API_KEY) { console.log('API key configured'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(process.env.LEGAN_FAKE_SIGNED_OUT ? 'Not logged in' : 'Logged in using ChatGPT'); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 if (process.argv.includes('mcp')) {

@@ -13,7 +13,7 @@ import { INBOUND_NOTIFY } from './store.ts'
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
 
-type Item = { id: string | null; title: string; key?: string }
+type Item = { id: string | null; title: string; key?: string; hidden?: true }
 
 const ACTIVE = new Set(['queued', 'running', 'stopping', 'lost'])
 
@@ -30,7 +30,10 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   const { db, clock, log } = platform
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
-  const named = async (accountId: AccountId, id: string) => ({ id, title: (await records.issue(accountId, id))?.title ?? '' })
+  async function named(accountId: AccountId, id: string): Promise<Item> {
+    const issue = (await records.get(accountId, 'issues', id))?.data
+    return issue && !records.leganMayRead(issue) ? { id: null, title: '', hidden: true } : { id, title: issue?.title ?? '' }
+  }
 
   const takeWork: TakeWork = async (tx, accountId, { id, keys, item }) => {
     const { rows } = await tx.query<{ channel: string }>(

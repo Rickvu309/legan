@@ -63,6 +63,7 @@ export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, he
 
 export async function storeInbound(tx: Tx, conversation: BotHandle, row: InboundRow, decision: Decision, heard: (Heard & { origin: Origin }) | null): Promise<Stored> {
   const id = newId('inb', row.receivedAt.getTime())
+  const album = decision.accountId ? row.album ?? null : null
   const { rows } = await tx.query<{ id: InboundId }>(
     `insert into channels_inbound (id, channel, source_id, account_id, status, reason, kind, continues_item_id, raw_file_key, payload, received_at, album, recorded)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true)
@@ -72,7 +73,7 @@ export async function storeInbound(tx: Tx, conversation: BotHandle, row: Inbound
        received_at = excluded.received_at, album = excluded.album, recorded = true
      where channels_inbound.status = 'held' and excluded.status <> 'held' and channels_inbound.text_deleted_at is null
      returning id`,
-    [id, row.channel, row.sourceId, decision.accountId, decision.status, decision.reason, decision.kind, decision.continuesItemId, row.rawFileKey, JSON.stringify(row.payload), row.receivedAt, row.album ?? null],
+    [id, row.channel, row.sourceId, decision.accountId, decision.status, decision.reason, decision.kind, decision.continuesItemId, row.rawFileKey, JSON.stringify(row.payload), row.receivedAt, album],
   )
   const stored = rows[0]
   if (!stored) {
@@ -84,7 +85,7 @@ export async function storeInbound(tx: Tx, conversation: BotHandle, row: Inbound
     if (!found) throw new Error('The inbound row vanished while it was being stored.')
     return { ...found, stored: false }
   }
-  if (heard) await keep(tx, conversation, { id: stored.id, accountId: decision.accountId, channel: row.channel, status: decision.status, reason: decision.reason, album: row.album ?? null, itemId: decision.continuesItemId, at: row.receivedAt }, heard)
+  if (heard) await keep(tx, conversation, { id: stored.id, accountId: decision.accountId, channel: row.channel, status: decision.status, reason: decision.reason, album, itemId: decision.continuesItemId, at: row.receivedAt }, heard)
   if (decision.status === 'accepted') await tx.query('select pg_notify($1, $2)', [INBOUND_NOTIFY, stored.id])
   return { id: stored.id, stored: true, status: decision.status, reason: decision.reason }
 }

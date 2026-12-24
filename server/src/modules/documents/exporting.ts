@@ -10,6 +10,7 @@ import { exportTemplate } from './templates.ts'
 const ISSUES = 'issues'
 const DECK_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf' } as const
 const PROJECTS = 'projects'
+const PRIVATE_ISSUE = 'A private issue in Legan'
 
 async function projectName(accountId: AccountId, records: WorkspaceHandle, id: unknown): Promise<string | null> {
   if (typeof id !== 'string' || !id) return null
@@ -18,17 +19,22 @@ async function projectName(accountId: AccountId, records: WorkspaceHandle, id: u
   return typeof name === 'string' ? name.trim() || null : null
 }
 
-async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody): Promise<{ body: DocumentBody; outside: boolean }> {
+async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody, sharedOnly: boolean): Promise<{ body: DocumentBody; outside: boolean }> {
   const refs = new Map<string, { collection: string; ref: string }>()
   for (const block of body) {
     if (block.type === 'issue') refs.set(`${ISSUES}\n${block.ref}`, { collection: ISSUES, ref: block.ref })
     else if (block.type === 'doc') refs.set(`${DOCUMENTS_COLLECTION}\n${block.ref}`, { collection: DOCUMENTS_COLLECTION, ref: block.ref })
   }
   const titles = new Map<string, string>()
+  const hidden = new Set<string>()
   let outside = false
   await Promise.all(
     [...refs.entries()].map(async ([key, { collection, ref }]) => {
       const record = await records.get(accountId, collection, ref)
+      if (sharedOnly && collection === ISSUES && record?.data && !records.leganMayRead(record.data)) {
+        hidden.add(ref)
+        return
+      }
       const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
       titles.set(key, title)
       if (title && record?.data && records.isOutside(record.data)) outside = true
@@ -36,6 +42,7 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   )
   const titled = body.map((block): Block => {
     if (block.type === 'issue') {
+      if (hidden.has(block.ref)) return { type: 'p', id: block.id, text: PRIVATE_ISSUE }
       const title = titles.get(`${ISSUES}\n${block.ref}`) ?? ''
       return { type: 'p', id: block.id, text: title ? `${block.ref} ${title}` : block.ref }
     }
@@ -48,10 +55,10 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   return { body: titled, outside }
 }
 
-export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; version?: number | null; format?: 'pdf' | undefined }) => Promise<(ExportedFile & { outside: boolean }) | null>
+export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
 export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable): ExportFor {
-  return async (accountId, documentId, { nameProject = false, version = null, format } = {}) => {
+  return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format } = {}) => {
     const doc = await store.read(accountId, documentId)
     if (!doc) return null
     const kept = version === null ? null : await store.versions.one(db, accountId, documentId, version)
@@ -66,7 +73,7 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
     const content = kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
     const at = clock.now().toISOString()
     if ('slides' in content) return { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at })), outside }
-    const titled = await withTitles(accountId, records, content.body)
+    const titled = await withTitles(accountId, records, content.body, sharedOnly)
     const word = await exportFile({ op: 'docx', title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template: await exportTemplate(records, accountId, doc), at })
     return { ...word, outside: outside || titled.outside }
   }

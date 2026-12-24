@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { BotEntry } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { deleteOldText } from './retention.ts'
 import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { inThisOrder } from './testing/holding.ts'
 import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
@@ -417,6 +418,45 @@ test('an album with files leaves its words and file names only in the item', asy
   await c.planted()
   await c.remove((await c.find(WORD)).id)
   for (const word of [WORD, OTHER]) assert.deepEqual((await c.holding(word)).filter(name => OURS.test(name)), [], word)
+})
+
+test('an album is deleted with the answers to each of its files, also after its text was deleted for its age', async t => {
+  const c = await deleting(t)
+  await c.telegram({ media_group_id: 'album', caption: `${WORD} for you`, document: small('one.docx') })
+  await c.settle()
+  const run = await c.claimed(false)
+  await c.telegram({ media_group_id: 'album', document: small('two.docx') })
+  await c.settle()
+  const notice = /saved on it/
+  assert.ok((await c.history()).some(entry => notice.test(entry.text ?? '')), 'the second file got an answer of its own')
+  await c.computer.finish(run, 'The memo.')
+  await c.settle()
+  c.clock.advance(31 * 24 * 60 * 60_000)
+  await deleteOldText(c.s.platform)
+  Object.assign(c.headers, (await signIn(c.s, 'an@khachhang.vn')).headers)
+  assert.deepEqual((await c.db.query('select payload from channels_inbound where album is not null')).rows, [{ payload: {} }, { payload: {} }])
+  await c.remove((await c.find(WORD)).id)
+  assert.deepEqual((await c.history()).filter(entry => notice.test(entry.text ?? '')), [])
+})
+
+test('the chat number of a sender without an account goes with the message and its answer, also when it was an album', async t => {
+  const c = await deleting(t)
+  const chat = 7123456789
+  const stranger = { id: chat, username: 'binh_vn' }
+  const photo = (id: number) => privateMessage(stranger, { media_group_id: 'g', photo: [{ file_id: `f${id}`, file_unique_id: `u${id}` }] }, id)
+  for (const id of [6001, 6002]) assert.equal((await postUpdate(c.s, photo(id))).status, 200)
+  await c.settle()
+  const inbound = async () => (await c.db.query<{ left: string }>("select (to_jsonb(i) - 'payload')::text as left from channels_inbound i")).rows.map(row => row.left).join()
+  assert.ok(!(await inbound()).includes(String(chat)), 'straight away only the message itself has the number')
+  const where = async () => (await c.holding(String(chat))).map(name => name.split('_')[0]).toSorted()
+  assert.deepEqual(await where(), ['channels', 'platform'], 'the message and our answer')
+  await c.db.query("update channels_inbound set album = '9:' || $1 || ':g' where account_id is null", [String(chat)])
+  c.clock.advance(8 * 24 * 60 * 60_000)
+  await deleteOldText(c.s.platform)
+  assert.deepEqual(await where(), ['platform'])
+  c.clock.advance(23 * 24 * 60 * 60_000)
+  await c.settle()
+  assert.deepEqual(await c.holding(String(chat)), [])
 })
 
 test('a mail leaves its words only in the item, and its subject with the item’s mail thread', async t => {

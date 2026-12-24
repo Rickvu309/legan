@@ -9,6 +9,7 @@ const row = (id: string, more: Partial<Listed>): Listed =>
 
 const asked: unknown[] = []
 const reader = (rows: Listed[]) => readNeeds({ zone: async () => null, list: async () => rows }, {
+  leganMayRead: issue => issue['importedPrivate'] !== true,
   list: (async (_accountId: AccountId, _collection: string, options: unknown) => {
     asked.push(options)
     return [{ collection: 'projects', id: 'portal', data: { name: 'Client portal' }, rev: 1, deleted: false }, { collection: 'projects', id: 'crm', data: { name: 'CRM' }, rev: 1, deleted: false }]
