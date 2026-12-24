@@ -1,0 +1,2 @@
+.hub-tokens :is(.dtable-th, .dtable-td):first-child { padding-left: var(--space-2); }
+.hub-tokens :is(.dtable-th, .dtable-td):last-child { padding-right: var(--space-2); }

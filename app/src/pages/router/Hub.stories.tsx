@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer, Hub, HubAccount, HubCaller, HubRefusal } from '../../../../shared/index.ts'
+import type { AgentAccount, Computer, Hub, HubAccount, HubCaller, HubRefusal, HubUsageWeek } from '../../../../shared/index.ts'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
 import { getState, update } from '../../lib/store.ts'
@@ -14,7 +15,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 type Calls = typeof hubCalls
 
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+const ago = (minutes: number) => new Date(Date.parse(STORY_NOW) - minutes * 60_000).toISOString()
 const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
   id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: ago(0), detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }], repos: [], ...more,
@@ -32,7 +33,24 @@ const KEY: HubAccount = { id: 'key', label: 'Studio key', kind: 'key', form: 'an
 const ACCOUNTS: HubAccount[] = [KEY, { id: 'local', label: 'Qwen 3', kind: 'local', form: 'responses', on: true }, { id: 'old', label: 'Old key', kind: 'key', form: 'responses', on: false }]
 const caller = (machine: string, more: Partial<HubCaller> = {}): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null, ...more })
 const hubOn = (machine: string, callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => ({ id: machine, machine, on: true, address: '100.64.0.9:47820', version: null, accounts: ACCOUNTS, callers, ...more })
-const FULL = hubOn('desktop', [caller('laptop', { lastUsedAt: ago(125) }), caller('studio')])
+const FULL = hubOn('desktop', [caller('laptop', { lastUsedAt: ago(125) }), caller('studio', { lastUsedAt: ago(1300) })])
+
+type Count = HubUsageWeek['rows'][number]
+const count = (day: number, caller: string, account: string, model: string, kind: string | null, [fresh, cached, written, output]: [number, number, number, number], requests: number, notCounted = 0): Count =>
+  ({ day: `2026-12-${day}`, caller, account, model, kind, fresh, cached, written, output, requests, notCounted })
+const COUNTS: Count[] = [
+  count(14, 'laptop', 'key', 'claude-sonnet-5', 'document', [8256, 168400, 34200, 12804], 14), count(14, 'studio', 'local', 'qwen3-coder', null, [6230, 8460, 0, 1460], 3),
+  count(15, 'laptop', 'key', 'claude-sonnet-5', 'chat', [4510, 127400, 24800, 3090], 6), count(16, 'studio', 'old', 'gpt-5-codex', 'build', [93200, 1201200, 0, 39100], 41, 2),
+  count(17, 'gone', 'removed', 'claude-opus-5', 'build', [15860, 385700, 67000, 25080], 22), count(18, 'laptop', 'key', 'claude-sonnet-5', null, [0, 0, 0, 0], 1, 1),
+]
+const weekOf = (from: string, rows: Count[], more: Partial<HubUsageWeek> = {}): HubUsageWeek => ({
+  from, first: '2026-12-02', rows,
+  callers: [{ id: 'laptop', machine: 'laptop', name: 'Laptop' }, { id: 'studio', machine: 'studio', name: 'Studio' }, { id: 'gone', machine: 'gone', name: 'Old laptop' }],
+  accounts: [{ id: 'key', name: 'Studio key' }, { id: 'local', name: 'Qwen 3' }, { id: 'old', name: 'Old key' }, { id: 'removed', name: 'Last year’s key' }], ...more,
+})
+const usage: Calls['usage'] = async (_hub, from) => weekOf(from, from === '2026-12-14' ? COUNTS : [])
+
+const neverUsed: Calls['usage'] = async (_hub, from) => weekOf(from, [], { first: null, callers: [], accounts: [] })
 
 const calling = (stubs: Partial<Calls>) => () => {
   const before = { ...hubCalls }
@@ -40,7 +58,7 @@ const calling = (stubs: Partial<Calls>) => () => {
   return () => { Object.assign(hubCalls, before) }
 }
 const shows = (hubs: Hub[], { path = '/router/hub/desktop', computers = FLEET, calls = {} }: { path?: string; computers?: Computer[]; calls?: Partial<Calls> } = {}) =>
-  page(path, { setup: () => update({ computers, hubs, agentAccounts: [SIGNED_IN], agentRuns: [] }), beforeEach: calling(calls) })
+  page(path, { setup: () => update({ computers, hubs, agentAccounts: [SIGNED_IN], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ usage: hubs.some(hub => hub.callers.some(one => one.state === 'joined')) ? usage : neverUsed, ...calls }) })
 
 const rows = async (canvasElement: HTMLElement, name: string) => {
   const section = await within(canvasElement).findByRole('region', { name })
@@ -74,7 +92,7 @@ export const OnRouter: Story = {
   ...shows([FULL], { path: '/router' }),
   name: 'The hub on Router',
   play: async ({ canvasElement }) => {
-    await expect(await rows(canvasElement, 'Hub')).toEqual(['Hub on Desktop3 accounts. 2 computers use it.Online'])
+    await waitFor(async () => expect(await rows(canvasElement, 'Hub')).toEqual(['Hub on Desktop3 accounts. 2 computers use it. 87 requests this week.Online']))
     await userEvent.click(within(canvasElement).getByRole('link', { name: /Hub on Desktop/ }))
     await heading(canvasElement, 'Hub on Desktop')
     await expect(getRoute().path).toBe('/router/hub/desktop')
@@ -88,13 +106,122 @@ export const Full: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Hub on Desktop')
     await expect(await rows(canvasElement, 'Computers')).toEqual([
-      'LaptopLast used 2 hours ago.Uses this hubStop using', 'StudioNot used yet.Uses this hubStop using', 'TravelDoesn’t use this hub.Use the hub on Desktop',
+      'LaptopLast used 2 hours ago.Uses this hubStop using', 'StudioLast used 21 hours ago.Uses this hubStop using', 'TravelDoesn’t use this hub.Use the hub on Desktop',
     ])
     await expect(await rows(canvasElement, 'Accounts')).toEqual(['Studio keyAPI key for Claude CodeOn', 'Qwen 3Local model for CodexOn', 'Old keyAPI key for CodexOff'])
-    await expect(within(canvasElement).queryByText(/Not reported|Tokens|Disconnect/)).toBeNull()
+    await expect(within(canvasElement).queryByText(/Not reported|Disconnect|\$/)).toBeNull()
   },
 }
 export const Dark: Story = { ...shows([FULL]), globals: { theme: 'dark' } }
+
+const table = async (canvasElement: HTMLElement) => {
+  const found = await within(canvasElement).findByRole('table', { name: /^Tokens/ })
+  return [...found.querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent).join(' | '))
+}
+const group = async (canvasElement: HTMLElement, by: string) => {
+  await userEvent.click(within(canvasElement).getByRole('button', { name: /^Group tokens/ }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: by }))
+  await within(canvasElement).findByRole('table', { name: `Tokens ${by.toLowerCase()}, Dec 14–20` })
+}
+const NOTHING = ['–Not counted', '–Not counted', '–Not counted', '–Not counted'].join(' | ')
+const WEEK = 'Week | 128,056 | 1,891,160 | 126,000 | 81,534'
+
+export const TokensByDay: Story = {
+  ...shows([FULL]),
+  name: 'Tokens by day, with one day that was not counted',
+  play: async ({ canvasElement }) => {
+    await expect(await table(canvasElement)).toEqual([
+      'Mon, Dec 14 | 14,486 | 176,860 | 34,200 | 14,264', 'Tue, Dec 15 | 4,510 | 127,400 | 24,800 | 3,090', 'Wed, Dec 162 requests not counted | 93,200 | 1,201,200 | 0 | 39,100',
+      'Thu, Dec 17 | 15,860 | 385,700 | 67,000 | 25,080', `Fri, Dec 181 request not counted | ${NOTHING}`, WEEK,
+    ])
+    const c = within(canvasElement)
+    await expect(c.getByText('3 requests not counted')).toBeVisible()
+    await expect(c.getByText('Includes 4 requests from your own tools.')).toBeVisible()
+    await expect(c.getByText('Every request through this hub is counted, also those from your own tools.')).toBeVisible()
+  },
+}
+
+export const TokensByComputer: Story = {
+  ...shows([FULL]),
+  name: 'Tokens by computer, a removed one included',
+  play: async ({ canvasElement }) => {
+    await table(canvasElement)
+    await group(canvasElement, 'By computer')
+    await expect((await table(canvasElement)).map(row => row.split(' | ')[0])).toEqual(['Studio2 requests not counted', 'Old laptop', 'Laptop1 request not counted', 'Week'])
+  },
+}
+
+export const TokensByAccount: Story = {
+  ...shows([FULL]),
+  name: 'Tokens by account, a removed one included',
+  play: async ({ canvasElement }) => {
+    await table(canvasElement)
+    await group(canvasElement, 'By account')
+    await expect((await table(canvasElement)).map(row => row.split(' | ')[0])).toEqual(['Old key2 requests not counted', 'Last year’s key', 'Studio key1 request not counted', 'Qwen 3', 'Week'])
+  },
+}
+
+export const TokensByModel: Story = {
+  ...shows([FULL]),
+  name: 'Tokens by model',
+  play: async ({ canvasElement }) => {
+    await table(canvasElement)
+    await group(canvasElement, 'By model')
+    await expect((await table(canvasElement)).at(-1)).toBe(WEEK)
+  },
+}
+
+export const TokensByTool: Story = {
+  ...shows([FULL]),
+  name: 'Tokens of your own tools beside Legan’s jobs',
+  play: async ({ canvasElement }) => {
+    await table(canvasElement)
+    await group(canvasElement, 'By tool')
+    await expect(await table(canvasElement)).toEqual([
+      'Legan’s jobs2 requests not counted | 121,826 | 1,882,700 | 126,000 | 80,074', 'Your own tools1 request not counted | 6,230 | 8,460 | 0 | 1,460', WEEK,
+    ])
+  },
+}
+
+export const EmptyWeek: Story = {
+  ...shows([FULL]),
+  name: 'Another week, without requests',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await table(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Week: Dec 14–20' }))
+    await expect((await screen.findAllByRole('menuitemradio')).map(item => item.textContent)).toEqual(['Dec 14–20This week', 'Dec 7–13', 'Nov 30 – Dec 6'])
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Dec 7–13' }))
+    await expect(await c.findByText('No requests in this week')).toBeVisible()
+    await expect(c.getByText(/87 requests this week\./)).toBeVisible()
+  },
+}
+
+export const NeverUsed: Story = {
+  ...shows([hubOn('desktop')]),
+  name: 'A hub that nothing has used yet',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Counts show here a few minutes after a computer first uses the hub.')).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^Week/ })).toBeNull()
+  },
+}
+
+let answers = false
+export const TokensFail: Story = {
+  ...shows([FULL], { calls: { usage: async (hub, from) => { if (!answers) throw new ApiError({ code: 'network', message: '', status: 0 }); return usage(hub, from) } } }),
+  name: 'Token counts that don’t load say so, and Try again loads them',
+  play: async ({ canvasElement }) => {
+    answers = false
+    const c = within(canvasElement)
+    await expect(await c.findByText('Couldn’t load the token counts')).toBeVisible()
+    await expect(c.queryByText(/this week/)).toBeNull()
+    answers = true
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await expect((await table(canvasElement)).at(-1)).toBe(WEEK)
+    answers = false
+  },
+}
 
 export const OneKey: Story = {
   ...shows([hubOn('desktop', [], { accounts: [KEY] })], { computers: [DESKTOP, LAPTOP] }),
@@ -240,12 +367,17 @@ export const Gone: Story = {
   },
 }
 
+const LONG = 'CatalogueProofreadingAndMultilingualDescriptionsForWholesaleCustomers'
+const longWeek: Calls['usage'] = async (_hub, from) => weekOf(from, COUNTS.map(row => row.account === 'key' ? { ...row, model: `${LONG}/instruct-2026-12`, cached: row.cached * 100_000 } : row), { accounts: [{ id: 'key', name: LONG }] })
 export const LongNames: Story = {
-  ...shows([hubOn('desktop', [caller('laptop'), refused('studio', 'hub', 'other_user')], { accounts: [{ ...KEY, label: 'CatalogueProofreadingAndMultilingualDescriptionsForWholesaleCustomers' }, ...ACCOUNTS.slice(1)] })], { computers: [
+  ...shows([hubOn('desktop', [caller('laptop'), refused('studio', 'hub', 'other_user')], { accounts: [{ ...KEY, label: LONG }, ...ACCOUNTS.slice(1)] })], { calls: { usage: longWeek }, computers: [
     { ...DESKTOP, name: 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces' }, { ...LAPTOP, name: 'Design team laptop for the winter catalogue and the spring collection' }, STUDIO, TRAVEL,
   ] }),
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: 'Use this hub: Travel' })).toBeVisible()
+    await table(canvasElement)
+    await group(canvasElement, 'By model')
+    for (const cell of canvasElement.querySelectorAll('.dtable-td')) await expect(cell.scrollWidth, cell.textContent).toBeLessThanOrEqual(cell.clientWidth)
     const body = canvasElement.querySelector('.s-panel')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
   },
@@ -261,6 +393,7 @@ const phone = (id: string, title: string, ready: RegExp): Story => ({
   },
 })
 export const FullOnAPhone: Story = phone('pages-router-hub--full', 'The hub on a phone', /Uses this hub/)
+export const TokensOnAPhone: Story = phone('pages-router-hub--tokens-by-account', 'Tokens on a phone', /Last year’s key/)
 export const RefusedOnAPhone: Story = phone('pages-router-hub--refused', 'Refused computers on a phone', /Refused/)
 export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /Use this hub/)
 export const OffOnAPhone: Story = phone('pages-router-hub--off', 'A hub that is off on a phone', /Turn the hub back on/)
