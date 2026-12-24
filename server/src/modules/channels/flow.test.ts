@@ -496,3 +496,75 @@ test('Telegram: a run that edits the report and makes a deck sends the text, the
   assert.match(s.telegramCalls[1]?.raw.toString('utf8') ?? '', /filename="[^"]*\.docx"/)
   assert.match(s.telegramCalls[2]?.raw.toString('utf8') ?? '', /filename="[^"]*\.pptx"/)
 })
+
+const PARTS = 'I would cut these three parts:\n\n1. The history\n2. The price list\n3. The annex'
+
+async function asksByEmail(s: Setup, accountId: AccountId, above: string, question: string) {
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  const [spec] = await computer.claim()
+  await computer.ask(spec!, question, above)
+  await drain(s)
+  return s.platform.mail.sent.at(-1)?.text ?? ''
+}
+
+test('email: what Legan wrote above its question arrives with it, in full, once and without the marker', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const long = `${PARTS}\n\n${'More about the parts. '.repeat(400).trim()}`
+  const text = await asksByEmail(s, accountId, long, 'Is that fine?')
+  assert.ok(text.includes(`:\n\n${long}\n\nIs that fine?\n\nReply to this message`), text.slice(0, 400))
+  assert.equal(text.split('Is that fine?').length, 2)
+  assert.doesNotMatch(text, /LEGAN_QUESTION/)
+})
+
+async function asksOnTelegram(t: Parameters<typeof setup>[0], question: string, above?: string) {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Shorten the report' }, 651))
+  await s.handle.processNext()
+  await drain(s)
+  const [spec] = await computer.claim()
+  s.telegramCalls.length = 0
+  await computer.ask(spec!, question, above)
+  await drain(s)
+  return s.telegramCalls.filter(call => call.method === 'sendMessage').map(call => String(call.body['text']))
+}
+
+test('Telegram: what Legan wrote above its question arrives with it, once and without the marker', async t => {
+  const texts = await asksOnTelegram(t, 'Is that fine?', PARTS)
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0]?.includes(`:\n\n${PARTS}\n\nIs that fine?\n\nSend a message here`) || texts[0]?.includes(`:\n\n${PARTS}\n\nIs that fine?\n\nReply to this message`), texts[0])
+  assert.doesNotMatch(texts[0] ?? '', /LEGAN_QUESTION/)
+})
+
+test('Telegram: a long text above a question is shortened to one message, and the question arrives whole', async t => {
+  const question = `Is that fine${', or not'.repeat(100)}?`
+  const texts = await asksOnTelegram(t, question, `The first words. ${'More about the parts. '.repeat(400)}The last words.`)
+  assert.equal(texts.length, 1)
+  const [text = ''] = texts
+  assert.ok(text.length <= 4096 && text.length > 3900, String(text.length))
+  assert.ok(text.includes(`The last words.\n\n${question}`))
+  assert.match(text, /shortened here[^\n]*\n\n…/)
+  assert.doesNotMatch(text, /The first words/)
+})
+
+test('Telegram: a question that fills a message by itself still arrives whole', async t => {
+  const question = `Is that fine${', or not'.repeat(600)}?`
+  const texts = await asksOnTelegram(t, question, PARTS)
+  assert.ok(texts.join(' ').replace(/\s+/g, ' ').includes(question))
+  assert.doesNotMatch(texts.join(' '), /The price list/)
+})
+
+test('Telegram: a question that only just fits in one message is not split by a note about the text above it', async t => {
+  const question = `Is that fine${', or not'.repeat(500)}`.slice(0, 3_949) + '?'
+  const texts = await asksOnTelegram(t, question, PARTS)
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0]?.includes(question))
+  assert.doesNotMatch(texts[0] ?? '', /shortened here|The price list/)
+})

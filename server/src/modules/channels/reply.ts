@@ -79,7 +79,19 @@ const notApplied = (attached: boolean) =>
 
 const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${files.map(f => f.name).join(', ')}.` : '')
 
-function compose(run: RunView, item: string, waiting: number, result: Result | null, open: string, again: string): Outgoing {
+const LEAST_ABOVE = 200
+
+function questionText(question: string, above: string, item: string, room: number): string {
+  if (!above) return question
+  const whole = `${above}\n\n${question}`
+  if (whole.length <= room) return whole
+  const note = `The text above this question is shortened here. Open ${item} in Legan for all of it.`
+  const left = room - question.length - note.length - 5
+  if (note.length + 2 + question.length > room) return question
+  return left < LEAST_ABOVE ? `${note}\n\n${question}` : `${note}\n\n…${above.slice(-left).replace(/^[\uDC00-\uDFFF]/, '')}\n\n${question}`
+}
+
+function compose(run: RunView, item: string, waiting: number, result: Result | null, open: string, again: string, above: string, limit: number): Outgoing {
   const sent = waiting === 1 ? 'the message you sent' : `the ${waiting} messages you sent`
   const later = waiting ? `\n\nLegan now starts on ${sent} in the meantime.` : ''
   if (run.state === 'done') {
@@ -91,7 +103,12 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
     const checks = checkList(result?.checks ?? null, { unchecked: run.unchecked, room: TELEGRAM_TEXT_LIMIT - NOTICE_ROOM - before.length - after.length })
     return { text: before + checks + after, files }
   }
-  if (run.state === 'waiting_input') return { text: `Legan has a question about ${item}:\n\n${run.question?.trim() || 'It needs more detail from you to continue.'}\n\n${again} with your answer.${waiting ? ` Legan reads ${sent} in the meantime together with it.` : ''}${open}`, files: [] }
+  if (run.state === 'waiting_input') {
+    const before = `Legan has a question about ${item}:\n\n`
+    const after = `\n\n${again} with your answer.${waiting ? ` Legan reads ${sent} in the meantime together with it.` : ''}${open}`
+    const question = run.question?.trim() || 'It needs more detail from you to continue.'
+    return { text: before + questionText(question, above, item, limit - before.length - after.length) + after, files: [] }
+  }
   if (run.unchecked && result?.files.length) {
     const ended = run.state === 'stopped' ? `The work on ${item} was stopped` : `Legan could not finish ${item}`
     return { text: `${ended}, but the file was already written. ${UNCHECKED}${result.note}${later}${attached(result.files)}${open}`, files: result.files }
@@ -188,12 +205,12 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '', renamed: replaced(taken.results, working).map(from => [from, exported.fileName]), checks: first.checks }
   }
 
-  async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; repliesByMessage: boolean }>> {
+  async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {
     const row = await readThread(db, accountId, workItemId)
     if (!row) return []
     return asking.map(channel => {
       const { adapter } = channels.of(channel)
-      return { accountId, workItemId, channel, address: adapter.address(row.columns), confirmsEveryMessage: adapter.confirmsEveryMessage, repliesByMessage: adapter.repliesByMessage }
+      return { accountId, workItemId, channel, address: adapter.address(row.columns), confirmsEveryMessage: adapter.confirmsEveryMessage, chats: adapter.chats, repliesByMessage: adapter.repliesByMessage }
     })
   }
 
@@ -236,9 +253,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const to = await threads(accountId, workItemId, asking)
     if (!to.length) return
     const files = run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, attempt) : null
+    const above = (run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || ''
     const item = await label(accountId, workItemId)
     for (const [index, t] of to.entries()) {
-      const outgoing = compose(run, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here')
+      const outgoing = compose(run, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here', above, t.chats ? TELEGRAM_TEXT_LIMIT : Infinity)
       const also = index ? `:${t.channel}` : ''
       const result = await sender.send(`channels:reply:${runId}${also}`, t, outgoing, 'outside')
       await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [], also)

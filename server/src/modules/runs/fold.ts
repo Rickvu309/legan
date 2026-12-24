@@ -1,3 +1,5 @@
+import { aboveQuestion, withoutMarker, withoutMarkerSoFar } from './question.ts'
+
 export type StoredEvent = { seq: number; type: string; at: string; data: Record<string, unknown> }
 
 export type Activity = {
@@ -88,6 +90,24 @@ function close(activities: Activity[], to: 'done' | 'failed') {
   }
 }
 
+function settleAsked(activities: Activity[], question: string, at: string) {
+  const index = activities.findLastIndex(a => a.type === 'thought' && aboveQuestion(a.body ?? '', question) !== null)
+  const said = activities[index]
+  if (!said) return
+  const body = aboveQuestion(said.body ?? '', question)
+  activities.splice(index, 1, ...(body ? [{ ...said, type: 'response' as const, at, body }] : []))
+}
+
+function withoutMarkers(activities: readonly Activity[]): Activity[] {
+  const last = activities.findLastIndex(a => a.type === 'thought')
+  return activities.flatMap((a, i) => {
+    if (!a.body || (a.type !== 'thought' && a.type !== 'response')) return [a]
+    const body = i === last ? withoutMarkerSoFar(a.body) : withoutMarker(a.body)
+    if (body === a.body) return [a]
+    return a.type === 'thought' && !body.trim() ? [] : [{ ...a, body }]
+  })
+}
+
 export function foldMore(fold: RunFold, events: readonly StoredEvent[]): void {
   const { runId, activities, indexById, written } = fold
   const push = (item: Activity) => {
@@ -147,6 +167,7 @@ export function foldMore(fold: RunFold, events: readonly StoredEvent[]): void {
     } else if (event.type === 'question') {
       fold.ended = true
       close(activities, 'done')
+      settleAsked(activities, str(data['text']), at)
       const choices = Array.isArray(data['choices']) ? data['choices'].map(str).filter(Boolean) : []
       push({ ...end, at, type: 'elicitation', body: str(data['text']), ...(choices.length > 0 && { choices }) })
     } else if (event.type === 'failed') {
@@ -163,7 +184,8 @@ export function foldMore(fold: RunFold, events: readonly StoredEvent[]): void {
 }
 
 export function shownFold(fold: RunFold, state: string, endedAt: string | null, lost: LostContact | null = null): Folded {
-  const activities = [...fold.activities]
+  const shown = withoutMarkers(fold.activities)
+  const activities = state === 'stopped' && shown.at(-1)?.type === 'elicitation' ? shown.map(a => (a.type === 'response' ? { ...a, type: 'thought' as const } : a)) : shown
   const end = { id: `${fold.runId}-end`, runId: fold.runId }
   if (!fold.ended && state === 'stopped') {
     close(activities, 'failed')

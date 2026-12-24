@@ -11,8 +11,9 @@ import { compactEvents } from './compact.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { PROMPT_BREAK, buildPrompt, type PromptMessage } from './prompt.ts'
-import { CHAT_NOTE, NOT_HELD, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
+import { MESSAGE_CHARS, PROMPT_BREAK, QUESTION_PREFIX, buildPrompt, type PromptMessage } from './prompt.ts'
+import { aboveQuestion, lastPart } from './question.ts'
+import { CHAT_NOTE, NOT_HELD, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { shortReason } from './reason.ts'
 import { hubBecause, mayUse, NO_AI, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { defaultAgent } from './setting.ts'
@@ -793,6 +794,15 @@ async function buildOf(q: Queryable, accountId: AccountId, { order, attempt }: W
   return row && view(row)
 }
 
+async function textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null> {
+  const { rows } = await q.query<{ question: string; said: string }>(
+    `select r.question, e.data->>'text' as said from runs_runs r join runs_events e on e.run_id = r.id and e.type = 'text' and strpos(e.data->>'text', $3) > 0
+     where r.account_id = $1 and r.id = $2 and r.question is not null order by e.seq desc limit 1`,
+    [accountId, runId, QUESTION_PREFIX],
+  )
+  return (rows[0] && aboveQuestion(rows[0].said, rows[0].question)) || null
+}
+
 async function answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]> {
   const { rows } = await q.query<{ attempt: number; question: string | null; message: string }>(
     `select (work->>'attempt')::int as attempt, question, message from runs_runs where account_id = $1 and work is not null and work->>'order' = $2 and work->>'action' = 'build' order by n`,
@@ -880,6 +890,7 @@ export type Store = {
   answerWork(accountId: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView>
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
+  textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -913,13 +924,18 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput): Promise<{ earlier: PromptMessage[]; quoted: Activity['quoted'] }> {
+async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, outside: ReadonlySet<string>): Promise<{ earlier: PromptMessage[]; quoted: Activity['quoted'] }> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
+  const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
   const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && a.body === input.message)
   const earlier = (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
     if (!a.body?.trim() || a.signal) return []
     if (a.type === 'prompt') return [{ from: 'person', text: a.body, ...(a.quoted && { quoted: a.quoted }) }]
+    if (a.type === 'response' && a.runId && questions.has(a.runId)) {
+      const text = lastPart(a.body, MESSAGE_CHARS)
+      return [{ from: 'legan', text, ...(outside.has(a.runId) && { quoted: [[0, text.length]] }) }]
+    }
     return a.type === 'response' || a.type === 'elicitation' ? [{ from: 'legan', text: a.body }] : []
   })
   return { earlier, quoted: input.quoted ?? activities[asked]?.quoted }
@@ -1450,7 +1466,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
       ).rows[0]?.agent_session_id ?? null
       await tx.query(`update runs_runs set lease_hash = null, fresh_prompt = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
-      const said = await saidBefore(tx, accountId, input)
+      const said = await saidBefore(tx, accountId, input, new Set(outsideRules.on ? earlier.flatMap(run => (run.mode === 'work' ? [] : [run.id])) : []))
       const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,
         document: context.document,
@@ -2401,6 +2417,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     answerWork,
     buildOf,
     answersOf,
+    textAbove,
     find: async (accountId: AccountId, runId: RunId) => {
       const row = await find(accountId, runId)
       return row ? view(row) : null

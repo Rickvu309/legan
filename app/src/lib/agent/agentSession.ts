@@ -137,6 +137,25 @@ export function addRun(session: AgentSession, runId: string, { ask, attach, now,
   return ask ? addActivity(next, { ...promptActivity(runId + '-ask', now, ask, attach), runId }) : next
 }
 
+const QUESTION_MARK = 'LEGAN_QUESTION:'
+
+function aboveQuestion(text: string, question: string): string | null {
+  const lines = text.split('\n')
+  const asked = question.trim()
+  const at = lines.findLastIndex(line => {
+    const said = line.trim()
+    return asked !== '' && said.startsWith(QUESTION_MARK) && said.slice(QUESTION_MARK.length).trim().startsWith(asked)
+  })
+  return at < 0 ? null : lines.filter((_, i) => i !== at).join('\n').trim()
+}
+
+function settleAsked<S extends Pick<AgentSession, 'activities'>>(session: S, runId: string, question: string, at: string): S {
+  const said = session.activities.findLast(a => a.runId === runId && a.type === 'thought' && aboveQuestion(a.body ?? '', question) !== null)
+  if (!said) return session
+  const body = aboveQuestion(said.body ?? '', question)
+  return { ...session, activities: session.activities.flatMap(a => a !== said ? [a] : body ? [{ ...a, type: 'response' as const, at, body }] : []) }
+}
+
 export function applyEvent<S extends Folding>(session: S, runId: string, event: AgentEvent, now: string = new Date().toISOString()): S {
   const run = session.runs.find(r => r.id === runId)
   if (!run) return session
@@ -184,7 +203,7 @@ function transition<S extends Folding>(session: S, run: FoldRun, state: RunState
   }
   const end = { id: run.id + '-end', runId: run.id, at: now }
   if (state === 'waiting_input') {
-    next = withRun(next, run.id, { state, endedAt: now })
+    next = settleAsked(withRun(next, run.id, { state, endedAt: now }), run.id, event.text ?? '', now)
     return addActivity(next, { ...end, type: 'elicitation', body: event.text ?? '' })
   }
   if (state === 'stopped') {
