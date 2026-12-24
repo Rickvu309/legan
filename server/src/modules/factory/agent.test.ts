@@ -268,8 +268,11 @@ test('a runner below 0.2.30 gets no document, chat or Factory run, and a runner 
   assert.equal((await ask('talk', { sessionId: 'talk' })).status, 200)
   assert.equal((await ask('fact', { sessionId: 'fact', projectId: 'portal', factory: { record: t.requirementId } })).status, 200)
   assert.deepEqual(await t.desk.claim([], { version: '0.2.29', closes: true }), [])
-  const got = await t.desk.claim([], { version: '0.2.30', closes: true })
-  assert.deepEqual(got.map(spec => spec.sessionId), ['doc', 'talk', 'fact'])
+  const first = await t.desk.claim([], { version: '0.2.30', closes: true })
+  assert.deepEqual(first.map(spec => spec.sessionId), ['doc', 'talk'])
+  await t.desk.report(first[0]!, [{ seq: 1, type: 'done', text: 'Done.', files: [] }])
+  const got = await t.desk.claim(first.slice(1).map(spec => spec.id), { version: '0.2.30', closes: true })
+  assert.deepEqual(got.map(spec => spec.sessionId), ['fact'])
   assert.equal(got.find(spec => spec.sessionId === 'fact')?.closed, true)
 })
 
