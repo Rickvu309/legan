@@ -1,4 +1,4 @@
-import type { CheckStatus, Criterion, ReviewGap, WorkCheck } from '../../../../../shared/index.ts'
+import type { CheckStatus, Criterion, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
 import { visibleText } from './changes/parse.ts'
 import type { Verdict } from './draft.ts'
 
@@ -17,7 +17,29 @@ export const VERDICTS: { id: Verdict; label: string; icon: string }[] = [
 
 export const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
-export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => CHECK[a.status].rank - CHECK[b.status].rank)
+export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => CHECK[a.status].rank - CHECK[b.status].rank || Number(b.before === 'passed') - Number(a.before === 'passed'))
+
+const SINCE: Record<NonNullable<WorkCheck['before']>, string> = {
+  failed: 'Failed before this build too',
+  passed: 'Fails since this build',
+  not_run: 'Legan doesn’t know whether it failed before this build',
+}
+
+export const sinceOf = ({ status, before, beforeNote }: WorkCheck): string | null =>
+  before && (status === 'failed' || status === 'timed_out') ? SINCE[before] + (beforeNote ? `. ${beforeNote}` : '') : null
+
+export const comparison = (checks: readonly WorkCheck[], without?: WithoutChange): WithoutChange | undefined =>
+  checks.length > 0 && checks.every(check => check.status === 'passed') ? without : undefined
+
+export const TOUCHED: Record<TouchedFile['how'], { word: string; rank: number }> = {
+  decides: { word: 'Decides what a check does', rank: 0 },
+  switched_off: { word: 'A test switched off', rank: 1 },
+  deleted: { word: 'Deleted', rank: 2 },
+  changed: { word: 'Changed', rank: 3 },
+  added: { word: 'Added', rank: 4 },
+}
+
+export const byWeight = (touched: readonly TouchedFile[]): TouchedFile[] => touched.toSorted((a, b) => TOUCHED[a.how].rank - TOUCHED[b.how].rank)
 
 export const tally = (checks: readonly WorkCheck[]): { status: CheckStatus; words: string }[] => (Object.keys(CHECK) as CheckStatus[]).flatMap(status => {
   const n = checks.filter(check => check.status === status).length
@@ -36,6 +58,7 @@ export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string
     case 'checks': return 'No check ran on this build.'
     case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
     case 'check_doubt': return visibleText(`${gap.name} passed, but this needs a look. ${gap.reason}`)
+    case 'weak_tests': return 'The new tests don’t show that it works. Without the change, the checks still pass.'
     case 'unseen': return `${gap.files.length === 1 ? 'A changed file has' : `${gap.files.length.toLocaleString('en-US')} changed files have`} no text to show: ${visibleText(gap.files.slice(0, NAMED).map(shortName).join(', '))}${gap.files.length > NAMED ? `, and ${(gap.files.length - NAMED).toLocaleString('en-US')} more` : ''}.`
     case 'changes': return 'You can’t see all the changes here.'
     case 'criterion': {
@@ -57,6 +80,7 @@ export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
     ...(gaps.some(gap => gap.kind === 'checks') ? ['No check ran'] : []),
     ...(checks.length ? [`Checks: ${checks.join(', ')}`] : []),
     ...(gaps.some(gap => gap.kind === 'check_doubt') ? ['A passed check needs a look'] : []),
+    ...(gaps.some(gap => gap.kind === 'weak_tests') ? ['The new tests don’t show that it works'] : []),
     ...gaps.flatMap(gap => (gap.kind === 'unseen' ? [`You can’t see ${gap.files.length === 1 ? visibleText(shortName(gap.files[0]?.split('/').at(-1) ?? '')) : `${gap.files.length.toLocaleString('en-US')} files`} here`] : [])),
     ...(gaps.some(gap => gap.kind === 'changes') ? ['Not all changes are shown'] : []),
   ].join('. ')
