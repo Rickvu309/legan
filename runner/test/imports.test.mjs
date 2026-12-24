@@ -45,6 +45,9 @@ test('the guard of this test sees and refuses each way to start something', asyn
     'connect': "import { request } from 'node:http'; request('http://127.0.0.1:9/').on('error', () => {})",
     'fetch http://127.0.0.1:9/': "await fetch('http://127.0.0.1:9/').catch(() => {})",
     'dgram bind': "import { createSocket } from 'node:dgram'; createSocket('udp4').bind(0)",
+    'dns resolve4': "import { resolve4 } from 'node:dns'; resolve4('localhost', () => {})",
+    'dns resolveTxt': "import { Resolver } from 'node:dns/promises'; await new Resolver().resolveTxt('localhost').catch(() => {})",
+    'execve': "process.execve(process.execPath, [process.execPath, '--version'])",
     'worker': "import { Worker } from 'node:worker_threads'; new Worker('x', { eval: true })",
     'spawn later': "import { spawn } from 'node:child_process'; setTimeout(() => spawn('later'), 5)",
   }

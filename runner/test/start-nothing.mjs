@@ -21,11 +21,11 @@ children.ChildProcess.prototype.spawn = refusing('spawn', first)
 net.Server.prototype.listen = refusing('listen', place)
 net.Socket.prototype.connect = refusing('connect', place)
 for (const name of ['bind', 'connect', 'send']) dgram.Socket.prototype[name] = refusing(`dgram ${name}`)
-for (const name of ['lookup', 'resolve']) {
-  dns[name] = refusing(`dns ${name}`, first)
-  dns.promises[name] = refusing(`dns ${name}`, first)
+for (const names of [dns, dns.promises, dns.Resolver.prototype, dns.promises.Resolver.prototype]) {
+  for (const name of Object.getOwnPropertyNames(names)) if (/^(lookup|resolve|reverse)/.test(name)) names[name] = refusing(`dns ${name}`, first)
 }
 workers.Worker = refusing('worker', first)
 globalThis.fetch = refusing('fetch', first)
 process.kill = refusing('kill', first)
+process.execve = refusing('execve', first)
 syncBuiltinESMExports()
