@@ -155,6 +155,10 @@ go /work-order/WO-2
 drawn
 click button Mark ready
 find button Build
+see Build needs an account.
+click button Account: Choose account
+click menuitemradio ~On Second computer
+find button ~on Second computer
 second-computer proxy-off
 see proxy
 find button ~legan proxy on

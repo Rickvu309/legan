@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Criterion, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
@@ -52,7 +52,7 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
     kind: 'workOrder', project, carried, close,
     extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
     chosen: given(links),
-    send: (input, { blueprint, criteria, repository, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), criteria, repository }),
+    send: (input, { blueprint, criteria, repository, target, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), criteria, repository, ...(target && { target }) }),
   })
   const { draft: { project: here, extra }, setExtra, preset } = form
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
@@ -88,7 +88,6 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
   const { checking, ...ready } = useTargetFacts(extra.repository)
   const last = useLastTarget(extra.repository, null)
   const usual = checking ? null : usualTarget(ready, extra.repository, last)
-  useEffect(() => { preset({ target: usual }) }, [usual && `${usual.machine} ${usual.account}`])
   const computer = extra.target && ready.computers.find(one => one.id === extra.target?.machine)
   const gone = !!extra.blueprint && !blueprint
   useLayoutEffect(() => {
@@ -106,7 +105,7 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
         ] : blueprintItems(approved, null, () => {})} />
       <ComposePlan {...plan} />
       <ComposerChip icon="folder" label={extra.repository ? repositoryName(extra.repository) : 'Repository'} on={!!extra.repository} menuLabel="Repository" search={repositories.length > 8} width={320}
-        items={repositoryItems(repositories, extra.repository, repository => setExtra({ repository }), here)} />
+        items={repositoryItems(repositories, extra.repository, repository => setExtra({ repository, target: null }), here)} />
       <ComposeMore {...plan} orders={orders} />
       {usual && (
         <ComposerChip icon="computer" label={computer ? computer.name : 'Computer'} on={!!computer} menuLabel="Builds on" width={260} items={[

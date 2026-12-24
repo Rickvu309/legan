@@ -1,6 +1,8 @@
-import type { WorkTargets } from '../../../../../shared/index.ts'
+import type { Facts } from './target.ts'
 
-export type Asked = { asking: string; answered: string; answer: WorkTargets | null; failed: boolean }
+type Answer = NonNullable<Facts['answer']>
+
+export type Asked = { asking: string; answered: string; answer: Answer | null; failed: boolean }
 
 export type Asks = {
   subscribe(tell: () => void): () => void
@@ -12,7 +14,7 @@ export type Asks = {
 
 const NEVER: Asked = { asking: '', answered: '', answer: null, failed: false }
 
-export function createAsks(send: (repository: string | null) => Promise<WorkTargets>): Asks {
+export function createAsks(send: (repository: string | null) => Promise<Answer>): Asks {
   const all = new Map<string | null, Asked>()
   const readers = new Map<string | null, number>()
   const watchers = new Set<() => void>()

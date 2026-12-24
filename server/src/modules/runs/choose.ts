@@ -7,17 +7,15 @@ import { AGENT_NAMES, saysWaiting } from './waits.ts'
 
 export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string> }
 
-export type Asked = { kind: WorkKind; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean }
+export type Asked = { kind: WorkKind; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
 const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected'])
 
-const pickSchema = z.object({
-  source: z.string().min(1).max(200),
-  model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish(),
-  machine: z.string().min(1).max(100).nullish(),
-})
+const program = z.enum(['claude', 'codex'])
+const rest = { model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish(), machine: z.string().min(1).max(100).nullish() }
+const pickSchema = z.union([z.object({ source: z.string().min(1).max(200), ...rest }), z.object({ agent: program, ...rest })])
 
 export const readPick = (value: unknown): SourcePick | null => (value === undefined || value === null ? null : pickSchema.parse(value))
 
@@ -50,11 +48,14 @@ function refusal(asked: Asked, { refused, waits }: Extract<Decision, { refused: 
   if (refused !== 'cannot_start') return { reason: refused, text: REFUSED[refused], machine: null, account: null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const near = known.computers.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
-  const agent = picked[0]?.agent ?? settingFor(asked.kind, known.settings).agent
+  const agent = picked[0]?.agent ?? asked.pick?.agent ?? settingFor(asked.kind, known.settings, asked.outside).agent
   const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near)
   const account = (usable.find(p => p.machine === near) ?? usable[0])?.own.split('/')[0] ?? null
   const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? null, computers: known.computers })
-  return { reason: refused, text: said?.text ?? `${AGENT_NAMES[agent]} can’t start this now.`, machine: near, account }
+  const text = said?.text ?? `${AGENT_NAMES[agent]} can’t start this now.`
+  const { repository } = asked
+  const holder = waits?.state === 'no_repository' && !asked.pick && !asked.earlier && repository && known.computers.find(c => c.state === 'ready' && c.repositories.includes(repository))
+  return holder ? { reason: refused, text, machine: holder.id, account: null } : { reason: refused, text, machine: near, account }
 }
 
 const signInAt = (known: Known, source: string | null, machine: string | null): string | null =>
@@ -63,7 +64,7 @@ const signInAt = (known: Known, source: string | null, machine: string | null): 
 export type Choice = Chosen & { waiting: Look['waiting']; account: string | null }
 
 function decided(asked: Asked, known: Known): Decision {
-  return decide({ ...asked, setting: settingFor(asked.kind, known.settings) }, factsFor(asked.kind, known, asked.modes))
+  return decide({ ...asked, setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, known, asked.modes))
 }
 
 export function choose(asked: Asked, known: Known): Choice {

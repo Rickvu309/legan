@@ -1,5 +1,6 @@
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
 import { AGENTS, agentOf } from './computer.ts'
+import { olderThan } from './minimum.ts'
 
 type AgentStep = { title: string; text: string; command?: string }
 
@@ -56,3 +57,8 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents'>>, id: AgentId
   }
   return null
 }
+
+const INSTALL_SINCE = '0.2.39'
+
+export const addRepository = ({ os, runnerVersion }: { os?: string | undefined; runnerVersion?: string | null | undefined } = {}): string =>
+  leganCommand(`repo add . ${runnerVersion && !olderThan(runnerVersion, INSTALL_SINCE) ? '--install' : '--online-check'} "npm ci" --check "npm test"`, os)

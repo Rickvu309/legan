@@ -221,6 +221,7 @@ const createBody = z.object({
   outOfScope: longText.optional(),
   criteria: criteria.optional(),
   repository: repository.nullish(),
+  target: z.object({ machine: recordId, account: recordId, model: z.string().max(64).nullable() }).nullish(),
   priority: priority.optional(),
   assignee: recordId.nullish(),
   phase: recordId.nullish(),
@@ -248,12 +249,12 @@ async function pinsOf({ store, platform }: Pick<Factory, 'store' | 'platform'>, 
   return approvedPins(blueprint, platform.clock.now().toISOString())
 }
 
-export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { blueprint, body: text, outOfScope, criteria: listed, repository: chosen, ...planning }: Omit<z.infer<typeof createBody>, 'requestId'>): Promise<WorkOrder> {
+export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: Omit<z.infer<typeof createBody>, 'requestId'>): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
     ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
-    repository: chosen ?? null, target: null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+    repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
   })
   return data as WorkOrder
 }
