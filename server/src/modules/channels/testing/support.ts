@@ -37,6 +37,8 @@ export const fixture = (name: string) => readFileSync(new URL(`../fixtures/${nam
 
 export type TelegramCall = { token: string; method: string; body: Record<string, unknown>; raw: Buffer }
 
+type StandInAnswer = { status: number; body: unknown } | 'hang' | null
+
 export type Webhook = { path: string; secret: string }
 
 export type Setup = {
@@ -51,9 +53,10 @@ export type Setup = {
   conversation: BotHandle
   copy: () => Promise<void>
   telegramCalls: TelegramCall[]
-  telegramAnswer: { next: ((call: TelegramCall) => { status: number; body: unknown } | 'hang') | null }
+  telegramAnswer: { next: ((call: TelegramCall) => StandInAnswer | Promise<StandInAnswer>) | null }
   webhooks: Map<string, Webhook>
   rejected: Set<string>
+  renewNext(): Promise<boolean>
 }
 
 const channels = channelsWith(CHANNELS)
@@ -81,7 +84,7 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
       return
     }
     calls.push(call)
-    const custom = answer.next?.(call)
+    const custom = await answer.next?.(call)
     if (custom === 'hang') return
     if (custom) {
       answer.next = null
@@ -124,7 +127,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   const webhooks = new Map<string, Webhook>()
   const rejected = new Set<string>()
   const telegramApiUrl = await telegramStandIn(t, telegramCalls, telegramAnswer, webhooks, rejected)
-  let handles: Omit<Setup, 'app' | 'platform' | 'telegramCalls' | 'telegramAnswer' | 'webhooks' | 'rejected'> | undefined
+  let handles: Omit<Setup, 'app' | 'platform' | 'telegramCalls' | 'telegramAnswer' | 'webhooks' | 'rejected' | 'renewNext'> | undefined
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
@@ -154,7 +157,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   t.after(() => platform.close())
   setPollHold(platform, 0)
   if (!handles) throw new Error('channels did not start')
-  return { app, platform, ...handles, telegramCalls, telegramAnswer, webhooks, rejected }
+  return { app, platform, ...handles, telegramCalls, telegramAnswer, webhooks, rejected, renewNext: createBots(platform).renewNext }
 }
 
 export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }

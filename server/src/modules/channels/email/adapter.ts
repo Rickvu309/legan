@@ -61,6 +61,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
       repliesByMessage: true,
       chatAddress: async () => null,
       typing: async () => {},
+      showChoice: async () => {},
 
       async noticeAddress(accountId) {
         const own = normalizeAddress((await lookup.account(accountId))?.email ?? '')

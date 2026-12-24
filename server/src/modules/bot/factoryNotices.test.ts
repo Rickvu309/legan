@@ -23,7 +23,7 @@ const POLL = {
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }], running: [], version: '0.2.18', commands: true, accounts: [SIGN_IN],
   repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }],
 }
-const LINK = `\n\nOpen it: ${TEST_FACTORY_ORIGIN}/kestrel/work-order/WO-1`
+const LINK = `\n\nOpens ${TEST_FACTORY_ORIGIN}/kestrel/work-order/WO-1`
 
 const done = (n: number) => ({
   type: 'done', text: 'Built.', files: [],
@@ -83,7 +83,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
   const said: string[] = []
   conversation.connect({
     reach: async () => ({ telegram: { name: 'Telegram', chats: true, connected: true, linkedAt: new Date('2026-12-16T09:00:00.000Z'), carriesNotices: true } }),
-    speak: async ({ text }) => void said.push(text),
+    speak: async ({ text, open }) => void said.push(text + (open ? `\n\nOpens ${open}` : '')),
   })
   const settle = async () => {
     await platform.outbox.drain()
@@ -212,10 +212,10 @@ test('a pull request that could not be opened is told as not delivered, unless t
   }
 })
 
-test('a notice that BOT_NOTICES holds back at the last moment makes no unsubscribe link', async t => {
+test('a notice that BOT_NOTICES holds back at the last moment makes no unsubscribe link and no button', async t => {
   const s = await atFactory(t)
-  const made = async () => (await s.platform.db.query('select 1 from bot_notice_stops')).rowCount
-  s.conversation.connect({ speak: async ({ notice }) => void await notice?.stop() })
+  const made = async () => Promise.all(['bot_notice_stops', 'bot_buttons'].map(async table => (await s.platform.db.query(`select 1 from ${table}`)).rowCount))
+  s.conversation.connect({ speak: async ({ notice, buttons }) => void await Promise.all([notice?.stop(), buttons?.()]) })
   for (const [notices, links] of [[true, 1], [false, 1]] as const) {
     const { spec } = await s.builds()
     await s.report(spec, { type: 'failed', error: 'The disk is full.' })
@@ -224,7 +224,7 @@ test('a notice that BOT_NOTICES holds back at the last moment makes no unsubscri
     await s.conversation.lookAtNotices()
     s.platform.config.bot.notices = notices
     await s.platform.outbox.drain()
-    assert.equal(await made(), links, `BOT_NOTICES ${notices}`)
+    assert.deepEqual(await made(), [links, links], `BOT_NOTICES ${notices}`)
   }
   assert.deepEqual((await s.notices()).map(one => one.channel), ['telegram', 'app'])
 })
