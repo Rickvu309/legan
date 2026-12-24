@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Criterion, WorkOrder } from '../../../../shared/index.ts'
+import { contentMark } from './mark.ts'
 import { CLOSES, setupAgent } from './testing/agent.ts'
 
 const text = (body: unknown[]) => body.map(block => (block as { text?: string }).text)
@@ -393,4 +395,75 @@ test('the agent reads the state of a blueprint that its page shows, also after a
   assert.equal(await state(), 'blueprint, edited since revision 1')
   await t.type({ title: before.title, archivedAt: '2027-01-01T00:00:00.000Z' })
   assert.equal(await state(), 'blueprint, approved, revision 1')
+})
+
+const idIn = (said: string) => /sug_\w+/.exec(said)?.[0] ?? ''
+
+type Agent = Awaited<ReturnType<typeof setupAgent>>
+
+const cut = (t: Agent, spec: Awaited<ReturnType<Agent['start']>>, criteria: string[], more: object = {}) =>
+  t.use(spec, 'suggest_record', { kind: 'work_order', title: 'Skip the night', text: 'Skip runs at night.', criteria, blueprint: 'BP-1', why: 'One step.', ...more })
+
+const criteriaOf = async (t: Agent, collection: string, key: string) => ((await t.all(collection)).find(one => (one as { key?: string }).key === key) as { criteria?: Criterion[] } | undefined)?.criteria ?? []
+
+test('requirements drafted by the agent share no criterion id, and a work order keeps the id of each criterion it copies', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const drafted = [await t.use(spec, 'suggest_record', { kind: 'requirement', title: 'Quiet hours', text: 'x', criteria: ['None at night.', 'None on holidays.'], why: 'x' }), await t.use(spec, 'suggest_record', { kind: 'requirement', title: 'Log', text: 'x', criteria: ['Each one is logged.'], why: 'x' })]
+  const made = await t.decide('accept', drafted.map(said => ({ suggestion: idIn(said.text) })))
+  const [night, holidays] = await criteriaOf(t, 'requirements', 'REQ-2')
+  const [logged] = await criteriaOf(t, 'requirements', 'REQ-3')
+  const ids = [night, holidays, logged].map(one => one?.id ?? '')
+  assert.equal(new Set(ids).size, 3)
+  for (const id of ids) assert.match(id, /^crt_/)
+  await t.sync(t.person, { mutationId: 'link', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { requirements: [t.requirementId, ...made.body.results.map(one => one.record?.id)] } })
+  assert.equal((await t.approve(t.person, t.blueprintId, 'a2')).status, 200)
+  const said = await cut(t, spec, ['Each one is logged.', 'A client gets one reminder three days before the deadline.', 'Written for this order.', 'Each one is logged.'])
+  assert.deepEqual((await t.decide('accept', [{ suggestion: idIn(said.text) }])).body.results.map(one => one.outcome), ['accepted'])
+  const listed = await criteriaOf(t, 'workOrders', 'WO-2')
+  assert.deepEqual(listed.slice(0, 2).map(one => one.id), [logged?.id, `c1-${t.requirementId}`])
+  for (const one of listed.slice(2)) assert.match(one.id, /^crt_/)
+  assert.equal(new Set(listed.map(one => one.id)).size, 4)
+})
+
+test('a work order can be cut only while the text of its blueprint and requirements is the approved one', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  await t.type({ title: 'Remind every client' })
+  const moved = await cut(t, spec, ['x'])
+  assert.deepEqual([moved.refused, /REQ-1 was edited after revision 1 of BP-1 was approved/.test(moved.text)], [true, true])
+  assert.equal((await t.approve(t.person, t.blueprintId, 'a2')).status, 200)
+  assert.equal((await cut(t, spec, ['x'])).refused, false)
+  await t.sync(t.person, { mutationId: 'edit-bp', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: 'Nobody approved this.' }] } })
+  const edited = await cut(t, spec, ['x'])
+  assert.deepEqual([edited.refused, /BP-1 was edited after revision 2 of BP-1 was approved/.test(edited.text)], [true, true])
+  assert.equal((await t.suggestions()).length, 1)
+})
+
+test('a work order written from an older approved revision is not made, and one written again is', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const id = idIn((await cut(t, spec, ['x'])).text)
+  await t.sync(t.person, { mutationId: 'edit-bp', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: 'Another way.' }] } })
+  assert.equal((await t.approve(t.person, t.blueprintId, 'a2')).status, 200)
+  const { body } = await t.decide('accept', [{ suggestion: id }])
+  assert.deepEqual(body.results.map(one => [one.outcome, one.message]), [['blocked', 'This was written from revision 1 of BP-1, and revision 2 is approved now. Ask Legan to write it again.']])
+  assert.equal((await t.all('workOrders')).length, 1)
+  await cut(t, spec, ['x'], { replaces: id })
+  assert.deepEqual((await t.decide('accept', [{ suggestion: id }])).body.results.map(one => one.outcome), ['accepted'])
+  const made = (await t.all('workOrders')).find(one => (one as unknown as WorkOrder).key === 'WO-2') as unknown as WorkOrder
+  assert.equal(made.pins?.blueprint.revision, 2)
+})
+
+test('a new record that changed while the person read it is not made, and the one they read is', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const id = idIn((await cut(t, spec, ['x'])).text)
+  const seen = contentMark((await t.suggestions())[0]?.record)
+  await cut(t, spec, ['y'], { replaces: id, title: 'Run all night' })
+  const late = await t.decide('accept', [{ suggestion: id, seen }])
+  assert.deepEqual(late.body.results.map(one => [one.outcome, one.message]), [['blocked', 'This changed while you read it: “Run all night”. Open it again, then decide.']])
+  assert.deepEqual([(await t.all('workOrders')).length, (await t.suggestions())[0]?.state], [1, 'open'])
+  const read = await t.decide('accept', [{ suggestion: id, seen: contentMark((await t.suggestions())[0]?.record) }])
+  assert.deepEqual(read.body.results.map(one => one.outcome), ['accepted'])
 })

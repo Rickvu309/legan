@@ -29,6 +29,12 @@ test('CHANNELS_TOKEN_KEY is 32 bytes of base64 or absent, and never prints', () 
   assert.throws(() => loadConfig({ ...base, CHANNELS_TOKEN_KEY: 'not base64 at all!' }), /CHANNELS_TOKEN_KEY/)
 })
 
+test('the hourly limits for messages are 20 pieces of work and 60 chat turns unless they are set', () => {
+  assert.deepEqual(loadConfig(base).channels.perHour, { work: 20, chat: 60 })
+  assert.deepEqual(loadConfig({ ...base, CHANNELS_WORK_PER_HOUR: '5', CHANNELS_CHAT_TURNS_PER_HOUR: '100' }).channels.perHour, { work: 5, chat: 100 })
+  assert.throws(() => loadConfig({ ...base, CHANNELS_WORK_PER_HOUR: '0' }), /CHANNELS_WORK_PER_HOUR/)
+})
+
 test('loopback proxy addresses are off by default and refused anywhere but a local site', () => {
   assert.equal(loadConfig(base).loopbackProxies, false)
   assert.throws(() => loadConfig({ ...base, LEGAN_LOOPBACK_PROXIES: 'on' }), /LEGAN_LOOPBACK_PROXIES: works only when SITE_ORIGIN is localhost/)

@@ -1,10 +1,10 @@
 import type { Blueprint, Criterion, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
-import { newerRevision, takeCriteria, type CriterionChange } from '../work-orders/newer.ts'
+import { newerRevision, takeCriteria, untouched, type CriterionChange } from '../work-orders/newer.ts'
 
 export type CriteriaMove = { criteria: Criterion[]; changes: CriterionChange[] }
 
 export function moveOf(own: readonly Criterion[], changes: readonly CriterionChange[]): CriteriaMove {
-  const taken = changes.filter(({ id, change, before }) => change === 'added' || own.some(one => one.id === id && one.text === before))
+  const taken = changes.filter(change => untouched(own, change))
   return { criteria: takeCriteria(own, taken, new Set(taken.map(one => one.id))), changes: taken }
 }
 

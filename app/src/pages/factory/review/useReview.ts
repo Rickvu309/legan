@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState, type RefObject } from 'react'
 import type { Blueprint, Requirement, ReviewGap, WorkAttempt, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
-import { toast, useHotkey } from '../../../design-system/index.ts'
+import { confirmDialog, toast, useHotkey } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { gapsOf } from '../gaps.ts'
-import { useReviewDraft, verdictsOf, type ReviewDraft } from './draft.ts'
+import { useReviewDraft, verdictsOf, type DraftChange, type ReviewDraft } from './draft.ts'
 import { usePress, type Press } from './press.ts'
 import { factoryApi } from '../api.ts'
 import { REMOVE_KEY, VERDICTS } from './words.ts'
@@ -17,7 +17,7 @@ export type ReviewState = {
   decided: WorkReview | null
   before: Earlier | null
   draft: ReviewDraft
-  set: (change: Partial<ReviewDraft>) => void
+  set: (change: DraftChange) => void
   judging: boolean
   reopen: (() => void) | null
   gaps: ReviewGap[]
@@ -39,6 +39,10 @@ export type ReviewState = {
   close: () => void
   confirm: () => void
 }
+
+export const UNFINISHED = 'Add your new text to the review first, or remove it.'
+
+const ACCEPT_WITHOUT = { title: 'Accept without your new text?', body: 'The new text you wrote goes only with a request for changes. Accepting drops it.', confirm: 'Accept without it' }
 
 const LOCKED: readonly WorkOrder['stage'][] = ['delivering', 'delivered', 'canceled']
 const NONE: never[] = []
@@ -85,13 +89,18 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const earlier = attempts.findLast(item => item.n < attempt.n && item.review)
   const earlierReview = reviews.find(item => item.id === earlier?.review)
 
-  const change = (next: Partial<ReviewDraft>) => {
+  const change = (next: DraftChange) => {
     setProblem(null)
     press.clear()
     set(next)
   }
 
-  const send = (decision: WorkReview['decision']) => press.press(
+  const send = async (decision: WorkReview['decision']) => {
+    if (decision === 'accepted' && draft.change && !(await confirmDialog(ACCEPT_WITHOUT))) return
+    await sendNow(decision)
+  }
+
+  const sendNow = (decision: WorkReview['decision']) => press.press(
     requestId => factoryApi().reviewAttempt(attempt.id, {
       requestId,
       after: decided?.id ?? null,
@@ -122,7 +131,8 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     if (!judging || press.busy) return
     if (draft.step === 'accept') void send('accepted')
     else if (draft.step === 'changes') {
-      if (draft.note.trim() || unmet || draft.change) void send('changes_requested')
+      if (draft.change?.unfinished) setProblem(UNFINISHED)
+      else if (draft.note.trim() || unmet || draft.change) void send('changes_requested')
       else setProblem('Say what should change, or mark a criterion not met.')
     } else if (primary === 'request') request()
     else if (primary === 'accept') accept()

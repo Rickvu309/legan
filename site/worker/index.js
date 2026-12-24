@@ -371,7 +371,8 @@ async function appAsset(env, url) {
   const asset = await env.ASSETS.fetch(new URL(url.pathname, url))
   if (!asset.ok) return notFound()
   const hashed = /-[\w-]{8,}\.[a-z0-9]+$/i.test(name)
-  return withHeaders(asset, { ...APP_HEADERS, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
+  const text = name.endsWith('.txt') ? { 'content-type': 'text/plain; charset=utf-8' } : {}
+  return withHeaders(asset, { ...APP_HEADERS, ...text, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
 }
 
 async function version(env, url) {

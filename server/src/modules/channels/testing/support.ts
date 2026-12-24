@@ -45,7 +45,7 @@ export type Setup = {
   rejected: Set<string>
 }
 
-export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string; taskOrigin?: string }
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number } }
 
 export const emailOf = (claim: InboundClaim | null | undefined): EmailPayload | null => (claim?.channel === 'email' ? (claim.payload as EmailPayload) : null)
 export const telegramOf = (claim: InboundClaim | null | undefined): TelegramPayload | null => (claim?.channel === 'telegram' ? (claim.payload as TelegramPayload) : null)
@@ -130,6 +130,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
       taskEmailFrom,
       telegramApiUrl,
       worker,
+      ...(options.perHour ? { perHour: options.perHour } : {}),
     },
   })
   t.after(() => platform.close())

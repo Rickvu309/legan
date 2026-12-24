@@ -42,7 +42,7 @@ export async function setupAgent() {
   const requirement = async () => (await t.record(person, 'requirements', t.requirement.id))?.data as unknown as Requirement
   const blueprint = async () => (await t.record(person, 'blueprints', t.blueprint.id))?.data as unknown as Blueprint
 
-  const decide = async (decision: 'accept' | 'reject', items: { suggestion: string; changes?: string[] }[], requestId = `decide-${++asks}`, who = person) =>
+  const decide = async (decision: 'accept' | 'reject', items: { suggestion: string; changes?: string[]; seen?: string }[], requestId = `decide-${++asks}`, who = person) =>
     t.call<{ results: DecideResult[] }>(who, 'POST', '/factory/suggestions/decide', { requestId, decision, items })
 
   const undo = async (decision: string, requestId = `undo-${++asks}`, who = person) => t.call(who, 'POST', '/factory/suggestions/undo', { requestId, decision })

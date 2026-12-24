@@ -164,6 +164,7 @@ test('a mail still waiting is not touched, and one that failed five times goes',
   assert.ok(await s.handle.claimNextInbound())
   assert.deepEqual(await sweep(s), NOTHING, 'the fifth try is still running')
   s.platform.clock.advance(2 * 60_000)
+  assert.equal(await s.handle.processNext(), false)
   assert.deepEqual(await sweep(s), { ...NOTHING, inbound: 1, files: 1 })
 })
 
