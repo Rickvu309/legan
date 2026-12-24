@@ -44,7 +44,12 @@ export async function lockPerson(tx: Tx, accountId: AccountId, now: Date): Promi
 
 export const quietOf = (person: Person) => ({ from: person.quiet_from, to: person.quiet_to })
 
-export const zoneFor = (person: Person, workspace: string | null): string => person.zone ?? workspace ?? FALLBACK_ZONE
+export const zoneFor = (person: Pick<Person, 'zone'>, workspace: string | null): string => person.zone ?? workspace ?? FALLBACK_ZONE
+
+export const ownZone = async (db: Queryable, accountId: AccountId): Promise<string | null> =>
+  (await db.query<{ zone: string | null }>('select zone from bot_notice_people where account_id = $1', [accountId])).rows[0]?.zone ?? null
+
+export const zoneIn = async (db: Queryable, accountId: AccountId, workspace: string | null): Promise<string> => zoneFor({ zone: await ownZone(db, accountId) }, workspace)
 
 export const isPaused = (person: Person, now: Date): boolean => person.paused_at !== null && (person.paused_until === null || person.paused_until > now)
 
@@ -136,8 +141,19 @@ const PLURAL: Record<Kind, string> = { needs_you: '“Needs you” notices', fin
 
 export const lessText = (kind: Kind, now: Mode): string => (now === 'off' ? `${PLURAL[kind]} are off now. You can turn them on again in the Bot settings.` : `${PLURAL[kind]} now come only in the morning message.`)
 
+export const keyOf = (accountId: AccountId, fact: string): string => `notice:${accountId}:${fact}`
+
+export const takeOver = (tx: Tx, accountId: AccountId, notice: { fact: string } | { entryId: string }) =>
+  tx.query(
+    `insert into bot_notice_told (account_id, fact, entry_id, kind, less, at)
+     select account_id, substr(key, length($2) + 1), id, subkind, content->>'less', at from bot_entries
+     where account_id = $1 and kind = 'notice' and starts_with(key, $2) and ${'fact' in notice ? 'key' : 'id'} = $3 on conflict do nothing`,
+    [accountId, keyOf(accountId, ''), 'fact' in notice ? keyOf(accountId, notice.fact) : notice.entryId],
+  )
+
 export async function less(tx: Tx, accountId: AccountId, entryId: string, now: Date): Promise<{ kind: Kind; now: Mode; first: boolean; shown: boolean } | null> {
   const person = await lockPerson(tx, accountId, now)
+  await takeOver(tx, accountId, { entryId })
   const { rows } = await tx.query<{ kind: Kind; less: Mode | null }>('select kind, less from bot_notice_told where entry_id = $2 and account_id = $1', [accountId, entryId])
   const [told] = rows
   if (!told) return null
