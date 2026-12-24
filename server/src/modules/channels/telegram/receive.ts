@@ -141,7 +141,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')
     if (result.stored && decision.accountId) {
       if (decision.status === 'processed' || (route === 'needs_claude' && decision.kind === 'text')) await conversation.hear(tx, decision.accountId, result.id, route, writtenAt)
-      else if (origin === 'outside' && decision.status === 'accepted') await conversation.hear(tx, decision.accountId, result.id, 'work', writtenAt)
+      else if (decision.status === 'accepted') await conversation.hear(tx, decision.accountId, result.id, 'work', writtenAt)
     }
     return result
   })

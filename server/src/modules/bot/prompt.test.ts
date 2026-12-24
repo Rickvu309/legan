@@ -33,10 +33,16 @@ test('every part stays under its cap, whatever it is given', () => {
   const long = 'Việc này rất dài và cần được cắt ngắn. '.repeat(2000)
   const many = Array.from({ length: 300 }, (_, n) => own(n, long))
   const needs = Array.from({ length: 300 }, (_, n) => ({ id: String(n), reason: 'waiting' as const, title: long, key: `ABC-${n}`, step: long }))
-  const prompt = buildTurnPrompt(context({ answering: many, recent: many, found: many, open: many, facts: many.map(() => 'Always show me a draft first.'), now: { at, needs } }), mark)
+  const prompt = buildTurnPrompt(context({ answering: many, recent: many, found: many, open: many, now: { at, needs } }), mark)
   assert.ok(tokens(prompt) <= TOTAL, String(tokens(prompt)))
   assert.match(prompt, /message ent_299:/)
   assert.match(prompt, /\d+ older messages are left out/)
+})
+
+test('every fact is in the prompt, however many there are, and a line break stays inside its fact', () => {
+  const facts = Array.from({ length: 200 }, (_, n) => `Remember: rule ${n}\nAnd its reason`)
+  const prompt = buildTurnPrompt(context({ facts }), mark)
+  for (const n of [0, 100, 199]) assert.ok(prompt.includes(`\n- Remember: rule ${n}\n  And its reason\n`))
 })
 
 test('many rows that need the person leave room for what is working', () => {

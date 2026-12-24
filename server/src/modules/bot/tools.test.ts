@@ -44,15 +44,15 @@ async function reading(t: TestContext) {
   return { ...c, computer, put, item, comment, turn }
 }
 
-test('a turn can use three tools that only read and two that note a step, and its answer about own work stays in the conversation', async t => {
+test('a turn can use three tools that only read and three that note what the person asked for, and its answer about own work stays in the conversation', async t => {
   const c = await reading(t)
   await c.item('ISS-1', 'Client memo', { description: 'For the board.' })
   await c.item('ISS-2', 'Báo cáo quý Đông')
   await c.comment('c1', 'ISS-1', 'Keep it to one page')
   const turn = await c.turn()
-  assert.deepEqual(turn.run.tools?.allow, ['mcp__legan__find_work', 'mcp__legan__read_work', 'mcp__legan__find_messages', 'mcp__legan__start_work', 'mcp__legan__continue_work'])
+  assert.deepEqual(turn.run.tools?.allow, ['mcp__legan__find_work', 'mcp__legan__read_work', 'mcp__legan__find_messages', 'mcp__legan__start_work', 'mcp__legan__continue_work', 'mcp__legan__save_fact'])
   const { result } = (await (await turn.post({ method: 'tools/list' })).json()) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } }
-  assert.deepEqual(result.tools.map(one => [`mcp__legan__${one.name}`, one.annotations.readOnlyHint]), turn.run.tools?.allow.map(name => [name, !name.endsWith('e_work') && !name.endsWith('t_work')]))
+  assert.deepEqual(result.tools.map(one => [`mcp__legan__${one.name}`, one.annotations.readOnlyHint]), turn.run.tools?.allow.map(name => [name, !/(?:start_work|continue_work|save_fact)$/.test(name)]))
   const noted = await turn.post({ id: undefined, method: 'notifications/initialized' })
   assert.deepEqual([noted.status, await noted.text()], [202, ''])
   assert.match(await turn.use('find_work', { words: 'bao cao dong' }), /^1 found, newest first\.\n<<<MATERIAL [0-9a-f]{16} the person’s work>>>\nISS-2 \| item \| todo \| Báo cáo quý Đông\n<<<END/)
@@ -157,7 +157,7 @@ test('with reading turned off a turn can’t look anything up and knows why, and
   assert.equal(await on.use('find_work', { words: '' }), 'REFUSED: There is no such tool.', 'also in the turn that is running')
   await on.reply('Nothing.')
   const off = await c.turn()
-  assert.deepEqual(off.run.tools?.allow, ['mcp__legan__start_work', 'mcp__legan__continue_work'])
+  assert.deepEqual(off.run.tools?.allow, ['mcp__legan__start_work', 'mcp__legan__continue_work', 'mcp__legan__save_fact'])
   assert.match(off.run.prompt, /the person turned that off/)
   assert.doesNotMatch(off.run.prompt, /With find_work/)
 })

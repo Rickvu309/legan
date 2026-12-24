@@ -1,5 +1,6 @@
 import type { AccountId, Platform, RunId } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
+import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
@@ -13,7 +14,16 @@ type Item = { id: string | null; title: string }
 
 const ACTIVE = new Set(['queued', 'running', 'stopping', 'lost'])
 
-export function joinConversation({ platform: { db, clock, log }, conversation, channels, sender, steps, work, records }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle }): void {
+function keepingLines(markdown: string): string {
+  let inCode = false
+  return markdown.split('\n').map(line => {
+    if (/^\s*(?:```|~~~)/.test(line)) inCode = !inCode
+    else if (!inCode && line.trim()) return `${line}  `
+    return line
+  }).join('\n')
+}
+
+export function joinConversation({ platform: { db, clock, log }, conversation, channels, sender, steps, work, records, docs }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'> }): void {
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
   const named = async (accountId: AccountId, id: string) => ({ id, title: (await records.issue(accountId, id))?.title ?? '' })
@@ -62,10 +72,14 @@ export function joinConversation({ platform: { db, clock, log }, conversation, c
   conversation.connect({
     stopWork,
     takeWork,
-    async speak({ accountId, key, channel, text, origin, replyTo }) {
+    async typing(accountId, channel) {
+      await channels.of(channel).adapter.typing(accountId)
+    },
+    async speak({ accountId, key, channel, text, origin, replyTo, answer }) {
       const address = await channels.of(channel).adapter.chatAddress(accountId, replyTo)
       if (!address) return
-      const result = await sender.send(key, { accountId, workItemId: null, channel, address }, { text, files: [] }, origin)
+      const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
+      const result = await sender.send(key, { accountId, workItemId: null, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }) }, origin)
       log.info('channels.said', { key, result, accountId })
     },
   })

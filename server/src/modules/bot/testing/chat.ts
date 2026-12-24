@@ -44,6 +44,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
   const queued: string[] = []
   const stops: string[] = []
   const spoken: Spoken[] = []
+  const typed: string[] = []
   const work: { needs: Need[] } = { needs: [] }
   handle.connect({
     ...(!ownRuns && { thinking: {
@@ -58,6 +59,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
       },
     } }),
     needs: { list: async () => work.needs, zone: async () => 'Asia/Ho_Chi_Minh' },
+    typing: async (account, channel) => void typed.push(`${account}:${channel}`),
     async speak(said) {
       spoken.push(said)
       await handle.sent(db, said.accountId, said.key, `telegram:1:2:${1000 + ++n}`)
@@ -104,7 +106,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
   }
   const history = async () => ((await (await app.request('/api/bot/history', { headers })).json()) as Page).entries.toReversed()
   const states = async () => (await db.query<{ state: string }>('select state from bot_turns where account_id = $1 order by id', [accountId])).rows.map(row => row.state)
-  return { app, platform, db, handle, records, files: stored, runs: runner, computers, accountId, headers, work, queued, stops, spoken, at, write, computer, take, end, next, said, history, states }
+  return { app, platform, db, handle, records, files: stored, runs: runner, computers, accountId, headers, work, queued, stops, spoken, typed, at, write, computer, take, end, next, said, history, states }
 }
 
 export const answered = (text: string): Outcome => ({ state: 'done', text })
