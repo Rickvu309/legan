@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { PullRequest, TestCase, TestResult, TestRun, TestStatus, WorkOrderStage } from '../../../../../shared/index.ts'
-import { Avatar, Button, Callout, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Button, Callout, Checkbox, Kbd, Menu, Textarea, Tooltip, toast, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useFreshPulls } from '../delivery/useFreshPulls.ts'
@@ -19,8 +19,10 @@ import { STATUSES, changedSince, criteriaMoved, isUnfixed, whenOf } from './mode
 import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
 import { alsoOf } from '../caseLinks.ts'
+import { hasSteps } from '../fix.ts'
 import { draftKey, record, useResultDraft, type ResultDraft } from './recording.ts'
 import { StepsList } from './CaseSteps.tsx'
+import { BuilderKnew } from './KnownCases.tsx'
 import { NotRecorded } from './NotRecorded.tsx'
 import { useOffline, useRunUnsent } from './sending.ts'
 import { fixResult, useOrders, useTester } from './store.ts'
@@ -94,6 +96,7 @@ export function ResultRecord({ run, testCase, result, again, waiting }: ResultRe
         {testCase.body.length > 0 && <RecordBody id={`${testCase.id}:read`} value={testCase.body} placeholder="" />}
         {shown.preconditions.trim() && <Section title="Before you start"><p className="tst-text">{shown.preconditions}</p></Section>}
         <Section title="Steps" count={shown.steps.length}>
+          <BuilderKnew order={run.workOrder} testCase={testCase.id} />
           <StepsList steps={shown.steps} failed={form ? form.step : result?.step ?? null} onFail={form?.status === 'failed' ? step => setDraft({ ...form, step }) : undefined} />
         </Section>
         <CaseActivity run={run} testCase={testCase} />
@@ -131,6 +134,7 @@ function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps
   const [missing, setMissing] = useState(false)
   const [over, setOver] = useState(false)
   const problem = noteTooLong(draft.note) ?? (missing ? 'Say what happened, so the next person can act on it.' : null)
+  const [steps, setSteps] = useState(false)
   const save = (fix: boolean) => {
     if (problem || !draft.note.trim()) {
       setMissing(!draft.note.trim())
@@ -141,7 +145,7 @@ function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps
     if (evidence.failed) return void toast('Remove the file that didn’t upload first', { tone: 'error' })
     const { status, step } = draft
     const result = record(run, testCase, { status, note: draft.note, step: status === 'failed' ? step : null, files: evidence.ready }, orders, { undo: !fix })
-    if (fix) void fixResult(result, { repository })
+    if (fix) void fixResult(result, { repository, steps })
   }
   const offline = useOffline()
   const add = (files: FileList) => { if (offline) return; if (!evidence.add(files)) toast('10 files is the most for one result', { tone: 'error' }) }
@@ -167,12 +171,22 @@ function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps
       {problem && <p id="tst-missing" className="tst-missing" role="alert">{problem}</p>}
       <EvidencePicker evidence={evidence} offline={offline} />
       {draft.status === 'failed' && testCase.steps.length > 0 && <p className="tst-hint">{draft.step ? 'The step that failed is marked below.' : 'Mark the step that failed below, if you know which.'}</p>}
+      {draft.status === 'failed' && hasSteps(testCase) && <IncludeSteps on={steps} onChange={setSteps} />}
       <div className="tst-form-acts">
         <Button kind="ghost" onClick={onLeave}>Cancel</Button>
         <span className="spacer" />
         {draft.status === 'failed' && <Button onClick={() => save(true)}>Save and create a fix</Button>}
         <Button kind="primary" aria-keyshortcuts="Meta+Enter" onClick={() => save(false)}>Save as {RESULT[draft.status].label.toLowerCase()}</Button>
       </div>
+    </div>
+  )
+}
+
+function IncludeSteps({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="tst-include">
+      <label><Checkbox label="Include the steps in the fix" checked={on} onChange={onChange} /><span>Include the steps in the fix</span></label>
+      {on && <p className="tst-hint">The agent can then write the fix to pass this test.</p>}
     </div>
   )
 }
@@ -191,6 +205,7 @@ function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase
   const repository = useFixRepository(testCase.project)
   const open = useRecords('workOrders', testCase.project).filter(one => !stageIs(one.stage, 'over') && !comesToNothing(one)).toReversed()
   const [busy, setBusy] = useState(false)
+  const [steps, setSteps] = useState(false)
   const menu = usePopover<HTMLButtonElement>()
   const make = async (to: Parameters<typeof fixResult>[1]) => {
     setBusy(true)
@@ -206,10 +221,11 @@ function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase
           {fix && <div className="fac-refs"><RefRow kind="workOrder" record={fix} mark={<StageMark stage={fix.stage} />} end={stageOf(fix.stage).words} /></div>}
           {isUnfixed(result, orders) && (
             <div className="tst-make">
-              <Button icon="facWorkOrders" loading={busy} onClick={() => void make({ repository })}>{fix ? 'Create a new fix' : 'Create work order'}</Button>
+              <Button icon="facWorkOrders" loading={busy} onClick={() => void make({ repository, steps })}>{fix ? 'Create a new fix' : 'Create work order'}</Button>
               {open.length > 0 && <Button ref={menu.ref} kind="ghost" disabled={busy} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>Link existing</Button>}
               {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} label="Work order" search width={360} items={open.map(one => ({ id: one.id, label: one.title, trail: one.key, iconNode: <StageMark stage={one.stage} />, onSelect: () => void make({ workOrder: one.id }) }))} />}
-              <p className="tst-hint">{fix && `${fix.key} ${ENDED[fix.stage] ?? 'was archived'}, so this test needs a new fix. `}It takes the steps, the reason and the names of the evidence files with it.</p>
+              <p className="tst-hint">{fix && `${fix.key} ${ENDED[fix.stage] ?? 'was archived'}, so this test needs a new fix. `}It takes the criterion, the reason and the names of the evidence files with it.</p>
+              {hasSteps(result.tested) && <IncludeSteps on={steps} onChange={setSteps} />}
             </div>
           )}
         </Section>

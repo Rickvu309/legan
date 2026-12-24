@@ -63,11 +63,11 @@ export function takeBack(result: TestResult): void {
   unsent.takeBack(result, { ...result, id: uid('tsr'), status: 'untested', step: null, note: '', files: [], after: [result.id], undoes: result.id, recordedAt: nowISO() })
 }
 
-export async function fixResult(result: TestResult, to: { repository?: string | null; workOrder?: string } = {}): Promise<WorkOrder | null> {
+export async function fixResult(result: TestResult, to: { repository?: string | null; workOrder?: string; steps?: boolean } = {}): Promise<WorkOrder | null> {
   try {
     await unsent.send()
     if (unsent.waiting().some(one => one.result.id === result.id)) throw new ApiError({ code: 'network', message: '', status: 0 })
-    const { workOrder } = await factoryApi().fixTestResult(result.id, { requestId: ['fix', result.id, result.workOrder, to.workOrder].filter(Boolean).join('-'), ...to })
+    const { workOrder } = await factoryApi().fixTestResult(result.id, { requestId: ['fix', result.id, result.workOrder, to.workOrder, to.steps && 'steps'].filter(Boolean).join('-'), ...to })
     toast(to.workOrder ? `${workOrder.key} linked` : `${workOrder.key} created`, { action: 'View', onAction: () => navigate(recordPath('workOrder', workOrder.key)) })
     return workOrder
   } catch (error) {

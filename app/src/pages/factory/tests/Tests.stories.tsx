@@ -313,6 +313,36 @@ export const FromAFailureToAFix: Story = {
     await userEvent.click(await screen.findByRole('button', { name: 'View' }))
     await expect(await canvas.findByRole('button', { name: 'Mark ready' })).toBeEnabled()
     await expect(JSON.stringify(order?.body)).toContain('The email went out.')
+    await expect(order?.body.some(block => block.type === 'ol')).toBe(false)
+    await expect(order?.tests).toBeUndefined()
+  },
+}
+
+export const AFixWithTheSteps: Story = {
+  ...page('/test-run/TR-2?case=TC-3'),
+  name: 'A fix takes the steps only when they are ticked, and the work order says so',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('region', { name: /^TC-3 / })
+    await userEvent.keyboard('2')
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'What happened instead?' }), 'The email went out.')
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Include the steps in the fix' }))
+    await expect(canvas.getByText('The agent can then write the fix to pass this test.')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Save and create a fix' }))
+    await waitFor(() => expect(now('trn-2', 'tcs-3')?.workOrder).toBeTruthy())
+    const order = getState().workOrders?.find(one => one.id === now('trn-2', 'tcs-3')?.workOrder)
+    await expect(order?.body.some(block => block.type === 'ol')).toBe(true)
+    await userEvent.click(await screen.findByRole('button', { name: 'View' }))
+    await expect(await canvas.findByText('Includes the steps of TC-3')).toBeVisible()
+  },
+}
+
+export const TheBuilderKnewTheSteps: Story = {
+  ...page('/test-run/TR-2?case=TC-2', { setup: () => { patch('workOrders', 'wor-25', { tests: { cases: ['tcs-2'], how: 'read' } }); patch('testRuns', 'trn-2', { workOrder: 'wor-25' }) } }),
+  name: 'A test case says when the agent that built the work may have seen its steps',
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
+    await expect(sheet.getByText('The agent that built this may have seen these steps.')).toBeVisible()
   },
 }
 
@@ -362,8 +392,10 @@ export const AFixThatCameToNothing: Story = {
   play: async ({ canvasElement }) => {
     const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
     await expect(sheet.getByText(/^WO-25 was canceled, so this test needs a new fix\./)).toBeVisible()
+    await userEvent.click(sheet.getByRole('checkbox', { name: 'Include the steps in the fix' }))
     await userEvent.click(sheet.getByRole('button', { name: 'Create a new fix' }))
     await waitFor(() => expect(now('trn-2', 'tcs-2')?.workOrder).not.toBe('wor-25'))
+    await expect(getState().workOrders?.find(one => one.id === now('trn-2', 'tcs-2')?.workOrder)?.tests).toEqual({ cases: ['tcs-2'], how: 'included' })
     await waitFor(() => expect(sheet.queryByRole('button', { name: 'Create a new fix' })).toBeNull())
   },
 }
