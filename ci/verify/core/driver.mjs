@@ -306,9 +306,9 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       return { picked: `"${subject}" links to ${new URL(link).origin}${new URL(link).pathname}` }
     } }
   }
-  const signIn = async (email, builder = false) => {
+  const signIn = async (email, list = null) => {
     const address = email || `owner-${randomBytes(4).toString('hex')}@verify-legan.test`
-    if (builder) await ask('/builder', { email: address })
+    if (list) await ask('/listed', { email: address, list })
     await page.clearSession(site)
     await page.go(`${site}/login`)
     await passLogin(address)
@@ -364,7 +364,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     if (live && step.verb === 'sign-in' && !step.email) return { picked: 'live: the cookie file is the signed-in account' }
     if (live && LOCAL_ONLY.includes(step.verb)) throw new Error(`${step.verb} needs the local stack; the live site keeps its secrets on the server`)
     switch (step.verb) {
-      case 'sign-in': return signIn(step.email, step.builder)
+      case 'sign-in': return signIn(step.email, step.list)
       case 'open': await page.go(step.path === '{link}' ? linked() : `${site}${step.path}`); return
       case 'tab': return page.tab(step.name, { another: step.another })
       case 'close-tab': await page.closeTab(step.name); return

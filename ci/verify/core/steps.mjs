@@ -14,6 +14,7 @@ const AT = PLACES.join('|')
 export const GRAMMAR = [
   ['sign-in [email]', 'a new account through /login: email, the code from the captured mail, and a workspace name'],
   ['sign-in builder', 'the same, for a new account that is on the server’s list of workspaces that may build'],
+  ['sign-in bot', 'the same, for a new account that is on the server’s list of workspaces that have the conversation in Bot'],
   ['open <path>', 'a path on the site, such as /login or /<slug>/workbench, or {link}, the link that copy-link, mail-link or telegram-link kept'],
   ['tab <name>', 'work in that browser tab from now on, and open it when it is new; the tab before it goes to the background, hidden from its page; the drive starts in tab A, and every tab shares one signed-in browser'],
   ['tab <name> in another browser', 'the same for a new tab in a browser of its own, which starts signed out and shares nothing with the others'],
@@ -76,7 +77,7 @@ export const GRAMMAR = [
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
-  ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish'],
+  ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish; in a chat it has written the first half of its answer by then'],
   ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in and no repository'],
   ['second-computer stop|start|proxy-on|proxy-off|sign-in', 'kill the second computer, start it again, or run legan proxy on, legan proxy off or legan account login claude on it'],
   ['agents-ran <n> here, <n> there', 'wait until the coding stand-in was started exactly that many times on the connected computer and on the second one, since the first page of this drive'],
@@ -177,8 +178,10 @@ const storedAt = verb => rest => {
   return { at: found[1], absent: Boolean(found[2]), words: found[3] }
 }
 
+const LISTS = ['builder', 'bot']
+
 const PARSERS = {
-  'sign-in': rest => (rest === 'builder' ? { email: null, builder: true } : { email: rest || null }),
+  'sign-in': rest => (LISTS.includes(rest) ? { email: null, list: rest } : { email: rest || null }),
   open: rest => {
     if (rest !== '{link}' && !rest.startsWith('/')) refuse(`"open ${rest}" needs a path that starts with /, or {link}`)
     return { path: rest }

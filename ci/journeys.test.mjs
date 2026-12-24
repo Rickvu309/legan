@@ -60,11 +60,12 @@ const SECONDS = {
   'factory-build': 41, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
   'move-two-accounts': 27, 'move-split': 30, 'move-factory-text': 30, 'move-logout-asks': 15, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'live-thread': 22, 'move-mail-and-links': 22,
   'fresh-workspace': 20, 'move-one-sign-in': 47, 'move-another-person': 16, 'acceptance-channels': 20, 'composer-files': 18, 'due-date': 14, 'view-filters': 11, 'sign-in': 6,
+  'bot-conversation': 40, 'bot-panel': 20,
 }
 
-test('the lane is 7 or 8 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
+test('the lane is 7 to 9 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
   const groups = Object.entries(GROUPS)
-  assert.ok(groups.length >= 7 && groups.length <= 8, `${groups.length} groups`)
+  assert.ok(groups.length >= 7 && groups.length <= 9, `${groups.length} groups`)
   assert.equal(new Set(LANE).size, LANE.length)
   assert.deepEqual(Object.keys(SECONDS).sort(), [...LANE].sort(), 'give each journey in the lane its median CI time in SECONDS here')
   for (const [group, names] of groups) {

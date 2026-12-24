@@ -7,6 +7,7 @@ export const GROUPS = {
   'group-6': ['hidden-pages', 'inbox', 'fresh-workspace', 'composer-files', 'move-logout-asks', 'due-date'],
   'group-7': ['move-keeps-work', 'factory-around', 'move-two-accounts', 'move-split', 'view-filters'],
   'group-8': ['move-open-tab', 'move-and-back', 'move-mail-and-links', 'move-one-sign-in', 'acceptance-channels'],
+  'group-9': ['bot-conversation', 'bot-panel'],
 }
 
 export const LANE = Object.values(GROUPS).flat()

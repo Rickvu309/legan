@@ -8,7 +8,8 @@ const AT = ['site', ...readList(join(import.meta.dirname, '../../..')).products.
 
 const EXAMPLES = {
   'sign-in [email]': ['sign-in', { verb: 'sign-in', email: null }],
-  'sign-in builder': ['sign-in builder', { verb: 'sign-in', email: null, builder: true }],
+  'sign-in builder': ['sign-in builder', { verb: 'sign-in', email: null, list: 'builder' }],
+  'sign-in bot': ['sign-in bot', { verb: 'sign-in', email: null, list: 'bot' }],
   'open <path>': ['open /login', { verb: 'open', path: '/login' }],
   'go <route>': ['go /workbench', { verb: 'go', route: '/workbench' }],
   reload: ['reload', { verb: 'reload' }],
