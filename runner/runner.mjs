@@ -64,6 +64,7 @@ export function createRunner({
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
   let gitHub = null
   let probing = null
+  let lookedAt = null
   let repos
   let { blocked } = state
   const secrets = [home.readConfig()?.token].filter(Boolean)
@@ -698,6 +699,7 @@ export function createRunner({
       refreshPoll()
     }
     const asked = Promise.all([accounts.check(), learnGitHub()])
+    gathering.asked = asked.catch(() => {})
     let fresh
     try {
       fresh = await probeAgents(commands, home.tasks)
@@ -709,11 +711,12 @@ export function createRunner({
     learned(fresh.map(a => ({ ...a, ...(known.get(a.id) && { models: known.get(a.id) }) })))
     void Promise.race([asked, pause(GATHER_MS)]).then(release)
     log(`Agents on this computer: ${agents.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
-    learnModels(fresh).catch(error => log(`Couldn't list the models on this computer: ${error.message}`))
+    learnModels(fresh, turn).catch(error => log(`Couldn't list the models on this computer: ${error.message}`))
   }
 
-  async function learnModels(probed) {
-    learned(await withModels(commands, probed, home.tasks, { timeout: modelListMs, signal: lifetime.signal }))
+  async function learnModels(probed, turn) {
+    const found = await withModels(commands, probed, home.tasks, { timeout: modelListMs, signal: lifetime.signal })
+    if (turn === gathering.turn) learned(found)
   }
 
   function learned(list) {
@@ -776,6 +779,30 @@ export function createRunner({
     return looking
   }
 
+  let seeing = null
+  let again = false
+  let answering = false
+
+  async function lookAround() {
+    let began
+    do {
+      again = false
+      began = clock()
+      await looking
+      await Promise.all([probeNow().then(() => gathering.asked), learnSandbox(), learnRepos()])
+    } while (again && !lifetime.signal.aborted)
+    lookedAt = began
+    if (answering) polling?.cut.abort()
+    answering = false
+  }
+
+  function lookNow({ answer = false } = {}) {
+    again ||= !(answer && answering)
+    answering ||= answer
+    seeing ??= lookAround().catch(error => log(`Couldn't look at this computer again: ${error.message}`)).finally(() => { seeing = null })
+    return seeing
+  }
+
   function watchForWake() {
     let last = clock()
     setInterval(() => {
@@ -808,7 +835,7 @@ export function createRunner({
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
         const news = facts()
         polling = { sent: JSON.stringify(news), cut }
-        answer = await api.poll({ ...news, running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        answer = await api.poll({ ...news, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
@@ -823,6 +850,7 @@ export function createRunner({
       attempt = 0
       for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
         if (command?.type === 'run') claim(command)
+        else if (command?.type === 'look') void lookNow({ answer: true })
         else if (command?.type === 'stop') {
           const run = runs.get(command.runId)
           if (run) dispatch(run, { type: 'stop' })
@@ -838,18 +866,24 @@ export function createRunner({
       if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()
+      const began = clock()
       const first = probeNow()
       if (agents) probing = first.finally(() => { probing = null })
       else await first
       agents ??= []
-      setInterval(() => void probeNow(), probeEveryMs).unref()
+      setInterval(() => void lookNow(), probeEveryMs).unref()
       log(`Polling ${api.origin} for work.`)
       const tidy = () => tidyWork().catch(error => log(`Couldn't tidy the build folders: ${error.message}`))
       void tidy()
-      setInterval(() => { void learnSandbox(); void tidy() }, probeEveryMs).unref()
+      setInterval(() => void tidy(), probeEveryMs).unref()
       try { repos = savedRepos(home) } catch (error) { log(`Couldn't read the repositories on this computer: ${error.message}`) }
       const lend = () => host.start().catch(error => log(`Couldn't start the proxy: ${error.message}`))
       const learned = Promise.all([learnSandbox(), watchRepos(), lend()])
+      const firstLook = async () => {
+        await Promise.all([first.then(() => gathering.asked), learned])
+        lookedAt ??= began
+      }
+      firstLook().catch(() => {})
       await Promise.race([learned, pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
       await recover()
       watchForWake()

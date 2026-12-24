@@ -5,6 +5,7 @@ import { withMinimum } from './minimum.ts'
 
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
+const LONGEST_LOOK_MS = 30 * 86_400_000
 
 const MAX_REPOS_BYTES = 100_000
 const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
@@ -18,8 +19,9 @@ const agentSchema = z.object({
   version: text(40),
   model: z.string().max(64).nullable().optional().transform(value => value ?? null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
+  settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
-}).transform(({ models, ...agent }) => withMinimum({ ...agent, ...(models?.length && { models }) }))
+}).transform(({ models, settings, ...agent }) => withMinimum({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
@@ -60,6 +62,7 @@ const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal
 
 export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10),
+  looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
   version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
   repos: z.unknown().optional().transform(readableRepos),
