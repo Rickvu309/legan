@@ -18,6 +18,15 @@ function headersStart(lines: readonly string[]): number {
   return lines.findIndex((line, i) => HEADER_FROM.test(line) && lines.slice(i + 1, i + 8).filter(next => HEADER_LINE.test(next)).length >= 2)
 }
 
+export function withoutForwardLine(text: string): string {
+  const lines = text.split('\n')
+  const line = lines.findIndex(each => !blank(each))
+  if (!/^[\s>]*[-_=*]{2,}\s*$/.test(lines[line] ?? '')) return text
+  const next = lines.findIndex((each, i) => i > line && !blank(each))
+  const forwarded = lines.slice(next)
+  return next > 0 && headersStart(forwarded) === 0 ? forwarded.join('\n') : text
+}
+
 function attributionStart(lines: readonly string[], quote: number): number {
   let last = quote
   while (last > 0 && blank(lines[last - 1])) last--

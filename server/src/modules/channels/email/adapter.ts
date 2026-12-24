@@ -9,7 +9,7 @@ import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX } fr
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
-import { quotesLegan, saysSomething } from './words.ts'
+import { quotesLegan, saysSomething, withoutForwardLine } from './words.ts'
 
 export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by email', fromAddress: true }
 
@@ -95,7 +95,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         const raw = parsed?.text ?? ''
         const from = parsed?.from?.address ?? ''
         const name = parsed?.from?.name || null
-        const text = (await answersLegan(claim)) ? stripQuoted(raw) : raw.trim()
+        const asSent = (await answersLegan(claim)) ? stripQuoted(raw) : raw.trim()
         const notes: string[] = []
         const attachments: Attachment[] = []
         if (parsed?.attachments.length) {
@@ -114,7 +114,8 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
             channel: id,
             from,
             name,
-            text,
+            text: withoutForwardLine(asSent),
+            asSent,
             subject: parsed?.subject ?? null,
             origin: 'outside',
             at: claim.receivedAt,
@@ -135,7 +136,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
       columns: a => ({ ...NO_THREAD, emailTo: a.to, emailSubject: a.subject, emailLastMessageId: a.lastMessageId, emailReferences: a.references }),
       address: row => ({ to: row.emailTo, subject: row.emailSubject, lastMessageId: row.emailLastMessageId, references: row.emailReferences }),
 
-      about: payload => titleFrom(payload.parsed?.subject ?? null, payload.parsed?.text ?? '', '') || null,
+      about: payload => titleFrom(payload.parsed?.subject ?? null, withoutForwardLine(payload.parsed?.text ?? ''), '') || null,
 
       told: ({ parsed }) => mailCard({ to: parsed?.from?.address ?? null, subject: parsed?.subject ?? null, lastMessageId: parsed?.messageId ?? null }, []),
 
