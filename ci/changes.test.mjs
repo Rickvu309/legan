@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { PAGES_STORIES, changes, landedLanes, staticRoots } from './changes.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS } from './journeys-lane.mjs'
+import { LIST } from './products.mjs'
 import { TIME_FILES } from '../site/scripts/times.mjs'
 
 const everything = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys', 'factory'], stories: 'all' }
@@ -278,10 +279,11 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
+    cpSync(join(import.meta.dirname, '..', LIST), join(dir, LIST))
     mkdirSync(join(dir, 'app/scripts'), { recursive: true })
     cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
     cpSync(join(import.meta.dirname, '../app/scripts/retry-once.mjs'), join(dir, 'app/scripts/retry-once.mjs'))
@@ -316,7 +318,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
     assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
-    mkdirSync(join(dir, 'server'))
+    mkdirSync(join(dir, 'server'), { recursive: true })
     writeFileSync(join(dir, 'server/bun.lock'), '{}')
     assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
   } finally {

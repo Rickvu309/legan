@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
+import { LIST, REST, settingOf } from '../../products.mjs'
 import { ask, sleep } from './platform.mjs'
 
 export const MOVE = 'TASK_MOVE'
 export const NEVER_REDIRECT = ['/api', '/api/health', '/install.sh', '/install.ps1', '/runner/manifest.json', '/version.json']
-export const OLD_LINK = '/previous-release/issues?from=old-link'
-export const FACTORY_LINK = '/previous-release/factory?from=old-link'
 const FOREIGN = 'https://smoke.invalid'
+const linkTo = word => `/previous-release/${word}?from=old-link`
+const MAIN_LINK = linkTo('issues')
 const HANDS_OVER = '/api/auth/handover/begin'
 const SIGN_IN_STEPS = 6
 const FRESH = { cache: 'no-store', headers: { connection: 'close' } }
@@ -16,22 +17,49 @@ export const answerOf = res => `${res.status || `no answer (${res.failure})`}${r
 const isPage = res => res.status === 200 && res.type.includes('text/html')
 export const servedAt = (origin, res) => isPage(res) || (res.status === 302 && res.location.startsWith(`${origin}/login?`))
 
-export function addressesIn(text) {
-  const config = JSON.parse(text)
-  const named = name => {
-    const origin = config.vars?.[name]
-    return origin && config.routes?.some(route => route.pattern === hostOf(origin) && route.custom_domain) ? new URL(origin).origin : null
+const BEFORE_THE_LIST = [{ key: 'task', name: 'Task', pages: REST }, { key: 'factory', name: 'Factory', pages: ['factory'] }]
+const CONFIG = 'server/src/platform/config.ts'
+
+function appsOf(products) {
+  const open = products.filter(product => product.open).map(({ key, name, pages, address, oldAddresses }) => ({ key, name, main: pages === REST, link: pages === REST ? MAIN_LINK : linkTo(pages[0]), address, old: [...oldAddresses] }))
+  const main = open.find(app => app.main)
+  return main ? [main, ...open.filter(app => app !== main)] : []
+}
+
+export const appsIn = list => appsOf(list.products)
+
+function appsPublished(list, wrangler) {
+  const { vars = {}, routes = [] } = JSON.parse(wrangler)
+  const products = list?.products ?? BEFORE_THE_LIST.map(product => ({ ...product, address: vars[settingOf(product.key)] && new URL(vars[settingOf(product.key)]).origin, open: true, oldAddresses: [] }))
+  const isServed = address => Boolean(address) && routes.some(route => route.pattern === hostOf(address) && route.custom_domain)
+  return appsOf(products.map(product => ({ ...product, open: product.open && isServed(product.address), oldAddresses: product.oldAddresses.filter(isServed) })))
+}
+
+const fileAt = (root, commit, path) => execFileSync('git', ['show', `${commit}:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+
+function listAt(root, commit) {
+  try {
+    return JSON.parse(fileAt(root, commit, LIST))
+  } catch {
+    return null
   }
-  return { task: named('TASK_ORIGIN'), factory: named('FACTORY_ORIGIN') }
 }
 
 export function addressesAt(root, commit) {
-  if (!/^[0-9a-f]{40}$/.test(commit ?? '')) return { task: null, factory: null }
+  if (!/^[0-9a-f]{40}$/.test(commit ?? '')) return []
   try {
-    return addressesIn(execFileSync('git', ['show', `${commit}:site/wrangler.jsonc`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    return appsPublished(listAt(root, commit), fileAt(root, commit, 'site/wrangler.jsonc'))
   } catch {
-    return { task: null, factory: null }
+    return []
   }
+}
+
+export const placesOf = apps => apps.flatMap(app => [{ name: app.name, address: app.address, app, isOld: false }, ...app.old.map(address => ({ name: `${app.name}, before`, address, app, isOld: true }))])
+export const isNeeded = (place, state) => (place.app.main ? isUsed(state) : isSplit(state))
+export const untilOf = place => (place.app.main ? 'the move' : 'the split')
+export const sendsTo = (place, apps, state) => {
+  if (place.isOld) return isSplit(state) ? place.app.address : apps[0].address
+  return place.app.main || isSplit(state) ? null : apps[0].address
 }
 
 export function knowsCommit(root, sha) {
@@ -56,9 +84,9 @@ export function newestCommit(root) {
 
 export function liveAddresses(root, live) {
   const { commit, problem } = live.site
-  if (knowsCommit(root, commit)) return { known: true, problem: null, ...addressesAt(root, commit) }
+  if (knowsCommit(root, commit)) return { known: true, problem: null, apps: addressesAt(root, commit) }
   const { newest, missing } = newestCommit(root)
-  return { known: false, problem: `the live site's commit is ${commit ? `${commit.slice(0, 12)}, which this checkout does not know` : `unknown: ${problem}`}${missing ? `, and ${missing}` : ''}`, ...addressesAt(root, newest) }
+  return { known: false, problem: `the live site's commit is ${commit ? `${commit.slice(0, 12)}, which this checkout does not know` : `unknown: ${problem}`}${missing ? `, and ${missing}` : ''}`, apps: addressesAt(root, newest) }
 }
 
 export const unknownLine = problem => `note    ${problem}. So this expects the addresses and the rules of the newest commit on main`
@@ -74,7 +102,15 @@ function names(root, commit, word, path) {
 
 export const siteCanMove = (root, commit) => names(root, commit, MOVE, 'site/worker/*.js')
 export const siteCanSplit = (root, commit) => ['FACTORY_ORIGIN', 'products.js'].some(word => names(root, commit, word, 'site/worker/*.js'))
-export const backendKnows = (root, commit, name) => [name, 'products.json'].some(word => names(root, commit, word, 'server/src/platform/config.ts'))
+
+export function backendReads(root, commit, place) {
+  if (names(root, commit, 'products.json', CONFIG)) {
+    const apps = appsIn(listAt(root, commit) ?? { products: [] })
+    return { knows: placesOf(apps).some(one => one.address === place.address), setting: null }
+  }
+  const setting = settingOf(place.app.key)
+  return { knows: !place.isOld && names(root, commit, setting, CONFIG), setting }
+}
 
 export async function pageProblem(origin, app, { sendsTo = null, ...options } = {}) {
   if (sendsTo) {
@@ -104,16 +140,16 @@ export async function signInProblem(origin, end, options = {}) {
   return { at, res: { status: 0, type: '', json: null, failure: `more than ${SIGN_IN_STEPS} redirects` } }
 }
 
-export async function readTask({ root, site, live }) {
+export async function readApps({ root, site, live }) {
   const at = liveAddresses(root, live)
   const none = at.known ? { state: 'never', detail: '' } : { state: 'unknown', detail: at.problem }
-  return { ...at, move: at.task ? await readMove(site, at.task, { factory: at.factory }) : none }
+  return { ...at, move: at.apps.length ? await readMove(site, at.apps) : none }
 }
 
 export const VALUES = { on: 'on', split: 'split', off: 'back' }
 const SAYS = {
   on: 'the move is on',
-  split: 'the split is on: the Factory and the task app each have their own address, and the old one offers both',
+  split: 'the split is on: each app has its own address, and legan.app offers them all',
   back: 'the move is off again (back): it was on before',
   never: 'the move was never on',
 }
@@ -129,46 +165,51 @@ export function keptProblem(res, ours) {
 }
 
 const STAYS = 'stays'
-const TO_TASK = 'goes to the task app’s address'
-const TO_FACTORY = 'goes to the Factory’s address'
-const AT_SITE = {
-  never: { '/login': STAYS, [OLD_LINK]: STAYS, [FACTORY_LINK]: STAYS, '/kept': 'is missing' },
-  back: { '/login': STAYS, [OLD_LINK]: STAYS, [FACTORY_LINK]: STAYS, '/kept': 'answers' },
-  on: { '/login': TO_TASK, [OLD_LINK]: TO_TASK, [FACTORY_LINK]: TO_TASK, '/kept': 'answers' },
-  split: { '/login': STAYS, [OLD_LINK]: TO_TASK, [FACTORY_LINK]: TO_FACTORY, '/kept': 'answers' },
-}
-const AT_TASK = 'a Factory page at the task app’s address'
-const AT_FACTORY = 'a Factory page at the Factory’s address'
-const elsewhere = split => ({ [AT_TASK]: split ? TO_FACTORY : STAYS, [AT_FACTORY]: split ? STAYS : TO_TASK })
-const KNOWN = [STAYS, TO_TASK, TO_FACTORY, 'answers', 'is missing']
+const ANSWERS = 'answers'
+const MISSING = 'is missing'
+const to = app => `goes to ${app.name}’s address`
+const atMain = app => `${app.link} at the main app’s address`
+const atOwn = app => `${app.link} at its own address`
 
-function pageSays(own, res, { task, factory }, path) {
+function expectedIn(state, apps) {
+  const [main, ...others] = apps
+  if (!main) return { site: { '/login': STAYS, [MAIN_LINK]: STAYS }, elsewhere: {} }
+  const split = state === 'split'
+  return {
+    site: { '/login': state === 'on' ? to(main) : STAYS, ...Object.fromEntries(apps.map(app => [app.link, split ? to(app) : state === 'on' ? to(main) : STAYS])), '/kept': state === 'never' ? MISSING : ANSWERS },
+    elsewhere: Object.fromEntries(others.flatMap(app => [[atMain(app), split ? to(app) : STAYS], [atOwn(app), split ? STAYS : to(main)]])),
+  }
+}
+
+function pageSays(own, res, apps, path) {
   if (servedAt(own, res)) return STAYS
-  if (res.status !== 302) return answerOf(res)
-  if (task && res.location === task + path) return TO_TASK
-  return factory && res.location === factory + path ? TO_FACTORY : answerOf(res)
+  const app = res.status === 302 && apps.find(one => res.location === one.address + path)
+  return app ? to(app) : answerOf(res)
 }
 
-async function lookOnce(site, places, timeout) {
-  const { task, factory } = places
+async function lookOnce(site, apps, timeout) {
   const look = (origin, path) => ask(origin, path, { timeout, init: FRESH })
-  const pages = ['/login', OLD_LINK, FACTORY_LINK]
-  const [kept, atTask, atFactory, ...answers] = await Promise.all([look(site, '/kept'), task && look(task, FACTORY_LINK), factory && look(factory, FACTORY_LINK), ...pages.map(path => look(site, path))])
-  const says = pages.map((path, i) => [path, pageSays(site, answers[i], places, path)])
-  if (task) says.push(['/kept', kept.status === 404 ? 'is missing' : keptProblem(kept, [task, factory].filter(Boolean)) ?? 'answers'])
-  for (const [name, own, res] of [[AT_TASK, task, atTask], [AT_FACTORY, factory, atFactory]]) if (res?.status) says.push([name, pageSays(own, res, places, FACTORY_LINK)])
-  return says.map(pair => pair.join(' '))
+  const [main, ...others] = apps
+  const pages = ['/login', ...(main ? apps.map(app => app.link) : [MAIN_LINK])].map(path => ({ name: path, origin: site, path }))
+  const elsewhere = others.flatMap(app => [{ name: atMain(app), origin: main.address, path: app.link }, { name: atOwn(app), origin: app.address, path: app.link }])
+  const [kept, ...answers] = await Promise.all([look(site, '/kept'), ...[...pages, ...elsewhere].map(({ origin, path }) => look(origin, path))])
+  const says = [...pages, ...elsewhere].map(({ name, origin, path }, i) => ({ name, res: answers[i], says: pageSays(origin, answers[i], apps, path) })).filter(({ res }, i) => i < pages.length || res.status)
+  if (main) says.push({ name: '/kept', says: kept.status === 404 ? MISSING : keptProblem(kept, placesOf(apps).map(place => place.address)) ?? ANSWERS })
+  return says.map(({ name, says }) => `${name} ${says}`)
 }
 
-function stateOf(says, task) {
-  const of = name => says.filter(say => say.startsWith(name + ' ')).map(say => say.slice(name.length + 1))
-  const seen = Object.fromEntries([...Object.keys(AT_SITE.on), AT_TASK, AT_FACTORY].map(name => [name, of(name)]))
-  if (Object.values(seen).some(answers => answers.filter(answer => KNOWN.includes(answer)).length > 1)) return 'changing'
-  if (Object.keys(AT_SITE.on).some(name => seen[name].some(answer => !KNOWN.includes(answer)))) return 'unknown'
-  const agrees = expected => Object.entries(expected).every(([name, answer]) => seen[name].every(said => said === answer || !KNOWN.includes(said)))
-  const state = (task ? Object.keys(AT_SITE) : ['never']).find(one => agrees(AT_SITE[one]))
-  if (!state || !agrees(elsewhere(state === 'split'))) return 'changing'
-  return state === 'split' && [AT_TASK, AT_FACTORY].some(name => seen[name].some(answer => !KNOWN.includes(answer))) ? 'unknown' : state
+function stateOf(says, apps) {
+  const known = [STAYS, ANSWERS, MISSING, ...apps.map(to)]
+  const { site, elsewhere } = expectedIn('never', apps)
+  const names = [...Object.keys(site), ...Object.keys(elsewhere)]
+  const nameOf = say => names.filter(name => say.startsWith(name + ' ')).sort((a, b) => b.length - a.length)[0]
+  const seen = Object.fromEntries(names.map(name => [name, says.filter(say => nameOf(say) === name).map(say => say.slice(name.length + 1))]))
+  if (Object.values(seen).some(answers => answers.filter(answer => known.includes(answer)).length > 1)) return 'changing'
+  if (Object.keys(site).some(name => seen[name].some(answer => !known.includes(answer)))) return 'unknown'
+  const agrees = expected => Object.entries(expected).every(([name, answer]) => seen[name].every(said => said === answer || !known.includes(said)))
+  const state = (apps.length ? Object.keys(SAYS) : ['never']).find(one => agrees(expectedIn(one, apps).site))
+  if (!state || !agrees(expectedIn(state, apps).elsewhere)) return 'changing'
+  return state === 'split' && Object.keys(elsewhere).some(name => seen[name].some(answer => !known.includes(answer))) ? 'unknown' : state
 }
 
 const count = (counts, keys) => {
@@ -176,25 +217,25 @@ const count = (counts, keys) => {
 }
 const tally = counts => [...counts].map(([key, n]) => `${key} x${n}`).join(', ')
 
-export async function readMove(site, task, { factory = null, samples = 5, gapMs = 0, timeout = 15_000 } = {}) {
+export async function readMove(site, apps, { samples = 5, gapMs = 0, timeout = 15_000 } = {}) {
   const seen = new Map()
   for (let i = 0; i < samples; i++) {
     if (i) await sleep(gapMs)
-    count(seen, await lookOnce(site, { task, factory }, timeout))
+    count(seen, await lookOnce(site, apps, timeout))
   }
-  return { state: stateOf([...seen.keys()], task), detail: tally(seen) }
+  return { state: stateOf([...seen.keys()], apps), detail: tally(seen) }
 }
 
 export const moveLine = ({ state, detail }) => SAYS[state] ?? (state === 'changing' ? `the move is changing: the answers disagree (${detail})` : `the state of the move is unknown: ${detail}`)
 
-export async function settleMove({ io, site, task, factory = null, want, waitMs, answers, gapMs, now = Date.now, pause = sleep }) {
+export async function settleMove({ io, site, apps, want, waitMs, answers, gapMs, now = Date.now, pause = sleep }) {
   const start = now()
   const other = new Map()
-  const right = task ? want : 'never'
+  const right = apps.length ? want : 'never'
   let streak = 0
   let first = null
   while (true) {
-    const state = stateOf(await lookOnce(site, { task, factory }, 15_000), task)
+    const state = stateOf(await lookOnce(site, apps, 15_000), apps)
     if (state === right) {
       first ??= now() - start
       streak++
@@ -225,6 +266,43 @@ export async function readSaves(address, { origin = address, timeout = 15_000 } 
   return { saves: 'unknown', detail: `a change from ${origin} got ${answerOf(own)}, one from elsewhere ${answerOf(foreign)}` }
 }
 
-export const refusedLine = (address, variable) => variable
-  ? `${hostOf(address)} opens, but the backend refuses every change from it, so nobody can save there. Set ${variable}=${address} on the backend`
+export const refusedLine = (address, app = null) => app
+  ? `${hostOf(address)} opens, but the backend refuses every change from it, so nobody can save there. Deploy a backend whose product list has ${address}, or set ${settingOf(app.key)}=${address} on one older than the list`
   : `the backend refuses every change from ${hostOf(address)}, so nobody can save there`
+
+export async function redirectProblem(address, options = {}) {
+  const answers = await Promise.all(NEVER_REDIRECT.map(async path => [path, await ask(address, path, options)]))
+  const moved = answers.filter(([, res]) => isRedirect(res.status))
+  return moved.length ? `${moved.map(([path, res]) => `${hostOf(address)}${path} answered ${answerOf(res)}`).join('; ')}. These paths must never redirect: a redirect on /api disconnects every connected computer for good` : null
+}
+
+async function openProblem({ site, apps, place, state, timeout }) {
+  const { app, address } = place
+  const target = sendsTo(place, apps, state)
+  const problem = await pageProblem(address, true, { timeout, sendsTo: target })
+  if (problem) return `${problem.path} answered ${answerOf(problem.res)}: expected ${target ? `/ to go to ${hostOf(target)}` : '/ to go to its own /login, and /login to be a page or to hand over to the one sign-in with /login?here a page'}`
+  if (target || state !== 'split') return null
+  const end = `${site}/login?app=${app.key}`
+  const lost = await signInProblem(address, end, { timeout })
+  return lost && `/login ended at ${lost.at}, which answered ${answerOf(lost.res)}: expected it to end on the page ${end}, the one sign-in`
+}
+
+export async function readPlace({ site, apps, place, state, version = null, siteVersion = null, timeout = 15_000 }) {
+  const { address, app } = place
+  const [page, stamp, health, saves, redirects] = await Promise.all([
+    openProblem({ site, apps, place, state, timeout }), ask(address, '/version.json', { timeout }), ask(address, '/api/health', { timeout }), readSaves(address, { timeout }), redirectProblem(address, { timeout }),
+  ])
+  const commit = stamp.status === 200 && typeof stamp.json?.commit === 'string' ? stamp.json.commit : null
+  const refused = saves.saves === 'refused'
+  const problems = [
+    page,
+    siteVersion && (commit !== siteVersion ? `it serves ${commit ? `${commit.slice(0, 7)}, not ${siteVersion.slice(0, 7)}` : `no commit: /version.json answered ${answerOf(stamp)}`}` : stamp.json.dirty && `it was built from ${commit.slice(0, 7)} with uncommitted changes`),
+    health.status === 200 && health.json?.ok === true ? version && health.json.version !== version && `its backend is ${health.json.version}, not ${version}` : `/api/health answered ${answerOf(health)}`,
+    refused ? refusedLine(address, app) : saves.saves === 'unknown' && `whether it can save is unknown: ${saves.detail}`,
+  ].filter(Boolean)
+  const target = sendsTo(place, apps, state)
+  const fine = `${hostOf(address)} ${target ? `goes to ${hostOf(target)}` : 'opens'}, serves ${commit?.slice(0, 7) ?? 'an unknown commit'}, saves, and never redirects /api`
+  const needed = isNeeded(place, state)
+  const nobody = `Nobody is sent to ${hostOf(address)} before ${untilOf(place)}`
+  return { name: place.name, address, needed, nobody, refused, problems, redirects, fine }
+}
