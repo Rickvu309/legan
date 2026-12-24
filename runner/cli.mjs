@@ -10,18 +10,18 @@ import { account } from './accounts.mjs'
 import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
+import { removeHub } from './hub-service.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { repo } from './repos.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { createUpdater, installed } from './update.mjs'
+import { UPDATE_EXIT, createUpdater, installed } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
 const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
-const UPDATE_EXIT = 75
 const FRESH_COMMAND = 'Copy a fresh command from Legan (Settings, Computers) and run it again.'
 const DISCONNECTED = 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Settings, Computers) and run it.'
 
@@ -42,7 +42,7 @@ const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: p
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
-  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, argv[1] === 'service' ? { log: fileLog(home, join(home.home, 'hub.log')) } : {})
+  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, ['service', 'background'].includes(argv[1]) ? { log: fileLog(home, join(home.home, 'hub.log')) } : {})
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
   })
@@ -211,6 +211,12 @@ async function status(home) {
 }
 
 async function forget(home) {
+  try {
+    if (await removeHub(home)) print('The hub on this computer is gone, with every account and key in it.')
+  } catch (error) {
+    print(error.message)
+    return 1
+  }
   const config = home.readConfig()
   if (!config?.token) return 0
   try {

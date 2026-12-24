@@ -200,6 +200,29 @@ export const Merged: Story = {
   },
 }
 
+export const ClosedPull: Story = {
+  ...at({ ...delivered({ state: 'closed' }), stage: 'closed' }),
+  name: 'Closed without a merge: open it again and check, or build again',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Pull request #128 was closed without a merge')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: /^Deliver/ })).toBeNull()
+    await expect(within(await section(canvasElement)).getByRole('button', { name: 'Check GitHub' })).toBeVisible()
+  },
+}
+
+export const OpenedLate: Story = {
+  ...at({ stage: 'canceled', delivery: { state: 'failed', reason: 'opened_late', error: 'Pull request #128 is open, though you decided against this work.', pullRequest: pullRequest(), endedAt: ago(5) } }),
+  name: 'A pull request that is open for a canceled work order is linked, not called delivered',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Pull request #128 is open, though you decided against this work')).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Open #128 on GitHub' })).toHaveAttribute('href', pullRequest().url)
+    await expect(canvas.getByRole('button', { name: 'Reopen' })).toBeVisible()
+  },
+}
+
 const LONG: Partial<Case> = {
   title: LONG_TITLE, repository: 'github.com/kestrel-financial-services-holdings/cong-thong-tin-khach-hang-doanh-nghiep-dong-nam-a', branch: 'legan/wo-1048576-attempt-2-with-a-suffix-that-never-breaks',
   computer: 'Máy tính của Nguyễn Thị Phương Thảo Trần-Hoàng ở văn phòng', os: 'Ubuntu 24.04',
@@ -221,3 +244,4 @@ const narrow = (id: string, name: string): Story => ({
 })
 export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')
 export const DeliveredAt320 = narrow('delivered', 'Delivered at 320 px')
+export const ClosedPullAt320 = narrow('closed-pull', 'Closed without a merge at 320 px')

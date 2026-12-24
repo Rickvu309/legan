@@ -5,10 +5,11 @@ import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { repositoryName } from '../kit/repository.ts'
+import { stageIs } from '../kit/stages.ts'
 import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
-import { failureWords, isDeliveryStage, waitingWords } from './words.ts'
+import { failureWords, waitingWords } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
@@ -17,7 +18,7 @@ export function useDelivering(order: WorkOrder, attempts: readonly WorkAttempt[]
   const attempt = attempts.find(one => one.id === order.acceptedAttempt)
   const delivery = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)) ?? null
   const run = useStore(s => s.agentRuns?.find(one => one.id === delivery?.run)) ?? null
-  if (!attempt || !isDeliveryStage(order.stage)) return null
+  if (!attempt || !stageIs(order.stage, 'delivery')) return null
   return delivery?.attempt === attempt.id ? { attempt, delivery, run } : { attempt, delivery: null, run: null }
 }
 
@@ -54,7 +55,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   const found = useDelivering(order, attempts)
   const { busy, ask } = useAsk(order.stage)
   const stopping = useAsk(order.stage)
-  if (!found) return null
+  if (!found || order.stage === 'closed') return null
   const { attempt, delivery, run } = found
   const { machineName } = attempt.target
   const deliver = (words: string) => (

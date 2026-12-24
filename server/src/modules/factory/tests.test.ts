@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import { comesToNothing } from './fix.ts'
 import { setup } from './testing/bench.ts'
 import { setupOrders } from './testing/orders.ts'
 
@@ -139,7 +140,7 @@ async function delivered() {
     }
     await save({ attempt })
     await save({ review })
-    assert.equal((await save({ delivery })).stage, 'delivered')
+    assert.equal((await save({ delivery })).stage, state === 'closed' ? 'closed' : 'delivered')
     return id
   }
   const fix = async (): Promise<WorkOrder> => {
@@ -182,4 +183,17 @@ test('a fix waits for nothing when the work it fixes is merged', async () => {
 test('a fix waits for nothing when nothing was delivered for its requirement', async () => {
   const { fix } = await delivered()
   assert.deepEqual((await fix()).blockedBy, [])
+})
+
+test('a failed test whose fix was canceled or closed without a merge gets a new one, and keeps a fix that is still going', async () => {
+  const { t, an, first, record, fix } = await bench()
+  await record('one', first, 'failed')
+  const one = (await fix('one', 'f1')).body.workOrder
+  assert.equal((await fix('one', 'f2')).body.workOrder.id, one.id)
+  await t.call(an, 'POST', `/factory/work-orders/${one.id}/cancel`, { requestId: 'cancel' })
+  const [a, b] = await Promise.all([fix('one', 'f3'), fix('one', 'f4')])
+  assert.notEqual(a.body.workOrder.id, one.id)
+  assert.equal(b.body.workOrder.id, a.body.workOrder.id)
+  assert.equal((await t.record(an, 'testResults', 'one'))?.data?.['workOrder'], a.body.workOrder.id)
+  assert.deepEqual((['closed', 'canceled', 'delivered', 'delivery_failed', 'failed'] as const).filter(stage => comesToNothing({ stage })), ['closed', 'canceled'])
 })

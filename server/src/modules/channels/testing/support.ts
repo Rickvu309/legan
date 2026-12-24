@@ -56,6 +56,9 @@ export type Setup = {
   rejected: Set<string>
 }
 
+const channels = channelsWith(CHANNELS)
+export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs, decks, documents, factory, needs, conversation, channels]
+
 export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number } }
 
 export const emailOf = (claim: InboundClaim | null | undefined): EmailPayload | null => (claim?.channel === 'email' ? (claim.payload as EmailPayload) : null)
@@ -116,7 +119,6 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
 
 export async function setup(t: TestContext, options: SetupOptions = {}): Promise<Setup> {
   const { email = true, telegram = true, taskEmailFrom = 'Legan <task@in.legan.app>', worker = false } = options
-  const channels = channelsWith(CHANNELS)
   const telegramCalls: TelegramCall[] = []
   const telegramAnswer: Setup['telegramAnswer'] = { next: null }
   const webhooks = new Map<string, Webhook>()
@@ -134,7 +136,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory, needs, conversation, channels, probe], {
+  const { app, platform } = await testApp([...MODULES, probe], {
     start: new Date('2026-12-16T10:00:00.000Z'),
     ...(options.database ? { database: options.database } : {}),
     ...(options.taskOrigin ? { taskOrigin: options.taskOrigin } : {}),
@@ -157,6 +159,7 @@ export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', m
 
 export type Runner = {
   machineId: MachineId
+  token: string
   claim(running?: string[]): Promise<RunSpec[]>
   events(run: RunSpec, events: unknown[]): Promise<Response>
   upload(run: RunSpec, path: string, content: string, draft?: boolean): Promise<string>
@@ -184,6 +187,7 @@ export async function runner(s: Setup, accountId: AccountId): Promise<Runner> {
   }
   return {
     machineId,
+    token,
     async claim(running = []) {
       const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents: [CLAUDE], running, version: LATEST_RUNNER_VERSION }) })
       const { commands } = (await res.json()) as { commands: Array<{ type: string; run?: RunSpec }> }

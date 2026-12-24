@@ -220,3 +220,144 @@ test('the pull request says what was asked for in review, unless an attempt held
   assert.doesNotMatch(await secondAttempt({ redacted: true }), /private note|Asked for in review|secret/)
   assert.doesNotMatch(await secondAttempt({}, { redacted: true }), /private note|Asked for in review|secret/)
 })
+
+const LATER = '2025-12-11T08:00:00.000Z'
+const closedRow = (extra: Partial<PullRequest> = {}) => [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ state: 'closed', seenAt: LATER, ...extra }) }]
+
+async function lostDelivery() {
+  const t = await setupDeliveries()
+  await t.deliver('d1')
+  const run = await t.claimed()
+  await t.desk.report(run, [{ seq: 1, type: 'started' }])
+  await t.lose()
+  assert.equal((await t.order()).stage, 'delivery_failed')
+  const again = (state = 'changes_requested') => t.settle(t.call(t.person, 'POST', `/factory/attempts/${t.attemptId}/review`, { requestId: `again-${state}`, after: 'review-1', decision: state, changesShown: true, acceptUnproved: true, note: 'One more thing' }))
+  const act = (action: string) => t.settle(t.call(t.person, 'POST', `/factory/work-orders/${t.id}/${action}`, { requestId: action }))
+  const stateOfRun = async () => (await t.runs.get(t.person.accountId, run.id as Parameters<typeof t.runs.get>[1]))?.state
+  return { ...t, run, again, act, stateOfRun }
+}
+
+test('a pull request closed without a merge is a stage of its own, and Check GitHub brings Delivered back when it is opened again', async () => {
+  const t = await setupDeliveries()
+  const { id } = await t.deliverAs('d1')
+  await t.refresh(id, 'r1')
+  await t.desk.report(await t.claimed(), closedRow())
+  assert.equal((await t.order()).stage, 'closed')
+  assert.deepEqual([(await t.deliver('again')).body.error?.code, (await t.desk.claim()).length], ['pull_request_closed', 0])
+  await t.refresh(id, 'r2')
+  await t.desk.report(await t.claimed(), closedRow({ state: 'open', seenAt: '2025-12-12T08:00:00.000Z' }))
+  assert.equal((await t.order()).stage, 'delivered')
+})
+
+test('work whose pull request was closed can be built again, with a branch and a pull request of its own', async () => {
+  const t = await setupDeliveries()
+  const { id } = await t.deliverAs('d1')
+  await t.refresh(id, 'r1')
+  await t.desk.report(await t.claimed(), closedRow())
+  const pressed = await t.press('rebuild')
+  assert.deepEqual([pressed.status, pressed.body.attempt?.n, (await t.order()).stage], [200, 2, 'queued'])
+  const spec = await t.claimed()
+  assert.match(spec.work?.action === 'build' ? spec.work.branch ?? '' : '', /-attempt-2-/)
+  await t.refresh(id, 'r2')
+  assert.equal((await t.order()).acceptedAttempt, null)
+})
+
+test('an older work order that still reads Delivered over a closed pull request corrects itself once when GitHub is checked', async () => {
+  const t = await setupDeliveries()
+  const { id } = await t.deliverAs('d1')
+  const delivery = (await t.delivery())!
+  const { id: _id, ...stored } = { ...delivery, pullRequest: pullRequest({ state: 'closed' }) }
+  await t.records.mutate(t.person.accountId, 'server:factory', [{ mutationId: 'factory:old', collection: 'workDeliveries', id, op: 'put', data: { ...stored, id } }])
+  assert.equal((await t.order()).stage, 'delivered')
+  await t.refresh(id, 'r1')
+  assert.equal((await t.order()).stage, 'closed')
+  const rev = async () => (await t.record(t.person, 'workOrders', t.id))?.rev
+  const first = await rev()
+  await t.desk.report(await t.claimed(), closedRow())
+  await t.refresh(id, 'r2')
+  await t.desk.report(await t.claimed(), closedRow({ seenAt: '2025-12-12T08:00:00.000Z' }))
+  assert.deepEqual([(await t.order()).stage, await rev()], ['closed', first])
+})
+
+for (const [name, decide, stage] of [
+  ['Request changes', (t: Awaited<ReturnType<typeof lostDelivery>>) => t.again(), 'changes_requested'],
+  ['Cancel', (t: Awaited<ReturnType<typeof lostDelivery>>) => t.act('cancel'), 'canceled'],
+] as const) {
+  test(`a delivery that comes back after ${name} is told to stop, and one that pushed nothing leaves nothing behind`, async () => {
+    const t = await lostDelivery()
+    await decide(t)
+    assert.deepEqual([(await t.order()).stage, await t.stateOfRun()], [stage, 'lost'])
+    const heard = await t.request(`/api/runner/runs/${t.run.id}/events`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${t.desk.token}` }, body: JSON.stringify({ leaseToken: t.run.leaseToken, events: [] }) })
+    assert.deepEqual([heard.status, await heard.json()], [200, { stop: true }])
+    await t.desk.report(t.run, [{ seq: 2, type: 'stopped' }])
+    const delivery = await t.delivery()
+    assert.deepEqual([delivery?.state, delivery?.pullRequest, (await t.order()).stage], ['failed', null, stage])
+  })
+
+  test(`a pull request reported after ${name} by a computer that was out of reach is not delivered work, and is linked`, async () => {
+    const t = await lostDelivery()
+    await decide(t)
+    await t.desk.report(t.run, [{ ...done()[0], seq: 2 }])
+    const delivery = await t.delivery()
+    assert.deepEqual([delivery?.state, delivery?.reason, delivery?.pullRequest?.number, (await t.order()).stage], ['failed', 'opened_late', 7, stage])
+    assert.match(delivery?.error ?? '', /^Pull request #7 is open, though you decided against this work\./)
+  })
+}
+
+test('a work order that is opened again after a late pull request can link it by delivering again', async () => {
+  const t = await lostDelivery()
+  await t.act('cancel')
+  await t.desk.report(t.run, [{ ...done()[0], seq: 2 }])
+  await t.act('reopen')
+  assert.equal((await t.order()).stage, 'delivery_failed')
+  await t.deliverAs('d2')
+  assert.equal((await t.order()).stage, 'delivered')
+})
+
+test('a report that the accepted commit is gone is kept with the pull request, and one without it stays as before', async () => {
+  const t = await setupDeliveries()
+  const { id } = await t.deliverAs('d1')
+  assert.deepEqual((await t.delivery())?.pullRequest, pullRequest())
+  await t.refresh(id, 'r1')
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ seenAt: LATER, lost: true }) }])
+  assert.equal((await t.delivery())?.pullRequest?.lost, true)
+  await t.refresh(id, 'r2')
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ seenAt: '2025-12-12T08:00:00.000Z' }) }])
+  assert.equal('lost' in ((await t.delivery())?.pullRequest ?? {}), false)
+})
+
+for (const [name, end] of [
+  ['its delivery failed', async (t: Awaited<ReturnType<typeof setupDeliveries>>) => {
+    await t.deliver('d1')
+    await t.desk.report(await t.claimed(), [{ seq: 1, type: 'failed', error: 'refused', reason: 'push_refused' }])
+  }],
+  ['its pull request was closed', async (t: Awaited<ReturnType<typeof setupDeliveries>>) => {
+    const { id } = await t.deliverAs('d1')
+    await t.refresh(id, 'r1')
+    await t.desk.report(await t.claimed(), closedRow())
+  }],
+] as const) {
+  test(`an accepted attempt that was built again after ${name} can be accepted again when that build fails`, async () => {
+    const t = await setupDeliveries()
+    await end(t)
+    const before = (await t.order()).stage
+    assert.equal((await t.press('rebuild')).status, 200)
+    await t.desk.report(await t.claimed(), [{ seq: 1, type: 'failed', error: 'It broke.' }])
+    assert.deepEqual([(await t.order()).stage, (await t.order()).acceptedAttempt], ['failed', null])
+    const { status } = await t.settle(t.call(t.person, 'POST', `/factory/attempts/${t.attemptId}/review`, { requestId: 'again', after: 'review-1', decision: 'accepted', changesShown: true, acceptUnproved: true }))
+    assert.deepEqual([status, (await t.order()).stage, (await t.order()).acceptedAttempt], [200, before, t.attemptId])
+  })
+}
+
+test('asking for changes again with the same request does not stop a delivery that is wanted by then', async () => {
+  const t = await lostDelivery()
+  await t.again()
+  const asked = (await t.saved('workAttempts', t.attemptId))?.['review']
+  await t.settle(t.call(t.person, 'POST', `/factory/attempts/${t.attemptId}/review`, { requestId: 'back', after: asked, decision: 'accepted', changesShown: true, acceptUnproved: true }))
+  await t.deliver('d2')
+  const second = (await t.delivery())!.run
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'started' }])
+  await t.lose()
+  await t.again()
+  assert.equal((await t.runs.get(t.person.accountId, second as Parameters<typeof t.runs.get>[1]))?.lostWhile, 'running')
+})

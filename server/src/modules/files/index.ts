@@ -13,6 +13,7 @@ export type FilesHandle = {
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
+  remove(accountId: AccountId, fileId: FileId): Promise<void>
 }
 
 export const files: Module<FilesHandle> = {
@@ -29,6 +30,7 @@ export const files: Module<FilesHandle> = {
       meta: store.meta,
       open: store.open,
       text: store.text,
+      remove: store.remove,
       routes: app => fileRoutes(app, store, c => accounts.requireAccount(c)),
     }
   },

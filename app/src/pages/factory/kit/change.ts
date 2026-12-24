@@ -9,7 +9,7 @@ const NOTHING: Change = { state: 'none', pull: null }
 const NONE: never[] = []
 
 export function changeOf(order: Pick<WorkOrder, 'stage' | 'latestDelivery'>, deliveries: readonly WorkDelivery[]): Change {
-  if (order.stage !== 'delivered') return NOTHING
+  if (order.stage !== 'delivered' && order.stage !== 'closed') return NOTHING
   const pull = deliveries.find(one => one.id === order.latestDelivery)?.pullRequest
   return pull ? { state: pull.state, pull } : NOTHING
 }

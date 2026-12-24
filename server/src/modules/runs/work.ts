@@ -51,7 +51,8 @@ const pullRequest = z.object({
   head: commit,
   state: z.enum(['open', 'merged', 'closed']),
   seenAt: z.iso.datetime(),
-})
+  lost: z.literal(true).optional(),
+}).transform(({ lost, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }) }))
 
 const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
   [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))

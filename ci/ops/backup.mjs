@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { chmod, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { forgetErased } from './data/erased.mjs'
 import { bytes, checkCopy, copyRoot, manifestPath, newestCopies, ownerOnly, pruneCopies, readManifest, sha256, sizeOf, stamp, walk, writeManifest } from './data/files.mjs'
 import days from '../../site/src/copy-days.json' with { type: 'json' }
 import { MINUTE, downloadArgs, failure, railway, sshArgs } from './data/railway.mjs'
@@ -55,6 +56,7 @@ async function openBackups(report, out) {
   await mkdir(out, { recursive: true, mode: 0o700 })
   await chmod(out, 0o700)
   const deleted = await pruneCopies(out, copy => Date.now() - copy.at > (copy.leftover ? LEFTOVER_DAYS : KEEP_DAYS[copy.kind]) * DAY)
+  await forgetErased(out, at => Date.now() - at > days.erasedAccountDays * DAY)
   if (deleted) report.step('ok', 'deleted', `${deleted} ${deleted === 1 ? 'copy' : 'copies'} older than ${Math.max(...Object.values(KEEP_DAYS))} days or unfinished for ${LEFTOVER_DAYS}`)
 }
 

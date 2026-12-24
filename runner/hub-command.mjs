@@ -1,26 +1,26 @@
-import { spawn } from 'node:child_process'
 import { randomInt, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
 import { Revoked, Unreachable, createApi } from './api.mjs'
 import { leganHere, usage } from './command.mjs'
-import { alive } from './home.mjs'
 import { FORMS, hiddenBy, named, newAccount, readAddress, readForm, readKey, readLabel, readModels, switched, without } from './hub-accounts.mjs'
 import { newKey } from './hub-callers.mjs'
 import { createHub } from './hub-listen.mjs'
+import { bornAt, endLeft, hubLoop, hubServiceOf, isStill } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
-import { quietEnv } from './reach.mjs'
-import { splitAddress, tailnetOf } from './tailscale.mjs'
+import { real } from './reach.mjs'
+import { splitAddress, tailnetOf, withPort } from './tailscale.mjs'
+import { UPDATE_EXIT } from './update.mjs'
 
 export const GUIDE = 'https://docs.legan.app/your-computer/hub'
-const CLI = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const FINISH_MS = 30_000
 const START_MS = 15_000
 const LOOK_MS = 500
+const PATIENCE_MS = 6 * 60 * 60 * 1000
 const USAGE = `Usage:
   legan hub on|off|status                 let your other computers use the AI accounts on this one
   legan hub add key|local                 add an API key, or a model that runs on your network
@@ -110,9 +110,14 @@ const reaches = address => new Promise(ok => {
   socket.once('error', () => say(false))
 })
 
-async function running(store) {
+async function living(store) {
   const live = store.live()
-  return live && alive(live.pid) && await reaches(live.address) ? live : null
+  return live && await isStill(live) ? live : null
+}
+
+async function running(store) {
+  const live = await living(store)
+  return live?.address && await reaches(live.address) ? live : null
 }
 
 async function freePort(host) {
@@ -128,24 +133,25 @@ async function freePort(host) {
   throw new Error('This computer has no free port for the hub.')
 }
 
-export function startService(home, own = process.env) {
-  const { LEGAN_TAILSCALE } = own
-  const env = { ...quietEnv(own), LEGAN_HOME: home.home, ...(LEGAN_TAILSCALE && { LEGAN_TAILSCALE }) }
-  spawn(process.execPath, [CLI, 'hub', 'service'], { cwd: home.home, detached: true, stdio: 'ignore', env }).unref()
+function newVersion(home, own) {
+  const current = real(join(home.home, 'runner', 'current'))
+  return current && current !== own && dirname(current) === dirname(own) && existsSync(join(current, 'cli.mjs')) ? basename(current) : null
 }
 
-export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS }) {
+export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, own = real(import.meta.dirname) }) {
   const settings = store.settings()
   if (!settings.on) { log('The hub is off.'); return 0 }
+  const started = await bornAt(process.pid)
   const hub = createHub({ home, network, log })
   const ending = new AbortController()
   const end = () => ending.abort()
   process.once('SIGTERM', end)
   process.once('SIGINT', end)
-  process.once('uncaughtException', error => {
-    log(`The hub stopped on an error: ${error.code ?? error.name}. Turn it on again.`)
+  const fail = error => {
+    log(`The hub stopped on an error: ${error.code ?? error.name}.`)
     process.exit(1)
-  })
+  }
+  process.once('uncaughtException', fail)
   const wanted = () => {
     try {
       const { on, port } = store.settings()
@@ -155,25 +161,39 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
     }
   }
   const another = async () => {
-    if (hub.address()) return false
-    const live = await running(store)
-    return !!live && live.pid !== process.pid
+    const live = store.live()
+    return !!live && live.pid !== process.pid && await isStill(live)
   }
+  let waitingSince = null
+  const mayMove = () => {
+    const version = newVersion(home, own)
+    if (!version) return false
+    if (!waitingSince && hub.open()) log(`Legan runner ${version} is here. The hub moves to it when no answer is open.`)
+    waitingSince ??= Date.now()
+    if (hub.open() && Date.now() - waitingSince < patienceMs) return false
+    log(`The hub moves to Legan runner ${version}.`)
+    return true
+  }
+  let moving = false
   try {
-    await hub.start()
-    while (!ending.signal.aborted && wanted() && !await another()) await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
+    const left = store.leftBehind()
+    store.setLive({ pid: process.pid, started, address: null })
+    await endLeft(left)
+    if (!ending.signal.aborted) await hub.start()
+    while (!ending.signal.aborted && wanted() && !(moving = mayMove()) && !await another()) await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
     log('The hub takes no new requests and finishes the open ones.')
   } finally {
     await hub.close({ waitMs: finishMs })
     process.off('SIGTERM', end)
     process.off('SIGINT', end)
+    process.off('uncaughtException', fail)
   }
   log('The hub has stopped.')
-  return 0
+  return moving && !ending.signal.aborted && wanted() ? UPDATE_EXIT : 0
 }
 
 export async function hubCommand(home, argv, print, options = {}) {
-  const { platform = process.platform, input, output, log = print, start = startService, startMs = START_MS, finishMs = FINISH_MS } = options
+  const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS } = options
   const [action, ...rest] = argv
   const command = line => `${leganHere()} hub ${line}`
   if (platform === 'win32') {
@@ -182,12 +202,38 @@ export async function hubCommand(home, argv, print, options = {}) {
   }
   const store = hubStore(home)
   const config = home.readConfig()
+  const service = options.service ?? hubServiceOf(home, store)
   const network = options.network ?? tailnetOf(config?.server ?? 'https://legan.app')
   const no = line => { print(line); return 1 }
 
+  async function listens() {
+    for (const limit = Date.now() + startMs; Date.now() < limit; await sleep(100)) {
+      const live = await running(store)
+      if (live) return live
+    }
+    print(await waits())
+    return null
+  }
+
+  async function waits() {
+    const own = await network.address()
+    if (!own) return 'The hub is turned on, and waits for Tailscale, which isn’t running or signed in on this computer. Start Tailscale, and the hub goes on by itself.'
+    const { port } = store.settings()
+    if (port && !await running(store) && await reaches(withPort(own, port))) return `The hub is turned on, and waits for port ${port}, which another program uses on this computer. When that program ends, the hub goes on by itself.`
+    return `The hub is turned on, but it isn’t listening yet. The reason is in ${join(home.home, 'hub.log')}. Check it again with: ${command('status')}`
+  }
+
   async function on() {
-    const already = await running(store)
-    if (already && store.settings().on) { print(`The hub is already on, at http://${already.address}.`); return 0 }
+    const already = await living(store)
+    const { on: wanted, port } = store.settings()
+    if (already && wanted && port && (!already.address || await reaches(already.address))) {
+      if (!await service.current()) await service.start()
+      if (!await network.address()) return no(await waits())
+      const live = await listens()
+      if (!live) return 1
+      print(`The hub is already on, at http://${live.address}. ${await service.lasts()}`)
+      return 0
+    }
     if (!config?.token) return no('This computer is not connected to Legan yet, so it can’t be a hub. Copy a command from Legan (Settings, Computers) and run it, then turn on the hub.')
     let answer
     try {
@@ -200,44 +246,50 @@ export async function hubCommand(home, argv, print, options = {}) {
     if (answer?.hub !== true) return no('A hub is not open for this workspace yet.')
     const own = await network.address()
     if (!own) return no('A hub needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then turn on the hub.')
+    await service.canTurnOn()
     const free = store.settings().port ?? await freePort(own)
     store.saveSettings({ on: true, port: store.settings().port ?? free })
-    start(home)
-    let live = null
-    for (const limit = Date.now() + startMs; !(live = await running(store)) && Date.now() < limit;) await sleep(100)
-    if (!live) return no(`The hub is turned on, but it isn’t listening yet. The reason is in ${join(home.home, 'hub.log')}. Check it again with: ${command('status')}`)
+    await service.start()
+    const live = await listens()
+    if (!live) return 1
     print(`The hub is on, at http://${live.address}. Only computers that you allow can use it, over Tailscale.`)
-    print(`It does not come back by itself after a restart of this computer. Then run ${command('on')} again.`)
+    print(await service.lasts())
     if (!store.accounts().length) print(`It has no accounts yet. Add one with ${command('add key')} or ${command('add local')}.`)
     if (!store.callers().length) print(`Let a computer use it with: ${command('allow <computer>')}`)
     return 0
   }
 
   async function off() {
-    const live = await running(store)
+    await service.canTurnOff()
+    const live = await living(store)
     store.saveSettings({ ...store.settings(), on: false })
-    const gone = () => !alive(live.pid)
+    const gone = async () => !await isStill(live)
     if (live) {
       const from = Date.now()
-      for (let told = false; !gone() && Date.now() - from < finishMs + 5000; await sleep(100)) {
+      for (let told = false; !await gone() && Date.now() - from < finishMs + 5000; await sleep(100)) {
         if (told || Date.now() - from < 2000) continue
         print(`Open answers have up to ${finishMs / 1000} seconds to finish.`)
         told = true
       }
-      if (!gone()) return no(`The hub takes no new requests, but it has not stopped yet. Check it with: ${command('status')}`)
+    }
+    await service.remove()
+    if (live && !await gone()) {
+      return no(`The hub takes no new requests, but it has not stopped yet. Check it with: ${command('status')}`)
     }
     print('The hub is off. No computer can use the accounts on it until you turn it on again.')
     return 0
   }
 
   async function status() {
-    const live = await running(store)
+    const held = await living(store)
     const { on: wanted } = store.settings()
     if (!wanted) {
-      print(live ? 'The hub is turning off.' : `The hub is off. Turn it on with: ${command('on')}`)
+      print(held ? 'The hub is turning off.' : `The hub is off. Turn it on with: ${command('on')}`)
       return 0
     }
-    if (live) { print(`The hub is on, at http://${live.address}.`); return 0 }
+    const live = await running(store)
+    if (live) { print(`The hub is on, at http://${live.address}. ${await service.lasts()}`); return 0 }
+    if (held) return no(await waits())
     return no(await network.address()
       ? `The hub is turned on, but it isn’t running. Start it with: ${command('on')}`
       : 'The hub is turned on, but Tailscale isn’t running or signed in on this computer. Start Tailscale first.')
@@ -330,6 +382,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     const known = await asked(() => network.whois(device.addresses[0]))
     if (known?.routes.length) return no(`${device.name} passes on another network in Tailscale, so the hub can’t tell its own requests from those of other devices. It can’t use this hub.`)
     const live = await running(store)
+    if (!live && await living(store)) return no(await waits())
     if (!live) return no(`The hub isn’t running. Turn it on with ${command('on')}, then allow ${device.name}.`)
     const { key, hash } = newKey()
     store.saveCallers([...callers, { id: randomUUID(), name: device.name, hash, device: { id: device.id, user: device.user }, addedAt: new Date().toISOString() }])
@@ -357,6 +410,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     if (action === 'status' && !name) return await status()
     if (action === 'list' && !name) return list()
     if (action === 'service' && !name) return await hubService({ home, store, network, log, finishMs })
+    if (action === 'background' && !name) return await hubLoop({ home, store, log })
     if (action === 'add' && ['key', 'local'].includes(rest[0])) {
       if (rest.length === 1) return await add(rest[0])
       return no(`Nothing was added. Run ${command(`add ${rest[0]}`)} with nothing after it, and it asks for the rest. If you typed a key, it may now be in the history of your terminal: make a new one at the provider.`)
@@ -367,7 +421,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     if (action === 'allow') return await allow(name)
     if (action === 'forget' && name) return forget(name)
   } catch (error) {
-    if (action === 'service') log(`The hub stopped on an error: ${error.message}`)
+    if (['service', 'background'].includes(action)) log(`The hub stopped on an error: ${error.message}`)
     return no(error.message)
   }
   print(usage(USAGE))
