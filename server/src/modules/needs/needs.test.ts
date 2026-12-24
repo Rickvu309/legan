@@ -7,6 +7,9 @@ import { join } from 'node:path'
 import type { Need } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
+import { decks } from '../decks/index.ts'
+import { documents } from '../documents/index.ts'
+import { factory } from '../factory/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -24,14 +27,14 @@ const probe: Module = {
     return {}
   },
 }
-const { app, platform } = await testApp([identity, workspace, files, machines, runs, needs, probe])
+const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory, needs, probe])
 after(() => platform.close())
 setPollHold(platform, 0)
 const h = handles!
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.341', model: 'sonnet' }
 
-const settingsOf = (timeZone: string) => ({ value: { notifications: { draftReady: false, agentInput: false }, workspace: { fiscalMonth: 'January', timeZone, region: '' } } })
+const settingsOf = (timeZone: string, enabled = false) => ({ value: { features: { factory: { enabled } }, notifications: { draftReady: false, agentInput: false }, workspace: { fiscalMonth: 'January', timeZone, region: '' } } })
 
 async function person() {
   const who = await testSignIn(app, platform)
@@ -215,6 +218,19 @@ test('Factory chats, deleted chats and other people’s work give no Office row'
   assert.deepEqual(await p.list(), [])
   assert.deepEqual(await (await person()).list(), [])
   assert.equal((await app.request('/api/needs')).status, 401)
+})
+
+test('a question in a project’s chat is one row: the Factory’s while it is on, and Office’s while it is off', async () => {
+  const p = await person()
+  await p.write('projects', 'portal', { name: 'Client portal' })
+  await p.write('issues', 'ADV-9', { title: 'Hợp đồng', status: 'todo', project: 'portal' })
+  const run = await p.ends('ses-portal', ASKS, { projectId: 'portal', issueId: 'ADV-9' })
+  assert.deepEqual((await p.list()).map(one => [one.id, one.product, one.path, one.issue, one.session, one.run]), [[`waiting:${run}`, 'office', '/issue/ADV-9', 'ADV-9', 'ses-portal', run]])
+  await p.write('storeValues', 'settings', settingsOf('Asia/Ho_Chi_Minh', true))
+  const [row, ...rest] = await p.list()
+  const chat = await h.records.get(p.accountId, 'agentSessions', 'ses-portal')
+  assert.deepEqual([row?.id, row?.product, row?.path, row?.step, row?.issue, row?.session, row?.run, rest.length], [`waiting:${run}`, 'factory', '/factory/portal/agents/ses-portal', 'Answer Legan', 'ADV-9', 'ses-portal', run, 0])
+  assert.equal(row?.since, chat?.data?.activities.at(-1)?.at)
 })
 
 test('an account with much work costs the same four reads as one with little', async () => {
