@@ -113,7 +113,7 @@ server workOrders has "stage":"canceled"
 go /test-run/TR-1?case=TC-1
 drawn
 see WO-1 was canceled
-find button Create work order
+find button Create a new fix
 shot e-fix-canceled
 go /factory
 drawn

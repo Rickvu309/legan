@@ -413,7 +413,7 @@ test('a requeued run whose computer comes back with the finished work takes the 
   assert.equal((await s.runs.get(accountId, run.id))?.state, 'queued')
   assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Xong.', files: [fileId] }])).status, 200)
   const done = await s.runs.get(accountId, run.id)
-  assert.deepEqual([done?.state, done?.text, done?.files.map(f => f.path)], ['done', 'Xong.', ['report.md']])
+  assert.deepEqual([done?.state, done?.text, done?.files.map(f => f.path)], ['done', 'Xong.\n\nLegan did not use the web, because this chat includes a file or text from someone else.', ['report.md']])
 })
 
 test('the run record says a claimed run is unconfirmed until its computer’s first report, and only a report with something to show updates the session, once', async () => {

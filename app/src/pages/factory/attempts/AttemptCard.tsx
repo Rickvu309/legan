@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AgentRun, AgentSession, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
-import { ActivityItem, Button, Callout, Icon, copyWithToast } from '../../../design-system/index.ts'
+import { ActivityItem, Button, Callout } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
+import { CopyCommand } from '../kit/CopyCommand.tsx'
 import { StageMark } from '../kit/marks.tsx'
 import { useTarget } from '../target/useTarget.ts'
 import { slots } from '../work-orders/slots.ts'
@@ -92,7 +93,7 @@ function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }
       <p>{text}</p>
       {(command || action) && (
         <div className="fac-callout-acts">
-          {command && <Button size="sm" className="fac-at-command" aria-label={`Copy ${command}`} onClick={() => copyWithToast(command, 'Command copied')}><code>{command}</code><Icon name="copy" /></Button>}
+          {command && <CopyCommand command={command} />}
           {action && <Button size="sm" onClick={() => act(action.does, about, action.at)}>{action.label}</Button>}
         </div>
       )}

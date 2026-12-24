@@ -1,6 +1,7 @@
 export type * from './agents.ts'
 export type * from './documents.ts'
 export type * from './factory.ts'
+export type * from './hub.ts'
 export type * from './needs.ts'
 export type * from './org.ts'
 export type * from './router.ts'

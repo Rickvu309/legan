@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { baseEnv } from '../../../runner/install/check.mjs'
+import { readCalls } from './call-log.mjs'
 import { processesUnder, SERVICE_FILES, isThrowawayHome } from './homes.mjs'
 import { ownsPid, readAccount, readState, repo, scratchDir, scratchRoot } from './runs.mjs'
 import { client, readSessionFile } from './session.mjs'
@@ -40,7 +41,7 @@ export function standInShim(home, standIn, { claude = '', model = '' } = {}) {
 export const agentStarts = (home, sessionId) => {
   const file = join(home, 'agent-calls.jsonl')
   if (!existsSync(file)) return null
-  return readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(c => !c.ended && (!sessionId || c.cwd.includes(sessionId))).length
+  return readCalls(file).filter(c => !c.ended && (!sessionId || c.cwd.includes(sessionId))).length
 }
 
 const readRecord = home => JSON.parse(readFileSync(join(home, RECORD), 'utf8'))

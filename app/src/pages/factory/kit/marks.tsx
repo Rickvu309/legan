@@ -3,6 +3,7 @@ import type { RunState, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Icon, StatusIcon, WorkSessionMark, WorkSpinner } from '../../../design-system/index.ts'
 import type { SpecState } from './spec.ts'
 import { factsOf, STAGE_GROUPS, type StageFacts } from './stages.ts'
+import '../work-orders/orders-icons.ts'
 import './kit.css'
 
 export { STAGE_GROUPS }
@@ -25,7 +26,7 @@ const MARKS: Record<WorkOrderStage, ReactNode> = {
   delivering: working,
   delivery_failed: failed,
   delivered: <StatusIcon status="done" />,
-  closed: failed,
+  closed: <Icon name="woPullClosed" className="fac-edited" />,
   canceled: <StatusIcon status="canceled" />,
 }
 

@@ -52,7 +52,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; requestId?: string | null; pick?: SourcePick | null }
+export type AnswerInput = { text: string; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null }
 
 export type RunsHandle = {
@@ -293,6 +293,7 @@ export const runs: Module<RunsHandle> = {
         pick: input.pick ?? null,
         agent: input.agent ?? null,
         model: input.model ?? null,
+        whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
         inputs,
@@ -321,6 +322,7 @@ export const runs: Module<RunsHandle> = {
         pick: input.pick ?? null,
         agent: run.agent,
         model: run.model,
+        whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
         sources: [],
         inputs: [],
@@ -352,6 +354,7 @@ export const runs: Module<RunsHandle> = {
         pick: input.pick ?? null,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
+        whenHeld: null,
         machineId: run.requestedMachineId,
         sources: run.sources,
         inputs: run.inputs,

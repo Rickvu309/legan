@@ -42,6 +42,7 @@ export type Standard<A> = {
   name: string | null
   text: string
   subject: string | null
+  origin: Origin
   at: Date
   attachments: Attachment[]
   bare?: boolean

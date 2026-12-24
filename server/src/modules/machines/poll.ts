@@ -53,9 +53,11 @@ const TAILNET = /^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|\[fd7
 
 const LOOPBACK = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}$/
 
+export const hostAndPort = (loopback: boolean): z.ZodType<string> => z.string().refine(value => TAILNET.test(value) || (loopback && LOOPBACK.test(value)))
+
 const proxySchema = (loopback: boolean): z.ZodType<MachineProxy | null> =>
   z
-    .object({ address: z.string().refine(value => TAILNET.test(value) || (loopback && LOOPBACK.test(value))), name: text(253).nullable().catch(null) })
+    .object({ address: hostAndPort(loopback), name: text(253).nullable().catch(null) })
     .nullable()
     .catch(null)
 
@@ -71,6 +73,7 @@ export const pollBody = (loopback: boolean) => z.object({
   closes: z.boolean().optional().catch(false).transform(value => value === true),
   accounts: z.unknown().optional().transform(readableAccounts),
   github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
+  hub: z.unknown().optional(),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 

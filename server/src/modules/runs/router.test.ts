@@ -244,8 +244,10 @@ test('a chat turn goes to a computer whose Legan knows chats, and an older one s
   const s = await bench()
   const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop')]
   await s.set({ machine: desk.machineId })
-  const newer = async (on: Paired) => (await s.poll(on, undefined, [], AGENTS, '1.0.0')).flatMap(c => (c.type === 'run' ? [c.run.id] : []))
-  await newer(laptop)
+  const claimed = async (on: Paired, version: string, running: string[] = []) => (await s.poll(on, undefined, running, AGENTS, version)).flatMap(c => (c.type === 'run' ? [c.run.id] : []))
+  const [older, newer] = ['0.2.39', '1.0.0']
+  await claimed(desk, older)
+  await claimed(laptop, newer)
   const turn = await s.start({ mode: 'chat' })
   assert.deepEqual([turn.queuedReason, turn.choice?.computer], [null, 'same_source'])
   const there = { source: SHARED, machine: desk.machineId }
@@ -253,12 +255,12 @@ test('a chat turn goes to a computer whose Legan knows chats, and an older one s
   assert.deepEqual([asked.chosen?.source, asked.waiting?.text], [SHARED, 'Legan on “Desk” is too old. It updates itself when it is idle, and the work begins.'])
   await assert.rejects(s.start({ mode: 'chat', pick: there }), { code: 'computer_too_old' })
   const other = await s.start({ kind: 'thread' })
-  assert.deepEqual((await s.claim(desk)).map(r => r.id), [other.id])
+  assert.deepEqual(await claimed(desk, older), [other.id])
   s.platform.clock.advance(10 * 60_000)
-  await s.poll(desk, undefined, [other.id])
+  await claimed(desk, older, [other.id])
   await s.settled()
   assert.equal((await s.run(turn.id)).queuedReason, asked.waiting?.text)
-  assert.deepEqual(await newer(laptop), [turn.id])
+  assert.deepEqual(await claimed(laptop, newer), [turn.id])
 })
 
 test('an account that was refused once still takes a chat, and a build goes to another computer with it', async () => {
