@@ -80,7 +80,7 @@ function isZone(zone: string): boolean {
   }
 }
 
-const weekQuery = z.object({ from: z.iso.date(), days: z.coerce.number().int().min(1).max(31).default(7), zone: z.string().refine(isZone, 'Not a time zone.') })
+const weekQuery = z.object({ from: z.iso.date(), days: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(1).max(31)).default(7), zone: z.string().refine(isZone, 'Not a time zone.') })
 
 const isUnknownZone = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === '22023'
 

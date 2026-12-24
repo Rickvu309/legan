@@ -203,7 +203,7 @@ test('a week needs a real day, a real time zone and at most 31 days, and shows o
   const s = await desk()
   await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5] }) })
   const day = s.platform.clock.now().toISOString().slice(0, 10)
-  for (const query of ['zone=UTC', 'from=2026-02-30&zone=UTC', 'from=today&zone=UTC', `from=${day}`, `from=${day}&zone=Mars/Base`, `from=${day}&zone=%2B07:00`, `from=${day}&zone=UTC'`, `from=${day}&zone=UTC&days=32`, `from=${day}&zone=UTC&days=0`]) assert.equal((await s.week(query)).status, 400, query)
+  for (const query of ['zone=UTC', 'from=2026-02-30&zone=UTC', 'from=today&zone=UTC', `from=${day}`, `from=${day}&zone=Mars/Base`, `from=${day}&zone=%2B07:00`, `from=${day}&zone=UTC'`, `from=${day}&zone=UTC&days=32`, `from=${day}&zone=UTC&days=0`, `from=${day}&zone=UTC&days=`, `from=${day}&zone=UTC&days=%207`, `from=${day}&zone=UTC&days=0x7`]) assert.equal((await s.week(query)).status, 400, query)
   assert.equal((await s.week(`from=${day}&zone=Asia/Ho_Chi_Minh&days=31`)).status, 200)
   assert.equal((await s.request('GET', `/api/runs/tokens?from=${day}&zone=UTC`)).status, 401)
   const other = await testSignIn(s.app, s.platform)
