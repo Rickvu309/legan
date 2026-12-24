@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { carry } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
-import { addressesAt, asSwitched, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, pageProblem, placesOf, readApps, sendsTo, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
+import { NEXT, addressesAt, asSwitched, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, pageProblem, placesOf, readApps, sendsTo, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
-import { serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
+import { secretSeen, serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
 import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
@@ -151,9 +151,17 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const accept = 'Pass --lose-new-address if you accept that'
   const lost = places.filter(place => !placesAfter.some(after => after.address === place.address))
   const goBack = 'Run node ci/ops.mjs move next back first, then this again'
+  const andText = 'with any sign-ins and unsent text people have there'
+  const nextSet = next.state === 'unknown' ? await secretSeen(NEXT, { root, env, wrangler: config.wrangler }) : null
+  const orAccept = (loss, why = '') => {
+    if (lose) io.out(`note    ${loss}, ${andText}${why}`)
+    else refusals.push(`${loss}, ${andText}${why}. The live pages cannot be read, so whether people are sent there is unknown. ${accept}`)
+  }
   const nextLost = loss => {
     if (next.state === 'none') refusals.push(`${loss}, and the live list names it as the address of ${apps[0].name}. Go back first to a commit whose list has both addresses, run node ci/ops.mjs move next back, then this again`)
     else if (next.state === 'never') io.out(`note    ${loss}. Nobody is sent there yet`)
+    else if (next.state === 'unknown' && nextSet === false) io.out(`note    ${loss}. The live pages cannot be read, but ${NEXT} was never set, so nobody was ever sent there`)
+    else if (next.state === 'unknown') orAccept(loss, nextSet ? `: ${NEXT} was set` : `: whether ${NEXT} was ever set is unknown`)
     else if (next.state !== 'back') refusals.push(`${loss}, and ${nextLine(next)}. ${goBack}`)
     else if (!lose) refusals.push(`${loss}, with the sign-ins and unsent text people have there. ${accept}`)
     else io.out(`note    ${loss}`)
@@ -165,7 +173,8 @@ export async function run(argv, io, { now = Date.now } = {}) {
       nextLost(loss)
       continue
     }
-    if (!app.main && split) refusals.push(`${loss} while ${app.name} is served there. Run node ci/ops.mjs move on first, then this again`)
+    if (!app.main && split && move.state === 'unknown') orAccept(loss)
+    else if (!app.main && split) refusals.push(`${loss} while ${app.name} is served there. Run node ci/ops.mjs move on first, then this again`)
     else if (!app.main) io.out(`note    ${loss}. Nobody is sent there now, but people who used it lose the sign-in and unsent text they have there`)
     else if (['on', 'split', 'changing'].includes(move.state)) refusals.push(`${loss} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
     else if (used && !lose) refusals.push(`${loss}, with the sign-ins and unsent text people have there. ${accept}`)
@@ -192,7 +201,8 @@ export async function run(argv, io, { now = Date.now } = {}) {
     else if (app.main) {
       if (used && !lose) refusals.push(`${loss}. ${accept}`)
       else io.out(`note    ${loss}`)
-    } else if (split) refusals.push(`${loss}. Run node ci/ops.mjs move on first, then this again`)
+    } else if (split && move.state === 'unknown') orAccept(loss)
+    else if (split) refusals.push(`${loss}. Run node ci/ops.mjs move on first, then this again`)
     else io.out(`note    ${loss}. Nobody is sent there before the split`)
   }
 

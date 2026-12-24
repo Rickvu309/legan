@@ -401,6 +401,32 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.deepEqual(changes(), [])
   })
 
+  test('while the split is on and the pages are broken, a rollback past the address of another product goes through with the flag, and a split that can be read still refuses it', async t => {
+    const { platform, repo, call, changes } = await setup(t)
+    const old = repo.commit(listed(platform, { open: ['task', 'factory'] }))
+    const opens = repo.commit(listed(platform))
+    const room = new URL(platform.room).host
+    platform.seed([old, opens])
+    Object.assign(platform.state, { site: { commit: opens, dirty: false }, move: 'split' })
+    for (const part of ['site', 'backend']) {
+      const back = (...flags) => call(rollbackRun, '--to', old, `--${part}`, '--dry-run', ...ROLLBACK, ...flags)
+      platform.state.broken = null
+      for (const flags of [[], ['--lose-new-address']]) {
+        const read = await back(...flags)
+        assert.equal(read.code, 1, read.text)
+        assert.match(read.text, new RegExp(`^refuse .*${room}.*Run node ci/ops\\.mjs move on first, then this again$`, 'm'))
+      }
+      platform.state.broken = opens
+      const refused = await back()
+      assert.equal(refused.code, 1, refused.text)
+      assert.match(refused.text, new RegExp(`^refuse .*${room}.*, with any sign-ins and unsent text people have there\\. .*Pass --lose-new-address if you accept that$`, 'm'))
+      const taken = await back('--lose-new-address')
+      assert.equal(taken.code, 0, taken.text)
+      assert.match(taken.text, new RegExp(`^note .*${room}.*, with any sign-ins and unsent text people have there$`, 'm'))
+    }
+    assert.deepEqual(changes(), [])
+  })
+
   test('a backend that reads the list needs no address variable, so Railway puts its image back, and with three apps the way back from the split works', async t => {
     const { platform, repo, call, move, changes } = await setup(t)
     const good = repo.commit(listed(platform))
@@ -849,6 +875,50 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         assert.match((await back(without, part)).text, new RegExp(`^refuse .*${host('next')}.*Pass --lose-new-address if you accept that$`, 'm'))
         assert.equal((await back(without, part, '--lose-new-address')).code, 0)
       }
+    })
+
+    test('a release that brings the next address and breaks every page is rolled back at once, because nobody was ever sent there', async t => {
+      const { platform, call, without, commit, host } = await known(t)
+      platform.state.broken = commit
+      platform.state.siteHistory = [{ commit: without, replaced: '2026-12-23T09:00:00.000Z' }]
+      for (const broken of ['everything', commit]) {
+        platform.state.broken = broken
+        const plan = await call(rollbackRun, '--to', without, '--dry-run', ...ROLLBACK)
+        assert.equal(plan.code, 0, plan.text)
+      }
+      const { code, text } = await call(rollbackRun, '--previous', ...ROLLBACK)
+      assert.equal(code, 0, text)
+      assert.match(text, new RegExp(`^note .*${host('next')} would disappear\\. .*NEXT_ADDRESS was never set, so nobody was ever sent there$`, 'm'))
+      assert.equal(platform.state.site.commit, without)
+      assert.equal(platform.state.backend, without)
+    })
+
+    test('while the pages are broken and the switch was set once, or nobody can say, a rollback past the next address needs its flag and says what is lost', async t => {
+      for (const [secrets, tools, why] of [[{ NEXT_ADDRESS: 'x' }, {}, 'NEXT_ADDRESS was set'], [{}, { secretListFails: true }, 'whether NEXT_ADDRESS was ever set is unknown']]) {
+        const { platform, call, without, commit, host } = await known(t, { tools })
+        Object.assign(platform.state, { broken: commit, switch: 'on', secrets })
+        for (const part of ['site', 'backend']) {
+          const back = (...flags) => call(rollbackRun, '--to', without, `--${part}`, '--dry-run', ...ROLLBACK, ...flags)
+          const refused = await back()
+          assert.equal(refused.code, 1, refused.text)
+          assert.match(refused.text, new RegExp(`^refuse .*${host('next')}.*, with any sign-ins and unsent text people have there: ${why}\\. .*Pass --lose-new-address if you accept that$`, 'm'))
+          const taken = await back('--lose-new-address')
+          assert.equal(taken.code, 0, taken.text)
+          assert.match(taken.text, new RegExp(`^note .*${host('next')}.*, with any sign-ins and unsent text people have there: ${why}$`, 'm'))
+        }
+      }
+    })
+
+    test('an address that answers with an error does not say whether the switch is changing, and two that answer differently still do', async t => {
+      const { platform, move, commit, host } = await known(t)
+      platform.state.broken = commit
+      assert.match((await move()).text, new RegExp(`^next address: the state of ${host('next')} is unknown: `, 'm'))
+      platform.state.broken = null
+      platform.state.flaky = 1
+      assert.match((await move()).text, new RegExp(`^next address: the state of ${host('next')} is unknown: `, 'm'))
+      platform.state.flaky = 0
+      platform.state.switching = { to: 'on', answers: -1000 }
+      assert.match((await move()).text, /^next address: the switch is changing: /m)
     })
 
     test('from a list that names the next address itself, a rollback goes to one that has both, and past it only in two steps', async t => {

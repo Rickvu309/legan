@@ -185,6 +185,7 @@ export async function nextOnce({ address, next }, { timeout } = {}) {
   const leads = home.location === `${next}/`
   const returns = ahead.location === `${address}/`
   if (leads) return { state: returns ? 'changing' : 'on', says }
+  if ([home, ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says }
   if (!home.status || isRedirect(home.status) && new URL(home.location, address).origin !== address) return { state: 'unknown', says }
   if (ahead.status && !returns) return { state: 'changing', says }
   return { state: framersOf(kept).includes(next) ? 'back' : 'never', says }
@@ -201,7 +202,8 @@ export async function readNext(apps, { samples = 3, gapMs = 0, timeout } = {}) {
     states.add(state)
     count(seen, [says])
   }
-  return { state: states.size === 1 ? [...states][0] : 'changing', detail: tally(seen), next: app.next, from: app.address }
+  const unread = states.delete('unknown')
+  return { state: states.size > 1 ? 'changing' : unread ? 'unknown' : [...states][0], detail: tally(seen), next: app.next, from: app.address }
 }
 
 const framersOf = res => (res.headers?.get('content-security-policy') ?? '').split(';').map(part => part.trim().split(/\s+/)).find(([name]) => name === 'frame-ancestors')?.slice(1) ?? []

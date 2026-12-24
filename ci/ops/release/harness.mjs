@@ -134,7 +134,7 @@ const PLACES = ['site', 'task', 'factory', 'room', 'before', 'next']
 const OTHERS = ['factory', 'room']
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -183,6 +183,9 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     const isBefore = place === 'before'
     const { pathname: path, searchParams: asked } = new URL(req.url, 'http://site')
     if (!state[`${at}Up`] && !path.startsWith('/__control/')) return req.socket.destroy()
+    const isPage = !/^\/(api|install|runner|assets|__control)/.test(path)
+    if (isPage && (state.broken === 'everything' || (state.broken && state.broken === state.site?.commit && path !== '/version.json'))) return send(res, 500, {})
+    if (isPage && state.flaky && ++state.flaky % 2) return send(res, 500, {})
     if (state.redirects.includes(path)) {
       res.writeHead(302, { location: main() + req.url })
       return res.end()
