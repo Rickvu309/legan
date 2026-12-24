@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { COPIES, LIST, problemsIn, readList } from '../products.mjs'
+import { COPIES, LIST, problemsIn, readList, stepsIn } from '../products.mjs'
 import { check } from './products.mjs'
 
 const list = () => readList(resolve(import.meta.dirname, '../..'))
@@ -93,4 +93,17 @@ test('a new open product is on the choose page with its own words, from the list
   const choose = COPIES['app/src/choose/products.ts'](now)
   assert.ok(choose.includes('{"key":"crm","name":"CRM","icon":"project","line":"Keep customers.","home":"/customers"}'))
   assert.ok(!choose.includes('"bot"'))
+})
+
+test('a step names a product once its address is open, and Legan until then; an unknown key is a problem', () => {
+  const now = list()
+  now.steps = [{ who: '{router}', text: 'picks a computer for {task}.' }]
+  const taskName = product(now, 'task').name
+  assert.deepEqual(stepsIn(now), [{ who: 'Legan', text: `picks a computer for ${taskName}.` }])
+  Object.assign(product(now, 'router'), { open: true, icon: 'project' })
+  assert.deepEqual(stepsIn(now), [{ who: 'Router', text: `picks a computer for ${taskName}.` }])
+  now.steps = [{ who: '{offcie}', text: 'holds the work.' }]
+  assert.deepEqual(problemsIn(now), ['a step names {offcie}, which is not the key of a product'])
+  now.steps = []
+  assert.deepEqual(problemsIn(now), ['steps is empty'])
 })
