@@ -547,6 +547,51 @@ export const TriageButtons: Story = {
   },
 }
 
+const patchRequest = (more: Partial<AppState['issues'][number]>) => update(s => ({ issues: s.issues.map(i => i.id === ID ? { ...i, ...more } : i) }))
+const markedRequest = () => {
+  const path = channelRequest()
+  patchRequest({ outside: true, project: getState().projects[0]!.id, files: [{ fileId: 'file_story_notes', name: 'launch-notes.pdf', size: 48213, text: 'ok', lineCount: 40, truncated: false }] })
+  return path
+}
+
+export const IssueWebAccess: Story = {
+  ...page('/issue', { setup: markedRequest }),
+  name: 'Allow the web for one issue, after reading what the run will read',
+  play: async () => {
+    const issues = api().issues
+    const { allowWeb } = issues
+    const asked: [string, boolean][] = []
+    issues.allowWeb = async (id, allowed) => {
+      asked.push([id, allowed])
+      patchRequest({ web: allowed ? { by: 'me', at: at(10, 0) } : null })
+    }
+    try {
+      const row = await screen.findByRole('group', { name: 'Web access' })
+      expect(row).toHaveTextContent('Includes text or a file from someone else, so Legan works without the web')
+      await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+      const dialog = await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })
+      expect(dialog).toHaveTextContent('launch-notes.pdf')
+      expect(dialog).toHaveTextContent(`every file and note of ${getState().projects[0]!.name}`)
+      expect(asked).toEqual([])
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Allow the web' }))
+      await waitFor(() => expect(row).toHaveTextContent('You allowed Legan to use the web here'))
+      const off = within(row).getByRole('button', { name: 'Turn off' })
+      await waitFor(() => expect(off).toBeEnabled())
+      await userEvent.click(off)
+      await waitFor(() => expect(asked).toEqual([[ID, true], [ID, false]]))
+    } finally { issues.allowWeb = allowWeb }
+  },
+}
+
+export const IssueWebDialog: Story = {
+  ...page('/issue', { setup: markedRequest }),
+  name: 'Allow the web, the question',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow the web' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: `Allow the web for ${ID}?` })).toBeVisible())
+  },
+}
+
 export const TriageButtonsDark: Story = { ...page('/issue', { setup: channelRequest }), name: 'Accept and Decline read as buttons, dark', globals: { theme: 'dark' } }
 
 export const IssueNotFound: Story = {

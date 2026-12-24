@@ -387,6 +387,7 @@ export const ComputersList: Story = {
     await line('New Mac', 'Offline', 'Not connected yet')
     const may = await region(canvasElement, 'What Legan may do')
     await expect(rowOf(may, 'Run commands for work orders')).toHaveTextContent('Allowed')
+    await expect(rowOf(may, 'Search the web')).toHaveTextContent('unless the issue came from a mail or holds anything forwarded, quoted or attached')
     await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Codex only')
     await expect(rowOf(may, 'Change your own working folder')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Read files outside the repository during a build')).toHaveTextContent('Blocked')

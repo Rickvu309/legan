@@ -366,3 +366,20 @@ test('files left by a save that was killed half way are removed on start', async
   await eventually(() => !existsSync(left), 'the leftover to be removed', WIDE)
   assert.ok(existsSync(other))
 })
+
+test('a chat turn cut off by a killed runner leaves no folder after the next start', async t => {
+  const ctx = await setup(t)
+  const { backend, home } = ctx
+  const first = cli(ctx)
+  t.after(() => first.child.kill('SIGKILL'))
+  const run = backend.queueRun({ prompt: '[wait] hello', folder: 'chat-cut', mode: 'chat', web: false })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'the chat turn to start')
+  first.child.kill('SIGKILL')
+  await first.exited
+  assert.ok(existsSync(join(home.tasks, 'chat-cut')))
+  const restarted = cli(ctx)
+  t.after(() => restarted.child.kill('SIGKILL'))
+  await backend.settled(run.id, WIDE)
+  assert.equal(backend.events(run.id).at(-1).reason, 'runner_restarted')
+  await eventually(() => !existsSync(join(home.tasks, 'chat-cut')), 'the empty folder to go', WIDE)
+})

@@ -44,7 +44,7 @@ const say = text => out({ type: 'assistant', message: { model: 'claude-haiku-5-5
 const result = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.001, duration_ms: 900 })
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
-  fs.writeFileSync('.prompt', prompt)
+  if (process.argv[process.argv.indexOf('--tools') + 1] !== '') fs.writeFileSync('.prompt', prompt)
   if (resume && prompt.includes('[gone')) {
     if (!prompt.includes('[gone-stderr]')) process.stdout.write(${goneWords('missing-session')})
     process.stderr.write(${goneWords('missing-session', 'stderr.txt')})
