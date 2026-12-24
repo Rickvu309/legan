@@ -89,7 +89,7 @@ export const workspace: Module<WorkspaceHandle> = {
     const signedIn = use(identity)
     const rules = new Map<string, Policy>([
       [ISSUES_COLLECTION, { owner: 'workspace', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
-      [ACTIVITY_COLLECTION, { owner: 'workspace' }],
+      [ACTIVITY_COLLECTION, { owner: 'workspace', marks: { outside: isOutside } }],
       [INBOX_COLLECTION, { owner: 'workspace' }],
     ])
     const subscriptions = createSubscriptions(platform.db, platform.log)

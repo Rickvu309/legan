@@ -39,6 +39,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
   const { handle, computers, records, runs: runner, stored } = handles
   const { accountId, headers } = await testSignIn(app, platform, 'an@khachhang.vn')
   const { db, clock, outbox } = platform
+  let n = 0
   const queued: string[] = []
   const stops: string[] = []
   const spoken: Spoken[] = []
@@ -56,17 +57,19 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
       },
     } }),
     needs: { list: async () => work.needs, zone: async () => 'Asia/Ho_Chi_Minh' },
-    speak: async said => void spoken.push(said),
+    async speak(said) {
+      spoken.push(said)
+      await handle.sent(db, said.accountId, said.key, `telegram:1:2:${1000 + ++n}`)
+    },
   })
 
-  let n = 0
   const at = (ms: number) => clock.advance(ms)
-  async function write(text: string, { origin = 'own', account = accountId }: { origin?: 'own' | 'outside'; account?: AccountId } = {}): Promise<string> {
+  async function write(text: string, { origin = 'own', account = accountId, writtenAt = clock.now() }: { origin?: 'own' | 'outside'; account?: AccountId; writtenAt?: Date } = {}): Promise<string> {
     const key = `inb_${++n}`
     const route = origin === 'own' ? await handle.route(account, text) : 'work'
     return db.tx(async tx => {
       const id = await handle.record(tx, account, { key, kind: 'message', author: 'person', origin, channel: 'telegram', text, content: { files: [] }, refs: [`telegram:1:2:${n}`], at: clock.now() })
-      if (route !== 'work' || origin === 'outside') await handle.hear(tx, account, key, route)
+      if (route !== 'work' || origin === 'outside') await handle.hear(tx, account, key, route, new Date(Math.floor(writtenAt.getTime() / 1000) * 1000))
       return id
     })
   }

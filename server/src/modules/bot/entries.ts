@@ -190,8 +190,12 @@ export async function place(tx: Queryable, accountId: AccountId, keys: readonly 
   await tx.query('update bot_entries set item_id = $3 where account_id = $1 and key = any($2)', [accountId, keys, itemId])
 }
 
-export async function sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void> {
-  await tx.query('update bot_entries set refs = refs || $3::text where account_id = $1 and key = $2 and not refs @> array[$3::text]', [accountId, key, ref])
+export async function sent(tx: Queryable, accountId: AccountId, key: string, ref: string, at: Date): Promise<void> {
+  await tx.query('update bot_entries set refs = refs || $3::text, sent_at = $4 where account_id = $1 and key = $2 and not refs @> array[$3::text]', [accountId, key, ref, at])
+}
+
+export async function couldBeSeen(tx: Queryable, id: string, writtenAt: Date | null): Promise<boolean> {
+  return (await tx.query("select 1 from bot_entries where id = $1 and date_trunc('second', sent_at) < $2", [id, writtenAt])).rowCount === 1
 }
 
 export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void> {

@@ -12,13 +12,14 @@ import { readiness } from './computers.ts'
 import { answer, byRef, card, holdBack, join, place, readPage, record, sent, type Answered, type EntryFile, type NewCard, type NewEntry } from './entries.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
 import { createReader } from './reading.ts'
+import { createSteps, type TakeWork } from './steps.ts'
 import { createTools } from './tools.ts'
 import { createTurns, type Outcome, type Thinking } from './turns.ts'
 import { createVoice, type Speak } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -34,7 +35,7 @@ export type BotHandle = {
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
   route(accountId: AccountId, typed: string): Promise<Route>
-  hear(tx: Tx, accountId: AccountId, key: string, route: Route): Promise<void>
+  hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null): Promise<void>
   look(): Promise<number>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
@@ -57,8 +58,9 @@ export const bot: Module<BotHandle> = {
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
     const work = use(runs)
     const reader = createReader({ records, documents: use(documents), decks: use(decks), files: use(files), runs: work })
-    const tools = createTools(platform, work, reader)
-    const turns = createTurns({ ...outside, records, names: reader, computers, isOn })
+    const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null)
+    const tools = createTools(platform, work, reader, steps)
+    const turns = createTurns({ ...outside, records, names: reader, steps, computers, isOn })
     parts.thinking = work.chatTurns({ begin: turns.begin, ended: turns.ended })
     const commands = createCommands({ ...outside, turns, stopWork: () => parts.stopWork ?? null })
 
@@ -78,14 +80,14 @@ export const bot: Module<BotHandle> = {
     return {
       erase: {
         async stop(accountId) {
-          for (const turn of await db.tx(tx => turns.close(tx, accountId))) await parts.thinking?.stop(accountId, turn)
+          for (const turn of (await db.tx(tx => turns.close(tx, accountId))).turns) await parts.thinking?.stop(accountId, turn)
         },
       },
       record,
       join,
       card,
       place,
-      sent,
+      sent: (tx, accountId, key, ref) => sent(tx, accountId, key, ref, clock.now()),
       holdBack,
       answer,
       byRef,
@@ -98,12 +100,12 @@ export const bot: Module<BotHandle> = {
         if (!isOn(accountId)) return 'work'
         return readiness(await computers.list(accountId), config.windowsTries.has(accountId)).is === 'codex_only' ? 'needs_claude' : 'turn'
       },
-      async hear(tx, accountId, key, route) {
+      async hear(tx, accountId, key, route, writtenAt) {
         const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null }>("select id, channel, at, text from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
         const message = rows[0]
         if (!message) return
         if (route === 'work') return turns.waitLonger(tx, accountId, message.at)
-        if (route === 'turn') return turns.hear(tx, accountId, message)
+        if (route === 'turn') return turns.hear(tx, accountId, { ...message, writtenAt })
         if (route === 'needs_claude') {
           const day = clock.now().toISOString().slice(0, 10)
           await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text: 'To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.', belongsTo: message.id })

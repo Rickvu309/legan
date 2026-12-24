@@ -82,7 +82,7 @@ export function createReader({ records, documents, decks, files, runs }: ReaderD
         issue.description,
         fileLines(attached),
         comments.length > shown.length && `[${comments.length - shown.length} older comments are left out.]`,
-        ...shown.map(comment => [`${comment.source ? 'Someone outside' : comment.who === accountId ? 'The person' : comment.who ?? 'Someone'}, ${comment.at ?? ''}:`, comment.text, ...(comment.replies ?? []).map(reply => `Reply: ${reply.text}`)].join('\n')),
+        ...shown.map(comment => [`${isOutside(comment) ? 'Someone outside' : comment.source || comment.who === accountId ? 'The person' : comment.who ?? 'Someone'}, ${comment.at ?? ''}:`, comment.text, ...(comment.replies ?? []).map(reply => `Reply: ${reply.text}`)].join('\n')),
       ]),
     }
   }

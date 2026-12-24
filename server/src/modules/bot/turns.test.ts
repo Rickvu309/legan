@@ -179,6 +179,7 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
     await mac.beat()
     assert.equal(await c.next(), null)
     assert.deepEqual((await c.said()).filter(text => text.startsWith('Still want')), ['Still want these answered?'])
+    c.at(1000)
     if (reply) await c.write(reply)
     c.at(1000)
     return c.next()
@@ -192,6 +193,28 @@ test('after more than a day Legan asks first: no answer starts nothing, no drops
   const other = await late('Is the memo ready?')
   assert.match(other?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*Is the memo ready\?/)
   assert.deepEqual((await c.history()).filter(e => e.kind === 'question').map(e => e.answer), ['no', 'yes', null])
+})
+
+test('a “no” that was written before “Still want these answered?” arrived drops nothing', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  const answers = async (deliver: boolean, early: number) => {
+    await c.write('Old question')
+    c.at(25 * HOUR)
+    await mac.beat()
+    await c.handle.look()
+    if (deliver) assert.deepEqual((await c.said()).at(-1), 'Still want these answered?')
+    await c.write('no', { writtenAt: new Date(c.platform.clock.now().getTime() - early) })
+    c.at(1000)
+    await mac.beat()
+    const turn = await c.next()
+    assert.match(turn?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*no/)
+    if (turn) await c.end(turn.id, answered('Done.'))
+    await c.said()
+  }
+  await answers(false, 0)
+  await answers(true, 5000)
+  await answers(true, 0)
 })
 
 test('a queued turn whose computer comes back after a day is not started by it', async t => {
