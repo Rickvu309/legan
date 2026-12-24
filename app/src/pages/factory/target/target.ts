@@ -1,6 +1,6 @@
 import type { AgentAccount, AgentId, AiSource, Computer, Hub, WorkAttempt, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
-import { AGENTS, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
+import { AGENTS, isWindows, modelsOf, modelShortName, recordAgents } from '../../../lib/agent/computer.ts'
 import { capital, hubSource, isHubSource, throughHub } from '../../../lib/hubs/hubs.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -92,7 +92,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   hub_off: n => ({ says: `${capital(n.hub)} doesn’t answer.`, fix: { text: 'Run this on the hub’s computer, and check that it’s awake.', command: leganCommand('hub on') } }),
   hub_left: n => ({ says: `${n.computer} doesn’t use ${n.hub} now.`, fix: { text: `Connect ${n.computer} to the hub in Router, or choose another account.`, action: CHOOSE.account } }),
   hub_no_account: n => ({ says: `${capital(n.hub)} has no account for ${agentName(n)}.`, fix: { text: 'Turn on or add one on the hub’s computer, or choose another account.', action: CHOOSE.account } }),
-  hub_unused: n => ({ says: `No computer uses ${n.hub} now.`, fix: { text: 'Connect a computer to the hub in Router, or choose another account.', action: CHOOSE.account } }),
+  hub_unused: n => ({ says: `No Mac or Linux computer uses ${n.hub} now.`, fix: { text: 'Connect one to the hub in Router, or choose another account.', action: CHOOSE.account } }),
   runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: { text: 'It updates by itself when it isn’t working. Or run the command again.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: { text: `Install it on ${n.accountComputer} with this command.`, command: AGENTS[n.agent].install } }),
   agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: { text: `Update it on ${n.accountComputer} with this command.`, command: `${AGENTS[n.agent].install}@latest` } }),
@@ -148,7 +148,7 @@ export const hubAccounts = (hubs: readonly Hub[], computers: readonly Computer[]
   return holder ? [{ id: source, source, machine: user, agent: 'claude' as const, method: 'hub', plan: null, label: `the hub on ${holder.name}`, state: 'ready' as const, connectedAt: null, checkedAt: null, expiresAt: null }] : []
 })
 
-const usersOf = (hub: Hub, computers: readonly Computer[]) => hub.callers.filter(caller => caller.state === 'joined' && computers.some(c => c.id === caller.machine)).map(caller => caller.machine)
+const usersOf = (hub: Hub, computers: readonly Computer[]) => hub.callers.filter(caller => caller.state === 'joined' && computers.some(c => c.id === caller.machine && !isWindows(c))).map(caller => caller.machine)
 
 function notListed(source: string, { computers, hubs = [] }: Facts, builder: Computer | undefined): TargetReason {
   const hub = hubs.find(one => hubSource('claude', one.machine) === source)

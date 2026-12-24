@@ -45,7 +45,7 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   hub_off: () => ['Its hub doesn’t answer', 'How to fix'],
   hub_left: () => ['The computer doesn’t use this hub', 'How to fix'],
   hub_no_account: () => ['The hub has no account for this', 'How to fix'],
-  hub_unused: () => ['No computer uses this hub', 'How to fix'],
+  hub_unused: () => ['No computer can use this hub', 'How to fix'],
   proxy_off: (_, home) => [`${home} doesn’t share it`, 'Share it'],
 }
 

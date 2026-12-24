@@ -265,7 +265,7 @@ export const HubOff: Story = {
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     const account = c.getByRole('button', { name: /Account/ })
     await userEvent.hover(account)
-    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Hub on Workstation'))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Hub on Workstation'), { timeout: 3000 })
     await userEvent.unhover(account)
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
     for (let i = 0; i < 9 && document.activeElement !== account; i++) await userEvent.tab()

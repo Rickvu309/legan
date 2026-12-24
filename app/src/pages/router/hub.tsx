@@ -4,7 +4,7 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, Inline, SettingsCard, Setti
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { STOPPING, accountLine, callerRows, hubView, kindsUsing, useLabel, type CallerAction, type CallerRow, type HubView } from './hubFacts.ts'
+import { STOPPING, accountLine, callerRows, hubView, kindsUsing, servesLegan, useLabel, type CallerAction, type CallerRow, type HubView } from './hubFacts.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
@@ -142,7 +142,7 @@ function Callers({ hub, name }: { hub: Hub; name: string }) {
   const hubs = useStore(s => s.hubs) ?? NO_HUBS
   const rows = callerRows(hub, hubs, computers)
   return (
-    <SettingsSection className="s-section" title="Computers" description="Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account.">
+    <SettingsSection className="s-section" title="Computers" description="Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer.">
       <SettingsCard flush>
         {rows.map(row => <CallerLine key={row.machine} hub={hub} name={name} row={row} />)}
         {!rows.length && <SettingsRow label="No other computer yet" description="Add another computer in Router, and it shows here." />}
@@ -173,6 +173,7 @@ function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boole
               <State tone={account.on && online ? 'review' : 'neutral'} label={account.on ? 'On' : 'Off'} />
             </SettingsRow>
           ))}
+          {!hub.accounts.some(servesLegan) && <SettingsRow className="pc-row" label="No account for Claude Code" description="Legan can’t send work through this hub until you turn one on or add one." />}
         </SettingsCard>
       )}
       {adding && (

@@ -20,7 +20,7 @@ With one computer, or with Claude Code and Codex signed in on each, you don't ne
 
 ## What you need
 
-- A computer with macOS or Linux that stays on, with [the runner](/your-computer/install) on it. A Windows computer can use a hub, but it can't be one.
+- A computer with macOS or Linux that stays on, with [the runner](/your-computer/install) on it. A Windows computer can't be one, and can use one only [by hand](#allow-a-computer-by-hand).
 - [Tailscale](https://tailscale.com) on that computer and on each computer that will use the hub, signed in as you.
 
 Tailscale's free plan is for non-commercial use, so a team that uses it for work needs a paid one.
@@ -80,7 +80,7 @@ Both computers must use the same Tailscale account, and Legan must run on both. 
 Go to **Router** and choose your hub under **Hub**.
 </Step>
 <Step title="Choose the computer">
-Under **Computers**, find the computer and press **Use the hub on** with the hub's name. If the name is long, the button says **Use this hub**.
+Under **Computers**, find the Mac or the Linux computer and press **Use the hub on** with the hub's name. If the name is long, the button says **Use this hub**.
 </Step>
 <Step title="Wait for Uses this hub">
 Both computers check each other with Tailscale. If one is asleep, the computer joins when both are awake.
@@ -150,7 +150,7 @@ The last two lines matter. The first of them keeps your ChatGPT sign-in away fro
 
 This counts for that one start only. Don't write it into the program's own settings file: it would then also change the work Legan does on that computer.
 
-For work that Legan starts, choose the hub under **What goes where** in Router instead. If you have no Claude Code account connected, Legan uses the hub by itself and says so.
+For work that Legan starts, choose the hub under **What goes where** in Router instead. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer. It can't yet send Codex work, or work on a Windows computer. If you have no Claude Code account connected, Legan uses the hub by itself and says so.
 
 ## Look after the hub
 

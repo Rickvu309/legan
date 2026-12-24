@@ -25,6 +25,7 @@ const LAPTOP = computer('laptop', 'Laptop')
 const STUDIO = computer('studio', 'Studio')
 const TRAVEL = computer('travel', 'Travel', { os: 'Windows 11' })
 const FLEET = [DESKTOP, LAPTOP, STUDIO, TRAVEL]
+const SPARE = computer('travel', 'Travel')
 const AWAY = { status: 'offline', lastSeenAt: ago(62) } as const
 
 const SIGNED_IN: AgentAccount = { id: 'laptop-claude', machine: 'laptop', agent: 'claude', method: 'claude.ai', plan: 'max', label: 't•••@k•••.com', person: 'p1', source: 'claude/mark/one', state: 'ready', connectedAt: ago(9000), checkedAt: ago(0), expiresAt: null }
@@ -106,9 +107,9 @@ export const Full: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Hub on Desktop')
     await expect(await rows(canvasElement, 'Computers')).toEqual([
-      'LaptopLast used 2 hours ago.Uses this hubStop using', 'StudioLast used 21 hours ago.Uses this hubStop using', 'TravelDoesn’t use this hub.Use the hub on Desktop',
+      'LaptopLast used 2 hours ago.Uses this hubStop using', 'StudioLast used 21 hours ago.Uses this hubStop using', 'TravelRuns Windows. Legan can’t send its work through a hub yet.',
     ])
-    await expect(await rows(canvasElement, 'Accounts')).toEqual(['Studio keyAPI key for Claude CodeOn', 'Qwen 3Local model for CodexOn', 'Old keyAPI key for CodexOff'])
+    await expect(await rows(canvasElement, 'Accounts')).toEqual(['Studio keyAPI key for Claude CodeOn', 'Qwen 3Local model for Codex in your own terminalOn', 'Old keyAPI key for Codex in your own terminalOff'])
     await expect(within(canvasElement).queryByText(/Not reported|Disconnect|\$/)).toBeNull()
   },
 }
@@ -331,13 +332,23 @@ export const RemoveComputer: Story = {
 }
 
 export const Off: Story = {
-  ...shows([{ ...FULL, on: false }]),
+  ...shows([{ ...FULL, on: false }], { computers: [DESKTOP, LAPTOP, STUDIO, SPARE] }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('No computer can use its accounts until it’s on again.')).toBeVisible()
     await expect(c.getByText('~/.legan/bin/legan hub on')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Use the hub on Desktop: Travel' })).toHaveAttribute('aria-disabled', 'true')
     await expect(c.getByRole('button', { name: 'Stop using: Laptop' })).toBeEnabled()
+  },
+}
+
+export const OnlyForYourTerminal: Story = {
+  ...shows([hubOn('desktop', [caller('travel')], { accounts: [{ ...KEY, label: 'OpenAI key', form: 'responses' }] })], { computers: [DESKTOP, TRAVEL], calls: { usage: neverUsed } }),
+  name: 'A hub with only an OpenAI key, and a joined Windows computer',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Computers')).toEqual(['TravelRuns Windows. Legan can’t send its work through a hub yet.Stop using'])
+    await expect(await rows(canvasElement, 'Accounts')).toEqual(['OpenAI keyAPI key for Codex in your own terminalOn', 'No account for Claude CodeLegan can’t send work through this hub until you turn one on or add one.'])
+    await expect(within(canvasElement).getByText('1 account. No computer uses it yet.')).toBeVisible()
   },
 }
 
@@ -422,7 +433,7 @@ export const WorkHubUnused: Story = {
   ...goes([hubOn('desktop')], { chat: THROUGH }),
   name: 'What goes where, no computer uses the chosen hub any more',
   play: async ({ canvasElement }) => {
-    await expect((await work(canvasElement)).getByText('No computer uses the hub on Desktop. New work waits for this hub.')).toBeVisible()
+    await expect((await work(canvasElement)).getByText('No Mac or Linux computer uses the hub on Desktop. New work waits for this hub.')).toBeVisible()
     await expect((await choices(canvasElement, /^Issues, chats and tools: /)).at(-1)).toHaveTextContent('Claude Code, through the hub on Desktop')
     await userEvent.keyboard('{Escape}')
     await expect(await choices(canvasElement, /^Mail and Telegram: /)).toHaveLength(2)
@@ -454,7 +465,7 @@ const LONG = 'CatalogueProofreadingAndMultilingualDescriptionsForWholesaleCustom
 const longWeek: Calls['usage'] = async (_hub, from) => weekOf(from, COUNTS.map(row => row.account === 'key' ? { ...row, model: `${LONG}/instruct-2026-12`, cached: row.cached * 100_000 } : row), { accounts: [{ id: 'key', name: LONG }] })
 export const LongNames: Story = {
   ...shows([hubOn('desktop', [caller('laptop'), refused('studio', 'hub', 'other_user')], { accounts: [{ ...KEY, label: LONG }, ...ACCOUNTS.slice(1)] })], { calls: { usage: longWeek }, computers: [
-    { ...DESKTOP, name: 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces' }, { ...LAPTOP, name: 'Design team laptop for the winter catalogue and the spring collection' }, STUDIO, TRAVEL,
+    { ...DESKTOP, name: 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces' }, { ...LAPTOP, name: 'Design team laptop for the winter catalogue and the spring collection' }, STUDIO, SPARE,
   ] }),
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: 'Use this hub: Travel' })).toBeVisible()
@@ -476,6 +487,7 @@ const phone = (id: string, title: string, ready: RegExp): Story => ({
   },
 })
 export const FullOnAPhone: Story = phone('pages-router-hub--full', 'The hub on a phone', /Uses this hub/)
+export const OnlyForYourTerminalOnAPhone: Story = phone('pages-router-hub--only-for-your-terminal', 'A hub with only an OpenAI key on a phone', /No account for Claude Code/)
 export const TokensOnAPhone: Story = phone('pages-router-hub--tokens-by-account', 'Tokens on a phone', /Last year’s key/)
 export const RefusedOnAPhone: Story = phone('pages-router-hub--refused', 'Refused computers on a phone', /Refused/)
 export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /Use this hub/)

@@ -47,6 +47,15 @@ test('a computer on another hub is told which one this hub replaces, and a refus
   assert.equal(laptop(null, { computers, others: [at(caller({ state: 'refused', refusal: { by: 'hub', reason: 'tagged' } }))] })[1], 'Doesn’t use this hub.')
 })
 
+test('a Windows computer is never offered the hub, never counted as using it, and can still end a join', () => {
+  const PC = { ...computer('laptop', 'Laptop'), os: 'Windows 11' }
+  const says = (one: HubCaller | null) => laptop(one, { computers: [DESKTOP, PC] })
+  const line = 'Runs Windows. Legan can’t send its work through a hub yet.'
+  assert.deepEqual([says(null), says(caller()), says(caller({ state: 'offered' })), says(caller({ state: 'refused', refusal: { by: 'hub', reason: 'tagged' } }))], [[null, line, ''], [null, line, 'stop'], [null, line, 'cancel'], [null, line, '']])
+  assert.equal(says(caller({ refusal: { by: 'hub', reason: 'other_device' } }))[2], 'stop')
+  assert.equal(hubView(hub([caller()]), [DESKTOP, PC], NOW).line, '1 account. No computer uses it yet.')
+})
+
 test('the hub’s own computer has a row only when it uses its own hub', () => {
   const names = (own: Hub) => callerRows(own, [own], [DESKTOP, LAPTOP], NOW).map(({ name }) => name)
   assert.deepEqual(names(hub()), ['Laptop'])
@@ -74,7 +83,7 @@ test('the hub is off, offline or online, and counts only computers that can use 
 
 test('an account names its kind and the program its form serves', () => {
   assert.equal(accountLine({ kind: 'key', form: 'anthropic' }), 'API key for Claude Code')
-  assert.equal(accountLine({ kind: 'local', form: 'responses' }), 'Local model for Codex')
+  assert.equal(accountLine({ kind: 'local', form: 'responses' }), 'Local model for Codex in your own terminal')
 })
 
 test('a long hub name leaves the button and the top bar', () => {

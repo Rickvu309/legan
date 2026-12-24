@@ -236,7 +236,7 @@ test('a hub the server doesn’t list has no account, isn’t used by the chosen
   const empty = ['hub_no_account', 'The hub on Workstation has no account for Claude Code.', 'Turn on or add one on the hub’s computer, or choose another account.']
   assert.deepEqual([said(hub(), 'studio'), said(hub(), null)], [empty, empty])
   assert.deepEqual(said(nobody, 'studio'), ['hub_left', 'Studio Mac doesn’t use the hub on Workstation now.', 'Connect Studio Mac to the hub in Router, or choose another account.'])
-  assert.deepEqual(said(nobody, null), ['hub_unused', 'No computer uses the hub on Workstation now.', 'Connect a computer to the hub in Router, or choose another account.'])
+  assert.deepEqual(said(nobody, null), ['hub_unused', 'No Mac or Linux computer uses the hub on Workstation now.', 'Connect one to the hub in Router, or choose another account.'])
 })
 
 test('a hub that exists moves nobody’s builds, and one that the rule or the person chose stays', () => {
