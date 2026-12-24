@@ -5,7 +5,7 @@ const COUNTED = new Set(['/v1/messages', '/v1/responses', '/v1/responses/compact
 const ENDS = new Set(['message_stop', 'response.completed', 'response.incomplete', 'response.failed'])
 const READ = new Set([...ENDS, 'message_delta', 'message_start', 'response.created'])
 
-const USAGE = { input_tokens: 'input', output_tokens: 'output', cache_read_input_tokens: 'cached', cache_creation_input_tokens: 'written', input_tokens_details: { cached_tokens: 'inside' } }
+const USAGE = { input_tokens: 'input', output_tokens: 'output', cache_read_input_tokens: 'cached', cache_creation_input_tokens: 'written', input_tokens_details: { cached_tokens: 'inside', cache_write_tokens: 'stored' } }
 const ANSWER = { model: 'model', usage: USAGE }
 const EVENT = { type: 'type', ...ANSWER, message: ANSWER, response: ANSWER, delta: { stop_reason: 'stop' } }
 const TEXTS = new Set(['type', 'model', 'stop'])
@@ -206,8 +206,8 @@ function nameOf(text, key) {
   return name && name.length <= NAME_LENGTH && !name.includes('://') && !/[\s\p{C}]/u.test(name) ? name : null
 }
 
-function numbers({ input, output, cached = 0, written = 0, inside = 0 }, form) {
-  const count = form === 'responses' ? { fresh: input - inside, cached: inside, written: 0, output } : { fresh: input, cached, written, output }
+function numbers({ input, output, cached = 0, written = 0, inside = 0, stored = 0 }, form) {
+  const count = form === 'responses' ? { fresh: input - inside - stored, cached: inside, written: stored, output } : { fresh: input, cached, written, output }
   return Object.values(count).every(number => Number.isInteger(number) && number >= 0 && number <= MAX_COUNT) ? count : null
 }
 
