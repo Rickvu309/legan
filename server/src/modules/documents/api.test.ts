@@ -7,7 +7,7 @@ import { NO_MIGRATIONS, holdBack, testApp } from '../../platform/testing/index.t
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
-import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
+import { runs, type RunFile, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents, type DocumentsHandle } from './index.ts'
@@ -1596,7 +1596,7 @@ test('documents from before are marked by what their runs were, without a new ve
   await db.query('update documents_versions set run_id = $2 where run_id = $1', [gone.run.id, 'run_gone'])
   const before = await docs()
 
-  const { judgeAll } = createJudging(s.platform, s.records, judgeOf(s.runs))
+  const { judgeAll } = createJudging(s.platform, s.records, judgeOf(s.platform, s.records, s.files, s.runs))
   await judgeAll()
   const after = await docs()
   const marks = Object.fromEntries(after.map(doc => [doc.id, doc.data?.['outside'] === true]))
@@ -1630,10 +1630,155 @@ for (const [how, middle] of [['a source', false], ['the document of its issue', 
     assert.deepEqual([second, third, plain].map(work => work.run.mode), ['work', 'work', 'work'])
     assert.deepEqual(await Promise.all([first, secondId, writtenBy(third), writtenBy(plain)].map(async id => (await s.markOf(id)) === true)), [false, false, false, false])
     await db.query(`update documents_versions set outside = null, at = now() - (n || ' days')::interval - case when run_id = $1 then interval '0' else interval '9 days' end`, [first.slice('doc-'.length)])
-    await createJudging(s.platform, s.records, judgeOf(s.runs)).judgeAll()
+    await createJudging(s.platform, s.records, judgeOf(s.platform, s.records, s.files, s.runs)).judgeAll()
     assert.deepEqual(await Promise.all([first, secondId, writtenBy(third), writtenBy(plain)].map(async id => (await s.markOf(id)) === true)), [true, true, true, false])
   })
 }
+
+async function beforeTexts() {
+  const s = await outsideSetup()
+  const { db } = s.platform
+  const wrote = async (extra: Parameters<typeof s.work>[0], text = 'Text of the memo.') => {
+    s.platform.clock.advance(60_000)
+    return (await s.work(extra, { 'report.md': `# Memo\n\n${text}\n` })).run
+  }
+  const stranger = new Set<string>()
+  const given = new Map<string, RunFile[]>()
+  const withoutNames: Parameters<typeof judgeOf>[3] = {
+    async wroteOutside(accountId, runId, { held } = {}) {
+      const run = await s.runs.get(accountId, runId)
+      if (!run || !held || stranger.has(runId)) return true
+      const inputs = await held.named(runId, given.get(runId) ?? run.inputs.map(({ fileId, path }) => ({ fileId, path })))
+      const clean = await Promise.all(inputs.map(file => file.document && held.clean(file.document)))
+      return !clean.every(Boolean)
+    },
+  }
+  const judgeAgain = async () => {
+    await db.query(readFileSync(new URL('./migrations/010_judge_again.sql', import.meta.url), 'utf8'))
+    await createJudging(s.platform, s.records, judgeOf(s.platform, s.records, s.files, withoutNames)).judgeAll()
+  }
+  const before = async () => {
+    await db.query('update documents_versions set outside = true where run_id is not null')
+    const ids = (await s.records.list<string>(s.accountId, 'documents')).map(doc => doc.id)
+    await db.tx(tx => s.records.markInPlace(tx, s.accountId, 'documents', ids))
+  }
+  const state = async () => ({
+    docs: Object.fromEntries((await s.records.list<string>(s.accountId, 'documents')).map(doc => [doc.id, { rev: doc.rev, outside: doc.data?.['outside'] === true }])),
+    versions: (await db.query<{ outside: boolean | null }>('select outside from documents_versions where account_id = $1 and run_id is not null order by document_id, n', [s.accountId])).rows.map(row => row.outside),
+  })
+  const own = (id: string, more: Record<string, unknown> = {}) => s.newDocument(s.browser, id, { title: 'Mine', body: BODY, ...more })
+  return { ...s, db, own, wrote, stranger, given, before, judgeAgain, state }
+}
+
+test('old work on a person’s own document loses a mark that came only from that document’s own text, once and for all', async () => {
+  const s = await beforeTexts()
+  await s.own('doc-1')
+  await s.wrote({ documentId: 'doc-1' })
+  await s.wrote({ documentId: 'doc-1' }, 'A second text.')
+  await s.before()
+  const { docs } = await s.state()
+  assert.deepEqual(docs, { 'doc-1': { rev: 3, outside: true } })
+
+  await s.judgeAgain()
+  const after = await s.state()
+  assert.deepEqual(after, { docs: { 'doc-1': { rev: 3, outside: false } }, versions: [false, false] })
+  await s.judgeAgain()
+  assert.deepEqual(await s.state(), after)
+  assert.equal((await s.work({ sessionId: 'ses-new', documentId: 'doc-1' }, {})).spec.web, true)
+})
+
+type OldWork = Awaited<ReturnType<typeof beforeTexts>>
+const unproved: Array<[string, (s: OldWork) => Promise<unknown>]> = [
+  ['the file is not the text of the document', s => s.db.query(`update documents_versions set content = jsonb_set(content, '{body,1,text}', '"Other words"') where n = 1`)],
+  ['only its own result has the text of the file', s => s.db.query('update documents_versions v set content = o.content from documents_versions o where v.n + o.n = 3')],
+  ['no version of the document is from before the work', s => s.db.query('delete from documents_versions where n = 1')],
+  ['nothing says which document the file was', s => s.db.query('delete from documents_runs')],
+  ['the work was given another file', s => s.db.query("update documents_runs set file_id = 'file_other'")],
+  ['a person’s version holds the mark too', s => s.db.query('update documents_versions set outside = true where n = 1')],
+  ['the document is gone', s => s.sync(s.browser, [{ mutationId: 'gone', collection: 'documents', id: 'doc-1', op: 'delete' }])],
+  ['the work had a stranger’s text', async s => {
+    for (const { run_id: id } of (await s.db.query<{ run_id: string }>('select run_id from documents_runs')).rows) s.stranger.add(id)
+  }],
+]
+for (const [why, change] of unproved) {
+  test(`old work on a document keeps its mark when ${why}`, async () => {
+    const s = await beforeTexts()
+    await s.own('doc-1')
+    await s.wrote({ documentId: 'doc-1' })
+    await s.before()
+    await change(s)
+    await s.judgeAgain()
+    const { docs, versions } = await s.state()
+    assert.deepEqual(versions, [true])
+    assert.notEqual(docs['doc-1']?.outside, false)
+  })
+}
+
+test('an upload with the name and the words of the working copy or of a reference copy is no proof', async () => {
+  for (const path of ['report.md', 'reference/Mine.md']) {
+    for (const source of ['export', 'upload'] as const) {
+      const s = await beforeTexts()
+      await s.own('doc-1')
+      await s.wrote({ documentId: 'doc-1' })
+      const run = await s.wrote({ documentId: 'doc-1' }, 'A second text.')
+      const [copy] = (await s.runs.get(s.accountId, run.id))?.inputs ?? []
+      const opened = copy && (await s.files.open(s.accountId, copy.fileId))
+      assert.ok(opened)
+      const { id: fileId } = await s.files.put(s.accountId, { name: 'report.md', body: opened.stream, source })
+      assert.equal((await s.files.meta(s.accountId, fileId))?.sha256, opened.meta.sha256)
+      s.given.set(run.id, [{ fileId, path }])
+      if (path === 'report.md') await s.db.query('update documents_runs set file_id = $1 where run_id = $2', [fileId, run.id])
+      await s.before()
+      await s.judgeAgain()
+      assert.deepEqual((await s.state()).versions, [false, source === 'upload'], `${source} as ${path}`)
+    }
+  }
+})
+
+const references: Array<[string, boolean, (s: OldWork) => Promise<unknown>]> = [
+  ['is the text of a clean document from before', false, async () => {}],
+  ['is the text of no document', true, s => s.db.query(`update documents_versions set content = jsonb_set(content, '{body,1,text}', '"Other words"') where document_id = 'doc-2' and run_id is not null`)],
+  ['is the text of a document only from later', true, s => s.db.query("update documents_versions set at = $1 where document_id = 'doc-2' and run_id is not null", [s.platform.clock.now()])],
+  ['is the text of a clean document and of a marked one', true, async s => {
+    const words = { title: 'Theirs', body: [{ type: 'h', level: 1, id: 'c1', text: 'Memo' }, p('c2', 'Text of the second memo.')] }
+    await s.own('doc-3', { ...words, outside: true })
+    await s.db.query("insert into documents_versions select account_id, 'doc-3', n, kind, reason, by, null, restored_from, doc_rev, title, content, bytes, opened_at, at, kept, content_sha256, why, unchecked, checks, true from documents_versions where document_id = 'doc-2' and run_id is not null")
+  }],
+]
+for (const [what, outside, change] of references) {
+  test(`old work ${outside ? 'keeps' : 'loses'} its mark when the reference copy it was given ${what}`, async () => {
+    const s = await beforeTexts()
+    await s.own('doc-1')
+    await s.own('doc-2')
+    await s.wrote({ sessionId: 'ses-1', documentId: 'doc-2' }, 'Text of the second memo.')
+    const run = await s.wrote({ sessionId: 'ses-1', documentId: 'doc-1' })
+    assert.ok((await s.runs.get(s.accountId, run.id))?.inputs.some(file => file.path.startsWith('reference/')))
+    await s.before()
+    await change(s)
+    await s.judgeAgain()
+    assert.equal((await s.state()).docs['doc-1']?.outside, outside)
+  })
+}
+
+test('a marked copy that a person made keeps its mark through old work on it', async () => {
+  const s = await beforeTexts()
+  await s.own('doc-1', { outside: true })
+  await s.wrote({ documentId: 'doc-1' })
+  await s.before()
+  await s.judgeAgain()
+  assert.deepEqual(await s.state(), { docs: { 'doc-1': { rev: 2, outside: true } }, versions: [true] })
+})
+
+test('old work after a stranger’s version stays marked, and the work before it does not', async () => {
+  const s = await beforeTexts()
+  await s.own('doc-1')
+  await s.wrote({ documentId: 'doc-1' })
+  s.stranger.add((await s.wrote({ documentId: 'doc-1' }, 'Their words.')).id)
+  await s.wrote({ documentId: 'doc-1' }, 'Three.')
+  await s.before()
+  await s.judgeAgain()
+  assert.deepEqual(await s.state(), { docs: { 'doc-1': { rev: 4, outside: true } }, versions: [false, true, true] })
+})
 
 test('an account whose old versions can’t be judged now does not stop the others, and is tried again', async () => {
   const s = await outsideSetup()
@@ -1663,7 +1808,7 @@ test('the samples of a new workspace are nobody else’s text, and one that mark
   const s = await outsideSetup()
   await s.nameWorkspace()
   assert.deepEqual([await s.markOf('sample-memo'), await s.markOf('sample-deck')], [undefined, undefined])
-  await createJudging(s.platform, s.records, judgeOf(s.runs)).judgeAll()
+  await createJudging(s.platform, s.records, judgeOf(s.platform, s.records, s.files, s.runs)).judgeAll()
   const own = await s.work({ sessionId: 'ses-memo', documentId: 'sample-memo' }, {})
   assert.deepEqual([own.spec.mode, own.spec.web], ['work', true])
   const deck = await s.work({ sessionId: 'ses-deck', message: 'Make a deck from this', sources: ['sample-deck'] }, {})
@@ -1695,7 +1840,7 @@ test('samples from before are covered once by who wrote them, and a sample or a 
   assert.deepEqual(sampleRows.rows.filter(row => row.n === 1).map(row => row.outside), [false, false])
   assert.ok(sampleRows.rows.some(row => row.document_id === 'sample-memo' && row.outside === null))
 
-  await createJudging(s.platform, s.records, judgeOf(s.runs)).judgeAll()
+  await createJudging(s.platform, s.records, judgeOf(s.platform, s.records, s.files, s.runs)).judgeAll()
   assert.deepEqual([(await s.markOf('sample-deck')) === true, await s.markOf('sample-memo')], [false, true])
   assert.equal((await s.doc(other.accountId, 'sample-memo')).data['outside'], true)
 })

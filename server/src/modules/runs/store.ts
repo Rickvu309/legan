@@ -10,7 +10,7 @@ import { documentsOf, readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
 import { UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { PROMPT_BREAK, buildPrompt, type PromptMessage } from './prompt.ts'
-import { CHAT_NOTE, NOT_HELD, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, reachOf, refusesOutside, type FileOrigin, type RunMode } from './reach.ts'
+import { CHAT_NOTE, NOT_HELD, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { shortReason } from './reason.ts'
 import { mayUse, NO_AI, notYours, type Bound, type Earlier as Before } from './rule.ts'
 import { defaultAgent } from './setting.ts'
@@ -829,7 +829,7 @@ export type Store = {
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
-  wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean }): Promise<boolean>
+  wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -1236,9 +1236,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return judged.includes(true)
   }
 
-  async function olderOutside(accountId: AccountId, before: Earlier): Promise<boolean> {
+  async function olderOutside(accountId: AccountId, before: Earlier, held?: HeldText): Promise<boolean> {
     const older = before.filter(run => run.mode === null)
-    const read = async (collection: string, id: string) => (await records.get(accountId, collection, id))?.data ?? null
+    const read = async (collection: string, id: string) => (collection === 'documents' ? heldDocument(accountId, id, held) : (await records.get(accountId, collection, id))?.data ?? null)
     const given = older.flatMap(run => [run.document_id, ...(run.inputs ?? []).map(f => f.document)]).filter(id => typeof id === 'string')
     const marked = await Promise.all([
       anyOutside(older.flatMap(run => run.issue_id ?? []), async id => {
@@ -1251,31 +1251,37 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return marked.includes(true)
   }
 
-  async function markedOf(accountId: AccountId, { read, own, asked, before, projectFiles }: { read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[] }): Promise<{ outside: boolean; projectFiles: Set<string> }> {
+  async function heldDocument(accountId: AccountId, id: string, held?: HeldText): Promise<Found> {
+    const data = (await records.get(accountId, 'documents', id))?.data ?? null
+    return data && held ? { ...data, outside: !(await held.clean(id)) } : data
+  }
+
+  async function markedOf(accountId: AccountId, { read, own, asked, before, projectFiles, held: heldText }: { read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; projectFiles: Set<string> }> {
     const held = before.flatMap(run => run.inputs ?? [])
     const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(own.filter(id => typeof id === 'string')))]
     const [origins, given, older] = await Promise.all([
       originsOf(accountId, [...asked, ...held, ...projectFiles]),
-      Promise.all(documents.map(id => records.get(accountId, 'documents', id))),
-      olderOutside(accountId, before),
+      Promise.all(documents.map(id => heldDocument(accountId, id, heldText))),
+      olderOutside(accountId, before, heldText),
     ])
     const inProject = new Set<string>(projectFiles.map(f => f.fileId))
-    const outside = older || [...read, ...given].some(record => record?.data && records.isOutside(record.data))
+    const outside = older || [...read.map(record => record.data), ...given].some(data => data && records.isOutside(data))
       || before.some(run => run.mode === 'outside')
       || [asked, held].some(files => files.some(file => isOutsideFile(file, files, origins, inProject)))
     return { outside, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)) }
   }
 
-  async function wroteOutside(accountId: AccountId, runId: RunId, { afresh = false }: { afresh?: boolean } = {}): Promise<boolean> {
+  async function wroteOutside(accountId: AccountId, runId: RunId, { afresh = false, held }: { afresh?: boolean; held?: HeldText } = {}): Promise<boolean> {
     const run = await find(accountId, runId)
     if (!run) return true
     if (run.mode && !(afresh && run.mode === 'work')) return run.mode !== 'work'
-    const earlier = await runsBefore(accountId, run.session_id, { last: runId, afresh })
+    const rows = await runsBefore(accountId, run.session_id, { last: runId, afresh })
+    const earlier = held ? await Promise.all(rows.map(async row => ({ ...row, inputs: await held.named(row.id, row.inputs ?? []) }))) : rows
     const issue = run.issue_id ? await records.get(accountId, 'issues', run.issue_id) : null
     const projectId = (typeof issue?.data?.['project'] === 'string' ? issue.data['project'] : null) ?? run.project_id
     const project = projectId ? await records.get(accountId, 'projects', projectId) : null
     const { projectFiles } = readContext(project ? [project] : [], { issueId: null, documentId: null, projectId, sourceIds: [] })
-    return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles })).outside
+    return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles, held })).outside
   }
 
   async function gather(accountId: AccountId, input: About) {
