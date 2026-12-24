@@ -1317,6 +1317,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
       const repeat = await byRequest(tx, accountId, input.requestId)
       if (repeat) return view(repeat)
+      const off = factory && (await machines.switchedOff(tx, accountId))
+      if (off) throw new HttpError(403, off.reason, off.error)
       const latest = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, input.sessionId])
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
@@ -1399,6 +1401,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (off) throw new HttpError(403, off.reason, off.error)
     const shown = await records.get(accountId, 'computers', input.machineId, { tx })
     const computer = shown && !shown.deleted ? shown.data : null
+    if (answers && !computer) throw new HttpError(409, 'machine_revoked', 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.')
     if (!open || !computer) {
       const { reason, error } = endedBy(computer ? `“${computer.name}”` : 'The computer chosen for this work', computer ? 'paused' : 'revoked')
       throw new HttpError(409, reason, error)
@@ -2011,8 +2014,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function stoppedBySwitch(tx: Tx, row: RunRow): Promise<boolean> {
-    const off = row.work && (await refusal(tx, row.account_id, row.work.action))
+    const off = row.work ? await refusal(tx, row.account_id, row.work.action) : row.factory && (await machines.switchedOff(tx, row.account_id))
     if (!off) return false
+    if (!row.work) {
+      await endWithoutRunner(tx, row, off)
+      return true
+    }
     Object.assign(row, { state: 'stopped', ended_at: clock.now(), reason: off.reason, error: off.error, lease_hash: null, lease_expires_at: null, held_since: null, queued_reason: null, queued_cause: null })
     await dropFreshPrompt(tx, row)
     await settle(tx, row)
@@ -2136,12 +2143,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function sweepSwitchedOff(): Promise<number> {
-    const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued' and work is not null`)
+    const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued' and (work is not null or factory is not null)`)
     let count = 0
     for (const { account_id: accountId } of rows) {
       count += await db.tx(async tx => {
         if (!(await refusal(tx, accountId, 'build'))) return 0
-        const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and work is not null order by n for update skip locked`, [accountId])
+        const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and (work is not null or factory is not null) order by n for update skip locked`, [accountId])
         let stopped = 0
         for (const row of queued.rows) if (await stoppedBySwitch(tx, row)) stopped++
         return stopped

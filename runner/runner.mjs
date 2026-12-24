@@ -329,7 +329,7 @@ export function createRunner({
     let open = null
     const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
     const event = await deliver(run.job, {
-      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, signal: run.work.signal,
+      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
       onStep(label) {
         finish(true)
         open = { id: `deliver-${++steps}`, tool: 'Legan', label, detail: '' }
@@ -798,7 +798,7 @@ export function createRunner({
   }
 
   async function learnGitHub() {
-    gitHub = await gitHubSignIn({ commands, signal: lifetime.signal }).catch(() => null)
+    gitHub = await gitHubSignIn({ commands, signal: lifetime.signal, log }).catch(() => null)
     refreshPoll()
   }
 
