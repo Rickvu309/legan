@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync, chmodSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync, chmodSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -44,14 +44,20 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     lock() {
       ensure()
       const file = path('runner.lock')
+      const started = path('runner.lock.started')
       const holder = Number(existsSync(file) && readFileSync(file, 'utf8'))
-      if (holder && holder !== process.pid && alive(holder)) return holder
+      if (holder && holder !== process.pid && alive(holder) && !tookNumber(holder, started)) return holder
+      const start = startOf(process.pid)
+      if (start) writeFileSync(started, `${process.pid} ${start}`, { mode: 0o600 })
       writeFileSync(file, String(process.pid), { mode: 0o600 })
       return null
     },
     unlock() {
       const file = path('runner.lock')
-      if (existsSync(file) && Number(readFileSync(file, 'utf8')) === process.pid) rmSync(file)
+      if (existsSync(file) && Number(readFileSync(file, 'utf8')) === process.pid) {
+        rmSync(file)
+        rmSync(path('runner.lock.started'), { force: true })
+      }
     },
   }
 }
@@ -63,6 +69,24 @@ export function alive(pid) {
   } catch (error) {
     return error.code === 'EPERM'
   }
+}
+
+function startOf(pid) {
+  if (process.platform === 'darwin') return spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000, env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' } }).stdout?.trim() || null
+  if (process.platform !== 'linux') return null
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]
+    return ticks ? `${readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()} ${ticks}` : null
+  } catch {
+    return null
+  }
+}
+
+function tookNumber(pid, file) {
+  const saved = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  const start = startOf(pid)
+  return !!start && saved.startsWith(`${pid} `) && saved !== `${pid} ${start}`
 }
 
 export function onlyMe(file) {
@@ -98,7 +122,7 @@ function runJournals(dir) {
     closeSync(entry.fd)
   }
   return {
-    append(id, text) {
+    append(id, text, { toDisk = false } = {}) {
       let entry = open.get(id)
       if (!entry) {
         mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -109,6 +133,7 @@ function runJournals(dir) {
       torn.add(id)
       entry.bytes += writeAll(entry.fd, whole)
       torn.delete(id)
+      if (toDisk) fsyncSync(entry.fd)
       return entry.bytes
     },
     replace(id, text) {
@@ -145,6 +170,7 @@ function runJournals(dir) {
 
 function replay(text) {
   let meta = null
+  let built = null
   let seq = 0
   let acked = 0
   const events = new Map()
@@ -154,6 +180,8 @@ function replay(text) {
     if (record?.run && typeof record.run.id === 'string') {
       meta = record.run
       seq = Math.max(seq, Number(meta.seq) || 0)
+    } else if (record?.built) {
+      built = record.built
     } else if (Number.isInteger(record?.event?.seq)) {
       events.set(record.event.seq, record.event)
       seq = Math.max(seq, record.event.seq)
@@ -161,7 +189,7 @@ function replay(text) {
   }
   if (!meta) return null
   const pending = [...events.values()].filter(e => e.seq > acked).sort((a, b) => a.seq - b.seq)
-  return { ...meta, seq, pending }
+  return { ...meta, seq, pending, ...(built && { built }) }
 }
 
 function writePrivate(file, value) {

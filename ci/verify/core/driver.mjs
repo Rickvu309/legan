@@ -304,8 +304,9 @@ export function createDriver({ page, site: home, task = null, factory = null, di
       return { picked: `"${subject}" links to ${new URL(link).origin}${new URL(link).pathname}` }
     } }
   }
-  const signIn = async email => {
+  const signIn = async (email, builder = false) => {
     const address = email || `owner-${randomBytes(4).toString('hex')}@verify-legan.test`
+    if (builder) await ask('/builder', { email: address })
     await page.clearSession(site)
     await page.go(`${site}/login`)
     await passLogin(address)
@@ -315,7 +316,7 @@ export function createDriver({ page, site: home, task = null, factory = null, di
   const enter = async address => {
     const named = await page.find('textbox', 'Workspace name', 0)
     if (named) {
-      await fillNode(named, `Verify ${randomBytes(2).toString('hex')}`)
+      await fillNode(named, `Verify ${randomBytes(4).toString('hex')}`)
       await page.pointer(await onScreen('button', 'Create workspace'))
     }
     await waitFor(() => page.js(APP_READY), 'the app to draw', 20_000)
@@ -361,7 +362,7 @@ export function createDriver({ page, site: home, task = null, factory = null, di
     if (live && step.verb === 'sign-in' && !step.email) return { picked: 'live: the cookie file is the signed-in account' }
     if (live && LOCAL_ONLY.includes(step.verb)) throw new Error(`${step.verb} needs the local stack; the live site keeps its secrets on the server`)
     switch (step.verb) {
-      case 'sign-in': return signIn(step.email)
+      case 'sign-in': return signIn(step.email, step.builder)
       case 'open': await page.go(step.path === '{link}' ? linked() : `${site}${step.path}`); return
       case 'tab': return page.tab(step.name)
       case 'close-tab': await page.closeTab(step.name); return

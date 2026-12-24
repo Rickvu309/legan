@@ -105,3 +105,17 @@ test('a check that failed for want of the internet says how to allow it, and onl
   assert.equal(evidence.checks[0].reason, `This check needs the internet, and checks run without it. To allow it, run on that computer: ~/.legan/bin/legan repo add ${b.key} --online-check '${lookup}' --check "exit 1" --online-check "true"`)
   assert.equal(evidence.checks[1].reason, undefined)
 })
+
+test('a note too long for Legan is shortened, and never ends in half a command to run', UNIX, async t => {
+  const lookup = `echo "getaddrinfo ENOTFOUND registry.npmjs.org"; exit 1 # ${'x'.repeat(430)}`
+  const checks = [lookup, ...Array.from({ length: 8 }, (_, n) => `true ${n} ${'y'.repeat(480)}`)]
+  const files = Object.fromEntries(Array.from({ length: 150 }, (_, n) => [`packages/a-package-with-a-long-name-${n}/package.json`, '{}\n']))
+  const b = await builder(t, { checks: [...checks, 'npm --version'], files })
+  const { type, evidence } = await b.last(b.order("for (const name of fs.readdirSync('packages')) fs.writeFileSync('packages/' + name + '/package.json', '{\"private\":true}\\n'); done('Done.')"))
+  assert.equal(type, 'done')
+  const [online, scripts] = [evidence.checks[0].reason, evidence.checks[9].reason]
+  assert.match(online, /needs the internet.*--online-check.*repo list/)
+  assert.ok(!online.includes('xxx'))
+  assert.match(scripts, /^The agent changed packages\/.*…$/)
+  assert.ok(scripts.length <= 2000 && online.length <= 2000, `${scripts.length} and ${online.length}`)
+})

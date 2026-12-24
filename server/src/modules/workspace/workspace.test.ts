@@ -449,6 +449,9 @@ test('get and list read one record or one collection of live records, for one ac
   assert.equal(await ws.get(b, 'issues', 'i-1'), null)
   assert.deepEqual((await ws.list(a, 'issues')).map(r => [r.id, r.data]), [['i-1', { t: 11 }], ['i-2', { t: 2 }]])
   assert.deepEqual(await ws.list(b, 'issues'), [])
+  assert.deepEqual((await ws.list(a, 'issues', { ids: ['i-2', 'gone'] })).map(r => r.id), ['i-2'])
+  assert.deepEqual((await ws.list<string>(a, 'issues', { ids: ['i-1'], fields: ['t', 'title'] })).map(r => r.data), [{ t: 11 }])
+  assert.deepEqual((await ws.list<string>(a, 'issues', { fields: ['title'] })).map(r => r.data), [{}, {}])
   assert.deepEqual(await ws.list(a, 'nothing'), [])
 })
 

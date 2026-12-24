@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftedOn, keepDrafts } from './drafts.ts'
+import { draftedOn, keepDrafts, moveOlder, readDrafts } from './drafts.ts'
+import type { DraftStorage } from './drafts.ts'
 import { forgetDrafts } from './leave.ts'
 import type { Data } from './records.ts'
 
@@ -41,7 +42,8 @@ function manualTimers() {
 }
 
 const FORM = { team: 'eng', title: 'Fix sign-in', description: '', links: [], subs: [] }
-const saved = (storage: Pick<Storage, 'getItem'>) => JSON.parse(String(storage.getItem('legan.drafts.acct_1')))
+const saved = (storage: DraftStorage) => readDrafts(storage, 'acct_1')
+const own = (storage: ReturnType<typeof memoryStorage>) => Object.keys(storage.dump()).filter(key => key.startsWith('legan.drafts.'))
 
 test('drafts saved for this account come back into the store, and broken entries are dropped', () => {
   const storage = memoryStorage({
@@ -63,7 +65,7 @@ test('unreadable storage starts with no drafts', () => {
   keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
   assert.deepEqual(store.getState().composerDrafts, {})
   store.update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch' } }))
-  assert.deepEqual(saved(storage), { composerDrafts: { work: 'Plan the launch' } })
+  assert.deepEqual(saved(storage), { composerDrafts: { work: 'Plan the launch' }, issueDrafts: {} })
 })
 
 test('typing saves the draft, and sending clears it and the key once nothing is left', () => {
@@ -76,13 +78,13 @@ test('typing saves the draft, and sending clears it and the key once nothing is 
   store.update({ composerDrafts: {} })
   assert.deepEqual(saved(storage), { composerDrafts: {}, issueDrafts: { eng: FORM } })
   store.update({ issueDrafts: {} })
-  assert.equal(storage.getItem('legan.drafts.acct_1'), null)
+  assert.deepEqual(own(storage), [])
 })
 
 test('a change elsewhere in the store writes nothing', () => {
   const storage = memoryStorage()
   let writes = 0
-  const counted = { ...storage, setItem: (k: string, v: unknown) => { writes++; storage.setItem(k, v) } }
+  const counted = { ...storage, get length() { return storage.length }, setItem: (k: string, v: unknown) => { writes++; storage.setItem(k, v) } }
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {}, issues: [] })
   keepDrafts({ store, storage: counted, account: 'acct_1', timers: INSTANT })
   store.update({ issues: [{ id: 'ENG-1' }] })
@@ -101,7 +103,7 @@ test('two tabs typing in different boxes keep both drafts', () => {
   assert.deepEqual(saved(storage).composerDrafts, { 'comment:ENG-2': 'Second tab', 'comment:ENG-1': 'First tab, more' })
 })
 
-test('no draft is ever pushed out by the number of others, and the last one typed stays last', () => {
+test('no draft is ever pushed out by the number of others, however many there are', () => {
   const storage = memoryStorage()
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
   const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
@@ -111,13 +113,14 @@ test('no draft is ever pushed out by the number of others, and the last one type
   const again = memoryStore({ issueDrafts: {}, composerDrafts: {} })
   keepDrafts({ store: again, storage, account: 'acct_1', timers: INSTANT })
   const kept = Object.entries(again.getState().composerDrafts!)
-  assert.deepEqual([kept.length, kept[0], kept.at(-1)], [1000, ['comment:ENG-1', 'Note 1'], ['comment:ENG-0', 'Note 0, edited']])
+  assert.deepEqual([kept.length, again.getState().composerDrafts!['comment:ENG-1'], again.getState().composerDrafts!['comment:ENG-0']], [1000, 'Note 1', 'Note 0, edited'])
 })
 
 function smallStorage(limit: number) {
   const storage = memoryStorage()
-  return { ...storage, setItem: (key: string, value: string) => {
-    if (String(value).length > limit) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' })
+  return { ...storage, get length() { return storage.length }, setItem: (key: string, value: string) => {
+    const others = Object.entries(storage.dump()).reduce((sum, [name, text]) => sum + (name === key ? 0 : text.length), 0)
+    if (others + value.length > limit) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' })
     storage.setItem(key, value)
   } }
 }
@@ -165,7 +168,7 @@ test('a draft names the record it is on only where there is one, so nothing else
 test('a write that is refused because the account logged out is not a full device', () => {
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
   let said = 0
-  keepDrafts({ store, storage: { ...memoryStorage(), setItem: () => { throw new Error('This account logged out here.') } }, account: 'acct_1', timers: INSTANT, onFull: () => { said++ } })
+  keepDrafts({ store, storage: { ...memoryStorage(), length: 0, setItem: () => { throw new Error('This account logged out here.') } }, account: 'acct_1', timers: INSTANT, onFull: () => { said++ } })
   store.update({ composerDrafts: { work: 'Typed' } })
   assert.equal(said, 0)
 })
@@ -177,10 +180,10 @@ test('text that another page deleted on purpose right after it was typed is not 
   const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, page: { document: { visibilityState: 'hidden' }, addEventListener: (type, fn) => { heard.set(type, fn) } } })
   store.update({ composerDrafts: { work: 'Agreed to lose' } })
   assert.deepEqual(saved(storage).composerDrafts, { work: 'Agreed to lose' })
-  storage.removeItem('legan.drafts.acct_1')
-  for (const fn of heard.values()) (fn as (event: unknown) => void)({ key: 'legan.drafts.acct_1' })
+  storage.removeItem('legan.drafts.one.acct_1.composerDrafts.work')
+  for (const fn of heard.values()) (fn as (event: unknown) => void)({ key: 'legan.drafts.one.acct_1.composerDrafts.work' })
   stop()
-  assert.equal(storage.getItem('legan.drafts.acct_1'), null)
+  assert.deepEqual(own(storage), [])
 })
 
 test('with no storage, drafts stay in memory only', () => {
@@ -191,8 +194,8 @@ test('with no storage, drafts stay in memory only', () => {
 })
 
 test('forgetting removes the drafts of the named account and the lists that belong to none, and nothing else', () => {
-  const others = { 'legan.drafts.acct_10': '{}', 'legan.drafts.changes.acct_10.t': '{}', 'legan.drafts.documents.acct_10': '{}', 'legan.sidebar.width': '240' }
-  const storage = memoryStorage({ ...others, 'legan.drafts.acct_1': '{}', 'legan.drafts.changes.acct_1.t': '{}', 'legan.drafts.documents.acct_1': '{}', 'legan.drafts.back': '[]', 'legan.drafts.sent': '[]' })
+  const others = { 'legan.drafts.acct_10': '{}', 'legan.drafts.changes.acct_10.t': '{}', 'legan.drafts.documents.acct_10': '{}', 'legan.drafts.one.acct_10.composerDrafts.comment:acct_1.x': '{}', 'legan.sidebar.width': '240' }
+  const storage = memoryStorage({ ...others, 'legan.drafts.acct_1': '{}', 'legan.drafts.changes.acct_1.t': '{}', 'legan.drafts.documents.acct_1': '{}', 'legan.drafts.one.acct_1.composerDrafts.comment:a.b\n:c': '{}', 'legan.drafts.back': '[]', 'legan.drafts.sent': '[]' })
   forgetDrafts(storage, 'acct_1')
   const { 'legan.left.acct_1': mark, ...rest } = storage.dump()
   assert.deepEqual([rest, Date.now() - Number(mark) < 1000], [others, true])
@@ -201,7 +204,7 @@ test('forgetting removes the drafts of the named account and the lists that belo
 test('typing fast writes storage once, 300ms after the last batch starts', () => {
   const storage = memoryStorage()
   let writes = 0
-  const counted = { ...storage, setItem: (k: string, v: unknown) => { writes++; storage.setItem(k, v) } }
+  const counted = { ...storage, get length() { return storage.length }, setItem: (k: string, v: unknown) => { writes++; storage.setItem(k, v) } }
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
   const timers = manualTimers()
   keepDrafts({ store, storage: counted, account: 'acct_1', timers, page: new EventTarget() })
@@ -210,7 +213,7 @@ test('typing fast writes storage once, 300ms after the last batch starts', () =>
   assert.deepEqual(timers.pending().map(t => t.ms), [300])
   timers.fire()
   assert.equal(writes, 1)
-  assert.equal(saved(storage).composerDrafts.work, 'x'.repeat(50))
+  assert.equal(saved(storage).composerDrafts['work'], 'x'.repeat(50))
 })
 
 test('leaving the page writes the last draft at once', () => {
@@ -220,13 +223,13 @@ test('leaving the page writes the last draft at once', () => {
   const page = new EventTarget()
   keepDrafts({ store, storage, account: 'acct_1', timers, page })
   store.update({ composerDrafts: { work: 'Plan the launch' } })
-  assert.equal(storage.getItem('legan.drafts.acct_1'), null)
+  assert.deepEqual(own(storage), [])
   page.dispatchEvent(new Event('pagehide'))
-  assert.deepEqual(saved(storage), { composerDrafts: { work: 'Plan the launch' } })
+  assert.deepEqual(saved(storage), { composerDrafts: { work: 'Plan the launch' }, issueDrafts: {} })
   assert.deepEqual(timers.pending(), [])
   store.update({ composerDrafts: { work: 'Plan the launch, then the FAQ' } })
   page.dispatchEvent(new Event('visibilitychange'))
-  assert.equal(saved(storage).composerDrafts.work, 'Plan the launch, then the FAQ')
+  assert.equal(saved(storage).composerDrafts['work'], 'Plan the launch, then the FAQ')
 })
 
 test('forgetting drafts cancels a write that is still waiting', () => {
@@ -239,5 +242,59 @@ test('forgetting drafts cancels a write that is still waiting', () => {
   timers.fire()
   store.update({ composerDrafts: { work: 'Typed after' } })
   timers.fire()
-  assert.equal(storage.getItem('legan.drafts.acct_1'), null)
+  assert.deepEqual(own(storage), [])
+})
+
+const OLD = 'legan.drafts.acct_1'
+const oldValue = (composerDrafts: Data, issueDrafts: Data = {}) => ({ [OLD]: JSON.stringify({ composerDrafts, issueDrafts }) })
+
+test('a page that writes from an old copy of the device, as when two pages save at one moment, takes nothing of another page with it', () => {
+  const device = memoryStorage(oldValue({ work: 'Before' }))
+  const late = memoryStorage(device.dump())
+  const behind = { ...late, get length() { return late.length }, setItem: (key: string, value: string) => { device.setItem(key, value) }, removeItem: (key: string) => { device.removeItem(key) } }
+  const [first, second] = [memoryStore({}), memoryStore({})]
+  keepDrafts({ store: first, storage: device, account: 'acct_1', timers: INSTANT })
+  keepDrafts({ store: second, storage: behind, account: 'acct_1', timers: INSTANT })
+  first.update({ composerDrafts: { ...first.getState().composerDrafts, 'comment:ENG-1': 'First page' } })
+  second.update({ composerDrafts: { ...second.getState().composerDrafts, 'comment:ENG-2': 'Second page' } })
+  assert.deepEqual(saved(device).composerDrafts, { work: 'Before', 'comment:ENG-1': 'First page', 'comment:ENG-2': 'Second page' })
+})
+
+test('text of the version before is found, and once sent it stays away, also when an old tab writes its old copy back', () => {
+  const storage = memoryStorage(oldValue({ work: 'Sent', 'comment:a.b\n:c': 'Stays' }, { eng: FORM }))
+  const old = storage.getItem(OLD)!
+  const open = () => { const store = memoryStore({}); return { store, stop: keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT }) } }
+  const page = open()
+  assert.deepEqual(page.store.getState(), { composerDrafts: { work: 'Sent', 'comment:a.b\n:c': 'Stays' }, issueDrafts: { eng: FORM } })
+  page.store.update({ composerDrafts: { 'comment:a.b\n:c': 'Stays' }, issueDrafts: {} })
+  page.stop()
+  assert.equal(storage.getItem(OLD), old)
+  storage.setItem(OLD, old)
+  assert.deepEqual(open().store.getState(), { composerDrafts: { 'comment:a.b\n:c': 'Stays' }, issueDrafts: {} })
+  storage.setItem(OLD, JSON.stringify({ composerDrafts: { work: 'Typed in the old tab since' } }))
+  assert.deepEqual(open().store.getState().composerDrafts, { work: 'Typed in the old tab since' })
+})
+
+test('the old value goes only when each of its texts lies under its own key, and what is left of sent ones goes at the start after', () => {
+  const storage = memoryStorage(oldValue({ work: 'Kept', 'comment:1': 'Sent' }))
+  const store = memoryStore({})
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+  store.update({ composerDrafts: { work: 'Kept' } })
+  const full = { ...storage, get length() { return storage.length }, setItem: () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }) } }
+  moveOlder(full, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, storage.getItem(OLD) !== null], [{ work: 'Kept' }, true])
+  moveOlder(storage, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, own(storage).length, storage.getItem(OLD)], [{ work: 'Kept' }, 2, null])
+  moveOlder(storage, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, own(storage)], [{ work: 'Kept' }, ['legan.drafts.one.acct_1.composerDrafts.work']])
+})
+
+test('on a full device the text stored before stays, and it is said that the new one is not kept', () => {
+  const storage = smallStorage(120)
+  const store = memoryStore({})
+  let said = 0
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, onFull: () => { said++ } })
+  store.update({ composerDrafts: { work: 'Short' } })
+  store.update({ composerDrafts: { work: 'x'.repeat(200) } })
+  assert.deepEqual([saved(storage).composerDrafts, said], [{ work: 'Short' }, 1])
 })

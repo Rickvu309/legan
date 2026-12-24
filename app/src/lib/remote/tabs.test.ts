@@ -77,7 +77,7 @@ test('a session that only ran out keeps the text and drops the workspace copy', 
   }
   await browser.clock.run(3000)
   assert.deepEqual([a.path, b.path], ['/login?next=%2Flinh-law', '/login?next=%2Flinh-law'])
-  assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed/)
+  assert.match(browser.texts(), /typed/)
   assert.ok(!browser.left().includes('workspace copy'))
   assert.equal([...browser.storage].filter(([key, value]) => key.startsWith('legan.drafts.changes.') && value.includes('title in')).length, 2)
 })
@@ -105,7 +105,7 @@ test('while one tab logs out the other is covered, and a refused logout uncovers
   assert.deepEqual([a.leaving, b.leaving, a.closed, b.closed, browser.storage.has('legan.left.acct_1')], [null, null, false, false, false])
   assert.ok(b.type('message', 'typed after'))
   await browser.clock.run(1000)
-  assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed after/)
+  assert.match(browser.texts(), /typed after/)
 })
 
 test('a tab that dies while it logs out does not keep the others covered', async () => {
@@ -136,7 +136,7 @@ for (const [state, expected] of [['over', '/login'], ['alive', null], ['no answe
     if (state === 'over') return assert.deepEqual(browser.left(), DEVICE)
     assert.ok(b.type('message', 'typed after'))
     await browser.clock.run(1000)
-    assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed after/)
+    assert.match(browser.texts(), /typed after/)
     browser.net = () => null
     void b.logOut()
     await browser.clock.run(2500)
@@ -196,7 +196,7 @@ test('a tab that wakes up after the same person signed in again keeps the text o
   b.freeze(false)
   await browser.clock.run(3000)
   assert.deepEqual([again.closed, b.closed, b.leaving], [false, false, null])
-  assert.match(String(browser.storage.get('legan.drafts.acct_1')), /typed later/)
+  assert.match(browser.texts(), /typed later/)
 })
 
 test('with everything saved, a second tab does not slow the logout down', async () => {
@@ -415,7 +415,7 @@ test('text of a tab nobody asked stays under its own account: the next person ne
   void a.logOut()
   await browser.clock.run(16_000)
   assert.deepEqual([a.closed, b.path?.split('?')[0]], [true, '/login'])
-  assert.deepEqual([browser.left().sort(), browser.lost()], [['legan.drafts.acct_1', 'legan.drafts.documents.acct_1'], []])
+  assert.deepEqual([browser.left().sort(), browser.lost()], [['legan.drafts.documents.acct_1', 'legan.drafts.one.acct_1.composerDrafts.session:typed unasked'], []])
   browser.signInAgain('acct_2')
   const next = await browser.open()
   await browser.clock.run(3000)
@@ -455,7 +455,7 @@ test('a Task tab counts a Factory draft from before the split only while it is s
     const page = await browser.open()
     await browser.clock.run(3000)
     assert.ok(page.shows('typed before the split'))
-    if (taken) browser.storage.delete('legan.drafts.acct_1')
+    if (taken) for (const key of browser.left()) browser.storage.delete(key)
     void page.logOut()
     await browser.clock.run(1500)
     if (taken) {

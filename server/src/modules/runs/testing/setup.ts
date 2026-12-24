@@ -30,6 +30,7 @@ export async function setup(options: TestPlatformOptions = {}) {
     start(platform, use) {
       handles = { machines: use(machines), records: use(workspace), runs: use(runs), files: use(files) }
       handles.machines.workSwitch(async () => null)
+      handles.runs.buildGate(async () => null)
       for (const topic of SETTLED_TOPICS) platform.outbox.on(topic, async message => void settled.push(message))
       for (const topic of WAITING_TOPICS) platform.outbox.on<RunWaiting>(topic, async message => void waiting.push(message.payload))
       return {}
@@ -50,9 +51,9 @@ export async function setup(options: TestPlatformOptions = {}) {
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     })
-  const pair = async (accountId: AccountId, name = 'Quan laptop') => {
+  const pair = async (accountId: AccountId, name = 'Quan laptop', os = 'Ubuntu 24.04') => {
     const { code } = await h.machines.createPairingCode(accountId)
-    const res = await request('POST', '/api/runner/pair', { body: { code, name, os: 'Ubuntu 24.04' } })
+    const res = await request('POST', '/api/runner/pair', { body: { code, name, os } })
     assert.equal(res.status, 200)
     return (await res.json()) as { token: string; machineId: MachineId }
   }

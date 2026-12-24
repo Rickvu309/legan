@@ -11,6 +11,7 @@ const keyIn = (state: Known, id: string): string => FACTORY.flatMap(collection =
 
 function draftName(id: string, state: Known): string {
   const [first = '', kind = '', , record = ''] = id.split(':')
+  if (first === 'issue') return 'A new issue'
   if (first === 'comment') return `A comment on ${kind}`
   if (first === 'reply') return 'A reply to a comment'
   if (first === 'attempt') return 'An answer to Legan'
