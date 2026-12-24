@@ -10,15 +10,31 @@ A finished build isn't accepted work. You decide that, after you have seen the c
 
 On the work order, select **Review attempt 1**.
 
-<Screenshot story="pages-factory-review--ordinary" alt="A review with a failed check and the acceptance criteria on the left, and the changed files on the right" />
+<Screenshot story="pages-factory-proof--full" alt="A review with what the agent says about each criterion and your own marks on the left, and the changed files on the right" />
 
 | Part | What it tells you |
 | --- | --- |
-| **What the agent says it did** | The agent's own words. Nobody has checked them |
-| **Acceptance criteria** | The list you judge |
+| **Acceptance criteria** | The list you judge. Under each criterion stands what the agent says about it, and the files it names |
+| **Report** | The agent's own report: what it chose and why, what differs from the blueprint, what it couldn't run, what was missing on the computer, and what else it found |
 | **Tests and checks** | What Legan measured on your computer. Open a check to read its log |
 | **Built from** | The blueprint and requirement revisions, the repository and the branch |
 | The changed files | Every line that was added or removed |
+
+## Read what the agent says
+
+Everything under **Says the agent** is the agent's own words, and Legan hasn't checked them. They prove nothing by themselves, never count as passed, and never fill in your mark. The results that Legan measured stand under **Tests and checks**.
+
+| What it says | What it means |
+| --- | --- |
+| **Done**, **Not done** or **Not sure** | What the agent thinks of this criterion |
+| **not found** | The agent named a file that isn't in the repository |
+| **not changed** | The file exists, but this build didn't change it |
+| **Not explained**, above the changed files | The agent changed these files but named them nowhere. Look at them first |
+| **The agent gave no list** | It finished without one. Judge by the checks and the files |
+
+Under **What else it found**, select **New work order** to keep something for later. The work order opens with the agent's words, and you can change them before you create it. After that, the review shows its number instead of the button.
+
+Attempts from before Legan asked for this list show only a short text under **What it did**.
 
 ## Judge the criteria
 

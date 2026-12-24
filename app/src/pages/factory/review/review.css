@@ -38,11 +38,16 @@
 .fac-rv-crit + .fac-rv-crit { margin-top: var(--space-1); }
 .fac-rv-crit.is-current { background: var(--hover-row); }
 .fac-rv-crit-n { font-size: var(--text-sm); line-height: 20px; color: var(--caption); font-variant-numeric: tabular-nums; }
-.fac-rv-crit-text { font-size: var(--text-sm); line-height: 20px; color: var(--heading); }
+.fac-rv-crit-text { font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-medium); color: var(--heading); text-wrap: pretty; }
 .fac-rv-then { display: flex; gap: var(--space-1-5); margin-top: var(--space-1); font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
 .fac-rv-then .ico { flex: none; margin-top: 1px; color: var(--error-text); }
 .fac-rv-then b { font-weight: var(--weight-medium); color: var(--error-text); }
-.fac-rv-crit-set { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; }
+.fac-rv-says { grid-column: 1 / -1; min-width: 0; margin-inline-start: var(--space-1-5); padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--field); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
+.fac-rv-says .fac-rv-who { margin-inline-end: var(--space-1); }
+.fac-rv-instead { color: var(--muted); }
+.fac-rv-crit-set { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
+.fac-rv-crit-set:has(> .fac-rv-verdict) { align-items: baseline; }
+.fac-rv-crit-set > .fac-rv-who { font-weight: var(--weight-medium); color: var(--heading); }
 .fac-rv-crit-note, .fac-rv-crit-kept { grid-column: 2; }
 .fac-rv-crit-kept { font-size: var(--text-sm); line-height: 20px; color: var(--muted); white-space: pre-wrap; }
 .fac-rv-add-note { opacity: 0; }
@@ -53,6 +58,9 @@
 .fac-rv-verdict { font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-medium); color: var(--heading); }
 
 .fac-rv-criteria { container: fac-rv-criteria / inline-size; }
+@container fac-rv-criteria (max-width: 356px) {
+  .fac-rv-who ~ .fac-rv-add-note { margin-inline-start: calc(-1 * var(--space-2)); }
+}
 @container fac-rv-criteria (max-width: 300px) {
   .fac-rv-crit-set .segmented { display: flex; width: 100%; }
   .fac-rv-crit-set .segmented .segment { flex: 1 1 auto; gap: var(--space-1); padding-inline: var(--space-1); }
@@ -103,6 +111,23 @@
 .btn.fac-rv-path:hover .fac-cg-path { text-decoration: underline; }
 .fac-rv-path .fac-cg-path { display: block; white-space: normal; overflow-wrap: anywhere; }
 .fac-rv-path .fac-cg-path-name { font-weight: var(--weight-regular); }
+.fac-rv-path.is-text { min-width: 0; line-height: 20px; }
+.fac-rv-places { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
+.fac-rv-places > .btn { margin-inline-start: calc(-1 * var(--space-2)); }
+.fac-rv-place { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-1-5); max-width: 100%; min-width: 0; font-size: var(--text-xs); line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.fac-rv-place > [data-found=false] { color: var(--warning-text); }
+
+.fac-rv-quote { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-3); margin-inline-start: var(--space-1-5); padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--field); font-size: var(--text-sm); line-height: 20px; color: var(--body); overflow-wrap: anywhere; }
+.fac-rv-quote ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.fac-rv-chose { font-weight: var(--weight-medium); color: var(--heading); }
+.fac-rv-lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); margin-top: var(--space-0-5); }
+.fac-rv-lines li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+.fac-rv-lines li > span { flex: 1 1 200px; min-width: 0; }
+.fac-rv-lines a { text-decoration: underline; }
+.fac-rv-nolist { margin-top: var(--space-3); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
+.fac-rv-nolist h3 { font-size: inherit; font-weight: var(--weight-medium); color: var(--heading); }
+.fac-rv-unnamed { padding-block: var(--space-3); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
+.fac-rv-unnamed h3 { font-size: inherit; font-weight: var(--weight-medium); color: var(--warning-text); }
 .fac-rv-fix.btn { max-width: 100%; height: auto; min-height: var(--control-sm); padding-block: var(--space-1); margin-top: var(--space-2); white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .fac-rv-check-log { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
 .fac-rv-check-why, .fac-rv-nolog { font-size: var(--text-sm); line-height: 20px; color: var(--body); }
