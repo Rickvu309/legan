@@ -77,6 +77,16 @@ const origin = `http://localhost:${server.address().port}`
 const oldOrigin = `http://legan.localhost:${server.address().port}`
 const taskOrigin = `http://task.legan.localhost:${server.address().port}`
 
+const lab = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://x').pathname
+  if (fontDelay && path.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
+  const file = join(site, 'dist-lab', normalize(path === '/' ? '/index.html' : path))
+  const found = existsSync(file)
+  res.writeHead(found ? 200 : 404, { 'content-type': types[found ? extname(file) : '.html'] })
+  res.end(readFileSync(found ? file : join(site, 'dist-lab/404.html')))
+})
+await new Promise(ok => lab.listen(0, '127.0.0.1', ok))
+
 const backend = await startBackend()
 
 const failures = []
@@ -86,6 +96,7 @@ const cdp = await launch()
 try {
   const checks = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
     ...WIDTHS.map(width => [`landing-late-font-${width}`, () => checkLateFont(width)]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
     ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['move', checkMove]]
   for (const [name, check] of checks) {
     const before = failures.length
@@ -100,6 +111,7 @@ try {
 } finally {
   await cdp.close()
   server.close()
+  lab.close()
   backend.close()
 }
 
@@ -139,21 +151,49 @@ async function checkLanding(width) {
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
+async function checkLab(width) {
+  for (const path of ['/', '/missing']) {
+    const where = `the Lab's ${path} at ${width}px${fontDelay ? ' with the font late' : ''}`
+    await cdp.open(`http://localhost:${lab.address().port}${path}`, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+    if (shift.total > 0.001) fail(where, shiftMessage(shift))
+    const seen = await cdp.evaluate(`({
+      scroll: document.documentElement.scrollWidth,
+      view: document.documentElement.clientWidth,
+      h1: document.querySelectorAll('h1').length,
+      font: [...document.fonts].some(f => f.family === 'Inter Variable' && f.status === 'loaded'),
+      moving: document.getAnimations().length,
+    })`)
+    if (seen.scroll > seen.view) fail(where, `scrolls horizontally (${seen.scroll} > ${seen.view})`)
+    if (seen.h1 !== 1) fail(where, `expected one h1, found ${seen.h1}`)
+    if (!seen.font) fail(where, 'Inter Variable did not load')
+    if (seen.moving) fail(where, `${seen.moving} animations run with reduced motion`)
+    await axe(where)
+    for (const error of cdp.takeErrors()) if (path === '/' || !error.includes('404')) fail(where, error)
+  }
+}
+
 async function checkLateFont(width) {
   const where = `/ at ${width}px with the font ${LATE_FONT}ms late`
-  await cdp.send('Network.enable')
-  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
-  fontDelay = LATE_FONT
-  try {
+  await withLateFont(async () => {
     await cdp.open(origin + '/', { width, height: 900 })
     const shift = await cdp.evaluate(SHIFT_ON_LOAD)
     if (!(shift.paintAt > 0 && shift.fontAt > shift.paintAt)) fail(where, `the font arrived at ${Math.round(shift.fontAt)}ms, not after the first paint at ${Math.round(shift.paintAt)}ms, so the page was never drawn in the fallback`)
     if (shift.total > 0.001) fail(where, shiftMessage(shift))
+  })
+  for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function withLateFont(check) {
+  await cdp.send('Network.enable')
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  fontDelay = LATE_FONT
+  try {
+    await check()
   } finally {
     fontDelay = 0
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
-  for (const error of cdp.takeErrors()) fail(where, error)
 }
 
 async function checkAutoplay(where) {
