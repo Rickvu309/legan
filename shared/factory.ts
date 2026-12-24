@@ -519,7 +519,11 @@ export type OtherReason =
   | 'blocks_incoming' | 'sharing_off' | 'no_address' | 'no_account' | 'two_networks'
   | 'hub_off' | 'hub_removed' | 'hub_refused' | 'hub_waiting' | 'hub_no_account'
 
-export type OtherComputer = { id: string; name: string; seenAt: string | null; reason: OtherReason | null; on: 'this' | 'other' | 'both' | null; text: string; warning: string | null }
+export type OtherComputer = { id: string; name: string; seenAt: string | null; reason: OtherReason | null; on: 'this' | 'other' | 'both' | null; text: string; warning: string | null; connection?: OtherConnection }
+
+export type ConnectionCheck = { state: 'checking' | 'reachable' | 'fails' | 'unsure'; text: string; at: string | null }
+
+export type OtherConnection = { mayCheck: boolean; text: string | null; check: ConnectionCheck | null }
 
 export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
 
