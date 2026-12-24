@@ -75,7 +75,7 @@ type TabSource = {
 
 export function documentsForTab({ documents, library, projects, me, place = () => ({}) }: TabSource, tab: string, teamId?: string | null): Listed[] {
   const available = documents.filter(doc => documentRole(doc, me))
-  if (teamId) return available.filter(doc => canLinkFromHome(doc) && documentTeam(doc, projects) === teamId)
+  if (teamId) return available.filter(doc => !doc.sample && canLinkFromHome(doc) && documentTeam(doc, projects) === teamId)
   if (tab === 'workspace') return available.map(doc => doc.visibility ? doc : { ...doc, ...place(doc) }).filter(doc => !doc.draft && doc.visibility === 'Workspace')
   if (tab === 'library') {
     const byId = new Map(available.map(doc => [doc.id, doc]))

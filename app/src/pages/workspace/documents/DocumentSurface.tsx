@@ -455,10 +455,11 @@ function DeckChips({ doc, readOnly, onOpenPage }: { doc: Doc; readOnly: boolean;
     { id: 'none', label: 'No team', checked: !team, onSelect: () => place({ team: undefined, project: undefined, visibility: 'Restricted', draft: !doc.access }) },
     ...teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, checked: team?.id === t.id, onSelect: () => place({ team: t.id, project: project?.team === t.id ? project.id : undefined, draft: false, visibility: t.name }) })),
   ]
+  if (doc.sample && !items.length && !chat) return null
   return (
     <div className="ws-doc-chips">
-      <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
-      {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
+      {!doc.sample && <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />}
+      {!doc.sample && (team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
       {items.map(issue => <a key={issue.id} className="ws-chip" href={hrefTo('/issue/' + issue.id)} onClick={openLink('/issue/' + issue.id, onOpenPage)}><StatusIcon status={issue.status} />{issue.id}</a>)}
       {chat && <CutTip name={threadTitle(chat, issues)}>{ref => <a className="ws-chip" href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><WorkSessionMark status={sessionMark(chat) as SessionStatus} done={!!chat.doneAt} icon="server" /><span ref={ref} className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}</CutTip>}
     </div>

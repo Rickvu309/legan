@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
+import type { actions } from '../../shell/actions.ts'
 import { Button, Dialog, SegmentedControl, Spinner, Stack, Text, openDialog } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { setComputer } from '../../lib/agent/computer.ts'
@@ -25,6 +26,7 @@ const ownSystem = (): string => {
   return /^win/i.test(browser.userAgentData?.platform || browser.platform || '') ? 'windows' : 'unix'
 }
 const NONE: Computer[] = []
+const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command.'
 const CODE_LIFE = 600_000
 
 function usePairing(): PairingState {
@@ -34,17 +36,24 @@ function usePairing(): PairingState {
   useEffect(() => {
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const ask = () => api().machines.pairingCode().then(fields => {
+    let due = true
+    const ask = () => {
+      if (!due || document.visibilityState !== 'visible') return
+      due = false
+      void api().machines.pairingCode().then(got, (failure: ApiError) => { if (live) setError(failure) })
+    }
+    const got = (fields: unknown) => {
       if (!live) return
       const next: PairingCode = fields as PairingCode
       const left = Date.parse(next.expiresAt) - Date.now()
       const life = left > 0 && left <= CODE_LIFE ? left : CODE_LIFE
       setPairing({ ...next, until: Date.now() + life })
       setError(null)
-      timer = setTimeout(ask, life)
-    }, (failure: ApiError) => { if (live) setError(failure) })
+      timer = setTimeout(() => { due = true; ask() }, life)
+    }
     ask()
-    return () => { live = false; clearTimeout(timer) }
+    document.addEventListener('visibilitychange', ask)
+    return () => { live = false; clearTimeout(timer); document.removeEventListener('visibilitychange', ask) }
   }, [attempt])
   return { pairing, error, retry: () => { setError(null); setAttempt(n => n + 1) } }
 }
@@ -119,13 +128,42 @@ export function AddComputer({ close }: { close: () => void }) {
       </>}>
       <div className="dialog-body">
         <Stack gap={4}>
-          <Text as="p" id={subId} tone="muted" className="ac-sub">Legan works through Claude Code or Codex on your computer. Install one and sign in, then run this command.</Text>
+          <Text as="p" id={subId} tone="muted" className="ac-sub">{HOW}</Text>
           <SegmentedControl label="System" variant="inset" fill options={SYSTEMS} value={system} onChange={setSystem} />
           <Command system={system} {...pairing} />
           <ComputerList computers={listed.filter(c => known.has(c.id))} joining joined={joined} stalled={!!pairing.error && !pairing.pairing} />
         </Stack>
       </div>
     </Dialog>
+  )
+}
+
+export function ConnectComputer({ children }: ComponentProps<NonNullable<typeof actions.ConnectComputer>>) {
+  const listed = useStore(s => s.computers) ?? NONE
+  const ready = listed.find(c => !isWindows(c))
+  const windows = listed.find(isWindows)
+  const readyId = ready?.id
+  const [had] = useState(!!ready)
+  useEffect(() => { if (readyId && !had) setComputer({ machine: readyId }) }, [readyId, had])
+  return children(!!ready, ready ? <ComputerList joining joined={ready} /> : (
+    <Stack gap={4}>
+      {windows && <ComputerList joining joined={windows} />}
+      <CommandToJoin key={windows?.id ?? 'first'} />
+    </Stack>
+  ))
+}
+
+function CommandToJoin() {
+  const [system, setSystem] = useState(ownSystem)
+  const pairing = usePairing()
+  return (
+    <Stack gap={4}>
+      <Text as="p" tone="muted">{HOW}</Text>
+      <SegmentedControl label="System" variant="inset" fill options={SYSTEMS} value={system} onChange={setSystem} />
+      <Command system={system} {...pairing} />
+      <Expiry until={pairing.pairing?.until} />
+      <ComputerList joining stalled={!!pairing.error && !pairing.pairing} />
+    </Stack>
   )
 }
 
