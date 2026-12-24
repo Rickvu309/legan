@@ -53,4 +53,6 @@
 .ot-why > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ot-why-under { display: none; }
 .narrow .ot-why { display: none; }
-.narrow .ot-why-under { display: block; font-size: var(--text-xs); font-weight: var(--weight-regular); color: var(--muted); }
+.narrow .rt-first:has(> .ot-why-under) { flex-wrap: wrap; align-content: center; gap: var(--space-0-5) 0; padding-block: var(--space-2); }
+.narrow .rt-first:has(> .ot-why-under) > .rt-text { flex: 0 0 100%; }
+.narrow .ot-why-under { display: block; flex: 0 0 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-xs); line-height: 1.4; color: var(--muted); }

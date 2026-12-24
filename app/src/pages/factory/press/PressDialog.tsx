@@ -183,7 +183,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
         <Lines title={`${rows.length - n} can’t start`} lines={split.why} />
         {!now && <Hints rows={split.can} />}
         <PropertyList><BuildWith target={target} fixed={busy} /></PropertyList>
-        {others > 0 && <p className="press-note">{n === 1 ? 'This work order had another choice.' : `${others} of these had another choice.`} This build uses the one above.</p>}
+        {target.ready && others > 0 && <p className="press-note">{n === 1 ? 'This work order had another choice.' : `${others} of these had another choice.`} This build uses the one above.</p>}
         <TargetNote target={target} />
         {said}
       </div>

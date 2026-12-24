@@ -119,6 +119,7 @@
 .has-gutter > .rt-footer { padding-left: var(--rt-lead); }
 
 .narrow .rt-head:not(.rt-first), .narrow .rt-cell:not(.rt-first, .rt-actions) { padding-inline: 6px; }
+.grows .rt-row { height: auto; min-height: var(--rt-row); }
 .narrow .rt-pick { width: 100%; margin: 0; padding: 0; }
 .narrow .rt-cell.rt-first { padding-left: calc(var(--rt-lead) + min(var(--rt-depth), 3) * var(--space-3)); padding-right: var(--space-2); }
 .narrow .rt-first .rt-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }

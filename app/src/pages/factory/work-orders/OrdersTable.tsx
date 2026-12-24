@@ -155,7 +155,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
 
   return (
     <div className="ot" data-picking={picked.length > 0 || undefined} onKeyDown={onKeyDown}>
-      <RecordTable ruled fill label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
+      <RecordTable ruled fill growOnPhone label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
         sort={sort} onSort={onSort} onSortClear={useManual} onRowMove={onRowMove} canRowMove={canRowMove} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
         depth={row => depths.get(row.id) ?? 0} empty={<NothingFound noun={ORDERS} onClear={onClear} />}
         footer={listCount(count, rows.length, ORDERS)} />

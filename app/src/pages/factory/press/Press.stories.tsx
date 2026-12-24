@@ -51,14 +51,20 @@ const SOME: Made[] = [['ready'], ['ready'], ['ready', { blockedBy: ['wor-1'] }],
 export const BarAll: Story = {
   ...list(READY),
   name: 'Bar, all can start',
-  play: async ({ canvasElement }) => { await expect((await selectAll(canvasElement)).getByRole('button', { name: 'Build' })).toBeVisible() },
+  play: async ({ canvasElement }) => {
+    const actions = await selectAll(canvasElement)
+    await waitFor(() => expect(actions.getByRole('button', { name: 'Build' })).toBeVisible())
+  },
 }
 export const BarAllDark = dark(BarAll, 'Bar, all can start, dark')
 
 export const BarSome: Story = {
   ...list(SOME),
   name: 'Bar, some can start',
-  play: async ({ canvasElement }) => { await expect((await selectAll(canvasElement)).getByRole('button', { name: 'Build 3 of 5' })).toBeVisible() },
+  play: async ({ canvasElement }) => {
+    const actions = await selectAll(canvasElement)
+    await waitFor(() => expect(actions.getByRole('button', { name: 'Build 3 of 5' })).toBeVisible())
+  },
 }
 export const BarSomeDark = dark(BarSome, 'Bar, some can start, dark')
 
@@ -107,7 +113,10 @@ export const Mixed: Story = {
     const dialog = within(screen.getByRole('dialog'))
     await waitFor(() => expect(dialog.getByText('2 start now. 1 waits in line and starts without another press.')).toBeVisible())
     await waitFor(() => expect(dialog.getByText('WO-3: Waiting for WO-1 to be merged.')).toBeVisible())
-    await waitFor(() => expect(dialog.getByText(/had another choice\. This build uses the one above\.$/)).toBeVisible())
+    await expect(dialog.queryByText(/had another choice/)).toBeNull()
+    await userEvent.click(dialog.getByRole('button', { name: /Choose account/ }))
+    await userEvent.click(within(await screen.findByRole('menu', { name: 'Account' })).getByText(/^Claude Code/))
+    await waitFor(() => expect(dialog.getByText('1 of these had another choice. This build uses the one above.')).toBeVisible())
     const build = dialog.getByRole('button', { name: 'Build 3' })
     await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
   },
@@ -155,7 +164,7 @@ export const FiftyDark = dark(Fifty, '50 with long names, dark')
 
 const REASONS: Made[] = [
   ['ready', { blockedBy: ['wor-6'], ...waiting({ kind: 'merge', orders: ['wor-6'] }) }],
-  ['ready', { blockedBy: ['wor-7'], ...waiting({ kind: 'not_merged', order: 'wor-7' }) }],
+  ['ready', { title: LONG, blockedBy: ['wor-7'], ...waiting({ kind: 'not_merged', order: 'wor-7' }) }],
   ['ready', waiting({ kind: 'reviews', count: 3 })],
   ['ready', waiting({ kind: 'reviews', count: 0 })],
   ['ready', waiting({ kind: 'refused', reason: 'machine_offline', text: 'Studio Mac is offline. Turn it on, or choose another computer.' })],
@@ -175,7 +184,7 @@ export const Reasons: Story = {
   name: 'Each reason on its row',
   play: async ({ canvasElement }) => {
     for (const words of ['Waiting for WO-6 to be merged', 'The pull request of WO-7 was closed without a merge', '3 results wait for your review', 'Starts when a running build is reviewed', 'Studio Mac is offline. Turn it on, or choose another computer.', 'Studio Mac is busy with another build.'])
-      await expect(await within(canvasElement).findByText(words, { selector: '.ot-why > span' })).toBeVisible()
+      await waitFor(() => expect(within(canvasElement).getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
   },
 }
 export const ReasonsDark = dark(Reasons, 'Each reason on its row, dark')
@@ -187,7 +196,17 @@ export const ReasonsOnAPhone: Story = {
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-factory-press--reasons', (found: Document) => found.querySelector('[data-row]'))
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
-    await waitFor(() => expect(within(doc.body).getByText('Waiting for WO-6 to be merged', { selector: '.ot-why-under' })).toBeVisible())
+    await waitFor(() => expect(within(doc.body).getByText('The pull request of WO-7 was closed without a merge', { selector: '.ot-why-under' })).toBeVisible())
+    await waitFor(() => {
+      const reasons = [...doc.querySelectorAll<HTMLElement>('.ot-why-under')]
+      expect(reasons).toHaveLength(6)
+      for (const reason of reasons) for (const box of [reason, reason.closest<HTMLElement>('.rt-first')!, reason.closest<HTMLElement>('.rt-row')!]) {
+        expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight)
+        expect(reason.getBoundingClientRect().bottom, reason.textContent).toBeLessThanOrEqual(box.getBoundingClientRect().bottom)
+      }
+      const rows = [...doc.querySelectorAll('.rt-row')].map(one => one.getBoundingClientRect())
+      for (const [i, row] of rows.entries()) if (i) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1]!.bottom - 1)
+    })
   },
 }
 

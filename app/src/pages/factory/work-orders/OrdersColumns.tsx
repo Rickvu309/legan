@@ -69,16 +69,19 @@ const needsYou = ({ order: { line }, stage }: OrderRow): boolean => line ? line.
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
   const blockers = row.order.line ? [] : row.waitsFor.map(blockerWords)
   return (
-    <CellText trail={(
-      <span className="ot-trail">
-        {needsYou(row) && <Tooltip label={`${row.key} needs you. ${sentence(row.why ?? row.words)}`}><span className="fac-decision"><Icon name="alert" size={13} /><span className="sr-only">Needs you</span></span></Tooltip>}
-        <Fold id={row.id} folds={folds} />
-        {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
-        {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
-        {row.why && <Tooltip label={row.why}><span className="ot-why"><Icon name="clock" size={14} /><span>{row.why}</span></span></Tooltip>}
-        <span className="ot-key">{row.key}</span>
-      </span>
-    )}>{row.name || 'Untitled'}{row.why && <span className="ot-why-under">{row.why}</span>}</CellText>
+    <>
+      <CellText trail={(
+        <span className="ot-trail">
+          {needsYou(row) && <Tooltip label={`${row.key} needs you. ${sentence(row.why ?? row.words)}`}><span className="fac-decision"><Icon name="alert" size={13} /><span className="sr-only">Needs you</span></span></Tooltip>}
+          <Fold id={row.id} folds={folds} />
+          {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
+          {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
+          {row.why && <Tooltip label={row.why}><span className="ot-why"><Icon name="clock" size={14} /><span>{row.why}</span></span></Tooltip>}
+          <span className="ot-key">{row.key}</span>
+        </span>
+      )}>{row.name || 'Untitled'}</CellText>
+      {row.why && <span className="ot-why-under">{row.why}</span>}
+    </>
   )
 }
 

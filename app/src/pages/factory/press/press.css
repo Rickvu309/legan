@@ -6,3 +6,4 @@
 .press .dialog-body > .press-note { color: var(--muted); }
 .press .dialog-body > .press-error { color: var(--error-text); }
 .press .ft-why:not(:has(*:not(:empty))) { display: none; }
+.press .proplist { width: auto; margin-inline: calc(-1 * var(--space-2)); }
