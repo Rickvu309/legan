@@ -576,6 +576,7 @@ export async function startRemote({
   else globalThis.addEventListener?.('load', drawn, { once: true })
   const hidden = (closing = false) => {
     if (wiped || signingOut) return
+    if (closing) leaveField()
     if (closing && left() && part && unasked(part)) {
       markLeft(storage, account.id, false)
       flushDrafts()
