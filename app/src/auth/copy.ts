@@ -21,6 +21,10 @@ export const COPY = {
   stillInPage: 'Log out',
   stillInTitle: 'You’re still logged in',
   stillInLead: 'Logging out didn’t work.',
+  linkChecking: 'Checking your link…',
+  linkFailed: 'Couldn’t check your link',
+  linkQuestion: 'Log in as',
+  linkLead: 'Only log in if this is your address.',
   linkUsed: 'That sign-in link is used or has expired. Enter your email to get a new one.',
 }
 
@@ -35,7 +39,7 @@ export function startMessage(result: Refusal): string {
 
 export function verifyMessage(result: Refusal): string {
   if (result.code === 'auth_code_invalid') return 'That code is wrong or has expired. Check the newest email, or resend the code.'
-  if (result.code === 'auth_too_many_tries') return 'Too many wrong codes. Resend the code to get a new one.'
+  if (result.code === 'auth_too_many_tries') return 'Too many wrong codes. Open the link in the email, or resend the code.'
   if (result.code === 'invalid_request') return COPY.codeShort
   return UNREACHABLE
 }

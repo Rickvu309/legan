@@ -347,6 +347,24 @@ async function waitFor(check: () => boolean, ms = 5000) {
 }
 
 
+test('a logout ends the live connections of that session and of no other', async () => {
+  const out = await testSignIn(app, platform)
+  const stays = await testSignIn(app, platform)
+  const listen = async (headers: Record<string, string>) => {
+    const stream = reader((await app.request('/api/sync/stream?after=0', { headers })).body as ReadableStream<Uint8Array>)
+    await stream.until(() => stream.events.some(event => event.event === 'ready'))
+    return stream
+  }
+  const [ended, open] = [await listen(out.headers), await listen(stays.headers)]
+  assert.equal((await app.request('/api/auth/sign-out', { method: 'POST', headers: out.headers })).status, 204)
+  await ended.until(ended.ended)
+  assert.equal((await app.request('/api/sync/stream?after=0', { headers: out.headers })).status, 401)
+  await send(stays.headers, [put('projects', 'after-logout', { name: 'Still here' })])
+  await open.until(() => open.changes().length === 1)
+  assert.equal(open.ended(), false)
+  await open.cancel()
+})
+
 const cookies = (res: Response) => res.headers.getSetCookie().map(line => line.split(';')[0] ?? '')
 
 test('a live connection from before the switch ends, at the next request or the next beat, and one from after it stays', async t => {

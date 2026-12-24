@@ -410,10 +410,10 @@ function at(path: string) {
   return { here: () => where, replaceAddress, moves }
 }
 
-test('a signed-out visitor comes back to the same address after sign-in, hash and query included', async () => {
+test('a signed-out visitor comes back to the same page after sign-in, query included, and what stands after # stays out of the address', async () => {
   for (const [path, next] of [
-    ['/linh-law/projects?tab=a#/projects/launch', '/login?next=%2Flinh-law%2Fprojects%3Ftab%3Da%23%2Fprojects%2Flaunch'],
-    ['/app/#/projects', '/login?next=%2Fapp%2F%23%2Fprojects'],
+    ['/linh-law/projects?tab=a#/projects/launch', '/login?next=%2Flinh-law%2Fprojects%3Ftab%3Da'],
+    ['/linh-law#token=abc', '/login?next=%2Flinh-law'],
     ['/', '/login'],
   ] as const) {
     fresh()

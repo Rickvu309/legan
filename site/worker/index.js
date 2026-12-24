@@ -228,6 +228,7 @@ async function login(request, env, url, at, kind) {
     if (url.searchParams.has('open') || (await lookup(request, env, url))?.workspace) return redirect(new URL(place), withNext('/login', safeNext(url.searchParams.get('next'), place)))
     return loginPage(env, url)
   }
+  if (url.searchParams.has('mail')) return loginPage(env, url)
   const asked = safeNext(url.searchParams.get('next'), url.origin)
   const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
   if (origin) return moveTo(origin, url, kind)
