@@ -202,6 +202,13 @@ test('a reply refused because the software factory is off keeps its text and say
   assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use UTC', off])
 })
 
+test('an answer refused because its issue is private keeps its text and says to share it first', async () => {
+  const why = 'Share it with Legan first.'
+  reset('Use 2025')
+  await sendReply(ID, { requestId: 'req_private', text: 'Use 2025' }, failing(Object.assign(new Error(why), { status: 409, code: 'issue_private' })))
+  assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use 2025', why])
+})
+
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
   reset('Move it to Jan 19')
   await sendReply(ID, { requestId: 'req_k1', text: 'Move it to Jan 19' }, failing(new Error('down')))

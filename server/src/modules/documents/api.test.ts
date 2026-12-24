@@ -806,6 +806,19 @@ test('an unfinished check is recorded whatever the reply says, and also when the
   assert.deepEqual([kept?.run, kept?.applied, kept?.unchecked], [run.id, false, true])
 })
 
+test('work on a document of a private issue starts without the issue, and says nothing of it', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Salary review', description: 'Secret words', importedPrivate: true } }])
+  await s.newDocument(browser, 'doc-1', { issue: 'SHUT-1' })
+  assert.equal((await s.ask(browser, 'doc-1')).run.issueId, null)
+  assert.doesNotMatch((await runner.claim()).prompt, /SHUT-1|Salary|Secret/)
+  await s.sync(browser, [{ mutationId: 'i-2', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
+  assert.equal((await s.ask(browser, 'doc-1')).run.issueId, 'SHUT-1')
+  assert.match((await runner.claim()).prompt, /Secret words/)
+})
+
 test('a templated document exports one Word file, the same from the page and for a channel reply, in its template’s format', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

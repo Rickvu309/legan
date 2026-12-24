@@ -867,6 +867,8 @@ export type QueueInput = {
   startedFrom: string | null
 }
 
+const NOT_SHARED = { reason: 'issue_private', text: 'Share it with Legan first.' }
+
 type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'factory' | 'chat'>
 
 export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { sessionId?: string | null } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs'>>
@@ -1069,6 +1071,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const builds = kind === 'build' || kind === 'test'
     const [computers, settings, latest] = await Promise.all([machines.list(accountId), settingsOf(accountId, tx), sessionId ? (kind === 'build' ? latestBuildOf : latestOf)(tx ?? db, accountId, sessionId) : null])
     const [known, judged] = await Promise.all([chooserFacts(tx ?? db, accountId, computers, settings), builds ? null : wouldReach(accountId, { kind, latest, ...about })])
+    if (judged?.isPrivate) return { chosen: null, waiting: null, refused: { ...NOT_SHARED, machine: null, account: null } }
     const run = { work: builds || null, mode: judged?.reach.mode ?? null }
     const answer = answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: accountId, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest) }, known)
     const agent = answer.chosen?.agent
@@ -1365,12 +1368,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function gather(accountId: AccountId, input: About) {
     const { sourceIds, projectId, factory, earlier } = await sessionContext(accountId, input)
     const chat = input.chat || earlier.some(run => run.mode === 'chat')
-    const [read, talk] = await Promise.all([
+    const [found, talk] = await Promise.all([
       chat ? [] : readRecords(accountId, input, projectId, sourceIds),
       chat || !earlier.length ? null : records.get(accountId, SESSIONS_COLLECTION, input.sessionId),
     ])
+    const hidden = new Set(found.filter(record => record.collection === 'issues' && record.data && !records.leganMayRead(record.data)).map(record => record.id))
+    const read = found.filter(record => record.collection !== 'issues' || !hidden.has(record.id))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
-    return { factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
+    return { isPrivate: input.issueId !== null && hidden.has(input.issueId), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
   }
 
   async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[]) {
@@ -1384,7 +1389,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       sources, inputs, previous: latest?.id ?? null, factory: kind === 'factory_chat' ? { record: null } : null, chat: kind === 'thread',
     }
     const gathered = await gather(accountId, about)
-    return { factory: gathered.factory, ...(await judge(accountId, gathered, inputs)) }
+    return { isPrivate: gathered.isPrivate, factory: gathered.factory, ...(await judge(accountId, gathered, inputs)) }
   }
 
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
@@ -1398,6 +1403,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function queueOnce(accountId: AccountId, input: QueueInput): Promise<RunView | null> {
     const [gathered, computers, settings] = await Promise.all([gather(accountId, input), machines.list(accountId), settingsOf(accountId)])
     const { factory, earlier, chat, read, context, issue } = gathered
+    if (gathered.isPrivate) {
+      const repeat = await db.tx(tx => byRequest(tx, accountId, input.requestId))
+      if (repeat) return view(repeat)
+      throw new HttpError(409, NOT_SHARED.reason, NOT_SHARED.text)
+    }
     if (input.tool && (chat || factory)) throw new HttpError(422, 'chat_takes_no_tool', 'A tool can’t start in this chat. Open an issue and choose the tool there.')
     if (factory && !platform.config.router && input.agent && input.agent !== 'claude') throw new HttpError(422, 'factory_needs_claude', 'A Factory chat works with Claude Code only. Choose Claude Code, then send it again.')
     const kind: WorkKind = factory ? 'factory_chat' : input.kind
@@ -1456,6 +1466,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         document: context.document,
         project,
         sources: context.sources,
+        leftOut: gathered.leftOut,
         attached: input.sources,
         held: session ? await promptsRead(tx, accountId, input.sessionId, session) : [],
         earlier: session ? [] : said.earlier,

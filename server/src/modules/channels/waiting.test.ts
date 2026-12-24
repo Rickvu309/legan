@@ -10,6 +10,7 @@ const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Router.'
 const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Router on it again, and the work begins.'
 const OFFLINE_AFTER = 60_000
+const SAVED = 'Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.'
 const open = (id: string) => `\n\nOpen ${id} in Legan: https://legan.test/an-legal/issue/${id}`
 
 const drain = (s: Setup) => s.platform.outbox.drain()
@@ -180,4 +181,80 @@ test('a request taken while a computer looked online gets one late message when 
   await computer.finish(spec as never, 'Báo cáo xong.')
   await drain(s)
   assert.deepEqual(texts(s).slice(2), ['Báo cáo xong.'])
+})
+
+test('a message on an issue that is private again starts nothing and is kept: Legan asks to share it, and the next message goes on with both', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which year?')
+  await drain(s)
+  const share = (importedPrivate: boolean) => s.records.mutate(accountId, 'browser', [{ mutationId: `m-${importedPrivate}`, op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate } }])
+  await share(true)
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: '2025' }))
+  assert.deepEqual(texts(s), [SAVED])
+  assert.deepEqual(await computer.claim(), [])
+  assert.equal((await s.runs.get(accountId, first.id))?.state, 'waiting_input')
+  await share(false)
+  await deliver(s, privateMessage(an, { text: 'Go on' }))
+  const [next] = await computer.claim()
+  assert.match(next?.prompt ?? '', /2025\n\nGo on$/)
+})
+
+test('a message that waited for running work is kept and asked about when the issue is private by then', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await deliver(s, privateMessage(an, { text: 'Make it short' }))
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  await drain(s)
+  assert.deepEqual(texts(s).toSorted(), ['Work on one of your issues is done. Open Legan to see it.', SAVED].toSorted())
+  assert.deepEqual(await computer.claim(), [])
+})
+
+test('a message whose work has started while its issue became private is not told that nothing started', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  await runner(s, accountId)
+  s.telegramCalls.length = 0
+  await postUpdate(s, privateMessage(an, { text: 'Write a memo' }))
+  assert.equal(await s.handle.processNext(), true)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  await drain(s)
+  assert.deepEqual(texts(s), ['Work on one of your issues has started. Open Legan to see it.'])
+})
+
+test('an answer by mail on an issue that is private again starts nothing and says to share it', async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  assert.equal((await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'An Legal', slug: 'an-legal' }) })).status, 201)
+  const computer = await runner(s, accountId)
+  await sendEmail(s, NEW)
+  while (await s.handle.processNext()) {}
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  const [item] = await s.records.list(accountId, 'issues')
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: item?.id ?? '', data: { importedPrivate: true } }])
+  const address = s.platform.mail.sent.at(-1)?.replyTo ?? ''
+  await sendEmail(s, REPLY, { to: address })
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  const said = s.platform.mail.sent.at(-1)?.text ?? ''
+  assert.equal(said, `${SAVED}\n\nOpen Legan: https://legan.test/an-legal`)
+  assert.deepEqual(await computer.claim(), [])
 })

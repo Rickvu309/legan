@@ -5,6 +5,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { mark } from './marks.ts'
+import { privateIssues } from './needs.ts'
 import { folded, safeTitle, whole } from './words.ts'
 
 const ROWS = 30
@@ -17,9 +18,10 @@ export type Reader = {
   find(accountId: AccountId, words: string): Promise<Shown>
   read(accountId: AccountId, id: string, ask: { file: string | null; from: number }): Promise<Shown | null>
   named(tx: Tx, accountId: AccountId, text: string): Promise<string[]>
+  hidden(accountId: AccountId, ids: readonly string[]): Promise<ReadonlySet<string>>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean }
 type Named = { id: string; name: string }
@@ -44,8 +46,11 @@ function openProject(project: Project, marked: boolean): Opened {
 
 export function createReader({ db, records, documents, decks, files }: ReaderDeps): Reader {
   const isOutside = (record: object): boolean => records.isOutside(record as Record<string, unknown>)
-  const own = async <T>(accountId: AccountId, collection: string, options: { ids?: string[]; fields?: string[] } = {}): Promise<(T & { id: string })[]> =>
+  const own = async <T>(accountId: AccountId, collection: string, options: { ids?: string[]; fields?: string[]; tx?: Tx } = {}): Promise<(T & { id: string })[]> =>
     (await records.list(accountId, collection, options)).flatMap(({ id, data }) => (data ? [{ ...(data as T), id }] : []))
+
+  const issuesOf = async (accountId: AccountId, options: { ids?: string[]; fields?: string[]; tx?: Tx } = {}): Promise<(Issue & { id: string })[]> =>
+    (await own<Issue>(accountId, 'issues', { ...options, ...(options.fields && { fields: [...options.fields, 'importedPrivate', 'project'] }) })).filter(issue => records.leganMayRead(issue as unknown as Record<string, unknown>))
 
   async function ownDocuments(accountId: AccountId, ids: string[], fields?: string[]): Promise<{ doc: Doc & { id: string }; outside: boolean }[]> {
     if (!ids.length) return []
@@ -80,7 +85,7 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
   }
 
   async function open(accountId: AccountId, id: string): Promise<Opened | null> {
-    const [issue] = await own<Issue>(accountId, 'issues', { ids: [id] })
+    const [issue] = await issuesOf(accountId, { ids: [id] })
     if (issue) return openIssue(accountId, issue)
     const [found] = await ownDocuments(accountId, [id])
     if (found) return { files: [], outside: found.outside, text: text([`${found.doc.id} | document\n${found.doc.title}`, await wordsOfDocument(found.doc)]) }
@@ -89,10 +94,12 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
   }
 
   return {
+    hidden: (accountId, ids) => privateIssues(records, accountId, ids.map(issue => ({ issue }))),
+
     async find(accountId, words) {
       const wanted = folded(words).split(/\s+/).filter(Boolean)
       const [issues, docs, projects] = await Promise.all([
-        own<Issue>(accountId, 'issues', { fields: ['title', 'status', 'dueDate', 'createdAt', 'source', 'outside'] }),
+        issuesOf(accountId, { fields: ['title', 'status', 'dueDate', 'createdAt', 'source', 'outside'] }),
         records.list(accountId, 'documents', { fields: [] }).then(all => ownDocuments(accountId, all.map(({ id }) => id), ['title', 'kind', 'createdAt', 'updatedAt', 'source', 'outside'])),
         own<Project>(accountId, 'projects', { fields: ['name', 'status', 'start'] }),
       ])
@@ -127,7 +134,7 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
     async named(tx, accountId, said) {
       const tokens = [...new Set(said.match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) ?? [])].filter(token => /[\d-]/.test(token)).slice(0, 500)
       if (!tokens.length) return []
-      const known = await Promise.all(['issues', 'documents', 'projects'].map(collection => records.list(accountId, collection, { ids: tokens, fields: [], tx })))
+      const known = await Promise.all([issuesOf(accountId, { ids: tokens, fields: [], tx }), ...['documents', 'projects'].map(collection => records.list(accountId, collection, { ids: tokens, fields: [], tx }))])
       const ids = new Set(known.flat().map(record => record.id))
       return tokens.filter(token => ids.has(token)).slice(0, 20)
     },
