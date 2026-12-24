@@ -72,3 +72,11 @@ test('approve sends the marks of the blueprint and of every requirement on the p
   const two = blueprintState(draft({ requirements: ['r1', 'r2'] }), [one, requirement(2)], [])
   assert.equal(freezesSentence(two.linked), 'Freezes this blueprint, REQ-1 and REQ-2 as they are now.')
 })
+
+test('archiving a linked requirement leaves the blueprint approved, and an edit before that still shows', () => {
+  const one = requirement(1)
+  const { blueprint, kept } = approved(draft(), [one])
+  const archivedAt = base.createdAt
+  assert.equal(blueprintState(blueprint, [{ ...one, archivedAt }], kept).state, 'approved')
+  assert.equal(blueprintState(blueprint, [{ ...one, title: 'Changed', archivedAt }], kept).state, 'edited')
+})

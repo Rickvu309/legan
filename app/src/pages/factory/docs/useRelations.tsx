@@ -2,12 +2,11 @@ import type { Blueprint, Requirement } from '../../../../../shared/index.ts'
 import { Icon } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { blueprintState, type LinkedRequirement } from '../blueprints/state.ts'
-import { useRequirements } from '../blueprints/useRequirements.ts'
 import { CustomerVoice, useCustomerVoice } from '../feedback/CustomerVoice.tsx'
 import { MODULES } from '../frame/modules.ts'
 import type { ModuleId } from '../frame/paths.ts'
 import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
-import { useRecords } from '../kit/useEdits.ts'
+import { useEvery, useRecords } from '../kit/useEdits.ts'
 import { latestState } from './latestState.ts'
 import type { Relation, RelationGroup } from './Relations.tsx'
 import { byUrgency } from './urgency.ts'
@@ -50,7 +49,7 @@ function useThemes(project: string, requirements: readonly string[]): RelationGr
 
 export function useRequirementRelations(requirement: Requirement): RelationGroup[] {
   const { id, project } = requirement
-  const requirements = useRequirements(project)
+  const requirements = useEvery('requirements', project)
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
   const blueprints = useRecords('blueprints', project).filter(one => one.requirements.includes(id))
   const orders = useWorkOrders(project, pins => pins.requirements.some(pin => pin.id === id))

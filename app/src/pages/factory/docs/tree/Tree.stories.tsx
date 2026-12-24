@@ -170,7 +170,7 @@ export const Attention: Story = {
   name: 'A blueprint that waits for a person says so, and one that is approved shows only its state',
   play: async ({ canvasElement }) => {
     const tree = await treeIn(canvasElement, 'Blueprints')
-    const waits = await tree.findByRole('treeitem', { name: /, Waiting for your approval$/ })
+    const waits = await tree.findByRole('treeitem', { name: /, Draft, waiting for your approval$/ })
     await expect(waits.querySelector('.tree-status')).toBeVisible()
     const approved = tree.getByRole('treeitem', { name: /, Approved/ })
     await expect(approved.querySelector('.tree-state')).toBeVisible()

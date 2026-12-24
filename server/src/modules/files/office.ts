@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import yauzl from 'yauzl'
-import { cleanText, type TextLine } from './text.ts'
+import { TEXT_LIMITS, cleanText, type TextLine } from './text.ts'
 
 export const ZIP_LIMITS = { entries: 5000, entryBytes: 64 * 1024 * 1024, totalBytes: 192 * 1024 * 1024 }
 
@@ -191,13 +191,95 @@ function sharedStrings(xml: string): string[] {
   return out
 }
 
-function sheetRows(xml: string, shared: string[]): Array<{ row: number; cells: string[] }> {
-  const rows: Array<{ row: number; cells: string[] }> = []
-  let row: { row: number; cells: string[] } | null = null
-  let cellType = ''
+type Shown = { date: boolean; clock: boolean }
+type Workbook = { shared: string[]; formats: (Shown | null)[]; from1904: boolean }
+type SheetRow = { row: number; cells: Map<number, string>; last: number }
+
+const LAST_COLUMN = 16_384
+const DAY_SECONDS = 86_400
+const DATE: Shown = { date: true, clock: false }
+const CLOCK: Shown = { date: false, clock: true }
+const BUILT_IN_FORMATS = new Map<number, Shown>([
+  ...[14, 15, 16, 17, 27, 28, 29, 30, 31, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58].map((id): [number, Shown] => [id, DATE]),
+  ...[18, 19, 20, 21, 32, 33].map((id): [number, Shown] => [id, CLOCK]),
+  [22, { date: true, clock: true }],
+])
+
+function shownBy(formatCode: string): Shown | null {
+  const code = (formatCode.replace(/"[^"]*"|[\\_*]./gsu, '').split(';')[0] ?? '').toLowerCase()
+  if (/\[(?:h+|m+|s+)\]/.test(code)) return null
+  const fields = code.replace(/\[[^\]]*\]|am\/pm|a\/p/g, '').replace(/s\.0+/g, 's')
+  if (/[#?0]/.test(fields)) return null
+  const clock = fields.includes('h')
+  const date = /[yd]|mmm/.test(fields) || (fields.includes('m') && !clock && !fields.includes('s'))
+  return date || clock ? { date, clock } : null
+}
+
+function cellFormats(xml: string): (Shown | null)[] {
+  const custom = new Map<number, Shown | null>()
+  const formats: (Shown | null)[] = []
+  let inCells = false
+  for (const token of tokens(xml)) {
+    if ('text' in token) continue
+    if (token.tag === 'cellXfs') inCells = !token.close && !token.selfClose
+    else if (token.close) continue
+    else if (token.tag === 'numFmt') custom.set(Number(attr(token.attrs, 'numFmtId')), shownBy(attr(token.attrs, 'formatCode') ?? ''))
+    else if (inCells && token.tag === 'xf') {
+      const id = Number(attr(token.attrs, 'numFmtId') ?? 0)
+      formats.push(custom.get(id) ?? (custom.has(id) ? null : BUILT_IN_FORMATS.get(id) ?? null))
+    }
+  }
+  return formats
+}
+
+function startsIn1904(xml: string): boolean {
+  for (const token of tokens(xml)) if (!('text' in token) && token.tag === 'workbookPr' && !token.close) return ['1', 'true'].includes(attr(token.attrs, 'date1904') ?? '')
+  return false
+}
+
+function calendarDay(day: number, from1904: boolean): string {
+  if (!from1904 && day === 60) return '1900-02-29'
+  const epoch = from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, day < 60 ? 31 : 30)
+  return new Date(epoch + day * DAY_SECONDS * 1000).toISOString().slice(0, 10)
+}
+
+function moment(value: string, shown: Shown, from1904: boolean): string {
+  const serial = Number(value)
+  if (!(serial >= 0 && serial <= (from1904 ? 2_957_003 : 2_958_465))) return value
+  const seconds = Math.round(serial * DAY_SECONDS)
+  const day = Math.floor(seconds / DAY_SECONDS)
+  const hasDay = shown.date && (from1904 || day >= 1)
+  if (!hasDay && !shown.clock) return value
+  const time = new Date((seconds % DAY_SECONDS) * 1000).toISOString().slice(11, seconds % 60 ? 19 : 16)
+  return [hasDay && calendarDay(day, from1904), shown.clock && time].filter(Boolean).join(' ')
+}
+
+function cellText(value: string, type: string, style: number, { shared, formats, from1904 }: Workbook): string {
+  if (!value.trim()) return ''
+  if (type === 's') return shared[Number(value)] ?? ''
+  if (type === 'b') return value === '1' ? 'TRUE' : 'FALSE'
+  if (type === 'd') return value.replace(/T00:00(?::00(?:\.0+)?)?Z?$/, '').replace('T', ' ')
+  const shown = type === 'n' ? formats[style] : null
+  return shown ? moment(value, shown, from1904) : value
+}
+
+function columnOf(reference: string | undefined): number | null {
+  const letters = /^([A-Z]{1,3})\d+$/.exec(reference ?? '')?.[1]
+  if (!letters) return null
+  const column = [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0)
+  return column <= LAST_COLUMN ? column : null
+}
+
+function sheetRows(xml: string, book: Workbook, room: { chars: number; lines: number }): SheetRow[] {
+  const rows: SheetRow[] = []
+  let row: SheetRow | null = null
+  let column = 0
+  let type = ''
+  let style = 0
   let value: string | null = null
   let capture = false
   let rowCount = 0
+  let chars = 0
   for (const token of tokens(xml)) {
     if ('text' in token) {
       if (capture && value !== null) value += token.text
@@ -206,19 +288,27 @@ function sheetRows(xml: string, shared: string[]): Array<{ row: number; cells: s
     if (token.tag === 'row') {
       if (!token.close) {
         rowCount = Number(attr(token.attrs, 'r') ?? rowCount + 1)
-        row = { row: rowCount, cells: [] }
+        row = { row: rowCount, cells: new Map(), last: 0 }
+        column = 0
         if (token.selfClose) row = null
       } else if (row) {
-        rows.push(row)
+        if (row.last) rows.push(row)
+        if (chars > room.chars || rows.length > room.lines) return rows
         row = null
       }
     } else if (token.tag === 'c') {
       if (!token.close) {
-        cellType = attr(token.attrs, 't') ?? 'n'
+        column = columnOf(attr(token.attrs, 'r')) ?? column + 1
+        type = attr(token.attrs, 't') ?? 'n'
+        style = Number(attr(token.attrs, 's') ?? 0)
         value = token.selfClose ? null : ''
       } else if (row && value !== null) {
-        const cell = cellType === 's' ? (shared[Number(value)] ?? '') : cellType === 'b' ? (value === '1' ? 'TRUE' : 'FALSE') : value
-        row.cells.push(cell)
+        const text = cleanText(cellText(value, type, style, book)).replaceAll('\t', ' ')
+        if (text) {
+          row.cells.set(column, text)
+          chars += text.length
+          row.last = Math.max(row.last, column)
+        }
         value = null
       }
     } else if (token.tag === 'v' || token.tag === 't') {
@@ -231,12 +321,31 @@ function sheetRows(xml: string, shared: string[]): Array<{ row: number; cells: s
 export async function xlsxLines(bytes: Uint8Array): Promise<TextLine[]> {
   const zip = await openZip(bytes)
   if (!zip.has('xl/workbook.xml')) throw new Error('xlsx_missing_workbook')
-  const shared = zip.has('xl/sharedStrings.xml') ? sharedStrings(await zip.read('xl/sharedStrings.xml')) : []
+  const book: Workbook = {
+    shared: zip.has('xl/sharedStrings.xml') ? sharedStrings(await zip.read('xl/sharedStrings.xml')) : [],
+    formats: zip.has('xl/styles.xml') ? cellFormats(await zip.read('xl/styles.xml')) : [],
+    from1904: startsIn1904(await zip.read('xl/workbook.xml')),
+  }
   const sheets = await orderedParts(zip, 'xl/workbook.xml', 'sheets', 'sheet', /^xl\/worksheets\/sheet\d+\.xml$/)
   const lines: TextLine[] = []
+  let chars = 0
   for (const [index, { part, name }] of sheets.entries()) {
     const sheet = name ?? `Sheet${index + 1}`
-    for (const { row, cells } of sheetRows(await zip.read(part), shared)) lines.push({ text: cells.map(cleanText).filter(Boolean).join('\t'), sheet, row })
+    const rows = sheetRows(await zip.read(part), book, { chars: TEXT_LIMITS.chars - chars, lines: TEXT_LIMITS.lines - lines.length })
+    const filled = new Set<number>()
+    for (const { cells } of rows) for (const column of cells.keys()) filled.add(column)
+    const used = [...filled].toSorted((a, b) => a - b)
+    for (const { row, cells, last } of rows) {
+      let text = ''
+      for (const column of used) {
+        if (column > last) break
+        text += cells.get(column) ?? ''
+        if (column < last) text += '\t'
+      }
+      lines.push({ text, sheet, row })
+      chars += text.length
+      if (chars > TEXT_LIMITS.chars || lines.length > TEXT_LIMITS.lines) return lines
+    }
   }
   return lines
 }

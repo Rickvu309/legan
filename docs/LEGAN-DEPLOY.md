@@ -6,7 +6,7 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 
 | Fact | Value |
 | --- | --- |
-| Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; run `node ci/ops.mjs backup`) |
+| Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; a timer runs `node ci/ops.mjs backup`, see section 4) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
 | Cloudflare Worker | `legan-web` on `legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
@@ -127,7 +127,27 @@ Run `node ci/ops.mjs rollback --to <commit>`. Rollbacks fail closed if a destruc
 
 ## 4. Back up and restore
 
-Run `node ci/ops.mjs backup db` and `node ci/ops.mjs drill` (Railway Hobby has no automatic backups).
+Railway Hobby has no automatic backups. A timer on the build computer copies the files and the database into `~/legan-backups` every day, readable only by its owner. Run `node ci/ops.mjs backup check` before every release: it prints the age of the newest copy of each and fails when one is missing or older than two days. Nothing else tells you about a missed copy.
+
+- A copy gets its final name only when every file or the whole dump matches its hash. A failed one keeps `.partial` or `.mismatch` in its name, never counts as the newest, and goes after 7 days.
+- Each run first deletes every copy older than 30 days, also when the new copy then fails. The database volume keeps the newest 7 dumps, none older than 30 days. While no run happens at all, nothing is deleted.
+- Raw mail (`channels/email/`) is not copied. What a mail became is in the database and the account's files.
+- By hand: `node ci/ops.mjs backup db`, `node ci/ops.mjs backup files`, `node ci/ops.mjs backup check <files folder>` (every hash of one copy) and `node ci/ops.mjs drill`.
+
+### 4.1 Install the timer
+
+The units are in `ci/ops/timer/`. They run from a checkout of their own, so no other work changes what they run.
+
+1. `git clone https://github.com/rickvu309/legan ~/legan-ops`
+2. In `~/legan-ops`: `railway link --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production`. The computer must be signed in to Railway.
+3. Tell the timer where `node` 24 and `railway` are: `mkdir -p ~/.config/legan && echo "PATH=$(dirname "$(command -v node)"):$(dirname "$(command -v railway)"):/usr/bin:/bin" > ~/.config/legan/backup.env`. Run it in a shell where `command -v` finds both.
+4. `mkdir -p ~/.config/systemd/user && cp ~/legan-ops/ci/ops/timer/legan-backup@.* ~/.config/systemd/user/ && systemctl --user daemon-reload`
+5. Dry run, before any timer is on: `systemctl --user start legan-backup@db.service && systemctl --user start legan-backup@files.service`, then `node ci/ops.mjs backup check`. The first run deletes local copies older than 30 days.
+6. Turn it on: `systemctl --user enable --now legan-backup@db.timer legan-backup@files.timer`. The timers run only while the computer is on; `loginctl enable-linger` keeps them running after a logout. A missed run starts when the computer is back.
+
+See that it ran: `systemctl --user list-timers 'legan-backup@*'` and `journalctl --user -u 'legan-backup@*' --since yesterday`. The log holds counts, sizes and hashes, no names of files.
+
+Way back: `systemctl --user disable --now legan-backup@db.timer legan-backup@files.timer`. The copies stay, and nothing deletes them by age from then on. When `ci/ops/backup.mjs`, `ci/ops/data/` or `.railway/pg-backup.sh` changes on `main`, run `git -C ~/legan-ops pull --ff-only`; when a unit changes, repeat step 4.
 
 ### 4.4 Restore the database
 

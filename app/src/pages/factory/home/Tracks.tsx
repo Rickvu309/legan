@@ -1,14 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { Button, Icon } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
-import type { BlueprintState } from '../blueprints/state.ts'
 import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
 import { recordPath } from '../kit/kinds.ts'
 import type { Track } from './home.ts'
 
 const SHOWN = 6
 
-const blueprintWords = ({ state, blocked }: BlueprintState): string => state === 'approved' ? 'Approved' : blocked ? state === 'draft' ? 'Draft' : 'Edited' : 'Needs approval'
+const BLUEPRINT = { draft: 'Draft', approved: 'Approved', edited: 'Edited' }
 
 export function Tracks({ tracks }: { tracks: readonly Track[] }) {
   const [all, setAll] = useState(false)
@@ -32,7 +31,7 @@ function TrackRow({ track: { requirement, blueprint, orders, pull } }: { track: 
     <div role="row" className="fac-track">
       <Cell to={recordPath('requirement', requirement.key)} about={requirement.key} first>{requirement.title || 'Untitled'}</Cell>
       <Cell to={blueprint && recordPath('blueprint', blueprint.record.key)} column="Blueprint" none="No blueprint yet" about={blueprint?.record.title}
-        mark={blueprint && <SpecMark state={blueprint.state.state} />}>{blueprint && blueprintWords(blueprint.state)}</Cell>
+        mark={blueprint && <SpecMark state={blueprint.state.state} />}>{blueprint && BLUEPRINT[blueprint.state.state]}</Cell>
       <Cell to={orders && recordPath('workOrder', orders.lead.key)} column="Work orders" none="No work orders yet" about={orders && (orders.all > 1 ? `${orders.lead.title}: ${stage!.words}` : orders.lead.title)}
         mark={orders && <StageMark stage={orders.lead.stage} latestAttempt={orders.latest} />}>{orders ? orders.all > 1 ? `${orders.delivered} of ${orders.all} delivered` : stage!.words : null}</Cell>
       <Cell to={pull?.request.url ?? null} out column="Pull request" none="No pull request yet" about={pull?.request.title}

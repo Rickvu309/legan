@@ -1,14 +1,19 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { chmod, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { chmod, mkdir, rename, rm, stat } from 'node:fs/promises'
+import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { CHANNEL_FILE, bytes, checkCopy, copyRoot, manifestPath, ownerOnly, readManifest, sha256, sizeOf, stamp, walk, writeManifest } from './data/files.mjs'
+import { bytes, checkCopy, copyRoot, manifestPath, newestCopies, ownerOnly, pruneCopies, readManifest, sha256, sizeOf, stamp, walk, writeManifest } from './data/files.mjs'
 import { MINUTE, downloadArgs, failure, railway, sshArgs } from './data/railway.mjs'
 import { UsageError, backupsFolder, guarded } from './data/report.mjs'
 
-export const summary = 'backup db | files | check <folder>: copy the live database or files to this computer and prove the copy'
+export const summary = 'backup db | files | check [<folder>]: copy the live database or files to this computer, prove a copy, or show how old the newest are'
 
 const ROOT = resolve(import.meta.dirname, '../..')
+const KEEP_DAYS = 30
+const LEFTOVER_DAYS = 7
+const FRESH_DAYS = 2
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
 const BACKUP_LINE = /^backup \/legan-backups\/(legan-\d{8}T\d{6}Z\.dump) sha256 ([0-9a-f]{64}) bytes (\d+)$/
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 const ROWS_SCRIPT = `set -eu
@@ -34,23 +39,27 @@ export async function run(argv, io) {
   const env = io.env
   if (what === 'db' && !rest.length) return guarded(io, values.json, report => backupDb(report, env, backupsFolder(io, values.out), values))
   if (what === 'files' && !rest.length) return guarded(io, values.json, report => backupFiles(report, env, backupsFolder(io, values.out), values))
+  if (what === 'check' && !rest.length) return guarded(io, values.json, report => checkAge(report, backupsFolder(io, values.out)))
   if (what === 'check' && rest.length === 1) return guarded(io, values.json, report => checkFolder(report, resolve(io.cwd, rest[0])))
   return usage(io)
 }
 
 function usage(io) {
   io.err('Usage: node ci/ops.mjs backup db|files [--out <folder>] [--json]')
-  io.err('       node ci/ops.mjs backup check <files folder> [--json]')
+  io.err('       node ci/ops.mjs backup check [<files folder>] [--out <folder>] [--json]')
   return 2
 }
 
-async function privateFolder(folder) {
-  await mkdir(folder, { recursive: true, mode: 0o700 })
-  await chmod(folder, 0o700)
+async function openBackups(report, out) {
+  await mkdir(out, { recursive: true, mode: 0o700 })
+  await chmod(out, 0o700)
+  const now = Date.now()
+  const deleted = await pruneCopies(out, { complete: now - KEEP_DAYS * DAY, leftover: now - LEFTOVER_DAYS * DAY })
+  if (deleted) report.step('ok', 'deleted', `${deleted} ${deleted === 1 ? 'copy' : 'copies'} older than ${KEEP_DAYS} days or unfinished for ${LEFTOVER_DAYS}`)
 }
 
 export async function backupDb(report, env, out, options) {
-  await privateFolder(out)
+  await openBackups(report, out)
   const dumped = await railway(sshArgs(options.service, readFileSync(join(ROOT, '.railway/pg-backup.sh'), 'utf8')), { env, timeoutMs: 10 * MINUTE })
   if (dumped.code !== 0 || dumped.timedOut) {
     report.step('failed', 'dump', failure(`railway ssh --service ${options.service}`, dumped, 10))
@@ -92,20 +101,15 @@ export function parseRows(stdout) {
   for (const raw of stdout.split('\n')) {
     const line = raw.trim()
     const row = /^row (\S+) (\S+) ([0-9a-f]{64}) (\d+)$/.exec(line)
-    if (row && ID.test(row[1]) && ID.test(row[2])) rows.push({ id: row[2], key: `${row[1]}/${row[2]}`, sha256: row[3], size: Number(row[4]) })
+    if (row && ID.test(row[1]) && ID.test(row[2])) rows.push({ account: row[1], id: row[2], key: `${row[1]}/${row[2]}`, sha256: row[3], size: Number(row[4]) })
     const count = /^total (\d+)$/.exec(line)
     if (count) total = Number(count[1])
   }
   return { rows, total }
 }
 
-async function layoutOf(folder) {
-  const entries = await readdir(folder, { withFileTypes: true })
-  return entries.length === 1 && entries[0].name === 'files' && entries[0].isDirectory() ? 'files' : '.'
-}
-
 export async function backupFiles(report, env, out, options) {
-  await privateFolder(out)
+  await openBackups(report, out)
   const queried = await railway(sshArgs(options.service, ROWS_SCRIPT), { env, timeoutMs: 5 * MINUTE })
   const { rows, total } = parseRows(queried.stdout)
   if (queried.code !== 0 || queried.timedOut || total === null || total !== rows.length) {
@@ -115,58 +119,64 @@ export async function backupFiles(report, env, out, options) {
   }
   report.step('ok', 'rows', `${rows.length} rows in files_files, read with a read-only query`)
   const folder = join(out, `files-${stamp()}`)
-  const fetched = await railway(downloadArgs(options['files-volume'], '/files', folder), { env, timeoutMs: 60 * MINUTE })
-  if (fetched.code !== 0 || fetched.timedOut || !existsSync(folder)) {
-    report.step('failed', 'download', failure('railway volume files download', fetched, 60))
-    if (existsSync(folder)) await ownerOnly(folder)
-    return report.finish(1, 'The files folder was not copied.')
+  const partial = `${folder}.partial`
+  await mkdir(partial, { mode: 0o700 })
+  for (const account of new Set(rows.map(row => row.account))) {
+    const target = join(partial, account)
+    const fetched = await railway(downloadArgs(options['files-volume'], `/files/${account}`, target), { env, timeoutMs: 60 * MINUTE })
+    if (fetched.code !== 0 || fetched.timedOut || !existsSync(target)) {
+      await rm(partial, { recursive: true, force: true })
+      report.step('failed', 'download', failure('railway volume files download', fetched, 60))
+      return report.finish(1, 'The files were not copied.')
+    }
   }
-  await ownerOnly(folder)
-  const root = await layoutOf(folder)
-  const base = copyRoot(folder, { root })
-  const present = new Set(await walk(base))
+  await ownerOnly(partial)
+  const present = new Set(await walk(partial))
   const counts = { rows: rows.length, matched: 0, missing: 0, wrong: 0 }
   for (const row of rows) {
-    if (!present.has(row.key)) {
+    if (!present.delete(row.key)) {
       counts.missing++
       continue
     }
-    present.delete(row.key)
-    const got = await sha256(join(base, row.key))
+    const got = await sha256(join(partial, row.key))
     if (got.sha256 === row.sha256 && got.size === row.size) counts.matched++
     else counts.wrong++
   }
   const extra = []
-  const folders = new Map()
-  for (const key of present) {
-    const got = await sha256(join(base, key))
-    const named = CHANNEL_FILE.exec(key)
-    const where = dirname(key)
-    const tally = folders.get(where) ?? { files: 0, named: 0, nameMatches: 0 }
-    tally.files++
-    if (named) {
-      tally.named++
-      if (named[1] === got.sha256) tally.nameMatches++
-    }
-    folders.set(where, tally)
-    extra.push({ key, sha256: got.sha256, size: got.size })
-  }
-  const rowStatus = counts.missing || counts.wrong ? 'failed' : 'ok'
-  report.step(rowStatus, 'compare', `${counts.rows} rows, ${counts.matched} matched hash and size, ${counts.missing} missing, ${counts.wrong} wrong`)
-  let badNames = 0
-  for (const [where, tally] of [...folders].sort(([a], [b]) => a.localeCompare(b))) {
-    const named = tally.named ? `, ${tally.nameMatches} of ${tally.named} match the hash in their name` : ''
-    badNames += tally.named - tally.nameMatches
-    report.step(tally.named > tally.nameMatches ? 'failed' : 'ok', 'no row', `${tally.files} file${tally.files === 1 ? '' : 's'} in ${where}${named}`)
-  }
+  for (const key of present) extra.push({ key, ...await sha256(join(partial, key)) })
+  const failed = counts.missing || counts.wrong
+  report.step(failed ? 'failed' : 'ok', 'compare', `${counts.rows} rows, ${counts.matched} matched hash and size, ${counts.missing} missing, ${counts.wrong} wrong`)
+  if (extra.length) report.step('ok', 'no row', `${extra.length} file${extra.length === 1 ? '' : 's'} without a row`)
+  const size = await sizeOf(partial)
+  const result = { ...counts, withoutRow: extra.length, path: failed ? partial : folder, bytes: size }
+  const line = `files copy ${basename(result.path)}: ${counts.rows} rows, ${counts.matched} matched, ${counts.missing} missing, ${counts.wrong} wrong`
+  if (failed) return report.finish(1, `${line}. The copy is incomplete and does not count.`, result)
   const entries = [...rows.map(row => ({ id: row.id, key: row.key, sha256: row.sha256, size: row.size })), ...extra]
-  await writeManifest(folder, { version: 1, createdAt: new Date().toISOString(), root, rows: rows.length, entries })
-  const size = await sizeOf(folder)
-  report.step('ok', 'saved', `${folder}, ${present.size + counts.matched + counts.wrong} files, ${bytes(size)}, readable only by you; manifest ${basename(manifestPath(folder))}`)
-  const extraLine = extra.length ? `, ${extra.length} without a row (${[...folders.keys()].sort().join(', ')})` : ', 0 without a row'
-  const line = `files copy ${basename(folder)}: ${counts.rows} rows, ${counts.matched} matched, ${counts.missing} missing, ${counts.wrong} wrong${extraLine}`
-  const failed = counts.missing || counts.wrong || badNames
-  return report.finish(failed ? 1 : 0, failed ? `${line}. The copy is incomplete.` : line, { ...counts, withoutRow: extra.length, path: folder, bytes: size })
+  await writeManifest(folder, { version: 1, createdAt: new Date().toISOString(), root: '.', rows: rows.length, entries })
+  await rename(partial, folder)
+  report.step('ok', 'saved', `${folder}, ${entries.length} files, ${bytes(size)}, readable only by you; manifest ${basename(manifestPath(folder))}`)
+  return report.finish(0, line, result)
+}
+
+async function checkAge(report, out) {
+  const newest = await newestCopies(out)
+  const said = []
+  let bad = false
+  for (const [step, what, copy] of [['files', 'files copy', newest.files], ['db', 'database dump', newest.dump]]) {
+    if (!copy) {
+      bad = true
+      report.step('failed', step, `no copy in ${out}`)
+      said.push(`no ${what}`)
+      continue
+    }
+    const age = Date.now() - copy.at
+    const hours = Math.floor(age / HOUR)
+    const old = age > FRESH_DAYS * DAY
+    bad ||= old
+    report.step(old ? 'failed' : 'ok', step, `${copy.name}, ${hours} hours old${old ? `, older than ${FRESH_DAYS} days` : ''}`)
+    said.push(`newest ${what} ${hours} hours old`)
+  }
+  return report.finish(bad ? 1 : 0, said.join(', '), { files: newest.files, dump: newest.dump })
 }
 
 export async function checkFolder(report, folder) {
