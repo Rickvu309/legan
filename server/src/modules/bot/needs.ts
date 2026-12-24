@@ -12,7 +12,7 @@ const GROUPS: ReadonlyArray<{ heading: string; reasons: ReadonlyArray<Need['reas
 ]
 const MOST_SHOWN = 8
 
-function nowLines(needs: readonly Need[]): Array<{ heading: string; lines: string[] }> {
+export function nowLines(needs: readonly Need[]): Array<{ heading: string; lines: string[] }> {
   return GROUPS.flatMap(({ heading, reasons }) => {
     const lines = needs.filter(need => reasons.includes(need.reason)).map(need => {
       const step = short(safeTitle(need.step), 80)
