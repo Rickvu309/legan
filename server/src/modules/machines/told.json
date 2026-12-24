@@ -25,7 +25,8 @@
       "proxy": "You share this computer's accounts",
       "sources": "An AI address of your own is saved",
       "sourcesHeld": "Only that there is one",
-      "network": "Whether Tailscale works on the computer"
+      "network": "Whether Tailscale works on the computer",
+      "checking": "that it is still running"
     }
   },
   "network.ts networkSchema": {
@@ -35,7 +36,15 @@
       "keyExpiresAt": "when its Tailscale key expires",
       "blocksIncoming": "whether it blocks incoming connections",
       "mark": "a scrambled mark of your Tailscale network",
-      "sharing": "whether it shares its accounts"
+      "sharing": "whether it shares its accounts",
+      "addresses": "whether it is on that computer or on another of your devices"
+    }
+  },
+  "addresses.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "check": "what the check found",
+      "result": "what the check found"
     }
   },
   "poll.ts agentSchema": {

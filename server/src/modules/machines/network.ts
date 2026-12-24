@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import type { NetworkFacts, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
+import type { HubJoinState, HubRefusalReason, NetworkFacts, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
 import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import { LEGAN } from './availability.ts'
 import { freshness } from './freshness.ts'
@@ -16,7 +16,8 @@ const networkSchema: z.ZodType<NetworkFacts> = z.object({
   blocksIncoming: z.boolean().nullable().catch(null),
   mark: z.string().regex(/^[0-9a-f]{64}$/).nullable().catch(null),
   sharing: z.boolean(),
-})
+  addresses: z.array(z.object({ id: z.string().regex(/^[a-z0-9_-]{4,40}$/i), rev: z.number().int().min(1), on: z.enum(['this', 'device', 'none', 'unknown', 'network']), open: z.boolean().nullable() })).max(20).optional().catch(undefined),
+}).transform(({ addresses, ...facts }) => ({ ...facts, ...(addresses?.length && { addresses }) }))
 
 export function readableNetwork(value: unknown): NetworkFacts | null {
   const read = networkSchema.safeParse(value)
@@ -51,16 +52,22 @@ function tailscaleReason({ name, version, facts }: Side, now: Date): Found | nul
   return null
 }
 
-const computerReasons: ((side: Side, now: Date) => Found | null)[] = [
+type ReasonOf = (side: Side, now: Date) => Found | null
+
+const offlineReason: ReasonOf = ({ name, lastSeenAt }, now) =>
+  freshness(lastSeenAt, now).status === 'offline' ? { reason: 'offline', text: `${name} is offline. Turn it on and check that it’s connected to the internet.` } : null
+
+const blockedReason: ReasonOf = ({ name, facts }) => (facts?.blocksIncoming ? { reason: 'blocks_incoming', text: `${name} blocks incoming connections. Allow them in Tailscale there.` } : null)
+
+const computerReasons: ReasonOf[] = [
   ({ name, os }) => (/^windows\b/i.test(os) ? { reason: 'windows', text: `${name} runs Windows, and builds need macOS or Linux.` } : null),
-  ({ name, lastSeenAt }, now) => (freshness(lastSeenAt, now).status === 'offline' ? { reason: 'offline', text: `${name} is offline. Turn it on and check that it’s connected to the internet.` } : null),
+  offlineReason,
   ({ name, paused }) => (paused ? { reason: 'paused', text: `${name} is paused, so it takes no new work. Resume it on its page.` } : null),
   tailscaleReason,
 ]
 
 function lendingReason({ name, facts, address, accounts }: Side): Found | null {
-  if (facts?.blocksIncoming) return { reason: 'blocks_incoming', text: `${name} blocks incoming connections. Allow them in Tailscale there.` }
-  if (!facts?.sharing) return { reason: 'sharing_off', text: `${name} doesn’t share its accounts. Run ${LEGAN} proxy on there.` }
+  if (!facts?.sharing) return { reason: 'sharing_off', text: `${name} doesn’t share its accounts. On ${name}, run ${LEGAN} proxy on.` }
   if (!address) return { reason: 'no_address', text: `${name} shares its accounts, but Legan isn’t reachable on its Tailscale address yet. Restart Legan there if this stays.` }
   if (!accounts) return { reason: 'no_account', text: `No account on ${name} can be used now. Check its accounts on its page.` }
   return null
@@ -76,28 +83,58 @@ function expiryWarning(sides: readonly Side[], now: Date): string | null {
   return `${soonest.name}’s Tailscale key expires ${days < 1 ? 'in less than a day' : days === 1 ? 'in 1 day' : `in ${days} days`}.`
 }
 
-export function reachOf(own: Side, other: Side, open: boolean, now: Date): Verdict {
-  if (!open) return { reason: 'not_open', on: null, text: 'Building isn’t open for your account yet.', warning: null }
-  for (const reasonOf of computerReasons) {
+const notOpen = (text: string): Verdict => ({ reason: 'not_open', on: null, text, warning: null })
+
+function firstReason(reasons: readonly ReasonOf[], own: Side, other: Side, now: Date): Verdict | null {
+  for (const reasonOf of reasons) {
     for (const [on, side] of [['this', own], ['other', other]] as const) {
       const found = reasonOf(side, now)
       if (found) return { ...found, on, warning: null }
     }
   }
-  const lending = lendingReason(other)
-  if (lending) return { ...lending, on: 'other', warning: null }
+  return null
+}
+
+function twoNetworks(own: Side, other: Side): Verdict | null {
   const [mine, theirs] = [own.facts?.mark, other.facts?.mark]
-  if (mine && theirs && mine !== theirs) {
-    return { reason: 'two_networks', on: 'both', text: `${own.name} and ${other.name} are on two different Tailscale networks. It works only if ${other.name} is shared with the network of ${own.name}.`, warning: null }
-  }
-  return { reason: null, on: null, text: `${own.name} can use the accounts on ${other.name}, as far as Legan knows.`, warning: expiryWarning([own, other], now) }
+  if (!mine || !theirs || mine === theirs) return null
+  return { reason: 'two_networks', on: 'both', text: `${own.name} and ${other.name} are on two different Tailscale networks. It works only if ${other.name} is shared with the network of ${own.name}.`, warning: null }
+}
+
+const onOther = (found: Found | null): Verdict | null => found && { ...found, on: 'other', warning: null }
+
+export type HubJoin = { state: HubJoinState; refusal: HubRefusalReason | null; answering: boolean; accounts: boolean }
+
+function hubReason(caller: string, holder: string, { state, refusal, answering, accounts }: HubJoin): Found | null {
+  if (!answering) return { reason: 'hub_off', text: `The hub on ${holder} is off, or its service doesn’t run. On ${holder}, run ${LEGAN} hub on.` }
+  if (refusal === 'removed_on_hub') return { reason: 'hub_removed', text: `${caller} was removed on the hub on ${holder}. Choose Try again on the hub’s page to make a new key.` }
+  if (refusal) return { reason: 'hub_refused', text: `${caller} and the hub on ${holder} didn’t accept each other. The hub’s page says why. Choose Try again there after you fix it.` }
+  if (state !== 'joined') return { reason: 'hub_waiting', text: `${caller} has asked to use the hub on ${holder}. Both computers still have to check each other.` }
+  if (!accounts) return { reason: 'hub_no_account', text: `The hub on ${holder} has no account that is on. Add one there, or turn one on.` }
+  return null
+}
+
+export function hubReachOf(own: Side, holder: Side, join: HubJoin, open: boolean, now: Date): Verdict {
+  if (!open) return notOpen('Hubs aren’t open for your account yet.')
+  return firstReason([offlineReason, tailscaleReason], own, holder, now)
+    ?? onOther(blockedReason(holder, now) ?? hubReason(own.name, holder.name, join))
+    ?? twoNetworks(own, holder)
+    ?? { reason: null, on: null, text: `${own.name} can use the hub on ${holder.name}, as far as Legan knows.`, warning: expiryWarning([own, holder], now) }
+}
+
+export function reachOf(own: Side, other: Side, open: boolean, now: Date): Verdict {
+  if (!open) return notOpen('Building isn’t open for your account yet.')
+  const reason = firstReason(computerReasons, own, other, now) ?? onOther(blockedReason(other, now) ?? lendingReason(other)) ?? twoNetworks(own, other)
+  return reason ?? { reason: null, on: null, text: `${own.name} can use the accounts on ${other.name}, as far as Legan knows.`, warning: expiryWarning([own, other], now) }
 }
 
 type Row = { id: MachineId; owner: AccountId; name: string; os: string; last_seen_at: Date | null; paused: boolean; runner_version: string | null; address: boolean; accounts: boolean; facts: NetworkFacts | null }
 
 const sideOf = (row: Row): Side => ({ name: row.name, os: row.os, lastSeenAt: row.last_seen_at, paused: row.paused, version: row.runner_version, address: row.address, accounts: row.accounts, facts: row.facts })
 
-export function createNetworks({ platform, requireAccount, mayBuild }: PartContext): Part {
+type JoinRow = HubJoin & { hub: MachineId }
+
+export function createNetworks({ platform, requireAccount, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean): Part {
   const { db, clock } = platform
 
   async function others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> {
@@ -113,14 +150,26 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
     const own = rows.find(row => row.id === machineId)
     if (!own) return null
     const open = (await mayBuild(tx, accountId)) === null
+    const { rows: [join] } = await tx.query<JoinRow>(
+      `select j.hub_id as hub, j.state, h.answering is true as answering,
+         coalesce(j.refusal, (select one->>'refused' from jsonb_array_elements(h.report->'callers') one where one->>'join' = j.id)) as refusal,
+         exists (select 1 from jsonb_array_elements(h.report->'accounts') one where one->>'on' = 'true') as accounts
+       from machines_hub_joins j left join machines_hubs h on h.machine_id = j.hub_id where j.caller_id = $1`,
+      [own.id],
+    )
+    const holder = rows.find(row => row.id === join?.hub)
+    const lineOf = (row: Row, verdict: Verdict): OtherComputer => ({ id: row.id, name: row.name, seenAt: row.last_seen_at?.toISOString() ?? null, ...verdict })
     return {
-      others: rows.filter(row => row !== own).map(row => ({ id: row.id, name: row.name, seenAt: row.last_seen_at?.toISOString() ?? null, ...reachOf(sideOf(own), sideOf(row), open, now) })),
+      others: rows.filter(row => row !== own).map(row => lineOf(row, reachOf(sideOf(own), sideOf(row), open, now))),
+      hub: join && holder ? lineOf(holder, hubReachOf(sideOf(own), sideOf(holder), join, hubsOpen(accountId), now)) : null,
     }
   }
 
   return {
-    async reported(tx, { machineId }, { network }) {
-      if (!network) return
+    async reported(tx, { machineId }, report) {
+      if (!report.network) return
+      const { addresses, ...facts } = report.network
+      const network: NetworkFacts = { ...facts, ...(platform.config.ownSources && addresses && { addresses }) }
       const { rows } = await tx.query<{ facts: NetworkFacts }>('select facts from machines_networks where machine_id = $1', [machineId])
       if (isDeepStrictEqual(rows[0]?.facts, network)) return
       await tx.query(

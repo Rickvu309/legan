@@ -11,7 +11,8 @@ export const REPORT = {
   github: { host: 'github.com', state: 'signed_in' },
   closes: true,
   looked: { mark: 1.5, agoMs: 20 },
-  network: { tailscale: 'needs_approval', keyExpiresAt: '2027-03-01T10:00:00.000Z', blocksIncoming: false, mark: 'd'.repeat(64), sharing: true },
+  network: { tailscale: 'needs_approval', keyExpiresAt: '2027-03-01T10:00:00.000Z', blocksIncoming: false, mark: 'd'.repeat(64), sharing: true, addresses: [{ id: 'src-0123456789abcdef', rev: 1, on: 'this', open: false }] },
+  checking: ['check_1'],
   running: ['run_1'],
   version: '0.2.60',
 }

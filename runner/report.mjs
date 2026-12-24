@@ -63,7 +63,8 @@ export const pollReport = record({}, {
   github: record({ host: exact(HOST), state: exact(WORD) }),
   closes: flag,
   looked: record({ mark: number, agoMs: number }),
-  network: record({ tailscale: exact(WORD), sharing: flag }, { keyExpiresAt: orNull(exact(DATE)), blocksIncoming: orNull(flag), mark: orNull(exact(HEX)) }),
+  network: record({ tailscale: exact(WORD), sharing: flag }, { keyExpiresAt: orNull(exact(DATE)), blocksIncoming: orNull(flag), mark: orNull(exact(HEX)), addresses: list(record({ id: exact(ID), rev: number, on: exact(WORD), open: orNull(flag) })) }),
+  checking: list(exact(ID)),
   running: list(exact(ID)),
   version: exact(VERSION),
 })
