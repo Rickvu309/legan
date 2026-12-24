@@ -3,7 +3,7 @@ import { Badge, Button, Callout as DsCallout, Card as DsCard, Cards as DsCards, 
 import { slugify } from './remark-outline.mjs'
 import { imageSize } from './image-size.mjs'
 import { useBuild } from '../context.ts'
-import { productFact, productRows } from './product-rows.mjs'
+import { isOpen, productFact, productRows } from './product-rows.mjs'
 import { STEPS } from '../products.mjs'
 
 export type Tone = 'neutral' | 'accent' | 'pending' | 'error'
@@ -74,6 +74,10 @@ export function Products() {
 export function Product({ of, part, show }: { of: string; part?: string; show: 'name' | 'line' | 'stage' | 'note' }) {
   const fact = productFact({ of, part, show })
   return show === 'stage' ? <Badge size="sm">{fact}</Badge> : <>{fact}</>
+}
+
+export function WhenOpen({ setting, children }: { setting: string; children?: ReactNode }) {
+  return isOpen(setting) ? <>{children}</> : null
 }
 
 export function ProductSteps() {
@@ -232,6 +236,7 @@ export const components = {
   Products,
   Product,
   ProductSteps,
+  WhenOpen,
   Kbd,
   Tabs,
   Tab,

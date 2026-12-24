@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm'
 import remarkFrontmatter from 'remark-frontmatter'
 import remarkStringify from 'remark-stringify'
 import { liftKitItems } from './remark-kit.mjs'
-import { productFact, productRows } from './product-rows.mjs'
+import { isOpen, productFact, productRows } from './product-rows.mjs'
 import { STEPS } from '../products.mjs'
 
 const TONE_LABELS = { neutral: 'Note', accent: 'Tip', pending: 'Caution', error: 'Warning' }
@@ -103,6 +103,9 @@ export const componentToMarkdown = {
   },
   Product(node) {
     return [text(productFact({ of: attribute(node, 'of'), part: attribute(node, 'part'), show: attribute(node, 'show') }))]
+  },
+  WhenOpen(node, children) {
+    return isOpen(attribute(node, 'setting')) ? children : []
   },
   ProductSteps() {
     return [{ type: 'list', ordered: true, start: 1, spread: false, children: STEPS.map(({ who, text: does }) => ({ type: 'listItem', spread: false, children: [paragraph(strong(who), text(' ' + does))] })) }]

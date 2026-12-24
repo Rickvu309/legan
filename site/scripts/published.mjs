@@ -1,4 +1,6 @@
-export const PUBLISHED = { legal: true, hub: true }
+import { ON_FOR_EVERYONE } from '../products.js'
+
+export const PUBLISHED = { legal: true, hub: true, sources: ON_FOR_EVERYONE.OWN_SOURCES }
 
 export const EVERYTHING = Object.fromEntries(Object.keys(PUBLISHED).map(name => [name, true]))
 

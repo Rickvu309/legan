@@ -64,7 +64,7 @@ function Line({ name, seenAt, reason, text, warning }: OtherComputer) {
   const d = useDates()
   return (
     <SettingsRow className="pc-detail" icon={<Icon name="computer" size={ICON} />} label={name}
-      description={<>{text} {warning && `${warning} `}{seenAt ? <time dateTime={seenAt} title={d.full(seenAt)}>Last reported {recentText(seenAt) ?? d.when(seenAt)}.</time> : 'Never reported.'}</>}>
+      description={<>{text} {warning && `${warning} `}{seenAt ? <time dateTime={seenAt} title={d.full(seenAt)}>Last heard from {recentText(seenAt) ?? d.when(seenAt)}.</time> : 'Never heard from.'}</>}>
       <StateOf reason={reason} />
     </SettingsRow>
   )

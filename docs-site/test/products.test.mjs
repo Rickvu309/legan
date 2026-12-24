@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mdxToMarkdown } from '../src/mdx/markdown.mjs'
 import { productFact, productRows } from '../src/mdx/product-rows.mjs'
-import { PRODUCTS } from '../src/products.mjs'
+import { ON_FOR_EVERYONE, PRODUCTS } from '../src/products.mjs'
 
 const page = name => readFileSync(join(import.meta.dirname, '../content/docs', name + '.mdx'), 'utf8')
 const list = JSON.parse(readFileSync(join(import.meta.dirname, '../../server/src/platform/products.json'), 'utf8'))
@@ -76,4 +76,15 @@ test('the page on how the products fit is built from the steps in the product li
   const hub = products.flatMap(product => product.parts ?? []).find(part => part.key === 'hub')
   assert.match(markdown, new RegExp(`^\\| ${hub.name} +\\| ${hub.stage} +\\|`, 'm'))
   for (const { name, stage, note } of [...products, hub]) assert.ok(mdxToMarkdown(page('how-it-works/stages')).includes(`- ${name}: ${stage}${note ? ` ${note}` : ''}\n`), name)
+})
+
+test('a page says nothing of what is not open yet, and says it as soon as the list opens it', t => {
+  const was = ON_FOR_EVERYONE.OWN_SOURCES
+  t.after(() => { ON_FOR_EVERYONE.OWN_SOURCES = was })
+  const says = on => {
+    ON_FOR_EVERYONE.OWN_SOURCES = on
+    return mdxToMarkdown(page('your-computer/what-runs-where')).split('When you add an AI address to the computer').length - 1
+  }
+  assert.deepEqual([says(false), says(true)], [0, 1])
+  assert.throws(() => mdxToMarkdown('<WhenOpen setting="OWN_SOURCE">\n\nText.\n\n</WhenOpen>'), /does not say whether "OWN_SOURCE" is on/)
 })

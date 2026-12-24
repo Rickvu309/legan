@@ -2,7 +2,8 @@
   "site": "https://legan.app",
   "onForEveryone": {
     "BOT_THREAD": false,
-    "HUB": false
+    "HUB": false,
+    "OWN_SOURCES": false
   },
   "steps": [
     { "who": "You", "text": "ask: in the app, by email or by Telegram." },

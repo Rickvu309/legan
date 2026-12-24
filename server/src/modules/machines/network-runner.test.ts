@@ -19,7 +19,7 @@ const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 const SECRET = 'made-up-key-for-a-test'
 const PRIVATE = ['tOWNNETWORK', 'owner@example.com', 'kestrel-net', 'phone-of-tuan', '203.0.113.9', SECRET]
 
-test('two real runners and the real server give the right reason for sharing off, Tailscale stopped, two networks and Legan stopped, and check an address after a press', async t => {
+test('two real runners and the real server give the right reason for sharing off, Tailscale stopped, two networks, a hub that is off and Legan stopped, and check an address after a press', async t => {
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
@@ -30,7 +30,7 @@ test('two real runners and the real server give the right reason for sharing off
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, machines, probe], { loopbackProxies: true, ownSources: true })
+  const { app, platform } = await testApp([identity, workspace, machines, probe], { loopbackProxies: true, ownSources: true, hub: { mode: 'on' } })
   setPollHold(platform, 300)
   const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
   await once(server, 'listening')
@@ -64,7 +64,9 @@ test('two real runners and the real server give the right reason for sharing off
     const status = join(own, 'status.json')
     const claude = program('claude', `if (process.argv.includes('--version')) console.log('2.1.347 (Claude Code)')
 else if (process.argv[3] === 'status') console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'minh.tran@example.com', subscriptionType: 'max', loginExpiresAt: null }))`)
-    const tailscale = program('tailscale', `console.log(process.argv[2] === 'get' ? 'false' : require('node:fs').readFileSync(${JSON.stringify(status)}, 'utf8'))`)
+    const tailscale = program('tailscale', `const [action, , ip] = process.argv.slice(2)
+if (action === 'whois') console.log(JSON.stringify({ Node: { StableID: 'device-' + ip, User: 7, Addresses: [ip + '/32'], AllowedIPs: [ip + '/32'] } }))
+else console.log(action === 'get' ? 'false' : require('node:fs').readFileSync(${JSON.stringify(status)}, 'utf8'))`)
     const says = (BackendState: string, network = 'tOWNNETWORK') => writeFileSync(status, JSON.stringify({
       BackendState, MagicDNSSuffix: 'kestrel-net.ts.net', Self: { HostName: name, TailscaleIPs: [address], CurAddr: '203.0.113.9:41641', KeyExpiry: '2099-01-01T00:00:00Z' },
       CurrentTailnet: { Name: 'owner@example.com', StableID: network }, Peer: { one: { HostName: 'phone-of-tuan' } },
@@ -92,14 +94,13 @@ else if (process.argv[3] === 'status') console.log(JSON.stringify({ loggedIn: tr
   }
 
   const [laptop, desktop] = [await computer('Laptop', '127.0.0.1'), await computer('Desktop', '127.0.0.2')]
-  const line = async (): Promise<OtherComputer | undefined> => {
-    const res = await app.request(`/api/machines/${laptop.machineId}/others`, { headers: browser.headers })
-    return ((await res.json()) as OtherComputers).others[0]
-  }
-  const reaches = async (reason: OtherReason | null, on: OtherComputer['on']) => {
-    let last: OtherComputer | undefined
+  const page = async () => (await (await app.request(`/api/machines/${laptop.machineId}/others`, { headers: browser.headers })).json()) as OtherComputers
+  const line = async (): Promise<OtherComputer | undefined> => (await page()).others[0]
+  const hubLine = async () => (await page()).hub
+  const reaches = async (reason: OtherReason | null, on: OtherComputer['on'], read: () => Promise<OtherComputer | null | undefined> = line) => {
+    let last: OtherComputer | null | undefined
     for (const end = Date.now() + 40_000; Date.now() < end; await new Promise(ok => setTimeout(ok, 100))) {
-      last = await line()
+      last = await read()
       if (last?.reason !== reason || last.on !== on) continue
       return t.diagnostic(`${last.reason ?? 'none'}: ${last.text}`)
     }
@@ -136,10 +137,38 @@ else if (process.argv[3] === 'status') console.log(JSON.stringify({ loggedIn: tr
     t.diagnostic(`checked: ${check?.state}`)
   }
 
+  async function hub() {
+    const folder = join(desktop.home, 'hub')
+    const port = 24_000 + Math.floor(Math.random() * 8000)
+    const settings = (on: boolean) => writeFileSync(join(folder, 'hub.json'), JSON.stringify({ on, port }))
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'accounts.json'), JSON.stringify({ accounts: [{ id: 'one', kind: 'key', label: 'Work key', form: 'anthropic', address: 'https://api.example.com', key: SECRET, models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z' }] }))
+    const turnOn = () => {
+      settings(true)
+      return desktop.legan('hub', 'service')
+    }
+    const service = turnOn()
+    let status = 0
+    for (const end = Date.now() + 40_000; status !== 200 && Date.now() < end; await new Promise(ok => setTimeout(ok, 200))) {
+      status = (await app.request(`/api/machines/${laptop.machineId}/hub`, { method: 'PUT', headers: { ...browser.headers, 'content-type': 'application/json' }, body: JSON.stringify({ hub: desktop.machineId }) })).status
+    }
+    assert.equal(status, 200, output)
+    await reaches(null, null, hubLine)
+    const closed = once(service, 'close')
+    settings(false)
+    assert.equal((await closed)[0], 0, output)
+    await reaches('hub_off', 'other', hubLine)
+    const again = turnOn()
+    await reaches(null, null, hubLine)
+    await stop(again)
+    await reaches('hub_off', 'other', hubLine)
+  }
+
   await reaches('sharing_off', 'other')
   assert.equal((await once(desktop.legan('proxy', 'on'), 'close'))[0], 0, output)
   await reaches(null, null)
   await checks()
+  await hub()
   desktop.says('Running', 'tOTHERNETWORK')
   await desktop.again()
   await reaches('two_networks', 'both')

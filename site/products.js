@@ -2,7 +2,8 @@ export const SITE = "https://legan.app"
 
 export const ON_FOR_EVERYONE = {
   "BOT_THREAD": false,
-  "HUB": false
+  "HUB": false,
+  "OWN_SOURCES": false
 }
 
 export const PRODUCTS = [

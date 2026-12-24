@@ -81,7 +81,7 @@ export const OtherComputersEveryReason: Story = {
       const row = rowOf(c, name)
       await expect(row).toHaveTextContent(text)
       await expect(row.querySelector('.pc-state')).toHaveTextContent(state)
-      await expect(row).toHaveTextContent(seenAt ? /Last reported (just now|2 hours ago)\./ : 'Never reported.')
+      await expect(row).toHaveTextContent(seenAt ? /Last heard from (just now|2 hours ago)\./ : 'Never heard from.')
       if (warning) await expect(row).toHaveTextContent(warning)
     }
     await expect(c.getByText(/can’t see a firewall or a rule in Tailscale/)).toBeVisible()

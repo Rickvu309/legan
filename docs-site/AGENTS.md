@@ -103,6 +103,18 @@ Prints every product with its name, stage, line and note, and its named parts wi
 | <Product of="task" show="name" /> | <Product of="task" show="stage" /> |
 ```
 
+### WhenOpen
+
+Holds back text about something that isn't open to everyone, until its setting is on in `onForEveryone` of `server/src/platform/products.json`. Until then the page, its Markdown and the search say nothing about it. Leave an empty line inside each tag, and put no heading in it.
+
+```mdx
+<WhenOpen setting="OWN_SOURCES">
+
+When you add an AI address to the computer, the runner also sends the name you give it.
+
+</WhenOpen>
+```
+
 ### Kbd
 
 One `<Kbd>` per key, separated by a space. Write keys as printed on a Mac keyboard (`⌘`, `⌥`, `⇧`, `Enter`, `Esc`); they print as written.
