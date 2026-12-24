@@ -5,7 +5,7 @@ import { decide, placeFor, type Bound, type Chosen, type Decision, type Earlier,
 import { defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, saysWaiting } from './waits.ts'
 
-export type Known = SourceFacts & { settings: unknown; tooOld: ReadonlySet<string> }
+export type Known = SourceFacts & { settings: unknown; tooOld: ReadonlySet<string>; limits: ReadonlyMap<string, number> }
 
 export type Asked = { kind: WorkKind; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null }
 

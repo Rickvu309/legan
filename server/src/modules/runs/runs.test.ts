@@ -131,7 +131,7 @@ test('the browser routes start, read and stop a run, and another account gets 40
 })
 
 test('many polls at once claim each queued run exactly once', async () => {
-  const s = await setup()
+  const s = await setup({ router: false })
   const accountId = newAccount()
   const computers = await Promise.all(Array.from({ length: 6 }, (_, i) => s.pair(accountId, `PC ${i}`)))
   const queued = await Promise.all(Array.from({ length: 12 }, (_, i) => s.start(accountId, { sessionId: `ses-${i}` })))
@@ -1508,7 +1508,7 @@ test('the prompt rules provider learns the run id before the run is saved, and t
 })
 
 test('check rules are handed to a runner that holds the run, and they are not stored on it', async () => {
-  const s = await setup()
+  const s = await setup({ router: false })
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
   s.runs.promptRules(async () => ({ instructions: 'Write report.md.', check: 'CHECK THE REPORT' }))
