@@ -3,7 +3,7 @@ import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Descriptor, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
 import { chunks, TELEGRAM_CAPTION_LIMIT, titleFrom } from '../text.ts'
-import { telegramRef } from '../refs.ts'
+import { telegramMessageIn, telegramRef } from '../refs.ts'
 import { telegramHeard } from './heard.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
 import { TELEGRAM_UPLOAD_LIMIT, TelegramError } from './telegram-api.ts'
@@ -24,6 +24,13 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
     return {
       confirmsEveryMessage: true,
+      chats: true,
+
+      async chatAddress(accountId, replyTo) {
+        const bot = await bots.own(accountId)
+        return bot?.chatId ? { chatId: bot.chatId, personMessageId: telegramMessageIn(replyTo, bot.botId, bot.chatId) } : null
+      },
+
       repeats: 'files',
 
       heard: telegramHeard,

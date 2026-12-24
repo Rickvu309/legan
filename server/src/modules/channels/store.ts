@@ -16,7 +16,7 @@ export type HeldReason =
 export type IgnoredReason = 'automatic' | 'sender_verified' | 'linked' | 'unsupported' | 'empty' | 'armed'
 
 export type Decision = {
-  status: 'accepted' | 'held' | 'ignored'
+  status: 'accepted' | 'held' | 'ignored' | 'processed'
   reason: HeldReason | IgnoredReason | null
   accountId: AccountId | null
   kind: string

@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
 import { newId, Secret, type AccountId, type MachineId, type Module } from '../../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatform } from '../../../platform/testing/index.ts'
-import { bot as conversation } from '../../bot/index.ts'
+import { bot as conversation, type BotHandle } from '../../bot/index.ts'
 import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
@@ -46,6 +46,7 @@ export type Setup = {
   files: FilesHandle
   machines: MachinesHandle
   sender: Sender
+  conversation: BotHandle
   copy: () => Promise<void>
   telegramCalls: TelegramCall[]
   telegramAnswer: { next: ((call: TelegramCall) => { status: number; body: unknown } | 'hang') | null }
@@ -127,7 +128,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
       const record = use(conversation)
       const deps = { platform, lookup: use(identity), bots: createBots(platform), conversation: record, stored: use(files), records: use(workspace), newestInChat: async () => null }
       const kinds = startChannels(CHANNELS, { ...deps, kit: createSendKit(platform, deps.stored, createQueue(platform, record)) })
-      handles = { sender: createSender(platform, record, kinds), copy: createCopy(platform, record, kinds), handle: use(channels), records: use(workspace), runs: use(runs), files: use(files), machines: use(machines) }
+      handles = { conversation: record, sender: createSender(platform, record, kinds), copy: createCopy(platform, record, kinds), handle: use(channels), records: use(workspace), runs: use(runs), files: use(files), machines: use(machines) }
       return {}
     },
   }
@@ -150,7 +151,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   return { app, platform, ...handles, telegramCalls, telegramAnswer, webhooks, rejected }
 }
 
-export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
+export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 
 export type Runner = {
   machineId: MachineId

@@ -5,7 +5,11 @@ import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 export const TOKEN_SHAPE: RegExp = /^\d{3,20}:[A-Za-z0-9_-]{20,100}$/
 export const HOOK_PATTERN: RegExp = /^[A-Za-z0-9_-]{32}$/
 const CONNECT_TIMEOUT_MS = 10_000
-export const COMMANDS: ReadonlyArray<{ command: string; description: string }> = [{ command: 'new', description: 'Start a new task' }]
+export const COMMANDS: ReadonlyArray<{ command: string; description: string }> = [
+  { command: 'new', description: 'Start a new task' },
+  { command: 'now', description: 'See what is going on' },
+  { command: 'stop', description: 'Stop what you started here' },
+]
 
 export type TelegramBot = {
   username: string
