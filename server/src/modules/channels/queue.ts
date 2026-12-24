@@ -11,6 +11,7 @@ import { TELL_TOPIC, type Tell } from './tell.ts'
 export const CLAIM_LEASE_MS: number = 60_000
 export const MAX_CLAIM_ATTEMPTS: number = 5
 export const ALBUM_QUIET_MS: number = 2_000
+export const ANSWERED_WITHIN_MS: number = 24 * 60 * 60_000
 export const ALBUM_AFTER_RESTART_MS: number = 20_000
 const HOUR_MS = 60 * 60_000
 
@@ -76,6 +77,9 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
              select i.id from channels_inbound i
              where i.status = 'accepted' and i.joined_to is null and i.attempts < $7 and (i.claimed_until is null or i.claimed_until <= $6)
                and (i.attempts > 0 or i.account_id not in (${FULL_ACCOUNTS}))
+               and not (i.channel = 'telegram' and i.kind = 'text' and i.received_at > $8 and exists (
+                 select 1 from channels_inbound w
+                 where w.account_id = i.account_id and w.channel = i.channel and w.waits_for is not null and w.wordless and w.received_at > $11))
                and (i.album is null or ((i.received_at >= $9 or $6 >= $10) and not exists (
                  select 1 from channels_inbound o
                  where o.account_id = i.account_id and o.album = i.album
@@ -85,6 +89,7 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
           [
             ...fullFor('work', now), token, new Date(now.getTime() + CLAIM_LEASE_MS), now, MAX_CLAIM_ATTEMPTS,
             new Date(now.getTime() - ALBUM_QUIET_MS), startedAt, new Date(startedAt.getTime() + ALBUM_AFTER_RESTART_MS),
+            new Date(now.getTime() - ANSWERED_WITHIN_MS),
           ],
         )
         const row = rows[0]

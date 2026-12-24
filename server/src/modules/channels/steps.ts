@@ -61,6 +61,14 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
     return rows[0]?.n ?? 0
   }
 
+  async function isAskedAbout(accountId: AccountId, workItemId: string, inboundId: string): Promise<boolean> {
+    const { rows } = await db.query<Waiting>("select id, kind, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for share", [accountId, workItemId])
+    const at = rows.findIndex(row => row.id === inboundId)
+    if (at < 0 || rows[at]?.step) return true
+    const answers = rows.flatMap((row, i) => (row.wordless ? [] : [{ taken: row.step !== null, later: i > at }]))
+    return answers.length ? answers.some(answer => answer.later && !answer.taken) : rows.length > 1
+  }
+
   async function memberOf(tx: Tx, accountId: AccountId, row: Waiting): Promise<Member | null> {
     const entry = (await records.get<string>(accountId, 'activity', `act-${row.id}`, { tx }))?.data
     if (!entry) return null
@@ -204,5 +212,5 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
     return rows.map(row => row.work_item_id)
   }
 
-  return { wait, waiting, startWith, startNext, letGo }
+  return { wait, waiting, isAskedAbout, startWith, startNext, letGo }
 }

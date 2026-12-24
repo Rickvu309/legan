@@ -3,8 +3,8 @@ import type { AccountId, Platform } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Channels, Descriptor, NewestItem, Standard } from './channel.ts'
-import type { Queue, InboundClaim } from './queue.ts'
+import type { Channels, Descriptor, NewestItem, Placement, Standard } from './channel.ts'
+import { ANSWERED_WITHIN_MS, type Queue, type InboundClaim } from './queue.ts'
 import { isWorking, NOT_STARTED, type Attached, type Steps } from './steps.ts'
 import { recentThreadsInChat, saveThread } from './store.ts'
 import { inputPaths, titleFrom } from './text.ts'
@@ -12,6 +12,7 @@ import { inputPaths, titleFrom } from './text.ts'
 export const NOTICE_TOPIC = 'channels.notice'
 const CLOSED = new Set(['done', 'canceled', 'duplicate'])
 export const REPEAT_WINDOW_MS: number = 10 * 60_000
+const LOCK_WAIT = '30s'
 
 export type Joined = 'reply' | 'newest'
 
@@ -33,7 +34,7 @@ const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).d
 const fingerprintOf = (m: Message, addressed: string | null): string =>
   sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
 
-export function newestInChat(db: Platform['db'], records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
+export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
   return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {
     if (chatId === null) return null
     for (const id of await recentThreadsInChat(db, accountId, channel, chatId)) {
@@ -41,7 +42,7 @@ export function newestInChat(db: Platform['db'], records: Pick<WorkspaceHandle, 
       if (!issue) continue
       if (CLOSED.has(String(issue.status))) return { id, working: false, asked: false }
       const latest = await work.latestForIssue(accountId, id)
-      const { rowCount } = await db.query('select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless limit 1', [accountId, id])
+      const { rowCount } = await db.query('select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless and channel = $3 and received_at > $4 limit 1', [accountId, id, channel, new Date(clock.now().getTime() - ANSWERED_WITHIN_MS)])
       return { id, working: isWorking(latest?.state), asked: Boolean(rowCount) }
     }
     return null
@@ -161,14 +162,14 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     let itemId = continued
     let joined: Joined | null = itemId ? 'reply' : null
     let instead: string | null = null
-    let quiet = false
+    let beside: Placement['beside']
     if (!itemId) {
       const placed = await adapter.continues(claim, m)
       itemId = placed.continues && (await liveIssue(claim.accountId, placed.continues)) ? placed.continues : null
       instead = placed.instead
       if (itemId) joined = 'newest'
-      if (placed.beside === 'work') m = { ...m, bare: false }
-      quiet = placed.beside === 'message'
+      beside = placed.beside
+      if (beside === 'work') m = { ...m, bare: false }
     }
     const created = !itemId
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached)
@@ -176,10 +177,12 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     if (!created && m.origin !== 'own') await records.markOutside(claim.accountId, origin, { mutationId: `${claim.mutationId}:outside`, id: itemId })
     if (!created) await addMessage(claim, m, itemId, attached)
     await steps.wait(claim.id, itemId, Boolean(m.bare))
+    const quiet = beside === 'words' || (beside === 'question' && (await steps.isAskedAbout(claim.accountId, itemId, claim.id)))
     return { itemId, joined, instead, created, bare: Boolean(m.bare), quiet }
   }
 
   const oneAtATime = <T>(chat: string | null, act: () => Promise<T>): Promise<T> => (chat === null ? act() : db.tx(async tx => {
+    await tx.query(`set local lock_timeout = '${LOCK_WAIT}'`)
     await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`channels:chat:${chat}`])
     return act()
   }))
