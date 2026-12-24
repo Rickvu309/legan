@@ -19,6 +19,7 @@
       "commands": "whether the computer can run commands in a sandbox",
       "closes": "whether the runner can do a job that may only read",
       "accounts": "The details of your accounts",
+      "left": "about the limits of your Claude or ChatGPT plan",
       "github": "Whether GitHub's command line tool is installed",
       "hub": "Your hub is on",
       "proxy": "You share this computer's accounts",
@@ -84,6 +85,16 @@
       "model": "also its name, its host and model",
       "rev": "when you last changed it",
       "problem": "whether company settings block it"
+    }
+  },
+  "left.ts windowSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "agent": "the tool's name",
+      "window": "the name of each limit",
+      "used": "how much of it is used",
+      "resetsAt": "when it resets",
+      "agoMs": "when the tool said so"
     }
   },
   "accounts.ts accountSchema": {

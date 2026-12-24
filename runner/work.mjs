@@ -239,11 +239,11 @@ function onlineNote(repo, command) {
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
-async function talk({ agent, model, prompt, place, base, reads, packages, signal, runAgent, agentEnded, limited, emit, limitMs }) {
+async function talk({ agent, model, prompt, place, base, reads, packages, signal, runAgent, agentEnded, limited, onLimits, emit, limitMs }) {
   const { name, parser } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [] })
   const limit = AbortSignal.timeout(limitMs)
-  const ending = createEnding()
+  const ending = createEnding(onLimits)
   const onLine = line => {
     for (const event of parse(line)) {
       if (!ending.take(event)) emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
@@ -340,7 +340,7 @@ async function packagesFor(job, base, place, kept, context) {
 }
 
 export async function build(job, context) {
-  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, emit, onAgent, onDone, onBuilt, log, limitMs, contained } = context
+  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onDone, onBuilt, log, limitMs, contained } = context
   mayBuild(job, repo)
   const wanted = branchOf(job)
   const { dir, kept, release } = await claimFolder(job, context)
@@ -360,7 +360,7 @@ export async function build(job, context) {
 
     onAgent()
     place.used = true
-    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs })
+    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, packages: agentHome, signal, runAgent, agentEnded, limited, onLimits, emit, limitMs })
     const cost = costOf(outcome)
     const question = questionOf(outcome.text)
     if (question) return { type: 'question', text: question, ...cost }

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import { readableAccounts } from './accounts.ts'
+import { readableLeft } from './left.ts'
 import { readableSources } from './own-sources.ts'
 import { withMinimum } from './minimum.ts'
 
@@ -76,6 +77,7 @@ export const pollBody = (loopback: boolean) => z.object({
   accounts: z.unknown().optional().transform(readableAccounts),
   sources: z.unknown().optional().transform(readableSources),
   sourcesHeld: z.literal(true).optional().catch(undefined),
+  left: z.unknown().optional().transform(readableLeft),
   github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
   hub: z.unknown().optional(),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),

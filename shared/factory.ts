@@ -400,6 +400,10 @@ export type AgentAccount = {
   expiresAt: string | null
 }
 
+export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string }
+
+export type PlansLeft = { plans: { source: string; windows: PlanWindow[] }[] }
+
 export type FactoryRecordKind = SpecKind | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
 
 export type FactoryLink = { kind: FactoryRecordKind; id: string }
