@@ -33,22 +33,22 @@ url /issue/
 drawn
 copy-link
 fill textbox Leave a comment… = Ask the roaster on Monday
-unsent old has Ask the owner how many cups are enough
-unsent old has Ask the roaster on Monday
+unsent site has Ask the owner how many cups are enough
+unsent site has Ask the roaster on Monday
 note The split starts, and Task is opened first: it takes its own text, and the Factory's waits
 move on
 move split
 session-expires
 open {link}
-url {old}/login?app=task
+url {site}/login?app=task
 mail-later
 sign-in-here
-url {new}/
+url {task}/
 drawn
 value textbox Leave a comment… = Ask the roaster on Monday
-unsent old has Ask the owner how many cups are enough
-unsent old has no Ask the roaster on Monday
-unsent new has no Ask the owner how many cups are enough
+unsent site has Ask the owner how many cups are enough
+unsent site has no Ask the roaster on Monday
+unsent task has no Ask the owner how many cups are enough
 note The Factory is opened later: its comment is in its box, and nowhere else
 address factory
 go /requirement/REQ-1
@@ -58,11 +58,11 @@ drawn
 click button Comments
 value textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has no Ask the roaster on Monday
-unsent old has no Ask the owner how many cups are enough
+unsent site has no Ask the owner how many cups are enough
 shot the-factory-has-its-comment
 note With the split off again the text goes back to the one app there is
 move on
-address new
+address task
 go /requirement/REQ-1
 drawn
 click button Comments

@@ -234,8 +234,6 @@ const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 export const startOf = (runId: string): Date => new Date(Array.from(runId.slice('run_'.length, RUN_TIME)).reduce((time, digit) => time * 32 + CROCKFORD.indexOf(digit), 0))
 export const startedAfter = (one: string, other: string): boolean => one.slice(0, RUN_TIME) > other.slice(0, RUN_TIME)
 
-const wordsOf = (issue: Issue | null): string[] => [issue?.title, issue && 'description' in issue ? issue.description : null].filter(text => typeof text === 'string')
-
 export type AgentWork = {
   outcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   ask(accountId: AccountId, documentId: string, input: AskInput): Promise<RunView>
@@ -495,7 +493,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
 
-  type Target = { holder: Holder; doc: DocState; others: DocState[]; creates: DocumentKind | null } | { holder: null; doc: null; issue: Issue | null }
+  type Target = { holder: Holder; doc: DocState; others: DocState[]; creates: DocumentKind | null; issue: Issue | null } | { holder: null; doc: null; issue: Issue | null }
+
+  const wantsSlides = (run: { message: string }, { doc, issue }: Target): boolean => asksForDeck(run.message, ...(doc ? [] : [issue?.title, issue?.description]))
 
   const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }): Promise<Target | null> => {
     const issue = await liveIssue(accountId, run.issueId)
@@ -514,7 +514,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!chosen) return { holder: null, doc: null, issue }
     const others = listed.filter(d => d.id !== chosen.doc.id)
     const wanted = otherKind(chosen.doc.kind)
-    return { ...chosen, others, creates: others.some(d => d.kind === wanted) ? null : wanted }
+    return { ...chosen, issue, others, creates: others.some(d => d.kind === wanted) ? null : wanted }
   }
 
   const textOf = async ({ content }: DocState): Promise<string> => {
@@ -622,7 +622,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!target) return null
     const tool = toolOf(run.tool)
     if (tool) return toolPrompt(accountId, run, tool, target)
-    const slides = decks.on && asksForDeck(run.message, ...(target.doc ? [] : wordsOf(target.issue)))
+    const slides = decks.on && wantsSlides(run, target)
     if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? checkRules() : null, slidesCheck: run.hasSources && slides ? deckCheckRules() : null }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
@@ -648,9 +648,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!target) return null
     if (!tool && target.doc && 'design' in target.doc.content) return { deck: target.doc.content.design, title: target.doc.title }
     if (!tool && target.doc && target.creates !== 'deck') return null
-    const issue = await liveIssue(accountId, run.issueId)
-    if (!tool && !asksForDeck(run.message, ...(target.doc ? [] : wordsOf(issue)))) return null
-    return { deck: null, title: issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
+    if (!tool && !wantsSlides(run, target)) return null
+    return { deck: null, title: target.issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
   })
 
   const yetToTake = async (accountId: AccountId, runId: string): Promise<boolean> => {

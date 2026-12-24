@@ -167,10 +167,10 @@ export function Triage({ params }: { params: { id: string } }) {
         text={`${labels(kinds, OR)} requests land here to accept or decline.`}
         action={!feeding ? null
           : !feeding.length ? KNOWN_SOURCES.map(kind => (
-            <Button key={kind} icon={sourceOf(kind).icon} onClick={() => navigate('/settings/connections/' + kind)}>Connect {sourceOf(kind).label}</Button>
+            <Button key={kind} icon={sourceOf(kind).icon} onClick={() => navigate('/bot/' + kind)}>Connect {sourceOf(kind).label}</Button>
           ))
           : available('localChannels') ? <Button kind="primary" onClick={() => sendTestMessage(feeding[0] as Parameters<typeof sendTestMessage>[0])}>Send a test message</Button>
-          : <Button kind="primary" onClick={() => navigate('/settings/connections/' + feeding[0])}>{sourceOf(feeding[0]).label} settings</Button>} />
+          : <Button kind="primary" onClick={() => navigate('/bot/' + feeding[0])}>{sourceOf(feeding[0]).label} settings</Button>} />
     )
   }
   const Feeding = actions.FeedingChannels

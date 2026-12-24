@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { BotNotices, BotNoticesChange } from '../../../../shared/index.ts'
+import { createControls, guess, mayDo } from './controls.ts'
+import { notices } from './testing/day.ts'
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 5))
+
+function server() {
+  let now = notices()
+  const asked: BotNoticesChange[] = []
+  const answers: Array<(refuse?: boolean) => Promise<unknown>> = []
+  return {
+    asked,
+    next: async (refuse = false) => { answers.shift()?.(refuse); await settle() },
+    elsewhere: (wanted: BotNoticesChange) => { now = guess(wanted, now) },
+    source: {
+      notices: () => Promise.resolve(now),
+      changeNotices: (wanted: BotNoticesChange) => new Promise<BotNotices>((resolve, reject) => {
+        asked.push(wanted)
+        answers.push(async refuse => (refuse ? reject(new Error('refused')) : resolve(now = guess(wanted, now))))
+      }),
+    },
+  }
+}
+
+test('a change shows at once, and two quick ones are saved one after the other', async () => {
+  const { source, asked, next } = server()
+  const controls = createControls(source, () => assert.fail('nothing should fail'))
+  await controls.read()
+  void controls.change({ kinds: { finished: 'off' } })
+  void controls.change({ dailyLimit: 9 })
+  assert.deepEqual([controls.get().now?.kinds.finished, controls.get().now?.dailyLimit, asked.length], ['off', 9, 1])
+  await next()
+  assert.deepEqual([controls.get().now?.kinds.finished, controls.get().now?.dailyLimit, asked.length], ['off', 9, 2])
+  await next()
+  assert.equal(controls.get().now?.dailyLimit, 9)
+})
+
+test('a change that is refused goes back alone, and the next one still counts', async () => {
+  const { source, next } = server()
+  let failed = 0
+  const controls = createControls(source, () => { failed++ })
+  await controls.read()
+  void controls.change({ kinds: { finished: 'off' } })
+  void controls.change({ dailyLimit: 9 })
+  await next(true)
+  assert.deepEqual([controls.get().now?.kinds.finished, controls.get().now?.dailyLimit, failed], ['at_once', 9, 1])
+  await next()
+  assert.deepEqual([controls.get().now?.kinds.finished, controls.get().now?.dailyLimit], ['at_once', 9])
+})
+
+test('settings that did not load can be asked for again', async () => {
+  let fails = true
+  const controls = createControls({ notices: () => (fails ? Promise.reject(new TypeError('offline')) : Promise.resolve(notices())), changeNotices: () => Promise.reject(new Error('not asked')) }, () => assert.fail('nothing should fail'))
+  await controls.read()
+  assert.equal(controls.get().status, 'failed')
+  fails = false
+  await controls.retry()
+  assert.equal(controls.get().status, 'ready')
+})
+
+test('settings changed elsewhere are read again after the change that is being saved', async () => {
+  const { source, elsewhere, next } = server()
+  const controls = createControls(source, () => assert.fail('nothing should fail'))
+  await controls.read()
+  void controls.change({ dailyLimit: 9 })
+  elsewhere({ kinds: { finished: 'morning' } })
+  void controls.read()
+  await settle()
+  assert.deepEqual([controls.get().now?.dailyLimit, controls.get().now?.kinds.finished], [9, 'at_once'])
+  await next()
+  assert.deepEqual([controls.get().now?.dailyLimit, controls.get().now?.kinds.finished], [9, 'morning'])
+})
+
+test('a change made while the settings are read again does not jump back', async () => {
+  const { source, next } = server()
+  const controls = createControls(source, () => assert.fail('nothing should fail'))
+  await controls.read()
+  void controls.read()
+  void controls.change({ dailyLimit: 9 })
+  await settle()
+  assert.equal(controls.get().now?.dailyLimit, 9)
+  await next()
+  assert.equal(controls.get().now?.dailyLimit, 9)
+})
+
+test('what I may read and do names slides and files, and that messages start work without the conversation too', () => {
+  const at = (on: boolean, telegram: boolean, email: boolean) => mayDo(on, { telegram, email })
+  assert.deepEqual(at(true, true, true).read, ['Your issues, projects and documents', 'Your slides and files', 'Messages and files you send me', 'Email you forward to me'])
+  assert.deepEqual(at(true, true, true).run, ['Run work you ask for on your computer', 'Send the notices you choose'])
+  assert.deepEqual(at(false, false, false), { read: ['Your issues, projects and documents', 'Your slides and files'], run: ['Send the notices you choose'] })
+  assert.equal(at(false, true, false).run[0], 'Run work you send me on Telegram')
+  assert.equal(at(false, false, true).run[0], 'Run work you send me by email')
+  assert.equal(at(false, true, true).run[0], 'Run work you send me on Telegram or by email')
+})

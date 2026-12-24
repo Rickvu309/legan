@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { AccountId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { deleteMessage, type Fact } from './facts.ts'
+import type { Fact } from './facts.ts'
 import { CAPS, factLine } from './prompt.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { tokens } from './words.ts'
@@ -172,10 +171,10 @@ test('deleting a message takes its fact and the line that repeats it, deleting a
   assert.deepEqual(await c.facts(other.headers), { facts: [], count: 0 })
   assert.equal((await c.app.request(`/api/bot/facts/${kept?.id}`, { method: 'DELETE', headers: other.headers })).status, 404)
   assert.equal((await c.app.request('/api/bot/facts')).status, 401)
-  const remove = (account: AccountId) => c.db.tx(tx => deleteMessage(tx, account, id))
-  assert.equal(await remove(other.accountId), false)
+  const remove = async (headers: Record<string, string>) => (await c.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers })).status
+  assert.equal(await remove(other.headers), 404)
   assert.equal((await c.facts()).count, 2)
-  assert.equal(await remove(c.accountId), true)
+  assert.equal(await remove(c.headers), 200)
   assert.deepEqual(await c.texts(), ['Nhớ: gọi tôi là An'])
   assert.ok(!(await c.history()).some(entry => entry.text?.includes('draft')))
   await c.db.query('delete from bot_entries where account_id = $1', [c.accountId])

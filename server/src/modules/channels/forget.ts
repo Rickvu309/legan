@@ -1,5 +1,10 @@
-import type { AccountId, InboundId, Platform, Tx } from '../../platform/index.ts'
+import type { InboundId, Platform, Tx } from '../../platform/index.ts'
+import type { BotHandle } from '../bot/index.ts'
+import type { Channels } from './channel.ts'
+import { noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
 import { lockRawFile } from './store.ts'
+
+type Sent = NonNullable<Parameters<BotHandle['connect']>[0]['sent']>
 
 export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date): Promise<{ file: boolean }> {
   let file = false
@@ -18,14 +23,16 @@ export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: 
   return { file }
 }
 
-export const createForget = ({ clock, files }: Pick<Platform, 'clock' | 'files'>) => async (tx: Tx, accountId: AccountId, keys: readonly string[] | 'all'): Promise<void> => {
+const ALBUMS = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
+
+const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
     `update channels_inbound set waits_for = null, step = null, claim_token = null, claimed_until = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
      where account_id = $1 and status <> 'held' and text_deleted_at is null
-       and ($2::text[] is null or id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))
+       and ($2::text[] is null or ${ALBUMS})
      returning id, raw_file_key`,
     [accountId, which, now],
   )
@@ -35,3 +42,15 @@ export const createForget = ({ clock, files }: Pick<Platform, 'clock' | 'files'>
     [accountId, which, now],
   )
 }
+
+export const createSent = (platform: Pick<Platform, 'clock' | 'files'>, channels: Channels): Sent => ({
+  async about(tx, accountId, keys) {
+    const { rows } = await tx.query<{ id: string; run_id: string | null }>(`select id, run_id from channels_inbound where account_id = $1 and ${ALBUMS} order by seq for update`, [accountId, keys])
+    const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
+    return [
+      ...rows.flatMap(({ id }) => [noticeKey(id), tellKey(id, 'failed'), tellKey(id, 'limit')]),
+      ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
+    ]
+  },
+  forget: forgetting(platform),
+})

@@ -222,6 +222,35 @@ test('work without slides, and Codex, get no deck tools, and can still make a de
   }
 })
 
+const issue = (id: string, title: string, description: string, document?: string) => s.records.mutate(s.browser.accountId, 'browser', [{ mutationId: `issue-${id}`, collection: 'issues', id, op: 'put', baseRev: 0, data: { title, description, ...(document && { document }), status: 'todo', priority: 'none', team: 'studio', creator: 'me', created: '2026-01-01', assignee: null, labels: [] } }])
+
+test('an issue asks for slides by its title or its text, also with an empty message, and any other issue gets no deck tools', async () => {
+  const cases: [string, string, string, boolean][] = [
+    ['ISS-20', 'Lease on Pier Street', 'The landlord wants to end it.\n\nPlease make slides of this.', true],
+    ['ISS-21', 'Slides about the lease', '', true],
+    ['ISS-22', 'Lease on Pier Street', 'The landlord wants to end it. Please write a report.', false],
+  ]
+  for (const [id, title, description, wanted] of cases) {
+    await issue(id, title, description)
+    await s.start('', { sessionId: `ses-${id}`, issueId: id })
+    const spec = await s.claim()
+    assert.equal(spec.tools !== undefined, wanted, id)
+    assert.equal(/never write the slides to a file/.test(spec.prompt), wanted, id)
+    await ended(spec)
+  }
+})
+
+test('an issue that already has a document gets deck tools only when the message asks for slides, whatever its own text says', async () => {
+  await s.records.mutate<string>(s.browser.accountId, 'browser', [{ mutationId: 'lease-doc', collection: 'documents', id: 'doc-lease', op: 'put', baseRev: 0, data: { title: 'Lease', kind: 'document', body: [{ type: 'p', id: 'b', text: 'It ends in June.' }] } }])
+  await issue('ISS-23', 'Slides about the lease', 'Please make slides of this.', 'doc-lease')
+  for (const [message, wanted] of [['Shorten the text', false], ['Make slides of it', true]] as const) {
+    await s.start(message, { sessionId: 'ses-ISS-23', issueId: 'ISS-23' })
+    const spec = await s.claim()
+    assert.equal(spec.tools !== undefined, wanted, message)
+    await ended(spec)
+  }
+})
+
 test('a deck that was never touched makes no document', async () => {
   const run = await s.start('Should this be slides?', { sessionId: 'ses-none' })
   const spec = await s.claim()

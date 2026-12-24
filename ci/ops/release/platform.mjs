@@ -67,7 +67,9 @@ export async function signedIn(tool, { root, env, wrangler }) {
   return null
 }
 
-export async function ask(base, path, { timeout = 15_000, init = {} } = {}) {
+export const answerWithin = { ms: 15_000 }
+
+export async function ask(base, path, { timeout = answerWithin.ms, init = {} } = {}) {
   try {
     const res = await fetch(new URL(path, base), { redirect: 'manual', signal: AbortSignal.timeout(timeout), ...init })
     const text = await res.text()

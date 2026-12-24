@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { hostOf, isSettled, isSplit, isUsed, moveLine, pageProblem, readTask } from './address.mjs'
+import { hostOf, isSettled, moveLine, placesOf, readApps, readPlace } from './address.mjs'
 import { backendDeployments, pastOf, servedCommits } from './history.mjs'
 import { judgeServerFiles } from './image.mjs'
 import { MINUTE, readLive, runProgram } from './platform.mjs'
@@ -129,38 +129,26 @@ export async function readState({ root, env, site, commit = null }) {
   const target = resolved.sha
   const [live, ci, green, railway] = await Promise.all([readLive(site), ciState(root, env, target), newestGreen(root, env), backendDeployments({ root, env })])
   const parts = partsAt(root, live, target)
-  const { task, factory } = await readAddresses({ root, site, live })
+  const addresses = await readAddresses({ root, site, live })
   const history = { site: live.site.history ?? null, backend: railway.deployments ? servedCommits(railway.deployments) : null }
   for (const part of ['site', 'backend']) parts[part].rolledBackFrom = pastOf(root, live[part].commit, history[part]).rolledBackFrom
-  return { main, target, ci, green, live, task, factory, ...parts, railway: { deployments: railway.deployments ?? null, problem: railway.problem ?? null, missing: railway.missing === true } }
+  return { main, target, ci, green, live, ...addresses, ...parts, railway: { deployments: railway.deployments ?? null, problem: railway.problem ?? null, missing: railway.missing === true } }
 }
 
 async function readAddresses({ root, site, live }) {
-  const { known, problem, task, factory, move } = await readTask({ root, site, live })
-  if (!known) {
-    const unchecked = origin => ({ origin, known, wrong: false, line: origin && `${hostOf(origin)} was not checked: ${problem}` })
-    return { task: { ...unchecked(task), move }, factory: unchecked(factory) }
-  }
-  const [first, second] = await Promise.all([
-    readAddress({ origin: task, live, needed: isUsed(move.state) }),
-    readAddress({ origin: task && factory, live, needed: isSplit(move.state), sendsTo: isSplit(move.state) ? null : task }),
-  ])
-  return {
-    task: { ...first, move, wrong: first.wrong || (Boolean(task) && !isSettled(move.state)), line: first.line && `${first.line}, ${moveLine(move)}` },
-    factory: { ...second, line: second.line && `${second.line}${isSplit(move.state) ? '' : ', nobody is sent there before the split'}` },
-  }
+  const { known, problem, apps, move } = await readApps({ root, site, live })
+  const line = apps.length ? moveLine(move) : null
+  const places = placesOf(apps)
+  if (!known) return { apps, move, moveLine: line, wrong: false, addresses: places.map(({ name, address }) => ({ name, address, line: `${hostOf(address)} was not checked: ${problem}` })) }
+  const seen = await Promise.all(places.map(place => readPlace({ site, apps, place, state: move.state, version: live.backend.commit, siteVersion: live.site.commit })))
+  const addresses = seen.map(({ name, address, needed, nobody, problems, redirects, fine }) => {
+    const all = [...problems, redirects].filter(Boolean)
+    return { name, address, wrong: Boolean(redirects) || (needed && all.length > 0), line: `${all.length ? `${hostOf(address)} is wrong: ${all.join('; ')}` : fine}${needed ? '' : `. ${nobody}`}` }
+  })
+  return { apps, move, moveLine: line, wrong: addresses.some(one => one.wrong) || (apps.length > 0 && !isSettled(move.state)), addresses }
 }
 
-async function readAddress({ origin, live, needed, sendsTo = null }) {
-  if (!origin) return { origin: null, wrong: false, line: null }
-  const [there, page] = await Promise.all([readLive(origin), pageProblem(origin, true, { sendsTo })])
-  const problems = [
-    ...(there.site.commit === live.site.commit ? [] : [there.site.commit ? `it serves ${there.site.commit.slice(0, 7)}, not ${live.site.commit.slice(0, 7)}` : there.site.problem]),
-    ...(there.backend.commit === live.backend.commit ? [] : [there.backend.problem ?? `its backend is ${there.backend.commit.slice(0, 7)}`]),
-    ...(page ? [`${page.path} answered ${page.res.status || page.res.failure}`] : []),
-  ]
-  return { origin, wrong: problems.length > 0 && needed, problems, line: `${hostOf(origin)} ${problems.length ? `is wrong: ${problems.join('; ')}` : `serves ${there.site.commit.slice(0, 7)}`}` }
-}
+export const addressLines = state => [...(state.moveLine ? [`move         ${state.moveLine}`] : []), ...state.addresses.map(({ name, line }) => `${name.padEnd(12)} ${line}`)]
 
 export function rollbackLine(name, part) {
   if (!part.rolledBackFrom) return null
