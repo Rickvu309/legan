@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { Input } from '../../components/forms/Input/Input.tsx'
 import { Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { Text } from '../../components/primitives/Text/Text.tsx'
 import { ConfirmDialog, confirmDialog, type ConfirmDialogProps } from './ConfirmDialog.tsx'
@@ -153,5 +154,24 @@ export const Failed: Story = {
     await expect(again).not.toHaveAttribute('aria-busy')
     await expect(again).toBeEnabled()
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Delete template' })).toHaveFocus())
+  },
+}
+
+export const TypingVietnamese: Story = {
+  args: { body: <Input aria-label="Reason" /> },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Archive project' }))
+    const reason = await screen.findByRole('textbox', { name: 'Reason' })
+    await userEvent.click(reason)
+    fireEvent.compositionStart(reason)
+    fireEvent.input(reason, { target: { value: 'Đã xong' }, isComposing: true })
+    fireEvent.keyDown(reason, { key: 'Enter', isComposing: true })
+    fireEvent.compositionEnd(reason, { data: 'xong' })
+    await expect(args.onConfirm, 'Enter that ends a word confirms nothing').not.toHaveBeenCalled()
+    await expect(screen.getByRole('dialog', { name: 'Archive Tax alert?' })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(c.getByRole('status')).toHaveTextContent('Confirmed'))
+    await expect(args.onConfirm).toHaveBeenCalledTimes(1)
   },
 }

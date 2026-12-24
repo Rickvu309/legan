@@ -276,6 +276,28 @@ export const Refused: Story = {
   },
 }
 
+const closingAsks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+export const ClosingTheTab: Story = {
+  ...editPage('edit-closing'),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, second)
+    await expect(closingAsks(), 'nothing is open').toBe(false)
+    await userEvent.click(await canvas.findByRole('button', { name: `Edit text: ${LABEL}` }))
+    await expect(closingAsks(), 'an opened text is not an edit').toBe(false)
+    refuse = () => ({ status: 503, body: { error: { code: 'unavailable' } } })
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'Slide text' }), ' again')
+    await expect(closingAsks(), 'typed and not sent').toBe(true)
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await canvas.findByRole('alert')
+    await expect(closingAsks(), 'the save failed').toBe(true)
+    refuse = null
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await canvas.findByRole('button', { name: `Edit text: ${LABEL} again` })
+    await expect(closingAsks(), 'everything is saved').toBe(false)
+  },
+}
+
 export const TooLong: Story = {
   ...editPage('edit-long'),
   play: async ({ canvasElement }) => {
