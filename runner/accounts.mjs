@@ -202,16 +202,16 @@ const stillKnown = (kept, marked) => !kept?.cleared && (kept?.named ?? 0) === ma
 export function follow(kept, seen, marked) {
   if (seen.state === 'unclear') return kept
   const refused = kept?.refusedAt && Date.parse(kept.refusedAt) >= marked
-  if (seen.state === 'out') return refused ? { ...kept, cleared: true } : null
-  const known = seen.methodOnly && stillKnown(kept, marked) && kept?.account.method === seen.account.method
+  if (seen.state === 'out') return refused ? { ...kept, cleared: true } : { cleared: true }
+  const known = seen.methodOnly && stillKnown(kept, marked) && kept?.account?.method === seen.account.method
   const account = known ? kept.account : seen.account
   const named = names(seen) ? marked : kept?.named
-  return { ...(refused && !kept.cleared && sameSignIn(kept.account, account) ? kept : { account }), ...(named && { named }) }
+  return { ...(refused && !kept.cleared && sameSignIn(kept.account, account) ? kept : { account }), ...(named && { named }), ...(kept?.cleared && !names(seen) && { cleared: true }) }
 }
 
 const pastDate = ({ expiresAt }) => expiresAt !== null && Date.parse(expiresAt) <= Date.now()
 function shown(kept) {
-  if (!kept) return null
+  if (!kept?.account) return null
   const refused = !!kept.refusedAt && !pastDate(kept.account)
   return { ...kept.account, ...(refused && { expiresAt: kept.refusedAt }), refused }
 }
@@ -244,8 +244,8 @@ export function keyDiffers(agent, method, line) {
 export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {} }) {
   let key = savedSharedKey(home)
   let askedKey = 0
-  let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && Object.hasOwn(METHODS, k?.account?.method ?? '')))
-  if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, { ...k, account: { ...k.account, mark: null } }]))
+  let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.cleared === true)))
+  if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, k.account ? { ...k, account: { ...k.account, mark: null } } : k]))
   let marked = markedAt(home)
   let checking = null
   let doubted = false
@@ -326,12 +326,12 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
         return null
       }
       if (!signInRefused(agent, error)) return null
-      if (now && !now.refusedAt) {
+      if (now?.account && !now.refusedAt) {
         log(`${AGENTS[agent].name} was refused: its sign-in on this computer no longer works.`)
         doubted = true
         keep({ [agent]: { ...now, refusedAt: new Date().toISOString() } })
       }
-      return refusal(agent, now?.account.method, home.readConfig()?.name)
+      return refusal(agent, now?.account?.method, home.readConfig()?.name)
     },
   }
 }

@@ -304,6 +304,36 @@ test('the regular check asks once when there is no account to lose', async t => 
   assert.equal(readFileSync(join(ctx.dir, 'codex.silences'), 'utf8'), '3')
 })
 
+test('a sign-out is remembered until the next account is named, and nothing of it shows', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  const { accounts, first, codex: shown } = await watched(ctx)
+  says(ctx, 'Not logged in')
+  writeFileSync(join(ctx.dir, 'codex.signed-out'), '')
+  await accounts.check()
+  assert.equal(shown(), undefined)
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_signed_out')
+  rmSync(join(ctx.dir, 'codex.signed-out'))
+  silent(ctx)
+  const refused = async watching => assert.equal((await watching.problem('codex', sentOf(first)))?.reason, 'account_changed')
+  for (const text of [UNNAMED, 'Logged in using ChatGPT']) {
+    says(ctx, text)
+    await refused(accounts)
+    await accounts.check()
+    await refused(accounts)
+    const restarted = watchAccounts({ commands: ctx.commands, home: ctx.home, me: async () => ({ accountsKey: KEY }) })
+    await refused(restarted)
+    await restarted.check()
+    await refused(restarted)
+  }
+  assert.equal(shown().label, 'ChatGPT account')
+  plant(ctx, 'codex', codex())
+  await accounts.check()
+  assert.deepEqual(shown(), first)
+  silent(ctx)
+  assert.equal(await accounts.problem('codex', sentOf(first)), null)
+})
+
 test('the first check after an update asks a silent Codex again, so a known account stays', async t => {
   const ctx = await setup(t)
   plant(ctx, 'codex', codex())
@@ -369,7 +399,7 @@ test('a refused sign-in stays expired until the CLI shows a new one', () => {
   const longer = { ...account, expiresAt: new Date(Date.parse(later) + HOUR).toISOString() }
   assert.deepEqual(follow(refused, { state: 'in', account: longer }, 0), { account: longer })
   assert.deepEqual(follow(refused, { state: 'in', account: { ...account, fingerprint: 'b' } }, 0), { account: { ...account, fingerprint: 'b' } })
-  assert.equal(follow(fresh, { state: 'out' }, 0), null)
+  assert.deepEqual(follow(fresh, { state: 'out' }, 0), { cleared: true })
 })
 
 test('the runner reports an account, its expiry after a refused run, a new sign-in, and a sign-out', async t => {
