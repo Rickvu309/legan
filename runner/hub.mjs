@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { createCount } from './hub-count.mjs'
 import { Left, Stalled, TIMES, TooLarge, formOf, forward, readBody, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { plain } from './proxy-wire.mjs'
 
@@ -20,7 +21,7 @@ function accountFor(accounts, { form, path }, body) {
   return accounts.find(account => account.on && account.form === form && allows(account))
 }
 
-export function createDoor({ admit, accounts, limits, log = () => {} }) {
+export function createDoor({ admit, accounts, limits, usage = null, log = () => {} }) {
   if (typeof admit !== 'function') throw new TypeError('A hub needs a check of who may call.')
   const { body: maxBody, all, connectMs, idleMs, lingerMs } = { ...LIMITS, ...limits }
   const running = new Set()
@@ -55,6 +56,7 @@ export function createDoor({ admit, accounts, limits, log = () => {} }) {
   }
 
   async function serve(req, res, caller) {
+    const start = new Date()
     const route = routeOf(req)
     const form = route?.form ?? formOf(req.headers)
     const say = (label, { status, outcome }) => log(`hub: ${plain(caller.name, 80)}, ${plain(label, 80)}, ${form}: ${status} ${outcome}`)
@@ -77,7 +79,11 @@ export function createDoor({ admit, accounts, limits, log = () => {} }) {
     }
     const account = accountFor(accounts(), route, prompt.body)
     if (!account) return no(403, `No account on the hub answers this request. Add or switch on one for ${form === 'anthropic' ? 'Anthropic’s' : 'OpenAI’s Responses'} form and this model on the hub.`)
-    say(account.label, await forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs }))
+    const count = usage && createCount(route, { key: account.key, headers: req.headers })
+    const ended = await forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, count })
+    say(account.label, ended)
+    const counted = count?.read()
+    if (counted) usage.add({ start, caller: caller.id, account: account.id, ...counted, result: ended.outcome })
   }
 
   return {
