@@ -18,6 +18,7 @@ const LAST_COPY_DAYS = { files: PROMISED_DAYS.files - 2, legan: PROMISED_DAYS.le
 const LEFTOVER_DAYS = 7
 const pgBackup = () => `CLOCK=${Math.floor(Date.now() / 1000)}\nKEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${KEEP_DAYS.legan}\nLAST_COPY_DAYS=${LAST_COPY_DAYS.legan}\n${readFileSync(join(import.meta.dirname, '../../.railway/pg-backup.sh'), 'utf8')}`
 const FRESH_DAYS = 2
+const COPIED_BUT_WRONG_DATE = 3
 const AHEAD = 'is dated in the future or on no real day, so nobody knows its age. Look at it, then remove it by hand'
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -92,10 +93,20 @@ async function deleteOld(report, out, server) {
   return { clockIsWrong: false, late: ahead.length ? `. ${ahead.length} ${ahead.length === 1 ? 'copy has' : 'copies have'} a wrong date` : '' }
 }
 
+async function askThenDelete(report, env, out, args, minutes) {
+  let answer
+  try {
+    answer = await railway(args, { env, timeoutMs: minutes * MINUTE })
+  } catch (error) {
+    await deleteOld(report, out, saidByServer(''))
+    throw error
+  }
+  return { answer, ...await deleteOld(report, out, saidByServer(answer.stdout)) }
+}
+
 export async function backupDb(report, env, out, options) {
   await openBackups(out)
-  const dumped = await railway(sshArgs(options.service, pgBackup()), { env, timeoutMs: 10 * MINUTE })
-  const { late } = await deleteOld(report, out, saidByServer(dumped.stdout))
+  const { answer: dumped, late } = await askThenDelete(report, env, out, sshArgs(options.service, pgBackup()), 10)
   if (dumped.code !== 0 || dumped.timedOut) {
     report.step('failed', 'dump', failure(`railway ssh --service ${options.service}`, dumped, 10))
     return report.finish(1, 'No database dump was made.')
@@ -127,7 +138,7 @@ export async function backupDb(report, env, out, options) {
   await rename(partial, local)
   report.step('ok', 'compare', `sha256 ${got.sha256}, ${bytes(got.size)}`)
   report.step('ok', 'saved', `${local}, ${bytes(got.size)}, readable only by you`)
-  return report.finish(late ? 1 : 0, `database dump ${name} copied, hash matches${late}`, { name, sha256: hash, bytes: got.size, path: local })
+  return report.finish(late ? COPIED_BUT_WRONG_DATE : 0, `database dump ${name} copied, hash matches${late}`, { name, sha256: hash, bytes: got.size, path: local })
 }
 
 export function parseRows(stdout) {
@@ -145,8 +156,7 @@ export function parseRows(stdout) {
 
 export async function backupFiles(report, env, out, options) {
   await openBackups(out)
-  const queried = await railway(sshArgs(options.service, ROWS_SCRIPT), { env, timeoutMs: 5 * MINUTE })
-  const { clockIsWrong, late } = await deleteOld(report, out, saidByServer(queried.stdout))
+  const { answer: queried, clockIsWrong, late } = await askThenDelete(report, env, out, sshArgs(options.service, ROWS_SCRIPT), 5)
   if (clockIsWrong) return report.finish(1, 'No files copy was made: its name would carry the wrong time.')
   const { rows, total } = parseRows(queried.stdout)
   if (queried.code !== 0 || queried.timedOut || total === null || total !== rows.length) {
@@ -192,7 +202,7 @@ export async function backupFiles(report, env, out, options) {
   await writeManifest(folder, { version: 1, createdAt: new Date().toISOString(), root: '.', rows: rows.length, entries })
   await rename(partial, folder)
   report.step('ok', 'saved', `${folder}, ${entries.length} files, ${bytes(size)}, readable only by you; manifest ${basename(manifestPath(folder))}`)
-  return report.finish(late ? 1 : 0, `${line}${late}`, result)
+  return report.finish(late ? COPIED_BUT_WRONG_DATE : 0, `${line}${late}`, result)
 }
 
 async function checkAge(report, out) {
@@ -219,12 +229,18 @@ async function checkAge(report, out) {
   const ahead = await copiesAhead(out)
   for (const name of ahead) report.step('failed', 'date', `${name} ${AHEAD}`)
   if (ahead.length) said.push(`${ahead.length} with a wrong date`)
-  const listed = (await erasedSince(out)).map(at => Math.floor((Date.now() - at) / DAY)).filter(age => age >= days.erasedAccountDays)
+  const ages = (await erasedSince(out)).map(at => Math.floor((Date.now() - at) / DAY))
+  const listed = ages.filter(age => age >= days.erasedAccountDays)
+  const undated = ages.filter(Number.isNaN).length
+  if (undated) {
+    report.step('failed', 'erased', `${undated} of the accounts in the list of erased accounts ${undated === 1 ? 'has' : 'have'} no readable time, so no run takes ${undated === 1 ? 'it' : 'them'} off the list`)
+    said.push(`${undated} erased ${undated === 1 ? 'account' : 'accounts'} listed without a readable time`)
+  }
   if (listed.length) {
     report.step('failed', 'erased', `${listed.length} of the accounts in the list of erased accounts ${listed.length === 1 ? 'has' : 'have'} been there longer than the ${days.erasedAccountDays} days we promise, the longest for ${Math.max(...listed)} days`)
     said.push(`${listed.length} erased ${listed.length === 1 ? 'account' : 'accounts'} listed longer than we promise`)
   }
-  return report.finish(bad || late.length || ahead.length || listed.length ? 1 : 0, said.join(', '), { files: newest.files, dump: newest.dump, late: late.map(({ name, at }) => ({ name, at })) })
+  return report.finish(bad || late.length || ahead.length || listed.length || undated ? 1 : 0, said.join(', '), { files: newest.files, dump: newest.dump, late: late.map(({ name, at }) => ({ name, at })) })
 }
 
 export async function checkFolder(report, folder) {

@@ -128,9 +128,10 @@ test('after a restore it erases every listed account again, not one that was onl
 
 test('the list forgets an account once no copy can bring it back, but never one that is half erased', async t => {
   const [old, fresh] = [ago(25.1 * 24), ago(24.9 * 24)]
-  const after = async volume => {
+  const after = async (volume, here) => {
     const { w, keep, listed } = setup(t)
     keep({ [ID]: { startedAt: old, erasedAt: old }, [OTHER]: { startedAt: old, erasedAt: fresh }, half: { startedAt: old }, tried: { rehearsedAt: old }, tries: { rehearsedAt: fresh } })
+    if (here) writeFileSync(join(w.out, here), 'dump')
     w.put('ssh-backup.txt', `${volume}\npg_dump: error\n`)
     await backup(['db'], w.io)
     const left = Object.keys(listed())
@@ -142,6 +143,8 @@ test('the list forgets an account once no copy can bring it back, but never one 
   assert.deepEqual(await after(says('none')), [])
   assert.deepEqual(await after(says(dump(20 * 24))), [])
   assert.deepEqual(await after(says(dump(32 * 24))), [ID], 'a dump on the volume is from before')
+  assert.deepEqual(await after(says('none'), dump(26 * 24)), [ID], 'a dump on this computer is from before')
+  assert.deepEqual(await after(says('none'), dump(20 * 24)), [])
   assert.deepEqual(await after(says('legan-20200199T000000Z.dump')), [ID], 'nobody knows how old that dump is')
   assert.deepEqual(await after('ssh: no answer'), [ID], 'nobody knows what the volume holds')
   assert.deepEqual(await after(`volume clock ${Math.floor(Date.now() / 1000)}`), [ID], 'the volume did not name its oldest dump')

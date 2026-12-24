@@ -294,7 +294,7 @@ test('a copy dated in the future is never the newest and never deleted, everythi
   filesHere(w, 1)
   const ahead = dumpHere(w, -2)
   for (const what of ['db', 'files']) {
-    assert.equal(await run([what], w.io), 1)
+    assert.equal(await run([what], w.io), 3, 'the copy is good, so the timer must not repeat the run')
     assert.match(w.lines.at(-1), /\. 1 copy has a wrong date$/)
   }
   w.lines.length = 0
@@ -302,6 +302,19 @@ test('a copy dated in the future is never the newest and never deleted, everythi
   assert.match(w.text(), /ok +db +legan-/)
   assert.match(w.text(), new RegExp(`failed +date +${ahead} is dated in the future`))
   assert.match(w.lines.at(-1), /, 1 with a wrong date$/)
+})
+
+for (const what of ['db', 'files']) test(`backup ${what} still deletes by age when the railway program is missing`, async t => {
+  const w = world()
+  t.after(w.cleanup)
+  rmSync(join(w.dir, 'bin/railway'))
+  w.env.PATH = join(w.dir, 'bin')
+  dumpHere(w, 40)
+  filesHere(w, 40)
+  const kept = [dumpHere(w, 1), filesHere(w, 1)]
+  assert.equal(await run([what], w.io), 2)
+  assert.match(w.lines.at(-1), /The railway CLI is not on PATH/)
+  assert.deepEqual(copies(w), [...kept, `${kept[1]}.manifest.json`].sort())
 })
 
 test('a copy dated on no real day is named, never deleted, and never hides the last good one', async t => {
@@ -335,6 +348,12 @@ test('backup check counts accounts listed longer than the promise, names none, a
   assert.equal(await run(['check'], w.io), 1)
   assert.match(w.text(), /failed +erased +3 of the accounts in the list of erased accounts have been there longer than the 30 days we promise, the longest for 32 days/)
   assert.match(w.lines.at(-1), /, 3 erased accounts listed longer than we promise$/)
+  assert.doesNotMatch(w.text(), /acct_/)
+  list({ acct_1: { startedAt: at(2), erasedAt: 'soon' }, acct_2: {}, acct_3: { rehearsedAt: at(1) } })
+  w.lines.length = 0
+  assert.equal(await run(['check'], w.io), 1)
+  assert.match(w.text(), /failed +erased +2 of the accounts in the list of erased accounts have no readable time/)
+  assert.match(w.lines.at(-1), /, 2 erased accounts listed without a readable time$/)
   assert.doesNotMatch(w.text(), /acct_/)
 })
 
@@ -378,6 +397,14 @@ test('the volume spares its newest good dump until day 28 while new ones fail', 
   assert.deepEqual(over.there(), [])
 })
 
+test('the oldest dump the volume names can be one that was cut off or set aside', t => {
+  for (const suffix of ['.partial', '.mismatch']) {
+    const oldest = `${dumpOf(20)}${suffix}`
+    const said = volumeOf(t, [oldest, dumpOf(10)], 'exit 1').go(LIMITS)
+    assert.match(said.stdout, new RegExp(`^volume clock \\d+ oldest ${oldest}$`, 'm'))
+  }
+})
+
 test('a dump dated in the future is never the newest on the volume and never deleted, and the run here fails', async t => {
   const [oldest, late, last, ahead] = [dumpOf(40), dumpOf(27), dumpOf(26), dumpOf(-2)]
   const failing = volumeOf(t, [oldest, late, last, ahead], 'exit 1')
@@ -393,7 +420,7 @@ test('a dump dated in the future is never the newest on the volume and never del
   const w = world()
   t.after(w.cleanup)
   w.put('ssh-backup.txt', `volume ahead ${ahead}\n${readFileSync(join(w.dir, 'railway/ssh-backup.txt'), 'utf8')}`)
-  assert.equal(await run(['db'], w.io), 1)
+  assert.equal(await run(['db'], w.io), 3)
   assert.match(w.text(), new RegExp(`failed +date +${ahead} on the volume is dated in the future`))
 })
 
@@ -464,6 +491,7 @@ test('pg-backup.sh deletes dumps by age on the volume and keeps good ones when t
 test('the timer files name commands and paths that exist', () => {
   const read = name => readFileSync(join(import.meta.dirname, 'timer', name), 'utf8')
   assert.match(read('legan-backup@.service'), /^ExecStart=\/usr\/bin\/env node ci\/ops\.mjs backup %i$/m)
+  assert.match(read('legan-backup@.service'), /^RestartPreventExitStatus=3$/m)
   assert.match(read('legan-backup@.timer'), /^OnCalendar=\*-\*-\* \d\d:\d\d:00 UTC$/m)
 })
 
