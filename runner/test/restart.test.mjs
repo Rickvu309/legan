@@ -7,12 +7,11 @@ import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { buildInstall } from '../install/build.mjs'
-import { alive } from '../home.mjs'
 import { errorLine, redact } from '../redact.mjs'
 import { restarts, within } from '../restart.mjs'
 import { createUpdater } from '../update.mjs'
 import { calls } from './fake-agents.mjs'
-import { eventually, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }

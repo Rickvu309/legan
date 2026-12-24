@@ -1,12 +1,14 @@
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { watchAccounts } from '../accounts.mjs'
 import { createApi } from '../api.mjs'
-import { legan } from '../home.mjs'
+import { alive as listed, legan } from '../home.mjs'
 import { createRunner } from '../runner.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { fakeClaude, fakeCodex } from './fake-agents.mjs'
+import { bootedAt, macStart } from './mac-starts.mjs'
 
 const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }
 const folder = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
@@ -67,6 +69,20 @@ export async function eventually(check, label, ms = WIDE) {
   for (const end = performance.now() + ms; performance.now() < end; await sleep(25)) if (await check()) return
   throw new Error(`Timed out waiting for ${label}`)
 }
+const firstLetter = text => text.trim().slice(0, 1)
+
+function statesOf(pid) {
+  if (process.platform !== 'linux') return [firstLetter(spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout)]
+  const threads = `/proc/${pid}/task`
+  try {
+    return readdirSync(threads).map(thread => firstLetter(readFileSync(join(threads, thread, 'stat'), 'utf8').split(') ').at(-1)))
+  } catch {
+    return listed(pid) ? statesOf(pid) : []
+  }
+}
+
+export const alive = pid => listed(pid) && (process.platform === 'win32' || statesOf(pid).some(state => state && !'ZX'.includes(state)))
+
 export const SAY_PID = `const sayPid = pid => process.stdout.write(pid + '\\n');`
 export const pidsIn = text => text.split('\n').filter(Boolean).map(said => {
   if (!/^[1-9]\d*$/.test(said)) throw new Error(`${JSON.stringify(said)} is not the number of a process`)
@@ -150,6 +166,7 @@ export function keeperMisses(t, { always = false } = {}) {
 export function likeMac(t, { fails = false, slowMs = 0, session = 'A-1' } = {}) {
   const dir = mkdtempSync(join(folder, 'm-'))
   const [hook, ps, sysctl, asked, broken, boot] = ['hook.mjs', 'ps', 'sysctl', 'asked', 'broken', 'boot'].map(name => join(dir, name))
+  const booted = bootedAt()
   const breaks = on => on ? writeFileSync(broken, '') : rmSync(broken, { force: true })
   writeFileSync(boot, session)
   breaks(fails)
@@ -164,16 +181,20 @@ exec /bin/ps "$@"
   writeFileSync(hook, `
     import child from 'node:child_process'
     import { syncBuiltinESMExports } from 'node:module'
+    import { macStart, withMacStarts } from ${JSON.stringify(new URL('./mac-starts.mjs', import.meta.url).href)}
     Object.defineProperty(process, 'platform', { value: 'darwin' })
     const instead = { '/bin/ps': ${JSON.stringify(ps)}, '/usr/sbin/sysctl': ${JSON.stringify(sysctl)} }
-    for (const name of ['execFile', 'spawnSync']) {
-      const real = child[name]
-      child[name] = (file, ...rest) => real(instead[file] ?? file, ...rest)
+    const { execFile, spawnSync } = child
+    child.execFile = (file, args, options, done) => execFile(instead[file] ?? file, args, options, (error, stdout, stderr) => done(error, withMacStarts(${booted}, stdout), stderr))
+    child.spawnSync = (file, args, options) => {
+      const result = spawnSync(instead[file] ?? file, args, options)
+      return file === '/bin/ps' && result.stdout ? { ...result, stdout: macStart(${booted}, args.at(-1)) } : result
     }
     syncBuiltinESMExports()
   `)
   return {
     hook, breaks,
+    start: pid => macStart(booted, pid),
     restarted: () => writeFileSync(boot, 'B-2'),
     looks: () => existsSync(asked) ? readFileSync(asked, 'utf8').split('\n').filter(line => line.startsWith('-A -o')).length : 0,
     ends: () => existsSync(asked) ? readFileSync(asked, 'utf8').split('\n').filter(line => line.startsWith('-A -Eww')).length : 0,

@@ -1,0 +1,25 @@
+name: mac-tests
+on:
+  push:
+    branches: ['remote/f12-mac-tests']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [keeper, builds, proxy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: |
+          node --test-reporter=spec test/${{ matrix.file }}.test.mjs & pid=$!
+          for i in $(seq 1 48); do sleep 5; kill -0 $pid 2>/dev/null || break; done
+          if kill -0 $pid 2>/dev/null; then echo STILL RUNNING; ps -axo pid,ppid,pgid,etime,stat,command | grep -v grep | grep -i node | cut -c1-200; kill -9 $pid; exit 1; fi
+          wait $pid
+        working-directory: runner
