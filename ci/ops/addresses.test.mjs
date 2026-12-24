@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import test from 'node:test'
 import { smoke } from '../smoke.mjs'
 import { followLinks } from '../verify/live.mjs'
 import worker from '../../site/worker/index.js'
-import { pageProblem, readMove, signInProblem } from './release/address.mjs'
-import { startPlatform } from './release/harness.mjs'
+import { readList } from '../products.mjs'
+import { appsIn, pageProblem, readMove, signInProblem } from './release/address.mjs'
+import { listed, startPlatform } from './release/harness.mjs'
 
+const two = (task, factory) => [
+  { key: 'task', name: 'Task', main: true, link: '/previous-release/issues?from=old-link', address: task, old: [] },
+  ...(factory ? [{ key: 'factory', name: 'Factory', main: false, link: '/previous-release/factory?from=old-link', address: factory, old: [] }] : []),
+]
 const VERSION = '0123456789abcdef0123456789abcdef01234567'
 const failures = results => Object.fromEntries(results.filter(r => !r.ok).map(r => [r.name, r.detail]))
 
@@ -60,23 +66,22 @@ test('two addresses: both are checked, the new one may be missing only while the
   const platform = await startPlatform({ site: { commit: VERSION, dirty: false }, backend: VERSION })
   t.after(() => platform.close())
   const { site, task, factory, state } = platform
-  const look = extra => smoke({ site, task, factory, version: VERSION, siteVersion: VERSION, ...extra })
+  const look = extra => smoke({ site, apps: two(task, factory), version: VERSION, siteVersion: VERSION, ...extra })
   assert.deepEqual(failures(await look()), {})
   state.accepts = [site]
   const off = await look()
   assert.deepEqual(failures(off), {})
-  assert.match(off.find(r => r.note).detail, /nobody can save there\. Set TASK_ORIGIN=.*Nobody is sent to/)
-  assert.match(off.find(r => r.name === 'factory saves').detail, /Set FACTORY_ORIGIN=.*Nobody is sent to .* before the split$/)
+  assert.match(off.find(r => r.name === 'Task').detail, /nobody can save there\. Deploy a backend whose product list has .*, or set TASK_ORIGIN=.*Nobody is sent to .* before the move$/)
+  assert.match(off.find(r => r.name === 'Factory').detail, /set FACTORY_ORIGIN=.*Nobody is sent to .* before the split$/)
   state.move = 'on'
-  assert.deepEqual(Object.keys(failures(await look())), ['task saves'])
+  assert.deepEqual(Object.keys(failures(await look())), ['Task'])
   assert.match(failures(await look({ move: 'back' })).move, /the move is on, expected back/)
   state.accepts = null
   for (const path of ['/api', '/install.sh', '/install.ps1', '/runner/manifest.json', '/version.json']) {
     state.redirects = [path]
     const all = failures(await look({ siteVersion: null }))
     assert.match(all['site redirects'], new RegExp(`${path.replaceAll('.', '\\.')} answered 302`))
-    assert.match(all['task redirects'], /must never redirect/)
-    assert.match(all['factory redirects'], /must never redirect/)
+    for (const app of ['Task', 'Factory']) assert.match(all[app], /must never redirect/)
   }
   state.redirects = []
   state.move = 'back'
@@ -84,21 +89,21 @@ test('two addresses: both are checked, the new one may be missing only while the
   state.move = 'split'
   const inSplit = await look({ move: 'split' })
   assert.deepEqual(failures(inSplit), {})
-  for (const app of ['task', 'factory']) assert.match(inSplit.find(r => r.name === `${app} page`).detail, new RegExp(`which ends on the one sign-in at .*/login\\?app=${app}$`))
+  assert.deepEqual(inSplit.filter(r => ['Task', 'Factory'].includes(r.name)).map(r => r.detail), [task, factory].map(address => `${new URL(address).host} opens, serves ${VERSION.slice(0, 7)}, saves, and never redirects /api`))
   assert.match(failures(await look({ move: 'on' })).move, /the split is on.*expected on/)
   state.handsOver = false
   const stuck = failures(await look())
-  assert.deepEqual(Object.keys(stuck), ['task page', 'factory page'])
-  assert.match(stuck['task page'], /\/login ended at .*\/login\?here, which answered 200: expected it to end on the page .*\/login\?app=task, the one sign-in$/)
+  assert.deepEqual(Object.keys(stuck), ['Task', 'Factory'])
+  assert.match(stuck.Task, /\/login ended at .*\/login\?here, which answered 200: expected it to end on the page .*\/login\?app=task, the one sign-in$/)
   state.handsOver = true
   state.accepts = [site, task]
-  assert.deepEqual(Object.keys(failures(await look())), ['factory saves'])
+  assert.deepEqual(Object.keys(failures(await look())), ['Factory'])
   state.accepts = null
   state.factoryUp = false
-  assert.ok(Object.keys(failures(await look())).includes('factory page'))
+  assert.ok(Object.keys(failures(await look())).includes('Factory'))
   state.move = 'on'
   assert.deepEqual(failures(await look()), {})
-  assert.ok(Object.keys(failures(await look({ needFactory: true }))).includes('factory page'))
+  assert.ok(Object.keys(failures(await look({ needAt: 'split' }))).includes('Factory'))
   state.factoryUp = true
   state.move = 'back'
   state.framedBy = '*'
@@ -113,13 +118,13 @@ test('old links end on the same page in both states, and a wrong target or a red
   t.after(() => platform.close())
   const { site, task, factory, state } = platform
   const wrong = steps => steps.filter(step => !step.ok).map(step => step.step)
-  assert.deepEqual(wrong(await followLinks({ site, task, move: 'never' })), [])
-  assert.equal(wrong(await followLinks({ site, task, move: 'on' })).length, 3)
+  assert.deepEqual(wrong(await followLinks({ site, apps: two(task), move: 'never' })), [])
+  assert.equal(wrong(await followLinks({ site, apps: two(task), move: 'on' })).length, 3)
   state.move = 'on'
-  assert.deepEqual(wrong(await followLinks({ site, task, move: 'on' })), [])
-  assert.equal(wrong(await followLinks({ site, task: site, move: 'on' })).length, 3)
+  assert.deepEqual(wrong(await followLinks({ site, apps: two(task), move: 'on' })), [])
+  assert.equal(wrong(await followLinks({ site, apps: two(site), move: 'on' })).length, 3)
   state.redirects = ['/install.sh', '/api/health']
-  assert.equal(wrong(await followLinks({ site, task, move: 'on' })).length, 4)
+  assert.equal(wrong(await followLinks({ site, apps: two(task), move: 'on' })).length, 4)
 })
 
 test('every state is read from the live answers, every switch half done is called changing, and a new address that is down leaves the state readable', async t => {
@@ -130,14 +135,14 @@ test('every state is read from the live answers, every switch half done is calle
   for (const up of [{}, { taskUp: false }, { factoryUp: false }, { taskUp: false, factoryUp: false }]) {
     for (const move of states) {
       Object.assign(state, { move, taskUp: true, factoryUp: true, ...up })
-      assert.equal((await readMove(site, task, { factory })).state, move, `${move}, ${JSON.stringify(up)}`)
+      assert.equal((await readMove(site, two(task, factory))).state, move, `${move}, ${JSON.stringify(up)}`)
     }
   }
   Object.assign(state, { taskUp: true, factoryUp: true })
   for (const from of states) {
     for (const to of states.filter(one => one !== from)) {
       Object.assign(state, { move: from, next: to, mixed: true, answers: 0 })
-      assert.equal((await readMove(site, task, { factory })).state, 'changing', `${from} to ${to}`)
+      assert.equal((await readMove(site, two(task, factory))).state, 'changing', `${from} to ${to}`)
     }
   }
 })
@@ -146,7 +151,7 @@ test('split: every old link ends at the address of its app, from any address, an
   const platform = await startPlatform({ site: { commit: 'a'.repeat(40) }, backend: 'a'.repeat(40) })
   t.after(() => platform.close())
   const { site, task, factory, state } = platform
-  const wrong = async () => (await followLinks({ site, task, factory, move: 'split' })).filter(step => !step.ok).length
+  const wrong = async () => (await followLinks({ site, apps: two(task, factory), move: 'split' })).filter(step => !step.ok).length
   state.move = 'split'
   assert.equal(await wrong(), 0)
   state.redirects = ['/install.sh']
@@ -156,4 +161,42 @@ test('split: every old link ends at the address of its app, from any address, an
     state.move = move
     assert.ok(await wrong() >= 3, move)
   }
+})
+
+test('every open address of the list gets one line: opens, saves, never redirects /api; a third product and an old address need no code', async t => {
+  const platform = await startPlatform({ site: { commit: VERSION, dirty: false }, backend: VERSION })
+  t.after(() => platform.close())
+  const { site, task, factory, room, before, state } = platform
+  const apps = appsIn(JSON.parse(listed(platform)['server/src/platform/products.json']))
+  const look = extra => smoke({ site, apps, version: VERSION, siteVersion: VERSION, ...extra })
+  const names = ['Task', 'Task, before', 'Factory', 'Room']
+  state.move = 'split'
+  const fine = await look({ move: 'split' })
+  assert.deepEqual(failures(fine), {})
+  assert.deepEqual(fine.filter(r => r.detail.endsWith('saves, and never redirects /api')).map(r => r.name), names)
+  assert.match(fine.find(r => r.name === 'Task, before').detail, new RegExp(`goes to ${new URL(task).host}, `))
+  for (const [i, address] of [task, before, factory, room].entries()) {
+    state.accepts = [site, task, before, factory, room].filter(one => one !== address)
+    assert.deepEqual(Object.keys(failures(await look())), [names[i]])
+  }
+  state.accepts = null
+  for (const [up, name] of [['roomUp', 'Room'], ['beforeUp', 'Task, before']]) {
+    state[up] = false
+    assert.ok(Object.keys(failures(await look())).includes(name))
+    state[up] = true
+  }
+  for (const move of ['never', 'on', 'split', 'back']) {
+    state.move = move
+    assert.equal((await readMove(site, apps)).state, move)
+    assert.deepEqual(failures(await look()), {}, move)
+  }
+  state.redirects = ['/api']
+  for (const name of names) assert.match(failures(await look())[name], /\/api answered 302.*must never redirect/)
+})
+
+test('a closed product has no line, and the published list is what is checked', () => {
+  const list = readList(join(import.meta.dirname, '../..'))
+  assert.deepEqual(appsIn(list).map(app => app.address), [TASK, FACTORY])
+  for (const product of list.products) product.open = true
+  assert.deepEqual(appsIn(list).map(app => app.link.split('?')[0]), ['issues', 'factory', 'router', 'bot'].map(word => `/previous-release/${word}`))
 })
