@@ -183,6 +183,18 @@ export const NewerRevision: Story = {
   },
 }
 
+const shutBuild = (name: string, says: string, change: () => void): Story => ({
+  ...page('/work-order/WO-1', { setup: () => { startOver(); addOrder('ready'); change() } }),
+  name,
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await expect(next.getByRole('button', { name: 'Build' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(next.getByText(says)).toBeVisible()
+  },
+})
+export const ArchivedReady: Story = shutBuild('An archived work order is restored before it is built', 'WO-1 is archived. Restore it before you build it.', () => update(s => ({ workOrders: s.workOrders!.map(one => ({ ...one, archivedAt: '2027-01-13T03:00:00.000Z' })) })))
+export const ProjectDeleted: Story = shutBuild('Nothing is built in a deleted project', 'This project was deleted, so nothing can be built in it.', () => update(s => ({ projects: s.projects.filter(one => one.id !== s.workOrders![0]!.project) })))
+
 export const NewerRevisionOpen: Story = {
   ...page('/work-order/WO-1', { setup: () => { startOver(); addOrder('ready'); addNewerRevision() } }),
   play: async ({ canvasElement }) => {

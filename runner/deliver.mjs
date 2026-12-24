@@ -133,6 +133,9 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
     }
   }
 
+  const fetchPull = ({ number }) => runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', remote, `refs/pull/${number}/head`])
+  const isAncestor = (commit, of) => runGit(['merge-base', '--is-ancestor', commit, of])
+
   return {
     async checkRemote() {
       const named = [await runGit(['config', '--get-all', `remote.${remote}.url`]), await runGit(['config', '--get-all', `remote.${remote}.pushurl`])]
@@ -162,9 +165,15 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
     },
     pullRequest: async number => pullRequestOf(await askGh(['pr', 'view', String(number), '-R', `github.com/${name}`, '--json', FIELDS]), name),
     async contains(pullRequest, head) {
-      const fetched = await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', remote, `refs/pull/${pullRequest.number}/head`])
+      const fetched = await fetchPull(pullRequest)
       if (fetched.code !== 0) throw gitFailure(fetched, 'to read the pull request')
-      return (await runGit(['merge-base', '--is-ancestor', head, pullRequest.head])).code === 0
+      return (await isAncestor(head, pullRequest.head)).code === 0
+    },
+    async hasLost(pullRequest, head) {
+      if (!COMMIT.test(head) || pullRequest.head === head) return false
+      await this.checkRemote()
+      if ((await fetchPull(pullRequest)).code !== 0 || (await isAncestor(head, pullRequest.head)).code !== 1) return false
+      return (await runGit(['rev-parse', '--is-shallow-repository'])).stdout.trim() === 'false'
     },
     async push(head, branch) {
       const result = await runGit(['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', remote, `${head}:refs/heads/${branch}`])
@@ -190,7 +199,12 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) 
 
   if (work.pullRequest) {
     onStep('Reading the pull request')
-    return done(await github.pullRequest(work.pullRequest))
+    const pullRequest = await github.pullRequest(work.pullRequest)
+    const lost = await github.hasLost(pullRequest, work.head).catch(error => {
+      if (error instanceof Stopped) throw error
+      return false
+    })
+    return done({ ...pullRequest, ...(lost && { lost }) })
   }
 
   if (!COMMIT.test(work.head) || !isBuildBranch(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')

@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { request } from 'node:http'
 import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { soundLimit } from './limits.mjs'
 import { askLegan, keepAsking } from './proxy-grant.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { packTree, patchInto } from './proxy-tree.mjs'
@@ -107,8 +108,8 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
         else if (type === 'closed') {
           const rest = line.join('') + text.end()
           if (rest) pass(rest)
-          const { code, signal: by } = readJson(payload)
-          return { code: Number.isInteger(code) ? code : null, signal: typeof by === 'string' ? by : null }
+          const { code, signal: by, limit } = readJson(payload)
+          return { code: Number.isInteger(code) ? code : null, signal: typeof by === 'string' ? by : null, limit: soundLimit(limit) }
         } else if (type === 'failed') {
           throw told(readJson(payload), 'proxy_cut', 'The run ended on the computer with the account.')
         } else throw cut('The computer with the account sent something out of order.')

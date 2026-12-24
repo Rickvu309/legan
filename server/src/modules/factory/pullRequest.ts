@@ -1,6 +1,6 @@
 import type { ChangedFile, CheckStatus, Criterion, CriterionVerdict, ReviewGap, WorkCheck, WorkFeedback } from '../../../../shared/index.ts'
 import { NOT_CLEAR, REVIEWER } from './feedback.ts'
-import { quiet } from './githubText.ts'
+import { cut, publicTitle, quiet, withoutHome } from './githubText.ts'
 
 export type TracedRevision = { key: string; revision: number; title: string }
 
@@ -19,7 +19,6 @@ export type PullRequestFacts = {
 }
 
 const MAX_BODY = 60_000
-const MAX_TITLE = 200
 const MAX_LINE = 300
 const MAX_TEXT = 4_000
 const MAX_FILES = 50
@@ -27,17 +26,8 @@ const MAX_FILES = 50
 const VERDICT: Record<CriterionVerdict['verdict'], string> = { met: 'Met', unmet: 'Not met', unclear: 'Unclear' }
 const CHECK: Record<CheckStatus, string> = { passed: 'Passed', failed: 'Failed', timed_out: 'Timed out', not_run: 'Not run' }
 
-const cut = (text: string, max: number): string => {
-  const letters = Array.from(text)
-  return letters.length > max ? `${letters.slice(0, max - 1).join('')}…` : text
-}
-
 const plain = (text: string): string =>
   quiet(text.replace(/[\\`*_{}[\]<>|~!]/g, '\\$&').replace(/^([^\S\n]*)([#+=-])/gm, '$1\\$2').replace(/^([^\S\n]*\d+)([.)])/gm, '$1\\$2'))
-
-const HOME_FOLDER = /[A-Za-z]:[\\/]+[Uu]sers[\\/]+[^\\/:*?"<>|\r\n]+[\\/]+|(?:\/home|\/Users|\b[A-Za-z]:[\\/]+[Uu]sers)[\\/]+[^\s\\/`'"”’),;]+[\\/]?|(?<![\w~])~[\w.-]*[\\/]/g
-
-const withoutHome = (text: string): string => text.replace(HOME_FOLDER, '')
 
 const words = (text: string): string => plain(cut(withoutHome(text.trim()), MAX_TEXT))
 
@@ -99,10 +89,7 @@ function newestThatFit(texts: readonly string[], room: number): string {
   return [shown.length < texts.length && 'There are more requests than fit here. All of them are in Legan.', ...shown].filter(Boolean).join('\n\n')
 }
 
-export function pullRequestTitle(order: { key: string; title: string }): string {
-  const title = `${order.key} ${withoutHome(order.title).replace(/\s+/g, ' ').trim()}`
-  return quiet(cut(title, MAX_TITLE))
-}
+export const pullRequestTitle = ({ key, title }: { key: string; title: string }): string => publicTitle(`${key} ${title}`)
 
 const section = (title: string, text: string): string[] => (text ? [`## ${title}\n\n${text}`] : [])
 

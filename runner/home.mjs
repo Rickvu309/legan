@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+const WINDOWS = process.platform === 'win32'
+const system32 = (...names) => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', ...names)
+
 export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')) {
   const path = name => join(home, name)
   const ensure = () => mkdirSync(home, { recursive: true, mode: 0o700 })
@@ -21,7 +24,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     writeConfig(config) {
       ensure()
       writePrivate(path('runner.json'), config)
-      if (process.platform === 'win32') onlyMe(path('runner.json'))
+      if (WINDOWS) onlyMe(path('runner.json'))
     },
     readState() {
       const state = readJson(path('runner-state.json')) ?? { folders: {} }
@@ -41,13 +44,19 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       ensure()
       writePrivate(path('repos.json'), { repositories })
     },
+    sources: path('sources'),
+    readSources: () => readJson(path('sources/list.json'), 'Move it away and add your AI sources again.') ?? {},
+    writeSources(sources) {
+      mkdirSync(path('sources'), { recursive: true, mode: 0o700 })
+      writePrivate(path('sources/list.json'), sources)
+    },
     lock() {
       ensure()
       const file = path('runner.lock')
       const started = path('runner.lock.started')
       const holder = Number(existsSync(file) && readFileSync(file, 'utf8'))
       if (holder && holder !== process.pid && alive(holder) && !tookNumber(holder, started)) return holder
-      const start = startOf(process.pid)
+      const start = WINDOWS ? String(Math.floor(performance.timeOrigin)) : startOf(process.pid)
       if (start) writeFileSync(started, `${process.pid} ${start}`, { mode: 0o600 })
       writeFileSync(file, String(process.pid), { mode: 0o600 })
       return null
@@ -83,18 +92,25 @@ function startOf(pid) {
   }
 }
 
+function createdAt(pid) {
+  const query = `([DateTimeOffset](Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CreationDate).ToUnixTimeMilliseconds()`
+  const { status, stdout } = spawnSync(system32('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true, encoding: 'utf8', timeout: 10000 })
+  return status === 0 && /^\d+$/.test(stdout.trim()) ? Number(stdout) : null
+}
+
 function tookNumber(pid, file) {
   const saved = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  if (!saved.startsWith(`${pid} `)) return false
+  if (WINDOWS) return createdAt(pid) > Number(saved.slice(`${pid} `.length))
   const start = startOf(pid)
-  return !!start && saved.startsWith(`${pid} `) && saved !== `${pid} ${start}`
+  return !!start && saved !== `${pid} ${start}`
 }
 
 export function onlyMe(file) {
-  const system32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
-  const whoami = spawnSync(join(system32, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { windowsHide: true, encoding: 'utf8' })
+  const whoami = spawnSync(system32('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { windowsHide: true, encoding: 'utf8' })
   const sid = /"(S-1-[\d-]+)"/.exec(whoami.stdout ?? '')?.[1]
   const user = sid ? `*${sid}` : process.env.USERNAME
-  const icacls = args => spawnSync(join(system32, 'icacls.exe'), [file, ...args], { windowsHide: true, encoding: 'utf8' })
+  const icacls = args => spawnSync(system32('icacls.exe'), [file, ...args], { windowsHide: true, encoding: 'utf8' })
   const reset = icacls(['/reset'])
   const result = reset.status === 0 ? icacls(['/inheritance:r', '/grant:r', `${user}:F`]) : reset
   if (result.status !== 0) throw new Error(`Couldn't make ${file} readable only by you: ${(result.stdout || result.stderr || '').trim()}`)

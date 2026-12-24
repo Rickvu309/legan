@@ -149,7 +149,7 @@ async function person(t: TestContext, thread?: 'on') {
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
   const queued: string[] = []
   s.conversation.connect({
-    thinking: { questionPrefix: 'LEGAN_QUESTION:', queue: async (_account, turn) => void (queued.includes(turn) || queued.push(turn)), stop: async () => {} },
+    thinking: { questionPrefix: 'LEGAN_QUESTION:', waits: async () => null, queue: async (_account, turn) => { if (!queued.includes(turn)) queued.push(turn); return null }, stop: async () => {} },
     needs: { list: async () => [], zone: async () => null },
   })
   const computer = await runner(s, accountId)

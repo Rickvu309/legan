@@ -210,9 +210,17 @@ async function main() {
     sql(`insert into identity_accounts (id, email, created_at) values ('${gone}', 'gone@example.com', now()), ('${stays}', 'stays@example.com', now())`)
     execFileSync('sleep', ['1'])
     assert.equal(pgScript('pg-backup.sh').code, 0)
+    const inBackups = script => docker(['exec', ...pgEnv.flatMap(e => ['-e', e]), pg, 'sh', '-euc', `cd "$RAILWAY_VOLUME_MOUNT_PATH/legan-backups"; ${script}`]).out.trim()
+    const newest = inBackups("ls -1 | grep '^legan-[0-9TZ]*\\.dump$' | sort | tail -n 1")
+    inBackups(`head -c -100 ${newest} > legan-20991231T000000Z.dump`)
+    const cut = pgScript('pg-erase-rehearsal.sh', ['open'])
+    assert.notEqual(cut.code, 0, 'a dump that misses its end does not open a rehearsal')
+    assert.doesNotMatch(cut.out, /rehearsal open/)
+    inBackups('mv legan-20991231T000000Z.dump legan-20991231T000000Z.dump.partial')
     const open = pgScript('pg-erase-rehearsal.sh', ['open'])
-    assert.equal(open.code, 0, open.err || open.out)
-    assert.match(open.out, /^rehearsal open legan-\S+\.dump$/m)
+    assert.equal(open.code, 0, `after a rehearsal that was cut off: ${open.err || open.out}`)
+    assert.match(open.out, new RegExp(`^rehearsal open ${newest}$`, 'm'), 'a dump still being written is not the newest one')
+    inBackups('rm legan-20991231T000000Z.dump.partial')
     assert.deepEqual(erase('rehearse', gone), { outcome: 'erased', rows: { identity_accounts: 1 }, rawMails: 0 })
     assert.equal(pgScript('pg-erase-rehearsal.sh', ['close']).code, 0)
     assert.equal(sql("select count(*) from pg_database where datname = 'legan_erase_rehearsal'"), '0')
@@ -222,7 +230,7 @@ async function main() {
     assert.equal(erase('erase', gone, hash).outcome, 'erased')
     assert.deepEqual(people(), [stays])
     assert.deepEqual(erase('again', gone), { outcome: 'erased', rows: {}, rawMails: 0 })
-    return 'one account of two, rehearsed first'
+    return 'one account of two, rehearsed first, and never on half a dump'
   })
 }
 
