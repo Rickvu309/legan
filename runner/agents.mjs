@@ -40,13 +40,13 @@ const settings = list => list.flatMap(setting => ['-c', setting])
 
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, task, reads = [], servers = null }) {
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false, task, reads = [], servers = null, source }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   return [
     'exec', ...(sessionId ? ['resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
     ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
-    ...settings([distrust(task), ...CODEX_ALONE, ...(closed ? CODEX_CLOSED : []), ...off]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
+    ...settings([distrust(task), ...CODEX_ALONE, ...(closed ? CODEX_CLOSED : []), ...off, ...(source?.codex() ?? [])]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
 
@@ -186,7 +186,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false']), ...(model ? ['-m', model] : []), '-',
+      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false', ...(source?.codex() ?? [])]), ...(model ? ['-m', model] : []), '-',
     ]
   }
   return [
@@ -266,7 +266,7 @@ export async function probeAgents(commands, scratch) {
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
     const problem = signedOut ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
-    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
+    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(!sandbox.ok && { noSandbox: true }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
 }

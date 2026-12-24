@@ -273,7 +273,7 @@ export function createRunner({
     if (run.state !== 'claimed' || lifetime.signal.aborted) return
     if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
-    if (agents.some(a => a.id === run.agent && a.problem === 'sandbox')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
+    if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
     if (!run.source && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })
   }
@@ -321,17 +321,18 @@ export function createRunner({
 
   function sourceOf(run) {
     if (!run.source) return null
-    if (run.agent !== 'claude' || run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI source for this work.'), { reason: 'source_unsupported' })
+    if (run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI source for this work.'), { reason: 'source_unsupported' })
     const known = home.readSources()
     if (!Object.hasOwn(known, run.source)) throw Object.assign(new Error('This AI source is no longer on this computer. Choose another one, or add it again there.'), { reason: 'source_missing' })
-    const source = openSource(known[run.source], { sources: home.sources })
+    if ((known[run.source].agent ?? 'claude') !== run.agent) throw Object.assign(new Error('Legan can’t use this AI source for this work.'), { reason: 'source_unsupported' })
+    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent })
     hide(source.secrets)
     return source
   }
 
   function agentEnded(run, error, source) {
     if (!source) return accounts.ended(run.agent, error)
-    return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b/.test(error)) ? { error: 'The AI source refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
+    return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b|unexpected status 403\b/.test(error)) ? { error: 'The AI source refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }
 
   function agentFor(run, source) {
@@ -809,7 +810,7 @@ export function createRunner({
   }
 
   function facts() {
-    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), ...(gitHub && { github: gitHub }), closes: true }
+    return { agents: agents.map(({ windowsSandbox: _sandbox, noSandbox: _none, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), ...(gitHub && { github: gitHub }), closes: true }
   }
 
   let looking = null

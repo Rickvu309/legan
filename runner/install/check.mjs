@@ -361,10 +361,10 @@ async function main() {
         console.log(escape.stdout + escape.stderr)
         assert.deepEqual([check.status, escape.status], [0, 0], 'a build could leave its folder, or could not work inside it')
       })
-      await step('the real Claude Code asks only the source it was given, with the source’s own key', async () => {
-        const check = spawnSync(process.execPath, ['--test', join(import.meta.dirname, '../test/source.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
+      await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
+        const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
-        assert.equal(check.status, 0, 'the real program asked somebody else, or sent another key')
+        assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
       })
     }
 
