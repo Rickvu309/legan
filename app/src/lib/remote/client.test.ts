@@ -9,6 +9,7 @@ import { createSaver } from './documents.ts'
 import type { Data } from './records.ts'
 import { MIRRORS } from './keys.ts'
 import { changes, project, same } from './records.ts'
+import { wipeText } from './device.ts'
 
 type Row = {
   id?: string
@@ -2109,16 +2110,30 @@ test('an old save answered after the text was changed back and the same text typ
 })
 
 function timerQueue() {
-  const queue = new Map<unknown, () => void>()
+  const queue = new Map<unknown, { fn: () => void; at: number }>()
   let next = 0
+  let now = 0
   return {
-    setTimer: (fn: () => void) => (queue.set(++next, fn), next),
+    setTimer: (fn: () => void, ms = 0) => (queue.set(++next, { fn, at: now + ms }), next),
     clearTimer: (id: unknown) => queue.delete(id),
     async run() {
       const all = [...queue.values()]
       queue.clear()
-      for (const fn of all) fn()
+      for (const { fn } of all) fn()
       await ticks()
+    },
+    async pass(ms: number) {
+      const end = now + ms
+      for (;;) {
+        const [first] = [...queue].filter(([, { at }]) => at <= end).sort(([, a], [, b]) => a.at - b.at)
+        if (!first) break
+        queue.delete(first[0])
+        now = Math.max(now, first[1].at)
+        first[1].fn()
+        await ticks(3)
+      }
+      now = end
+      await ticks(3)
     },
   }
 }
@@ -6467,6 +6482,33 @@ test('the answer to a change sent while other text was typed does not make this 
   a.client.stop()
 })
 
+test('nothing is stored after the saver has stopped, also when a late answer ends the save of text brought back with undo', async () => {
+  const { route, storage, a, b, speak, type } = await twoTabs()
+  a.saver.stop()
+  const slow = slowSaves(route)
+  const answer = deferred()
+  slow.gate.after = answer
+  const timers = timerQueue()
+  const saver = createSaver({ client: a.client, api: slow.api, ...timers, storage, account: 'acct_1', now: () => 1 })
+  await speak()
+  await type(a, ['X'])
+  const saving = saver.save('d')
+  await ticks()
+  await type(a, ['Y'])
+  await type(a, ['X'])
+  saver.stop()
+  storage.removeItem(DRAFTS)
+  answer.resolve()
+  await saving
+  await settled(a.client)
+  assert.deepEqual(a.client.undone('documents', 'd')?.fields, { body: ['X'] })
+  await timers.run()
+  assert.equal(storage.getItem(DRAFTS), null)
+  a.client.stop()
+  b.saver.stop()
+  b.client.stop()
+})
+
 function dice(seed: number) {
   let a = seed * 2_654_435_761 >>> 0
   const next = () => {
@@ -6480,7 +6522,7 @@ function dice(seed: number) {
 
 type Owed = { how: 'typed' | 'brought back'; versions: number; changes: number; onDevice: boolean; upToDate: boolean }
 
-async function playUndo(seed: number, trouble: boolean, log: (line: string) => void = () => {}): Promise<{ lost: string[]; kept: number }> {
+async function playUndo(seed: number, trouble: boolean, ending: 'logout' | 'close' | null = null, log: (line: string) => void = () => {}): Promise<{ lost: string[]; kept: number; stored: string[]; back: string[] }> {
   const roll = dice(seed)
   const server = strictDocs()
   const route = saveRoute(server)
@@ -6542,7 +6584,8 @@ async function playUndo(seed: number, trouble: boolean, log: (line: string) => v
   }
   let words = 0
   let at = 0
-  for (let step = 0; step < (trouble ? 30 : 12) + roll.below(14); step++) {
+  const last = ending ? 1 + roll.below(24) : Infinity
+  for (let step = 0; step < last && (ending || step < (trouble ? 30 : 12) + roll.below(14)); step++) {
     const tab = trouble && roll.chance(0.6) ? tabs[at]! : roll.pick(tabs)
     at = tabs.indexOf(tab)
     const now = shown(tab)
@@ -6584,6 +6627,35 @@ async function playUndo(seed: number, trouble: boolean, log: (line: string) => v
       tabs[tabs.indexOf(tab)] = again
     }
   }
+  const stored: string[] = []
+  const back: string[] = []
+  if (ending) {
+    const gone = roll.pick(tabs)
+    log(`${gone.name} ends with a ${ending}`)
+    gone.client.stop()
+    gone.saver.stop()
+    if (ending === 'logout') wipeText(gone.storage as unknown as Storage, 'acct_1')
+    const left = [...gone.storage.map.values()].join()
+    const { setItem } = gone.storage
+    gone.storage.setItem = (key, value) => {
+      if (key.includes('acct_1')) stored.push(`${key} ${String(value)}`)
+      return setItem(key, value)
+    }
+    while (waiting.length) {
+      await gone.timers.pass(roll.below(2000))
+      waiting.splice(roll.below(waiting.length), 1)[0]!.resolve()
+      await ticks(3)
+    }
+    await gone.timers.pass(AFTER_ALL_DELAYS_MS)
+    if (ending === 'logout') stored.push(...[...gone.storage.map.keys()].filter(key => key.includes('acct_1')))
+    calm = true
+    const again = await open(gone.name, gone.storage)
+    await again.timers.run()
+    await settled(again.client)
+    const kept = [...shown(again), ...realConflicts(route).flatMap(v => v.content as string[])]
+    back.push(...[...gone.owed.keys()].filter(text => left.includes(`"${text}"`) && kept.includes(text)))
+    tabs[tabs.indexOf(gone)] = again
+  }
   calm = true
   for (let i = 0; i < 6; i++) {
     for (const gate of waiting.splice(0)) gate.resolve()
@@ -6601,9 +6673,10 @@ async function playUndo(seed: number, trouble: boolean, log: (line: string) => v
     return !upToDate || !bodies.some((body, i) => i >= changes && !body.includes(text) && bodies[i - 1]!.includes(text))
   }).map(([text, { how }]) => `${text} ${how} in ${tab.name}`))
   for (const tab of tabs) { tab.saver.stop(); tab.client.stop() }
-  return { lost, kept: realConflicts(route).length }
+  return { lost, kept: realConflicts(route).length, stored, back }
 }
 
+const AFTER_ALL_DELAYS_MS = 60_000
 const UNDO_FROM = Number(process.env['UNDO_FROM'] ?? 1)
 const UNDO_ROUNDS = Number(process.env['UNDO_ROUNDS'] ?? 40)
 const UNDO_SIDE_BY_SIDE = Number(process.env['UNDO_SIDE_BY_SIDE'] ?? 40)
@@ -6621,4 +6694,26 @@ for (const trouble of [false, true]) test(`${UNDO_ROUNDS} random rounds of typin
   }
   await Promise.all(Array.from({ length: UNDO_SIDE_BY_SIDE }, next))
   assert.deepEqual(lost, [])
+})
+
+const LOGOUT_ROUNDS = Number(process.env['LOGOUT_ROUNDS'] ?? 200)
+
+for (const ending of ['logout', 'close'] as const) test(ending === 'logout'
+  ? `${LOGOUT_ROUNDS} random rounds that end with a logout while saves are still out store nothing for that account afterwards`
+  : `the same ${LOGOUT_ROUNDS} random rounds that end with a closed tab instead bring text back from the device`, async () => {
+  const rounds = Array.from({ length: LOGOUT_ROUNDS }, (_, i) => UNDO_FROM + i)
+  const stored: string[] = []
+  let back = 0
+  const next = async (): Promise<void> => {
+    const seed = rounds.shift()
+    if (seed === undefined) return
+    const round = await playUndo(seed, true, ending)
+    if (process.env['UNDO_REPORT']) console.log(`round ${seed} ${ending} back ${round.back.length} stored ${round.stored.join(' ; ')}`)
+    stored.push(...round.stored.map(line => `seed ${seed}: ${line}`))
+    if (round.back.length) back++
+    return next()
+  }
+  await Promise.all(Array.from({ length: UNDO_SIDE_BY_SIDE }, next))
+  if (ending === 'logout') assert.deepEqual(stored, [])
+  else assert.ok(back > 0)
 })

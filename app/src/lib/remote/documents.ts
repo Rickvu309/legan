@@ -287,7 +287,7 @@ export function createSaver({
   }
 
   function storeSoon(id: string) {
-    if (!storage || !account || storing.has(id)) return
+    if (stopped || !storage || !account || storing.has(id)) return
     storing.set(id, setTimer(() => store(id), storeWithin))
   }
 
