@@ -15,10 +15,10 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { canAssign } from '../assist/access.ts'
-import { COMPUTER_LINK, buildInputs, canStartWork, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.ts'
+import { COMPUTER_LINK, buildInputs, canStartWork, markSeen, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.ts'
 import { useRunTarget } from './runTarget.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
-import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
+import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
 import { Markdown } from '../assist/Markdown.tsx'
 import { canAgentRead } from '../../lib/issueFields.ts'
@@ -582,6 +582,7 @@ const NO_SESSIONS: AgentSession[] = []
 function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
   const id = issue.id
   const allSessions = useStore(s => s.agentSessions) ?? NO_SESSIONS
+  useEffect(() => { for (const one of allSessions) if (one.issue === id && isUnread(one)) markSeen(one.id) }, [allSessions, id])
   const feed = useMemo(() => withSessions(withCreated(issue, saved), allSessions.filter(x => x.issue === id)), [issue, saved, allSessions, id])
   const meId = useStore(s => s.session.me)
   const [text, setText] = useDraft(`comment:${id}`)
