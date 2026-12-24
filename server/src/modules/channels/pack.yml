@@ -9,6 +9,7 @@ dependencies:
   - server/src/modules/runs
   - server/src/modules/decks
   - server/src/modules/documents
+  - server/src/modules/bot
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 9

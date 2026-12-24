@@ -9,9 +9,9 @@ import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { pageLink } from '../../lib/pageLink.ts'
 import { Insights } from '../issues-list/SidePanels.tsx'
-import { useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.tsx'
-import { TODAY_SHORT, dayOf, dv, shortDate, toIso } from './kit/dates.ts'
-import { todayISO } from '../../lib/issueFields.ts'
+import { useProjectHistory, useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.tsx'
+import { shortDate, toIso } from './kit/dates.ts'
+import { cornersOf, dayNumber, isoOf, placeTicks } from './projectHistory.ts'
 import { PickButton } from './kit/pick.tsx'
 import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.tsx'
 import { UpdatesTab } from './Updates.tsx'
@@ -113,45 +113,51 @@ function MilestonesCard({ p, adding, setAdding }: MilestoneProps) {
 
 type ProgressProps = { p: Row; linked: Issue[] }
 
-function BurnUp({ p, linked }: ProgressProps) {
-  const c = p.counts || { done: 0, active: 0, todo: 0 }
-  const scope = c.done + c.active + c.todo
-  const started = c.done + c.active
-  const created = linked.map(i => i.created).filter(Boolean).sort((a, b) => dv(a) - dv(b))[0]
-  const todayIso = todayISO(toIso(TODAY_SHORT))
-  const today = shortDate(todayIso)
-  const startLabel = p.start || (created && shortDate(toIso(created))) || shortDate(new Date(Date.parse(todayIso) - 14 * 864e5).toISOString().slice(0, 10))
-  const s0 = dayOf(startLabel), nowRaw = Math.max(dayOf(today), s0 + 1)
-  const endLabel = p.target || null
-  const targetDay = endLabel ? dayOf(endLabel) : nowRaw + 14
-  const end = Math.max(targetDay, nowRaw + 14)
-  const now = endLabel && targetDay <= nowRaw ? Math.max(s0 + 1, Math.round(s0 + (end - s0) * 0.65)) : nowRaw
-  const W = 356, H = 150, top = 8, base = H - 18
-  const x = (d: number) => ((d - s0) / (end - s0)) * W
-  const y = (v: number) => base - (scope ? v / scope : 0) * (base - top)
-  const tx = x(now)
-  const rise = (v: number, from: number) => `M${x(from)} ${base} C${(x(from) + tx) / 2} ${base} ${(x(from) + tx) / 2} ${y(v)} ${tx} ${y(v)}`
-  const mid = s0 + (now - s0) * .45
-  const scopePath = `${rise(scope, s0 + (now - s0) * .2)} L${W} ${y(scope)}`
-  const startedPath = rise(started, mid)
-  const donePath = c.done ? rise(c.done, s0 + (now - s0) * .6) : `M${x(s0)} ${base} L${tx} ${base}`
+const CHART = { width: 356, height: 150, top: 8, base: 132 }
+const OPEN_DAYS = 14
+
+function BurnUp({ p }: Pick<ProgressProps, 'p'>) {
+  const history = useProjectHistory()
+  const { width: W, height: H, top, base } = CHART
+  const { done, active, todo } = p.counts
+  const scope = done + active + todo
+  const started = done + active
+  const today = dayNumber(history.today)
+  const changes = history.of(p)
+  const start = p.start ? dayNumber(toIso(p.start)) : today
+  const target = p.target ? dayNumber(toIso(p.target)) : null
+  const from = Math.min(today, start, changes[0]?.day ?? today, target ?? today)
+  const end = Math.max(today, target ?? today + OPEN_DAYS, from + 1)
+  const most = Math.max(scope, ...changes.map(at => at.scope))
+  const x = (day: number) => ((day - from) / (end - from)) * W
+  const y = (v: number) => base - (most ? v / most : 0) * (base - top)
+  const corners = changes.length ? cornersOf(changes, from) : []
+  const line = (of: 'scope' | 'started' | 'done') => corners.map((at, i) => `${i ? 'L' : 'M'}${x(at.day).toFixed(1)} ${y(at[of]).toFixed(1)}`).join(' ')
+  const label = (day: number) => shortDate(isoOf(day))
+  const ticks = placeTicks([
+    { day: from, label: label(from) }, { day: today, label: label(today) },
+    target === null ? { day: end, label: 'No target' } : { day: target, label: label(target) },
+  ], x, W)
   return (
     <svg className="ws-burnup" viewBox={`0 0 ${W} ${H}`} width="100%" role="img"
-      aria-label={`${scope} in scope, ${started} started, ${c.done} completed as of ${today}`}>
+      aria-label={`${scope} in scope, ${started} started, ${done} completed as of ${label(today)}`}>
       <line className="wx-axis" x1="0" x2={W} y1={base} y2={base} />
-      <line className="wx-today" x1={tx} x2={tx} y1={top} y2={base} />
-      <path className="wx-proj-area" d={`M${tx} ${y(c.done)} L${W} ${y(scope)} L${W} ${y(c.done + (scope - c.done) * .55)} Z`} />
-      <path className="wx-proj" d={`M${tx} ${y(c.done)} L${W} ${y(scope)}`} />
-      <path className="wx-proj" d={`M${tx} ${y(c.done)} L${W} ${y(c.done + (scope - c.done) * .55)}`} />
-      <path className="wx-started-area" d={`${startedPath} L${tx} ${base} Z`} />
-      <path className="wx-scope" d={scopePath} />
-      <path className="wx-started" d={startedPath} />
-      <path className="wx-done" d={donePath} />
-      <circle className="wx-started-dot" cx={tx} cy={y(started)} r="3" />
-      <circle className="wx-done-dot" cx={tx} cy={y(c.done)} r="3" />
-      <text className="wx-tick" x="0" y={H - 2}>{startLabel}</text>
-      <text className="wx-tick" x={tx} y={H - 2} textAnchor="middle">{today}</text>
-      <text className="wx-tick" x={W} y={H - 2} textAnchor="end">{endLabel || 'No target'}</text>
+      {!history.loading && (
+        <>
+          <line className="wx-today" x1={x(today)} x2={x(today)} y1={top} y2={base} />
+          {corners.length > 0 && (
+            <>
+              <path className="wx-started-area" d={`${line('started')} L${x(today)} ${base} L0 ${base} Z`} />
+              <path className="wx-scope" d={line('scope')} />
+              <path className="wx-started" d={line('started')} />
+              <path className="wx-done" d={line('done')} />
+            </>
+          )}
+          <circle className="wx-started-dot" cx={x(today)} cy={y(started)} r="3" />
+          <circle className="wx-done-dot" cx={x(today)} cy={y(done)} r="3" />
+          {ticks.map(tick => <text key={tick.label} className="wx-tick" x={tick.x} y={H - 2} textAnchor="middle">{tick.label}</text>)}
+        </>
+      )}
     </svg>
   )
 }
@@ -181,7 +187,7 @@ function ProgressInspector({ p, linked }: ProgressProps) {
         <div><span><i className="wx-sq wx-started" />Started</span><b>{c.done + c.active}</b></div>
         <div><span><i className="wx-sq wx-done" />Completed</span><b>{c.done}</b></div>
       </div>
-      <BurnUp p={p} linked={linked} />
+      <BurnUp p={p} />
       <SegmentedControl className="ws-pby" label="Group progress by" options={[{ id: 'assignees', label: 'Assignees' }, { id: 'labels', label: 'Labels' }]} value={by} onChange={setBy} />
       <div className="ws-pgroups">
         {groups.map(([k, g]) => {
@@ -190,7 +196,7 @@ function ProgressInspector({ p, linked }: ProgressProps) {
           return (
             <div key={k} className="ws-pgroup">
               {by === 'assignees' ? (person ? <Avatar person={person} size={16} /> : <Icon name="person" />) : <i className="ws-ldot" style={{ background: label?.color }} />}
-              <span>{person?.name || label?.name || (by === 'assignees' ? 'No assignee' : 'No label')}</span>
+              <span className="ws-pgroup-name">{person?.name || label?.name || (by === 'assignees' ? 'No assignee' : 'No label')}</span>
               <ProgressRing done={g.done} total={g.total} size="sm" />
             </div>
           )

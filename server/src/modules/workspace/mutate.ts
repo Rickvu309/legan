@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { AccountId, Clock, Db, Queryable, Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
+import { fingerprint } from './fingerprint.ts'
 import { LIMITS } from './limits.ts'
 import { SETTINGS_RECORD } from './work.ts'
 
@@ -52,7 +53,15 @@ const sameValue = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? 
 
 const changedKeys = (current: Data | null, next: Data) => Object.keys(next).filter(key => !isDeepStrictEqual(current?.[key], next[key]))
 
-function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date): { outcome: Outcome } | { data: Data | null } {
+function madeOverIn(m: Mutation): [string, (value: unknown) => boolean][] {
+  const { from = {}, fromLong = {} } = m
+  return [
+    ...Object.keys(from).map((field): [string, (value: unknown) => boolean] => [field, value => sameValue(value, from[field])]),
+    ...Object.keys(fromLong).map((field): [string, (value: unknown) => boolean] => [field, value => typeof value === 'string' && fingerprint(value) === fromLong[field]]),
+  ]
+}
+
+function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null): { outcome: Outcome } | { data: Data | null } {
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
   const current = live ? row.data : null
@@ -70,18 +79,21 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   if (m.op === 'patch' && !live) return { outcome: refused('deleted') }
 
   const browser = origin === 'browser'
-  const serverOwned = rules?.serverOwnedFields ?? []
+  const marks = rules?.marks ?? {}
+  const serverOwned = [...(rules?.serverOwnedFields ?? []), ...Object.keys(marks)]
+  const known = current ?? erased
   const next: Data = m.op === 'patch' ? { ...current, ...m.data } : { ...m.data }
   if (browser && m.op === 'put') {
-    for (const field of serverOwned) if (!(field in m.data) && current && field in current) next[field] = current[field]
+    for (const field of serverOwned) if (!(field in m.data) && known && field in known) next[field] = known[field]
   }
-  if (live) for (const [field, from] of Object.entries(m.from ?? {})) {
-    if (sameValue(next[field], from)) {
+  if (browser && known) for (const [field, isSet] of Object.entries(marks)) if (next[field] === undefined && isSet(known)) next[field] = true
+  if (live) for (const [field, madeOver] of madeOverIn(m)) {
+    if (madeOver(next[field])) {
       if (current && field in current) next[field] = current[field]
-    } else if (!sameValue(current?.[field], from) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
+    } else if (!madeOver(current?.[field]) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
   }
   const changed = changedKeys(current, next)
-  if (browser && changed.some(key => serverOwned.includes(key))) return { outcome: refused('server_owned') }
+  if (browser && changedKeys(known, next).some(key => serverOwned.includes(key) && !(key in marks && next[key] === true))) return { outcome: refused('server_owned') }
   const strict = rules?.strictFields ?? []
   if (browser && live && m.baseRev === undefined && changed.some(key => strict.includes(key))) {
     return { outcome: { status: 'conflict', record: record() } }
@@ -142,6 +154,14 @@ function validate(m: Mutation): RefusalReason | null {
 
 async function lockAccount(q: Queryable, accountId: AccountId) {
   await q.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [accountId])
+}
+
+async function lastData(q: Queryable, accountId: AccountId, { collection, id }: Mutation): Promise<Data | null> {
+  const { rows } = await q.query<{ data: Data }>(
+    'select data from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null order by seq desc limit 1',
+    [accountId, collection, id],
+  )
+  return rows[0]?.data ?? null
 }
 
 function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: ReadonlyMap<string, Policy>, writer: string | null) {
@@ -285,7 +305,7 @@ export async function applyBatch(
     const current = recordMap.get(key) ?? null
     const policy = rules.get(m.collection)
     const closed = origin === 'browser' && policy?.openWhile && !policy.openWhile(recordMap.get(SETTINGS_KEY)?.data?.['value'])
-    const decision = closed ? { outcome: refused('switched_off') } : decide(m, origin, current, policy, clock.now())
+    const decision = closed ? { outcome: refused('switched_off') } : decide(m, origin, current, policy, clock.now(), origin === 'browser' && m.op === 'put' && current?.deleted && policy?.marks ? await lastData(tx, accountId, m) : null)
     if ('outcome' in decision) {
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })

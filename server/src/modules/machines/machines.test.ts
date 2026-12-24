@@ -8,6 +8,7 @@ import { newId, type AccountId, type Module, type RunId } from '../../platform/i
 import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import days from './days.json' with { type: 'json' }
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 import { isBehind } from './install.ts'
 
@@ -53,6 +54,18 @@ async function setup(options: TestPlatformOptions = {}) {
   const poll = (token: string, body: unknown = { agents: [], running: [] }, signal?: AbortSignal) =>
     request('POST', '/api/runner/poll', { token, body, ...(signal ? { signal } : {}) })
   return { app, platform, handle: machinesHandle, records: workspaceHandle, request, pair, poll }
+}
+
+async function pairFailures() {
+  const jobs: Array<() => unknown> = []
+  const { request, platform } = await setup({ every: (_ms, job) => void jobs.push(job) })
+  return {
+    platform,
+    minutes: days.pairingFailureMinutes,
+    wrong: async (ip: string) => assert.equal((await request('POST', '/api/runner/pair', { body: { code: 'WRONGCDE', name: 'A', os: 'Linux' }, headers: { 'x-legan-client-ip': ip } })).status, 400),
+    stored: async () => (await platform.db.query<{ client: string }>('select client from machines_pair_failures order by client')).rows.map(row => row.client),
+    tick: () => Promise.all(jobs.map(job => job())),
+  }
 }
 
 async function until(check: () => Promise<boolean> | boolean, label: string) {
@@ -121,6 +134,21 @@ test('ten wrong codes from one address lock that address out for ten minutes', a
   assert.equal((await from('203.0.113.7', fresh.code)).status, 200)
 })
 
+test('the address of a wrong pairing code is deleted after its window, also when nobody fails again', async () => {
+  const { minutes, wrong, stored, tick, platform } = await pairFailures()
+  await wrong('203.0.113.7')
+  platform.clock.advance(minutes * 60_000 - 1)
+  await wrong('198.51.100.2')
+  await tick()
+  assert.deepEqual(await stored(), ['198.51.100.2', '203.0.113.7'])
+  platform.clock.advance(1)
+  await tick()
+  assert.deepEqual(await stored(), ['198.51.100.2'])
+  platform.clock.advance(minutes * 60_000)
+  await tick()
+  assert.deepEqual(await stored(), [])
+})
+
 test('the device token and the pairing code are never stored or logged in the clear', async () => {
   const { pair, poll, request, platform } = await setup()
   setPollHold(platform, 0)
@@ -183,10 +211,10 @@ test('an agent older than Legan can use is kept as outdated, and a problem the r
     await poll(token, { agents: [{ id, name: id, version, model: null, ...(problem && { problem }) }], running: [] })
     return (await handle.get(account, machineId))?.agents[0]?.problem
   }
-  assert.equal(await problems('codex', '0.78.0'), 'outdated')
-  assert.equal(await problems('codex', '0.79.0'), undefined)
-  assert.equal(await problems('codex', '0.79.0', 'constructor'), 'unknown')
-  assert.equal(await problems('codex', '0.78.0', 'signed_out'), 'signed_out')
+  assert.equal(await problems('codex', '0.138.0'), 'outdated')
+  assert.equal(await problems('codex', '0.139.0'), undefined)
+  assert.equal(await problems('codex', '0.139.0', 'constructor'), 'unknown')
+  assert.equal(await problems('codex', '0.138.0', 'signed_out'), 'signed_out')
   assert.equal(await problems('claude', '1.0.88'), 'outdated')
   assert.equal(await problems('claude', '2.0.30'), 'outdated')
   assert.equal(await problems('claude', '2.1.318'), 'outdated')

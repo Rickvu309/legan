@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { HttpError, type Env, type Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import { dayIn, readHistory } from './history.ts'
 import type { Mutation, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { WorkspaceError } from './mutate.ts'
@@ -20,10 +21,13 @@ const MutationBody = z.object({
         data: z.record(z.string(), z.unknown()).optional(),
         baseRev: z.number().optional(),
         from: z.record(z.string(), z.unknown()).optional(),
+        fromLong: z.record(z.string(), z.string()).optional(),
       }),
     )
     .max(LIMITS.mutationsPerBatch, `Send at most ${LIMITS.mutationsPerBatch} mutations at once.`),
 })
+
+const WebBody = z.object({ requestId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/), allowed: z.boolean() })
 
 const CURSOR = /^(0|[1-9][0-9]{0,15})$/
 
@@ -63,6 +67,14 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     return c.json(snapshot)
   })
 
+  app.get('/sync/project-history', async c => {
+    const accountId = await requireAccount(c)
+    const dayOf = dayIn(c.req.query('zone') ?? '')
+    if (!dayOf) throw new HttpError(400, 'invalid_time_zone', 'The zone must name a time zone, such as Asia/Ho_Chi_Minh.')
+    c.header('cache-control', 'no-store')
+    return c.json({ projects: await readHistory(platform.db, accountId, dayOf) })
+  })
+
   app.post(
     '/sync/mutations',
     bodyLimit({
@@ -86,6 +98,11 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       }
     },
   )
+
+  app.post('/issues/:id/web', async c => {
+    const accountId = await requireAccount(c)
+    return c.json({ issue: await ws.allowWeb(accountId, c.req.param('id'), WebBody.parse(await c.req.json())) })
+  })
 
   app.get('/sync/stream', async c => {
     const accountId = await requireAccount(c)

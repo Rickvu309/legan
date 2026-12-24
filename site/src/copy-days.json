@@ -1,0 +1,5 @@
+{
+  "fileCopyDays": 30,
+  "databaseCopyDays": 30,
+  "databaseCopiesOnServer": 7
+}

@@ -1,0 +1,9 @@
+layer: server-bot
+dependencies:
+  - server/src/platform#runtime
+  - server/src/platform#testing
+  - server/src/modules/identity
+public: [index.ts]
+enforce_public_types: true
+max_public_names: 6
+owns_tables: [bot_entries]

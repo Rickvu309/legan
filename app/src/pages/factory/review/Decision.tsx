@@ -4,7 +4,7 @@ import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { StageMark } from '../kit/marks.tsx'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
-import type { ReviewState } from './useReview.ts'
+import { UNFINISHED, type ReviewState } from './useReview.ts'
 import { evidenceShort, gapWords, verdictShort } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
@@ -34,11 +34,11 @@ function Change({ review }: { review: ReviewState }) {
   const choices = useChoices(attempt)
   const open = () => review.setWriting(true)
   if (!draft.change) return <Button kind="ghost" size="sm" icon="plus" onClick={open}>Change the requirement or blueprint</Button>
-  const { of, why } = draft.change
+  const { of, why, unfinished } = draft.change
   const choice = choices.find(item => item.id === of)
   return (
     <div className="fac-rv-extra is-card">
-      <p><b>New text for {choice?.key}</b><span>{why}</span></p>
+      <p><b>New text for {choice?.key}{unfinished && ', not added yet'}</b><span>{why}</span></p>
       <Button size="sm" onClick={open}>Edit</Button>
       <IconButton icon="close" label={`Remove the change to ${choice?.key}`} onClick={() => set({ change: null })} />
     </div>
@@ -50,7 +50,7 @@ function RequestStep({ review }: { review: ReviewState }) {
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => field.current?.focus({ preventScroll: true }), [])
   const sent = attempt.criteria.filter(item => draft.verdicts[item.id] === 'unmet').length
-  const ready = !!draft.note.trim() || review.unmet > 0 || !!draft.change
+  const missing = draft.change?.unfinished ? UNFINISHED : draft.note.trim() || review.unmet > 0 || draft.change ? null : 'Say what should change, or mark a criterion not met.'
   return (
     <form className="fac-rv-step" aria-label="Request changes" onKeyDown={onEscape(close)} onSubmit={event => {
       event.preventDefault()
@@ -63,8 +63,8 @@ function RequestStep({ review }: { review: ReviewState }) {
         <div className="fac-rv-extras"><Change review={review} /><Lesson review={review} /></div>
       </div>
       <Problem text={problem} />
-      {!ready && !problem && <p className="fac-rv-hint">Say what should change, or mark a criterion not met.</p>}
-      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><ReasonButton type="submit" kind="primary" kbd="Mod Enter" reason={ready ? null : 'Say what should change first.'} loading={press.busy}>Request changes</ReasonButton></div>
+      {missing && !problem && <p className="fac-rv-hint">{missing}</p>}
+      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><ReasonButton type="submit" kind="primary" kbd="Mod Enter" reason={missing} loading={press.busy}>Request changes</ReasonButton></div>
     </form>
   )
 }

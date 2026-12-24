@@ -16,7 +16,8 @@ export function fakeAgent(dir, name, script) {
   writeFileSync(shim, `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\nSET "_prog=node"\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${name}.js" %*\r\n`)
   return shim
 }
-export const fixture = name => readFileSync(new URL(`../fixtures/${name}.jsonl`, import.meta.url), 'utf8')
+export const fixture = (name, kind = 'jsonl') => readFileSync(new URL(`../fixtures/${name}.${kind}`, import.meta.url), 'utf8')
+const goneWords = (name, kind) => `${JSON.stringify(fixture(name, kind))}.replaceAll('00000000-0000-0000-0000-000000000000', resume)`
 
 const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
   if (!dir) return
@@ -44,6 +45,11 @@ const result = text => out({ type: 'result', subtype: 'success', is_error: false
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync('.prompt', prompt)
+  if (resume && prompt.includes('[gone')) {
+    if (!prompt.includes('[gone-stderr]')) process.stdout.write(${goneWords('missing-session')})
+    process.stderr.write(${goneWords('missing-session', 'stderr.txt')})
+    process.exitCode = 1; return
+  }
   if (prompt.includes('[wait]')) {
     if (prompt.includes('[ignore-term]')) for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => {})
     if (prompt.includes('[grandchild]')) {
@@ -249,18 +255,28 @@ if (process.argv[2] === 'app-server') {
 }
 if (process.argv[2] === 'login' && process.env.LEGAN_FAKE_API_KEY) { console.log('API key configured'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(process.env.LEGAN_FAKE_SIGNED_OUT ? 'Not logged in' : 'Logged in using ChatGPT'); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
+if (process.argv.includes('mcp')) {
+  const own = process.env.LEGAN_FAKE_CODEX_SERVERS
+  if (own === 'fail') process.exit(1)
+  console.log(own ?? '[]')
+  process.exit(0)
+}
 if (process.argv.includes('sandbox')) {
   if (process.env.LEGAN_FAKE_NO_SANDBOX) { console.error('bwrap: setting up uid map: Permission denied'); process.exit(1) }
   const path = require('node:path')
+  const shown = /^(?:cat|type) "(.+)"$/.exec(process.argv.at(-1))?.[1]
+  if (shown && process.env.LEGAN_FAKE_OPEN_SANDBOX) console.log(fs.readFileSync(shown, 'utf8'))
   const target = /^echo \\w+> "(.+)"$/.exec(process.argv.at(-1))?.[1]
   if (!target) process.exit(0)
   if (!path.resolve(target).startsWith(process.cwd() + path.sep)) { console.error('Access is denied.'); process.exit(1) }
   fs.writeFileSync(target, 'legan')
   process.exit(0)
 }
-fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? '') }) + '\\n')
 let prompt = ''
+const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
     fs.writeFileSync('late-1.md', '# Late\\n')
     setTimeout(() => { fs.writeFileSync('.exited', String(Date.now())); process.exit(0) }, 1000)

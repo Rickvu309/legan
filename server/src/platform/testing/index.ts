@@ -35,6 +35,7 @@ export type TestPlatform = Platform & {
   logs: Array<Record<string, unknown>>
   database: string
   mayBuild(accountId: string, may?: boolean): void
+  mayTryWindows(accountId: string): void
   close(): Promise<void>
 }
 
@@ -191,7 +192,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -216,6 +217,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   }
 
   const builders = new Set<string>()
+  const windowsTries = new Set<string>()
   const config: Config = {
     databaseUrl: new Secret(s.url(database)),
     port: 0,
@@ -224,6 +226,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
     ownOrigins: [TEST_SITE_ORIGIN, ...[options.taskOrigin, options.factoryOrigin].filter(origin => origin !== undefined)],
     factoryBuilders: builders,
+    windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,
@@ -237,6 +240,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',
       worker: false,
+      perHour: { work: 20, chat: 60 },
       ...options.channels,
     },
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
@@ -260,12 +264,15 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     files: diskFileStore(config.filesDir),
     mail: memoryMail(),
     shutdown: shutdown.signal,
-    every: () => {},
+    every: options.every ?? (() => {}),
     logs,
     database,
     mayBuild(accountId, may = true) {
       if (may) builders.add(accountId)
       else builders.delete(accountId)
+    },
+    mayTryWindows(accountId) {
+      windowsTries.add(accountId)
     },
     async close() {
       if (closed) return

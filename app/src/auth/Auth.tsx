@@ -60,7 +60,7 @@ function DemoInbox({ flow }: { flow: SignInFlow }) {
         <Text size="sm" tone="heading">Your Legan login code</Text>
         <Text className={'auth-inbox-code' + (inbox.expired ? ' is-used' : '')}>{spaced(code)}</Text>
         <Inline gap={1.5} wrap>
-          <Button size="sm" onClick={() => flow.verifyLink('demo-' + inbox.token)}>Open link</Button>
+          <Button size="sm" onClick={() => flow.openLink('demo-' + inbox.token)}>Open link</Button>
           <Button size="sm" onClick={() => (flow.props as Partial<CodeProps>).onCodeChange?.(code)}>Use code</Button>
           <Button size="sm" disabled={inbox.expired} onClick={demo.expire}>Expire code</Button>
         </Inline>

@@ -47,6 +47,7 @@ test('an email becomes a Triage work item with its attachment, runs, and gets on
   assert.equal(issue?.data?.['title'], 'Rà soát hợp đồng thuê nhà trước thứ Sáu')
   assert.match(String(issue?.data?.['description']), /Vui lòng rà soát hợp đồng/)
   assert.equal((issue?.data?.['source'] as { kind: string } | undefined)?.kind, 'email')
+  assert.equal(issue?.data?.['outside'], true)
   const [created] = await activity(s, accountId, 'ISS-1')
   const attach = created?.data?.['attach'] as Array<{ fileId: string; name: string; path: string }>
   assert.equal(attach[0]?.name, 'Hợp đồng thuê nhà.docx')
@@ -88,6 +89,7 @@ test('a question goes back by email, and a reply to the item address answers it 
   assert.ok(first)
   await computer.ask(first, 'Hợp đồng cho năm nào?')
   await drain(s)
+  assert.equal((await issues(s, accountId))[0]?.data?.['outside'], true)
   const question = s.platform.mail.sent.at(-1)
   assert.match(question?.text ?? '', /Hợp đồng cho năm nào\?/)
   assert.match(question?.text ?? '', /Reply to this message/)
@@ -109,6 +111,20 @@ test('a question goes back by email, and a reply to the item address answers it 
   assert.deepEqual([comments[0]?.data?.['session'], comments[0]?.data?.['run']], [answered.sessionId, second.id])
   const [created] = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'event')
   assert.deepEqual([created?.data?.['session'], created?.data?.['run']], [undefined, undefined])
+})
+
+test('a message that joins an item the person typed marks the item before its run starts', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'typed-1', collection: 'issues' as string, id: 'ISS-1', op: 'put', data: { title: 'Typed', description: 'By the person', status: 'todo' } }])
+  const replyTo = (await s.handle.replyAddress(accountId, 'ISS-1')) ?? ''
+  assert.equal((await sendEmail(s, REPLY.replace('task+w-7kq2xz9mpa@in.legan.app', replyTo), { to: replyTo })).status, 202)
+  await s.handle.processNext()
+  assert.deepEqual((await issues(s, accountId)).map(issue => [issue.id, issue.data?.['outside']]), [['ISS-1', true]])
+  const [spec] = await computer.claim()
+  assert.deepEqual([spec?.mode, spec?.web], ['outside', false])
 })
 
 test('a reply citing a sent Message-ID continues the item, and a new subject starts another', async t => {

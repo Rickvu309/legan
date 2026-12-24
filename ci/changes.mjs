@@ -26,8 +26,18 @@ const ROWS = [
     selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
   },
   {
+    name: 'rows Home and the server agree on',
+    match: p => p === 'server/src/modules/factory/testing/homeCases.json',
+    selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },
+  },
+  {
     name: 'document rules the export shares with the app',
     match: p => ['chartValues.json', 'docxText.ts'].some(f => p === 'server/src/modules/documents/' + f || p === 'app/src/pages/workspace/documents/' + f),
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+  },
+  {
+    name: 'the counting rule the project history shares with the app',
+    match: p => ['server/src/modules/workspace/countedAs.ts', 'app/src/pages/workspace/countedAs.ts'].includes(p),
     selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {
@@ -35,9 +45,10 @@ const ROWS = [
     match: p => p === 'server/src/modules/runs/promptReads.json' || p === 'server/src/modules/documents/promptReads.json',
     selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },
   },
+  { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'image', 'journeys', 'factory', 'install'], stories: null } },
   { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'image', 'journeys', 'factory'], stories: null } },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
-  { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'image', 'factory'], stories: null } },
+  { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'image', 'factory', 'install'], stories: null } },
   { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'image'], stories: null } },
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
@@ -99,6 +110,11 @@ export function storiesReason(paths) {
     if (row.selects.stories === 'all') return `${path} matches the ${row.name} row`
   }
   return null
+}
+
+export function landedLanes(paths) {
+  const picked = paths ? changes(paths).lanes : OPT_IN_LANES
+  return [...LANES, ...OPT_IN_LANES.filter(lane => picked.includes(lane))]
 }
 
 export function changes(paths) {

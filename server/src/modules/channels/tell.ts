@@ -1,0 +1,32 @@
+import type { AccountId, InboundId, Platform } from '../../platform/index.ts'
+import type { BotHandle } from '../bot/index.ts'
+import type { Channels } from './channel.ts'
+
+export const TELL_TOPIC = 'channels.tell'
+
+export type Tell = { accountId: AccountId; inboundId: InboundId; what: 'failed' | 'limit' }
+
+export function tellPeople(platform: Platform, channels: Channels, conversation: BotHandle): void {
+  const { db, clock, log } = platform
+  const { work } = platform.config.channels.perHour
+
+  platform.outbox.on<Tell>(TELL_TOPIC, async message => {
+    const { accountId, inboundId, what } = message.payload
+    const { rows } = await db.query<{ channel: string; payload: unknown }>(
+      'select channel, payload from channels_inbound where account_id = $2 and (id = $1 or joined_to = $1) order by (id = $1) desc, seq',
+      [inboundId, accountId],
+    )
+    const [first] = rows
+    if (!first) return
+    const { adapter } = channels.of(first.channel)
+    const about = rows.map(row => adapter.about(row.payload)).find(Boolean)
+    const text = what === 'failed'
+      ? `I could not read your message${about ? ` about “${about}”` : ''}. Please send it again.`
+      : `That is a lot of requests for one hour. Legan keeps the ones above ${work} and starts them by itself, oldest first. You do not need to send them again.`
+    const key = `channels:tell:${inboundId}:${what}`
+    await conversation.record(db, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', at: clock.now() })
+    const ref = await adapter.tell({ accountId, payload: first.payload, key }, text)
+    if (ref) await conversation.sent(db, accountId, key, ref)
+    log.info('channels.told', { inboundId, what, accountId })
+  })
+}

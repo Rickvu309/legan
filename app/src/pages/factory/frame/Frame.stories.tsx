@@ -317,6 +317,7 @@ export const Off: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('heading', { name: 'Factory is off' })).toBeVisible()
+    await expect(await canvas.findByText(/A build needs a Mac or a Linux computer you own, with Claude Code or Codex signed in\.$/)).toBeVisible()
     await userEvent.click(await canvas.findByRole('switch', { name: 'Enable Factory' }))
     await expect(await canvas.findByRole('complementary', { name: 'Factory' })).toBeVisible()
     await expect(getRoute().path).toBe('/factory/invoices/tests')
@@ -332,7 +333,7 @@ export const OffAskSomeone: Story = {
   ...page('/factory/invoices', { setup: off, beforeEach: allowed(false) }),
   name: 'The Factory is off and this person may not turn it on: no switch, and who to ask',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText(/^Ask someone who manages .+ to turn on Factory\.$/)).toBeVisible()
+    await expect(await within(canvasElement).findByText(/^Ask someone who manages .+ to turn on Factory\./)).toBeVisible()
     await expect(within(canvasElement).queryByRole('switch')).toBeNull()
   },
 }

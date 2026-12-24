@@ -7,6 +7,8 @@ import { Page, Go, Val } from './kit.tsx'
 import { PLANS } from './billing.tsx'
 import { reconnectGmail } from './connections.tsx'
 
+const LICENCES = '/assets/app/licences.txt'
+
 export function Overview() {
   const ws = useStore(s => s.workspace)
   const people = useStore(s => s.people)
@@ -69,6 +71,12 @@ export function Overview() {
           </SettingsRow>
           {linked && drive && <SettingsRow href={hrefTo('/settings/connections')} icon="docRow" label="Google Drive" description={drive.description}><Val>{drive.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
           {linked && cal && <SettingsRow href={hrefTo('/settings/connections')} icon="calendar" label="Google Calendar" description={cal.description}><Val>{cal.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection className="s-section s-ov" title="About">
+        <SettingsCard flush>
+          <SettingsRow label={<a className="pc-link" href={LICENCES} target="_blank" rel="noreferrer">Licences of the software inside Legan</a>} description="The code and fonts of other projects that Legan uses." />
         </SettingsCard>
       </SettingsSection>
     </Page>

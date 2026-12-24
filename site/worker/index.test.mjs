@@ -239,6 +239,14 @@ test('the sign-in page is the app build\'s login page with the app\'s security h
   assert.equal(direct.status, 404)
 })
 
+test('a text file beside the app is read as UTF-8, so names with accents and the copyright sign show', async () => {
+  const res = await worker.fetch(new Request('https://legan.app/assets/app/licences.txt'), env(API))
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'text/plain; charset=utf-8')
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=3600')
+})
+
 test('a missing sign-in page is not cached either', async () => {
   assets.missing.add('/assets/app/login')
   const res = await worker.fetch(new Request('https://legan.app/login'), env(API))
