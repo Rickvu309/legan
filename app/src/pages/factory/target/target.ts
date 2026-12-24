@@ -8,7 +8,7 @@ type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machin
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'agent_settings' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused'
+  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
 
@@ -70,6 +70,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   repo_problem: n => ({ says: `${n.repository} on ${n.computer} can’t be used. ${n.detail ?? ''}`.trim(), short: `${n.repository} can’t be used. ${n.detail ?? ''}`.trim(), fix: { text: `Fix it on ${n.computer}, then run this in the repository’s folder.`, command: leganCommand('repo add .') } }),
   sandbox_unavailable: n => ({ says: `${n.computer} can’t start its sandbox, and Legan never runs Codex without one.`, short: 'Can’t start its sandbox, and Legan never runs Codex without one.', fix: sandbox(n.computer) }),
   account_signed_out: n => ({ says: `${agentName(n)} is signed out on ${n.accountComputer}.`, fix: signIn(n) }),
+  agent_signed_out: n => ({ says: `${agentName(n)} isn’t signed in for builds on ${n.accountComputer}.`, fix: { ...signIn(n), text: `A build doesn’t use your own ${agentName(n)} settings. Sign in on ${n.accountComputer} with this command.` } }),
   account_expired: n => ({ says: `The ${agentName(n)} sign-in on ${n.accountComputer} has expired.`, fix: signIn(n) }),
   account_changed: n => ({ says: `A different person signed in to ${agentName(n)} on ${n.accountComputer}.`, fix: { text: 'Connect it again if builds may use the new sign-in.', action: { does: 'connect', label: 'Connect again', at: `account:${n.agent}` } } }),
   account_disconnected: n => ({ says: `${agentName(n)} on ${n.accountComputer} isn’t connected to Legan.`, fix: { text: 'Connect it to use it for builds.', action: { does: 'connect', label: 'Connect account', at: `account:${n.agent}` } } }),
@@ -86,7 +87,6 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: { text: 'It updates by itself when it isn’t working. Or run the command again.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: { text: `Install it on ${n.accountComputer} with this command.`, command: AGENTS[n.agent].install } }),
   agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: { text: `Update it on ${n.accountComputer} with this command.`, command: `${AGENTS[n.agent].install}@latest` } }),
-  agent_settings: n => ({ says: `The ${agentName(n)} settings on ${n.accountComputer} give it access outside the build folder, so Legan doesn’t build with it.`, fix: { text: `Run this on ${n.accountComputer} to see which setting, then remove it.`, command: leganCommand('status', n.os) } }),
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),

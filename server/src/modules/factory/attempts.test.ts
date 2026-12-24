@@ -394,6 +394,7 @@ test('the builder is told each check that will judge it, with its command', asyn
   const { prompt } = only(await s.desk.claim())
   assert.deepEqual(sectionsOf(prompt, 'checks'), ['1. npm test && npm run lint\n2. Links: npm run links\n   It needs the internet, which your own commands don’t have.'])
   assert.match(prompt, /each command under checks runs on your changes/)
+  assert.match(prompt, /This copy has no Git history/)
   assert.doesNotMatch(prompt, /^<check-result/m)
   assert.deepEqual((await s.attempt(1)).checks, [{ name: 'npm test && npm run lint', command: 'npm test && npm run lint' }, { name: 'Links', command: 'npm run links' }])
 })

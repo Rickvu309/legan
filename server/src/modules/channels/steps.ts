@@ -10,6 +10,7 @@ const SETTINGS_COLLECTION = 'settings'
 const SETTINGS_ID = 'computer'
 const SETTLED = new Set(['done', 'failed', 'stopped', 'waiting_input'])
 const WORKING = new Set(['queued', 'running', 'stopping', 'waiting_input'])
+const SENT_TOGETHER_S = 2
 const ENDED = new Set(['canceled', 'duplicate'])
 const KEY = 'channels:'
 const ORIGIN = 'server:channels'
@@ -29,7 +30,7 @@ export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
 export type NextStep = { accountId: AccountId; workItemId: string }
 
-type Waiting = { id: string; kind: string; wordless: boolean; step: string | null }
+type Waiting = { id: string; wordless: boolean; step: string | null }
 
 type Member = { id: string; wordless: boolean; comment: boolean; text: string; outside: boolean; files: Attached[] }
 
@@ -41,6 +42,16 @@ export type Steps = ReturnType<typeof createSteps>
 
 async function drop(tx: Tx, inboundIds: string[]): Promise<void> {
   await tx.query('update channels_inbound set waits_for = null, step = null where id = any($1)', [inboundIds])
+}
+
+async function sentWith(tx: Tx, inboundId: string): Promise<ReadonlySet<string>> {
+  const { rows } = await tx.query<{ id: string }>(
+    `select o.id from channels_inbound m join channels_inbound o on o.account_id = m.account_id and o.channel = m.channel and o.waits_for is not null
+       and o.payload->>'chatId' = m.payload->>'chatId' and abs((o.payload->>'sentAt')::bigint - (m.payload->>'sentAt')::bigint) <= $2
+     where m.id = $1 or m.joined_to = $1`,
+    [inboundId, SENT_TOGETHER_S],
+  )
+  return new Set(rows.map(row => row.id))
 }
 
 export function createSteps({ platform, records, work, kinds, computers, onSettledLate }: Deps) {
@@ -61,6 +72,14 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
     return rows[0]?.n ?? 0
   }
 
+  async function isAskedAbout(accountId: AccountId, workItemId: string, inboundId: string): Promise<boolean> {
+    const { rows } = await db.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for share", [accountId, workItemId])
+    const at = rows.findIndex(row => row.id === inboundId)
+    if (at < 0 || rows[at]?.step) return true
+    const answers = rows.flatMap((row, i) => (row.wordless ? [] : [{ taken: row.step !== null, later: i > at }]))
+    return answers.length ? answers.some(answer => answer.later && !answer.taken) : rows.length > 1
+  }
+
   async function memberOf(tx: Tx, accountId: AccountId, row: Waiting): Promise<Member | null> {
     const entry = (await records.get<string>(accountId, 'activity', `act-${row.id}`, { tx }))?.data
     if (!entry) return null
@@ -72,7 +91,7 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
 
   async function take(accountId: AccountId, workItemId: string): Promise<Step | null> {
     return db.tx(async tx => {
-      const { rows } = await tx.query<Waiting>("select id, kind, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for update", [accountId, workItemId])
+      const { rows } = await tx.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for update", [accountId, workItemId])
       const open = rows.find(row => row.step)?.step ?? null
       const members: Member[] = []
       for (const row of open ? rows.filter(r => r.step === open) : rows) {
@@ -83,8 +102,10 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
       const lastWorded = members.findLastIndex(member => !member.wordless)
       const last = members[lastWorded]?.id
       if (!last) return null
-      const readFirst = rows.some(row => row.id === last && row.kind === 'step')
-      if (!readFirst) members.length = lastWorded + 1
+      if (!open) {
+        const beside = await sentWith(tx, last)
+        members.splice(lastWorded + 1, Infinity, ...members.slice(lastWorded + 1).filter(member => beside.has(member.id)))
+      }
       const key = open ?? `${KEY}${last}`
       await tx.query('update channels_inbound set step = $2 where id = any($1)', [members.map(m => m.id), key])
       return { key, members, last }
@@ -209,5 +230,5 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
     return rows.map(row => row.work_item_id)
   }
 
-  return { wait, waiting, startWith, startNext, letGo }
+  return { wait, waiting, isAskedAbout, startWith, startNext, letGo }
 }
