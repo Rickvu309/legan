@@ -1,34 +1,18 @@
 import { useMemo } from 'react'
-import type { Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
-import type { Tone } from '../../../design-system/index.ts'
+import type { Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { changeOf, waitingOn } from '../kit/change.ts'
 import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
+import { stageIs } from '../kit/stages.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import type { OrderRef, OrderRow } from './row.ts'
-
-const TONES: Record<WorkOrderStage, Tone> = {
-  draft: 'neutral',
-  ready: 'info',
-  queued: 'progress',
-  running: 'progress',
-  needs_input: 'warning',
-  failed: 'danger',
-  review: 'review',
-  changes_requested: 'warning',
-  accepted: 'review',
-  delivering: 'progress',
-  delivery_failed: 'danger',
-  delivered: 'success',
-  canceled: 'neutral',
-}
 
 type Facts = { attempts: readonly WorkAttempt[]; deliveries: readonly WorkDelivery[]; blueprints: readonly Blueprint[] }
 
 const refOf = ({ id, key, title }: Pick<WorkOrder, 'id' | 'key' | 'title'>): OrderRef => ({ id, key, name: title })
 
-export const settled = (order: Pick<WorkOrder, 'stage'>): boolean => order.stage === 'delivered' || order.stage === 'canceled'
+export const settled = (order: Pick<WorkOrder, 'stage'>): boolean => stageIs(order.stage, 'over')
 
 export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blueprints }: Facts): OrderRow[] {
   const byId = new Map(orders.map(one => [one.id, one]))
@@ -46,13 +30,13 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
   return orders.map(order => {
     const { parent, blockedBy, ...planning } = planningOf(order)
     const state = (order.latestAttempt && stateBy.get(order.latestAttempt)) || null
-    const { words, short, group } = stageOf(order.stage, state)
+    const { words, short, group, tone } = stageOf(order.stage, state)
     const under = parent ? byId.get(parent) : undefined
     const source = order.pins ? sources.get(order.pins.blueprint.id) : undefined
     const own = children.get(order.id) ?? []
     return {
       ...planning,
-      id: order.id, key: order.key, name: order.title, order, stage: order.stage, state, words, short: short ?? words, group, tone: TONES[order.stage],
+      id: order.id, key: order.key, name: order.title, order, stage: order.stage, state, words, short: short ?? words, group, tone,
       parent: under ? refOf(under) : null,
       blueprint: source ? refOf(source) : null,
       requirements: order.pins?.requirements.map(pin => pin.id) ?? [],

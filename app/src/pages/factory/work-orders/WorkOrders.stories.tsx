@@ -37,7 +37,7 @@ const phone = (story: string): Story => {
 const field = (canvas: HTMLElement, name: string) => within(canvas).findByRole('textbox', { name })
 const current = () => getState().workOrders!.find(one => one.key === 'WO-1')!
 
-const STAGES: WorkOrderStage[] = ['draft', 'ready', 'queued', 'running', 'needs_input', 'failed', 'review', 'changes_requested', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'canceled']
+const STAGES: WorkOrderStage[] = ['draft', 'ready', 'queued', 'running', 'needs_input', 'failed', 'review', 'changes_requested', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'closed', 'canceled']
 
 export const List: Story = {
   ...page(LIST, { setup: () => { startOver(); for (const stage of STAGES) addOrder(stage); addOrder('failed', {}, 'stopped'); addOrder('failed', { title: LONG }, 'lost'); update({ factoryViews: { workOrders: { invoices: { now: { ...DEFAULT_VIEW, group: 'stage' } } } } }) } }),
@@ -216,6 +216,17 @@ export const Composer: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /kestrel\/client-portal/ }))
   },
 }
+export const ComposerNoRepository: Story = {
+  ...page(LIST, { setup: () => { startOver(); update({ computers: [] }) } }),
+  name: 'With no repository, the menu copies a command that installs the packages first',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New work order' }))[0]!)
+    const dialog = within(await screen.findByRole('dialog', { name: 'New work order' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Repository' }))
+    const copy = await screen.findByRole('menuitem', { name: /repo add \. --online-check "npm ci" --check "npm test"/ })
+    await expect(copy).toHaveTextContent('Copy the command')
+  },
+}
 export const ComposerOnAPhone: Story = { ...phone('composer') }
 
 export const CreateOne: Story = {
@@ -225,7 +236,7 @@ export const CreateOne: Story = {
     const dialog = within(screen.getByRole('dialog', { name: 'New work order' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
     await waitFor(() => expect(screen.getByText('WO-1 created')).toBeVisible())
-    await expect(current().criteria.map(one => one.id)).toEqual(['c1', 'c2', 'c4'])
+    await expect(current().criteria.map(one => one.id)).toEqual(['c1-rqm-1', 'c2-rqm-1', 'c4-rqm-1'])
     await expect(current().pins?.blueprint).toEqual({ id: 'bpr-1', revision: 2 })
   },
 }

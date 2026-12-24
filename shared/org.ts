@@ -114,6 +114,10 @@ export type ProjectCounts = {
   todo: number
 }
 
+export type ProjectDay = ProjectCounts & { day: string }
+
+export type ProjectHistory = Record<string, ProjectDay[]>
+
 export type ProjectFile = {
   id: string
   fileId?: string

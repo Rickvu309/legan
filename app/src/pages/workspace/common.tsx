@@ -1,8 +1,11 @@
-import { useId, useMemo, type ComponentProps, type ReactNode } from 'react'
-import type { Person, ProjectCounts, ProjectStatus } from '../../../../shared/index.ts'
+import { useEffect, useId, useMemo, type ComponentProps, type ReactNode } from 'react'
+import type { Person, ProjectCounts, ProjectHistory, ProjectStatus } from '../../../../shared/index.ts'
 import { projectsWithProgress } from './projectProgress.ts'
+import { changesOf, todayIn, zoneOf } from './projectHistory.ts'
 import { HEALTH_STATES, HealthBadge, PRIORITIES, DatePopover, IconButton, Avatar, Menu, Popover, usePopover } from '../../design-system/index.ts'
-import { useStore } from '../../lib/store.ts'
+import { available } from '../../lib/available.ts'
+import { api } from '../../lib/remote/index.ts'
+import { update, useStore } from '../../lib/store.ts'
 import { TODAY_SHORT, shortDate, toIso } from './kit/dates.ts'
 import './icons.ts'
 import './ws.css'
@@ -102,18 +105,21 @@ export function useProjects() {
   return useMemo(() => projectsWithProgress(projects, issues), [projects, issues])
 }
 
-export const progressSeries = (c: ProjectCounts | null | undefined): number[] => {
-  const total = c ? c.done + c.active + c.todo : 0
-  if (!c || !total) return []
-  const now = c.done / total * 100
-  const started = (c.done + c.active) / total * 100
-  return [0, 0, Math.min(now, started * .25), Math.min(now, started * .6), now]
-}
-
-export const scopeSeries = (c: ProjectCounts | null | undefined): number[] => {
-  const total = c ? c.done + c.active + c.todo : 0
-  if (!total) return []
-  return [35, 60, 85, 100, 100]
+export function useProjectHistory() {
+  const history = useStore(s => s.projectHistory)
+  const zone = zoneOf(useStore(s => s.settings.workspace.timeZone))
+  const demo = available('demoCalendar')
+  const today = demo ? toIso(TODAY_SHORT) : todayIn(zone)
+  useEffect(() => {
+    if (demo) return
+    const asked = new AbortController()
+    api().request<{ projects: ProjectHistory }>('GET', '/sync/project-history?zone=' + encodeURIComponent(zone), { signal: asked.signal }).then(
+      ({ projects }) => update({ projectHistory: projects }),
+      () => { if (!asked.signal.aborted) update(s => ({ projectHistory: s.projectHistory ?? 'failed' })) },
+    )
+    return () => asked.abort()
+  }, [demo, zone, today])
+  return { today, loading: history === undefined, of: (p: { id: string; counts: ProjectCounts }) => changesOf(typeof history === 'object' ? history[p.id] : undefined, p.counts, today) }
 }
 
 export const ALT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'

@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { newId, type AccountId, type Module, type RunId } from '../../platform/index.ts'
-import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import days from './days.json' with { type: 'json' }
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 import { isBehind } from './install.ts'
 
@@ -21,7 +19,7 @@ async function setup(options: TestPlatformOptions = {}) {
   let records: WorkspaceHandle | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       handle = use(machines)
       records = use(workspace)
@@ -55,6 +53,18 @@ async function setup(options: TestPlatformOptions = {}) {
   return { app, platform, handle: machinesHandle, records: workspaceHandle, request, pair, poll }
 }
 
+async function pairFailures() {
+  const jobs: Array<() => unknown> = []
+  const { request, platform } = await setup({ every: (_ms, job) => void jobs.push(job) })
+  return {
+    platform,
+    minutes: days.pairingFailureMinutes,
+    wrong: async (ip: string) => assert.equal((await request('POST', '/api/runner/pair', { body: { code: 'WRONGCDE', name: 'A', os: 'Linux' }, headers: { 'x-legan-client-ip': ip } })).status, 400),
+    stored: async () => (await platform.db.query<{ client: string }>('select client from machines_pair_failures order by client')).rows.map(row => row.client),
+    tick: () => Promise.all(jobs.map(job => job())),
+  }
+}
+
 async function until(check: () => Promise<boolean> | boolean, label: string) {
   for (const end = Date.now() + 5000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 10))) if (await check()) return
   throw new Error(`Timed out waiting for ${label}`)
@@ -83,7 +93,9 @@ test('a pairing code links a computer once, and the device token opens the runne
 
   const me = await request('GET', '/api/runner/me', { token })
   assert.equal(me.status, 200)
-  assert.deepEqual(await me.json(), { machineId })
+  const answered = (await me.json()) as { machineId: string; accountsKey: string }
+  assert.equal(answered.machineId, machineId)
+  assert.match(answered.accountsKey, /^[0-9a-f]{64}$/)
   assert.equal((await request('GET', '/api/runner/me', { token: 'lgn_not-a-token' })).status, 401)
   assert.equal((await request('GET', '/api/runner/me')).status, 401)
   const fromPage = await request('GET', '/api/runner/me', { token, headers: { origin: 'https://legan.test' } })
@@ -119,6 +131,21 @@ test('ten wrong codes from one address lock that address out for ten minutes', a
   platform.clock.advance(10 * 60_000)
   const fresh = await handle.createPairingCode(account)
   assert.equal((await from('203.0.113.7', fresh.code)).status, 200)
+})
+
+test('the address of a wrong pairing code is deleted after its window, also when nobody fails again', async () => {
+  const { minutes, wrong, stored, tick, platform } = await pairFailures()
+  await wrong('203.0.113.7')
+  platform.clock.advance(minutes * 60_000 - 1)
+  await wrong('198.51.100.2')
+  await tick()
+  assert.deepEqual(await stored(), ['198.51.100.2', '203.0.113.7'])
+  platform.clock.advance(1)
+  await tick()
+  assert.deepEqual(await stored(), ['198.51.100.2'])
+  platform.clock.advance(minutes * 60_000)
+  await tick()
+  assert.deepEqual(await stored(), [])
 })
 
 test('the device token and the pairing code are never stored or logged in the clear', async () => {
@@ -183,10 +210,10 @@ test('an agent older than Legan can use is kept as outdated, and a problem the r
     await poll(token, { agents: [{ id, name: id, version, model: null, ...(problem && { problem }) }], running: [] })
     return (await handle.get(account, machineId))?.agents[0]?.problem
   }
-  assert.equal(await problems('codex', '0.78.0'), 'outdated')
-  assert.equal(await problems('codex', '0.79.0'), undefined)
-  assert.equal(await problems('codex', '0.79.0', 'constructor'), 'unknown')
-  assert.equal(await problems('codex', '0.78.0', 'signed_out'), 'signed_out')
+  assert.equal(await problems('codex', '0.138.0'), 'outdated')
+  assert.equal(await problems('codex', '0.139.0'), undefined)
+  assert.equal(await problems('codex', '0.139.0', 'constructor'), 'unknown')
+  assert.equal(await problems('codex', '0.138.0', 'signed_out'), 'signed_out')
   assert.equal(await problems('claude', '1.0.88'), 'outdated')
   assert.equal(await problems('claude', '2.0.30'), 'outdated')
   assert.equal(await problems('claude', '2.1.318'), 'outdated')

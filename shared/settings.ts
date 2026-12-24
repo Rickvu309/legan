@@ -97,7 +97,7 @@ export type DocumentsFeature = {
   export?: boolean
 }
 
-export type FactoryFeature = { enabled?: boolean }
+export type FactoryFeature = { enabled?: boolean; accountsOnSeen?: boolean }
 
 export type FeatureSettings = {
   'project-updates'?: ProjectUpdatesFeature
@@ -123,9 +123,9 @@ export type Settings = {
 
 export type DeviceSession = {
   id: string
-  device: string
-  place: string
-  note: string
+  browser: string | null
+  signedInAt: string
+  lastUsedAt: string
   current: boolean
 }
 

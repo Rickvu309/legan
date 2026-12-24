@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { Block, DecideResult, FactorySuggestion } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
+import { SuggestionBox } from './SuggestionBox.tsx'
 import { decide, undo, useNewSuggestions, useOpenCounts, useSuggestions, withChanges } from './index.ts'
 
 const PROJECT = 'invoices'
@@ -79,5 +80,24 @@ export const UndoBringsBothBack: StoryObj<typeof meta> = {
     await userEvent.click(canvas.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(canvas.getByText('3 open, 1 outdated, 0 new')).toBeVisible())
     await expect(getState().requirements?.find(r => r.id === ID)?.body).toEqual(before)
+  },
+}
+
+export const FocusedRowSaysWhatItIs: StoryObj<typeof meta> = {
+  name: 'A row in focus still says what it is and how many changes it has',
+  beforeEach: () => {
+    seed()
+    const record = { title: 'Send one reminder', body: [], criteria: [], outOfScope: '', blockedBy: [] }
+    update({ factorySuggestions: [suggestion, { ...suggestion, id: 'sug-new', kind: 'workOrder', of: null, changes: [], record }] })
+    return () => reset()
+  },
+  parameters: { layout: 'fullscreen' },
+  render: () => <main style={{ maxWidth: 400, padding: 'var(--space-4)' }}><SuggestionBox session="ses-story" /></main>,
+  play: async ({ canvasElement }) => {
+    const [text, order] = within(canvasElement).getAllByRole('listitem').map(row => within(row).getAllByRole('button')[0]!)
+    text!.focus()
+    await expect(text).toHaveAccessibleName(/Remind clients.*1 of 3 outdated$/)
+    order!.focus()
+    await expect(order).toHaveAccessibleName(/Send one reminder.*New work order$/)
   },
 }

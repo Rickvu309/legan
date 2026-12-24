@@ -284,6 +284,18 @@ export const AFixWaitsForItsMerge: Story = {
   },
 }
 
+export const AFixThatCameToNothing: Story = {
+  ...page('/test-run/TR-2?case=TC-2', { setup: () => patch('workOrders', 'wor-25', { stage: 'canceled' }) }),
+  name: 'A canceled fix is named, and the failed test offers a new one',
+  play: async ({ canvasElement }) => {
+    const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-2 / }))
+    await expect(sheet.getByText(/^WO-25 was canceled, so this test needs a new fix\./)).toBeVisible()
+    await userEvent.click(sheet.getByRole('button', { name: 'Create work order' }))
+    await waitFor(() => expect(now('trn-2', 'tcs-2')?.workOrder).not.toBe('wor-25'))
+    await waitFor(() => expect(sheet.queryByRole('button', { name: 'Create work order' })).toBeNull())
+  },
+}
+
 export const ResultOnAPhone: Story = { ...phone('ready-to-test-again') }
 
 export const EndedRun: Story = {

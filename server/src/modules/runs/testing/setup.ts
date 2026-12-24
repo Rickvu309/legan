@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { after } from 'node:test'
 import { newId, type AccountId, type MachineId, type Module, type OutboxMessage } from '../../../platform/index.ts'
-import { testApp, type TestPlatformOptions } from '../../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity } from '../../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
@@ -17,6 +13,8 @@ import { SETTLED_TOPICS, WAITING_TOPICS, type RunWaiting } from '../store.ts'
 export const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
 
+export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs]
+
 export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.341', model: 'sonnet' }
 
 export async function setup(options: TestPlatformOptions = {}) {
@@ -26,7 +24,7 @@ export async function setup(options: TestPlatformOptions = {}) {
   let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(platform, use) {
       handles = { machines: use(machines), records: use(workspace), runs: use(runs), files: use(files) }
       handles.machines.workSwitch(async () => null)
@@ -36,7 +34,7 @@ export async function setup(options: TestPlatformOptions = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe], options)
+  const { app, platform } = await testApp([...MODULES, probe], options)
   closers.push(() => platform.close())
   if (!handles) throw new Error('runs did not start')
   const h = handles

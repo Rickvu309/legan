@@ -18,7 +18,7 @@ Install at least one agent on the computer that runs the [Legan runner](/your-co
 | Plan | Your Claude plan or Anthropic account | Your ChatGPT plan or OpenAI account |
 | Install guide | [Claude Code setup](https://code.claude.com/docs/en/setup) | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) |
 
-Usage counts against your own plan with Anthropic or OpenAI, the same as when you use the agent yourself.
+Usage counts against your own plan with Anthropic or OpenAI, the same as when you use the agent yourself. If you gave the agent a key or another address, it counts there instead.
 
 You can install both. Legan then uses the one you choose, and you can switch at any time.
 
@@ -61,7 +61,11 @@ New work uses these unless you pick others when you start it. Requests you send 
 Legan starts the agent inside the task's own folder on your computer, `.legan/tasks`, and limits what it can use:
 
 - **Claude Code** gets tools to read, write and search files, to search the web and open web pages, and to keep a to-do list. It gets no shell, so it cannot run commands, and no other tools or MCP servers.
-- **Codex** runs in its `workspace-write` sandbox, which lets it change files in the task folder and blocks changes to your other files. On Linux, Legan checks that the sandbox works before it gives Codex any work.
+- **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read the programs installed on your computer, such as Python, but no other files of yours. It gets no connected services, plugins or MCP servers from your own Codex settings.
+
+Codex also follows your own rules in `~/.codex/AGENTS.md`, if you have that file. Legan can't switch that file off, so a rule there can change what Codex writes. If your Codex settings name your own model provider, Codex still uses it.
+
+Before Legan gives Codex any work, it checks on your computer that the limits hold. If Codex is too old for them, or its safety sandbox can't start, the work doesn't start and Legan tells you what to do.
 
 The **What Legan may do** section on the **Computers** page sums this up. For what leaves your computer, see [What runs where](/your-computer/what-runs-where).
 

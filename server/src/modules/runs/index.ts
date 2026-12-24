@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkAnswer } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -69,6 +70,7 @@ export type RunsHandle = {
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider): void
+  chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
@@ -215,7 +217,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate } = { providers: [], tools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -285,6 +287,7 @@ export const runs: Module<RunsHandle> = {
         retry: false,
         previous: null,
         factory: input.factory ?? null,
+        chat: input.mode === 'chat',
       })
     }
 
@@ -310,6 +313,7 @@ export const runs: Module<RunsHandle> = {
         retry: false,
         previous: run.id,
         factory: run.factory,
+        chat: run.mode === 'chat',
       })
     }
 
@@ -338,6 +342,7 @@ export const runs: Module<RunsHandle> = {
         retry: run.state !== 'done',
         previous: run.id,
         factory: run.factory,
+        chat: run.mode === 'chat',
       })
     }
 
@@ -375,12 +380,23 @@ export const runs: Module<RunsHandle> = {
       return best && { sessionId: best.sessionId, runId: best.runId, state: best.state }
     }
 
-    const handle: RunsHandle = {
+    const handle: RunsHandle & ModuleHandle = {
       start,
       answer,
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       get: (accountId, runId) => store.find(accountId, runId),
+      erase: {
+        async stop(accountId, waitMs) {
+          for (const runId of await store.unfinished(accountId)) await store.stop(accountId, runId)
+          for (const end = Date.now() + waitMs; Date.now() < end && (await store.unfinished(accountId)).length; ) await sleep(500)
+        },
+        lock: 'select 1 from runs_runs where account_id = (select id from erasing) order by n for update',
+        rows: {
+          runs_events: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
+          runs_artifacts: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
+        },
+      },
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
@@ -412,6 +428,9 @@ export const runs: Module<RunsHandle> = {
       },
       tools(provider) {
         rules.tools.push(provider)
+      },
+      chatTools(provider) {
+        rules.chatTools.push(provider)
       },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')

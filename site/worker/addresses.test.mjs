@@ -231,10 +231,10 @@ test('split: each app is served at its own address and leads to every other page
           assert.equal(served.headers.get('location'), home + loginFor(safeNext(path, home)))
         }
         for (const away of ALL.filter(origin => origin !== home)) {
-          for (const page of [path, loginFor(path)]) {
+          for (const [page, end] of [[path, ''], [loginFor(path), '#']]) {
             const moved = await ask(away + page, { cookie, env })
             assert.equal(moved.status, 302, away + page)
-            assert.equal(moved.headers.get('location'), home + page)
+            assert.equal(moved.headers.get('location'), home + page + end)
             assert.equal(moved.headers.get('cache-control'), 'private, no-store')
             assert.equal(moved.headers.get('vary'), 'cookie')
           }
@@ -679,10 +679,10 @@ test('split: the sign-in address of an app holds no form: it asks legan.app, and
     const asked = (path, more = {}) => ask(own + path, { env: settings('split'), ...more })
     const first = await asked(loginFor(page))
     assert.equal(first.status, 302)
-    assert.equal(first.headers.get('location'), `${own}${BEGIN}?next=${encodeURIComponent(page)}`)
+    assert.equal(first.headers.get('location'), `${own}${BEGIN}?next=${encodeURIComponent(page)}#`)
     assert.equal(first.headers.get('cache-control'), 'private, no-store')
-    for (const path of ['/login', loginFor('https://evil.example/acme'), loginFor('//evil.example'), loginFor('/login')]) assert.equal((await asked(path)).headers.get('location'), own + BEGIN, path)
-    assert.equal((await asked('/login', { cookie: 'ended-token' })).headers.get('location'), own + BEGIN)
+    for (const path of ['/login', loginFor('https://evil.example/acme'), loginFor('//evil.example'), loginFor('/login')]) assert.equal((await asked(path)).headers.get('location'), own + BEGIN + '#', path)
+    assert.equal((await asked('/login', { cookie: 'ended-token' })).headers.get('location'), own + BEGIN + '#')
     const mail = await asked('/login?mail&next=%2Facme')
     assert.equal(mail.status, 302)
     assert.equal(mail.headers.get('location'), SITE + '/login?mail')
@@ -704,13 +704,48 @@ test('split: the sign-in page of legan.app is the one with the form, and with a 
       assert.equal(res.status, 200, path)
       assert.ok(!(await res.text()).includes('legan-sign-in'), path)
     }
-    assert.equal((await at(asked, 'site-token')).headers.get('location'), origin + loginFor(page))
+    assert.equal((await at(asked, 'site-token')).headers.get('location'), origin + loginFor(page) + '#')
     down = 'refused'
-    assert.equal((await at(asked.replace('?', '?open&'), 'site-token')).headers.get('location'), origin + loginFor(page))
+    assert.equal((await at(asked.replace('?', '?open&'), 'site-token')).headers.get('location'), origin + loginFor(page) + '#')
     down = null
-    for (const next of ['https://evil.example/acme', '//evil.example', '/login']) for (const open of ['', 'open&']) assert.equal((await at(`/login?${open}app=${app}&next=${encodeURIComponent(next)}`, 'site-token')).headers.get('location'), origin + '/login', next)
+    for (const next of ['https://evil.example/acme', '//evil.example', '/login']) for (const open of ['', 'open&']) assert.equal((await at(`/login?${open}app=${app}&next=${encodeURIComponent(next)}`, 'site-token')).headers.get('location'), origin + '/login#', next)
   }
   for (const app of ['evil', 'constructor', '__proto__', encodeURIComponent('https://evil.example')]) for (const open of ['', 'open&']) assert.equal((await at(`/login?${open}app=${app}`, 'site-token')).headers.get('location'), SITE + '/acme#', app)
+})
+
+test('a sign-in link opens the page that asks, also for someone who is signed in, and the page asks no backend first', async () => {
+  for (const [origin, cookie, move] of [[SITE, 'site-token', 'split'], [TASK, 'task-token', 'on'], [SITE, 'site-token', 'back'], [SITE, 'site-token', undefined]]) {
+    calls.length = 0
+    const res = await ask(origin + '/login?mail', { cookie, env: settings(move) })
+    assert.equal(res.status, 200, String(move))
+    assert.match(await res.text(), /data-login/)
+    assert.equal(calls.length, 0)
+  }
+  assert.equal((await ask(TASK + '/login?mail', { cookie: 'task-token', env: settings('split') })).headers.get('location'), SITE + '/login?mail')
+})
+
+test('split: a sign-in link opens the page that asks whatever else its address names, and keeps its token on the way there', async () => {
+  const env = settings('split')
+  live.set('factory-token', FACTORY)
+  for (const more of ['&app=task', '&app=factory', '&open&app=task', '&next=%2Facme%2Finbox', '&next=%2Facme%2Ffactory%2Fp1', '&app=factory&next=%2Facme%2Ffactory%2Fp1']) {
+    for (const cookie of [undefined, 'site-token']) {
+      const res = await ask(`${SITE}/login?mail${more}`, { cookie, env })
+      assert.equal(res.status, 200, more)
+      assert.match(await res.text(), /data-login/)
+    }
+    for (const [origin, cookie] of [[TASK, 'task-token'], [FACTORY, 'factory-token'], [TASK], [FACTORY]]) {
+      assert.equal((await ask(`${origin}/login?mail${more}`, { cookie, env })).headers.get('location'), SITE + '/login?mail', origin + more)
+    }
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('split: every other way on from the sign-in page of an app leaves behind what stood after #', async () => {
+  const at = async (path, cookie) => (await ask(TASK + path, { cookie, env: settings('split') })).headers.get('location')
+  assert.equal(await at('/login', 'task-token'), TASK + '/acme#')
+  assert.equal(await at(loginFor('/acme/inbox'), 'task-token'), TASK + '/acme/inbox#')
+  assert.equal(await at(loginFor('/acme/inbox#c'), 'task-token'), TASK + '/acme/inbox#c')
+  assert.equal(await at(loginFor('/acme/factory/p1'), 'task-token'), FACTORY + loginFor('/acme/factory/p1') + '#')
 })
 
 test('split: a page of an app without a session cookie never draws the empty app', async () => {

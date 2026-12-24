@@ -32,8 +32,14 @@ Write to your bot in plain words. Say what you want back and in what form.
 
 - **Text** becomes the request. A new issue takes its title from your first sentence.
 - **Files and photos** are saved on the issue, and the agent can read them. Add a caption to say what to do with them. Telegram does not let bots download files over 20 MB, so send those by email or upload them in the Legan app.
+- **An album** is one request with all its photos and files. Put your words in the caption.
+- **Voice messages, audio, videos, stickers and locations** do not work yet. The bot says so and asks you to write it as text.
 
 The bot answers each message so you know where it went, for example "Got it. This is a new task, LEG-42, and Legan is working on it." If no computer is online, it also tells you the task starts by itself when one is.
+
+If Legan cannot read a message after several tries, the bot says which one and asks you to send it again.
+
+Legan starts up to 20 pieces of work an hour from your messages, email and Telegram together. Messages above that wait, and the bot tells you once. They start by themselves, oldest first.
 
 ## How messages are grouped
 
@@ -45,10 +51,12 @@ Telegram has no threads, so Legan uses these rules:
 | A message while Legan works on an issue or waits for your answer | Your newest issue |
 | Any other message | A new issue |
 | A message that starts with `/new` | Always a new task |
+| `/now` | Nothing new. The bot lists what needs you, what is working and what is done, also when your computer is off |
+| `/stop` | Nothing new. The bot stops the work you started from Telegram and says what it stopped |
 
 If you send `/new` on its own, the bot asks for the request, and your next message starts a new task.
 
-If Legan is still working when you add to a task, your message is saved on the issue, and the bot tells you so. Reply again after the current work finishes for Legan to act on it.
+If Legan is still working when you add to a task, your message is saved on the issue, and the bot tells you so. When the current work finishes, Legan starts on every message that waited, in one go.
 
 ## Get the result
 

@@ -22,13 +22,15 @@ function useMayEnable(): boolean | null {
   return may
 }
 
+const NEEDS = 'You can plan right away. A build needs a Mac or a Linux computer you own, with Claude Code or Codex signed in.'
+
 export function OffPage() {
   const workspace = useStore(s => s.workspace.name)
   const may = useMayEnable()
   return (
     <Panel title={<Crumbs items={[{ label: workspace, to: TASK_APP }, { label: 'Factory' }]} />}>
       <SettingsPage className="fac-off" title="Factory is off" aria-busy={may === null || undefined}
-        {...(may !== null && { description: may ? `Turn it on for every project in ${workspace}.` : `Ask someone who manages ${workspace} to turn on Factory.` })}>
+        {...(may !== null && { description: `${may ? `Turn it on for every project in ${workspace}.` : `Ask someone who manages ${workspace} to turn on Factory.`} ${NEEDS}` })}>
         {may && (
           <SettingsCard flush>
             <SettingsRow icon="facWorkOrders" label="Enable Factory"><Toggle size="lg" checked={false} label="Enable Factory" onChange={turnOn} /></SettingsRow>

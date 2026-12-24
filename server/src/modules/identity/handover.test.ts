@@ -77,11 +77,11 @@ async function setup(t: test.TestContext) {
       send,
       post,
       visit,
-      async signIn(origin: string, email: string, { workspace = true, wait = 721 } = {}) {
+      async signIn(origin: string, email: string, { workspace = true, wait = 721, headers = {} }: { workspace?: boolean; wait?: number; headers?: Record<string, string> } = {}) {
         later(wait)
         assert.equal((await post(origin, '/api/auth/start', { email })).status, 204)
         const code = mailTo(email)?.text.match(/^(\d{6})$/m)?.[1]
-        const res = await post(origin, '/api/auth/verify', { email, code })
+        const res = await post(origin, '/api/auth/verify', { email, code }, headers)
         assert.equal(res.status, 200)
         if (workspace) await post(origin, '/api/auth/workspace', { name: `Studio of ${email.split(/[@.]/)[0]} ${platform.mail.sent.length}` })
         return res
@@ -215,7 +215,7 @@ test('the server remembers the app and the page with the sign-in request, and th
 test('in the split people sign in at legan.app and nowhere else', async t => {
   const { platform, browser, state } = await setup(t)
   for (const origin of [TASK, FACTORY]) {
-    for (const [path, body] of [['start', { email: 'ada@example.com' }], ['verify', { token: 'x'.repeat(43) }]] as const) {
+    for (const [path, body] of [['start', { email: 'ada@example.com' }], ['link', { token: 'x'.repeat(43) }], ['verify', { token: 'x'.repeat(43) }]] as const) {
       const res = await browser().post(origin, `/api/auth/${path}`, body)
       assert.equal(res.status, 403)
       assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'sign_in_elsewhere')
@@ -528,6 +528,158 @@ test('signing out anywhere ends the whole family at once, and no other session o
     assert.equal(await phone.who(HUB), 'ada@example.com')
     assert.equal((await sessions()).length, 1)
   }
+})
+
+test('a link for another account, opened by someone who is signed in, names its own account and changes nothing before the press', async t => {
+  const { browser, mailTo, later, sessions } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  for (const [, origin, next] of APPS) await person.follow(begin(origin, next))
+  const everywhere = () => Promise.all(ALL.map(origin => person.who(origin)))
+  later(61)
+  assert.equal((await browser().post(HUB, '/api/auth/start', { email: 'ben@example.com' })).status, 204)
+  const token = mailTo('ben@example.com')?.text.match(/#token=(\S+)/)?.[1]
+  const before = await sessions()
+  const opened = await person.post(HUB, '/api/auth/link', { token })
+  assert.deepEqual(await opened.json(), { email: 'ben@example.com' })
+  assert.deepEqual(opened.headers.getSetCookie(), [])
+  assert.deepEqual(await sessions(), before)
+  assert.deepEqual(await everywhere(), ALL.map(() => 'ada@example.com'))
+  assert.equal((await person.post(HUB, '/api/auth/verify', { token })).status, 200)
+  assert.deepEqual(await everywhere(), ['ben@example.com', null, null])
+  assert.equal((await sessions()).length, 1)
+})
+
+type Entry = { id: string; current: boolean; browser: string | null; signedInAt: string; lastUsedAt: string }
+const LAPTOP = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' }
+
+async function twoPlaces(t: test.TestContext) {
+  const stage = await setup(t)
+  const [laptop, phone] = [stage.browser(), stage.browser()]
+  await phone.signIn(HUB, 'ada@example.com')
+  await laptop.signIn(HUB, 'ada@example.com', { headers: LAPTOP })
+  const everywhere = async (person: typeof laptop) => {
+    for (const [, origin, next] of APPS) await person.follow(begin(origin, next))
+  }
+  await everywhere(phone)
+  const list = async (person: typeof laptop, origin: string = HUB) => {
+    const res = await person.send(origin + '/api/auth/sessions')
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { sessions: Entry[] }).sessions
+  }
+  const end = (person: typeof laptop, origin: string, id = '') => person.send(`${origin}/api/auth/sessions${id && '/' + id}`, { method: 'DELETE', headers: { origin, 'content-type': 'application/json' } })
+  const at = (person: typeof laptop) => Promise.all(ALL.map(origin => person.who(origin)))
+  return { ...stage, laptop, phone, everywhere, list, end, at }
+}
+const EVERYWHERE = ALL.map(() => 'ada@example.com')
+const NOWHERE = ALL.map(() => null)
+
+test('one sign-in is one row at every address it covers, the same row before and after an app joins, and current at each of them', async t => {
+  const { laptop, phone, everywhere, list, later } = await twoPlaces(t)
+  const [before] = await list(laptop)
+  later(1)
+  await everywhere(laptop)
+  for (const origin of ALL) {
+    const [mine, other, ...more] = await list(laptop, origin)
+    assert.deepEqual([mine?.id, mine?.current, mine?.browser], [before?.id, true, 'Chrome on Linux'], origin)
+    assert.deepEqual([other?.current, other?.browser, more.length], [false, null, 0], origin)
+  }
+  const [theirs, ours] = await list(phone, FACTORY)
+  assert.deepEqual([theirs?.current, ours?.id], [true, before?.id])
+})
+
+test('the list says nothing that opens, finds or names a session elsewhere', async t => {
+  const { laptop, phone, everywhere, platform } = await twoPlaces(t)
+  await everywhere(laptop)
+  const text = await (await laptop.send(HUB + '/api/auth/sessions')).text()
+  for (const entry of (JSON.parse(text) as { sessions: Entry[] }).sessions) assert.deepEqual(Object.keys(entry).toSorted(), ['browser', 'current', 'id', 'lastUsedAt', 'signedInAt'])
+  const rows = (await platform.db.query<{ token_hash: Buffer; link_id: string; family_mark: Buffer }>(`select token_hash, link_id, family_mark from identity_sessions`)).rows
+  const secrets = rows.flatMap(row => [row.link_id, ...[row.token_hash, row.family_mark].flatMap(value => [value.toString('hex'), value.toString('base64url')])])
+  for (const person of [laptop, phone]) for (const origin of ALL) secrets.push(person.jar(origin).get(SESSION) ?? '')
+  assert.ok(secrets.length > 20 && secrets.every(Boolean))
+  for (const secret of secrets) assert.ok(!text.includes(secret))
+})
+
+test('ending a session from any address ends it at every address it covers, and the current one stays', async t => {
+  const { laptop, phone, everywhere, list, end, at } = await twoPlaces(t)
+  await everywhere(laptop)
+  for (const from of ALL) {
+    assert.deepEqual(await at(phone), EVERYWHERE)
+    const other = (await list(laptop, from)).find(entry => !entry.current)
+    assert.equal((await end(laptop, from, other?.id)).status, 204)
+    assert.deepEqual(await at(phone), NOWHERE)
+    assert.deepEqual(await at(laptop), EVERYWHERE)
+    assert.equal((await list(laptop, from)).length, 1)
+    assert.equal((await end(laptop, from, other?.id)).status, 404)
+    await phone.signIn(HUB, 'ada@example.com')
+    await everywhere(phone)
+  }
+})
+
+test('a sign-in without a browser name gets one when it is next extended, at every address, and a name it has is never replaced', async t => {
+  const { laptop, phone, everywhere, list, later } = await twoPlaces(t)
+  await everywhere(laptop)
+  const use = (person: typeof laptop, browser: string) => person.send(TASK + '/api/auth/session', { headers: { 'user-agent': browser } })
+  const names = async () => (await list(laptop)).map(entry => entry.browser)
+  const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
+  await use(phone, iPhone)
+  assert.deepEqual(await names(), ['Chrome on Linux', null])
+  later(3600)
+  await use(laptop, iPhone)
+  await use(phone, 'Worker')
+  assert.deepEqual(await names(), ['Chrome on Linux', null])
+  later(3600)
+  await use(phone, iPhone)
+  assert.deepEqual(await names(), ['Chrome on Linux', 'Safari on iPhone'])
+  later(3600)
+  await use(phone, LAPTOP['user-agent'])
+  assert.deepEqual((await list(phone, FACTORY)).find(entry => entry.current)?.browser, 'Safari on iPhone')
+})
+
+test('the current session is ended by logging out alone, from whichever address the list is asked', async t => {
+  const { laptop, everywhere, list, end, at } = await twoPlaces(t)
+  await everywhere(laptop)
+  for (const origin of ALL) {
+    const mine = (await list(laptop, origin)).find(entry => entry.current)
+    const res = await end(laptop, origin, mine?.id)
+    assert.equal(res.status, 409)
+    assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'current_session')
+  }
+  assert.deepEqual(await at(laptop), EVERYWHERE)
+})
+
+for (const joined of [false, true]) {
+  test(`ending all others keeps the current sign-in at every address and no other person's, ${joined ? 'with' : 'without'} an app of its own`, async t => {
+    const { laptop, phone, everywhere, list, end, at, browser, later } = await twoPlaces(t)
+    const [tablet, ben] = [browser(), browser()]
+    await tablet.signIn(HUB, 'ada@example.com')
+    await ben.signIn(HUB, 'ben@example.com')
+    const onItsWay = (await tablet.visit((await tablet.visit(begin(TASK))).to.href)).to
+    if (joined) await everywhere(laptop)
+    later(1)
+    assert.equal((await end(laptop, joined ? TASK : HUB)).status, 204)
+    assert.deepEqual(await at(phone), NOWHERE)
+    assert.equal((await tablet.visit(onItsWay.href)).to.href, fallback(TASK))
+    assert.equal(await tablet.who(HUB), null)
+    assert.equal(await ben.who(HUB), 'ben@example.com')
+    assert.deepEqual(await at(laptop), joined ? EVERYWHERE : ['ada@example.com', null, null])
+    assert.deepEqual((await list(laptop)).map(entry => entry.current), [true])
+  })
+}
+
+test('in the split the list leaves out a sign-in that no longer counts, and ending all others ends it too', async t => {
+  const stage = await setup(t)
+  const old = await oldSession(stage, TASK)
+  stage.platform.clock.advance(1000)
+  stage.state.said = split(stage.platform.clock.now().getTime())
+  const person = stage.browser()
+  await person.signIn(HUB, 'ada@example.com')
+  const { sessions } = (await (await person.send(HUB + '/api/auth/sessions')).json()) as { sessions: Entry[] }
+  assert.deepEqual(sessions.map(entry => entry.current), [true])
+  assert.equal((await person.send(HUB + '/api/auth/sessions', { method: 'DELETE', headers: { origin: HUB, 'content-type': 'application/json' } })).status, 204)
+  stage.state.said = 'anywhere'
+  assert.equal(await old.who(TASK), null)
+  assert.equal(await person.who(HUB), 'ada@example.com')
 })
 
 test('a sign-out from a page of another person ends nothing, at any address', async t => {

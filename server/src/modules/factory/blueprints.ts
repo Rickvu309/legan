@@ -14,7 +14,7 @@ const changed = (key: string) => new HttpError(409, 'blueprint_changed', `${key}
 
 const textIn = (value: unknown): string => (typeof value === 'string' ? value : Array.isArray(value) ? value.map(textIn).join('') : '')
 
-const written = (block: Block): boolean =>
+export const written = (block: Block): boolean =>
   !!textIn(['text' in block && block.text, 'rows' in block && block.rows, 'ref' in block && block.ref]).trim()
 
 const idOf = (param: string): string => {

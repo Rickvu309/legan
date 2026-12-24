@@ -5,7 +5,7 @@ import { useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
-import { api } from '../../lib/remote/index.ts'
+import { api, remote } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
 import { agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
@@ -191,22 +191,42 @@ function Repositories({ computer }: DetailProps) {
           : <>
             {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
             {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
-            <Terminal code={leganCommand('repo add . --check "npm test"')}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}:</Terminal>
+            <Terminal code={leganCommand('repo add . --online-check "npm ci" --check "npm test"')}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}, with your own commands. A build starts from a clean copy, so npm ci installs the packages first:</Terminal>
           </>}
       </SettingsCard>
     </DetailSection>
   )
 }
 
+const SHARING = 'Use its accounts from your other computers'
+
+function useMayBuild(): boolean | null {
+  const { mayBuild } = use(ComputersPlace)
+  const [answer, setAnswer] = useState<boolean | null>(remote() ? null : true)
+  useEffect(() => {
+    if (mayBuild !== undefined || !remote()) return
+    let here = true
+    api().request<{ mayBuild?: boolean }>('GET', '/factory').then(({ mayBuild = true }) => mayBuild, () => true).then(may => { if (here) setAnswer(may) })
+    return () => { here = false }
+  }, [mayBuild])
+  return mayBuild === undefined ? answer : mayBuild
+}
+
 function Sharing({ computer }: DetailProps) {
-  if (isWindows(computer) || !computer.repos) return null
+  const mayBuild = useMayBuild()
+  if (mayBuild === null || isWindows(computer) || !computer.repos) return null
   const on = !!computer.proxy
+  if (!mayBuild && !on) return (
+    <DetailSection computer={computer} title={SHARING}>
+      <SettingsCard flush><SettingsRow label="Not open yet" description="Building isn’t open for your account yet." /></SettingsCard>
+    </DetailSection>
+  )
   const online = computer.status === 'online'
   return (
-    <DetailSection computer={computer} title="Use its accounts from your other computers" description="Your other computers send the work here over Tailscale. Only yours can, and Legan checks every build first.">
+    <DetailSection computer={computer} title={SHARING} description="Your other computers send the work here over Tailscale. Only yours can, and Legan checks every build first.">
       <SettingsCard flush>
-        <SettingsRow label={on ? 'On' : 'Off'} description={on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards.' : 'The accounts on this computer work only for builds here.'}>
-          <State tone={on && online ? 'review' : 'neutral'}>{!on ? 'Not shared' : online ? 'Shared' : 'Was shared'}</State>
+        <SettingsRow label={on ? 'On' : 'Off'} description={!mayBuild ? 'Building isn’t open for your account yet, so nothing uses it.' : on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards.' : 'The accounts on this computer work only for builds here.'}>
+          <State tone={mayBuild && on && online ? 'review' : 'neutral'}>{!mayBuild ? 'Not open yet' : !on ? 'Not shared' : online ? 'Shared' : 'Was shared'}</State>
         </SettingsRow>
         <Terminal code={leganCommand(on ? 'proxy off' : 'proxy on')}>{on ? 'Turn it off' : 'Turn it on'}, on {computer.name}:</Terminal>
       </SettingsCard>
@@ -214,6 +234,7 @@ function Sharing({ computer }: DetailProps) {
   )
 }
 
+const SECTIONS: readonly ComponentType<DetailProps>[] = [ComputerAccounts]
 const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, ComputerAccounts, Sharing]
 
 function NothingYet() {
@@ -292,7 +313,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
       <Use computer={computer} />
       {computer.lastSeenAt && builds && ready?.(computer.id)}
       {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}
-      {computer.lastSeenAt && builds && BUILD_SECTIONS.map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}
+      {computer.lastSeenAt && (builds ? BUILD_SECTIONS : SECTIONS).map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}
       <SettingsSection className="s-section" aria-label="Remove computer">
         <SettingsCard flush>
           <SettingsRow label="Remove computer" description="Stops its work and signs it out.">

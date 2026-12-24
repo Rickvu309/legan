@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import type { WorkAttempt, WorkCheck } from '../../../../../shared/index.ts'
 import { Button, Collapse, Icon } from '../../../design-system/index.ts'
-import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { useStore } from '../../../lib/store.ts'
 import { computersPath } from '../frame/paths.ts'
 import { checksOf } from '../gaps.ts'
+import { addRepository, CLEAN_COPY } from '../kit/repository.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { CheckLog } from './CheckLog.tsx'
 import { CHECK, plural, ranked, resultOf } from './words.ts'
@@ -52,7 +52,7 @@ export function OpenChecks({ attempt }: { attempt: WorkAttempt }) {
     <section className="fac-rv-checks" aria-label={title}>
       <h2 className="type-section">{title}</h2>
       {checks.length > 0 ? <Rows checks={checks} /> : evidence
-        ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there: <code>{leganCommand('repo add . --check "npm test"')}</code></p></div>
+        ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there, with your own commands. {CLEAN_COPY} <code>{addRepository()}</code></p></div>
         : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>}
       {known && checks.some(check => check.status === 'not_run') && <Button size="sm" className="fac-rv-fix" to={computersPath(attempt.project, id, `repository:${attempt.repository}`)}>Open {machine} in Settings</Button>}
     </section>

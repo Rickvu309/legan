@@ -4,7 +4,7 @@ description: What stays on your computer, what Legan's server receives, and what
 icon: shield
 ---
 
-Legan splits the work between three places. The agent runs on your computer. Legan's server keeps your workspace and passes work to your computer. The AI model is run by Anthropic or OpenAI, under your own plan. This page lists exactly what each one sees.
+Legan splits the work between three places. The agent runs on your computer. Legan's server keeps your workspace and passes work to your computer. The AI model is usually run by Anthropic or OpenAI, under your own plan. It can also be another provider, or a model on your own network, when you set that up yourself. This page lists exactly what each one sees.
 
 ## The parts
 
@@ -12,7 +12,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 | --- | --- | --- |
 | **The runner** | Your computer | Takes work from Legan, starts the agent, and sends the result back |
 | **Claude Code or Codex** | Your computer | Does the work in the task's folder, using its model |
-| **The model** | Anthropic or OpenAI | Reads what the agent sends it and writes the answer |
+| **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex | Reads what the agent sends it and writes the answer |
 | **Legan's server** | Legan | Keeps your issues, documents and files, and hands work to your computer |
 
 ## What stays on your computer
@@ -21,7 +21,8 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 - **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. Legan never receives your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
-- **The runner's log**, `.legan/runner.log`.
+- **Everything on a hub.** The keys, the local models, the list of computers and every request through [a hub on your own network](/your-computer/hub) stay on your network and with the providers you added.
+- **The logs**, `.legan/runner.log` and, on a hub, `.legan/hub.log`.
 
 ## What Legan's server receives
 
@@ -34,11 +35,12 @@ From the runner:
 | While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
 | A step reads or writes a file | The file's name. For a file outside the task folder, only its name, not its folder |
 | A step searches or opens the web | The search words, or the address of the page |
+| You run `legan hub on` | The computer asks Legan whether your workspace may have a hub. Nothing about the hub is sent |
 | The work ends | Every new or changed file in the task folder, the final answer or the question for you, and the cost, time or token count the agent reports |
 
 These make up what you see live on the issue in Legan, and the files you review and export.
 
-Legan's server also keeps what you send it directly: your requests, the files you upload or attach, and the emails and Telegram messages you send to Legan. When work starts, the server sends the request and its files to your computer, into the task folder.
+Legan's server also keeps what you send it directly: your requests, the files you upload or attach, and the emails and Telegram messages you send to Legan. When you sign in, it keeps the time and a short name for your browser and system, such as “Chrome on Linux”. When work starts, the server sends the request and its files to your computer, into the task folder.
 
 ### What the computer tells Legan about your accounts
 
@@ -50,7 +52,11 @@ The runner checks about every ten minutes, and right after you sign in with `~/.
 
 ## What goes to Anthropic or OpenAI
 
-Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms. It does not pass through Legan's server.
+Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms.
+
+If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), the requests go to that address first. Whoever runs it can read them.
+
+Either way, they do not pass through Legan's server.
 
 ## How the agent is limited
 
@@ -59,7 +65,7 @@ This section is about documents and chats. Builds in the software factory follow
 The runner starts the agent inside the task's folder.
 
 - **Claude Code** gets only tools to read, write and search files, to search the web and open pages, and to keep a to-do list. It has no shell, so it cannot run commands, and it gets no MCP servers.
-- **Codex** runs in its `workspace-write` sandbox, which lets it change files in the task folder and blocks changes to your other files.
+- **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read installed programs, but no other files of yours. It gets no connected services or MCP servers, and it follows your own rules in `~/.codex/AGENTS.md`.
 
 The runner runs as your own user, never as administrator, so it can only reach what your own account can. See [Claude Code and Codex](/your-computer/claude-code-and-codex) for more.
 
@@ -81,4 +87,5 @@ Remove a computer on the **Computers** page, then run `legan uninstall` on it. Y
 <Cards>
 <Card title="Install the runner" href="/your-computer/install" icon="computer">What the install puts on your computer.</Card>
 <Card title="Claude Code and Codex" href="/your-computer/claude-code-and-codex" icon="bot">Which agent runs, and what it may use.</Card>
+<Card title="A hub on your own network" href="/your-computer/hub" icon="link">Keep keys and local models on one computer.</Card>
 </Cards>

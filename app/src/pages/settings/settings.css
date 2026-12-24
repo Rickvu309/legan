@@ -30,6 +30,14 @@
 .s-backlink:hover { color: var(--heading); }
 .s-learn { color: var(--accent-text); text-decoration-line: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; text-decoration-thickness: 1px; white-space: nowrap; }
 .s-learn:hover { text-decoration-color: currentColor; }
+.s-sessions-list { outline: none; }
+.s-sessions .setlist-label { overflow-wrap: anywhere; }
+@container settings-section (max-width: 440px) {
+  .s-sessions .setlist-title { flex-basis: 100%; }
+  .s-sessions .setlist-desc { order: 0; }
+  .s-sessions .setlist-head-actions { margin-top: var(--space-2); }
+  .s-sessions .setlist-note > span { display: block; }
+}
 .s-strongval { font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--heading); overflow-wrap: anywhere; }
 .s-avatar-btn { display: flex; border-radius: 50%; box-shadow: 0 0 0 1px var(--hairline); cursor: default; }
 .s-avatar-face { display: flex; }

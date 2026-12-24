@@ -63,6 +63,15 @@ export function buildPage(name, { css, font, images = [], values = {} }) {
   return rewriteImages(html, images)
 }
 
+export const legalLinks = ({ legal }, origin = '') =>
+  legal ? ['Privacy', 'Terms'].map(name => `<a href="${origin}/${name.toLowerCase()}">${name}</a>\n      `).join('') : ''
+
+export const sitemap = (origin, paths) => `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${paths.map(path => `  <url>\n    <loc>${origin}${path}</loc>\n  </url>`).join('\n')}
+</urlset>
+`
+
 export function openDist(name) {
   const dist = join(site, name)
   const git = (...args) => spawnSync('git', args, { cwd: site, encoding: 'utf8' })

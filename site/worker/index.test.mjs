@@ -39,6 +39,17 @@ test('/ serves the landing page from static assets', async () => {
   assert.equal(await res.text(), 'asset /')
 })
 
+test('/privacy and /terms are the same page signed out and signed in, and ask the backend nothing', async () => {
+  for (const path of ['/privacy', '/terms']) {
+    for (const headers of [{}, { cookie: '__Host-legan_session=abc' }]) {
+      const res = await worker.fetch(new Request(`https://legan.app${path}`, { headers }), env('https://api.example.test'))
+      assert.equal(res.status, 200)
+      assert.equal(await res.text(), `asset ${path}`)
+    }
+  }
+  assert.deepEqual(upstream, [])
+})
+
 test('/api/* passes method, headers, body and query to the backend', async () => {
   const req = new Request('https://legan.app/api/runs?limit=5', {
     method: 'POST',
@@ -166,6 +177,8 @@ test('/login sends a signed-in visitor to a safe next address, and ignores one t
     ['/login?next=%2F%2Fevil.example%2Fx', 'https://legan.app/acme#'],
     ['/login?next=https%3A%2F%2Fevil.example', 'https://legan.app/acme#'],
     ['/login?next=%2Flogin', 'https://legan.app/acme#'],
+    ['/login?next=%2Fapp%2Finbox', 'https://legan.app/acme/inbox#'],
+    ...rules.reserved.filter(name => name !== 'app').flatMap(name => [`/${name}`, `/${name}/x?a=b`].map(next => [`/login?next=${encodeURIComponent(next)}`, 'https://legan.app/acme#'])),
   ]
   for (const [path, location] of cases) {
     const res = await worker.fetch(signedIn(path), env(API))
@@ -226,6 +239,14 @@ test('the sign-in page is the app build\'s login page with the app\'s security h
   assert.equal(res.headers.get('x-robots-tag'), 'noindex')
   const direct = await worker.fetch(new Request('https://legan.app/assets/app/login.html'), env(API))
   assert.equal(direct.status, 404)
+})
+
+test('a text file beside the app is read as UTF-8, so names with accents and the copyright sign show', async () => {
+  const res = await worker.fetch(new Request('https://legan.app/assets/app/licences.txt'), env(API))
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'text/plain; charset=utf-8')
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=3600')
 })
 
 test('a missing sign-in page is not cached either', async () => {

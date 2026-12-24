@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { pathToFileURL } from 'node:url'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import type { Need } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { decks } from '../decks/index.ts'
+import { documents } from '../documents/index.ts'
+import { factory } from '../factory/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -17,21 +16,21 @@ import { needs, type NeedsHandle } from './index.ts'
 let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; needs: NeedsHandle } | undefined
 const probe: Module = {
   name: 'probe',
-  migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+  migrations: NO_MIGRATIONS,
   start(_platform, use) {
     handles = { machines: use(machines), records: use(workspace), runs: use(runs), needs: use(needs) }
     handles.machines.workSwitch(async () => null)
     return {}
   },
 }
-const { app, platform } = await testApp([identity, workspace, files, machines, runs, needs, probe])
+const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory, needs, probe])
 after(() => platform.close())
 setPollHold(platform, 0)
 const h = handles!
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.341', model: 'sonnet' }
 
-const settingsOf = (timeZone: string) => ({ value: { notifications: { draftReady: false, agentInput: false }, workspace: { fiscalMonth: 'January', timeZone, region: '' } } })
+const settingsOf = (timeZone: string, enabled = false) => ({ value: { features: { factory: { enabled } }, notifications: { draftReady: false, agentInput: false }, workspace: { fiscalMonth: 'January', timeZone, region: '' } } })
 
 async function person() {
   const who = await testSignIn(app, platform)
@@ -41,7 +40,9 @@ async function person() {
     const [result] = await h.records.mutate<string>(accountId, 'browser', [{ mutationId: `w-${++writes}`, collection, id, op, ...(op !== 'delete' && { data }) }])
     assert.equal(result?.status, 'applied')
   }
+  assert.equal(await h.needs.zone(accountId), null)
   await write('storeValues', 'settings', settingsOf('Asia/Ho_Chi_Minh'))
+  assert.equal(await h.needs.zone(accountId), 'Asia/Ho_Chi_Minh')
   const send = (method: string, path: string, body: unknown, token?: string) =>
     app.request(path, { method, headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
   const { code } = await h.machines.createPairingCode(accountId)
@@ -113,7 +114,7 @@ test('one fact of each kind gives exactly those rows, newest first, with both no
   assert.deepEqual(await p.list(), rows)
 })
 
-test('a result or a failure leaves when its chat was seen up to its end, and stays while only its start was seen', async () => {
+test('a result or a failure leaves when its chat was seen up to its end, stays while only its start was seen, and comes back when that is undone', async () => {
   const p = await person()
   const before = platform.clock.now().toISOString()
   const done = await p.ends('ses-done', DONE)
@@ -125,6 +126,8 @@ test('a result or a failure leaves when its chat was seen up to its end, and sta
     await p.write('agentSessions', id, { seenAt: activities?.at(-1)?.at }, 'patch')
   }
   assert.deepEqual(await p.ids(), [])
+  for (const id of ['ses-done', 'ses-failed']) await p.write('agentSessions', id, { seenAt: id === 'ses-done' ? '' : before }, 'patch')
+  assert.deepEqual(await p.ids(), [`failed:${failed}`, `finished:${done}`].toSorted())
 })
 
 test('a question leaves when it is answered or its work is closed, not when it is only seen', async () => {
@@ -215,6 +218,19 @@ test('Factory chats, deleted chats and other people’s work give no Office row'
   assert.deepEqual(await p.list(), [])
   assert.deepEqual(await (await person()).list(), [])
   assert.equal((await app.request('/api/needs')).status, 401)
+})
+
+test('a question in a project’s chat is one row: the Factory’s while it is on, and Office’s while it is off', async () => {
+  const p = await person()
+  await p.write('projects', 'portal', { name: 'Client portal' })
+  await p.write('issues', 'ADV-9', { title: 'Hợp đồng', status: 'todo', project: 'portal' })
+  const run = await p.ends('ses-portal', ASKS, { projectId: 'portal', issueId: 'ADV-9' })
+  assert.deepEqual((await p.list()).map(one => [one.id, one.product, one.path, one.issue, one.session, one.run]), [[`waiting:${run}`, 'office', '/issue/ADV-9', 'ADV-9', 'ses-portal', run]])
+  await p.write('storeValues', 'settings', settingsOf('Asia/Ho_Chi_Minh', true))
+  const [row, ...rest] = await p.list()
+  const chat = await h.records.get(p.accountId, 'agentSessions', 'ses-portal')
+  assert.deepEqual([row?.id, row?.product, row?.path, row?.step, row?.issue, row?.session, row?.run, rest.length], [`waiting:${run}`, 'factory', '/factory/portal/agents/ses-portal', 'Answer Legan', 'ADV-9', 'ses-portal', run, 0])
+  assert.equal(row?.since, chat?.data?.activities.at(-1)?.at)
 })
 
 test('an account with much work costs the same four reads as one with little', async () => {

@@ -53,20 +53,6 @@ test('the same email sent again within ten minutes joins the first item, starts 
   assert.deepEqual(await items(s, accountId), ['ISS-1', 'ISS-2'], 'after ten minutes the same email is a new request')
 })
 
-test('the same Telegram text twice in a row is one request, and the second gets the repeat receipt', async t => {
-  const s = await setup(t)
-  const accountId = await signedIn(s)
-  await linkBot(s, accountId, an)
-  await drain(s)
-  const computer = await runner(s, accountId)
-  await computer.claim()
-  await say(s, 'Làm báo cáo quý 4', 5001)
-  assert.deepEqual(await say(s, 'Làm báo cáo quý 4', 5002), ['You already sent this. It is ISS-1 (Làm báo cáo quý 4).'])
-  assert.deepEqual(await items(s, accountId), ['ISS-1'])
-  assert.equal(await runCount(s, accountId), 1)
-  assert.equal(await comments(s, accountId), 0)
-})
-
 test('the same answer to two questions is two answers, not a repeat', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)

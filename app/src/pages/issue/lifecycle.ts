@@ -49,3 +49,5 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
   }
   return { changes, restore }
 }
+
+export const isOutside = (item: { outside?: boolean; source?: object }): boolean => item.outside === true || (item.outside !== false && !!item.source)

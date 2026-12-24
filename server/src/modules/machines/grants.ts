@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
-import type { AccountNow } from './accounts.ts'
+import { UNREAD, type AccountNow } from './accounts.ts'
 import { LEGAN } from './availability.ts'
 import { freshness } from './freshness.ts'
 import type { Part, PartContext } from './parts.ts'
@@ -98,7 +98,7 @@ function machineRefusal(machine: Side, moment: Moment): Refusal | null {
   return null
 }
 
-export function createGrants({ platform, requireMachine }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string) => Promise<AccountNow | null>): { part: Part; grants: Grants } {
+export function createGrants({ platform, requireMachine, mayBuild }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string) => Promise<AccountNow | null>): { part: Part; grants: Grants } {
   const { db, clock } = platform
 
   async function side(tx: Tx, owner: AccountId, id: MachineId): Promise<Side | null> {
@@ -114,6 +114,8 @@ export function createGrants({ platform, requireMachine }: PartContext, accountN
   }
 
   async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id'>, moment: Moment) {
+    const closed = moment === 'beat' ? null : await mayBuild(tx, row.account_id)
+    if (closed) return { refusal: closed }
     const caller = await side(tx, row.account_id, row.caller_id)
     const holder = await side(tx, row.account_id, row.holder_id)
     if (!caller || !holder) return { refusal: unknown() }
@@ -162,7 +164,8 @@ export function createGrants({ platform, requireMachine }: PartContext, accountN
       if (!body.signedIn) return { value: { ok: true } }
       const present = body.signedIn.find(s => s.agent === account.agent)
       const words = (reason: WorkFailure) => accountRefusal({ ...account, refusal: reason }, holder, 'redeem')
-      const problem = !present ? words('account_signed_out')
+      const problem = account.method === UNREAD ? null
+        : !present ? words('account_signed_out')
         : present.method !== account.method || present.fingerprint !== account.fingerprint ? words('account_changed')
         : present.expiresAt && !(Date.parse(present.expiresAt) > clock.now().getTime()) ? words('account_expired')
         : null

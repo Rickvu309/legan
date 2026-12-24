@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
 import JSZip from 'jszip'
 import type { Module, RunId } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -30,7 +26,7 @@ async function setup(engine: { on?: boolean } = {}) {
   let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       h = { records: use(workspace), machines: use(machines), runs: use(runs), documents: use(documents) }
       return {}
@@ -679,4 +675,27 @@ test('a title that was emptied can be filled again', async () => {
   assert.deepEqual(emptied.body.deck.slides[1]?.texts?.find(t => t.node === title.node), { node: title.node, text: '', title: true })
   const filled = await edit(id, { kind: 'text', node: title.node, was: '', text: 'Kế hoạch mới' })
   assert.equal(filled.body.deck.slides[1]?.texts?.find(t => t.node === title.node)?.text, 'Kế hoạch mới')
+})
+
+test('a chat turn that names a deck gets no deck tool and leaves no deck, and marked work that asks for one gets the deck tools and no web', async () => {
+  const { accountId } = s.browser
+  const claimOf = async (id: string, version?: string): Promise<RunSpec> => {
+    for (let i = 0; i < 20; i++) {
+      const spec = await s.claim(version ? { version } : {})
+      if (spec.id === id) return spec
+      await s.finish(spec)
+    }
+    throw new Error('the run was not given out')
+  }
+  await s.claim({ version: '1.0.0' }).then(s.finish, () => null)
+  const turn = await s.runs.start(accountId, { sessionId: 'ses-bot', message: 'Make the Q4 deck shorter', agent: 'claude', mode: 'chat' })
+  const chat = await claimOf(turn.id, '1.0.0')
+  assert.deepEqual([chat.mode, chat.tools, chat.web], ['chat', undefined, false])
+  await s.finish(chat)
+  assert.equal(await s.documentOf(chat.id), undefined)
+  const collection: string = 'issues'
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'marked-1', collection, id: 'ISS-1', op: 'put', data: { title: 'From a mail', outside: true } }])
+  const work = await s.start('Make a deck from this', { sessionId: 'ses-mail', issueId: 'ISS-1' })
+  const marked = await claimOf(work.id)
+  assert.deepEqual([marked.mode, marked.web, toolsOf(marked).path], ['outside', false, '/api/decks/tools'])
 })

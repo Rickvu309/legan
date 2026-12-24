@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
-import { deleteOldText } from './retention.ts'
+import { deleteOldText, startDeleting } from './retention.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -164,6 +164,7 @@ test('a mail still waiting is not touched, and one that failed five times goes',
   assert.ok(await s.handle.claimNextInbound())
   assert.deepEqual(await sweep(s), NOTHING, 'the fifth try is still running')
   s.platform.clock.advance(2 * 60_000)
+  assert.equal(await s.handle.processNext(), false)
   assert.deepEqual(await sweep(s), { ...NOTHING, inbound: 1, files: 1 })
 })
 
@@ -259,12 +260,62 @@ test('more rows than one batch all go, also when two passes run at the same time
   assert.ok((await inbound(s)).every(row => row.text_deleted_at))
 })
 
+const oldRow = (s: Setup, id: string) =>
+  s.platform.db.query(
+    `insert into channels_inbound (id, channel, source_id, status, reason, kind, payload, received_at) values ($1, 'telegram', $1, 'ignored', 'empty', 'text', '{"text":"x"}', '2026-11-01')`,
+    [id],
+  )
+const isDeleted = async (s: Setup, id: string) => Boolean((await inbound(s)).find(row => row.id === id)?.text_deleted_at)
+async function becomesDeleted(s: Setup, id: string): Promise<boolean> {
+  for (let i = 0; i < 100 && !(await isDeleted(s, id)); i++) await sleep(50)
+  return isDeleted(s, id)
+}
+
+async function holdRow(s: Setup, id: string): Promise<() => Promise<void>> {
+  const held = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const done = s.platform.db.tx(async tx => {
+    await tx.query('select 1 from channels_inbound where id = $1 for update', [id])
+    held.resolve()
+    await release.promise
+  })
+  await held.promise
+  return () => {
+    release.resolve()
+    return done
+  }
+}
+
 test('a server that starts again deletes what grew old while it was down', async t => {
   const first = await setup(t)
-  await first.platform.db.query(
-    `insert into channels_inbound (id, channel, source_id, status, reason, kind, payload, received_at) values ('inb_old', 'telegram', 'old', 'ignored', 'empty', 'text', '{"text":"x"}', '2026-11-01')`,
-  )
+  await oldRow(first, 'inb_old')
   const second = await setup(t, { database: first.platform.database, worker: true })
-  for (let i = 0; i < 100 && !(await inbound(second))[0]?.text_deleted_at; i++) await sleep(50)
-  assert.ok((await inbound(second))[0]?.text_deleted_at)
+  assert.ok(await becomesDeleted(second, 'inb_old'))
+})
+
+test('the first deletion waits for the copy that still holds the old rows', async t => {
+  const first = await setup(t)
+  await oldRow(first, 'inb_old')
+  const letGo = await holdRow(first, 'inb_old')
+  const second = await setup(t, { database: first.platform.database, worker: true })
+  await sleep(500)
+  await letGo()
+  assert.ok(await becomesDeleted(second, 'inb_old'))
+})
+
+test('a copy that fails or never ends does not keep the deletion from running', async t => {
+  const s = await setup(t)
+  await oldRow(s, 'inb_failed')
+  startDeleting(s.platform, Promise.reject(new Error('The copy failed.')))
+  assert.ok(await becomesDeleted(s, 'inb_failed'))
+  await oldRow(s, 'inb_free')
+  await oldRow(s, 'inb_held')
+  const letGo = await holdRow(s, 'inb_held')
+  const copy = Promise.withResolvers<void>()
+  startDeleting(s.platform, copy.promise, 50)
+  assert.ok(await becomesDeleted(s, 'inb_free'))
+  assert.equal(await isDeleted(s, 'inb_held'), false)
+  await letGo()
+  copy.resolve()
+  assert.ok(await becomesDeleted(s, 'inb_held'))
 })

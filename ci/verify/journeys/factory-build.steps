@@ -12,7 +12,6 @@ repository add
 server computers has github.com/acme/stock-room
 click link ~Verify computer
 drawn
-click button Connect Claude Code
 find button ~Actions for the Claude Code account
 server agentAccounts has "state":"ready"
 shot a-account-connected
@@ -98,6 +97,25 @@ fill textbox What should change? = An item that sits exactly on its threshold mu
 reload
 drawn
 value textbox What should change? = An item that sits exactly on its threshold must be listed. Ly giấy 12oz is missing.
+note 2.3: new text for the requirement is kept when its editor closes, and after a reload
+click button Change the requirement or blueprint
+in region Change REQ-1: fill textbox ~Why = The threshold itself was unclear.
+in region Change REQ-1: fill textbox Title = Show what to reorder today
+press Escape
+find-no region Change REQ-1
+see New text for REQ-1, not added yet
+in form Request changes: click button Edit
+in region Change REQ-1: value textbox ~Why = The threshold itself was unclear.
+in region Change REQ-1: value textbox Title = Show what to reorder today
+reload
+drawn
+in form Request changes: click button Edit
+in region Change REQ-1: value textbox ~Why = The threshold itself was unclear.
+in region Change REQ-1: value textbox Title = Show what to reorder today
+shot b-change-kept
+press Escape
+click button Remove the change to REQ-1
+see-no New text for REQ-1
 in form Request changes: click button ~Request changes
 see You asked for changes
 server workReviews has changes_requested

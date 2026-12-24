@@ -51,6 +51,13 @@ export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' |
   }
 }
 
+const LATE = 'opened_late'
+
+const openedLate = (outcome: Outcome): Outcome =>
+  outcome.state === 'delivered' && outcome.pullRequest
+    ? { state: 'failed', pullRequest: outcome.pullRequest, reason: LATE, error: `Pull request #${outcome.pullRequest.number} is open, though you decided against this work. The computer was out of reach when you decided. Close it on GitHub if you don’t need it.` }
+    : outcome
+
 export function createDeliveries({ requireAccount, platform, records, store, revisions, runs, orders, attempts }: Factory): Lane {
   const { db, clock } = platform
 
@@ -105,6 +112,7 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
       const order = await orders.lock(tx, accountId, ready.attempt.order)
       const attempt = await attempts.content(accountId, attemptId, tx)
       if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
+      if (order.stage === 'closed') throw new HttpError(409, 'pull_request_closed', `The pull request of ${order.key} was closed without a merge. Open it again on GitHub and check GitHub here, or build again.`)
       const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
       if (last && last.attempt === attemptId && last.state !== 'failed') return last
       if (order.stage !== 'accepted' && order.stage !== 'delivery_failed') throw new HttpError(409, 'not_deliverable', order.stage === 'canceled' ? `${order.key} is canceled. Reopen it first.` : `${order.key} isn’t ready to deliver.`)
@@ -127,6 +135,7 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
       const order = await orders.lock(tx, accountId, delivery.order)
       const attempt = await attempts.content(accountId, delivery.attempt, tx)
       if (!attempt?.evidence || !delivery.pullRequest || order.latestDelivery !== deliveryId) throw new HttpError(409, 'not_delivered', `${order.key} has no pull request to check yet.`)
+      await orders.record(tx, accountId, { delivery })
       const { number, title } = delivery.pullRequest
       const run = await startRun(tx, accountId, `refresh:${deliveryId}:${request}`, `Check pull request #${number}`, { attempt, order, delivery, title, body: '', base: attempt.evidence.base })
       return { run: run.id }
@@ -135,21 +144,24 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
   const settle = async (accountId: AccountId, run: RunView): Promise<void> => {
     const { work } = run
     if (work?.action !== 'deliver') return
-    await db.tx(async tx => {
+    const unwanted = await db.tx(async tx => {
       const order = await orders.lock(tx, accountId, work.order)
       const delivery = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
-      if (!delivery) return
+      if (!delivery) return false
       if (work.pullRequest !== null) {
         const seen = run.state === 'done' && run.pullRequest ? seenBy(run.pullRequest, run.endedAt) : null
         const known = delivery.pullRequest
-        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery) || seen.seenAt < known.seenAt) return
+        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery) || seen.seenAt < known.seenAt) return false
         await orders.record(tx, accountId, { delivery: { ...delivery, pullRequest: seen } })
-        return
+        return false
       }
-      if (delivery.run !== run.id || delivery.state === 'delivered') return
+      if (delivery.run !== run.id || delivery.state === 'delivered') return false
+      const wanted = !order.canceledAt && order.acceptedAttempt === delivery.attempt
       const outcome = outcomeOf(run, delivery)
-      if (outcome) await orders.record(tx, accountId, { delivery: { ...delivery, ...outcome, endedAt: run.endedAt ?? run.lostAt ?? clock.now().toISOString() } })
+      if (outcome) await orders.record(tx, accountId, { delivery: { ...delivery, ...(wanted ? outcome : openedLate(outcome)), endedAt: run.endedAt ?? run.lostAt ?? clock.now().toISOString() } })
+      return !wanted && run.state === 'running'
     })
+    if (unwanted) await runs.stop(accountId, run.id)
   }
 
   return {

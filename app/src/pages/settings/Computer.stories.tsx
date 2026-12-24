@@ -6,7 +6,7 @@ import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
-import { SettingsPage } from '../../design-system/index.ts'
+import { OverlayHost, SettingsPage } from '../../design-system/index.ts'
 import { ComputerPage } from './oneComputer.tsx'
 import { Permissions } from './thisComputer.tsx'
 
@@ -28,6 +28,7 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOStr
 const repo = (name: string, changes: Partial<MachineRepository> = {}): MachineRepository => ({
   key: `github.com/${name}`, name: name.split('/').at(-1)!, defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }, { name: 'npm run lint', command: 'npm run lint', online: false }], ...changes,
 })
+const CODEX_REACH = 'Codex can also read installed programs, and it follows your own rules in ~/.codex/AGENTS.md.'
 const STUDIO: Computer = {
   id: ID, name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: ago(1), detailsOld: false, pausedAt: null,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
@@ -65,7 +66,7 @@ export const ComputerReady: Story = {
     for (const label of ['Claude Code', 'Codex']) {
       const row = within(rowOf(run, label))
       await expect(row.getByText('Installed')).toBeVisible()
-      await expect(row.getByText(/\. Ready for documents and chats\. Work orders need a connected account, below\.$/)).toBeVisible()
+      await expect(row.getByText(/\. Ready for documents and chats\. Work orders need an account, below\.$/)).toBeVisible()
       await expect(greenMarks(rowOf(run, label))).toHaveLength(0)
     }
     const repos = await region(canvasElement, 'Repositories')
@@ -190,7 +191,7 @@ export const ComputerNoRepositories: Story = {
   name: 'One computer, no repositories',
   play: async ({ canvasElement }) => {
     const repos = await region(canvasElement, 'Repositories')
-    await expect(repos.getByText('Add your first repository. Run this in its folder on Studio Mac:')).toBeVisible()
+    await expect(repos.getByText(/^Add your first repository\. Run this in its folder on Studio Mac, with your own commands\./)).toBeVisible()
     await expect(rowOf(await region(canvasElement, 'What it can run'), 'Run commands')).toHaveTextContent('Not known yet')
     const sharing = await region(canvasElement, 'Use its accounts from your other computers')
     await expect(sharing.getByText('Not shared')).toBeVisible()
@@ -379,11 +380,11 @@ export const ComputersList: Story = {
     await line('New Mac', 'Offline', 'Not connected yet')
     const may = await region(canvasElement, 'What Legan may do')
     await expect(rowOf(may, 'Run commands for work orders')).toHaveTextContent('Allowed')
-    await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Blocked')
+    await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Codex only')
     await expect(rowOf(may, 'Change your own working folder')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Read files outside the repository during a build')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only checks you allowed on that computer')
-    await expect(rowOf(may, 'Open files outside the issue’s folder')).toHaveTextContent('With Claude Code, a document or chat you start in the app reaches only its own folder, and the web.')
+    await expect(rowOf(may, 'Open files outside the issue’s folder')).toHaveTextContent(`A document or chat you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`)
     await expect(c.queryByText('Not allowed in the beta')).toBeNull()
     await userEvent.click(c.getByRole('link', { name: /^Studio Mac/ }))
     await waitFor(() => expect(getRoute().path).toBe(PATH))
@@ -392,8 +393,8 @@ export const ComputersList: Story = {
 }
 
 function WithoutFactory() {
-  useState(() => update({ computers: [STUDIO] }))
-  return <><ComputerPage id={ID} builds={false} /><SettingsPage className="s-page"><Permissions builds={false} /></SettingsPage></>
+  useState(() => update({ computers: [STUDIO], agentAccounts: [{ ...account('agac_claude', ID), connectedAt: ago(9000) }, { ...account('agac_codex', ID), agent: 'codex', state: 'disconnected' }] }))
+  return <OverlayHost><ComputerPage id={ID} builds={false} /><SettingsPage className="s-page"><Permissions builds={false} /></SettingsPage></OverlayHost>
 }
 
 export const ComputerWithoutFactory: Story = {
@@ -402,26 +403,47 @@ export const ComputerWithoutFactory: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('switch', { name: 'Take new work' })).toBeVisible()
-    await expect(c.getAllByText('Ready')).toHaveLength(2)
+    await expect(c.getAllByText('Ready')).toHaveLength(1)
+    const run = await region(canvasElement, 'What it can run')
+    await expect(rowOf(run, 'Codex')).toHaveTextContent('You disconnected its account, so Legan doesn’t use it. See Accounts, below.')
+    const accounts = await region(canvasElement, 'Accounts')
+    await expect(accounts.getByText('Connected')).toBeVisible()
+    await expect(accounts.getByText('Disconnected')).toBeVisible()
+    const machines = api().machines
+    const before = { ...machines }
+    machines.connectAccount = async () => ({ ...account('agac_codex', ID), agent: 'codex', connectedAt: ago(0) })
+    machines.disconnectAccount = async () => {}
+    try {
+      await userEvent.click(accounts.getByRole('button', { name: 'Connect Codex' }))
+      await expect(await accounts.findByRole('button', { name: 'Actions for the Codex account' })).toBeVisible()
+      await userEvent.click(accounts.getByRole('button', { name: 'Actions for the Claude Code account' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect account' }))
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect account' }))
+      await expect(await accounts.findByRole('button', { name: 'Connect Claude Code' })).toBeVisible()
+    } finally {
+      Object.assign(machines, before)
+    }
     await expect(c.getByRole('button', { name: 'Remove' })).toBeVisible()
     await expect(canvasElement.textContent).not.toMatch(/repositor|work order|proxy|Tailscale|sandbox/i)
-    await expect(rowOf(c, 'Run commands for documents and chats')).toHaveTextContent('Blocked')
-    await expect(rowOf(c, 'Open files outside the issue’s folder')).toHaveTextContent('With Claude Code, work you start in the app reaches only its own folder, and the web.')
+    await expect(rowOf(c, 'Run commands for documents and chats')).toHaveTextContent('Codex only')
+    await expect(rowOf(c, 'Open files outside the issue’s folder')).toHaveTextContent(`Work you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`)
   },
 }
 
 const mayDo = (builds: boolean, reach: string): Story => ({
   render: () => <SettingsPage className="s-page"><Permissions builds={builds} /></SettingsPage>,
   play: async ({ canvasElement }) => {
-    const row = rowOf(await region(canvasElement, 'What Legan may do'), 'Open files outside the issue’s folder')
+    const may = await region(canvasElement, 'What Legan may do')
+    const row = rowOf(may, 'Open files outside the issue’s folder')
     await expect(row).toHaveTextContent(reach)
     await expect(row).toHaveTextContent('Blocked')
+    await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Claude Code can’t. Codex can, inside the issue’s folder and with no network.')
   },
 })
 
-export const WhatLeganMayDo: Story = { ...mayDo(true, 'With Claude Code, a document or chat you start in the app reaches only its own folder, and the web.'), name: 'What Legan may do' }
+export const WhatLeganMayDo: Story = { ...mayDo(true, `A document or chat you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`), name: 'What Legan may do' }
 
-export const WhatLeganMayDoWithoutFactory: Story = { ...mayDo(false, 'With Claude Code, work you start in the app reaches only its own folder, and the web.'), name: 'What Legan may do, the software factory is off' }
+export const WhatLeganMayDoWithoutFactory: Story = { ...mayDo(false, `Work you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`), name: 'What Legan may do, the software factory is off' }
 
 const expectedErrors = () => {
   const before = console.error

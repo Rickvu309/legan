@@ -96,6 +96,7 @@ html { scroll-padding-top: var(--header); }
   .header-row .button { padding-inline: 14px; min-height: 36px; }
   .account { gap: 16px; }
   .site-footer .wrap { display: flex; justify-content: space-between; gap: 8px; padding-block: 24px; }
+  .site-footer .wrap:has(a:nth-of-type(4)) { flex-wrap: wrap; }
   .site-footer .mark { display: none; }
   .site-footer .footer-links { gap: 16px; }
   .account .button { min-width: 7.5em; }
