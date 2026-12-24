@@ -105,7 +105,9 @@ const out = event => console.log(JSON.stringify(event))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
   fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), env: process.env, settings: own, mode: given.startsWith('{') ? null : fs.statSync(given).mode & 0o777 }) + '\\n')
-  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: made ? 'apiKeyHelper' : 'none' })
+  const starts = /\\[starts as (\\w+)\\]/.exec(prompt)?.[1]
+  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: starts ?? (made ? 'apiKeyHelper' : 'none') })
+  if (starts) return setInterval(() => {}, 1000)
   const answer = await fetch((cloud ? env[CLOUDS[cloud]] : env.ANTHROPIC_BASE_URL) + '/v1/messages', { method: 'POST', headers, body: '{}' })
   const text = await answer.text()
   if ([401, 403].includes(answer.status)) {

@@ -53,7 +53,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
   const keyBytes = Buffer.from(key)
   const { promise: ended, resolve: tell } = Promise.withResolvers()
   const facts = {
-    off: { reason: 'hub_off', message: `The hub on ${hubName} can’t be reached.` },
+    off: { reason: 'hub_off', message: `The hub on ${hubName} doesn’t answer.` },
     refused: { reason: 'hub_refused', message: `The hub on ${hubName} turned this computer away.` },
     left: { reason: 'hub_left', message: `This computer no longer uses the hub on ${hubName}.` },
     noAccount: { reason: 'hub_no_account', message: `No account on the hub on ${hubName} answers this kind of request or this model.` },
@@ -68,7 +68,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
   function end(fact) {
     over ??= fact
     tell(over)
-    return answerOf(403, over)
+    return answerOf(402, over)
   }
 
   const pause = fact => (session && !over ? answerOf(503, fact) : end(fact))
@@ -78,8 +78,13 @@ export async function openNear({ home, join, kind, session = false, network, lim
     const { statusCode: status, headers } = answer
     if (status === 401) return end(facts.refused)
     if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers, home.secrets()))
-    if (status === 403) noted ??= headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
-    return null
+    if (status !== 403) {
+      noted = null
+      return null
+    }
+    const fact = headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
+    noted = fact
+    return answerOf(402, fact)
   }
 
   const joined = () => use.read()?.join === join

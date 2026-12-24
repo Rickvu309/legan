@@ -1,16 +1,15 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { constants, homedir } from 'node:os'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { constants } from 'node:os'
 import { join } from 'node:path'
 import { sameStart, startMark } from './home.mjs'
 import { hubUse } from './hub-join.mjs'
 import { openNear } from './hub-near.mjs'
 import { endTree } from './launch.mjs'
 import { plain } from './proxy-wire.mjs'
-import { openSource } from './source.mjs'
+import { openSource, pastProxies, settingsOfPerson } from './source.mjs'
 
 const GRACE_MS = 3000
-const HERE = '127.0.0.1'
 
 export function claimSessions(home) {
   home.ensure()
@@ -19,21 +18,6 @@ export function claimSessions(home) {
   const own = join(home.sessions, startMark(process.pid))
   mkdirSync(own, { recursive: true, mode: 0o700 })
   return own
-}
-
-function envIn(...path) {
-  try {
-    return JSON.parse(readFileSync(join(...path), 'utf8')).env ?? {}
-  } catch {
-    return {}
-  }
-}
-
-function pastProxies(env) {
-  const own = { ...env, ...envIn(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'), ...envIn('.claude', 'settings.local.json') }
-  const lists = [own.NO_PROXY, own.no_proxy].map(list => String(list ?? '').trim())
-  const except = lists.includes('*') ? '*' : [...new Set([...lists.flatMap(list => list.split(',')).map(one => one.trim()).filter(Boolean), HERE])].join(',')
-  return { NO_PROXY: except, no_proxy: except }
 }
 
 function givesSettings(args) {
@@ -67,7 +51,7 @@ export async function hubRun(home, [name, ...args], print, { network, program, g
     if (!await door.answers()) return no(`The hub on ${plain(use.name)} can’t be reached. Check that it is turned on there, and that Tailscale runs on both computers, then run this again.`)
     folder = claimSessions(home)
     const source = openSource(door, { sources: folder, ...(managed !== undefined && { managed }) })
-    const past = pastProxies(process.env)
+    const past = pastProxies(process.env, [settingsOfPerson(), join('.claude', 'settings.local.json')])
     const settings = source.settings({ disableAgentView: true, env: past })
     return await runs(program, ['--settings', settings, ...args], { ...source.env(process.env), ...past })
   } catch (error) {

@@ -282,7 +282,7 @@ async function talk({ agent, model, prompt, place, base, reads, names, packages,
   const reason = refused?.reason ?? outcome?.reason ?? null
   const { reason: atLimit = null, ...more } = reason ? {} : limitFields(ending.limit ?? await limited(ended))
   signal.throwIfAborted()
-  throw new WorkError(reason ?? atLimit, refused?.error ?? error, { ...cost, ...more })
+  throw new WorkError(reason ?? atLimit, refused?.error ?? error, { ...cost, ...more, ...(refused?.limit && { limit: refused.limit }) })
 }
 
 async function mayBuild(job, { repo, repos, codex, secrets }, withCodex = false) {

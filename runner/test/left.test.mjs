@@ -130,12 +130,12 @@ test('numbers that belong to an account that is not the known one yet are not ke
 
 for (const kind of ['chat', 'build']) {
   test(`a ${kind} on an address of your own says nothing about the plan of this computer`, UNIX, async t => {
-    withEnv(t, { LEGAN_FAKE_AUTH: JSON.stringify(claude()) })
+    withEnv(t, { LEGAN_FAKE_AUTH: JSON.stringify(claude()), LEGAN_FAKE_KEY_SOURCE: 'apiKeyHelper' })
     const b = await builder(t)
     if (kind === 'chat') {
       b.commands.claude = fakeAgent(b.dir, 'chatter', `if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log(process.env.LEGAN_FAKE_AUTH); process.exit(0) }
-process.stdin.resume().on('end', () => { for (const line of ${JSON.stringify([begun, share(0.7), finished])}) console.log(JSON.stringify(line)) })`)
+process.stdin.resume().on('end', () => { for (const line of ${JSON.stringify([{ ...begun, apiKeySource: 'apiKeyHelper' }, share(0.7), finished])}) console.log(JSON.stringify(line)) })`)
     }
     b.home.writeSources({ 'source-1': { agent: 'claude', address: 'http://127.0.0.1:1', key: 'made-up-key-of-an-address' } })
     await b.backend.until(() => machine(b).accounts?.length, 30000, 'the account')

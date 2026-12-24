@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const LOCAL_KEY = 'local'
+const HERE = '127.0.0.1'
 const SHORTEST_KEY = 8
 const REFUSALS = new Set([401, 403])
 const KEY = /^[\x21\x23-\x5b\x5d-\x7e]+$/
@@ -121,6 +122,23 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
     env: own => agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name))),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
+}
+
+export const settingsOfPerson = (env = process.env) => join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json')
+
+function envIn(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')).env ?? {}
+  } catch {
+    return {}
+  }
+}
+
+export function pastProxies(env, files = []) {
+  const own = Object.assign({}, env, ...files.map(envIn))
+  const lists = [own.NO_PROXY, own.no_proxy].map(list => String(list ?? '').trim())
+  const except = lists.includes('*') ? '*' : [...new Set([...lists.flatMap(list => list.split(',')).map(one => one.trim()).filter(Boolean), HERE])].join(',')
+  return { NO_PROXY: except, no_proxy: except }
 }
 
 export async function forgetSources(sources, endAgent) {
