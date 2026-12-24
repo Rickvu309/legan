@@ -1506,7 +1506,7 @@ test('the prompt rules provider learns the run id before the run is saved, and t
   assert.deepEqual(other?.inputs, [])
 })
 
-test('the check rules reach only a Claude Code run that a new enough runner claims, and never stay in its prompt', async () => {
+test('check rules are handed to a runner that holds the run, and they are not stored on it', async () => {
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
@@ -1516,16 +1516,19 @@ test('the check rules reach only a Claude Code run that a new enough runner clai
     return ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run.prompt] : []))
   }
   const run = await s.start(accountId, { sessionId: 'ses-gate' })
-  assert.match((await claimAs('0.2.14'))[0] ?? '', /Write report\.md\.[\s\S]*\nCHECK THE REPORT\n\n---\n\n/)
+  assert.deepEqual(await claimAs('0.2.29'), [])
+  assert.match((await claimAs('0.2.30'))[0] ?? '', /Write report\.md\.[\s\S]*\nCHECK THE REPORT\n\n---\n\n/)
+  const stored = await s.platform.db.query<{ prompt: string }>('select prompt from runs_runs where id = $1', [run.id])
+  assert.match(stored.rows[0]?.prompt ?? '', /Write report\.md\./)
+  assert.doesNotMatch(stored.rows[0]?.prompt ?? '', /CHECK THE REPORT/)
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
   assert.equal((await s.runs.get(accountId, run.id))?.state, 'queued')
-  const [second] = await claimAs('0.2.13')
-  assert.match(second ?? '', /Write report\.md\./)
-  assert.doesNotMatch(second ?? '', /CHECK THE REPORT/)
-  for (const [version, asked] of [[null, false], ['0.2.9', false], ['0.3.0', true], ['1.0.0', true]] as const) {
+  assert.deepEqual(await claimAs('0.2.13'), [])
+  assert.match((await claimAs('0.2.30'))[0] ?? '', /CHECK THE REPORT/)
+  for (const [version, asked] of [[null, false], ['0.2.29', false], ['0.3.0', true], ['1.0.0', true]] as const) {
     await s.start(accountId)
-    assert.equal((await claimAs(version))[0]?.includes('CHECK THE REPORT'), asked, String(version))
+    assert.equal(Boolean((await claimAs(version))[0]?.includes('CHECK THE REPORT')), asked, String(version))
   }
 })
 
@@ -1947,7 +1950,47 @@ test('a Claude Code without the options a run needs keeps its runs waiting, queu
   const expected = 'Claude Code 2.0.30 on “Quan laptop” is too old for Legan. Run npm install -g @anthropic-ai/claude-code@latest there, and the work begins.'
   const waiting = await s.runs.get(accountId, before.id)
   assert.deepEqual([waiting?.queuedReason, later.queuedReason], [expected, expected])
-  assert.equal((await s.poll(token, [], [{ ...old, version: '2.0.31' }])).length, 2)
+  assert.equal((await s.poll(token, [], [{ ...old, version: '2.1.319' }])).length, 2)
+})
+
+test('Claude Code 2.1.318 keeps a document run and a chat run waiting, and 2.1.319 starts them', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  const old = { ...CLAUDE, version: '2.1.318' }
+  await s.poll(token, [], [old])
+  const document = await s.start(accountId, { machineId, documentId: 'doc-1' })
+  const chat = await s.start(accountId, { sessionId: 'ses-chat', machineId })
+  const expected = 'Claude Code 2.1.318 on “Quan laptop” is too old for Legan. Run npm install -g @anthropic-ai/claude-code@latest there, and the work begins.'
+  assert.deepEqual([document.queuedReason, chat.queuedReason], [expected, expected])
+  assert.deepEqual(await s.poll(token, [], [old]), [])
+  assert.equal((await s.poll(token, [], [{ ...old, version: '2.1.319' }])).length, 2)
+})
+
+test('a run aimed at a computer whose Legan is too old names that computer and waits until Legan there is current', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  await s.poll(token, [], [CLAUDE], { version: '0.2.29' })
+  const run = await s.start(accountId, { machineId })
+  const expected = 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.'
+  assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_not_ready', expected])
+  const unnamed = await s.start(accountId, { sessionId: 'ses-any' })
+  assert.equal(unnamed.queuedReason, 'Legan on your computer is too old. It updates itself when it is idle, and the work begins.')
+  assert.deepEqual(await s.poll(token, [], [CLAUDE], { version: '0.2.29', closes: true }), [])
+  assert.equal((await s.poll(token, [], [CLAUDE], { version: '0.2.30' })).length, 2)
+})
+
+test('a run queued while Legan was current says the computer is too old once a later poll shows an older Legan', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  await s.poll(token, [], [CLAUDE], { version: '0.2.30' })
+  const run = await s.start(accountId, { machineId })
+  assert.equal(run.queuedReason, null)
+  assert.deepEqual(await s.poll(token, [], [CLAUDE], { version: '0.2.29' }), [])
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, run.id))?.queuedReason, 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.')
 })
 
 test('a model the provider turns down is explained with what to change, whichever runner sent it', async () => {

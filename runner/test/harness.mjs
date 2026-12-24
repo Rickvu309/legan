@@ -14,6 +14,7 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir), gh: join(dir, 'no-gh') }
   const home = legan(join(dir, 'home'))
   const runners = []
+  withEnv(t, { CLAUDE_CONFIG_DIR: join(dir, 'own-settings') })
   t.after(async () => {
     await Promise.all(runners.map(r => r.close()))
     await backend.close()
@@ -55,7 +56,7 @@ export function gated(t, dir) {
   return { open: () => writeFileSync(join(gate, 'open'), ''), started: () => readdirSync(gate).filter(name => name !== 'open').sort() }
 }
 
-export const CACHED = [{ id: 'claude', name: 'Claude Code', version: '1.0.0', model: 'sonnet' }]
+export const CACHED = [{ id: 'claude', name: 'Claude Code', version: '2.1.319', model: 'sonnet' }]
 export const WIDE = 30000
 export const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 export async function eventually(check, label, ms = WIDE) {

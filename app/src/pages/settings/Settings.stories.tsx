@@ -185,11 +185,11 @@ const seen = '2027-01-15T09:12:00.000Z'
 const STUDIO: Computer = {
   id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, runnerVersion: '0.3.0', updateAvailable: false,
   repos: [{ key: 'github.com/kestrel/client-portal', name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }] }], commands: true, proxy: null,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
 }
 const THINKPAD: Computer = {
   id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, runnerVersion: '0.1.0', updateAvailable: true,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' }],
 }
 
 export const SettingsComputers: Story = {
@@ -387,7 +387,7 @@ export const SettingsEmailPendingSender: Story = {
 const SHARED = 'task@in.legan.app'
 const forwarding = async (c: ReturnType<typeof within>) => (await c.findByRole('button', { name: 'Copy address' })).closest('.setlist-row')!.querySelector('.s-val')!.textContent
 const noOwnAddress = async (canvasElement: HTMLElement) => {
-  await expect(canvasElement).not.toHaveTextContent(/get an address|your own address|your address/i)
+  await expect(canvasElement).not.toHaveTextContent(/get an address|your own address\b|your address/i)
 }
 export const SettingsEmailSectionHeads: Story = {
   ...page('/settings/connections/email'),
@@ -547,7 +547,7 @@ export const SettingsEmailSharedAddressConnected: Story = {
     await noOwnAddress(canvasElement)
   },
 }
-const LIVE_SENDERS = 'Only mail from these addresses becomes work. A new address works after you send one email from it.'
+const LIVE_SENDERS = 'Add only your own addresses. Work from these runs on your AI plan. A new address works after you send one email from it.'
 export const SettingsEmailSaysWhatLiveDoes: Story = {
   ...page('/settings/connections/email', { setup: () => update(s => ({ channels: { ...s.channels, email: { ...s.channels.email, allowedSenders: [] } } })) }),
   name: 'Email says what live does with a stranger',

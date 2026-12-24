@@ -210,12 +210,10 @@ test('another account cannot see a run’s slides', async () => {
   assert.equal((await s.app.request(`/api/documents/deck-${run.id}/slides`, { headers: other.headers })).status, 404)
 })
 
-test('work without slides, Codex and computers that are not up to date get no deck tools, and can still make a deck the old way', async () => {
+test('work without slides, and Codex, get no deck tools, and can still make a deck the old way', async () => {
   const cases: [string, Record<string, unknown>, Parameters<typeof s.claim>[0]][] = [
     ['Write a report on Q1', {}, {}],
     ['Make slides about Q1', { agent: 'codex' }, {}],
-    ['Make slides about Q1', {}, { version: '0.2.14' }],
-    ['Make slides about Q1', {}, { agents: [{ ...CLAUDE, version: '2.1.100' }] }],
   ]
   for (const [i, [message, more, how]] of cases.entries()) {
     await s.start(message, { sessionId: `ses-plain-${i}`, ...more })
@@ -311,19 +309,6 @@ test('a computer lost while it checks the slides leaves both the report and the 
     assert.deepEqual([versions[0]?.unchecked, versions[0]?.reason], [false, 'agent'], id)
   }
   assert.ok(!s.platform.logs.some(entry => entry['event'] === 'outbox.handler_failed' && entry['outboxKey'] === run.id))
-})
-
-test('a computer with an older runner gets the report’s check but nothing about checking slides, because it gets no deck tools', async () => {
-  const form = new FormData()
-  form.set('file', new Blob(['Revenue 12']), 'numbers.md')
-  const { 'content-type': _json, ...headers } = s.browser.headers as Record<string, string>
-  const file = (await (await s.app.request('/api/files', { method: 'POST', headers, body: form })).json()) as { id: string }
-  await s.start('Make slides', { sessionId: 'ses-older', files: [{ fileId: file.id }] })
-  const older = await s.claim({ version: '0.2.17' })
-  assert.equal(older.tools, undefined)
-  assert.match(older.prompt, /\.legan-check\.md/)
-  assert.doesNotMatch(older.prompt, /legan-check-deck/)
-  await ended(older)
 })
 
 test('the private note of the slides’ check is not in what the app reads about the run', async () => {

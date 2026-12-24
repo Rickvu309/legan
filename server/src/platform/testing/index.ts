@@ -34,6 +34,7 @@ export type TestPlatform = Platform & {
   mail: MemoryMail
   logs: Array<Record<string, unknown>>
   database: string
+  mayBuild(accountId: string, may?: boolean): void
   close(): Promise<void>
 }
 
@@ -214,6 +215,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     }
   }
 
+  const builders = new Set<string>()
   const config: Config = {
     databaseUrl: new Secret(s.url(database)),
     port: 0,
@@ -221,6 +223,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     siteOrigin: TEST_SITE_ORIGIN,
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
     ownOrigins: [TEST_SITE_ORIGIN, ...[options.taskOrigin, options.factoryOrigin].filter(origin => origin !== undefined)],
+    factoryBuilders: builders,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,
@@ -260,6 +263,10 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     every: () => {},
     logs,
     database,
+    mayBuild(accountId, may = true) {
+      if (may) builders.add(accountId)
+      else builders.delete(accountId)
+    },
     async close() {
       if (closed) return
       closed = true

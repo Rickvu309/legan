@@ -568,7 +568,7 @@ test('the frame and the app agree on which keys are the Factory’s', () => {
 })
 
 type First<K> = K extends `${infer P}:${string}` ? P : K
-const OWNERS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task' }
+const OWNERS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
 
 test('every draft key the type of saveDraft allows has an owner, and the app and the frame agree', () => {
   for (const [first, owner] of Object.entries(OWNERS)) assert.equal(OF_FACTORY.test(`${first}:x`) ? 'factory' : 'task', owner, first)

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
-import type { Computer, ComputerAgent } from '../../../../../shared/index.ts'
+import type { Computer, ComputerAgent, Doc } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
@@ -13,6 +13,7 @@ import { api } from '../../../lib/remote/index.ts'
 import { WorkFiles } from '../workFiles.tsx'
 import '../assist.css'
 import { saveDraft } from '../drafts.ts'
+import { extrasOf, keepExtras } from '../keptExtras.ts'
 import { settled } from '../../../design-system/testing/motion.ts'
 import { holdAnswers } from '../chat.tsx'
 
@@ -475,7 +476,7 @@ export const WorkHomeDestinations: Story = {
 
 const seen = '2027-01-15T09:12:00.000Z'
 const ready: ComputerAgent[] = [
-  { id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' },
+  { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' },
   { id: 'codex', name: 'Codex', version: '0.177.3', model: null },
 ]
 const STUDIO: Computer = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
@@ -920,6 +921,32 @@ export const WorkHomeManyIssues: Story = {
     await userEvent.keyboard('{Escape}')
     await expect(issueChip(c, 'ADV-1298 Check client region 299')).toBeVisible()
     await expect(getRoute().query['issue']).toBe('ADV-1298')
+  },
+}
+
+const KEPT_SOURCE = 'doc-story-roast', HANDED_SOURCE = 'doc-story-stock'
+const twoSources = () => {
+  update(s => ({
+    documents: [...[[KEPT_SOURCE, 'Roast log'], [HANDED_SOURCE, 'Stock note']].map(([id, title]) => ({ id, title, team: null, owner: s.session.me, body: [] }) as unknown as Doc), ...s.documents],
+    workDraft: { sources: [HANDED_SOURCE] },
+  }))
+  saveDraft('work', 'Read both and compare')
+  keepExtras('work', { sources: [KEPT_SOURCE] })
+}
+
+export const WorkHomeSourcesSent: Story = {
+  ...page('/workbench', { setup: twoSources }),
+  name: 'Work home, a page that hands over a source adds it to the unsent ones, and sending clears them',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await expect(c.getByRole('button', { name: 'Remove Roast log' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Remove Stock note' })).toBeVisible()
+    await userEvent.click(c.getByRole('textbox', { name: 'Message Legan' }))
+    await userEvent.keyboard('{Control>}{Shift>}{Enter}{/Shift}{/Control}')
+    await waitFor(() => expect(c.queryByRole('button', { name: /^Remove (Roast log|Stock note)$/ })).toBeNull())
+    await expect(extrasOf('work').sources).toEqual([])
+    await expect(getState().runs.find(run => run.sources?.includes(KEPT_SOURCE))?.sources).toEqual([KEPT_SOURCE, HANDED_SOURCE])
+    await expect(getRoute().path).toBe('/workbench')
   },
 }
 

@@ -86,10 +86,13 @@ export async function readOne<C extends string>(q: Queryable, accountId: Account
   return rows[0] ? toRecord<C>(rows[0]) : null
 }
 
-export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C): Promise<WorkspaceRecord<C>[]> {
+export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields }: { ids?: readonly string[]; fields?: readonly string[] } = {}): Promise<WorkspaceRecord<C>[]> {
+  const params: unknown[] = [accountId, collection]
+  const data = fields ? `(select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($${params.push(fields)}::text[]))` : 'data'
+  const chosen = ids ? `and id = any($${params.push(ids)}::text[])` : ''
   const { rows } = await q.query<RecordRow>(
-    'select collection, id, data, rev from workspace_records where account_id = $1 and collection = $2 and not deleted order by id',
-    [accountId, collection],
+    `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen} and not deleted order by id`,
+    params,
   )
   return rows.map(row => toRecord<C>(row))
 }
