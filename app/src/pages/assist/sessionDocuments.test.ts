@@ -110,3 +110,13 @@ test('a kept version is marked used once a later restore brings it back', () => 
   const applied = runDocuments([report], [{ ...kept, applied: true }, { document: 'doc-a', n: 3, reason: 'restore', restoredFrom: 2 }])
   assert.equal(applied.get('run-3')![0]!.used, undefined)
 })
+
+test('a result carries the check list of its own version, and none when it has none', () => {
+  const checks = { ran: true as const, entries: [{ says: 'Confirm the date.', where: '', source: 'Page 3', quote: '' }] }
+  const byRun = runDocuments([report], [
+    { document: 'doc-a', n: 1, run: 'run-1', applied: true, checks },
+    { document: 'doc-a', n: 2, run: 'run-2', applied: true, checks: null },
+  ])
+  assert.deepEqual(byRun.get('run-1')![0]!.checks, checks)
+  assert.equal('checks' in byRun.get('run-2')![0]!, false)
+})

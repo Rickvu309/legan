@@ -8,6 +8,7 @@ import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, type AgentOutcome } from './agent.ts'
+import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
@@ -95,7 +96,7 @@ export const documents: Module<DocumentsHandle> = {
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
-    agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options))
+    agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
     const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), markdown: body => writeReport(body as DocumentBody), blocks }
