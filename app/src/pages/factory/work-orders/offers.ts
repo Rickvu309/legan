@@ -1,4 +1,5 @@
 import type { Blueprint, Criterion, SpecRevision } from '../../../../../shared/index.ts'
+import { lastingId } from '../lasting.ts'
 
 export type Offer = Criterion & { from: string }
 
@@ -6,9 +7,9 @@ export function offersOf(blueprint: Pick<Blueprint, 'approved'> | undefined, rev
   const offers = new Map<string, Offer>()
   for (const pin of blueprint?.approved?.requirements ?? []) {
     const revision = revisions.find(one => one.of === pin.id && one.n === pin.revision)
-    for (const { id, text } of revision?.criteria ?? []) {
-      const own = offers.has(id) ? `${id}-${pin.id}`.slice(0, 64) : id
-      offers.set(own, { id: own, text, from: revision!.key })
+    for (const criterion of revision?.criteria ?? []) {
+      const id = lastingId({ requirement: pin.id, criterion })
+      offers.set(id, { id, text: criterion.text, from: revision!.key })
     }
   }
   return [...offers.values()]

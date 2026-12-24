@@ -7,6 +7,7 @@ import { applyChange } from './changes.ts'
 import { body, criteria, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { diffItems, type ItemChange } from './diff.ts'
+import { lastingId, type CriterionSource } from './lasting.ts'
 import { contentMark } from './mark.ts'
 import { createRequirementIn } from './requirements.ts'
 import { ORIGIN, notFound } from './store.ts'
@@ -36,7 +37,7 @@ export type Suggestions = {
 const decideBody = z.object({
   requestId,
   decision: z.enum(['accept', 'reject']),
-  items: z.array(z.object({ suggestion: recordId, changes: z.array(z.string().min(1).max(64)).max(MAX_OPEN_CHANGES * 2).optional() })).min(1).max(200),
+  items: z.array(z.object({ suggestion: recordId, changes: z.array(z.string().min(1).max(64)).max(MAX_OPEN_CHANGES * 2).optional(), seen: z.string().min(1).max(64).optional() })).min(1).max(200),
 })
 
 const requirementSection = z.enum(['overview', 'features']).catch('features')
@@ -73,6 +74,16 @@ function criteriaOf(before: readonly Criterion[], texts: readonly string[]): Cri
     const at = left.findIndex(item => item.text === text)
     const [same] = at < 0 ? [] : left.splice(at, 1)
     return same ?? { id: '', text }
+  })
+}
+
+const withLastingIds = (listed: readonly Criterion[], sources: readonly CriterionSource[]): Criterion[] => {
+  const taken = new Set<string>()
+  return listed.map(({ text }) => {
+    const source = sources.find(one => !taken.has(lastingId(one)) && one.criterion.text.trim() === text.trim())
+    const id = source ? lastingId(source) : shortId('crt_')
+    taken.add(id)
+    return { id, text }
   })
 }
 
@@ -168,7 +179,7 @@ type Done = {
 }
 
 export function createSuggestionLane(factory: Factory): Lane {
-  const { requireAccount, platform, records, store } = factory
+  const { requireAccount, platform, records, store, revisions } = factory
   const now = () => platform.clock.now().toISOString()
 
   const read = async (tx: Tx, accountId: AccountId, id: string): Promise<FactorySuggestion | null> => {
@@ -244,14 +255,24 @@ export function createSuggestionLane(factory: Factory): Lane {
     return { ids: kept, waiting: null }
   }
 
-  const make = async (tx: Tx, accountId: AccountId, { project, kind }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
-    const text = { project, title: record.title, body: record.body }
-    if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: record.criteria, parent: links.parent, section: requirementSection.parse(record.section) })
-    if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) })
-    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: record.criteria, outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy })
+  const approvedCriteria = async (tx: Tx, accountId: AccountId, { blueprint: id, blueprintRevision: writtenFrom }: SuggestedRecord): Promise<CriterionSource[]> => {
+    const blueprint = id ? await store.read(accountId, 'blueprints', id, tx) : null
+    const approved = blueprint?.data.approved
+    if (!approved) return []
+    if (writtenFrom !== undefined && writtenFrom !== approved.revision) throw new HttpError(409, 'revision_changed', `This was written from revision ${writtenFrom} of ${blueprint.data.key}, and revision ${approved.revision} is approved now. Ask Legan to write it again.`)
+    const sources: CriterionSource[] = []
+    for (const pin of approved.requirements) for (const criterion of (await revisions.one(accountId, pin.id, pin.revision, tx))?.criteria ?? []) sources.push({ requirement: pin.id, criterion })
+    return sources
   }
 
-  const decideRecord = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', done: Done): Promise<Answer> => {
+  const make = async (tx: Tx, accountId: AccountId, { project, kind }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
+    const text = { project, title: record.title, body: record.body }
+    if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) })
+    if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) })
+    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy })
+  }
+
+  const decideRecord = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', seen: string | undefined, done: Done): Promise<Answer> => {
     const { id, record, kind } = suggestion
     if (!isOpen(suggestion)) return answer(id, suggestion.state === 'accepted' ? 'accepted' : 'rejected', { record: await refOf(tx, accountId, kind, suggestion.made) })
     const settle = (state: 'accepted' | 'rejected', made: string | null) => {
@@ -263,6 +284,7 @@ export function createSuggestionLane(factory: Factory): Lane {
       return answer(id, 'rejected')
     }
     if (!record) throw new Error(`The suggestion ${id} has no record.`)
+    if (seen && seen !== contentMark(record)) return answer(id, 'blocked', { message: `This changed while you read it: ${quoted(record.title)}. Open it again, then decide.` })
     const parent = await real(tx, accountId, record.parent ? [record.parent] : [])
     const requirements = await real(tx, accountId, record.requirements ?? [])
     const blockedBy = await real(tx, accountId, record.blockedBy ?? [])
@@ -290,7 +312,7 @@ export function createSuggestionLane(factory: Factory): Lane {
         const suggestion = await read(tx, accountId, item.suggestion)
         const made = !suggestion
           ? [answer(item.suggestion, 'blocked', { message: 'This suggestion is gone.' })]
-          : suggestion.of ? await decideChanges(tx, accountId, suggestion, decision, item.changes, done) : [await decideRecord(tx, accountId, suggestion, decision, done)]
+          : suggestion.of ? await decideChanges(tx, accountId, suggestion, decision, item.changes, done) : [await decideRecord(tx, accountId, suggestion, decision, item.seen, done)]
         results.set(item, made)
         if (made.some(result => result.outcome === 'blocked')) blocked.push(item)
       }
@@ -356,7 +378,7 @@ export function createSuggestionLane(factory: Factory): Lane {
       app.post('/factory/suggestions/decide', async c => {
         const accountId = await requireAccount(c)
         const { requestId: request, decision, items } = decideBody.parse(await c.req.json())
-        const asked = items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }) }))
+        const asked = items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }), ...(item.seen && { seen: item.seen }) }))
         const results = await store.once(accountId, `suggestions:${request}`, tx => decide(tx, accountId, decision, asked, request))
         return c.json({ results })
       })

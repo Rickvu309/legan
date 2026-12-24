@@ -39,7 +39,7 @@ test('a check that did not run never reads as a result', () => {
 })
 
 test('moving to a newer revision takes its criteria, and keeps what was reworded for this work order', () => {
-  const change = (id: string, change: 'added' | 'changed' | 'removed', before: string | null, after: string | null) => ({ id, requirement: 'REQ-1', change, before, after })
+  const change = (id: string, change: 'added' | 'changed' | 'removed', before: string | null, after: string | null) => ({ id, of: 'r', criterion: id, requirement: 'REQ-1', change, before, after })
   const move = moveOf([c('a', 'A'), c('b', 'B, for iPhone'), c('own', 'Own')], [change('a', 'changed', 'A', 'A2'), change('b', 'changed', 'B', 'B2'), change('e', 'added', null, 'E'), change('left', 'removed', 'L', null)])
   assert.deepEqual(move.criteria, [c('a', 'A2'), c('b', 'B, for iPhone'), c('own', 'Own'), c('e', 'E')])
   assert.deepEqual(move.changes.map(item => item.id), ['a', 'e'])
