@@ -509,6 +509,8 @@ export type TestFile = { fileId: string; name: string; size: number }
 
 export type TestedText = { title: string; preconditions: string; steps: TestStep[]; criterion?: string | null; also?: string | null }
 
+export type AgentCheck = { run: string; command: string; expected: string; exitCode: number | null; log: string | null; durationMs: number | null }
+
 export type TestResult = {
   id: string
   project: string
@@ -522,6 +524,8 @@ export type TestResult = {
   workOrder?: string | null
   after?: string[]
   undoes?: string
+  agent?: AgentCheck
+  confirms?: string
   recordedAt: string
   at?: string
   by?: string

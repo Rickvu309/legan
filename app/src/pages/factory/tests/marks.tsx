@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { PullRequest, TestStatus } from '../../../../../shared/index.ts'
 import { Button, Callout, Tag, Tooltip } from '../../../design-system/index.ts'
-import { STATUSES, doneOf, totalOf, type Counts, type Last, type RunState } from './model.ts'
+import { STATUSES, awaitsConfirm, doneOf, totalOf, type Counts, type Last, type RunState } from './model.ts'
 import '../work-orders/orders-icons.ts'
 import './icons.ts'
 import './tests.css'
@@ -35,11 +35,23 @@ const ChangedTag = ({ brief }: { brief: boolean }) => brief
   ? <Tooltip label={TEXT_CHANGED}><Tag icon={RESULT.untested.icon} aria-label={TEXT_CHANGED}>Text changed</Tag></Tooltip>
   : <span className="tst-changed">{TEXT_CHANGED}</span>
 
+export const TO_CONFIRM = 'Passed by the agent, not confirmed'
+
+const ConfirmTag = ({ brief }: { brief: boolean }) => brief ? <Tooltip label={TO_CONFIRM}><Tag tone="review" icon={RESULT.untested.icon} aria-label={TO_CONFIRM}>To confirm</Tag></Tooltip> : <span className="tst-changed">{TO_CONFIRM}</span>
+
+export type Shown = TestStatus | 'again' | 'waiting' | 'confirm'
+
+export const shownLabel = (state: Shown): string => state === 'again' ? 'Ready to test again' : state === 'waiting' ? 'Fix not merged yet' : state === 'confirm' ? 'To confirm' : RESULT[state].label
+
+export const confirmText = (count: number): string => `${count} ${count === 1 ? 'pass' : 'passes'} to confirm`
+
 type StandingProps = { last: Last; again: boolean; waiting: PullRequest | null; never?: ReactNode; brief?: boolean }
 
-export function Standing({ last: { result, changed }, again, waiting, never, brief = false }: StandingProps) {
+export function Standing({ last, again, waiting, never, brief = false }: StandingProps) {
+  const { result, changed } = last
   if (again) return <AgainTag />
   if (waiting) return <WaitTag pull={waiting} />
+  if (awaitsConfirm(last)) return <ConfirmTag brief={brief} />
   if (changed) return <ChangedTag brief={brief} />
   return result ? <ResultTag status={result.status} /> : never ?? <ResultTag status="untested" />
 }

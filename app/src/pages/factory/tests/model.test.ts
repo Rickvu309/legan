@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
-import { changedSince, countsAs, countsOf, coverageOf, criteriaMoved, csvOf, lastOf, latestIds, nextToTest, readyAgain, resultIn, resultsOf, runState, standingsOf, waitingFor, whenOf, type Fix, type Orders } from './model.ts'
+import { asRecorded, awaitsConfirm, changedSince, countsAs, countsOf, coverageOf, criteriaMoved, csvOf, lastOf, latestIds, nextToTest, passesToConfirm, readyAgain, resultIn, resultsOf, runState, standingsOf, waitingFor, whenOf, type Fix, type Orders } from './model.ts'
 import { movedStep, pastedSteps, withLastEmpty } from './steps.ts'
 
 const at = (minute: number) => `2027-01-10T08:${String(minute).padStart(2, '0')}:00.000Z`
@@ -170,7 +172,7 @@ test('a case edited after a result is noticed, whatever the ids of its steps', (
 
 test('the CSV keeps commas, quotes and lines in one cell, and never starts a formula', () => {
   const cases = new Map([['a', testCase('a', { title: '=HYPERLINK("x")' })]])
-  const text = csvOf(run('one', ['a']), resultsOf([result('one', 'a', 'failed', 1, { note: 'Sai số tiền, "24.500"\nlần hai', tested: { title: '=HYPERLINK("x")', preconditions: '', steps: [] } })]), cases, { status: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', skipped: 'Skipped', untested: 'Untested' }, person: () => 'Lan' })
+  const text = csvOf(run('one', ['a']), resultsOf([result('one', 'a', 'failed', 1, { note: 'Sai số tiền, "24.500"\nlần hai', tested: { title: '=HYPERLINK("x")', preconditions: '', steps: [] } })]), cases, { status: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', skipped: 'Skipped', untested: 'Untested' }, toConfirm: 'To confirm', person: () => 'Lan' })
   assert.ok(text.includes(`"'=HYPERLINK(""x"")"`))
   assert.ok(text.includes('"Sai số tiền, ""24.500""\nlần hai"'))
 })
@@ -224,4 +226,65 @@ test('a second link that can’t be read counts for nothing, and a second link a
     assert.deepEqual([first([passed(PAID)], cases), second([passed(PAID)], PAID, cases)], ['passed', 'none'])
   }
   assert.equal(second([passed()], PAID, [testCase('a', { requirement: null, criterion: null, also: { requirement: 'q', criterion: 'c1' } })]), 'untested')
+})
+
+const agent = { run: 'job', command: 'npm test', expected: 'No email.', exitCode: 0, log: 'file_1', durationMs: 900 }
+const ran = (of: string, id: string, status: TestStatus, minute: number, extra: Partial<TestResult> = {}) => result(of, id, status, minute, { agent, ...extra })
+const states = (list: TestResult[]) => {
+  const results = resultsOf(list)
+  const one = run('one', ['a'])
+  return { counts: countsOf(one, results).passed, result: resultIn(results, 'one', 'a')?.status ?? null, waits: passesToConfirm(one, results).map(each => each.id) }
+}
+
+test('the server and the app read what a result counts for the same way', () => {
+  const [app, server] = ['standing.ts', '../../../../server/src/modules/factory/standing.ts'].map(path => readFileSync(join(import.meta.dirname, '..', path), 'utf8'))
+  assert.equal(app, server)
+})
+
+test('a pass of the agent counts for nothing until a person confirms it, and again for nothing when that is undone', () => {
+  const pass = ran('one', 'a', 'passed', 1)
+  const yes = result('one', 'a', 'passed', 2, { confirms: pass.id, after: [pass.id] })
+  assert.deepEqual(states([pass]), { counts: 0, result: null, waits: [pass.id] })
+  assert.deepEqual(states([pass, yes]), { counts: 1, result: 'passed', waits: [] })
+  assert.deepEqual(states([pass, yes, result('one', 'a', 'untested', 3, { undoes: yes.id, after: [yes.id] })]), { counts: 0, result: null, waits: [pass.id] })
+  assert.deepEqual(states([pass, result('one', 'a', 'untested', 3, { after: [pass.id] })]), { counts: 0, result: null, waits: [] })
+})
+
+test('a failure or a block of the agent counts at once, and its later pass doesn’t take that away', () => {
+  for (const status of ['failed', 'blocked'] as const) {
+    assert.equal(states([ran('one', 'a', status, 1)]).result, status)
+    assert.deepEqual(states([ran('one', 'a', status, 1), ran('one', 'a', 'passed', 2)]), { counts: 0, result: status, waits: ['one:a:2'] })
+  }
+})
+
+test('a run with passes that nobody confirmed doesn’t read as all passed, and its tests come up next', () => {
+  const one = { ...run('one', ['a', 'b']), completedAt: at(9) }
+  const results = resultsOf([result('one', 'a', 'passed', 1), ran('one', 'b', 'passed', 2)])
+  assert.equal(runState(one, countsOf(one, results)), 'ended')
+  assert.equal(nextToTest(run('one', ['a', 'b']), results, new Map()), 'b')
+  const failedFirst = resultsOf([result('one', 'a', 'passed', 1), ran('one', 'b', 'failed', 2), ran('one', 'b', 'passed', 3)])
+  assert.equal(nextToTest(run('one', ['a', 'b']), failedFirst, new Map()), 'b')
+})
+
+test('an earlier result of a person stands beside a pass that waits, and a criterion with only that pass counts as untested', () => {
+  const testCase1 = testCase('a')
+  const requirement = { id: 'r', criteria: [{ id: 'c1', text: 'One.' }] }
+  const lastIn = (list: TestResult[], runs = [run('one', ['a']), run('two', ['a'])]) => standingsOf(resultsOf(list), runs, [requirement])(testCase1)
+  const waits = ran('two', 'a', 'passed', 5)
+  const only = lastIn([waits])
+  assert.deepEqual([only.result, countsAs(only), awaitsConfirm(only)], [null, 'untested', true])
+  for (const status of ['passed', 'failed'] as const) {
+    const both = lastIn([result('one', 'a', status, 1), waits])
+    assert.deepEqual([both.result?.status, countsAs(both), both.toConfirm?.id, awaitsConfirm(both)], [status, status, waits.id, false])
+  }
+  assert.equal(coverageOf('c1', requirement, [testCase1], testCase2 => lastIn([waits].filter(() => testCase2.id === 'a'))).state, 'untested')
+  assert.equal(awaitsConfirm(lastIn([waits], [{ ...run('two', ['a']), archivedAt: at(9) }])), false)
+  assert.equal(awaitsConfirm(asRecorded(null)), false)
+})
+
+test('the export says that a pass waits, and that the agent ran it', () => {
+  const words = { status: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', skipped: 'Skipped', untested: 'Untested' }, toConfirm: 'Not confirmed', person: (one: TestResult) => one.agent ? 'Agent' : 'Lan' }
+  const row = (list: TestResult[]) => csvOf(run('one', ['a']), resultsOf(list), new Map([['a', testCase('a')]]), words).split('\r\n')[1]
+  assert.match(row([ran('one', 'a', 'passed', 1)]) ?? '', /,Not confirmed,,,Agent,/)
+  assert.match(row([ran('one', 'a', 'passed', 1), result('one', 'a', 'passed', 2, { confirms: 'one:a:1' })]) ?? '', /,Passed,,,Lan,/)
 })
