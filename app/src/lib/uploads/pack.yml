@@ -1,7 +1,10 @@
 metadata:
-  purpose: Sends the files a person picks to the server and follows each upload until it has a file id.
+  purpose: Sends the files a person picks to the server, follows each upload until it has a file id, and keeps the files of an unsent text over a reload.
 layer: platform
-public: [uploads.ts]
+public:
+  runtime: [uploads.ts, keptUploads.ts]
+  testing: [testing/keptUploads.ts]
 dependencies:
+  - app/src/lib
   - app/src/lib/remote
-max_public_names: 1
+max_public_names: 6

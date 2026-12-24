@@ -31,15 +31,15 @@ const failedOf = (list: Upload[], name: string): [number, number] => {
   return [Math.max(at, 0), at < 0 ? 0 : 1]
 }
 
-type Kept = { files: Upload[]; change: (fn: (list: Upload[]) => Upload[]) => void }
+type Kept = { files: Upload[]; change: (fn: (list: Upload[]) => Upload[], file?: string) => void }
 
 export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => void; kept?: Kept } = {}): Uploads {
   const own = useState<Upload[]>([])
   const files = kept?.files ?? own[0]
-  const setFiles = kept?.change ?? own[1]
+  const setFiles: Kept['change'] = kept?.change ?? own[1]
   const stops = useRef(new Map<string, AbortController>())
-  const change = (key: string, values: Partial<Upload>): void => setFiles(list => list.map(f => (f.key === key ? { ...f, ...values } : f)))
-  const drop = (key: string): void => setFiles(list => list.filter(f => f.key !== key))
+  const change = (key: string, values: Partial<Upload>): void => setFiles(list => list.map(f => (f.key === key ? { ...f, ...values } : f)), key)
+  const drop = (key: string): void => setFiles(list => list.filter(f => f.key !== key), key)
   const add = (picked: Iterable<File>): void => {
     for (const file of picked) {
       const key = newRequestId('upload')

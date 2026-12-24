@@ -1,0 +1,291 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AccountId } from '../../platform/index.ts'
+import type { RunView } from '../runs/index.ts'
+import { fixture, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
+
+const NEW = fixture('1-new-request.eml')
+const CLIENT = 'Mara Quill <mara@northwind-legal.example>'
+const CLIENT_LINES = ['Dear An,', 'The landlord wants to end the lease on 31 March 2027.', 'Can he do that with sixty days of notice?', 'Mara']
+
+type Part = { type: 'text/plain' | 'text/html'; body: string }
+type Mail = { id: string; subject?: string; parts: Part[]; headers?: string[]; file?: { name: string; text: string }; to?: string; from?: string; domain?: string }
+
+const part = (p: Part) => [`Content-Type: ${p.type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', Buffer.from(p.body).toString('base64')].join('\r\n')
+
+function mail({ id, subject = '', parts, headers = [], file, to = 'task@in.legan.app', from = 'An Nguyen <an@khachhang.vn>', domain = 'khachhang.vn' }: Mail): Uint8Array {
+  const attached = file ? [[`Content-Type: text/plain; name="${file.name}"`, `Content-Disposition: attachment; filename="${file.name}"`, 'Content-Transfer-Encoding: base64', '', Buffer.from(file.text).toString('base64')].join('\r\n')] : []
+  const all = [...parts.map(part), ...attached]
+  const kind = attached.length ? 'mixed' : 'alternative'
+  return Buffer.from([
+    `Authentication-Results: mx.cloudflare.net; dkim=pass header.d=${domain}; dmarc=pass header.from=${domain}`,
+    `From: ${from}`,
+    `To: ${to}`,
+    `Subject: ${subject}`,
+    `Message-ID: <${id}@mail.khachhang.vn>`,
+    ...headers,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/${kind}; boundary="b1"`,
+    '',
+    ...all.map(body => `--b1\r\n${body}\r\n`),
+    '--b1--',
+    '',
+  ].join('\r\n'))
+}
+
+const REPLIES_TO_CLIENT = ['In-Reply-To: <lease-1@northwind-legal.example>', 'References: <lease-1@northwind-legal.example>']
+
+const outlook = (words: string) => `${words}
+
+________________________________
+From: ${CLIENT}
+Sent: Monday, December 14, 2026 9:12 AM
+To: An Nguyen <an@khachhang.vn>
+Subject: Lease on Pier Street
+
+${CLIENT_LINES.join('\n')}
+`
+
+const apple = (words: string) => `${words}
+
+> Begin forwarded message:
+> 
+> From: ${CLIENT}
+> Subject: Lease on Pier Street
+> Date: 14 December 2026 at 09:12:00 GMT+7
+> To: An Nguyen <an@khachhang.vn>
+> 
+${CLIENT_LINES.map(line => `> ${line}`).join('\n')}
+`
+
+const appleOlder = (words: string) => apple(words).replace('> Begin forwarded message:\n> \n', 'Begin forwarded message:\n\n')
+
+const gmail = (words: string) => `${words}
+
+---------- Forwarded message ---------
+From: Mara Quill <mara@northwind-legal.example>
+Date: Mon, Dec 14, 2026 at 9:12 AM
+Subject: Lease on Pier Street
+To: An Nguyen <an@khachhang.vn>
+
+
+${CLIENT_LINES.join('\n')}
+`
+
+const thread = (words: string) => `${words}
+
+On Mon, Dec 14, 2026 at 9:12 AM Mara Quill <mara@northwind-legal.example>
+wrote:
+
+${CLIENT_LINES.map(line => `> ${line}`).join('\n')}
+`
+
+const outlookHtml = (words: string) => `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><title>x</title><style>p.MsoNormal{margin:0cm}</style></head><body lang=EN-US>
+<div class=WordSection1>${words ? `<p class=MsoNormal>${words}<o:p></o:p></p>` : ''}<p class=MsoNormal><o:p>&nbsp;</o:p></p>
+<div style='border:none;border-top:solid #E1E1E1 1.0pt'><p class=MsoNormal><b>From:</b> Mara Quill &lt;<a href="mailto:mara@northwind-legal.example">mara@northwind-legal.example</a>&gt;<br>
+<b>Sent:</b> Monday, December 14, 2026 9:12 AM<br><b>To:</b> An Nguyen &lt;an@khachhang.vn&gt;<br><b>Subject:</b> Lease on Pier Street<o:p></o:p></p></div>
+${CLIENT_LINES.map(line => `<p class=MsoNormal>${line}<o:p></o:p></p>`).join('\n')}</div></body></html>`
+
+const drain = (s: Setup) => s.platform.outbox.drain()
+const issues = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'issues')).filter(r => !r.deleted).map(r => ({ id: r.id, ...(r.data as Record<string, unknown>) }) as { id: string; title: string; description: string })
+const runCount = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'agentRuns')).length
+const comments = async (s: Setup, accountId: AccountId) => (await s.records.list<string>(accountId, 'activity')).filter(r => r.data?.['kind'] === 'comment').map(r => r.data as Record<string, unknown>)
+const view = async (s: Setup, accountId: AccountId, id: string) => (await s.runs.get(accountId, id as RunView['id'])) as RunView
+const wholeClient = (text: string) => {
+  for (const line of CLIENT_LINES) assert.ok(text.includes(line), `"${line}" is missing from:\n${text}`)
+}
+
+async function start(t: Parameters<typeof setup>[0]) {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  s.platform.mail.sent.length = 0
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  return { s, accountId, computer }
+}
+
+async function receive(s: Setup, raw: Uint8Array, to?: string) {
+  const res = await sendEmail(s, raw, to ? { to } : {})
+  const body = (await res.json()) as { status: string; reason: string | null }
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  return body
+}
+
+test('mail that has only an HTML part arrives as its text', async t => {
+  const { s, accountId } = await start(t)
+  await receive(s, mail({ id: 'html-1', subject: 'Lease', parts: [{ type: 'text/html', body: '<p>Please review the <a href="https://files.northwind-legal.example/lease">lease on Pier Street</a>.</p><ul><li>Notice period</li><li>Deposit</li></ul><p>B&aacute;o l&#7841;i tr&#432;&#7899;c th&#7913; S&aacute;u.</p>' }] }))
+  const [issue] = await issues(s, accountId)
+  assert.equal(issue?.description, 'Please review the lease on Pier Street (https://files.northwind-legal.example/lease).\n\n- Notice period\n- Deposit\n\nBáo lại trước thứ Sáu.')
+  assert.equal(await runCount(s, accountId), 1)
+})
+
+test('HTML mail with nothing in it is as empty as plain mail with nothing in it', async t => {
+  const { s, accountId } = await start(t)
+  const blank = { type: 'text/html', body: '<div><br></div>&nbsp;' } as const
+  assert.deepEqual((await receive(s, mail({ id: 'blank-1', parts: [blank] }))).reason, 'empty')
+  assert.equal((await issues(s, accountId)).length, 0)
+})
+
+for (const [name, body] of Object.entries({ Outlook: outlook, 'Apple Mail': apple, Gmail: gmail, 'a reply that adds Legan to a thread': thread })) {
+  test(`the client’s text arrives whole from ${name}, also when the mail cites the client’s message`, async t => {
+    const { s, accountId } = await start(t)
+    await receive(s, mail({ id: 'fw-1', subject: 'FW: Lease on Pier Street', headers: REPLIES_TO_CLIENT, parts: [{ type: 'text/plain', body: body('Legan, draft an answer for Mara.') }] }))
+    const [issue] = await issues(s, accountId)
+    assert.equal(issue?.title, 'Lease on Pier Street')
+    assert.match(issue?.description ?? '', /^Legan, draft an answer for Mara\./)
+    wholeClient(issue?.description ?? '')
+    assert.equal(await runCount(s, accountId), 1)
+  })
+}
+
+test('an Outlook forward that has only an HTML part keeps the client’s text and the words above it', async t => {
+  const { s, accountId } = await start(t)
+  await receive(s, mail({ id: 'fw-html', subject: 'FW: Lease on Pier Street', headers: REPLIES_TO_CLIENT, parts: [{ type: 'text/html', body: outlookHtml('Draft an answer for Mara.') }] }))
+  const [issue] = await issues(s, accountId)
+  assert.match(issue?.description ?? '', /^Draft an answer for Mara\.\n/)
+  assert.match(issue?.description ?? '', /\nFrom: Mara Quill <mara@northwind-legal\.example>\nSent: Monday/)
+  wholeClient(issue?.description ?? '')
+  assert.equal(await runCount(s, accountId), 1)
+})
+
+test('a client mail forwarded to a work item’s address keeps the client’s text; an answer to Legan’s own mail loses only the quote', async t => {
+  const { s, accountId, computer } = await start(t)
+  await receive(s, Buffer.from(NEW, 'latin1'))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'Here is the review.')
+  await drain(s)
+  const sent = s.platform.mail.sent.at(-1)
+  const address = sent?.replyTo ?? ''
+
+  await receive(s, mail({ id: 'fw-item', to: address, subject: 'FW: Lease on Pier Street', headers: REPLIES_TO_CLIENT, parts: [{ type: 'text/plain', body: outlook('Compare it with this one.') }] }), address)
+  const [forwarded] = await comments(s, accountId)
+  assert.match(String(forwarded?.['text']), /^Compare it with this one\./)
+  wholeClient(String(forwarded?.['text']))
+  const [second] = await computer.claim()
+  assert.ok(second)
+  await computer.finish(second, 'Compared.')
+  await drain(s)
+
+  const quote = '\n\nOn Tue, Dec 15, 2026 at 1:40 PM Legan <task@in.legan.app> wrote:\n> Here is the review.\n'
+  await receive(s, mail({ id: 'own-1', to: address, subject: 'Re: Lease', headers: [`In-Reply-To: ${sent?.headers?.['Message-ID']}`], parts: [{ type: 'text/plain', body: `Make it shorter.${quote}` }] }), address)
+  const [third] = await computer.claim()
+  assert.ok(third)
+  assert.equal((await view(s, accountId, third.id)).message, 'Make it shorter.')
+  await computer.finish(third, 'Shorter.')
+  await drain(s)
+
+  await receive(s, mail({ id: 'own-2', to: address, subject: 'Re: Lease', headers: ['In-Reply-To: <rewritten-by-the-mail-service@relay.example>'], parts: [{ type: 'text/plain', body: `Add a date.${quote}` }] }), address)
+  const [fourth] = await computer.claim()
+  assert.ok(fourth)
+  assert.equal((await view(s, accountId, fourth.id)).message, 'Add a date.', 'the quote names Legan’s address, so it is Legan’s own mail also when its id was changed on the way')
+})
+
+const SIGNED = 'An Nguyen\nLegal Director, Harbor Studio\n+84 24 0000 0000'
+const BARE: Record<string, { body: string; type?: Part['type'] }> = {
+  Outlook: { body: outlook('') },
+  'Outlook with a signature': { body: outlook(`\nBest regards,\n${SIGNED}`) },
+  'Outlook on a phone': { body: outlook('\nGet Outlook for iOS<https://aka.ms/o0ukef>') },
+  'Outlook, HTML only': { body: outlookHtml(''), type: 'text/html' },
+  'Apple Mail': { body: apple('') },
+  'Apple Mail on a phone': { body: appleOlder('\nSent from my iPhone') },
+  Gmail: { body: gmail('') },
+  'Gmail with a signature': { body: gmail(`\n-- \n${SIGNED}`) },
+  'a thread with no new words': { body: thread('') },
+}
+
+for (const [name, { body, type = 'text/plain' }] of Object.entries(BARE)) {
+  test(`a forward with no words from the person becomes an item, starts no run, and the reply asks what to do: ${name}`, async t => {
+    const { s, accountId, computer } = await start(t)
+    await receive(s, mail({ id: 'bare-1', subject: 'Fwd: Lease on Pier Street', headers: REPLIES_TO_CLIENT, parts: [{ type, body }] }))
+    const [issue] = await issues(s, accountId)
+    assert.equal(issue?.title, 'Lease on Pier Street')
+    wholeClient(issue?.description ?? '')
+    assert.equal(await runCount(s, accountId), 0)
+    assert.deepEqual(await computer.claim(), [])
+    assert.deepEqual(s.platform.mail.sent.map(m => m.text), ['Legan saved this as ISS-1 (Lease on Pier Street) and has not started work, because your message does not say what to do. What should Legan do with it? Reply with what you want, for example “Summarise it” or “Draft an answer”.'])
+  })
+}
+
+test('the answer to that question starts one run with the forwarded file and the client’s text', async t => {
+  const { s, accountId, computer } = await start(t)
+  await receive(s, mail({ id: 'bare-file', subject: 'Fwd: Lease on Pier Street', parts: [{ type: 'text/plain', body: gmail('') }], file: { name: 'lease.txt', text: 'Clause 4' } }))
+  const asked = s.platform.mail.sent.at(-1)
+  assert.equal(await runCount(s, accountId), 0)
+  await receive(s, mail({ id: 'then', to: asked?.replyTo ?? '', subject: 'Re: Fwd: Lease on Pier Street', headers: [`In-Reply-To: ${asked?.headers?.['Message-ID']}`], parts: [{ type: 'text/plain', body: 'Summarise it.' }] }), asked?.replyTo)
+  assert.equal((await issues(s, accountId)).length, 1)
+  assert.equal(await runCount(s, accountId), 1)
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  assert.deepEqual(spec.inputs.map(i => i.path), ['inputs/lease.txt'])
+  assert.equal((await view(s, accountId, spec.id)).message, 'Summarise it.')
+  wholeClient(spec.prompt)
+})
+
+test('a bare forward to an item that exists waits there, and rides along with the next words', async t => {
+  const { s, accountId, computer } = await start(t)
+  await receive(s, Buffer.from(NEW, 'latin1'))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'Reviewed.')
+  await drain(s)
+  const address = s.platform.mail.sent.at(-1)?.replyTo ?? ''
+  await receive(s, mail({ id: 'bare-item', to: address, subject: 'Fwd: Lease on Pier Street', parts: [{ type: 'text/plain', body: outlook('') }], file: { name: 'lease.txt', text: 'Clause 4' } }), address)
+  assert.equal(await runCount(s, accountId), 1)
+  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /^Legan added this to ISS-1 .* What should Legan do with it\?/)
+
+  for (const [id, words] of [['words-1', 'Compare the two.'], ['words-2', 'Now shorter.']] as const) {
+    await receive(s, mail({ id, to: address, subject: 'Re: Lease', parts: [{ type: 'text/plain', body: words }] }), address)
+    const [spec] = await computer.claim()
+    assert.ok(spec)
+    const { message } = await view(s, accountId, spec.id)
+    if (id === 'words-1') {
+      wholeClient(message)
+      assert.match(message, /Compare the two\.$/)
+      assert.ok(spec.inputs.some(i => i.path === 'inputs/lease.txt'))
+      const kept = (await comments(s, accountId)).find(c => String(c['text']).includes(CLIENT_LINES[0]!))
+      assert.equal(kept?.['run'], spec.id)
+    } else assert.equal(message, words, 'it rides along once')
+    await computer.finish(spec, 'Done.')
+    await drain(s)
+  }
+})
+
+test('a blank answer to Legan’s question asks again and does not answer the run', async t => {
+  const { s, accountId, computer } = await start(t)
+  await receive(s, Buffer.from(NEW, 'latin1'))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which year?')
+  await drain(s)
+  const asked = s.platform.mail.sent.at(-1)
+  await receive(s, mail({ id: 'blank-answer', to: asked?.replyTo ?? '', subject: 'Re: Lease', headers: [`In-Reply-To: ${asked?.headers?.['Message-ID']}`], parts: [{ type: 'text/plain', body: '\n\nOn Tue, Dec 15, 2026 at 1:40 PM Legan <task@in.legan.app> wrote:\n> Which year?\n' }] }), asked?.replyTo)
+  assert.equal(await runCount(s, accountId), 1)
+  assert.equal((await view(s, accountId, first.id)).state, 'waiting_input')
+})
+
+test('a file alone starts nothing, and a subject the person wrote is their words', async t => {
+  const { s, accountId } = await start(t)
+  const file = { name: 'lease.txt', text: 'Clause 4' }
+  await receive(s, mail({ id: 'file-1', parts: [{ type: 'text/plain', body: '' }], file }))
+  await receive(s, mail({ id: 'file-2', subject: 'lease.txt', parts: [{ type: 'text/plain', body: 'Sent from my iPhone' }], file }))
+  assert.equal(await runCount(s, accountId), 0)
+  await receive(s, mail({ id: 'file-3', subject: 'Summarise this lease', parts: [{ type: 'text/plain', body: '' }], file }))
+  assert.equal(await runCount(s, accountId), 1)
+  assert.equal((await issues(s, accountId)).length, 3)
+})
+
+const stranger = (id: string, address: string, to: string, headers: string[] = []) =>
+  mail({ id, from: `Client <${address}>`, domain: 'northwind-legal.example', to, headers, subject: 'Lease', parts: [{ type: 'text/plain', body: 'Can he do that?' }] })
+
+test('a stranger gets the answer only when their mail names Legan’s address in To or Cc', async t => {
+  const { s } = await start(t)
+  const reason = async (raw: Uint8Array) => (await receive(s, raw)).reason
+  assert.equal(await reason(stranger('auto-1', 'mara@northwind-legal.example', 'An Nguyen <an@khachhang.vn>')), 'unknown_sender')
+  assert.equal(await reason(stranger('auto-2', 'tom@northwind-legal.example', '"task@in.legan.app" <an@khachhang.vn>')), 'unknown_sender')
+  assert.equal(s.platform.mail.sent.length, 0, 'a rule in the person’s mailbox passed these on, so the client hears nothing')
+  await reason(stranger('to-1', 'lee@northwind-legal.example', 'Legan <TASK@in.legan.app>'))
+  await reason(stranger('cc-1', 'kim@northwind-legal.example', 'An Nguyen <an@khachhang.vn>', ['Cc: team: "Quill, Mara" <mara@northwind-legal.example>, task@in.legan.app;']))
+  assert.deepEqual(s.platform.mail.sent.map(m => m.to), ['lee@northwind-legal.example', 'kim@northwind-legal.example'])
+})

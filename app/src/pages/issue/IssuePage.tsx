@@ -25,6 +25,7 @@ import { canAgentRead } from '../../lib/issueFields.ts'
 import { feedTime, placeByTime } from '../../lib/feed.ts'
 import { sourceOf } from '../../lib/triage.ts'
 import { api } from '../../lib/remote/index.ts'
+import { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
 import { useUploads } from '../../lib/uploads/uploads.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import './icons.ts'
@@ -585,7 +586,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
   const feed = useMemo(() => withSessions(withCreated(issue, saved), allSessions.filter(x => x.issue === id)), [issue, saved, allSessions, id])
   const meId = useStore(s => s.session.me)
   const [text, setText] = useDraft(`comment:${id}`)
-  const files = useAttachments('Attach files to the comment')
+  const files = useAttachments(`comment:${id}`, 'Attach files to the comment')
 
   const post = (body?: string): void | Toasted => {
     const t = (body ?? text).trim()
@@ -703,10 +704,10 @@ function Files({ names, onRemove }: { names: ChipFile[]; onRemove?: (key: string
   return <div className="cm-files">{names.map(f => <FileChip key={fileKey(f)} f={f} onRemove={onRemove} />)}</div>
 }
 
-function useAttachments(label: string) {
+function useAttachments(draft: Parameters<typeof useKeptUploads>[0], label: string) {
   const local = available('localFiles')
   const [names, setNames] = useState<string[]>([])
-  const uploads = useUploads()
+  const uploads = useKeptUploads(draft)
   const ref = useRef<HTMLInputElement>(null)
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     if (local) return pickNames(e, setNames)
@@ -784,7 +785,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
     </span>
   )
   const [text, setText] = useDraft(`reply:${c.id}`)
-  const files = useAttachments('Attach files to the reply')
+  const files = useAttachments(`reply:${c.id}`, 'Attach files to the reply')
   const send = (body?: string): void | Toasted => {
     const t = (body ?? text).trim()
     if (files.busy) return toast('Wait for the files to finish uploading.', { tone: 'error' })

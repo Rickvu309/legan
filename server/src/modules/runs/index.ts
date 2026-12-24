@@ -21,6 +21,7 @@ import {
   SESSIONS_COLLECTION,
   type AccountEnded,
   type Agent,
+  type BuildGate,
   type EventPage,
   type IncomingEvent,
   type PromptRules,
@@ -36,6 +37,7 @@ import {
   type WorkGrants,
   type WorkRunChanged,
   WORK_TOPIC,
+  neverOpen,
 } from './store.ts'
 import { createWake } from './wake.ts'
 
@@ -58,6 +60,7 @@ export type RunsHandle = {
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   workGrants(grants: WorkGrants): void
+  buildGate(gate: BuildGate): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -212,7 +215,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null } = { providers: [], tools: [], slidesReady: null, keeper: false, grants: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate } = { providers: [], tools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -384,6 +387,9 @@ export const runs: Module<RunsHandle> = {
       answersOf: (tx, accountId, order) => store.answersOf(tx, accountId, order),
       workGrants(grants) {
         rules.grants = grants
+      },
+      buildGate(gate) {
+        rules.buildGate = gate
       },
       onWorkChange(handler) {
         platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async ({ payload }) => {

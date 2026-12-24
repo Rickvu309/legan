@@ -8,6 +8,10 @@ import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.m
 
 const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami' && c.args[0] !== 'deployment') || (c.name === 'bun' && c.args[0] !== '--version') || c.name === 'npm' || (c.name === 'npx' && c.args.at(-1) !== 'whoami')
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
+const settleClock = () => {
+  let at = 0
+  return { now: () => at, pause: async ms => { at += ms } }
+}
 
 async function setup(t, { tools = {}, platform: platformOptions = {} } = {}) {
   const platform = await startPlatform(platformOptions)
@@ -19,7 +23,7 @@ async function setup(t, { tools = {}, platform: platformOptions = {} } = {}) {
   const deploy = async (...args) => {
     repo.git('pull', '--quiet', '--ff-only', 'origin', 'main')
     const out = collect(repo.work, fakes.env)
-    const code = await run(['--site-url', platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW })
+    const code = await run(['--site-url', platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW, settleClock })
     return { code, text: out.text() }
   }
   return { platform, repo, fakes, deploy }
@@ -33,7 +37,7 @@ test('a dry run prints the plan, Worker first when the runner changed, and chang
   assert.match(text, /^Plan: site, then backend \(the runner changed, so the Worker goes first\)\.$/m)
   const plan = text.split('\n').filter(line => /^ {2}(site|backend|smoke)/.test(line)).map(line => line.trim().split(/\s+/).slice(0, 3).join(' '))
   assert.deepEqual(plan, [
-    'site bun install', 'site bun install', 'site bun --cwd', 'site wait until', 'site wait until',
+    'site bun install', 'site bun install', 'site bun run', 'site wait until', 'site wait until',
     'backend railway variable', 'backend railway up', 'backend wait until',
     'smoke node ci/smoke.mjs',
   ])
@@ -54,7 +58,7 @@ test('a deploy puts both parts live in order, smoke-checks both commits, and a s
   assert.deepEqual(fakes.calls().filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
     `railway variable set LEGAN_VERSION=${sha} --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --skip-deploys`,
     `railway up server --path-as-root --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --detach --message ${sha}`,
-    'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun --cwd site run deploy',
+    'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun run --cwd site deploy',
   ])
   assert.match(text, new RegExp(`^ok {6}the backend answers ${sha.slice(0, 7)} after \\d+s$`, 'm'))
   assert.match(text, new RegExp(`^ok {6}the site settled on ${sha.slice(0, 7)} after \\d+s: 3 answers in a row over \\d+s, 2 new hashed files answered 200 each time; first new answer after \\d+s; saw 0 old answers, 0 after the first new one, 0 missing file answers$`, 'm'))
@@ -186,7 +190,7 @@ test('a failed step stops the deploy and points at its log without printing it',
   repo.commit({ 'app/src/App.jsx': 'export const a = 10\n' })
   const { code, text } = await deploy()
   assert.equal(code, 1)
-  assert.match(text, /^failed {2}bun --cwd exited 1, its output is in .*site-deploy\.log$/m)
+  assert.match(text, /^failed {2}bun run exited 1, its output is in .*site-deploy\.log$/m)
   assert.match(text, /^Deploy failed at the site\./m)
 })
 
@@ -206,7 +210,7 @@ async function greenBehindTip(t, { green: greenState = 'success' } = {}) {
   const at = async (sha, ...args) => {
     world.repo.git('switch', '--quiet', '--detach', sha)
     const out = collect(world.repo.work, world.fakes.env)
-    const code = await run(['--site-url', world.platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW })
+    const code = await run(['--site-url', world.platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW, settleClock })
     return { code, text: out.text() }
   }
   return { ...world, green, tip, at }
@@ -369,7 +373,8 @@ test('every guarded entry point a deploy plans starts under the guard with the r
     }
   }
   assert.deepEqual(guarded, ['check-browser.mjs'])
-  const rollbackBuild = walkNpm(['--cwd', 'site', 'run', 'build'], { cwd: root })
+  const rollbackBuild = walkNpm(['run', '--cwd', 'site', 'build'], { cwd: root })
   assert.equal(rollbackBuild.status, 0, rollbackBuild.output)
+  assert.ok(rollbackBuild.steps.some(step => step.args?.[0] === 'scripts/build.mjs'), 'the rollback ended well without building the site')
   assert.deepEqual(rollbackBuild.guarded, [])
 })

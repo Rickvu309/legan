@@ -87,6 +87,9 @@ function compose(run: RunView, item: string, busy: boolean, result: Result | nul
   return { text: `Legan could not finish ${item}${why}\n\nReply to this message to try again, or open ${item} in Legan.${later}${open}`, files: [] }
 }
 
+const askWhatToDo = (item: string, created: boolean): string =>
+  `${created ? `Legan saved this as ${item}` : `Legan added this to ${item}`} and has not started work, because your message does not say what to do. What should Legan do with it? Reply with what you want, for example “Summarise it” or “Draft an answer”.`
+
 export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; channels: Channels; docs: DocumentsHandle; stored: FilesHandle; links: Links }
 
 export function createReplies({ platform, records, work, sender, channels, docs, stored, links }: ReplyDeps) {
@@ -212,6 +215,8 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
+    } else if (n.bare) {
+      text = askWhatToDo(item, n.created) + notes
     } else if (n.busy) {
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
       text = blocking?.state === 'queued'

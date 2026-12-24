@@ -35,6 +35,7 @@ async function bench(t: TestContext) {
   const h = handles
   setPollHold(platform, 0)
   const person = await testSignIn(app, platform)
+  platform.mayBuild(person.accountId)
   const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => {
     const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body !== undefined && { body: JSON.stringify(body) }) })
     return { status: res.status, body: (await res.json()) as unknown }

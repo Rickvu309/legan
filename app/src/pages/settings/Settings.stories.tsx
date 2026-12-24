@@ -387,7 +387,7 @@ export const SettingsEmailPendingSender: Story = {
 const SHARED = 'task@in.legan.app'
 const forwarding = async (c: ReturnType<typeof within>) => (await c.findByRole('button', { name: 'Copy address' })).closest('.setlist-row')!.querySelector('.s-val')!.textContent
 const noOwnAddress = async (canvasElement: HTMLElement) => {
-  await expect(canvasElement).not.toHaveTextContent(/get an address|your own address|your address/i)
+  await expect(canvasElement).not.toHaveTextContent(/get an address|your own address\b|your address/i)
 }
 export const SettingsEmailSectionHeads: Story = {
   ...page('/settings/connections/email'),
@@ -547,7 +547,7 @@ export const SettingsEmailSharedAddressConnected: Story = {
     await noOwnAddress(canvasElement)
   },
 }
-const LIVE_SENDERS = 'Only mail from these addresses becomes work. A new address works after you send one email from it.'
+const LIVE_SENDERS = 'Add only your own addresses. Work from these runs on your AI plan. A new address works after you send one email from it.'
 export const SettingsEmailSaysWhatLiveDoes: Story = {
   ...page('/settings/connections/email', { setup: () => update(s => ({ channels: { ...s.channels, email: { ...s.channels.email, allowedSenders: [] } } })) }),
   name: 'Email says what live does with a stranger',
