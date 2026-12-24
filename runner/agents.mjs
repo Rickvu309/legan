@@ -11,6 +11,7 @@ import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
+import { hiding, redact } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { newer } from './update.mjs'
 
@@ -221,7 +222,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
 export const buildEnv = (agent, env = process.env, source = null) => ({ ...namedEnv(ownEnv(source ? source.env(env) : env)), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
 export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, refusalIn = () => null }) {
-  return async ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, onLine, onStderr }) => {
+  return async ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, secrets = [], onLine, onStderr }) => {
     const { name, stopSignal } = AGENTS[agent]
     signal.throwIfAborted()
     const found = resolveCommand(commands[agent])
@@ -239,7 +240,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
       onLine(line)
     })
     kept.child.stderr.on('data', chunk => {
-      stderr = (stderr + chunk).slice(-2000)
+      stderr = hiding(kept.child, secrets).tail(chunk, 2000)
       onStderr(String(chunk))
     })
     kept.child.stdin.end(prompt)
@@ -258,9 +259,9 @@ const MODEL_LIST_MS = 5000
 const MAX_MODELS = 50
 const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i
 
-export function invalidRun(run) {
+export function invalidRun(run, secrets) {
   if (!Object.hasOwn(AGENTS, run.agent)) return 'Legan runs work with Claude Code or Codex.'
-  if (run.model != null && !(typeof run.model === 'string' && MODEL.test(run.model))) return `"${String(run.model).slice(0, 40)}" is not a model name.`
+  if (run.model != null && !(typeof run.model === 'string' && MODEL.test(run.model))) return `"${redact(String(run.model), secrets).slice(0, 40)}" is not a model name.`
   if (run.resumeSessionId != null && !(typeof run.resumeSessionId === 'string' && SESSION_ID.test(run.resumeSessionId))) return 'The session to resume has an id that is not valid.'
   if (typeof run.prompt !== 'string' || !run.prompt.trim()) return 'The run has no request.'
   return null

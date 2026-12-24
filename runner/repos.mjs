@@ -4,9 +4,10 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git, gitSaid } from './git.mjs'
 import { mayOpen, nameProblem } from './reach.mjs'
-import { redact } from './redact.mjs'
+import { redact, redactAll } from './redact.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { ANYWHERE, leganHere, usage } from './command.mjs'
+import { ANYWHERE, checkName, leganHere, usage } from './command.mjs'
+import { MAX_REPO_NAME } from './home.mjs'
 
 const URL_REMOTE = /^(?:https?|ssh|git(?:\+ssh)?):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i
 const SCP_REMOTE = /^(?:[^@/\s]+@)?([^/:\s]{2,}):(?!\/)(.+)$/
@@ -122,18 +123,28 @@ const shownRepo = ({ key, name, defaultBranch, host, install, env, checks, tests
   key, name, defaultBranch, host, ...(install && { install: redact(install) }), ...(env?.length && { env }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })), ...(tests?.length && { tests }),
 })
 
-export const savedRepos = home => home.readRepos().map(shownRepo)
+function toShow(home, log = () => {}) {
+  const secrets = home.secrets()
+  const holds = text => secrets.some(secret => String(text).toLowerCase().includes(secret.toLowerCase()))
+  const passes = name => !holds(name) && redact(name, secrets) === name
+  const repos = home.readRepos()
+  const kept = repos.filter(({ key }) => !holds(key))
+  if (kept.length < repos.length) log('A repository is not shown in Legan, because its address holds a key that is saved on this computer.')
+  return kept.map(repo => ({ repo, shown: shownRepo({ ...repo, ...redactAll({ name: repo.name, install: repo.install, checks: repo.checks }, secrets), defaultBranch: holds(repo.defaultBranch) ? null : repo.defaultBranch, env: repo.env?.filter(passes), tests: repo.tests?.filter(pattern => !holds(pattern)) }) }))
+}
 
-export async function reportRepos(home) {
-  return Promise.all(home.readRepos().map(async repo => {
+export const savedRepos = home => toShow(home).map(({ shown }) => shown)
+
+export async function reportRepos(home, log) {
+  return Promise.all(toShow(home, log).map(async ({ repo, shown }) => {
     const problem = await problemOf(repo)
-    return { ...shownRepo(repo), ...(problem && { problem }) }
+    return { ...shown, ...(problem && { problem }) }
   }))
 }
 
 const SAVED = ['name', 'install', 'checks', 'tests', 'tools', 'env']
 
-const checkOf = ({ command, online }) => ({ name: command.length > 80 ? `${command.slice(0, 79)}…` : command, command, online })
+const checkOf = ({ command, online }, secrets) => ({ name: checkName(command, secrets), command, online })
 const checkLines = checks => checks.map(({ command, online }) => `  ${command}${online ? '  (with the internet)' : ''}`)
 const inShell = text => /["$`\\!]/.test(text) ? `'${text.replaceAll("'", `'\\''`)}'` : `"${text}"`
 
@@ -166,6 +177,7 @@ function namesOf(wanted) {
 
 async function add(home, target, { asked, install, name, tests, tools, env }, print) {
   const known = home.readRepos()
+  const secrets = home.secrets()
   const folder = existsSync(resolve(target)) ? target : known.find(({ key }) => key === target)?.path ?? target
   const wanted = new Map(asked.map(({ command, online }) => [command.trim(), online]))
   const commands = [...wanted.keys()]
@@ -177,8 +189,8 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   const found = await inspect(folder)
   const before = known.find(({ key }) => key === found.key)
   const given = {
-    name: name?.trim().slice(0, 100) || null, install: install?.trim(),
-    checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) })) : null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
+    name: redact(name ?? '', secrets).trim().slice(0, MAX_REPO_NAME) || null, install: install?.trim(),
+    checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) }, secrets)) : null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
   }
   const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value?.length)
   const repo = { ...found, name: found.key.split('/').at(-1), checks: [], ...Object.fromEntries(kept) }

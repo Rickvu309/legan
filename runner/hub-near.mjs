@@ -25,22 +25,22 @@ function clock(until) {
   return until.toDateString() === new Date().toDateString() ? time : `${until.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${time}`
 }
 
-function labelIn(value) {
+function labelIn(value, secrets) {
   try {
-    return value ? plain(decodeURIComponent(value), 100) || null : null
+    return value ? plain(decodeURIComponent(value), 100, secrets) || null : null
   } catch {
     return null
   }
 }
 
-function restOf(headers) {
+function restOf(headers, secrets) {
   const at = new Date(headers['x-legan-until'])
   const until = Number.isNaN(at.getTime()) ? null : at
   return {
     reason: 'plan_limit',
     message: `Every account on the hub that you may use rests${until ? ` until ${clock(until)}` : ''}.`,
     until: until?.toISOString() ?? null,
-    account: labelIn(headers['x-legan-account']),
+    account: labelIn(headers['x-legan-account'], secrets),
   }
 }
 
@@ -77,7 +77,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
     if (!answer) return pause(facts.off)
     const { statusCode: status, headers } = answer
     if (status === 401) return end(facts.refused)
-    if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers))
+    if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers, home.secrets()))
     if (status === 403) noted ??= headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
     return null
   }
