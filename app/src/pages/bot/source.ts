@@ -17,7 +17,7 @@ export const server: Source = {
   },
   send: message => api().request<{ stored: boolean }>('POST', '/channels/app/messages', { json: message }),
   stop: turn => api().request<void>('POST', `/bot/turns/${encodeURIComponent(turn)}/stop`),
-  remove: entry => api().request<void>('DELETE', `/bot/entries/${encodeURIComponent(entry)}`),
+  remove: async entry => (await api().request<{ deleted: string[] } | null | undefined>('DELETE', `/bot/entries/${encodeURIComponent(entry)}`))?.deleted ?? [],
   removeAll: () => api().request<void>('DELETE', '/bot/entries'),
   remembered: async () => (await get<{ count: number }>('/bot/facts')).count,
 }

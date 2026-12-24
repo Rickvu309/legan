@@ -6,6 +6,7 @@ import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
+import { noticeKey, replyKey, waitingKey } from './keys.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
@@ -43,7 +44,7 @@ const WHAT: Record<string, Delivery['what']> = { done: 'result', waiting_input: 
 
 const NAMED: Record<Delivery['what'], string> = { result: 'the result', question: 'Legan’s question', stopped: 'the notice that the work was stopped', failed: 'the notice that the work could not finish' }
 
-export function deliveryOf(channel: string, what: Delivery['what'], result: SendResult): Delivery {
+export function deliveryOf(channel: string, what: Delivery['what'], result: Exclude<SendResult, 'deleted'>): Delivery {
   if (result === 'sent') return { channel, what, outcome: 'sent', reason: null }
   if (result === 'unknown') return { channel, what, outcome: 'unknown', reason: 'lost_contact' }
   return { channel, what, outcome: 'not_sent', reason: result === 'refused' ? 'refused' : 'not_connected' }
@@ -111,6 +112,8 @@ const askWhatToDo = (item: string, created: boolean): string =>
 const either = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0])
 
 const orUseATool = (names: string[]): string => (names.length ? `\n\nOr open it in Legan and choose “Use a tool”: ${either(names.map(name => `“${name}”`))}.` : '')
+
+export type Replies = ReturnType<typeof createReplies>
 
 export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; steps: Steps; channels: Channels; docs: DocumentsHandle; stored: FilesHandle; links: Links }
 
@@ -210,7 +213,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return url ? `\n\nOpen ${workItemId} in Legan: ${url}` : ''
   }
 
-  async function recordDelivery(accountId: AccountId, workItemId: string, runId: string, channel: string, what: Delivery['what'], result: SendResult, files: ReplyFile[], also: string) {
+  async function recordDelivery(accountId: AccountId, workItemId: string, runId: string, channel: string, what: Delivery['what'], result: Exclude<SendResult, 'deleted'>, files: ReplyFile[], also: string) {
     const delivery = deliveryOf(channel, what, result)
     await records.addActivity(accountId, 'server:channels', {
       mutationId: `channels:delivery:${runId}${also}`,
@@ -238,27 +241,30 @@ export function createReplies({ platform, records, work, sender, steps, channels
     for (const [index, t] of to.entries()) {
       const outgoing = compose(run, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here')
       const also = index ? `:${t.channel}` : ''
-      const result = await sender.send(`channels:reply:${runId}${also}`, t, outgoing, 'outside')
-      await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [], also)
+      const result = await sender.send(replyKey(runId, index ? t.channel : null), t, outgoing, 'outside')
+      if (result !== 'deleted') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [], also)
       log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
     }
   }
 
   async function notice(n: Notice): Promise<void> {
-    const from = await db.query<{ channel: string }>('select channel from channels_inbound where id = $1', [n.inboundId])
+    const from = await db.query<{ channel: string; notes: string[] }>("select channel, coalesce(outcome->'notes', '[]') as notes from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
-    const key = `channels:notice:${n.inboundId}`
+    const key = noticeKey(n.inboundId)
     const run = n.runId ? await work.get(n.accountId, n.runId as RunView['id']) : null
     const item = await label(n.accountId, n.workItemId)
     const open = await opener(t, n.workItemId)
     const line = await waitingLine(n.accountId, run)
     const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
-    const notes = n.notes.length ? `\n\n${n.notes.join('\n')}` : ''
+    const said = from.rows.flatMap(row => row.notes)
+    const notes = said.length ? `\n\n${said.join('\n')}` : ''
     const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : n.instead ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
+    } else if (n.bare && n.quiet) {
+      text = said.join('\n') || null
     } else if (n.bare) {
       text = askWhatToDo(item, n.created) + (open ? orUseATool(docs.toolsFor(n.came ?? [])) : '') + notes
     } else if (n.busy) {
@@ -274,7 +280,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
     }
     if (!text) return
-    const result = await sender.send(key, t, { text: text + open, files: [] }, 'legan')
+    const result = await sender.send(key, t, { text: text + open, files: [] }, 'legan', n.inboundId)
     log.info('channels.noticed', { inboundId: n.inboundId, workItemId: n.workItemId, waiting: told !== null, result, accountId: n.accountId })
   }
 
@@ -287,11 +293,19 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (!line) return
     const [t] = await threads(w.accountId, workItemId, await channelsAsking(db, w.runId))
     if (!t) return
-    const key = `channels:waiting:${w.runId}`
+    const key = waitingKey(w.runId)
     if (!(await tellWaitingOnce(w.accountId, w.runId, key))) return
     const result = await sender.send(key, t, { text: `${await label(w.accountId, workItemId)} has not started yet. ${line}${await opener(t, workItemId)}`, files: [] }, 'legan')
     log.info('channels.waiting_told', { runId: w.runId, workItemId, cause: w.cause, result, accountId: w.accountId })
   }
 
-  return { settled, notice, waiting }
+  async function tells(accountId: AccountId, run: RunView): Promise<boolean> {
+    if (run.state === 'lost') return false
+    const { rows } = await db.query<{ work_item_id: string }>('select work_item_id from channels_runs where run_id = $1 and account_id = $2', [run.id, accountId])
+    if (rows[0]) return (await threads(accountId, rows[0].work_item_id, await channelsAsking(db, run.id))).length > 0
+    if (isStep(run.requestId)) return true
+    return run.state === 'done' && !run.factory && run.issueId !== null && (await following(accountId, run.issueId)).length > 0
+  }
+
+  return { settled, notice, waiting, tells }
 }

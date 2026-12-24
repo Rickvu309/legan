@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
+import { gzipSync, inflateRawSync } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
 import { PRODUCTS } from '../products.js'
@@ -25,6 +25,7 @@ let unreachable = () => false
 let fontDelay = 0
 const LATE_FONT = 1500
 const HOME_WEIGHT = 460
+const LICENCES = '/assets/app/licences.txt'
 const SHIFT_ON_LOAD = `(async () => {
   await document.fonts.ready
   await new Promise(ok => setTimeout(ok, 400))
@@ -120,6 +121,8 @@ try {
     ['reduced-motion', checkReducedMotion]]
   const checks = [...(PUBLISHED.home ? [] : landing),
     ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openOrigin, 'with every page published, ')]]),
+    ...[390, 1440].map(width => [`home-demos-${width}`, () => checkHomeDemos(width)]), ['home-switches-reduced-motion', () => checkHomeSwitches('the switches of the new home page with reduced motion', 390, 'reduce')],
+    ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)]),
     ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
     ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
     ['held-pages', checkHeld],
@@ -172,10 +175,164 @@ async function checkLanding(width) {
   if (result.h1 !== 1) fail(where, `expected one h1, found ${result.h1}`)
   if (width === 390 || width === 1440) {
     await axe(where)
-    if (width === 1440) await checkAutoplay(where)
+    if (width === 1440) {
+      await checkLinks(where, origin)
+      await checkAutoplay(where)
+    }
     await checkDemos(where)
   }
   for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function checkLinks(where, from) {
+  const paths = await cdp.evaluate("[...new Set([...document.querySelectorAll('a[href^=\"/\"]')].map(a => a.getAttribute('href')))]")
+  for (const path of ['/login', LICENCES]) if (!paths.includes(path)) fail(where, `has no link to ${path}`)
+  for (const path of paths) {
+    const res = await fetch((path === '/login' || path === LICENCES ? origin : from) + path, { redirect: 'manual' })
+    if (res.status !== 200) fail(where, `links to ${path}, which answers ${res.status}`)
+    else if (path === LICENCES && !/^docx \S+: MIT$/m.test(await res.text())) fail(where, `links to ${path}, which does not name docx, the package of the Word export`)
+  }
+}
+
+function shown(id) {
+  return `document.getElementById('${id}').checkVisibility({ visibilityProperty: true })`
+}
+
+function hasFocus(selector) {
+  return `document.activeElement === document.querySelector('${selector}')`
+}
+
+async function expect(where, what, expression) {
+  if (!await until(where, expression, 5000)) fail(where, what)
+}
+
+async function checkHomeSwitches(where, width, motion = 'no-preference') {
+  await cdp.open(openOrigin + '/', { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: motion }])
+
+  await cdp.press('#telegram')
+  await expect(where, 'Telegram does not open', `${shown('messages')} && !${shown('mail-thread')}`)
+  await cdp.key('ArrowLeft')
+  await expect(where, 'the left arrow does not lead back to Email', `${shown('mail-thread')} && ${hasFocus('#email')}`)
+  await cdp.key('ArrowRight')
+  await expect(where, 'the right arrow does not lead to Telegram', `${shown('messages')} && ${hasFocus('#telegram')}`)
+
+  await cdp.press('#v1')
+  await expect(where, 'the first version does not open', `${shown('original')} && document.querySelector('.highlight').disabled`)
+  await cdp.press('#v3')
+  await expect(where, 'the last version does not open', `${shown('summary')} && !document.querySelector('.highlight').disabled`)
+  for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function checkHomeDemos(width) {
+  const where = `the demos of the new home page at ${width}px`
+  await checkHomeSwitches(where, width)
+
+  await cdp.press('.highlight')
+  await expect(where, 'the highlights cannot be hidden', "document.querySelector('.highlight').getAttribute('aria-pressed') === 'false'")
+
+  const typed = 'Typed by a visitor. '
+  await cdp.evaluate("(() => { const make = URL.createObjectURL; URL.createObjectURL = blob => { window.saved = blob; return make.call(URL, blob) } })()")
+  await cdp.press('.edit')
+  await expect(where, 'the draft cannot be edited', "document.getElementById('summary').isContentEditable && document.activeElement.id === 'summary'")
+  await cdp.type(typed)
+  await expect(where, 'an edit does not show', `document.getElementById('summary').innerText.includes(${JSON.stringify(typed.trim())}) && document.querySelector('.history [role="status"]').textContent === 'Edited by you'`)
+  await cdp.press('.edit')
+  await cdp.press('.export')
+  if (await until(where, "document.querySelector('.export [role=\"status\"]').textContent === 'Exported'", 10000)) {
+    const bytes = await cdp.evaluate("window.saved.arrayBuffer().then(b => { let text = ''; for (const byte of new Uint8Array(b)) text += String.fromCharCode(byte); return btoa(text) })")
+    if (!textInZip(Buffer.from(bytes, 'base64'), 'word/document.xml').includes(typed.trim())) fail(where, 'the Word file does not hold the edited text')
+  }
+
+  await cdp.press('.blueprint')
+  await expect(where, 'the blueprint does not open with its picture', "document.querySelector('dialog').open && document.querySelector('dialog img').naturalWidth > 0")
+  await cdp.key('Escape')
+  await expect(where, 'Escape does not close the blueprint and give the focus back', `!document.querySelector('dialog').open && ${hasFocus('.blueprint')}`)
+
+  if (width < 740) {
+    await cdp.press('.menu')
+    await expect(where, 'the menu does not open on its first link', `${shown('navigation')} && ${hasFocus('#navigation a')}`)
+    await cdp.key('Escape')
+    await expect(where, 'Escape does not close the menu and give the focus back', `!${shown('navigation')} && ${hasFocus('.menu')}`)
+  }
+  for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+function textInZip(bytes, name) {
+  const end = bytes.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
+  let at = bytes.readUInt32LE(end + 16)
+  for (let left = bytes.readUInt16LE(end + 10); left > 0; left--) {
+    const length = bytes.readUInt16LE(at + 28)
+    if (bytes.toString('utf8', at + 46, at + 46 + length) === name) {
+      const from = bytes.readUInt32LE(at + 42)
+      const start = from + 30 + bytes.readUInt16LE(from + 26) + bytes.readUInt16LE(from + 28)
+      const data = bytes.subarray(start, start + bytes.readUInt32LE(at + 20))
+      return (bytes.readUInt16LE(at + 10) ? inflateRawSync(data) : data).toString('utf8')
+    }
+    at += 46 + length + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32)
+  }
+  throw new Error(`The file holds no ${name}`)
+}
+
+async function checkHomeContrast(width) {
+  const where = `the texts over photographs on the new home page at ${width}px`
+  await cdp.open(openOrigin + '/', { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  const height = await cdp.evaluate(`document.fonts.ready.then(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    window.texts = []
+    while (walker.nextNode()) {
+      const parent = walker.currentNode.parentElement
+      if (!walker.currentNode.data.trim() || !parent.closest('.field') || parent.closest('.button') || !parent.checkVisibility()) continue
+      const range = document.createRange()
+      range.selectNodeContents(walker.currentNode)
+      const style = getComputedStyle(parent)
+      const size = parseFloat(style.fontSize)
+      window.texts.push({
+        text: walker.currentNode.data.trim().slice(0, 40),
+        color: style.color.match(/[\\d.]+/g).map(Number),
+        needs: size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5,
+        boxes: [...range.getClientRects()].map(r => [r.x + scrollX, r.y + scrollY, r.width, r.height].map(Math.round)),
+      })
+    }
+    const hide = document.createElement('style')
+    hide.textContent = '.field :not(.button, .button *) { color: transparent !important; }'
+    document.head.append(hide)
+    return document.documentElement.scrollHeight
+  })`)
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } })
+  const measured = await cdp.evaluate(`(async () => {
+    const bytes = Uint8Array.from(atob(${JSON.stringify(data)}), char => char.charCodeAt(0))
+    const picture = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const canvas = new OffscreenCanvas(picture.width, picture.height)
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    context.drawImage(picture, 0, 0)
+    const linear = value => value / 255 <= .04045 ? value / 255 / 12.92 : ((value / 255 + .055) / 1.055) ** 2.4
+    const light = ([r, g, b]) => .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b)
+    const BLOCK = 3
+    return window.texts.map(({ text, color, needs, boxes }) => {
+      const [r, g, b, alpha = 1] = color
+      let lowest = 21
+      for (const [x, y, w, h] of boxes) {
+        const pixels = context.getImageData(x, y, Math.max(w, 1), Math.max(h, 1))
+        for (let top = 0; top + BLOCK <= pixels.height; top += BLOCK) for (let left = 0; left + BLOCK <= pixels.width; left += BLOCK) {
+          const behind = [0, 0, 0]
+          for (let i = 0; i < BLOCK * BLOCK; i++) {
+            const at = ((top + Math.floor(i / BLOCK)) * pixels.width + left + i % BLOCK) * 4
+            for (let c = 0; c < 3; c++) behind[c] += pixels.data[at + c] / (BLOCK * BLOCK)
+          }
+          const front = [r, g, b].map((value, c) => value * alpha + behind[c] * (1 - alpha))
+          const [low, high] = [light(front), light(behind)].sort((one, two) => one - two)
+          lowest = Math.min(lowest, (high + .05) / (low + .05))
+        }
+      }
+      return { text, needs, lowest: Math.round(lowest * 100) / 100 }
+    })
+  })()`)
+  if (measured.length < 10) fail(where, `only ${measured.length} texts were found`)
+  for (const { text, needs, lowest } of measured) if (lowest < needs) fail(where, `"${text}" has ${lowest}:1 at its weakest spot and needs ${needs}:1`)
+  for (const needs of [3, 4.5]) {
+    const weakest = measured.filter(one => one.needs === needs).sort((one, two) => one.lowest - two.lowest)[0]
+    if (weakest) console.log(`At ${width}px the weakest ${needs === 3 ? 'large text' : 'text'} over a photograph has ${weakest.lowest}:1, "${weakest.text}".`)
+  }
 }
 
 async function checkLab(width) {
@@ -185,7 +342,7 @@ async function checkLab(width) {
 async function checkLegal(width) {
   await checkReading(openOrigin, 'with every page published, ', ['/privacy', '/terms'], width)
   const links = await cdp.evaluate("[...document.querySelectorAll('.site-footer a')].map(a => a.getAttribute('href')).join(' ')")
-  if (links !== '/privacy /terms https://docs.legan.app #top') fail(`the footer of /terms at ${width}px`, `links to ${links}`)
+  if (links !== '/privacy /terms /assets/app/licences.txt https://docs.legan.app #top') fail(`the footer of /terms at ${width}px`, `links to ${links}`)
 }
 
 async function checkHome(width) {
@@ -203,7 +360,10 @@ async function checkHome(width) {
   const listed = PRODUCTS.map(({ name, stage }, i) => `${i < 2 ? 'Legan ' : ''}${name} ${stage}`)
   if (seen.products.join() !== listed.join()) fail(where, `names ${seen.products.join(', ')}, and the product list says ${listed.join(', ')}`)
   if (seen.shown) fail(where, `${seen.shown} pictures of the product do not say Sample`)
-  if (width === 1440) await checkHomeWeight()
+  if (width === 1440) {
+    await checkLinks(where, openOrigin)
+    await checkHomeWeight()
+  }
 }
 
 async function checkHomeWeight() {
@@ -1082,10 +1242,22 @@ async function launch() {
       await loaded
     },
     async key(key, { shift = false } = {}) {
-      const codes = { Tab: 9, Enter: 13 }
+      const codes = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
       const base = { key, code: key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key], modifiers: shift ? 8 : 0 }
       await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(key === 'Enter' ? { text: '\r' } : {}) })
       await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+    },
+    async press(selector) {
+      const at = await this.evaluate(`(() => {
+        const node = document.querySelector(${JSON.stringify(selector)})
+        node.scrollIntoView({ block: 'center', behavior: 'instant' })
+        const r = node.getBoundingClientRect()
+        const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+        const top = document.elementFromPoint(x, y)
+        return { x, y, covered: !node.contains(top) && !top?.contains(node) }
+      })()`)
+      if (at.covered) throw new Error(`${selector} is covered, so nobody can press it`)
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 })
     },
     async type(text) {
       for (const char of text) await send('Input.dispatchKeyEvent', { type: 'char', text: char })

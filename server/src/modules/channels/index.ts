@@ -68,7 +68,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const stored = use(files)
     const work = use(runs)
     const c = platform.config.channels
-    const kit = createSendKit(platform, stored, queue)
+    const kit = createSendKit(platform, stored, queue, conversation)
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
     const sender = createSender(platform, conversation, kinds)
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
@@ -83,7 +83,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
     answerInChat(platform, bots, conversation)
     tellPeople(platform, kinds, conversation)
-    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents) })
+    joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents), accounts, replies })
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()

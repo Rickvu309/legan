@@ -1,4 +1,5 @@
 import { lineOf, linkOf, ON_FOR_EVERYONE, PRODUCTS } from '../products.js'
+import { checkClaims } from './claims.mjs'
 import { buildPage, escape, landingFont, legalLinks } from './pages.mjs'
 
 export const OVERVIEW = 'https://docs.legan.app/how-it-works/how-the-products-fit'
@@ -26,7 +27,7 @@ function chapterOf(product) {
 
 const alsoHtml = (product, on) => `<div class="product">
         <h3><a href="${OVERVIEW}">${escape(product.name)}</a> <span>${escape(product.stage)}</span></h3>
-        <p>${escape(lineOf(product, on))}${product.parts.filter(part => !on[part.setting]).map(part => ` <span>${escape(`${part.name} · ${part.stage}`)}</span>`).join('')}</p>
+        <p>${escape(checkClaims(product, lineOf(product, on), on))}${product.parts.filter(part => !on[part.setting]).map(part => ` <span>${escape(`${part.name} · ${part.stage}`)}</span>`).join('')}</p>
       </div>`
 
 export function homePage({ products = PRODUCTS, on = ON_FOR_EVERYONE, published, css = '', images = [], script, blueprint }) {

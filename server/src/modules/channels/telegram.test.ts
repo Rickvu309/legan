@@ -55,6 +55,7 @@ test('connecting checks the token with getMe, points its webhook at a private ad
     { command: 'new', description: 'Start a new task' },
     { command: 'now', description: 'See what is going on' },
     { command: 'stop', description: 'Stop what you started here' },
+    { command: 'pause', description: 'Stop notices for a while' },
   ])
   const set = s.telegramCalls[1]?.body ?? {}
   assert.match(String(set['url']), new RegExp(`^${TEST_SITE_ORIGIN.replaceAll('.', '\\.')}/api/channels/telegram/hook/[A-Za-z0-9_-]{32}$`))
@@ -419,6 +420,8 @@ const REQUEST = 'Find me the new VAT rules'
 const THEIRS: Record<string, Record<string, unknown>> = {
   forwarded: { text: REQUEST, forward_origin: { type: 'hidden_user', sender_user_name: 'Ana', date: 1 } },
   quoted: { text: REQUEST, quote: { text: 'Their words', position: 0 } },
+  'that is quoted text': { text: REQUEST, entities: [{ type: 'blockquote', offset: 0, length: REQUEST.length }] },
+  'with quoted text in it': { text: REQUEST, entities: [{ type: 'expandable_blockquote', offset: 0, length: 4 }] },
   'with a file': { caption: REQUEST, document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'a.txt', file_size: 12 } },
 }
 

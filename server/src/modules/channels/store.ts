@@ -39,6 +39,9 @@ export const WAITING_TOPIC = 'runs.waiting.channels'
 
 export const RAW_MAIL_FOLDER = 'channels/email'
 
+export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
+  (await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is null for share', [inboundId])).rowCount === 1
+
 export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
 
 export type Stored = { id: InboundId; stored: boolean; status: InboundStatus; reason: Decision['reason'] }
