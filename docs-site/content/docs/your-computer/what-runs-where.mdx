@@ -44,7 +44,7 @@ Legan's server also keeps what you send it directly: your requests, the files yo
 
 ### What the computer tells Legan about your accounts
 
-For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, and when the sign-in expires. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
+For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, when the sign-in expires, and whether the tool just refused it. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
 
 Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
 

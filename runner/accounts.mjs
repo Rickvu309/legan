@@ -210,7 +210,12 @@ export function follow(kept, seen, marked) {
   return refused && !kept.cleared && sameSignIn(kept.account, seen.account) ? kept : { account: seen.account }
 }
 
-const shown = kept => (kept?.refusedAt ? { ...kept.account, expiresAt: kept.refusedAt } : kept?.account ?? null)
+const pastDate = ({ expiresAt }) => expiresAt !== null && Date.parse(expiresAt) <= Date.now()
+function shown(kept) {
+  if (!kept) return null
+  const refused = !!kept.refusedAt && !pastDate(kept.account)
+  return { ...kept.account, ...(refused && { expiresAt: kept.refusedAt }), refused }
+}
 
 export async function signedInNow(agent, { command, home }) {
   const seen = await readAccount(agent, { command, home })
@@ -312,7 +317,6 @@ const WORDS = {
 
 const planName = plan => (plan ? `, ${plan} plan` : '')
 const describe = account => `${account.label}${planName(account.plan)}`
-const expired = account => account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now()
 
 export async function account(home, [action, agent, ...options], { commands, print }) {
   const known = Object.hasOwn(SIGN_IN, agent ?? '')
@@ -344,7 +348,7 @@ async function list(home, commands, print) {
     const row = connected?.find(a => a.agent === agent)
     if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
     else if (!account) print(`${name}: not signed in. To sign in, run: ${leganHere()} account login ${agent}`)
-    else if (expired(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: ${leganHere()} account login ${agent}`)
+    else if (pastDate(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: ${leganHere()} account login ${agent}`)
     else print(`${name}: ${describe(account)}. ${connected ? (Object.hasOwn(WORDS, row?.state ?? '') ? WORDS[row.state] : WORDS.disconnected) : 'Signed in here.'}`)
   }
   return 0
@@ -366,11 +370,11 @@ async function login(home, agent, options, commands, print) {
     print(`${name}'s sign-in did not finish.`)
     return 1
   }
-  if (!account || expired(account)) {
+  if (!account || pastDate(account)) {
     print(`${name} still isn't signed in on this computer. Run the command again.`)
     return 1
   }
-  print(`${name} is signed in on this computer as ${describe(account)}. To use it for work orders, connect it in Legan (Settings, Computers).`)
+  print(`${name} is signed in on this computer as ${describe(account)}. Legan uses it, unless you disconnected ${name} here or used another account before: then connect it in Legan (Settings, Computers).`)
   return 0
 }
 
