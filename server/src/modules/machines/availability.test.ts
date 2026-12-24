@@ -17,7 +17,7 @@ const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
 const PROXY = { address: '100.101.102.103:4460', name: 'desk' }
 
 const computer = (changes: Partial<Computer> = {}): Computer => ({
-  id: newId('mach'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: '2026-01-01T00:00:00.000Z', pausedAt: null,
+  id: newId('mach'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: '2026-01-01T00:00:00.000Z', lookedAt: null, pausedAt: null,
   agents: [CLAUDE, CODEX], repos: [REPO], commands: true, proxy: null, github: null, runnerVersion: '0.2.16', updateAvailable: false, ...changes,
 })
 const account = (machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
@@ -48,6 +48,7 @@ test('work can run only where the computer, the repository, the account and the 
     ['agent_missing', here({ agents: [CODEX] })],
     ['agent_outdated', here({ agents: [{ ...CLAUDE, problem: 'outdated' }] })],
     ['agent_outdated', here({ agents: [{ ...CLAUDE, version: '2.1.340' }] })],
+    ['agent_settings', here({ agents: [{ ...CLAUDE, settings: 'too_wide' }] })],
     ['account_signed_out', here({ agents: [{ ...CLAUDE, problem: 'signed_out' }] })],
     ['sandbox_unavailable', here({ agents: [{ ...CODEX, problem: 'sandbox' }] }, { agent: 'codex' })],
   ]

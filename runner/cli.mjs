@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { account } from './accounts.mjs'
-import { computerName, probeAgents, systemName } from './agents.mjs'
+import { computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { removeHub } from './hub-service.mjs'
@@ -184,6 +184,10 @@ export function agentLines(agents) {
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
+    if (agent.settings) {
+      const { unheld, tooWide } = personalGrants()
+      return `${name}: installed (version ${agent.version}). Legan ${unheld ? "doesn't start work" : "doesn't build"} with it, because its own settings give it access to ${tooWide}. Remove that from ~/.claude/settings.json, then run this again.`
+    }
     return `${name}: ready (version ${agent.version}).`
   })
   if (!agents.some(a => !a.problem)) lines.push('Legan needs Claude Code or Codex ready on this computer to do work here.')

@@ -117,13 +117,14 @@ const STOPPED: Partial<Record<AgentAccount['state'], string>> = {
 
 export function installedView(computer: Seen, id: AgentId, account: AgentAccount | null, { builds, buildsHere, ready = () => 'Ready for documents and chats.' }: { builds: boolean; buildsHere: boolean; ready?: ((agent: AgentId, builds: boolean) => string) | undefined }): { tone: Tone; state: string; note: string } {
   const online = computer.status === 'online'
-  const version = `Version ${computer.agents.find(a => a.id === id)?.version}`
+  const agent = computer.agents.find(a => a.id === id)
+  const version = `Version ${agent?.version}`
   const stopped = signInFails(account) ? 'Its sign-in doesn’t work now. See Accounts, below.' : account && STOPPED[account.state]
   if (!builds && !stopped) return { tone: online ? 'review' : 'neutral', state: online ? 'Ready' : 'Was ready', note: version }
   const parts = [`${version}.`]
   if (stopped) parts.push(stopped)
   else {
-    const says = online && ready(id, buildsHere && account?.state === 'ready')
+    const says = online && !agent?.settings && ready(id, buildsHere && account?.state === 'ready')
     if (says) parts.push(says)
     if (buildsHere && !account) parts.push('Work orders need an account, below.')
   }

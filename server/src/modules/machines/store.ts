@@ -48,12 +48,14 @@ export type Store = {
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
+  askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
 export const REVOKED_CHANNEL: string = 'machines_revoked'
+export const LOOK: string = 'look:'
 
 export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>): Store {
   const { db, clock } = platform
@@ -142,9 +144,9 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
       return db.tx(async tx => {
         const { rows } = await tx.query<{ account_id: AccountId; name: string }>(
-          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8
+          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10
            where id = $1 and revoked_at is null returning account_id, name`,
-          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github)],
+          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null],
         )
         const row = rows[0]
         if (!row) return false
@@ -198,6 +200,14 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         await mirror.reconcile(tx, machineId)
         return toComputer(next)
       })
+    },
+
+    async askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean> {
+      const { rowCount } = await db.query(
+        'select pg_notify($3, $4 || id) from machines_computers where account_id = $1 and id = $2 and revoked_at is null',
+        [accountId, machineId, REVOKED_CHANNEL, LOOK],
+      )
+      return rowCount === 1
     },
 
     async mayClaim(tx: Tx, machineId: MachineId): Promise<boolean> {

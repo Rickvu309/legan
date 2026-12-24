@@ -42,11 +42,29 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   const list = await repo('list')
   assert.match(list.text, /git\.example\.com\/acme\/app in .*\n {2}npm test\n {2}npm run lint/)
 
-  await repo('add', folder, '--name', 'Shop')
-  assert.deepEqual(home.readRepos().map(({ name, checks }) => ({ name, checks })), [{ name: 'Shop', checks: [] }], 'adding it again replaces its checks')
-  assert.equal((await repo('remove', 'Shop')).code, 0)
+  await repo('add', folder, '--check', 'npm run e2e')
+  assert.deepEqual(home.readRepos()[0].checks.map(({ command }) => command), ['npm run e2e'], 'checks given again replace the saved ones')
+  assert.equal((await repo('remove', 'app')).code, 0)
   assert.deepEqual(home.readRepos(), [])
-  assert.equal((await repo('remove', 'Shop')).code, 1)
+  assert.equal((await repo('remove', 'app')).code, 1)
+})
+
+test('adding a repository again keeps every option that was left out, and says which checks stay', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder } = repository(dir)
+  const tools = join(dir, 'sdk')
+  mkdirSync(tools)
+  await repo('add', folder, '--name', 'Shop', '--online-check', 'npm ci', '--check', 'npm test', '--tools', tools)
+  const before = home.readRepos()
+  const { code, text } = await repo('add', folder)
+  assert.equal(code, 0, text)
+  assert.deepEqual(home.readRepos(), before)
+  assert.match(text, /these checks, as before:\n {2}npm ci {2}\(with the internet\)\n {2}npm test/)
+  await repo('add', folder, '--name', 'Store')
+  assert.deepEqual(home.readRepos(), [{ ...before[0], name: 'Store' }])
+  await repo('remove', 'Store')
+  await repo('add', folder)
+  assert.deepEqual(home.readRepos().map(({ name, checks, tools: opened }) => ({ name, checks, opened })), [{ name: 'app', checks: [], opened: undefined }], 'removing it first starts over')
 })
 
 test('the owner allows the internet per check and names extra tool folders, and adding it again keeps the name and the folders', UNIX, async t => {
