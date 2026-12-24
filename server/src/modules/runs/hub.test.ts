@@ -477,6 +477,15 @@ test('a job through the hub goes on when the computer’s own account signs out 
   assert.deepEqual([(await s.run(own.id)).state, (await s.run(through.id)).state], ['failed', 'running'])
 })
 
+test('a signed-out computer whose Claude Code is too old for a build still gets a chat through the hub', async () => {
+  const s = await hubBench({ laptop: { ...SIGNED_OUT, agents: SIGNED_OUT.agents.map(agent => ({ ...agent, version: '2.1.340' })) } })
+  await s.join()
+  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  assert.equal('block' in answer && answer.block.reason, 'agent_outdated')
+  const chat = await s.start({ pick: { source: s.HUB } })
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[chat.id, 'Desktop']])
+})
+
 test('a job sent to a hub goes to any computer that joined it', async () => {
   const s = await hubBench()
   const studio = await s.pair(s.person.accountId, 'Studio')

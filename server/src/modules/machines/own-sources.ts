@@ -4,7 +4,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
-import { agentBlock, computerBlock, repositoryBlock, warningFor } from './availability.ts'
+import { agentBlock, computerBlock, needingNoSignIn, repositoryBlock, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import type { Part, PartContext } from './parts.ts'
@@ -84,8 +84,6 @@ function placeState(row: OwnSource, computer: Computer, inUse: boolean): SourceS
   const state = stateOf(row)
   return state === 'ready' ? 'ready' : NOT_READY[state]
 }
-
-const needingNoSignIn = (computer: Computer): Computer => ({ ...computer, agents: computer.agents.map(agent => (agent.problem === 'signed_out' ? { ...agent, problem: undefined } : agent)) })
 
 export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSource[], inUse: boolean): SourcePlace[] {
   return rows.flatMap((row): SourcePlace[] => {

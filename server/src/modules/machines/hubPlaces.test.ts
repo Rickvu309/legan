@@ -88,6 +88,19 @@ test('a build may use a hub on the computer that joined, signed out or not, and 
   assert.equal('block' in asleep && asleep.block.text, 'The hub on Desktop doesn’t answer. Check that its computer is awake and the hub is on, then try again.')
 })
 
+test('a hub makes up for a missing sign-in only: a signed-out computer whose program can’t build there gets no build through it', () => {
+  const forCodex = places().map((place): SourcePlace => ({ ...place, agent: 'codex' }))
+  const old = { agents: [{ ...agent('signed_out'), version: '1.0.0' }] } as Partial<Computer>
+  const reason = (over: Partial<Computer>, at = places(over)) => {
+    const given = hubTargetFor(ask, [computer(over), desktop()], at, { name: 'Desktop' })
+    return given.target ? null : given.block.reason
+  }
+  assert.deepEqual([reason({ commands: false }, forCodex), reason(old)], ['sandbox_unavailable', 'agent_outdated'])
+  assert.deepEqual([reason({}), reason({}, forCodex), reason({ commands: false })], [null, null, null])
+  assert.equal(workTargets([computer(old), desktop()], [], REPO, places(old)).computers[0]?.accounts[KEY]?.block?.reason, 'agent_outdated')
+  assert.equal(places(old)[0]?.state, 'ready')
+})
+
 test('the build targets list a hub beside the accounts', () => {
   const { computers, accounts } = workTargets([computer(), desktop()], [], REPO, places())
   assert.deepEqual(computers.map(each => each.accounts[KEY]?.block?.reason ?? null), [null, 'hub_left'])
