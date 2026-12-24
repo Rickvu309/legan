@@ -382,6 +382,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { read, fileId } = found
     const base = await asked(accountId, run, documentId)
     const checks = await checksOf(accountId, run)
+    const outside = await runs.wroteOutside(accountId, run.id)
     return lockedWithConversation(accountId, run, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, key)
       if (first) return first
@@ -395,7 +396,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const baseRev = base ? Number(base.base_rev) : null
         const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
         const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
-        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, checks }) : null
+        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, checks, outside }) : null
         if (applied?.status === 'applied') {
           await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, read.content, fileId)
           const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
@@ -405,7 +406,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
           const why = same === null
             ? `Legan could not tell whether ${quote(doc.title)} changed while it worked`
             : `${quote(doc.title)} was edited while Legan worked`
-          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked, checks })
+          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked, checks, outside: outside || doc.outside })
           await activity(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.${unfinished(run)}`, { document: doc.id, version: version.n }, slot)
           result = { outcome: 'not_applied', document: doc.id, version: version.n }
         }
@@ -448,6 +449,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
     const documentId = `${kind === 'deck' ? 'deck' : 'doc'}-${run.id}`
+    const outside = await runs.wroteOutside(accountId, run.id)
     const team = issue ? issue.team : project?.data && !project.deleted ? (project.data['team'] ?? null) : null
     const scope = await documentScope(records, accountId, { project: typeof projectId === 'string' ? projectId : null, team: typeof team === 'string' ? team : null })
     return lockedWithConversation(accountId, run, documentId, async tx => {
@@ -460,14 +462,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const title = read.title || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
-        const place = { issue: issue?.id ?? null, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope) }
+        const place = { issue: issue?.id ?? null, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
           ? { kind: 'deck' as const, title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
           : { title, owner, pinned: false, ...content, ...place, ...chosen, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
         const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create${SLOT_SUFFIX[made.slot]}`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
-        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, checks })
+        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, checks, outside })
         if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, fileId)
         await link(tx, accountId, run, documentId)
         await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.${unfinished(run)}`, { document: documentId, version: version.n }, made.slot)
