@@ -300,7 +300,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
       <PropertyRow ref={refs.status} icon={<StatusIcon status={issue.status} />} label="Status" aria-expanded={menu?.kind === 'status'} onClick={() => openMenu('status')}>
         {statusLabel(issue.status)}
       </PropertyRow>
-      <PropertyRow icon={team?.icon || 'teamClient'} label="Team" onClick={() => navigate(team ? '/team/' + team.id : '/issues')}>{team?.name}</PropertyRow>
+      <PropertyRow icon={team?.icon || 'teamClient'} label="Team" placeholder="No team" onClick={() => navigate(team ? '/team/' + team.id : '/issues')}>{team?.name}</PropertyRow>
       <PropertyRow ref={refs.priority} icon={<PriorityIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
         {hasPriority ? priorityLabel(issue.priority) : null}
       </PropertyRow>
