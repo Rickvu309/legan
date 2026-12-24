@@ -30,6 +30,8 @@ export type RunSpec = {
   streams: Array<'textDelta' | 'writeDelta'>
   tools?: { path: string; token: string; allow: readonly string[] }
   closed?: true
+  mode?: 'chat' | 'outside' | 'work'
+  web?: boolean
   work?: WorkSpec
 }
 

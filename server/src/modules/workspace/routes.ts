@@ -26,6 +26,8 @@ const MutationBody = z.object({
     .max(LIMITS.mutationsPerBatch, `Send at most ${LIMITS.mutationsPerBatch} mutations at once.`),
 })
 
+const WebBody = z.object({ requestId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/), allowed: z.boolean() })
+
 const CURSOR = /^(0|[1-9][0-9]{0,15})$/
 
 function cursor(value: string | undefined): number {
@@ -87,6 +89,11 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       }
     },
   )
+
+  app.post('/issues/:id/web', async c => {
+    const accountId = await requireAccount(c)
+    return c.json({ issue: await ws.allowWeb(accountId, c.req.param('id'), WebBody.parse(await c.req.json())) })
+  })
 
   app.get('/sync/stream', async c => {
     const accountId = await requireAccount(c)
