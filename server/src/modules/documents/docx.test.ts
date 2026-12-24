@@ -388,6 +388,19 @@ test('a công văn exports with the Nghị định 30 header, a long date, the s
   assert.ok([...parts.keys()].some(k => /^word\/header\d*\.xml$/.test(k)))
 })
 
+const letter = async (subject: string, cc: string) => allText((await templated('Đề xuất', [{ id: 'p', type: 'p', text: 'Nội dung.' }], {
+  layout: 'cong-van', format: pageFormat(CONG_VAN_FORMAT), guidelines: [], fields: { number: '07/2027/CV-LV', place: 'Cần Thơ', date: '04/01/2027', subject, cc },
+})).xml)
+
+test('a công văn puts V/v before its subject once, and prints no label for copies when there are none', async () => {
+  for (const [subject, printed] of [['Đề xuất tập huấn', 'V/v Đề xuất tập huấn'], ['V/v gia hạn', 'V/v gia hạn'], ['v/v: gia hạn', 'v/v: gia hạn'], ['Về việc gia hạn', 'Về việc gia hạn'], ['  ', '']] as const) {
+    const text = await letter(subject, '')
+    assert.ok(text.includes(`Số: 07/2027/CV-LV${printed}CỘNG HÒA`), text)
+    assert.doesNotMatch(text, /Nơi nhận/)
+  }
+  assert.match(await letter('Gia hạn', 'Lưu: VT.'), /Nơi nhận:- Lưu: VT\./)
+})
+
 test('a template with a broken page format falls back to a plain A4 page, and a custom layout prints the title above the body', async () => {
   const { xml } = await templated('Thư mời', [{ id: 'p', type: 'p', text: 'Nội dung.' }], {
     layout: 'dt-custom', format: pageFormat({ width: 'wide', margins: { left: 150, right: 150 }, font: 12, size: 900 }), guidelines: [], fields: {},

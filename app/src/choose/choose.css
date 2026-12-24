@@ -1,41 +1,44 @@
 .choose {
-  --choose-row: 74.5px;
   display: flex;
   justify-content: center;
   align-items: flex-start;
   height: 100dvh;
-  padding: clamp(var(--space-12), 22dvh, 200px) var(--space-4) var(--space-12);
+  padding: var(--space-8) var(--space-4) max(var(--space-8), 10dvh);
   overflow: auto;
   background: var(--brand-page);
   letter-spacing: normal;
   font-weight: var(--weight-regular);
 
-  & .choose-col { width: 420px; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--space-8); margin-block-end: auto; }
-  & .choose-head { width: 100%; min-height: 60px; text-align: center; overflow-wrap: anywhere; }
+  & .choose-col { width: 420px; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); margin-block: auto; }
+  & .choose-head { width: 100%; text-align: center; overflow-wrap: anywhere; }
   & .choose-head h1 { font: var(--type-editor-heading); font-weight: var(--weight-medium); }
-  & .choose-list { width: 100%; min-height: calc(var(--choose-apps) * var(--choose-row)); display: grid; place-items: center; }
+  & .choose-list { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; text-align: center; }
+  & .choose-list:has([role=status], [role=alert]) { min-height: calc(3 * var(--space-12)); }
   & nav { width: 100%; }
-  & .setlist-row { flex-wrap: nowrap; cursor: pointer; transition: background var(--duration-base) var(--ease-out); }
-  & .setlist-row:hover { background: var(--hover-control); transition-duration: var(--speed-highlight-in); }
-  & .setlist-row:active { background: var(--pressed); }
+  & .setlist-row { flex-wrap: nowrap; text-align: start; }
+  & a.setlist-row { cursor: pointer; }
+  @media (hover: hover) {
+    & a.setlist-row:hover { background: var(--hover-control); }
+  }
+  & a.setlist-row:active { background: var(--pressed); }
   & .setlist-icon { width: var(--space-10); height: var(--space-10); background: var(--accent-tint); color: var(--accent-text); border-radius: var(--r-card); }
   & .setlist-row:not([data-app]) .setlist-icon { background: var(--hover-row); color: var(--muted); }
+  & .choose-minor { margin-block-start: var(--space-4); }
+  & .choose-minor .setlist-row { padding: var(--space-3) var(--space-4); border-radius: var(--r-card); box-shadow: none; }
+  & .choose-minor .setlist-icon { background: transparent; color: var(--muted); }
+  & .choose-minor .setlist-label { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+  & .setlist-text { overflow-wrap: anywhere; }
   & .setlist-note { margin-top: var(--space-1); }
   & .setlist-control { flex-shrink: 0; }
   & .setlist-control .kbd { min-width: var(--space-5); height: var(--space-5); font-weight: var(--weight-regular); }
   & [data-app] .setlist-control .ico { display: none; }
   & .setlist-row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--r-card); }
-  & footer { margin-top: calc(-1 * var(--space-3)); }
 }
 [data-focus=key] .choose .setlist-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.choose[data-long] { padding-top: clamp(var(--space-8), calc(50dvh - 148.5px - var(--choose-apps) * var(--choose-row) / 2), 200px); }
-@media (max-width: 600px) {
-  .choose:not([data-long]) { padding-top: clamp(var(--space-10), 15dvh, 128px); }
+@media (max-width: 460px) {
   .choose {
-    & .setlist-card.is-flush > .setlist-row { padding-inline: var(--space-3); gap: var(--space-3); }
+    & .setlist-card.is-flush > .setlist-row, & .choose-minor .setlist-row { padding-inline: var(--space-3); gap: var(--space-3); }
     & .setlist-icon { margin: 0; width: var(--space-8); height: var(--space-8); }
-    & .setlist-control .kbd { display: none; }
-    & [data-app] .setlist-control .ico { display: flex; }
   }
 }
 @media (pointer: coarse) {
@@ -43,11 +46,9 @@
   .choose [data-app] .setlist-control .ico { display: flex; }
 }
 @media (max-height: 740px) {
-  .choose[data-long] {
-    --choose-row: 66.5px;
+  .choose {
     padding-block: var(--space-5);
     & .choose-col { gap: var(--space-4); }
     & .setlist-card.is-flush > .setlist-row { padding-block: var(--space-3); }
-    & footer { margin-top: 0; }
   }
 }

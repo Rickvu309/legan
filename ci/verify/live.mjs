@@ -166,7 +166,7 @@ export const signedLinkSteps = ({ site, task, factory, move, slug }) => {
   const path = `/${slug}/issues`
   return [
     `open ${path}?from=old-link`, `url ${sentToTask(move) ? task : site}${path}`, 'drawn',
-    ...(move === 'split' ? [`open /${slug}/factory`, `url ${factory}/${slug}/factory`, 'drawn', `open /${slug}`, `url ${site}/${slug}`, 'find link ~Task', 'find link ~Factory'] : []),
+    ...(move === 'split' ? [`open /${slug}/factory`, `url ${factory}/${slug}/factory`, 'drawn', `open /${slug}?choose`, `url ${site}/${slug}`, 'find link ~Task', 'find link ~Factory'] : []),
   ]
 }
 

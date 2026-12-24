@@ -152,7 +152,10 @@ export function Menu({
   const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
   useLayoutEffect(() => { if (!inline && drill == null) focus() }, [search, inline, drill])
   const [opened, setOpened] = useState<number | null>(null)
-  useLayoutEffect(() => { if (!inline) setOpened(box.current?.closest<HTMLElement>('.popover')?.offsetWidth || null) }, [inline])
+  useLayoutEffect(() => {
+    const popover = !inline && box.current?.closest('.popover')
+    if (popover) setOpened(Math.ceil(parseFloat(getComputedStyle(popover).width)) || null)
+  }, [inline])
   useLayoutEffect(() => {
     if (activeId && !inline) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' })
   }, [activeId, q, inline])

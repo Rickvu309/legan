@@ -58,9 +58,9 @@ drawn
 click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has Ask the owner how many cups are enough
-note Task app in the Factory leads to the task app's address, already signed in, and an old link to a work item does too
+note The Factory's link to the task app leads to its address, already signed in, and an old link to a work item does too
 click button ~back to the main menu
-click link Task app
+click link Task
 url {new}/
 url /workspace
 drawn
@@ -71,6 +71,65 @@ drawn
 click button Order paper cups
 url {new}/
 url /issue/
+drawn
+note The Factory was chosen before, so legan.app opens it at once, and its workspace menu still leads to the choose page
+address old
+go /
+url {factory}/
+url /factory
+drawn
+click button ~Account:
+click menuitem ~Switch product
+url {old}/
+url ?choose
+find heading Choose a product
+shot choose-again-from-the-factory
+press Escape
+url {factory}/
+drawn
+click button ~Account:
+click menuitem ~Switch product
+url {old}/
+click link ~Task
+url {new}/
+drawn
+note Now the task app is the one that legan.app opens, and its workspace menu leads back to the Factory
+address old
+go /
+url {new}/
+drawn
+click button ~Workspace menu
+find menuitem ~Switch product
+shot switch-product-in-the-task-app
+click menuitem ~Switch product
+url {old}/
+url ?choose
+click link ~Factory
+url {factory}/
+url /factory
+drawn
+address new
+go /workspace
+drawn
+press o
+press a
+url {old}/
+find heading Choose a product
+click link ~Task
+url {new}/
+drawn
+note A sign-in that began on a page of the Factory returns to that page, whatever was chosen last
+address factory
+session-expires
+address old
+session-expires
+address factory
+go /requirement/REQ-1
+url {old}/login?app=factory
+mail-later
+sign-in-here
+url {factory}/
+url /requirement/REQ-1
 drawn
 note From the task app, the Factory and its records open at the Factory's address
 address new
@@ -103,17 +162,21 @@ find-no dialog New requirement
 click button Comments
 value textbox Comment on the document = Ask the owner how many cups are enough
 unsent new has no Ask the owner how many cups are enough
-note With the Factory off, the page that offers the apps says so and leads to Settings
+note With the Factory off there is one product left, so legan.app opens it, and the page to choose says so and leads to Settings
 go /workspace
 drawn
 feature factory off
 address old
 go /
+url {new}/
+drawn
+click button ~Workspace menu
+click menuitem ~Switch product
 url {old}/
 see Factory is off
 find-no link ~Turn requirements into code
 shot choose-with-the-factory-off
-click link ~Turn it on in Settings
+click link ~Turn it on in workspace settings
 url {new}/
 url /settings/factory
 drawn

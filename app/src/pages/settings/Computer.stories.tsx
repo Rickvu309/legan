@@ -30,7 +30,7 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOStr
 const repo = (name: string, changes: Partial<MachineRepository> = {}): MachineRepository => ({
   key: `github.com/${name}`, name: name.split('/').at(-1)!, defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test', command: 'npm test' }, { name: 'npm run lint', command: 'npm run lint', online: false }], ...changes,
 })
-const CODEX_REACH = 'Codex can also read installed programs, and it follows your own rules in ~/.codex/AGENTS.md.'
+const CODEX_REACH = 'Codex can also read installed programs. It follows the instructions in your own Codex settings and rules, and it sees your own skills.'
 const STUDIO: Computer = {
   id: ID, name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: ago(1), detailsOld: false, pausedAt: null, atOnce: 2,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],

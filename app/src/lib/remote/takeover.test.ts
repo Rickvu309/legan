@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import vm from 'node:vm'
 import type { saveDraft } from '../drafts.ts'
 import { LEFT_MARK, OF_FACTORY, TAKEN_PREFIX, keepDrafts, readDrafts, writeDraft } from './drafts.ts'
+import { wipeText } from './device.ts'
 import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { handover, joined, openKept, takeOver } from './takeover.ts'
 import type { Ask, TakeoverOptions } from './takeover.ts'
@@ -446,6 +447,30 @@ test('forgetting deletes only what was listed and has not changed, and leaves a 
   assert.equal(old.getItem(LEFT_MARK + ME), null)
   await kept.ask({ type: 'forget', account: ME, places: [] })
   assert.deepEqual([old.getItem(LEFT_MARK + ME), texts(old)], ['1', { 'comment:1': 'Hello' }])
+})
+
+const CHOICE = 'legan.choose.last.'
+const LONGER = ME + '0'
+const chosen = () => storageOf({ [CHOICE + ME]: { app: 'factory', slug: 'acme' }, [CHOICE + LONGER]: { app: 'task', slug: 'lark' } })
+const stillChosen = (storage: Storage) => [ME, LONGER].filter(account => storage.getItem(CHOICE + account) !== null)
+
+test('a logout forgets the product that account chose last, and no other account’s', async () => {
+  const site = chosen()
+  await keptPage(site).ask({ type: 'forget', account: ME, places: [] })
+  assert.deepEqual(stillChosen(site), [LONGER])
+})
+
+test('a logout that was cut off forgets the chosen product when the next person starts', async () => {
+  const site = chosen()
+  site.setItem(LEFT_MARK + ME, '1')
+  await keptPage(site).ask({ type: 'list', account: OTHER })
+  assert.deepEqual(stillChosen(site), [LONGER])
+})
+
+test('where one address holds everything, wiping the text of an account takes its chosen product along', () => {
+  const site = chosen()
+  wipeText(site, ME)
+  assert.deepEqual(stillChosen(site), [LONGER])
 })
 
 test('the page answers only the app at the other address, and names it in every answer', async () => {
