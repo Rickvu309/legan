@@ -151,6 +151,8 @@
 .tst-include { display: grid; gap: var(--space-1); }
 .tst-include > label { display: flex; align-items: center; gap: var(--space-2); justify-self: start; }
 
+.tst-ran { display: grid; gap: var(--space-2); }
+
 .tst-attach { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .tst-waiting { display: flex; flex-wrap: wrap; gap: var(--space-1-5); flex-basis: 100%; margin: 0; padding: 0; list-style: none; }
 .tst-waiting > li { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; padding-inline-start: var(--space-2); border-radius: var(--r-md); font-size: var(--text-sm); background: var(--hover-row); }

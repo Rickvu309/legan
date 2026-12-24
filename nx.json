@@ -70,6 +70,7 @@
       "{workspaceRoot}/server/src/modules/factory/fix.ts",
       "{workspaceRoot}/server/src/modules/factory/lasting.ts",
       "{workspaceRoot}/server/src/modules/factory/namedFiles.ts",
+      "{workspaceRoot}/server/src/modules/factory/standing.ts",
       "{workspaceRoot}/server/src/modules/runs/testing/saved-routes.json",
       "{workspaceRoot}/server/src/modules/workspace/countedAs.ts",
       "{workspaceRoot}/server/src/modules/workspace/privateIssues.json",
