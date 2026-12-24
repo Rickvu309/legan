@@ -8,4 +8,4 @@ dependencies:
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 13
-owns_tables: [machines_pairing_codes, machines_computers, machines_pair_failures, machines_accounts, machines_grants, machines_workspaces, machines_hubs, machines_hub_joins]
+owns_tables: [machines_pairing_codes, machines_computers, machines_pair_failures, machines_accounts, machines_grants, machines_workspaces, machines_hubs, machines_hub_joins, machines_hub_usage]

@@ -818,6 +818,7 @@ export type Store = {
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean }): Promise<boolean>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -1151,8 +1152,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
 
+  async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id'> & { inputs: RunFile[] | null }>("select id, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n", [accountId, sessionId, last, afresh])
+    return rows
+  }
+
   async function sessionContext(accountId: AccountId, input: QueueInput) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id'> & { inputs: RunFile[] | null }>('select id, sources, project_id, factory, mode, state, note, issue_id, document_id, case when mode is null then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 order by n', [accountId, input.sessionId])
+    const rows = await runsBefore(accountId, input.sessionId)
     const earlier = rows.flatMap(row => row.sources).filter(id => id !== input.issueId && id !== input.documentId)
     const last = input.previous ? rows.find(row => row.id === input.previous) : rows.at(-1)
     const factory = input.factory ?? last?.factory ?? null
@@ -1231,9 +1237,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return marked.includes(true)
   }
 
-  async function markedOf(accountId: AccountId, { read, own, asked, before, projectFiles }: { read: readonly WorkspaceRecord[]; own: unknown; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[] }): Promise<{ outside: boolean; projectFiles: Set<string> }> {
+  async function markedOf(accountId: AccountId, { read, own, asked, before, projectFiles }: { read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[] }): Promise<{ outside: boolean; projectFiles: Set<string> }> {
     const held = before.flatMap(run => run.inputs ?? [])
-    const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(typeof own === 'string' ? own : []))]
+    const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(own.filter(id => typeof id === 'string')))]
     const [origins, given, older] = await Promise.all([
       originsOf(accountId, [...asked, ...held, ...projectFiles]),
       Promise.all(documents.map(id => records.get(accountId, 'documents', id))),
@@ -1244,6 +1250,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       || before.some(run => run.mode === 'outside')
       || [asked, held].some(files => files.some(file => isOutsideFile(file, files, origins, inProject)))
     return { outside, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)) }
+  }
+
+  async function wroteOutside(accountId: AccountId, runId: RunId, { afresh = false }: { afresh?: boolean } = {}): Promise<boolean> {
+    const run = await find(accountId, runId)
+    if (!run) return true
+    if (run.mode && !(afresh && run.mode === 'work')) return run.mode !== 'work'
+    const earlier = await runsBefore(accountId, run.session_id, { last: runId, afresh })
+    const issue = run.issue_id ? await records.get(accountId, 'issues', run.issue_id) : null
+    const projectId = (typeof issue?.data?.['project'] === 'string' ? issue.data['project'] : null) ?? run.project_id
+    const project = projectId ? await records.get(accountId, 'projects', projectId) : null
+    const { projectFiles } = readContext(project ? [project] : [], { issueId: null, documentId: null, projectId, sourceIds: [] })
+    return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles })).outside
   }
 
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
@@ -1271,7 +1289,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const asked = [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
     const given = new Set(asked.map(f => f.path))
     const issue = read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data
-    const marked = await markedOf(accountId, { read, own: issue?.['document'], asked, before: earlier, projectFiles: context.projectFiles })
+    const talk = chat || !earlier.length ? null : (await records.get<string>(accountId, SESSIONS_COLLECTION, input.sessionId))?.data
+    const conversation = [talk?.['document'], ...(Array.isArray(talk?.['documents']) ? talk['documents'] : [])]
+    const marked = await markedOf(accountId, { read, own: [issue?.['document'], ...conversation], asked, before: earlier, projectFiles: context.projectFiles })
     const reach = reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed: !!issue?.['web'] })
     const held = heldReach(reach)
     const leftOut = held.projectFiles === 'all' ? [] : context.projectFiles.filter(f => marked.projectFiles.has(f.fileId))
@@ -2093,6 +2113,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const row = await find(accountId, runId)
       return row ? view(row) : null
     },
+    wroteOutside,
     holdRunning,
     unfinished,
     stop,

@@ -7,7 +7,8 @@ import { onGitHub } from '../kit/repository.ts'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
 import { UNFINISHED, type ReviewState } from './useReview.ts'
-import { evidenceShort, gapWords, verdictShort } from './words.ts'
+import { checksOf } from '../gaps.ts'
+import { evidenceShort, gapWords, plural, verdictShort } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
@@ -124,8 +125,28 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
   )
 }
 
-export function Decision({ review, leave }: { review: ReviewState; leave: () => void }) {
-  const { order, attempt, newer, later, overtaken, decided, judging, draft, openGaps, primary, problem, press, accept, request } = review
+function Measured({ review, showChecks }: { review: ReviewState; showChecks: () => void }) {
+  const { attempt, openGaps } = review
+  const checks = checksOf(attempt)
+  const issues = evidenceShort(openGaps.filter(({ kind }) => kind === 'check' || kind === 'check_doubt' || kind === 'checks' || kind === 'evidence'))
+  const weak = evidenceShort(openGaps.filter(({ kind }) => kind === 'weak_tests'))
+  const other = evidenceShort(openGaps.filter(({ kind }) => kind === 'changes' || kind === 'unseen' || kind === 'redacted'))
+  const failed = checks.some(({ status }) => status === 'failed' || status === 'timed_out')
+  const tone = failed ? 'fac-rv-open' : issues ? 'fac-rv-hinted' : undefined
+  return (
+    <>
+      <Button kind="ghost" size="sm" className="fac-rv-measured" onClick={showChecks}>
+        <Icon name={failed ? 'xCircle' : issues ? 'alert' : 'check'} className={tone ?? 'fac-rv-pass'} />
+        <span className={tone}>{issues || `${plural(checks.length, 'check', 'checks')} passed on ${attempt.target.machineName}`}</span>
+      </Button>
+      {weak && <p className="fac-rv-hinted">{weak}</p>}
+      {other && <p className="fac-rv-open">{other}</p>}
+    </>
+  )
+}
+
+export function Decision({ review, leave, showChecks }: { review: ReviewState; leave: () => void; showChecks: () => void }) {
+  const { order, attempt, newer, later, overtaken, decided, judging, draft, primary, problem, press, accept, request } = review
   if (newer) {
     return (
       <div className="fac-rv-decided">
@@ -143,13 +164,12 @@ export function Decision({ review, leave }: { review: ReviewState; leave: () => 
   )
   if (draft.step === 'changes') return <RequestStep review={review} />
   if (draft.step === 'accept') return <AcceptStep review={review} />
-  const open = evidenceShort(openGaps)
   return (
     <div className="fac-rv-decide">
       {later && <p className="fac-rv-hint">{later}</p>}
       <div aria-live="polite">
         <p className="fac-rv-state">{verdictShort(attempt.criteria, draft.verdicts)}</p>
-        {open && <p className="fac-rv-open">{open}</p>}
+        <Measured review={review} showChecks={showChecks} />
       </div>
       <Problem text={problem} />
       <div className="fac-rv-acts">
