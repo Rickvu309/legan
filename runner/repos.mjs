@@ -15,6 +15,8 @@ const PART = /^[\w~][\w.~-]*$/
 const MAX_KEY = 200
 const MAX_CHECKS = 10
 const MAX_COMMAND = 500
+const MAX_TESTS = 10
+const MAX_PATTERN = 200
 const REMOTE_MS = 20000
 
 const USAGE = `Usage:
@@ -22,6 +24,7 @@ const USAGE = `Usage:
       --install "<command>"             run this before the agent starts, with the internet
       --check "<command>"               run this after each build, without the internet
       --online-check "<command>"        run this after each build, with the internet
+      --tests "<pattern>"               files that hold tests, such as "checks/**", beside the usual names
       --tools <folder>                  let builds read this folder, for a tool they need
       --name <name>
   legan repo remove <folder or name>    stop letting it
@@ -111,8 +114,8 @@ async function problemOf(repo) {
   }
 }
 
-const shownRepo = ({ key, name, defaultBranch, host, install, checks }) => ({
-  key, name, defaultBranch, host, ...(install && { install: redact(install) }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })),
+const shownRepo = ({ key, name, defaultBranch, host, install, checks, tests }) => ({
+  key, name, defaultBranch, host, ...(install && { install: redact(install) }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })), ...(tests?.length && { tests }),
 })
 
 export const savedRepos = home => home.readRepos().map(shownRepo)
@@ -143,7 +146,7 @@ function toolsOf(folders) {
   })
 }
 
-async function add(home, target, { asked, install, name, tools }, print) {
+async function add(home, target, { asked, install, name, tests, tools }, print) {
   const known = home.readRepos()
   const folder = existsSync(resolve(target)) ? target : known.find(({ key }) => key === target)?.path ?? target
   const wanted = new Map(asked.map(({ command, online }) => [command.trim(), online]))
@@ -151,13 +154,16 @@ async function add(home, target, { asked, install, name, tools }, print) {
   if (commands.some(command => !command || !oneLine(command))) throw new Error(`A check is one command on one line, at most ${MAX_COMMAND} characters.`)
   if (commands.length > MAX_CHECKS) throw new Error(`A repository can have at most ${MAX_CHECKS} checks.`)
   if (install !== undefined && !oneLine(install.trim())) throw new Error(`The install command is one command on one line, at most ${MAX_COMMAND} characters.`)
+  const patterns = tests?.map(pattern => pattern.trim()).filter(Boolean)
+  if (patterns && (patterns.length > MAX_TESTS || patterns.some(pattern => pattern.length > MAX_PATTERN || /[\p{Cc}]/u.test(pattern)))) throw new Error(`A repository can have at most ${MAX_TESTS} test patterns, each on one line and at most ${MAX_PATTERN} characters.`)
   const found = await inspect(folder)
   const before = known.find(({ key }) => key === found.key)
   const opened = tools ? toolsOf(tools) : before?.tools ?? []
   const installs = install === undefined ? before?.install : install.trim()
+  const testing = patterns ?? before?.tests ?? []
   const repo = {
     ...found, name: name?.trim().slice(0, 100) || before?.name || found.key.split('/').at(-1),
-    checks: commands.map(command => checkOf({ command, online: wanted.get(command) })), ...(installs && { install: installs }), ...(opened.length && { tools: opened }),
+    checks: commands.map(command => checkOf({ command, online: wanted.get(command) })), ...(installs && { install: installs }), ...(testing.length && { tests: testing }), ...(opened.length && { tools: opened }),
   }
   const others = known.filter(({ key }) => key !== repo.key)
   home.writeRepos([...others, repo].sort((a, b) => a.key.localeCompare(b.key)))
@@ -185,11 +191,12 @@ async function list(home, print) {
   const repos = home.readRepos()
   if (!repos.length) print(`Legan can’t build in any repository on this computer. Add one with: ${leganHere()} repo add <folder>`)
   const problems = await Promise.all(repos.map(problemOf))
-  for (const [index, { key, path, install, checks, tools = [] }] of repos.entries()) {
+  for (const [index, { key, path, install, checks, tests = [], tools = [] }] of repos.entries()) {
     print(`${key} in ${path.replace(homedir(), '~')}`)
     if (problems[index]) print(`  Not usable: ${problems[index]}`)
     if (install) print(`  Installs with ${install}  (with the internet)`)
     for (const line of checks.length ? checkLines(checks) : ['  no checks']) print(line)
+    if (tests.length) print(`  Test files also match ${tests.join(', ')}`)
     if (tools.length) print(`  Builds can also read ${tools.map(folder => folder.replace(homedir(), '~')).join(', ')}`)
   }
   return 0
@@ -198,7 +205,7 @@ async function list(home, print) {
 export async function repo(home, argv, print) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { install: { type: 'string' }, check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, name: { type: 'string' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { install: { type: 'string' }, check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tests: { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, name: { type: 'string' } } })
   } catch {
     print(usage(USAGE))
     return 64
