@@ -8,6 +8,7 @@ import { lockRawFile, RAW_MAIL_FOLDER, SETTLED_TOPIC, WAITING_TOPIC } from './st
 
 const DAY_MS = 24 * 60 * 60_000
 const EVERY_MS = 60 * 60_000
+const COPY_WAIT_MS = 60_000
 const BATCH = 100
 
 const EXPIRED = "text_deleted_at is null and received_at < $1 and (received_at < $2 or status = 'held') and status <> 'accepted'"
@@ -109,10 +110,17 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
   return deleted
 }
 
-export function startDeleting(platform: Platform): void {
+export function startDeleting(platform: Platform, firstCopy: Promise<void>, waitMs: number = COPY_WAIT_MS): void {
   const run = () => deleteOldText(platform).catch((error: unknown) => platform.log.warn('channels.delete_failed', { error }))
-  platform.every(EVERY_MS, run)
-  setImmediate(() => {
+  const first = () => {
     if (!platform.shutdown.aborted) void run()
-  })
+  }
+  platform.every(EVERY_MS, run)
+  const waited = setTimeout(first, waitMs)
+  waited.unref()
+  const ended = () => {
+    clearTimeout(waited)
+    first()
+  }
+  firstCopy.then(ended, ended)
 }
