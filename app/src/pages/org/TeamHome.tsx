@@ -6,6 +6,7 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { Health, useProjects } from '../workspace/common.tsx'
 import { HomePage } from '../workspace/home/HomePage.tsx'
 import { HomeSection } from '../workspace/home/Section.tsx'
@@ -141,7 +142,8 @@ export function TeamHome({ params, path, query }: TeamHomeProps) {
   const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
   const settings = useStore(s => s.settings.features?.automations)
   const me = useMe()
-  if (!team) return (
+  const wait = useWait(params.id, !!team)
+  if (!team) return wait ?? (
     <Panel title={<Crumbs items={[{ label: 'Teams', to: '/teams' }, { label: 'Not found' }]} />}>
       <EmptyState title="Team not found" text="It may have been deleted.">
         <Button kind="primary" href={hrefTo('/teams')}>Back to Teams</Button>

@@ -14,6 +14,7 @@ import { navigate, useRoute, hrefTo } from '../../lib/router.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign } from '../assist/access.ts'
 import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
@@ -69,7 +70,8 @@ const FOLLOW = available('members')
 
 export function IssuePage({ params, actions: headerActions, as }: IssuePageProps) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
-  if (!issue) return <IssueNotFound id={params.id as string} as={as} />
+  const wait = useWait(params.id, !!issue, as)
+  if (!issue) return wait ?? <IssueNotFound id={params.id as string} as={as} />
   return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} />
 }
 
