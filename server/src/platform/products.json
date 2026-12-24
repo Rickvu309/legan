@@ -4,6 +4,13 @@
     "BOT_THREAD": false,
     "HUB": false
   },
+  "steps": [
+    { "who": "You", "text": "ask: in the app, by email or by Telegram." },
+    { "who": "{task} or {factory}", "text": "holds the work: the request, the files and the result." },
+    { "who": "{router}", "text": "sends the work to a computer where the AI you chose is ready." },
+    { "who": "Claude Code or Codex", "text": "does the work on that computer." },
+    { "who": "{bot}", "text": "tells you when the work is done, or when it needs you." }
+  ],
   "products": [
     {
       "key": "task",

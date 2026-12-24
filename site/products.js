@@ -86,6 +86,29 @@ export const PRODUCTS = [
   }
 ]
 
+export const STEPS = [
+  {
+    "who": "You",
+    "text": "ask: in the app, by email or by Telegram."
+  },
+  {
+    "who": "Task or Factory",
+    "text": "holds the work: the request, the files and the result."
+  },
+  {
+    "who": "Legan",
+    "text": "sends the work to a computer where the AI you chose is ready."
+  },
+  {
+    "who": "Claude Code or Codex",
+    "text": "does the work on that computer."
+  },
+  {
+    "who": "Legan",
+    "text": "tells you when the work is done, or when it needs you."
+  }
+]
+
 export const lineOf = (product, on = ON_FOR_EVERYONE) => (product.fullLine && on[product.setting] ? product.fullLine : product.line)
 
 export const linkOf = product => (product.open ? product.address : null)
