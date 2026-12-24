@@ -16,7 +16,7 @@ type ServerOrigin = `server:${string}`
 
 export type Origin = 'browser' | ServerOrigin
 
-type MutationKey<C extends string> = { mutationId: string; collection: C; id: string; baseRev?: number }
+type MutationKey<C extends string> = { mutationId: string; collection: C; id: string; baseRev?: number; from?: Record<string, unknown> }
 
 export type Mutation<C extends string = string> = MutationKey<C> & (
   | { op: 'put'; data?: DataOf<C> }

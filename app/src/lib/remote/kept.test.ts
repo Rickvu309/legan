@@ -30,7 +30,12 @@ function makeServer() {
     const row = rows.get(k)
     if (m.baseRev !== undefined && m.baseRev !== (row?.rev ?? 0)) return { status: 'conflict', record: record(m) }
     if (m.op === 'patch' && (!row || row.deleted)) return { status: 'refused', reason: row ? 'deleted' : 'not_found' }
-    const data = m.op === 'patch' ? { ...row!.data, ...m.data } : m.op === 'put' ? { ...m.data } : {}
+    const data: Data = m.op === 'patch' ? { ...row!.data, ...m.data } : m.op === 'put' ? { ...m.data } : {}
+    if (row && !row.deleted && m.op !== 'delete') for (const [f, from] of Object.entries(m.from ?? {})) {
+      const [now, next] = [row.data[f] ?? null, m.data[f] ?? null].map(x => JSON.stringify(x))
+      if (next === JSON.stringify(from)) data[f] = row.data[f]
+      else if (now !== JSON.stringify(from) && now !== next) return { status: 'conflict', record: record(m) }
+    }
     rows.set(k, { data: copy(data), rev: (row?.rev ?? 0) + 1, deleted: m.op === 'delete' })
     log.push({ id: m.mutationId, k, data: copy(m.data ?? {}) })
     return { status: 'applied', seq: ++seq, record: record(m)! }
@@ -735,4 +740,103 @@ test('a kept batch the server turns down as a whole is said, not dropped', async
   const next = await openPage(server, browser, { status: 413 })
   await turn(30)
   assert.deepEqual(next.questions().map(q => [q.kind, q.mine]), [['refused', { title: 'Mine' }]])
+})
+
+const theirsWins = { title: 'Theirs', status: 'canceled', name: 'Their name' }
+
+test('a first request that arrives after a newer value and before the page is open again changes nothing, and the person is asked', async () => {
+  for (const [key, id, field, mine] of [['issues', 'ISS-1', 'title', 'Mine'], ['issues', 'ISS-1', 'status', 'done'], ['projects', 'p-1', 'name', 'Mine'], ['projects', 'p-1', 'status', 'done'], ['documents', 'd-1', 'title', 'Mine']] as const) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const first = await openPage(server, browser)
+    first.net.fates.push('cut')
+    first.change(key, id, { [field]: mine })
+    await turn()
+    first.close()
+    server.theirs(key, id, { [field]: theirsWins[field] })
+    first.late[0]!()
+    const label = `${key} ${field}`
+    assert.deepEqual([label, server.get(key, id)?.[field]], [label, theirsWins[field]])
+    const next = await openPage(server, browser)
+    await turn(30)
+    assert.deepEqual([label, server.get(key, id)?.[field], next.find(key, id)?.[field], next.questions().map(q => [q.kind, q.mine, q.theirs?.[field]])], [label, theirsWins[field], theirsWins[field], [['changed', { [field]: mine }, theirsWins[field]]]])
+  }
+})
+
+test('a first request that arrives late still goes through when only another field changed, or somebody set the same value', async () => {
+  for (const theirs of [{ priority: 'high' }, { status: 'done' }, { title: 'Mine' }]) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const first = await openPage(server, browser)
+    first.net.fates.push('cut')
+    first.change('issues', 'ISS-1', { title: 'Mine' })
+    await turn()
+    first.close()
+    server.theirs('issues', 'ISS-1', theirs)
+    first.late[0]!()
+    assert.deepEqual(server.get('issues', 'ISS-1'), { id: 'ISS-1', status: 'backlog', team: 't', title: 'Mine', ...theirs })
+    const next = await openPage(server, browser)
+    await turn(30)
+    assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], next.questions(), next.client.pendingCount()], ['Mine', [], 0])
+  }
+})
+
+test('on an open page, a title turned down for a newer one is asked about once, with the last title typed', async () => {
+  for (const typed of [['Mine'], ['M', 'Mi', 'Mine']]) for (const use of [false, true]) {
+    const server = seeded()
+    const page = await openPage(server, makeBrowser())
+    server.theirs('issues', 'ISS-1', { title: 'Theirs' })
+    for (const title of typed) page.change('issues', 'ISS-1', { title })
+    await turn(30)
+    assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], page.find('issues', 'ISS-1')?.['title'], page.questions().map(q => [q.kind, q.mine, q.theirs?.['title']])], ['Theirs', 'Theirs', [['changed', { title: 'Mine' }, 'Theirs']]])
+    page.answer(page.questions()[0]!.id, use)
+    await turn(30)
+    assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], page.questions(), page.client.pendingCount()], [use ? 'Mine' : 'Theirs', [], 0])
+  }
+})
+
+test('typing fast raises no question, however the requests are answered', async () => {
+  for (const fates of [[], ['landed, 503'], ['landed, 503', 'landed, 503'], ['answered', 'landed, 503']] as Fate[][]) {
+    const server = seeded()
+    const page = await openPage(server, makeBrowser())
+    page.net.fates.push(...fates)
+    const titles = Array.from({ length: 12 }, (_, i) => 'Mine typed'.slice(0, i + 1) + i)
+    for (const [i, title] of titles.entries()) {
+      page.change('issues', 'ISS-1', { title })
+      if (i % 3 === 0) page.change('issues', 'ISS-1', { status: `s${i}` })
+      if (i === 5) server.theirs('issues', 'ISS-1', { priority: 'high' })
+      if (i % 4 === 0) await turn(1)
+    }
+    await turn(60)
+    assert.deepEqual([server.get('issues', 'ISS-1'), page.questions(), page.client.pendingCount()], [{ id: 'ISS-1', team: 't', title: titles.at(-1), status: 's9', priority: 'high' }, [], 0])
+  }
+})
+
+test('a title turned down before the keeping code has loaded stays unsaved on screen and is asked about once it has', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser(), { restore: false })
+  server.theirs('issues', 'ISS-1', { title: 'Theirs' })
+  page.change('issues', 'ISS-1', { title: 'Mine' })
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], page.find('issues', 'ISS-1')?.['title'], page.client.pendingCount(), page.client.busy()], ['Theirs', 'Mine', 1, false])
+  await page.keep()
+  await turn(30)
+  assert.deepEqual([page.find('issues', 'ISS-1')?.['title'], page.client.pendingCount(), page.questions().map(q => q.mine)], ['Theirs', 0, [{ title: 'Mine' }]])
+})
+
+test('an edit that clears another field never puts back an older title, and its own new status is asked about', async () => {
+  const server = seeded()
+  server.theirs('issues', 'ISS-1', { due: 'Friday' })
+  const page = await openPage(server, makeBrowser())
+  server.theirs('issues', 'ISS-1', { title: 'Theirs' })
+  page.change('issues', 'ISS-1', { due: undefined })
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], server.get('issues', 'ISS-1')?.['due'], page.find('issues', 'ISS-1')?.['title'], page.questions()], ['Theirs', undefined, 'Theirs', []])
+  server.theirs('issues', 'ISS-1', { status: 'canceled', due: 'Monday' })
+  page.hear('issues', 'ISS-1')
+  await turn()
+  server.theirs('issues', 'ISS-1', { status: 'todo' })
+  page.change('issues', 'ISS-1', { status: 'done', due: undefined })
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['status'], server.get('issues', 'ISS-1')?.['due'], page.questions().map(q => [q.mine, q.theirs?.['status']])], ['todo', undefined, [[{ status: 'done' }, 'todo']]])
 })

@@ -108,5 +108,11 @@ export const STRICT: Partial<Record<string, readonly string[]>> = {
   documents: ['body', 'slides', 'design'],
 }
 
+export const ASKED: Partial<Record<string, readonly string[]>> = {
+  issues: ['title', 'status'],
+  projects: ['name', 'status'],
+  documents: ['title', 'status'],
+}
+
 export const VALUES = 'storeValues'
 export const ORDER = 'storeOrder'
