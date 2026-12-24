@@ -88,7 +88,12 @@ test('without a source the arguments are, byte for byte, what they were', t => {
   assert.deepEqual(buildEnv('claude', { ANTHROPIC_AUTH_TOKEN: 'own' }).ANTHROPIC_AUTH_TOKEN, 'own')
 })
 
-test('the key stands only in a private file, which every command of an agent is denied', UNIX, t => {
+test('the key stands only in a private file, and every command of an agent is denied that file and the variables of the source', UNIX, t => {
+  for (const name of ['ANTHROPIC_BASE_URL', ...OUTRANKS_A_KEY].filter(name => name in process.env)) {
+    const value = process.env[name]
+    delete process.env[name]
+    t.after(() => { process.env[name] = value })
+  }
   const sources = join(place(t), 'sources')
   const opened = openSource({ address: 'https://models.example/v1/', key: KEY }, { sources, managed: null })
   for (const commands of [false, true]) {
@@ -100,7 +105,10 @@ test('the key stands only in a private file, which every command of an agent is 
     assert.ok(!text.includes(KEY), 'the settings name a file and hold no key')
     assert.equal(written.disableAllHooks, true)
     assert.equal(written.env.ANTHROPIC_BASE_URL, 'https://models.example/v1')
-    if (commands) assert.ok(written.sandbox.credentials.files.some(({ path, mode }) => path.endsWith('/.legan/sources') && mode === 'deny'))
+    if (!commands) continue
+    assert.ok(written.sandbox.credentials.files.some(({ path, mode }) => path.endsWith('/.legan/sources') && mode === 'deny'))
+    const closed = written.sandbox.credentials.envVars
+    assert.deepEqual(Object.keys(written.env).filter(name => closed.filter(one => one.name === name && one.mode === 'deny').length !== 1), [], 'a command sees no variable that the source sets')
   }
   const [run] = readdirSync(sources)
   assert.equal(statSync(sources).mode & 0o777, 0o700)

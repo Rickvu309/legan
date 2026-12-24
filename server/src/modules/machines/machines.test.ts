@@ -766,6 +766,8 @@ test('a poll keeps the repositories, whether commands can run, and the proxy, an
   assert.deepEqual((await details({ repos: [{ ...REPO, install: 'npm ci' }] }))[0], [{ ...REPO, install: 'npm ci' }])
   assert.deepEqual((await details({ repos: [{ ...REPO, tests: ['checks/**'] }] }))[0], [{ ...REPO, tests: ['checks/**'] }])
   for (const tests of [[], 'checks/**', ['x'.repeat(201)]]) assert.deepEqual((await details({ repos: [{ ...REPO, tests }] }))[0], [REPO])
+  assert.deepEqual((await details({ repos: [{ ...REPO, env: ['DATABASE_HOST'] }] }))[0], [{ ...REPO, env: ['DATABASE_HOST'] }])
+  for (const env of [[], ['A=b'], 'A']) assert.deepEqual((await details({ repos: [{ ...REPO, env }] }))[0], [REPO], 'variable names Legan can’t read are left out, and the repository stays')
   for (const install of ['', 7, 'x'.repeat(501)]) assert.deepEqual((await details({ repos: [{ ...REPO, install }] }))[0], [REPO], 'an install command Legan can’t read is left out, and the repository stays')
   assert.deepEqual(await details({}), [null, null, null])
 })

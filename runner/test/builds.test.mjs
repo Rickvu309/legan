@@ -6,7 +6,7 @@ import { buildArgs, buildEnv, buildProblem } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
-import { linuxFix } from '../sandbox.mjs'
+import { contained, linuxFix } from '../sandbox.mjs'
 import { parseChanges } from '../work.mjs'
 import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
@@ -554,6 +554,37 @@ test('the arguments hold Claude Code to its folder and leave the person’s own 
 
   assert.equal((await buildProblem({ agent: 'claude', version: '2.1.340', commands: false })).reason, 'agent_outdated')
   assert.equal((await buildProblem({ agent: 'codex', version: '0.177.3', commands: false })).reason, 'sandbox_unavailable')
+})
+
+test('commands and checks see the variables on Legan’s list and the ones the owner named, and no others', UNIX, async t => {
+  const planted = { JAVA_HOME: '/opt/java', LC_ALL: 'C.UTF-8', SHOP_HOST: 'db.test', SHOP_REGION: 'eu', SHOP_TOKEN: 'planted', 'BASH_FUNC_x%%': '() { :; }' }
+  const before = { ...process.env }
+  t.after(() => { for (const name of Object.keys(planted)) if (Object.hasOwn(before, name)) process.env[name] = before[name]; else delete process.env[name] })
+  Object.assign(process.env, planted)
+  const seen = env => Object.keys(planted).filter(name => name in env)
+  const open = ['JAVA_HOME', 'LC_ALL', 'SHOP_HOST']
+
+  const places = []
+  const b = await builder(t, { install: 'true', checks: ['true'], sandbox: { ...plainly, contained: (command, place) => { places.push(place); return plainly.contained(command, place) } } })
+  b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, env: ['SHOP_HOST'] })))
+  const task = b.order(`fs.writeFileSync(${JSON.stringify(join(b.dir, 'args.json'))}, JSON.stringify(process.argv)); fs.writeFileSync(${JSON.stringify(join(b.dir, 'env.json'))}, JSON.stringify(process.env)); ${FIX}`)
+  const done = await b.last(task)
+  assert.equal(done.type, 'done', done.error)
+  assert.deepEqual(places.filter(({ online }) => online !== undefined).map(({ names, online }) => [names, online]), [[['SHOP_HOST'], true], [['SHOP_HOST'], false]])
+  const place = { folder: b.dir, temp: b.dir, ownHome: b.dir }
+  for (const online of [true, false]) assert.deepEqual(seen(contained('true', { ...place, online, names: ['SHOP_HOST'] }).env), open)
+  assert.deepEqual(seen(contained('true', place).env), ['JAVA_HOME', 'LC_ALL'])
+
+  const kept = name => JSON.parse(readFileSync(join(b.dir, name), 'utf8'))
+  const args = kept('args.json')
+  const hidden = JSON.parse(args[args.indexOf('--settings') + 1]).sandbox.credentials.envVars.map(({ name }) => name)
+  assert.deepEqual(['JAVA_HOME', 'LC_ALL', 'SHOP_HOST', 'SHOP_REGION', 'SHOP_TOKEN', 'PATH', 'HOME'].filter(name => hidden.includes(name)), ['SHOP_REGION', 'SHOP_TOKEN'])
+  assert.deepEqual(Object.keys(kept('env.json')).filter(name => name.startsWith('CLAUDE_') && !hidden.includes(name)), [], 'what Legan adds for the agent is not for its commands')
+  assert.ok(!hidden.some(name => name.includes('%')) && !('BASH_FUNC_x%%' in kept('env.json')))
+
+  const codex = buildArgs({ agent: 'codex', model: null, commands: true, names: ['SHOP_HOST'] })
+  const only = JSON.parse(codex.find(arg => arg.startsWith('shell_environment_policy.include_only=')).split('=')[1])
+  assert.deepEqual(Object.keys(planted).filter(name => only.includes(name)), open)
 })
 
 test('a build needs a sign-in that works without the person’s own settings, and says so before anything is installed', UNIX, async t => {

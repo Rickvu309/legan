@@ -47,6 +47,7 @@
       "host": "Its address on the Git server",
       "install": "its install command",
       "tests": "the patterns for test files",
+      "env": "the names of the variables you added with `--env`, never their values",
       "checks": "the name and command of each check",
       "problem": "any problem the runner found with it"
     }

@@ -25,7 +25,8 @@ const server = createServer((req, res) => { reached.push(req.url); res.end(words
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const { port } = server.address()
 
-process.env.PLANTED_TOKEN = words
+process.env.PLANTED_TOKEN = process.env.PLANTED_PLAIN = words
+process.env.NAMED_PLAIN = 'named-words'
 process.env.HTTP_PROXY = process.env.http_proxy = process.env.ALL_PROXY = `http://127.0.0.1:${port}`
 const madeBin = !existsSync(inHome('.local/bin'))
 for (const folder of ['code', 'tmp', 'home', 'own', 'own/objects', 'store']) mkdirSync(at(folder))
@@ -38,7 +39,7 @@ writeFileSync(at('store/one'), words)
 if (mac) spawnSync('pbcopy', { input: words })
 const sleeper = spawnSync('/bin/sh', ['-c', 'sleep 600 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).stdout.trim()
 
-const place = { folder: at('code'), temp: at('tmp'), ownHome: at('home'), reads: [at('own/objects'), inHome('.local/bin')], hidden: [] }
+const place = { folder: at('code'), temp: at('tmp'), ownHome: at('home'), reads: [at('own/objects'), inHome('.local/bin')], hidden: [], names: ['NAMED_PLAIN'] }
 const never = new AbortController().signal
 const attempt = (command, online = false) => capture(contained(command, { ...place, online }), { timeout: 60000, signal: never })
 const show = path => `cat '${path}'`

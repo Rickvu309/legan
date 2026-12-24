@@ -245,7 +245,7 @@ function onlineNote(repo, command) {
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
-async function talk({ agent, model, prompt, place, base, reads, packages, signal, runAgent, agentEnded, limited, emit, limitMs }) {
+async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, runAgent, agentEnded, limited, emit, limitMs }) {
   const { name, parser } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [] })
   const limit = AbortSignal.timeout(limitMs)
@@ -258,7 +258,7 @@ async function talk({ agent, model, prompt, place, base, reads, packages, signal
   const tooLong = () => new WorkError('timed_out', `${name} was still working after ${Math.round(limitMs / 60000)} minutes, so Legan stopped it. What it wrote is kept on this computer.`)
   let ended
   try {
-    ended = await runAgent({ agent, model, prompt, cwd: place.code, base, reads, packages, temp: place.temp, signal: AbortSignal.any([signal, limit]), onLine, onStderr: () => {} })
+    ended = await runAgent({ agent, model, prompt, cwd: place.code, base, reads, names, packages, temp: place.temp, signal: AbortSignal.any([signal, limit]), onLine, onStderr: () => {} })
   } catch (error) {
     signal.throwIfAborted()
     if (limit.aborted) throw tooLong()
@@ -308,14 +308,14 @@ function cleaner({ dir, code }, secrets) {
   return text => paths.reduce((clean, [path, short]) => clean.replaceAll(path, short), redact(text, secrets))
 }
 
-const sandboxOf = ({ code, temp, ownHome, reads }, home, online) => ({ folder: code, temp, ownHome, reads, hidden: [home.home], online })
+const sandboxOf = ({ code, temp, ownHome, reads }, { home, repo }, online) => ({ folder: code, temp, ownHome, reads, hidden: [home.home], names: repo.env, online })
 
 const shownEnd = text => text.length <= MAX_SHOWN ? text : `…${text.slice(-MAX_SHOWN).replace(/^[^\n]*\n/, '\n').replace(/^[\uDC00-\uDFFF]/, '')}`
 
 async function install(commit, place, kept, context) {
-  const { repo, home, signal, checkMs, contained, secrets = [] } = context
+  const { repo, signal, checkMs, contained, secrets = [] } = context
   const log = join(place.dir, 'out/install.log')
-  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => runCheck(contained(repo.install, sandboxOf(place, home, true)), { log, timeout: checkMs, signal, clean: cleaner(place, secrets), say: context.log }), passed)
+  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => runCheck(contained(repo.install, sandboxOf(place, context, true)), { log, timeout: checkMs, signal, clean: cleaner(place, secrets), say: context.log }), passed)
   signal.throwIfAborted()
   if (status !== 'passed') {
     const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
@@ -366,7 +366,7 @@ export async function build(job, context) {
 
     onAgent()
     place.used = true
-    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs })
+    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs })
     const cost = costOf(outcome)
     const question = questionOf(outcome.text)
     if (question) return { type: 'question', text: question, ...cost }
@@ -409,7 +409,7 @@ const NO_PACKAGES = 'The packages installed for this work order are no longer on
 const THE_BUILD = { log: 'check', labelOf: name => `Running ${name}`, okOf: passed }
 
 export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, once = false, count = context.repo.checks.length } = THE_BUILD) {
-  const { home, repo, signal, secrets = [], checkMs, contained } = context
+  const { repo, signal, secrets = [], checkMs, contained } = context
   const asked = repo.checks.slice(0, count)
   if (!asked.length) return []
   if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
@@ -424,7 +424,7 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
     if (timeout <= 0) throw new Error(TOO_LONG)
     if (index) await place.putBack(commit, { ignored: false })
     const log = join(place.dir, `out/${prefix}-${index + 1}.log`)
-    const { needs, unsaved, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => runCheck(contained(command, sandboxOf(place, home, online)), { log, timeout, signal, clean: cleaner(place, secrets), say: context.log }), okOf)
+    const { needs, unsaved, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => runCheck(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, clean: cleaner(place, secrets), say: context.log }), okOf)
     signal.throwIfAborted()
     if (outcome.status === 'timed_out' && timeout < checkMs) throw new Error(TOO_LONG)
     left -= outcome.durationMs ?? 0

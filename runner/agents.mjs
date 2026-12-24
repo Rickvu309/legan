@@ -7,7 +7,8 @@ import { createInterface } from 'node:readline'
 import { ANYWHERE } from './command.mjs'
 import { ownEnv } from './git.mjs'
 import { endTree, launch, resolveCommand } from './launch.mjs'
-import { installOf, secretFiles, secretNames } from './reach.mjs'
+import { closedNames, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
+import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { createStreamParser } from './stream-json.mjs'
@@ -164,7 +165,7 @@ export async function buildProblem({ agent, version, commands, command, scratch,
 
 const NO_SITES = ['WebFetch(domain:*)']
 
-function claudeSettings(commands, reads, alsoDeny) {
+function claudeSettings(commands, reads, alsoDeny, names, alsoClosed) {
   return {
     disableAllHooks: true,
     permissions: inFolder([], [...NO_SITES, ...alsoDeny]),
@@ -176,7 +177,7 @@ function claudeSettings(commands, reads, alsoDeny) {
         credentials: {
           preset: 'standard',
           files: secretFiles().map(path => ({ path, mode: 'deny' })),
-          envVars: secretNames().map(name => ({ name, mode: 'deny' })),
+          envVars: [...new Set([...closedNames(names, buildEnv('claude')), ...alsoClosed])].map(name => ({ name, mode: 'deny' })),
         },
         network: { strictAllowlist: true, allowAllUnixSockets: false },
       },
@@ -192,7 +193,7 @@ function codexProfile(name, reads, own) {
   return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
 
-const PACKAGE_HOMES = {
+export const PACKAGE_HOMES = {
   GOPATH: 'go', CARGO_HOME: '.cargo', GRADLE_USER_HOME: '.gradle', NUGET_PACKAGES: '.nuget/packages', COMPOSER_HOME: '.composer', BUNDLE_USER_HOME: '.bundle', PUB_CACHE: '.pub-cache', MIX_HOME: '.mix', HEX_HOME: '.hex',
 }
 
@@ -200,12 +201,13 @@ export const packageEnv = home => home ? {
   XDG_CACHE_HOME: join(home, '.cache'), GOCACHE: join(home, '.cache/go-build'), ...Object.fromEntries(Object.entries(PACKAGE_HOMES).map(([name, folder]) => [name, join(home, folder)]).filter(([, folder]) => existsSync(folder))),
 } : {}
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], packages = null, source }) {
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source }) {
+  const open = [...names, ...Object.keys(packageEnv(packages))]
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false', ...CODEX_NO_WEB]),
+      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open])])}`, 'features.apps=false', ...CODEX_NO_WEB]),
       ...settings([...Object.entries(packageEnv(packages)).map(([name, folder]) => `shell_environment_policy.set.${name}=${JSON.stringify(folder)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : [])]),
       ...(model ? ['-m', model] : []), '-',
     ]
@@ -213,18 +215,18 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
     '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', ...WITHOUT_OWN_SETTINGS,
-    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
+    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny, open, source ? NAMES_OF_A_SOURCE : []), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
 }
 
-export const buildEnv = (agent, env = process.env, source = null) => ({ ...ownEnv(source ? source.env(env) : env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
+export const buildEnv = (agent, env = process.env, source = null) => ({ ...namedEnv(ownEnv(source ? source.env(env) : env)), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
 export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn = () => {}, refusalIn = () => null }) {
-  return ({ agent, model, prompt, cwd, reads = [], packages = null, temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
+  return ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
     const { name, stopSignal } = AGENTS[agent]
     signal.throwIfAborted()
-    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
+    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
     if (!launched) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
     const { child, identity } = launched
     const stop = () => endTree(child, killGraceMs, stopSignal)

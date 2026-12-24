@@ -22,7 +22,12 @@ Nothing can be built until you run `~/.legan/bin/legan repo add` on that compute
 | Commands | Only inside the sandbox | Only inside the sandbox |
 | The internet | The agent talks to its model. It can't search the web, and its commands reach no site | Only your `--install` command and a check you added with `--online-check` |
 
-Environment variables with a name that looks like a password, key or token are taken out before a command runs. The others stay, so assume a build can read them.
+Commands, your `--install` command and your checks see only these environment variables of the Legan runner:
+
+- The basics: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ` and the temp folder.
+- Where tools are: `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `DOTNET_ROOT`, `GOROOT`, `GOTOOLCHAIN`, `PNPM_HOME`, `BUN_INSTALL`, `HOMEBREW_PREFIX`, the folders of version managers such as `NVM_DIR`, and the Xcode variables `SDKROOT`, `DEVELOPER_DIR` and `MACOSX_DEPLOYMENT_TARGET`.
+- Your company's certificates: `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE`.
+- The names you add with `--env`. Legan refuses a name that looks like a password, key or token.
 
 The install command runs before the agent starts, on a commit of your default branch, never on what an agent wrote. An online check runs after each build, before you have reviewed it.
 
@@ -32,7 +37,7 @@ On a Mac, some tools always look in `~/Library/Caches`, such as Playwright for i
 
 <Callout tone="pending" title="Before you build">
 - Build only in a repository that has no keys or passwords in its files.
-- Keep secrets out of environment variables on a computer that builds.
+- Add a variable with `--env` only if its value isn't a secret.
 - Add an online check only when your checks can't run without it.
 </Callout>
 
@@ -70,7 +75,7 @@ With an install command, Legan also keeps one copy of the installed packages the
 
 ## What Legan's server receives
 
-- The address of the repository, its name, its default branch and your install command. Also the names and commands of your checks, which of them may use the internet, the patterns you gave with `--tests`, and why Legan can't use the repository if something is wrong with it.
+- The address of the repository, its name, its default branch and your install command. Also the names and commands of your checks, which of them may use the internet, the patterns you gave with `--tests`, the names of the variables you added with `--env`, never their values, and why Legan can't use the repository if something is wrong with it.
 - What the agent does and says, as it works.
 - The changed files as a list and a diff, and the log of each check.
 - What it needs to know about your sign-ins. See [what the computer tells Legan about your accounts](/your-computer/what-runs-where#what-the-computer-tells-legan-about-your-accounts).

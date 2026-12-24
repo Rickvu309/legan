@@ -361,6 +361,7 @@ export type MachineRepository = {
   host: 'github' | 'other'
   install?: string
   tests?: string[]
+  env?: string[]
   checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }
