@@ -4,11 +4,13 @@ import { computersOf } from '../../lib/agent/computer.ts'
 import { docsUrl } from '../../lib/docs/docs.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
 import { navigate } from '../../lib/router.ts'
-import { useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { headlineOf } from './headline.ts'
+import { HubHome, HubPage } from './hub.tsx'
+import { crumbLabel, removalText } from './hubFacts.ts'
 import { jobsOn, runningNow, type Job } from './jobs.ts'
-import { MODELS, ROUTER, computerPath, movedTo } from './moved.ts'
+import { MODELS, ROUTER, computerPath, hubPath, movedTo } from './moved.ts'
 
 type Route = { params: Record<string, string>; path: string }
 
@@ -41,6 +43,7 @@ const AT: ComputersAt = {
   list: ROUTER, one: computerPath,
   defaults: { title: 'Models', description: 'Choose the model each program uses for new work.' },
   jobs: (id, around) => <Jobs id={id} around={around} />,
+  leaves: id => removalText(id, getState().hubs ?? NONE),
 }
 const COMPUTERS_AT: ComputersAt = { ...AT, part: 'computers' }
 const AI_AT: ComputersAt = { ...AT, part: 'ai' }
@@ -64,6 +67,7 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
         </SettingsSection>
       )}
       {!none && <Parts at={AI_AT} id={null} />}
+      <HubHome />
     </SettingsPage>
   )
 }
@@ -72,14 +76,16 @@ function Router({ params, path }: Route) {
   const { id } = params
   const synced = useStore(s => computersOf(s).synced)
   const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
+  const hub = !!id && path === hubPath(id)
   useHotkey('escape', () => navigate(ROUTER), { enabled: path !== ROUTER })
   const { Computers: Parts } = actions
   if (!Parts) return <Panel title="Router" aria-busy="true" />
   let title: ReactNode = 'Router'
-  if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: id ? name ?? 'Computer' : 'Models and permissions' }]} />
+  if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: hub ? crumbLabel(name) : id ? name ?? 'Computer' : 'Models and permissions' }]} />
   return (
     <Panel key={path} title={title} bodyClassName="s-panel">
-      {id ? <Parts at={AT} id={id} />
+      {hub ? <HubPage id={id} />
+        : id ? <Parts at={AT} id={id} />
         : !synced ? <Parts at={AT} id={null} />
           : path === MODELS ? <Parts at={MODELS_AT} id={null} />
             : <Home Parts={Parts} />}
@@ -97,6 +103,7 @@ export const routes = [
   { path: '/router', area: 'router', Component: Router },
   { path: '/router/models', area: 'router', Component: Router },
   { path: '/router/computer/:id', area: 'router', Component: Router },
+  { path: '/router/hub/:id', area: 'router', Component: Router },
   { path: '/settings/agents/computer', area: 'router', Component: Moved },
   { path: '/settings/computer', area: 'router', Component: Moved },
   { path: '/settings/computer/:id', area: 'router', Component: Moved },
