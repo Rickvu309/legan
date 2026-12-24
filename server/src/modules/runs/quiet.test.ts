@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mkdir, readdir } from 'node:fs/promises'
 import { test } from 'node:test'
 import type { TokenWeek, WorkSpec } from '../../../../shared/index.ts'
 import { startModules, type RunId } from '../../platform/index.ts'
@@ -6,7 +7,7 @@ import { countAccount, eraseAccount, testPlatform } from '../../platform/testing
 import type { StartInput } from './index.ts'
 import { NOTICES_TOPIC, WORK_TOPIC, type WorkRunChanged } from './store.ts'
 import { bench, REPO, type Paired } from './testing/router.ts'
-import { MODULES } from './testing/setup.ts'
+import { errorCode, MODULES } from './testing/setup.ts'
 
 type Deliver = Extract<WorkSpec, { action: 'deliver' }>
 
@@ -149,6 +150,28 @@ test('a quiet check ends when its computer is paused or removed, and when the Fa
   s.runs.buildGate(async () => ({ reason: 'build_not_open', error: 'Not open.' }))
   await s.settled()
   assert.deepEqual([await endOf(gated.id), (await s.run(pressed.id)).state], [['stopped', 'build_not_open'], 'queued'])
+})
+
+test('a quiet check may send no file, so its row never holds one', async () => {
+  const s = await quietBench()
+  const kept = async () => [(await s.platform.db.query('select * from runs_artifacts')).rows, (await readdir(s.platform.config.filesDir, { recursive: true })).toSorted()]
+  const send = (spec: { id: string; leaseToken: string } | undefined) => {
+    assert.ok(spec)
+    const form = new FormData()
+    form.set('leaseToken', spec.leaseToken)
+    form.set('path', 'note.txt')
+    form.set('file', new Blob(['hello']), 'note.txt')
+    return s.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${s.laptop.token}` }, body: form })
+  }
+  await mkdir(s.platform.config.filesDir, { recursive: true })
+  await s.ask(s.laptop)
+  const before = await kept()
+  const refused = await send((await s.claim(s.laptop))[0])
+  assert.deepEqual([refused.status, await errorCode(refused)], [409, 'check_makes_no_files'])
+  assert.deepEqual(await kept(), before)
+  await s.press(s.laptop, 'wor_2')
+  assert.equal((await send((await s.claim(s.laptop))[0])).status, 200)
+  assert.notDeepEqual(await kept(), before)
 })
 
 test('a check that was lost ends when the next is asked, so it blocks nothing, piles up nothing and can answer no more', async () => {

@@ -2488,6 +2488,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (!row) throw notFound()
     if (!sameHash(row.lease_hash, leaseToken) || FINAL.has(row.state)) throw leaseLost()
     if (row.turn) throw new HttpError(409, 'chat_makes_no_files', 'A chat turn makes no files.')
+    if (isQuiet(row.work)) throw new HttpError(409, 'check_makes_no_files', 'A check of a pull request makes no files.')
     const saved = async (content: string) => (await db.query<{ file_id: FileId }>('select file_id from runs_artifacts where run_id = $1 and path = $2 and sha256 = $3', [runId, path, content])).rows[0]?.file_id
     const first = hint && SHA256.test(hint) ? await saved(hint) : undefined
     const remember = async (fileId: FileId) => {
