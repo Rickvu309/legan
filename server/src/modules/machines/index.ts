@@ -12,6 +12,7 @@ import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { pollBody, text } from './poll.ts'
+import { accountsKey } from './sources.ts'
 import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
@@ -271,8 +272,8 @@ export const machines: Module<MachinesHandle> = {
           return c.json(await store.pair(client, body, endHeld))
         })
         app.get('/runner/me', async c => {
-          const { machineId } = await requireMachine(c)
-          return c.json({ machineId })
+          const { machineId, accountId } = await requireMachine(c)
+          return c.json({ machineId, accountsKey: await accountsKey(platform.db, accountId) })
         })
         app.delete('/runner/me', async c => {
           const { machineId, accountId } = await requireMachine(c)
