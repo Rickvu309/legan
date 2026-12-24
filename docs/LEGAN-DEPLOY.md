@@ -45,7 +45,9 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `MAIL_FROM` | Verified sender on `legan.app`, e.g. `Legan <sign-in@legan.app>` | no |
 | `CHANNELS_EMAIL_SECRET` | `openssl rand -hex 32`; shared with `legan-web` Worker for inbound email HMAC | yes |
 | `CHANNELS_TOKEN_KEY` | `openssl rand -base64 32`; seals Telegram bot tokens (AES-256-GCM; losing it invalidates connected bots) | yes |
-| `CHANNELS_WORK_PER_HOUR`, `CHANNELS_CHAT_TURNS_PER_HOUR` | Defaults 20 and 60. How many pieces of work, and how many chat turns, one account can start in an hour by email and Telegram. Messages above it wait. Chat turns are not built yet, so the second one changes nothing today | no |
+| `CHANNELS_WORK_PER_HOUR`, `CHANNELS_CHAT_TURNS_PER_HOUR` | Defaults 20 and 60. How many pieces of work, and how many chat turns, one account can start in an hour by email and Telegram. Messages above it wait | no |
+| `BOT_THREAD` | `off`, `list` or `on`; any other value stops the server from starting. Not set, it is `off`: a plain message on Telegram becomes a piece of work. `list` gives the conversation to the accounts in `BOT_THREAD_ACCOUNTS`, `on` to everyone. Set by hand on `api` | no |
+| `BOT_THREAD_ACCOUNTS` | Set by hand on `api`: the ids of the workspaces that have the conversation while `BOT_THREAD` is `list`, with commas between them. A value that is not an id stops the server from starting. Never write the value in this repository | no |
 | `TASK_EMAIL_DOMAIN` | Defaults to `in.legan.app` | no |
 | `TASK_EMAIL_FROM` | Verified sender on `TASK_EMAIL_DOMAIN`, e.g. `Legan <task@in.legan.app>` | no |
 | `LEGAN_LOOPBACK_PROXIES` | Never set in production. Tests set it to `on` to use proxies on loopback addresses. The server refuses to start with it unless `SITE_ORIGIN` and `TASK_ORIGIN` are localhost | no |
