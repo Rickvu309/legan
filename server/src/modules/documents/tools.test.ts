@@ -56,6 +56,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
     const res = await post('/api/sync/mutations', { mutations: [{ mutationId: crypto.randomUUID(), collection, id, op: data ? 'put' : 'delete', ...(data && { data }) }] })
     assert.deepEqual(((await res.json()) as { results: MutationResult[] }).results.map(r => r.status), ['applied'])
   }
+  for (const { id } of await h.records.list(browser.accountId, 'computers')) assert.equal((await app.request(`/api/machines/${id}/at-once`, { method: 'PUT', headers: browser.headers, body: JSON.stringify({ atOnce: 4 }) })).status, 200)
   let asked = 0
   const ask = (tool: unknown, message: string, more: Record<string, unknown> = {}) => {
     const n = ++asked

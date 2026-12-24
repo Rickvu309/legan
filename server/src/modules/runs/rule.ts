@@ -23,7 +23,7 @@ export type Chosen = Placed & { agent: AgentId | null; model: string | null; rea
 
 export type Refusal = 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'cannot_start'
 
-export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null }
+export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; source?: string | null }
 
 export const NO_AI: ReadonlySet<WorkKind> = new Set(['delivery', 'checks'])
 export const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat'])
@@ -52,7 +52,8 @@ function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }:
   const able = usable.filter(place => place.state !== 'windows')
   const others = able.length ? able : usable
   const several = on.length > 0 && new Set(others.map(place => place.source)).size > 1
-  const alike = repository === null && others.some(place => place.unmarked) && new Set(others.map(place => place.label)).size === 1
+  const marks = new Set(others.filter(place => !place.unmarked).map(place => place.source))
+  const alike = repository === null && marks.size <= 1 && marks.size < others.length && new Set(others.map(place => place.label)).size === 1
   const usual = usable.find(place => place.machine === home) ?? (several && !alike ? null : others.find(place => place.state === 'ready') ?? others[0])
   return { source: usual?.source ?? null, choose: several && !usual }
 }
@@ -112,7 +113,7 @@ function picked({ earlier, setting }: RuleAsk, pick: SourcePick, { places }: Rul
   }
   const usual = [earlier, setting].find(one => one?.agent === pick.agent)?.source ?? null
   const place = places.find(p => usual !== null && holds(p, usual) && (!pick.machine || p.machine === pick.machine))
-  return { source: place?.source ?? null, agent: pick.agent ?? null }
+  return { source: place?.source ?? (pick.machine ? null : usual), agent: pick.agent ?? null }
 }
 
 export function decide(ask: RuleAsk, all: RuleFacts): Decision {
@@ -151,6 +152,6 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
   if (claudeOnly && bound.agent !== 'claude') return { refused: 'needs_claude', waits: null }
   const placed = placeFor(bound, facts)
-  if (placed.waits && NEVER_WAITS.has(kind) && !(reason === 'continues' && ask.machine)) return { refused: 'cannot_start', waits: placed.waits }
+  if (placed.waits && NEVER_WAITS.has(kind) && !(reason === 'continues' && ask.machine)) return { refused: 'cannot_start', waits: placed.waits, source: placed.source }
   return { ...placed, agent: bound.agent, model, reason, bound: { ...bound, source: placed.source } }
 }
