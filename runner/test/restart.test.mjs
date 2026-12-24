@@ -125,6 +125,19 @@ test('work that was running when the service stopped on an error is ended, repor
   assert.equal(calls(ctx.dir).length, 1)
 })
 
+test('a service that stops on an error has ended an agent that does not listen, and what it started, before it leaves', POSIX, async t => {
+  const ctx = await setup(t)
+  const run = begin(t, ctx)
+  const work = ctx.backend.queueRun({ prompt: '[leaves] [wait] [ignore-term]', folder: 'crash-2' })
+  await ctx.backend.until(() => ctx.backend.events(work.id).some(event => event.type === 'started'), WIDE, 'the work to start')
+  const pids = [calls(ctx.dir)[0].pid, Number(readFileSync(join(ctx.home.tasks, 'crash-2', 'left.pid'), 'utf8'))]
+  t.after(() => { for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL') })
+  assert.deepEqual(pids.map(alive), [true, true])
+  breakIt(ctx)
+  assert.equal(await run.exited, 1)
+  assert.deepEqual(pids.map(alive), [false, false])
+})
+
 test('a config that is damaged is a failed exit, and a computer that was never connected ends quietly', async t => {
   const ctx = await setup(t)
   const file = join(ctx.home.home, 'runner.json')

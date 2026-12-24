@@ -60,6 +60,11 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     process.stderr.write(${goneWords('missing-session', 'stderr.txt')})
     process.exitCode = 1; return
   }
+  if (prompt.includes('[leaves]')) {
+    const left = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true })
+    fs.writeFileSync('left.pid', String(left.pid))
+    left.unref()
+  }
   if (prompt.includes('[wait]')) {
     if (prompt.includes('[ignore-term]')) for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => {})
     if (prompt.includes('[grandchild]')) {

@@ -12,7 +12,7 @@ import { endLeft } from './family.mjs'
 import { alive } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
-import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
+import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, redactAll } from './redact.mjs'
@@ -470,7 +470,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run) {
-    const { name, args, parser, defaultModel, envOf, reachOf } = AGENTS[run.agent]
+    const { name, args, parser, defaultModel, stopSignal, envOf, reachOf } = AGENTS[run.agent]
     const model = run.model ?? defaultModel
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
@@ -502,29 +502,26 @@ export function createRunner({
     const tools = toolsOf(run, api.origin)
     let launched
     try {
-      launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...(source ? source.env(process.env) : process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
+      launched = startKept(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach }), { cwd: run.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record) }, env: { ...(source ? source.env(process.env) : process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
     }
-    if (!launched?.child.pid) void drop()
+    if (!launched) void drop()
     if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
-    const { child, identity: command } = launched
-    Object.assign(run, { child, pid: child.pid, command })
-    if (!child.pid) {
-      child.once('error', error => dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` }))
-      return
-    }
-    source?.usedBy(child.pid)
+    const { child, identity: command, stop } = launched
+    Object.assign(run, { child, stop, over: launched.closed, ...(command && { pid: child.pid, command }) })
     dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd, streams: run.streams })
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
     const ending = createEnding()
     let stderr = ''
+    let differs = null
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
-      const differs = keyDiffers(run.agent, run.signIn?.method, line)
-      if (differs) return run.state === 'running' && dispatch(run, { type: 'fail', ...differs })
+      if (differs) return
+      differs = keyDiffers(run.agent, run.signIn?.method, line)
+      if (differs) return kill(run)
       if (source?.refuses(line)) kill(run)
       for (const event of parse(line)) {
         if (ending.take(event)) {
@@ -540,13 +537,14 @@ export function createRunner({
       }
     })
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000) })
-    child.on('error', error => { stderr ||= error.message })
-    child.stdin.on('error', () => {})
     child.stdin.end(run.prompt)
-    child.on('close', code => {
+    void launched.closed.then(({ code, error, left }) => {
       void drop()
+      if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
+      if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${error}` })
+      if (differs && run.state === 'running') return dispatch(run, { type: 'fail', ...differs })
       if (!run.check || (ending.outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
-      void closedInCheck(code)
+      return closedInCheck(code)
     })
     async function closedInCheck(code) {
       run.reportOpen?.resolve(false)
@@ -708,11 +706,11 @@ export function createRunner({
 
   function kill(run) {
     if (run.job) return run.work.abort()
-    endTree(run.child, killGraceMs, AGENTS[run.agent]?.stopSignal)
+    run.stop?.()
   }
 
   async function killOrphan(pid, command) {
-    if (pid && command) await endAgent(pid, basename(command))
+    if (WINDOWS && pid && command) await endAgent(pid, basename(command))
   }
 
   async function endAgent(pid, mark) {
@@ -1015,11 +1013,10 @@ export function createRunner({
       return done
     },
     async close() {
-      const children = [...runs.values()].map(r => r.child).filter(c => c && c.exitCode === null && c.signalCode === null)
       stop('closed')
       for (const run of runs.values()) { clearInterval(run.beat); kill(run) }
       if (saveTimer) saveAll()
-      await Promise.all([...children.map(c => new Promise(ok => c.once('close', ok))), ...[...runs.values(), ...jobs].map(r => r.working), host.close()])
+      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), host.close()])
       if (saveTimer) saveAll()
       journals.closeAll()
     },

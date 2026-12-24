@@ -227,14 +227,13 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   const run = backend.queueRun({ prompt: '[wait]', folder: 'restart-1' })
   await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'started')
   const { pid } = calls(dir)[0]
-  await eventually(() => home.readState().runs[run.id]?.pid === pid, 'the agent pid in the state file')
+  await eventually(() => home.readState().runs[run.id]?.[process.platform === 'win32' ? 'pid' : 'kept'], 'the agent in the state file')
   const second = cli(envOf(ctx), ['start'])
   assert.equal(await second.exited, 1)
   assert.match(second.output(), /Another runner \(process \d+\) is already working/)
   first.child.kill('SIGKILL')
   await first.exited
-  if (process.platform === 'win32') await eventually(() => !alive(pid), 'Windows to end the agent with its runner')
-  else assert.ok(alive(pid), 'the agent outlived its runner')
+  await eventually(() => !alive(pid), 'the agent to end with its runner')
   const restarted = cli(envOf(ctx), ['start'])
   t.after(() => restarted.child.kill('SIGKILL'))
   await backend.settled(run.id).catch(({ message }) => {
@@ -245,7 +244,6 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   assert.equal(events.at(-1).type, 'failed')
   assert.equal(events.at(-1).reason, 'runner_restarted')
   assert.deepEqual(events.map(e => e.seq), events.map((_, i) => i + 1))
-  assert.equal(alive(pid), false, 'the orphaned agent was ended')
   assert.equal(calls(dir).length, 1, 'the run was not started again')
   await eventually(() => /runner_restarted/.test(restarted.output()), 'the line about the restart')
 })

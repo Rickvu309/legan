@@ -64,16 +64,6 @@ export function launch(command, args, options = {}) {
   return { child, identity: resolved.identity }
 }
 
-export function endTree(child, graceMs, signal = 'SIGTERM') {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  if (WINDOWS) {
-    killTree(child.pid)
-    return
-  }
-  child.kill(signal)
-  setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, graceMs).unref()
-}
-
 export function killTree(pid) {
   return new Promise(ok => {
     const taskkill = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
@@ -112,6 +102,21 @@ export function keep({ file, args, cwd, env, stdin = 'ignore', stopSignal = null
   const mark = randomUUID()
   tell({ start: { file, args, cwd, env: { ...env, ...markOf(mark) }, mark, stopSignal, graceMs } })
   return { child, ended, stop: () => tell({ stop: true }) }
+}
+
+function onWindows(command, args, { cwd, env }) {
+  const launched = launch(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
+  if (!launched) return null
+  const { child, identity } = launched
+  child.stdin.on('error', () => {})
+  const closed = new Promise(ok => child.once('error', error => ok({ code: null, error: error.message })).once('close', code => ok({ code })))
+  return { child, identity, closed, stop: () => { if (child.exitCode === null && child.signalCode === null) void killTree(child.pid) } }
+}
+
+export function startKept(command, args, options) {
+  if (WINDOWS) return onWindows(command, args, options)
+  const kept = keep({ ...options, file: command, args, stdin: 'pipe' })
+  return { child: kept.child, identity: null, closed: drained(kept), stop: kept.stop }
 }
 
 export async function drained({ child, ended }) {

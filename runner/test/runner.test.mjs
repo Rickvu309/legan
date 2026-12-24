@@ -351,6 +351,24 @@ test('a stop command ends the agent, and stopped is sent only after the process 
   assert.deepEqual(seqs(events), range(events.length))
 })
 
+test('what the agent of a document or a chat left running has ended when the run is reported, after a stop and after a normal end', UNIX, async t => {
+  const { backend, start, home } = await setup(t)
+  start()
+  const leftBy = folder => Number(readFileSync(join(home.tasks, folder, 'left.pid'), 'utf8'))
+  for (const mode of ['work', 'chat']) {
+    const stopped = backend.queueRun({ prompt: '[leaves] [wait]', folder: `left-stop-${mode}`, mode })
+    await started(backend, stopped.id)
+    let aliveAtEnd
+    stopped.onEvent.push(event => { if (event.type === 'stopped') aliveAtEnd = alive(leftBy(`left-stop-${mode}`)) })
+    backend.askStop(stopped.id)
+    await backend.settled(stopped.id)
+    assert.deepEqual([stopped.status, aliveAtEnd], ['stopped', false], mode)
+    const done = backend.queueRun({ prompt: '[leaves]', folder: `left-done-${mode}`, mode })
+    await backend.settled(done.id)
+    assert.deepEqual([done.status, alive(leftBy(`left-done-${mode}`))], ['done', false], mode)
+  }
+})
+
 test('stopping a run ends everything the agent started, so no process is left behind', async t => {
   const { backend, start, dir } = await setup(t)
   start({ killGraceMs: WIDE })
