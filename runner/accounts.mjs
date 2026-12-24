@@ -297,7 +297,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   function used(agent, reading) {
     const { method, fingerprint, address } = kept[agent]?.account ?? {}
-    if (!METHODS[method]?.person || address?.custom) return
+    if (!fingerprint || !METHODS[method]?.person || address?.custom) return
     const now = clock()
     const before = left[agent]?.fingerprint === fingerprint ? left[agent].windows : {}
     const news = windowsUsed(reading).filter(({ window, ...said }) => {
