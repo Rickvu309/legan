@@ -139,7 +139,16 @@ You can't add a Claude, ChatGPT or Google plan to a hub. Providers write that a 
 
 ## What Legan's server receives
 
-When you run `legan hub on`, the computer asks Legan whether your workspace may have a hub. That is all. Legan's server never receives a key, a prompt or an answer from the hub, nor the hub's address, accounts or computers.
+Legan's server never receives a key, a prompt or an answer from the hub.
+
+When you run `legan hub on`, the computer asks Legan whether your workspace may have a hub. While the hub is on, Legan receives what your other computers need to find it and what its page shows:
+
+- The hub's Tailscale address and port, and its version of Legan.
+- The name and the form of each account, whether it is a key or a local model, and whether it is on.
+- For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
+- A fingerprint of that computer's hub key. The key can't be worked out from it.
+
+Computers that you allow with `hub allow` are not in this list.
 
 The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request, never the prompt or a key.
 

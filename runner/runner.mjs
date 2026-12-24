@@ -9,6 +9,7 @@ import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, 
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
+import { createHubJoin } from './hub-join.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { redactAll } from './redact.mjs'
@@ -63,6 +64,7 @@ export function createRunner({
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
+  const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   let gitHub = null
   let probing = null
   let lookedAt = null
@@ -696,12 +698,14 @@ export function createRunner({
     log('This computer is no longer linked to Legan: the server refused its device token. Polling stopped.')
     for (const run of [...runs.values()]) dispatch(run, { type: 'revoked' })
     lifetime.abort()
+    hub.removed()
     void host.close().catch(error => log(`Couldn't close the proxy: ${error.message}`)).then(() => finished('revoked'))
   }
 
   function stop(reason) {
     if (lifetime.signal.aborted) return
     lifetime.abort()
+    hub.close()
     finished(reason)
   }
 
@@ -788,7 +792,7 @@ export function createRunner({
   }
 
   function facts() {
-    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), ...(gitHub && { github: gitHub }), closes: true }
+    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
   }
 
   let looking = null
@@ -875,6 +879,7 @@ export function createRunner({
           if (run) dispatch(run, { type: 'stop', working: jobs.has(run) })
         } else log(`Ignored a command the runner doesn't know: ${command?.type}`)
       }
+      hub.heard(answer?.hub)
       if (answer?.newestRunner) onNewest(answer.newestRunner)
     }
   }
@@ -903,7 +908,7 @@ export function createRunner({
         lookedAt ??= began
       }
       firstLook().catch(() => {})
-      await Promise.race([learned, pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
+      await Promise.race([Promise.all([learned, hub.start()]), pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
       await recover()
       watchForWake()
       loop().catch(error => { log(`The runner stopped: ${error.message}`); stop('crashed') })

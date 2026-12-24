@@ -1279,7 +1279,7 @@ test('on a work item, an edit by the person during the run keeps Legan’s repor
   assert.deepEqual(said.map(a => a['document']).toSorted(), [deck, 'doc-90'].toSorted())
   assert.ok((await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document`))?.data?.['text']?.toString().includes('was edited while Legan worked'))
   assert.equal((await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document-new`))?.data?.['text'], 'Legan made the deck “Thị trường quý 1” for this work item.')
-  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: 'doc-90', applied: false, results: [{ document: 'doc-90', version: 3, applied: false, file: 'report.md' }, { document: deck, version: 1, applied: true, file: 'deck.json' }] })
+  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: 'doc-90', applied: false, results: [{ document: 'doc-90', version: 3, applied: false, file: 'report.md', checks: null }, { document: deck, version: 1, applied: true, file: 'deck.json', checks: null }] })
 
   const before = await s.records.changesSince(browser.accountId, 0)
   assert.equal(await s.redeliver(browser.accountId, run), 1)
@@ -1295,7 +1295,7 @@ test('a deck made while the report stays untouched is the run’s outcome, so a 
   await s.newDocument(browser, 'doc-91', { title: 'Báo cáo', body: BODY, issue: 'MKT-91' })
   const run = await startWork(s, browser, { sessionId: 'ses-91', issueId: 'MKT-91', message: 'Làm slide' })
   await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
-  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: `deck-${run.id}`, applied: true, results: [{ document: `deck-${run.id}`, version: 1, applied: true, file: null }] })
+  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: `deck-${run.id}`, applied: true, results: [{ document: `deck-${run.id}`, version: 1, applied: true, file: null, checks: null }] })
   assert.equal(await s.records.get(browser.accountId, 'activity', `act-${run.id}-document-new`), null)
 })
 
