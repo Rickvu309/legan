@@ -35,6 +35,16 @@ export function limitOf(reading) {
 
 export const limitFields = limit => limit ? { reason: 'plan_limit', limit } : {}
 
+export const QUESTION = 'LEGAN_QUESTION:'
+const AROUND = `[\\s*_\`"'“”‘’()\\[\\].]*`
+const NOTHING_ASKED = new RegExp(`^${AROUND}${QUESTION}${AROUND}(?:none|no questions?|n/a|không|không có(?: câu hỏi)?)?${AROUND}$`, 'iu')
+
+export function withoutNoQuestion(text) {
+  const lines = text.split('\n')
+  const kept = lines.filter(line => !NOTHING_ASKED.test(line.normalize('NFC')))
+  return kept.length === lines.length ? text : kept.join('\n').trim()
+}
+
 export function createEnding() {
   let end = null
   let trouble = null
@@ -43,7 +53,10 @@ export function createEnding() {
     take(event) {
       if (event.type === 'limits') limits = event
       else if (event.type === 'trouble') trouble = event
-      else if (event.type === 'done' || event.type === 'failed') end ??= event
+      else if (event.type === 'done' || event.type === 'failed') {
+        if (event.type === 'done') event.text = withoutNoQuestion(event.text)
+        end ??= event
+      }
       else return false
       return true
     },
