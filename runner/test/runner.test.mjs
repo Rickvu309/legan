@@ -407,6 +407,16 @@ test('{ stop: true } from an event post stops the run too', async t => {
   assert.equal(alive(calls(dir)[0].pid), false)
 })
 
+test('a run whose last line says it has no question is done, with its file and without that line', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[no-question]', folder: 'no-question' })
+  await backend.settled(run.id)
+  assert.equal(run.status, 'done')
+  const end = backend.events(run.id).at(-1)
+  assert.deepEqual([end.type, end.text, end.files.length], ['done', 'The report is ready.', 1])
+})
+
 test('a question ends the run, and the answer resumes the same agent session', async t => {
   const { backend, start, dir } = await setup(t)
   start()

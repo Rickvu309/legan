@@ -460,6 +460,17 @@ test('a nested repository is refused, and a question waits without a commit', UN
   assert.deepEqual([asked.type, asked.text], ['question', 'Which rounding?'])
 })
 
+test('a build whose last line says it has no question is kept, and neither its answer nor a failure shows that line', UNIX, async t => {
+  const b = await builder(t)
+  const done = await b.last(b.order(FIX.replace(/done\((['"])(.*?)\1\)/, (_, mark, said) => `done(${mark}${said}\\n\\nLEGAN_QUESTION: none${mark})`)))
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.ok(done.text && !done.text.includes('LEGAN_QUESTION'), done.text)
+  assert.deepEqual(done.evidence.files.map(file => file.path), ['src/sum.js'])
+  const failed = await b.last(b.order("done('It already works.\\n\\nLEGAN_QUESTION: None.')", { attempt: 2 }))
+  assert.equal(failed.reason, 'no_changes')
+  assert.match(failed.error, /It said: It already works\.$/)
+})
+
 test('build folders older than the limit are removed, and newer ones stay', UNIX, async t => {
   const b = await builder(t)
   const old = b.order(FIX)

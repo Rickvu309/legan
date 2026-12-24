@@ -1,14 +1,17 @@
+import type { VersionChecks } from '../../../../shared/index.ts'
 import type { AccountId, FileId, Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
+import { checkList } from './checkList.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
 import { channelsAsking, readThread } from './store.ts'
+import { TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
@@ -58,7 +61,7 @@ const short = (text: string, max: number) => (text.length > max ? text.slice(0, 
 
 const fileOf = (f: RunView['files'][number]): ReplyFile => ({ fileId: f.fileId as FileId, name: f.path.split('/').at(-1) ?? f.path })
 
-type Result = { files: ReplyFile[]; note: string; renamed: Array<[string, string]> }
+type Result = { files: ReplyFile[]; note: string; renamed: Array<[string, string]>; checks?: VersionChecks | null }
 
 const replaced = (results: AgentOutcome['results'], working: RunView['files']): string[] => {
   const named = results.flatMap(r => (r.file ? [r.file] : []))
@@ -69,6 +72,11 @@ const renamedIn = (text: string, renamed: Result['renamed']) => renamed.reduce((
 
 const UNCHECKED = 'Legan did not finish checking the report against your files, so look it over before you use it.'
 
+const NOTICE_ROOM = 300
+
+const notApplied = (attached: boolean) =>
+  `\n\nThe document was edited while Legan worked, so Legan’s version was not applied. ${attached ? 'Its working file is attached, and the work item has both versions.' : 'The work item has both versions.'}`
+
 const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${files.map(f => f.name).join(', ')}.` : '')
 
 function compose(run: RunView, item: string, waiting: number, result: Result | null, open: string): Outgoing {
@@ -78,7 +86,10 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
     const files = result?.files ?? run.files.map(fileOf)
     const unchecked = run.unchecked ? `\n\n${UNCHECKED}` : ''
     const said = renamedIn(run.text?.trim() || `Done: ${item}.`, result?.renamed ?? [])
-    return { text: said + (result?.note ?? '') + unchecked + later + attached(files) + open, files }
+    const before = said + (result?.note ?? '') + unchecked
+    const after = later + attached(files) + open
+    const checks = checkList(result?.checks ?? null, { unchecked: run.unchecked, room: TELEGRAM_TEXT_LIMIT - NOTICE_ROOM - before.length - after.length })
+    return { text: before + checks + after, files }
   }
   if (run.state === 'waiting_input') return { text: `Legan has a question about ${item}:\n\n${run.question?.trim() || 'It needs more detail from you to continue.'}\n\nReply to this message with your answer.${waiting ? ` Legan reads ${sent} in the meantime together with it.` : ''}${open}`, files: [] }
   if (run.unchecked && result?.files.length) {
@@ -96,6 +107,10 @@ const atLimit = ({ reason, limit }: RunView) => (reason === 'plan_limit' ? `. It
 
 const askWhatToDo = (item: string, created: boolean): string =>
   `${created ? `Legan saved this as ${item}` : `Legan added this to ${item}`} and has not started work, because your message does not say what to do. What should Legan do with it? Reply with what you want, for example “Summarise it” or “Draft an answer”.`
+
+const either = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0])
+
+const orUseATool = (names: string[]): string => (names.length ? `\n\nOr open it in Legan and choose “Use a tool”: ${either(names.map(name => `“${name}”`))}.` : '')
 
 export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; steps: Steps; channels: Channels; docs: DocumentsHandle; stored: FilesHandle; links: Links }
 
@@ -129,7 +144,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       }
       if (!result.applied) {
         files.push(...working)
-        note = '\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.'
+        note = notApplied(working.length > 0)
         continue
       }
       const exported = await docs.exportFor(accountId, result.document, result.version)
@@ -145,26 +160,30 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function resultFiles(accountId: AccountId, run: RunView, attempt: number): Promise<Result | null> {
+    if (!run.issueId) return null
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
-    if (!working.length || !run.issueId) return null
     const others = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
-    const raw: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
+    const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
     const taken = await docs.agentOutcome(accountId, run.id)
     if (!taken) {
       if (attempt < DOCUMENT_WAIT_ATTEMPTS) throw new Error(`documents has not taken run ${run.id} yet`)
       log.warn('channels.document_not_ready', { runId: run.id, accountId })
-      return { ...raw, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
+      if (!working.length) return { ...plain, note: '\n\nThe PowerPoint file was not ready. Open the work item in Legan for the deck.' }
+      return { ...plain, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
     }
-    if (taken.results.length > 1) return eachResult(accountId, run, taken.results)
+    const [first, ...rest] = taken.results
+    if (!first) return null
+    if (rest.length) return { ...(await eachResult(accountId, run, taken.results)), checks: first.checks }
+    const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
     if (documentId === null) return raw
     if (!taken.applied) {
-      return { ...raw, note: '\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.' }
+      return { ...raw, note: notApplied(working.length > 0) }
     }
-    const exported = await docs.exportFor(accountId, documentId, taken.results[0]?.version)
+    const exported = await docs.exportFor(accountId, documentId, first.version)
     if (!exported) return raw
     const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', outside: exported.outside, idempotencyKey: `channels:export:${run.id}` })
-    return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '', renamed: replaced(taken.results, working).map(from => [from, exported.fileName]) }
+    return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '', renamed: replaced(taken.results, working).map(from => [from, exported.fileName]), checks: first.checks }
   }
 
   async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean }>> {
@@ -231,6 +250,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const key = `channels:notice:${n.inboundId}`
     const run = n.runId ? await work.get(n.accountId, n.runId as RunView['id']) : null
     const item = await label(n.accountId, n.workItemId)
+    const open = await opener(n.accountId, n.workItemId)
     const line = await waitingLine(n.accountId, run)
     const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
     const notes = n.notes.length ? `\n\n${n.notes.join('\n')}` : ''
@@ -239,7 +259,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
     } else if (n.bare) {
-      text = askWhatToDo(item, n.created) + notes
+      text = askWhatToDo(item, n.created) + (open ? orUseATool(docs.toolsFor(n.came ?? [])) : '') + notes
     } else if (n.busy) {
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
       if (isEnded((await records.issue(n.accountId, n.workItemId))?.status)) text = `Your message is saved on ${item}, which was closed as cancelled or a duplicate. When its current work finishes, reply again and Legan will act on it.${instead}${notes}`
@@ -253,7 +273,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
     }
     if (!text) return
-    const result = await sender.send(key, t, { text: text + (await opener(n.accountId, n.workItemId)), files: [] }, 'legan')
+    const result = await sender.send(key, t, { text: text + open, files: [] }, 'legan')
     log.info('channels.noticed', { inboundId: n.inboundId, workItemId: n.workItemId, waiting: told !== null, result, accountId: n.accountId })
   }
 
