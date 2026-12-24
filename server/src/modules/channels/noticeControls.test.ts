@@ -396,3 +396,73 @@ test('nobody can turn down a kind with a notice of someone else', async t => {
   assert.deepEqual((await patch({})).body['kinds'], theirs.kinds)
   assert.deepEqual((await less(work, notice?.id)).body['now'], 'morning', 'and its owner still can')
 })
+
+const refusing = ({ s }: Work) => {
+  s.telegramAnswer.next = () => ({ status: 429, body: { ok: false, parameters: { retry_after: 60 } } })
+}
+
+const daily = async ({ s, headers }: Work) => (await history(s, headers)).find(entry => entry.text?.startsWith('Legan: your morning message.'))
+
+test('a notice that is tried again stays in the app once the person moved their notices there', async t => {
+  const work = await atWork(t)
+  const { s, look, drain, finishes, notices, patch } = work
+  await finishes()
+  refusing(work)
+  await drain()
+  await patch({ destination: 'app' })
+  s.telegramCalls.length = 0
+  s.platform.clock.advance(10 * 60_000)
+  await look()
+  assert.deepEqual(texts(s), [])
+  assert.deepEqual((await notices()).map(one => [one.channel, one.heldBack]), [['app', null]])
+})
+
+for (const [what, wanted, channel, heldBack, later] of [
+  ['moved to the app', { destination: 'app' }, 'app', null, []],
+  ['paused', { pause: 'tomorrow' }, 'telegram', 'paused', ['Failed', 'Finished']],
+  ['in quiet hours', { quiet: { from: '08:05', to: '23:00' } }, 'telegram', 'quiet_hours', ['Failed', 'Finished']],
+  ['without one of its kinds', { kinds: { failed: 'off' } }, 'telegram', 'kind_off', ['Finished']],
+] as const) test(`a morning message that is tried again is not sent any more once notices are ${what}`, async t => {
+  const work = await atWork(t)
+  const { s, at, begins, claimed, computer, drain, finishes, patch } = work
+  await patch({ kinds: { finished: 'morning', failed: 'morning' } })
+  await finishes('ses-1')
+  await drain()
+  await begins({ sessionId: 'ses-2' })
+  await computer.fail(await claimed(), 'The disk is full.')
+  await drain()
+  refusing(work)
+  await at('2026-12-17T08:00:00Z')
+  assert.equal((await daily(work))?.channel, 'telegram')
+  await patch(wanted)
+  s.telegramCalls.length = 0
+  await at('2026-12-17T08:20:00Z')
+  assert.deepEqual(texts(s), [])
+  const kept = await daily(work)
+  assert.deepEqual([kept?.channel, kept?.heldBack ?? null], [channel, heldBack])
+  if ('quiet' in wanted) await patch({ quiet: { from: '21:00', to: '07:00' } })
+  await at('2026-12-17T18:00:00Z')
+  await at('2026-12-18T08:00:00Z')
+  assert.deepEqual(texts(s).flatMap(text => text.match(/^(Failed|Finished)$/gm) ?? []), later)
+})
+
+for (const [what, path] of [['its message', (id: string) => `/api/bot/entries/${id}`], ['the conversation', () => '/api/bot/entries']] as const) test(`a notice does not come back once ${what} was deleted, and its kind can still be turned down`, async t => {
+  const work = await atWork(t)
+  const { s, accountId, headers, at, computer, begins, claimed, drain, notices } = work
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'due', collection: 'issues', id: 'ABC-13', op: 'put', data: { title: 'Send the bill', status: 'todo', team: null, priority: 'none', assignee: null, creator: null, labels: [], dueDate: '2026-12-17' } }])
+  const run = await begins()
+  await computer.fail(await claimed(), 'The disk is full.')
+  await drain()
+  await at('2026-12-17T08:00:00Z')
+  assert.equal(texts(s).length, 2)
+  const all = await notices()
+  assert.deepEqual(all.map(one => one.subkind), ['failed', 'due'])
+  for (const url of new Set(all.map(one => path(one.id)))) assert.equal((await s.app.request(url, { method: 'DELETE', headers })).ok, true)
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.changed.bot', 'again', { accountId, runId: run.id }))
+  await drain()
+  await at('2026-12-18T08:00:00Z')
+  assert.deepEqual(await notices(), [])
+  assert.equal(texts(s).length, 2)
+  assert.deepEqual((await less(work, all[0]?.id)).body['now'], 'morning')
+  assert.deepEqual((await less(work, all[0]?.id)).body['now'], 'morning', 'once per notice')
+})

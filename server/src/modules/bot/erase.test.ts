@@ -53,7 +53,7 @@ test('an erase does not wait for a computer that never answers, and its late rep
   assert.deepEqual(await left(), {})
 })
 
-const TABLES = ['bot_entries', 'bot_notice_people', 'bot_notice_signals', 'bot_notice_waits', 'bot_people', 'bot_turns'] as const
+const TABLES = ['bot_entries', 'bot_notice_people', 'bot_notice_signals', 'bot_notice_told', 'bot_notice_waits', 'bot_people', 'bot_turns'] as const
 
 async function withEveryRow(t: TestContext) {
   const s = await erasing(t)
@@ -61,6 +61,7 @@ async function withEveryRow(t: TestContext) {
   await db.query('insert into bot_notice_people (account_id, look_at) values ($1, $2) on conflict do nothing', [s.c.accountId, clock.now()])
   await db.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [s.c.accountId])
   await db.query("insert into bot_notice_signals (run_id, account_id, look_at) values ('run_signalled', $1, $2)", [s.c.accountId, clock.now()])
+  await db.query("insert into bot_notice_told (account_id, fact, entry_id, kind, at) select account_id, 'run:one', id, 'failed', at from bot_entries where account_id = $1 limit 1", [s.c.accountId])
   await db.query("insert into bot_notice_waits (entry_id, account_id, need_id, until) select id, account_id, 'run:one', 'evening' from bot_entries where account_id = $1 limit 1", [s.c.accountId])
   const rows = async (of: string = s.c.accountId) => Object.fromEntries(await Promise.all(TABLES.map(async table => [table, (await db.query(`select 1 from ${table} where account_id = $1`, [of])).rowCount] as const)))
   const before = await rows()
