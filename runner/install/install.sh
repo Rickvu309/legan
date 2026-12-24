@@ -377,7 +377,7 @@ legan_uninstall() {
   fi
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
-  rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
+  rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.lock.started" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
     "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME"/runner*.tmp
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
