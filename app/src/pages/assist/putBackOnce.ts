@@ -5,11 +5,18 @@ const MOST_MARKS = 50
 const STORED_WITHIN_MS = 2000
 const LOOK_MS = 50
 
+const textIn = (kept: string, key: string): string | null => {
+  const text: unknown = JSON.parse(kept)?.composerDrafts?.[key]
+  return typeof text === 'string' ? text : null
+}
+
 export function storedDraft(key: string): string | null {
+  const own = Object.keys(localStorage).find(name => name.startsWith('legan.drafts.one.') && name.split('.composerDrafts.').slice(1).join('.composerDrafts.') === key)
+  if (own) return textIn(localStorage.getItem(own) ?? 'null', key)
   for (const [name, kept] of Object.entries(localStorage)) {
     if (!name.startsWith('legan.drafts.')) continue
-    const text: unknown = JSON.parse(kept)?.composerDrafts?.[key]
-    if (typeof text === 'string') return text
+    const text = textIn(kept, key)
+    if (text !== null) return text
   }
   return null
 }

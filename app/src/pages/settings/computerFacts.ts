@@ -14,7 +14,10 @@ const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', san
 
 export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
 
-export const isWindows = (computer: Pick<Computer, 'os'>): boolean => /^windows/i.test(computer.os)
+export const isWindows = (computer: { os?: string | null | undefined }): boolean => /^windows/i.test(computer.os ?? '')
+
+export const ON_WINDOWS = 'Legan doesn’t start work on Windows yet'
+export const NOT_WINDOWS = 'Use a Mac or a Linux computer.'
 
 export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: string): string | null => {
   const agent = computer.agents?.find(a => a.id === id)
@@ -29,7 +32,7 @@ export function computerMark(computer: Computer): Mark {
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
   if (!readyIds(computer).length) return { tone: 'pending', label: 'Not ready' }
-  return { tone: 'review', label: 'Online' }
+  return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
 }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -53,12 +56,12 @@ function buildWords(computer: Computer, accounts: readonly AgentAccount[]): stri
   ].join(', ')
 }
 
-export function computerLine(computer: Computer, { seen, builds, accounts = [], windows = 'Writes documents. Can’t build work orders on Windows yet.' }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined; windows?: string | undefined }): string {
+export function computerLine(computer: Computer, { seen, builds, accounts = [] }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined }): string {
   if (!computer.lastSeenAt) return 'Not connected yet'
   if (computer.status !== 'online') return computer.pausedAt ? `Paused. Last seen ${seen}.` : `Last seen ${seen}. Wake it, or start Legan on it again.`
   if (computer.pausedAt) return 'Paused. Running work finishes. Nothing new starts here.'
+  if (isWindows(computer)) return `${computer.os}. ${ON_WINDOWS}.`
   if (!builds || !readyIds(computer).length) return `${computer.os}, ${agentWords(computer)}`
-  if (isWindows(computer)) return `${computer.os}. ${windows}`
   return `${computer.os}, ${buildWords(computer, accounts)}`
 }
 

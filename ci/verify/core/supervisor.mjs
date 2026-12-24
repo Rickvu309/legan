@@ -20,6 +20,8 @@ import { stackStory } from './stack-story.mjs'
 const [run, optionsJson] = process.argv.slice(2)
 const options = JSON.parse(optionsJson)
 const work = scratchDir(run)
+const BUILDERS = 500
+const newAccountId = () => `acct_${randomBytes(13).toString('hex').toUpperCase()}`
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const say = line => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`)
 const code = options.ref ? join(work, 'source') : repo
@@ -136,7 +138,8 @@ async function main() {
   }
   const dist = await buildSite()
   const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
-  const { pg, telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, say })
+  const builders = Array.from({ length: BUILDERS }, newAccountId)
+  const { pg, telegram, site, server } = await startLegan({ ...source, builders: builders.join(','), work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, say })
   const mail = mailbox(server.mailLog)
   const bench = makeBench(join(work, 'bench'))
   const computer = bench.computers.build
@@ -158,6 +161,16 @@ async function main() {
     return child
   }
 
+  const write = async (text, values) => {
+    const { Client } = createRequire(join(repo, 'server/package.json'))('pg')
+    const db = new Client({ connectionString: pg.url })
+    await db.connect()
+    try {
+      return (await db.query(text, values)).rowCount
+    } finally {
+      await db.end()
+    }
+  }
   const leganLinks = body => {
     const mine = new Set([site.origin, site.task].filter(Boolean))
     return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))
@@ -178,16 +191,12 @@ async function main() {
       const hit = mail.to(to).slice(after).filter(m => String(m.body.subject).includes(words)).at(-1)
       return hit ? { subject: hit.body.subject, links: leganLinks(hit.body), seen: mail.to(to).length } : { waiting: true }
     },
-    'POST /mail/later': async ({ to }) => {
-      const { Client } = createRequire(join(repo, 'server/package.json'))('pg')
-      const db = new Client({ connectionString: pg.url })
-      await db.connect()
-      try {
-        const { rowCount } = await db.query("update identity_sign_ins set created_at = created_at - interval '1 hour' where email = $1", [to])
-        return { moved: rowCount }
-      } finally {
-        await db.end()
-      }
+    'POST /mail/later': async ({ to }) => ({ moved: await write("update identity_sign_ins set created_at = created_at - interval '1 hour' where email = $1", [to]) }),
+    'POST /builder': async ({ email }) => {
+      const account = builders.pop()
+      if (!account) return { error: `all ${BUILDERS} accounts that may build are taken; start a new stack` }
+      if (!(await write('insert into identity_accounts (id, email, created_at) values ($1, $2, now()) on conflict do nothing', [account, email]))) return { error: `${email} has an account already; only a new one can be put on the list` }
+      return { account }
     },
     'POST /move': async ({ to }) => {
       if (!site.move) return { error: 'this stack has one address; start it with node ci/verify.mjs stack up --two-addresses' }

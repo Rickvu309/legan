@@ -9,7 +9,7 @@ export const GROUPS = [
 export const DEV_TESTS = 'ci/dev/*.test.mjs'
 
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g
-const LITERAL = /['"`]([\w.@-]*[/.][\w./@-]*\.(?:mjs|js|json|md|yml|steps|html|css))['"`]/g
+const LITERAL = /['"`]([\w.@-]*[/.][\w./@-]*\.(?:mjs|js|ts|tsx|json|md|yml|steps|html|css))['"`]/g
 const FOLDER = /['"`]((?:\.{1,2}\/)*[\w.-]+(?:\/[\w.-]+)*)['"`]/g
 
 function expand(root, glob) {

@@ -225,7 +225,7 @@ export const ReadyGitHub: Story = {
   ...page(LIST, { setup: fleet([studio({ github: { host: 'github.com', state: 'signed_in' } })]) }),
   name: 'Ready to build: the GitHub row says what the computer reports, and never stops a build',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(ready(canvasElement).getByText('All five checks passed.')).toBeVisible())
+    await waitFor(() => expect(ready(canvasElement).getByText('Everything is set up.')).toBeVisible())
     update({ computers: [studio({ github: { host: 'github.com', state: 'no_cli' } })] })
     await waitFor(() => expect(ready(canvasElement).getByText('Legan can’t find the GitHub CLI on this computer.')).toBeVisible())
     update({ computers: [studio({ github: { host: 'github.com', state: 'signed_out' } })] })
@@ -236,6 +236,31 @@ export const ReadyGitHub: Story = {
     await userEvent.click(how.getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(ready(canvasElement).getByText(/^You can build\./)).toBeInTheDocument())
+  },
+}
+
+export const ReadyNoRepository: Story = {
+  ...page(LIST, { setup: () => {
+    fleet([studio({ repos: [], commands: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.100', model: 'sonnet' }] })])()
+    update({ workOrders: [] })
+  }, beforeEach: () => {
+    const before = standIn.answer
+    standIn.answer = async repository => {
+      const found = await before(repository)
+      const old = { block: { reason: 'agent_outdated' as const, about: 'account' as const, text: '' }, warning: null }
+      return { ...found, computers: found.computers.map(one => ({ ...one, accounts: Object.fromEntries(Object.keys(one.accounts).map(id => [id, old])) })), accounts: Object.fromEntries(Object.keys(found.accounts).map(id => [id, old])) }
+    }
+    return () => { standIn.answer = before }
+  } }),
+  name: 'Ready to build: no repository hands out the command, an old Claude Code is to fix, and what isn’t known says so',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(ready(canvasElement).getByText('Two things to fix.')).toBeVisible())
+    await expect(rowOf(ready(canvasElement), 'Agent account')).toHaveTextContent('Claude Code is too old')
+    await expect(rowOf(ready(canvasElement), 'Safety sandbox')).toHaveTextContent('Not known yet on Studio Mac')
+    await userEvent.click(ready(canvasElement).getByRole('button', { name: 'Add repository, Repository' }))
+    const how = within(await screen.findByRole('dialog', { name: 'Add repository' }))
+    await expect(how.getByText(/repo add \. --online-check "npm ci" --check "npm test"/)).toBeInTheDocument()
+    await expect(how.queryByText(/Properties/)).toBeNull()
   },
 }
 
@@ -293,11 +318,13 @@ export const MayNotBuild: Story = {
   },
 }
 
+const readyOrder = () => update(s => ({
+  computers: [studio({ repos: [repo(PORTAL, { checks: CHECKED })] })], agentAccounts: [account('mach_studio'), account('mach_studio', { id: 'acc-codex', agent: 'codex' })],
+  workOrders: s.workOrders!.map(one => one.key === 'WO-18' ? { ...one, target: null } : one),
+}))
+
 export const ReadyFromAgents: Story = {
-  ...page('/factory/invoices/agents?show=review', { setup: () => update(s => ({
-    computers: [studio({ repos: [repo(PORTAL, { checks: CHECKED })] })], agentAccounts: [account('mach_studio'), account('mach_studio', { id: 'acc-codex', agent: 'codex' })],
-    workOrders: s.workOrders!.map(one => one.key === 'WO-18' ? { ...one, target: null } : one),
-  })) }),
+  ...page('/factory/invoices/agents?show=review', { setup: readyOrder }),
   name: 'Ready to build opens beside a chat, for the build that is shown',
   play: async ({ canvasElement }) => {
     const work = within(await inPage(canvasElement).findByRole('region', { name: 'Workspace' }))
@@ -308,6 +335,22 @@ export const ReadyFromAgents: Story = {
     await waitFor(() => expect(rowOf(list, 'Checks'), 'the same checks as the attempt behind it').toHaveTextContent('Types, Tests, Lint'))
     await userEvent.click(await list.findByRole('button', { name: 'Choose, Agent account' }))
     await waitFor(() => expect(getRoute().path, 'the pickers are on the work order').toBe('/work-order/WO-18'))
+  },
+}
+
+export const MayNotBuildFromAgents: Story = {
+  ...page('/factory/invoices/agents?show=review', { setup: readyOrder, beforeEach: mayNotBuild }),
+  name: 'A person who may not build yet reads the same beside Build in the Agents workspace, and Build starts nothing',
+  play: async ({ canvasElement }) => {
+    const work = within(await inPage(canvasElement).findByRole('region', { name: 'Workspace' }))
+    await userEvent.click(work.getByRole('button', { name: /Count how many days late each client pays/ }))
+    await waitFor(() => expect(work.getAllByText('Building isn’t open for your account yet.')[0]).toBeVisible())
+    const build = work.getByRole('button', { name: /^Build/ })
+    await expect(build).toHaveAttribute('aria-disabled', 'true')
+    await expect(build).toHaveAccessibleDescription('Building isn’t open for your account yet.')
+    const attempts = getState().workAttempts!.length
+    await userEvent.click(build)
+    await expect(getState().workAttempts).toHaveLength(attempts)
   },
 }
 

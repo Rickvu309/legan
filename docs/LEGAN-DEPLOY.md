@@ -25,6 +25,8 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app`. Install commands and Telegram hooks use it | no |
 | `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. The second address the server accepts changes from, and the one that links in emails and Telegram messages open. When it is not set, it equals `SITE_ORIGIN` | no |
 | `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. The third address the server accepts changes from. When it is not set, nobody can save there | no |
+| `FACTORY_BUILDERS` | Set by hand on `api`: the ids of the workspaces that may build in the software factory, with commas between them. Not set or empty, nobody may build. A value that is not an id stops the server from starting. The server reads it when it starts, and a build that still waits for a workspace taken off the list is stopped. Never write the value in this repository | no |
+| `WINDOWS_TRIES` | Set by hand on `api`, only for a try by hand: the ids of the workspaces whose Windows computers get documents and chats, with commas between them. Not set or empty, no Windows computer gets them, and the work waits and says why. A value that is not an id stops the server from starting. The server reads it when it starts. The app goes on saying that no work starts on Windows. Never write the value in this repository | no |
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
@@ -40,6 +42,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `MAIL_FROM` | Verified sender on `legan.app`, e.g. `Legan <sign-in@legan.app>` | no |
 | `CHANNELS_EMAIL_SECRET` | `openssl rand -hex 32`; shared with `legan-web` Worker for inbound email HMAC | yes |
 | `CHANNELS_TOKEN_KEY` | `openssl rand -base64 32`; seals Telegram bot tokens (AES-256-GCM; losing it invalidates connected bots) | yes |
+| `CHANNELS_WORK_PER_HOUR`, `CHANNELS_CHAT_TURNS_PER_HOUR` | Defaults 20 and 60. How many pieces of work, and how many chat turns, one account can start in an hour by email and Telegram. Messages above it wait. Chat turns are not built yet, so the second one changes nothing today | no |
 | `TASK_EMAIL_DOMAIN` | Defaults to `in.legan.app` | no |
 | `TASK_EMAIL_FROM` | Verified sender on `TASK_EMAIL_DOMAIN`, e.g. `Legan <task@in.legan.app>` | no |
 | `LEGAN_LOOPBACK_PROXIES` | Never set in production. Tests set it to `on` to use proxies on loopback addresses. The server refuses to start with it unless `SITE_ORIGIN` and `TASK_ORIGIN` are localhost | no |

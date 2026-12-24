@@ -86,6 +86,16 @@ test('/api/* streams the response without buffering it', async () => {
   assert.equal((await reader.read()).done, true)
 })
 
+test('/api/* hands a runner the signature on the backend’s answer, and signs nothing itself', async () => {
+  const signature = async answer => {
+    globalThis.fetch = async () => answer
+    const res = await worker.fetch(new Request('https://legan.app/api/runner/me'), env('https://api.example.test'))
+    return [res.status, res.headers.get('x-legan-answer')]
+  }
+  assert.deepEqual(await signature(new Response('{}', { status: 401, headers: { 'x-legan-answer': '1' } })), [401, '1'])
+  assert.deepEqual(await signature(new Response('{}', { status: 401 })), [401, null])
+})
+
 test('/api/* answers 503 with the error envelope when BACKEND_ORIGIN is empty', async () => {
   for (const origin of ['', '  ', undefined]) {
     const res = await worker.fetch(new Request('https://legan.app/api/health'), env(origin))

@@ -15,8 +15,9 @@ import { redactAll } from './redact.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
+import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
-import { build, forgetOld, invalidJob } from './work.mjs'
+import { build, canCheckAgain, checkAgain, forgetOld, invalidJob } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -88,20 +89,22 @@ export function createRunner({
   function save(run, meta = false) {
     if (!UNSETTLED.has(run.state)) return journals.remove(run.id)
     let text = meta ? line({ run: metaOf(run) }) : ''
+    if (run.built && !run.savedBuilt) text += line({ built: run.built })
     let from = run.pending.length
     while (from > 0 && run.pending[from - 1].seq > run.savedSeq) from--
     for (let i = from; i < run.pending.length; i++) text += line({ event: run.pending[i] })
     if (text && run.acked > run.savedAck) text += line({ acked: run.acked })
     if (!text) return
-    const bytes = journals.append(run.id, text)
+    const bytes = journals.append(run.id, text, { toDisk: !!run.built })
     run.savedSeq = run.seq
     run.savedAck = run.acked
+    run.savedBuilt = !!run.built
     if (bytes > run.compactAt) compact(run)
   }
 
   function compact(run) {
-    const bytes = journals.replace(run.id, line({ run: metaOf(run) }) + run.pending.map(event => line({ event })).join(''))
-    Object.assign(run, { savedSeq: run.seq, savedAck: run.acked, compactAt: 2 * bytes + compactBytes })
+    const bytes = journals.replace(run.id, line({ run: metaOf(run) }) + (run.built ? line({ built: run.built }) : '') + run.pending.map(event => line({ event })).join(''))
+    Object.assign(run, { savedSeq: run.seq, savedAck: run.acked, savedBuilt: !!run.built, compactAt: 2 * bytes + compactBytes })
   }
 
   function saveAll() {
@@ -136,6 +139,7 @@ export function createRunner({
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
+      if (run.gone) polling?.cut.abort()
     }
     save(run, true)
     snapshot()
@@ -209,12 +213,18 @@ export function createRunner({
   }
 
   async function retrying(run, request) {
+    let sentAt = run.sentAt
+    let tries = 0
     for (let attempt = 0; ; attempt++) {
       try {
         return await request()
       } catch (error) {
-        if (!(error instanceof Unreachable) || attempt >= retryMs.length) throw error
-        await pause(retryMs[attempt], run.work.signal)
+        if (!(error instanceof Unreachable) || lifetime.signal.aborted) throw error
+        if (attempt === 0) log(`run ${run.id}: ${error.message} Trying again.`)
+        if (run.sentAt !== sentAt) tries++
+        if (!run.built && tries > retryMs.length) throw error
+        sentAt = run.sentAt
+        await pause(retryMs[Math.min(attempt, retryMs.length - 1)], run.work.signal)
       }
     }
   }
@@ -281,8 +291,12 @@ export function createRunner({
   async function startJob(run) {
     await run.after
     if (run.state !== 'preparing') return
+    follow(run, work(run))
+  }
+
+  function follow(run, working) {
     jobs.add(run)
-    run.working = work(run).then(event => jobEnded(run, event), error => jobFailed(run, error)).finally(() => jobs.delete(run))
+    run.working = working.then(event => jobEnded(run, event), error => jobFailed(run, error)).finally(() => jobs.delete(run))
   }
 
   async function deliverJob(run) {
@@ -317,16 +331,28 @@ export function createRunner({
   async function work(run) {
     if (run.job.action === 'deliver') return deliverJob(run)
     blocked = await sandbox.problem()
-    const { id, agent, model, prompt, job } = run
+    const { agent, model, prompt, job } = run
     const refusal = needsAgentHere(run) && buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked })
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     return build(job, {
-      id, agent, model, prompt, home, blocked, secrets, signal: run.work.signal, limitMs: buildMs, checkMs: buildCheckMs, contained: sandbox.contained,
-      repo: home.readRepos().find(repo => repo.key === job.repository), ...agentFor(run),
-      emit: event => emit(run, event), log: line => log(`run ${id}: ${line}`),
+      ...buildContext(run), agent, model, prompt, limitMs: buildMs, ...agentFor(run),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
-      send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
+      onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     })
+  }
+
+  function buildContext(run) {
+    return {
+      id: run.id, home, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
+      repo: home.readRepos().find(repo => repo.key === run.job.repository),
+      emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
+      send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
+    }
+  }
+
+  async function finishBuilt(run) {
+    blocked = await sandbox.problem()
+    return checkAgain(run.built, buildContext(run))
   }
 
   function busy() {
@@ -450,7 +476,8 @@ export function createRunner({
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
       const refused = accounts.ended(run.agent, error)
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...refused } })
+      run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
 
@@ -614,6 +641,15 @@ export function createRunner({
       if (run.state === 'settling') {
         log(`run ${run.id}: sending what the last runner left unsent.`)
         void flush(run)
+        continue
+      }
+      if (run.state === 'uploading' && canCheckAgain(run.built)) {
+        log(`run ${run.id}: its build was saved before the runner stopped, so its checks run again.`)
+        run.job = run.built.job
+        Object.assign(run, { built: { ...run.built, restarts: (run.built.restarts ?? 0) + 1 }, savedBuilt: false })
+        save(run)
+        follow(run, finishBuilt(run))
+        void flush(run, true)
         continue
       }
       await killOrphan(run.pid, run.command)

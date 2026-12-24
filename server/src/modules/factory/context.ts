@@ -8,6 +8,7 @@ import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Revisions } from './revisions.ts'
 import type { FactoryStore } from './store.ts'
+import type { SwitchReader } from './switch.ts'
 import type { Orders } from './workOrders.ts'
 
 export type Factory = {
@@ -22,6 +23,7 @@ export type Factory = {
   revisions: Revisions
   orders: Orders
   attempts: Attempts
+  buildGate: SwitchReader
 }
 
 export type Lane = { routes(app: Hono<Env>): void; changed?(accountId: AccountId, run: RunView): Promise<void> }

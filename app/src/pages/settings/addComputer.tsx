@@ -7,10 +7,11 @@ import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import type { Computer } from '../../../../shared/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.tsx'
+import { ON_WINDOWS, isWindows } from './computerFacts.ts'
 
 const SYSTEMS = [
   { id: 'unix', label: 'macOS / Linux', caption: 'Paste into Terminal and press Enter.' },
-  { id: 'windows', label: 'Windows', caption: 'Paste into PowerShell and press Enter. Open it normally, not as administrator.' },
+  { id: 'windows', label: 'Windows', caption: `Paste into PowerShell and press Enter. Open it normally, not as administrator. ${ON_WINDOWS}.` },
 ]
 type PairingCode = { expiresAt: string; commands: Record<string, string> }
 
@@ -103,12 +104,13 @@ export function AddComputer({ close }: { close: () => void }) {
   const subId = useId()
   const joined = listed.find(c => !known.has(c.id))
   const joinedId = joined?.id
+  const takesWork = !!joined && !isWindows(joined)
   const done = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!joinedId) return
-    setComputer({ machine: joinedId })
+    if (takesWork) setComputer({ machine: joinedId })
     done.current?.focus()
-  }, [joinedId])
+  }, [joinedId, takesWork])
   return (
     <Dialog onClose={close} width={560} title="Add computer" describedBy={subId}
       footer={<>

@@ -186,6 +186,7 @@ export type WorkProxy = { machine: string; address: string | null; grant: string
 
 export type WorkFailure =
   | 'factory_off'
+  | 'build_not_open'
   | 'proxy_unreachable'
   | 'proxy_off'
   | 'grant_refused'
@@ -482,11 +483,12 @@ export type SuggestedRecord = {
   parent?: string | null
   requirements?: string[]
   blueprint?: string
+  blueprintRevision?: number
   outOfScope?: string
   blockedBy?: string[]
 }
 
-export type DecideAsk = { suggestion: string; changes?: string[] }
+export type DecideAsk = { suggestion: string; changes?: string[]; seen?: string }
 
 export type DecideResult = {
   decision: string

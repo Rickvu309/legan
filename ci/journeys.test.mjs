@@ -58,7 +58,7 @@ test('a stack that does not come up is a setup problem, and an unknown journey i
 const SECONDS = {
   'acceptance': 148, 'factory-deliver': 130, 'factory-plan': 80, 'display-options': 69, 'documents': 56, 'pages-draw': 51,
   'factory-build': 41, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
-  'move-two-accounts': 27, 'move-split': 30, 'move-factory-text': 30, 'move-logout-asks': 15, 'project-update': 25, 'move-and-back': 25, 'live-thread': 22, 'move-mail-and-links': 22,
+  'move-two-accounts': 27, 'move-split': 30, 'move-factory-text': 30, 'move-logout-asks': 15, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'live-thread': 22, 'move-mail-and-links': 22,
   'fresh-workspace': 20, 'move-one-sign-in': 47, 'move-another-person': 16, 'acceptance-channels': 20, 'composer-files': 18, 'due-date': 14, 'view-filters': 11, 'sign-in': 6,
 }
 

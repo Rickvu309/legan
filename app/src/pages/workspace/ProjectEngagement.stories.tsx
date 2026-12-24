@@ -151,3 +151,24 @@ export const ProjectEngagementCreateAndLink: Story = {
     await expect(after.sources.queryByRole('button', { name: /^Untitled/ })).toBeNull()
   },
 }
+
+const MADE_AT = '2026-12-16T09:02:00.000Z'
+const madeUnopened = () => {
+  engage({ documents: MADE })()
+  update(s => ({ agentSessions: [{
+    id: 'ses-made', issue: null, document: null, documents: ['launch-readiness'], project: ID, title: 'Write the readiness report', agent: 'claude', createdAt: MADE_AT, sessionId: null, plan: null,
+    runs: [{ id: 'run-made', state: 'done', agent: 'claude', startedAt: MADE_AT, endedAt: MADE_AT }], activities: [{ id: 'run-made-end', runId: 'run-made', at: MADE_AT, type: 'response', body: 'The report is ready.' }],
+  }, ...s.agentSessions] }))
+}
+const seenAt = () => getState().agentSessions.find(x => x.id === 'ses-made')!.seenAt
+
+export const ProjectOpensResult: Story = {
+  ...page('/project/' + ID, { setup: madeUnopened }), name: 'Opening a result from its project marks it as opened',
+  play: async ({ canvasElement }) => {
+    const { made } = await sections(canvasElement)
+    const link = await made.findByRole('link', { name: /^Launch readiness report/ })
+    await expect(seenAt(), 'the project alone does not open it').toBeUndefined()
+    await userEvent.click(link)
+    await waitFor(() => expect(seenAt()).toBe(MADE_AT))
+  },
+}

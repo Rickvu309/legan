@@ -16,11 +16,12 @@ export function matchingRows<T extends ViewRow>(rows: readonly T[], rules: reado
     for (const [field, choices] of values) {
       if (field === 'due') {
         const day = row.dueSort
+        if (day == null) return false
         const now = todayDay()
         const monthStart = now - Number(todayISO().slice(8)) + 1
-        if (choices.has('week') && Number(day) >= now && Number(day) <= weekEnd()) continue
-        if (day != null && ((choices.has('before') && day < 19) || (choices.has('january') && day >= 1 && day <= 31))) continue
-        if (day != null && ((choices.has('overdue') && day < now && !CLOSED.includes(row.status)) || (choices.has('month') && day >= monthStart && day < monthStart + 31))) continue
+        if (choices.has('week') && day >= now && day <= weekEnd()) continue
+        if ((choices.has('before') && day < 19) || (choices.has('january') && day >= 1 && day <= 31)) continue
+        if ((choices.has('overdue') && day < now && !CLOSED.includes(row.status)) || (choices.has('month') && day >= monthStart && day < monthStart + 31)) continue
       } else if (field === 'review') {
         if (choices.has('waiting') && isWaiting!(row)) continue
       } else if (field === 'status' && choices.has('open')) {
