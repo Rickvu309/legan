@@ -34,6 +34,7 @@ From the runner:
 | While the runner is on | Which agents are installed, their versions and models, whether each is signed in and ready, and when the runner last checked them |
 | While the runner is on | The runner's version, which jobs are running, whether the computer can run commands in a sandbox, whether your Claude Code settings are too open for documents and chats, and whether the runner can do a job that may only read |
 | While the runner is on | [The details of your accounts](#what-the-computer-tells-legan-about-your-accounts) |
+| While the runner is on | What the tool last said about the limits of your Claude or ChatGPT plan: [the name of each limit, how much of it is used, and when it resets](#what-the-computer-tells-legan-about-your-accounts) |
 | While the runner is on | Whether GitHub's command line tool is installed and signed in to `github.com` |
 | While the runner is on | Whether Tailscale works on the computer, when its Tailscale key expires, whether it blocks incoming connections, whether it shares its accounts, and a scrambled mark of your Tailscale network. Never the network's name, or another device |
 | You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, the names of the variables you added with `--env`, never their values, and any problem the runner found with it |
@@ -61,6 +62,8 @@ Legan's server also keeps what you send it directly: your requests, the files yo
 For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, when the sign-in expires, and whether the tool just refused it. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
 
 Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
+
+If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token or an address you set.
 
 If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key.
 
