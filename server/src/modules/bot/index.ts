@@ -13,7 +13,7 @@ import { answer, byRef, card, holdBack, join, place, readPage, record, sent, typ
 import { createFacts } from './facts.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
 import { createReader } from './reading.ts'
-import { createSteps, type TakeWork } from './steps.ts'
+import { createSteps, proposed, type TakeWork } from './steps.ts'
 import { createTools } from './tools.ts'
 import { createTurns, type Outcome, type Thinking } from './turns.ts'
 import { createVoice, type Speak } from './voice.ts'
@@ -40,6 +40,7 @@ export type BotHandle = {
   look(): Promise<number>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
+  proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string | null>
 }
 
 const LOOK_EVERY_MS = 250
@@ -61,11 +62,11 @@ export const bot: Module<BotHandle> = {
       if (channel !== 'app') parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
     const work = use(runs)
-    const reader = createReader({ records, documents: use(documents), decks: use(decks), files: use(files), runs: work })
+    const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files) })
     const facts = createFacts(platform, voice)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null)
     const tools = createTools(platform, work, reader, steps, facts)
-    const turns = createTurns({ ...outside, records, names: reader, steps, computers, isOn, typing })
+    const turns = createTurns({ ...outside, records, documents: use(documents), names: reader, steps, computers, isOn, typing })
     parts.thinking = work.chatTurns({ begin: turns.begin, ended: turns.ended })
     const commands = createCommands({ ...outside, turns, stopWork: () => parts.stopWork ?? null })
 
@@ -117,7 +118,7 @@ export const bot: Module<BotHandle> = {
         if (route === 'turn') return turns.hear(tx, accountId, { ...message, writtenAt })
         if (route === 'needs_claude') {
           const day = clock.now().toISOString().slice(0, 10)
-          await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text: 'To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.', belongsTo: message.id })
+          await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text: 'To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.', belongsTo: message.id, ownOnly: true })
           return
         }
         const command = commandIn(message.text ?? '')
@@ -127,6 +128,7 @@ export const bot: Module<BotHandle> = {
       look: turns.look,
       begin: turns.begin,
       ended: turns.ended,
+      proposed,
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount)
