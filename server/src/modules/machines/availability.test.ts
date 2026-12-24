@@ -18,7 +18,7 @@ const PROXY = { address: '100.101.102.103:4460', name: 'desk' }
 
 const computer = (changes: Partial<Computer> = {}): Computer => ({
   id: newId('mach'), owner: newId('acct'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: '2026-01-01T00:00:00.000Z', lookedAt: null, pausedAt: null,
-  agents: [CLAUDE, CODEX], repos: [REPO], commands: true, proxy: null, github: null, runnerVersion: '0.2.16', updateAvailable: false, ...changes,
+  agents: [CLAUDE, CODEX], repos: [REPO], commands: true, proxy: null, github: null, runnerVersion: '0.2.16', updateAvailable: false, atOnce: 2, ...changes,
 })
 const account = (machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
   id: 'account-1', machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'a…n@example.com', state: 'ready', connectedAt: '2026-01-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,

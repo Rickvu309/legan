@@ -32,7 +32,7 @@ const repo = (name: string, changes: Partial<MachineRepository> = {}): MachineRe
 })
 const CODEX_REACH = 'Codex can also read installed programs, and it follows your own rules in ~/.codex/AGENTS.md.'
 const STUDIO: Computer = {
-  id: ID, name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: ago(1), detailsOld: false, pausedAt: null,
+  id: ID, name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: ago(1), detailsOld: false, pausedAt: null, atOnce: 2,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
   repos: [repo('kestrel/client-portal'), repo('kestrel/handbook', { checks: [], defaultBranch: 'trunk' })], commands: true, proxy: { address: '100.64.0.7:7777', name: 'studio' },
   runnerVersion: '0.3.0', updateAvailable: false,
@@ -48,7 +48,7 @@ const noWork = async (c: ReturnType<typeof within>) => { await c.findByText(NO_W
 const greenMarks = (root: Element) => [...root.querySelectorAll('.pc-state')].filter(state => /^(Ready|Online|Shared|Connected)$/.test(state.textContent))
 const noAddress = (root: HTMLElement) => expect(root.textContent).not.toContain('100.64')
 
-async function withApi<K extends 'setPaused' | 'remove'>(name: K, stub: ReturnType<typeof api>['machines'][K], run: () => Promise<void>) {
+async function withApi<K extends 'setPaused' | 'setAtOnce' | 'remove'>(name: K, stub: ReturnType<typeof api>['machines'][K], run: () => Promise<void>) {
   const machines = api().machines
   const before = machines[name]
   machines[name] = stub
@@ -137,6 +137,33 @@ export const ComputerPause: Story = {
       await expect(toggle).toHaveAttribute('aria-checked', 'false')
       update({ computers: [{ ...STUDIO, pausedAt: null }] })
       await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
+    })
+  },
+}
+
+export const ComputerJobsAtOnce: Story = {
+  ...shows({}),
+  name: 'One computer, how many jobs it does at once',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const pick = async (n: string) => {
+      await userEvent.click(c.getByRole('button', { name: /^Jobs at once: / }))
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: n }))
+    }
+    await expect(await c.findByRole('button', { name: 'Jobs at once: 2' })).toBeVisible()
+    await withApi('setAtOnce', async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) }, async () => {
+      await pick('4')
+      await waitFor(() => expect(screen.getByText(/^Couldn’t change “Studio Mac”\. Legan can’t be reached right now\./)).toBeVisible())
+      await expect(c.getByRole('button', { name: 'Jobs at once: 2' })).toBeVisible()
+    })
+    const asked: number[] = []
+    await withApi('setAtOnce', async (_id, atOnce) => { asked.push(atOnce); return {} }, async () => {
+      await pick('3')
+      await waitFor(() => expect(screen.getByText('“Studio Mac” does 3 jobs at once')).toBeVisible())
+      await expect(c.getByRole('button', { name: 'Jobs at once: 3' })).toBeVisible()
+      await expect(asked).toEqual([3])
+      update({ computers: [{ ...STUDIO, atOnce: 1 }] })
+      await waitFor(() => expect(c.getByRole('button', { name: 'Jobs at once: 1' })).toBeVisible())
     })
   },
 }
