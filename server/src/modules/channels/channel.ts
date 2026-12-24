@@ -35,7 +35,7 @@ export type Heard = { refs: string[]; repliesTo: string[] } & (
 
 export type Origin = 'own' | 'outside'
 
-export type Attachment = { name: string; body: Uint8Array; key: string }
+export type Attachment = { name: string; body: Uint8Array; key: string } | { name: string; fileId: FileId }
 
 export type Standard<A> = {
   channel: string
@@ -114,6 +114,7 @@ export type Adapter<P, A> = {
   followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean
   chats: boolean
+  repliesByMessage: boolean
   chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<A | null>
   typing(accountId: AccountId): Promise<void>
   repeats: 'always' | 'files'

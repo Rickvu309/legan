@@ -1,4 +1,5 @@
 export type * from './agents.ts'
+export type * from './bot.ts'
 export type * from './documents.ts'
 export type * from './factory.ts'
 export type * from './hub.ts'

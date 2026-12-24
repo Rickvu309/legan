@@ -1,6 +1,6 @@
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { SAID_LATER } from './entries.ts'
+import { APP, saidLater, seenFrom } from './entries.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
 import { firstWords, fit, safeTitle } from './words.ts'
@@ -45,9 +45,9 @@ async function proposalFor(tx: Tx, accountId: AccountId, turnId: string): Promis
     `select q.id, case
        when q.own_only is null then 'no_record'
        when not q.own_only or q.origin <> 'legan' then 'touched'
-       when exists (select 1 from bot_turn_entries w where w.turn_id = m.turn_id and (date_trunc('second', q.sent_at) < w.written_at) is not true)
+       when exists (select 1 from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and (${seenFrom('e.channel', 'w.written_at')}) is not true)
          or exists (
-           select 1 from bot_entries later where ${SAID_LATER} and later.key not like 'turn:' || m.turn_id || ':%'
+           select 1 from bot_entries later where ${saidLater(`(select max(e.channel) from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and e.channel = '${APP}')`)} and later.key not like 'turn:' || m.turn_id || ':%'
              and (later.at, later.seq) < (select e.at, e.seq from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id order by e.at desc, e.seq desc limit 1)) then 'not_last_word'
        end as why
      from bot_entries q join bot_turn_entries m on m.entry_id = q.answer

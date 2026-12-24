@@ -34,3 +34,6 @@ export function clockTime(at: Date, now: Date, zone: string | null): string {
   const said = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', ...(!today && { day: 'numeric', month: 'short' }), timeZone: zone ?? 'UTC' }).format(at)
   return zone ? said : `${said} UTC`
 }
+
+export const QUESTION_CLOSED = 'This question is closed already, so nothing has changed.'
+export const QUESTION_EXPIRED = 'This question ran out of time, so nothing has changed. Send a new message instead.'
