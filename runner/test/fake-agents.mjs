@@ -19,6 +19,15 @@ export function fakeAgent(dir, name, script) {
 export const fixture = (name, kind = 'jsonl') => readFileSync(new URL(`../fixtures/${name}.${kind}`, import.meta.url), 'utf8')
 const goneWords = (name, kind) => `${JSON.stringify(fixture(name, kind))}.replaceAll('00000000-0000-0000-0000-000000000000', resume)`
 
+const SAY = `if (prompt.startsWith('[say]')) {
+    const { lines, code = 0, stderr = '' } = JSON.parse(prompt.slice(5))
+    for (const line of lines) console.log(JSON.stringify(line))
+    process.stderr.write(stderr)
+    process.exitCode = code
+    return
+  }`
+export const saying = (lines, more) => `[say]${JSON.stringify({ lines, ...more })}`
+
 const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
   if (!dir) return
   const { existsSync, writeFileSync } = require('node:fs')
@@ -45,6 +54,7 @@ const result = text => out({ type: 'result', subtype: 'success', is_error: false
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   if (process.argv[process.argv.indexOf('--tools') + 1] !== '') fs.writeFileSync('.prompt', prompt)
+  ${SAY}
   if (resume && prompt.includes('[gone')) {
     if (!prompt.includes('[gone-stderr]')) process.stdout.write(${goneWords('missing-session')})
     process.stderr.write(${goneWords('missing-session', 'stderr.txt')})
@@ -242,14 +252,22 @@ if (process.argv[2] === 'debug') {
   return
 }
 const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
+const limits = ${JSON.stringify(join(dir, 'codex.limits.json'))}
 if (process.argv[2] === 'app-server') {
-  if (!fs.existsSync(planted)) process.exit(2)
-  const { stderr, ...result } = JSON.parse(fs.readFileSync(planted, 'utf8'))
+  if (!fs.existsSync(planted) && !fs.existsSync(limits)) process.exit(2)
+  const { stderr, ...result } = fs.existsSync(planted) ? JSON.parse(fs.readFileSync(planted, 'utf8')) : {}
   if (stderr) console.error(stderr)
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line)
     if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
     if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
+    if (method === 'account/rateLimits/read') {
+      fs.appendFileSync(limits + '.asked', '1')
+      if (!fs.existsSync(limits)) return console.log(JSON.stringify({ id, error: { code: -32600, message: 'codex account authentication required to read rate limits' } }))
+      const answer = JSON.parse(fs.readFileSync(limits, 'utf8'))
+      if (answer === 'slow') return setTimeout(() => console.log(JSON.stringify({ id, result: null })), 800)
+      console.log(JSON.stringify({ id, result: answer }))
+    }
   })
   return
 }
@@ -276,6 +294,7 @@ fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ 
 let prompt = ''
 const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  ${SAY}
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
     fs.writeFileSync('late-1.md', '# Late\\n')

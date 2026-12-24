@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
+import { limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
@@ -11,6 +11,7 @@ import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, cop
 import { alive } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
+import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, redactAll } from './redact.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
@@ -22,7 +23,6 @@ import { build, canCheckAgain, checkAgain, forgetOld, invalidJob } from './work.
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
-const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
 const CHECKS = {
@@ -340,9 +340,11 @@ export function createRunner({
   function agentFor(run) {
     const { agent, job } = run
     const runLocal = localAgent({ commands, sandboxed: !blocked, killGraceMs, onSpawn(child, command) { Object.assign(run, { child, pid: child.pid, command }); save(run, true) } })
-    if (!job.proxy) return { runAgent: runLocal, agentEnded: error => accounts.ended(agent, error) }
+    const limited = ended => needsAgentHere(run) ? limitNow(agent, { command: commands[agent], home }) : ended.limit
+    if (!job.proxy) return { runAgent: runLocal, limited, agentEnded: error => accounts.ended(agent, error) }
     return {
       runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, ...network }),
+      limited,
       agentEnded: needsAgentHere(run) ? error => accounts.ended(agent, error) : error => signInRefused(agent, error)
         ? { error: `The ${AGENTS[agent].name} sign-in on the computer with the account has expired. To sign in again, run this on that computer: ${ANYWHERE} account login ${agent}`, reason: 'account_expired' }
         : null,
@@ -461,16 +463,16 @@ export function createRunner({
     dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd, streams: run.streams })
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
-    let outcome = null
+    const ending = createEnding()
     let stderr = ''
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
       for (const event of parse(line)) {
-        if (TERMINAL.has(event.type)) {
-          if (!outcome && event.costUsd !== undefined) run.spent = { costUsd: event.costUsd, ...(event.type === 'done' && { finished: true }) }
-          outcome ??= event
-          if (outcome.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
-          if (outcome.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
+        if (ending.take(event)) {
+          const { outcome } = ending
+          if (event === outcome && event.costUsd !== undefined) run.spent = { costUsd: event.costUsd, ...(event.type === 'done' && { finished: true }) }
+          if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
+          if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
         }
         else {
           const shown = watchCheck(run, named(event))
@@ -484,7 +486,7 @@ export function createRunner({
     child.stdin.end(run.prompt)
     child.on('close', code => {
       void drop()
-      if (!run.check || (outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
+      if (!run.check || (ending.outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
       void closedInCheck(code)
     })
     async function closedInCheck(code) {
@@ -493,7 +495,8 @@ export function createRunner({
       run.checkReply = await checkReply(run.cwd, run.checkMarker)
       closed(code)
     }
-    function closed(code) {
+    async function closed(code, limit) {
+      const { outcome } = ending
       clearTimeout(run.checkTimer)
       if (lifetime.signal.aborted) return
       if (run.state === 'stopping') {
@@ -512,7 +515,9 @@ export function createRunner({
       const refused = accounts.ended(run.agent, error)
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
       run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
+      const known = run.gone || run.overdue || refused || outcome?.reason
+      if (!known && limit === undefined) return closed(code, ending.limit ?? await limitNow(run.agent, { command: commands[run.agent], home }))
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
 
