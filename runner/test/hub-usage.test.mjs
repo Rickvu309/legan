@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -217,8 +218,8 @@ function folder(t) {
   const usage = join(home.home, 'hub', 'usage')
   const lines = []
   let now = at('2026-12-24')
-  const open = async () => {
-    const store = createUsage({ home, log: line => lines.push(line), now: () => now, saveMs: 20 })
+  const open = async (more = {}) => {
+    const store = createUsage({ home, log: line => lines.push(line), now: () => now, saveMs: 20, ...more })
     await store.start()
     return store
   }
@@ -368,6 +369,33 @@ test('a folder that can’t be written stops the counting with one line, and clo
   assert.equal(lines.length, 1)
   assert.match(lines[0], /^hub: /)
   assert.ok(!lines[0].includes(home.home))
+})
+
+test('a save that meets an open file is tried again, and one that never gets through ends within about a second', async t => {
+  const { home, usage, open, lines } = folder(t)
+  const codes = ['EPERM', 'EACCES', 'EBUSY']
+  let left = []
+  const move = async (from, to) => {
+    const code = left.shift()
+    if (code) throw Object.assign(new Error('planted'), { code })
+    await rename(from, to)
+  }
+  const store = await open({ move })
+  for (let i = 1; i <= 2; i++) {
+    left = [...codes]
+    store.add(record())
+    await eventually(async () => (await readTotals(home))?.days['2026-12-24']?.[0].requests === i || lines.length, `save ${i}`)
+    assert.deepEqual([lines, left], [[], []])
+  }
+  left = Array(10_000).fill('EPERM')
+  store.add(record())
+  const began = performance.now()
+  await store.close()
+  assert.ok(performance.now() - began < 5000)
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /\(EPERM\)/)
+  assert.deepEqual(readdirSync(join(usage, 'days')), ['2026-12-24.json'])
+  assert.deepEqual(await days(home), { '2026-12-24': [total(2)] })
 })
 
 test('a day that another process is saving at the same moment is left alone', async t => {

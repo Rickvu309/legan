@@ -157,6 +157,16 @@ test('when that is not enough, everything stored stays, the new text stays in th
   assert.equal(said, 2)
 })
 
+test('an answer typed for a build that waits is there again after a reload', () => {
+  const storage = memoryStorage()
+  const before = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  keepDrafts({ store: before, storage, account: 'acct_1', timers: INSTANT })
+  before.update({ composerDrafts: { 'attempt:w-1:1:answer': 'Use UTC' } })
+  const after = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  keepDrafts({ store: after, storage, account: 'acct_1', timers: INSTANT })
+  assert.deepEqual(after.getState().composerDrafts, { 'attempt:w-1:1:answer': 'Use UTC' })
+})
+
 test('a draft names the record it is on only where there is one, so nothing else counts as useless', () => {
   const on = {
     'comment:ENG-1': ['issues', 'ENG-1'], 'factory:comment:requirement:r': ['requirements', 'r'], 'factory:comment:theme:t:block': ['feedbackThemes', 't'], 'factory:edit:workOrders:w': ['workOrders', 'w'],

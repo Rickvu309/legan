@@ -56,6 +56,7 @@ export type RunView = {
   limit: PlanLimit | null
   files: RunFile[]
   toolFile: RunFile | null
+  templateFile: RunFile | null
   costUsd: number | null
   durationMs: number | null
   agentDurationMs: number | null
@@ -391,7 +392,11 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   return refused.includes(null) ? null : refused[0] ?? null
 }
 
-const shownFiles = (row: RunRow): RunFile[] => row.result_files.filter(file => !file.aside)
+const templateFile = ({ result_files: files }: RunRow): RunFile | null => (files.some(file => file.path === 'report.md') && files.find(file => file.path === 'template.json')) || null
+const shownFiles = (row: RunRow): RunFile[] => {
+  const template = templateFile(row)
+  return row.result_files.filter(file => !file.aside && file !== template)
+}
 
 function view(row: RunRow): RunView {
   return {
@@ -425,6 +430,7 @@ function view(row: RunRow): RunView {
     limit: row.plan_limit,
     files: shownFiles(row),
     toolFile: row.result_files.find(file => file.aside) ?? null,
+    templateFile: templateFile(row),
     costUsd: row.cost_usd,
     durationMs: workedMs(row),
     agentDurationMs: row.duration_ms === null ? null : Number(row.duration_ms),
@@ -1187,15 +1193,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function originsOf(accountId: AccountId, inputs: readonly RunFile[]): Promise<Map<string, FileOrigin>> {
-    const ids = [...new Set(inputs.filter(f => !f.document).map(f => f.fileId))]
-    const metas = (await Promise.all(ids.map(id => stored.meta(accountId, id)))).filter(meta => meta !== null)
-    const written = metas.filter(meta => meta.source === 'run').map(meta => meta.id)
-    const { rows } = written.length ? await db.query<{ file_id: FileId; mode: RunMode | null }>(
-      `select a.file_id, case when bool_and(r.mode is not distinct from 'work') then 'work' end as mode from runs_artifacts a join runs_runs r on r.id = a.run_id
-       where r.account_id = $1 and a.file_id = any($2) group by a.file_id`,
-      [accountId, written],
-    ) : { rows: [] }
-    return new Map(metas.map(meta => [meta.id, { source: meta.source, mode: rows.find(row => row.file_id === meta.id)?.mode ?? null }]))
+    const ids = [...new Set(inputs.map(f => f.fileId))]
+    const metas = await Promise.all(ids.map(id => stored.meta(accountId, id)))
+    return new Map(metas.filter(meta => meta !== null).map(meta => [meta.id, meta]))
   }
 
   async function withText(accountId: AccountId, inputs: RunFile[]): Promise<RunFile[]> {
@@ -1214,7 +1214,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const text = await stored.text(accountId, input.fileId)
       if (!text || text.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
-      const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', idempotencyKey: `runs:text:${input.fileId}` })
+      const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside: meta.source === 'upload' ? null : meta.outside, idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)
       added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size })
     }
@@ -1317,6 +1317,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
       const repeat = await byRequest(tx, accountId, input.requestId)
       if (repeat) return view(repeat)
+      const off = factory && (await machines.switchedOff(tx, accountId))
+      if (off) throw new HttpError(403, off.reason, off.error)
       const latest = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, input.sessionId])
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
@@ -1399,6 +1401,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (off) throw new HttpError(403, off.reason, off.error)
     const shown = await records.get(accountId, 'computers', input.machineId, { tx })
     const computer = shown && !shown.deleted ? shown.data : null
+    if (answers && !computer) throw new HttpError(409, 'machine_revoked', 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.')
     if (!open || !computer) {
       const { reason, error } = endedBy(computer ? `“${computer.name}”` : 'The computer chosen for this work', computer ? 'paused' : 'revoked')
       throw new HttpError(409, reason, error)
@@ -1871,7 +1874,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await remember(first)
       return { fileId: first, sha256: hint }
     }
-    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run' })
+    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work' })
     await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
     const fileId = await saved(ref.sha256)
     if (!fileId) {
@@ -2011,8 +2014,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function stoppedBySwitch(tx: Tx, row: RunRow): Promise<boolean> {
-    const off = row.work && (await refusal(tx, row.account_id, row.work.action))
+    const off = row.work ? await refusal(tx, row.account_id, row.work.action) : row.factory && (await machines.switchedOff(tx, row.account_id))
     if (!off) return false
+    if (!row.work) {
+      await endWithoutRunner(tx, row, off)
+      return true
+    }
     Object.assign(row, { state: 'stopped', ended_at: clock.now(), reason: off.reason, error: off.error, lease_hash: null, lease_expires_at: null, held_since: null, queued_reason: null, queued_cause: null })
     await dropFreshPrompt(tx, row)
     await settle(tx, row)
@@ -2136,12 +2143,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function sweepSwitchedOff(): Promise<number> {
-    const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued' and work is not null`)
+    const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued' and (work is not null or factory is not null)`)
     let count = 0
     for (const { account_id: accountId } of rows) {
       count += await db.tx(async tx => {
         if (!(await refusal(tx, accountId, 'build'))) return 0
-        const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and work is not null order by n for update skip locked`, [accountId])
+        const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and (work is not null or factory is not null) order by n for update skip locked`, [accountId])
         let stopped = 0
         for (const row of queued.rows) if (await stoppedBySwitch(tx, row)) stopped++
         return stopped

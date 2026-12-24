@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { deliver, detailOf, gitHubSignIn } from '../deliver.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
-import { eventually, setup, withEnv } from './harness.mjs'
+import { eventually, killsMiss, setup, withEnv } from './harness.mjs'
 
 const only = { skip: process.platform === 'win32' }
 const send = (hub, work = {}, options = {}) => deliver({ ...hub.work, ...work }, { repo: hub.repo, commands: { gh: hub.gh }, ...options })
@@ -121,6 +121,48 @@ test('reading a pull request reports what GitHub says and changes nothing', only
   assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view']])
 })
 
+test('reading a pull request says when the accepted commit is gone from it, in every state', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  const look = async (state, head) => {
+    hub.git('push', '-qf', 'origin', `${head}:refs/heads/${hub.branch}`, `${head}:refs/pull/1/head`)
+    hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state, headRefOid: head })) }))
+    const { pullRequest } = await send(hub, { pullRequest: 1 })
+    assert.equal(pullRequest.head, head)
+    return pullRequest.lost
+  }
+  const onTop = hub.commit('Added by a person', hub.head)
+  const replaced = hub.commit('Replaced', hub.base)
+  for (const state of ['OPEN', 'MERGED', 'CLOSED']) {
+    assert.equal(await look(state, hub.head), undefined, `${state}, untouched`)
+    assert.equal(await look(state, onTop), undefined, `${state}, commits on top`)
+    assert.equal(await look(state, replaced), true, `${state}, replaced`)
+  }
+})
+
+test('a computer that can’t find out whether the accepted commit is still there doesn’t call it gone', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  const replaced = hub.commit('Replaced', hub.base)
+  hub.git('push', '-qf', 'origin', `${replaced}:refs/heads/${hub.branch}`)
+  const look = async (work = {}) => {
+    const event = await send(hub, { pullRequest: 1, ...work })
+    assert.equal(event.type, 'done', event.error)
+    return event.pullRequest.lost
+  }
+  assert.equal(await look(), true)
+  assert.equal(await look({ head: 'f'.repeat(40) }), undefined, 'the commit is not on this computer')
+  writeFileSync(join(hub.path, '.git', 'shallow'), `${replaced}\n`)
+  assert.equal(await look(), undefined, 'the history here is cut off')
+  rmSync(join(hub.path, '.git', 'shallow'))
+  hub.git('remote', 'set-url', 'origin', 'https://github.com/acme/other.git')
+  assert.equal(await look(), undefined, 'the folder is another repository now')
+  hub.git('remote', 'set-url', 'origin', `https://${hub.repo.key}.git`)
+  hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'CLOSED', headRefOid: replaced })) }))
+  rmSync(hub.bare, { recursive: true, force: true })
+  assert.equal(await look(), undefined, 'GitHub can’t be read')
+})
+
 test('a repository that is not added on this computer is never asked about', only, async t => {
   const hub = fakeGitHub(t)
   await send(hub)
@@ -171,6 +213,22 @@ test('a gh that never answers is ended and reported as unreachable', only, async
   await refused(hub, 'github_unreachable', {}, { commands: { gh }, timeoutMs: 1500 })
   untouched(hub)
 })
+
+for (const always of [false, true]) {
+  test(always ? 'a delivery ends without a command that can not be stopped, and the log says so' : 'the time limit of a delivery also ends a command that starts at the same moment', only, async t => {
+    const hub = fakeGitHub(t)
+    const kills = killsMiss(t, { always })
+    const gh = fakeAgent(hub.dir, 'starts', "require('node:child_process').spawn('sleep', ['40'], { stdio: 'inherit' }); setInterval(() => {}, 1000)")
+    const lines = []
+    const began = performance.now()
+    await refused(hub, 'github_unreachable', {}, { commands: { gh }, timeoutMs: 1500, log: line => lines.push(line) })
+    assert.ok(performance.now() - began < 15000, 'the delivery ends soon')
+    assert.deepEqual(lines, always ? ['a command could not be stopped in 5 seconds, so the work goes on without waiting for it.'] : [])
+    if (!always) await eventually(() => !kills.left().length, 'every command to end')
+    assert.equal(kills.late(), false, 'nothing is ended after its group was gone')
+    untouched(hub)
+  })
+}
 
 test('work for another repository, host, commit or branch is refused before anything is pushed', only, async t => {
   const hub = fakeGitHub(t)

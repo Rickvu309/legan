@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { buildInstall } from '../../runner/install/build.mjs'
 import { appDir, appFont, buildCss, buildPage, hashOf, landingFont, legalLinks, openDist, readImages, sitemap, src, writeShared } from './pages.mjs'
-import { EVERYTHING, markGaps, pagesFor, PUBLISHED } from './published.mjs'
+import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 import { readTimes } from './times.mjs'
 
 const NAV = ['<a href="#what-legan-can-do">Product</a>', '<a href="#private-by-design">Privacy</a>', ''].join('\n      ')
@@ -92,7 +92,7 @@ for (const page of ['index.html', 'login.html', 'choose.html']) {
   html = html.replace(/<script\b/, `${recoverScript}\n  <script`)
   const scripts = html.match(/<script\b[^>]*>/gi) || []
   if (!recoverScript.startsWith(scripts[0] ?? '-') || scripts.length < 2) throw new Error(`The app's ${page} must load /assets/app/recover.js before its module script, so a deploy cannot leave it blank`)
-  writeFileSync(file, html)
+  writeFileSync(file, withLegalTag(page, html, PUBLISHED))
 }
 const shellHtml = readFileSync(join(appOut, 'index.html'), 'utf8')
 if (!/<script\b[^>]*type=["']module["'][^>]*src=["']\/assets\/app\/[^"']+["']/i.test(shellHtml)) throw new Error('The app shell wrote no module script under /assets/app/')

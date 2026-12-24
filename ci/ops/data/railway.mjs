@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { lastSaid } from './said.mjs'
 
 export class SetupError extends Error {}
 
@@ -36,6 +37,7 @@ export const sshArgs = (service, script, args) => ['ssh', '--service', service, 
 export const downloadArgs = (volume, remote, local) => ['volume', 'files', '--volume', volume, 'download', remote, local]
 
 export function failure(what, result, minutes) {
-  if (result.timedOut) return `${what} did not finish within ${minutes} minutes`
-  return `${what} exited with ${result.code}`
+  const said = lastSaid(result.stdout, result.stderr)
+  if (result.timedOut) return `${what} did not finish within ${minutes} minutes${said}`
+  return `${what} exited with ${result.code}${said}`
 }
