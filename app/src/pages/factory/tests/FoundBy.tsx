@@ -4,7 +4,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { Section } from '../kit/RecordPage.tsx'
 import { EvidenceFiles } from './Evidence.tsx'
 import { Standing } from './marks.tsx'
-import { readyAgain, resultIn, waitingFor } from './model.ts'
+import { asRecorded, readyAgain, resultIn, waitingFor } from './model.ts'
 import { runPath, useCases, useOrders, useResults } from './store.ts'
 
 const NONE: never[] = []
@@ -27,7 +27,7 @@ export function FoundBy({ order }: { order: Pick<WorkOrder, 'id' | 'project'> })
           return (
             <li key={one.id}>
               <a className="tst-line" href={hrefTo(runPath(run, testCase))}>
-                <span className="tst-line-tag"><Standing result={now} again={readyAgain(now, orders)} waiting={waitingFor(now, orders)} /></span>
+                <span className="tst-line-tag"><Standing last={asRecorded(now)} again={readyAgain(now, orders)} waiting={waitingFor(now, orders)} /></span>
                 <span className="tst-line-name">{testCase.title}</span><span className="tst-line-end">{testCase.key} in {run.key}</span>
               </a>
               <EvidenceFiles files={one.files} />

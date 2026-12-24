@@ -13,7 +13,7 @@ import { editRecord, useEdits } from '../kit/useEdits.ts'
 import { Pager } from './Pager.tsx'
 import { CASES, TestTools } from './TestTools.tsx'
 import { CountsBar, RESULT, Standing, RunTag, countsText, doneText } from './marks.tsx'
-import { STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf, waitingFor, whenOf } from './model.ts'
+import { asRecorded, STATUSES, casesIn, countsOf, csvOf, nextToTest, readyAgain, resultIn, runState, totalOf, waitingFor, whenOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
 import { ResultRecord } from './ResultRecord.tsx'
@@ -104,7 +104,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     }
     const all: RecordTableColumn<Row>[] = [
       { key: 'name', label: 'Name', sortable: true, fit: row => [row.testCase.title, KEY], render: row => <CellText trail={row.testCase.key}>{row.testCase.title}</CellText> },
-      { key: 'state', label: 'Result', width: 164, minWidth: 124, sortable: true, render: row => <Standing result={row.result} again={row.again} waiting={row.waiting} />,
+      { key: 'state', label: 'Result', width: 164, minWidth: 124, sortable: true, render: row => <Standing last={asRecorded(row.result)} again={row.again} waiting={row.waiting} />,
         ...(running && { menu: (row: Row) => ({ label: 'Result', items: STATUSES.filter(status => status !== 'untested' || row.result).map(status => ({ id: status, label: status === 'untested' ? 'Clear result' : RESULT[status].label, icon: RESULT[status].icon, checked: row.result?.status === status, radio: true, onSelect: () => pick(row, status) })) }) }) },
       { key: 'by', label: 'Tested by', width: 130, sortable: true, foldBelow: 780, fit: row => [row.by ?? ''], render: row => row.by ? <CellText>{row.by}</CellText> : null },
       { key: 'at', label: 'When', width: 150, sortable: true, foldBelow: 960, fit: row => [row.at ?? ''], render: row => <span className="tst-dim">{row.at}</span> },
