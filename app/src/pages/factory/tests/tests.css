@@ -153,6 +153,11 @@
 
 .tst-attempt { font-size: var(--text-sm); color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
 
+.tst-of { margin-inline-start: var(--space-1); color: var(--caption); font-variant-numeric: tabular-nums; }
+.tst-agent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--text-sm); color: var(--body); }
+.tst-agent > p { min-width: 0; overflow-wrap: anywhere; }
+.tst-agent[data-state=failed] > .ico { color: var(--tone-warning-text); }
+.tst-commands { display: grid; gap: var(--space-4); }
 .tst-ran { display: grid; gap: var(--space-2); }
 
 .tst-attach { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
