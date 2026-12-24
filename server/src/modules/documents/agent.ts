@@ -643,6 +643,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { deck: null, title: issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
   })
 
+  const yetToTake = async (accountId: AccountId, runId: string): Promise<boolean> => {
+    const run = await runs.get(accountId, runId as RunId)
+    if (!run || run.factory) return false
+    if (rootFile(run, FILE_FOR.document) || rootFile(run, FILE_FOR.deck)) return true
+    const slides = await decks.draft(accountId, runId)
+    return slides !== null && (slides.complete || !run.unchecked)
+  }
+
   const outcome: AgentWork['outcome'] = async (accountId, runId) => {
     const handed = (await db.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
     const made = handed?.creates ? FILE_FOR[handed.creates] : null
@@ -656,7 +664,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId)),
       records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, 'second')),
     ])
-    if (!first) return null
+    if (!first) return (await yetToTake(accountId, runId)) ? null : { document: null, applied: false, results: [] }
     const resultOf = async (taken: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
       const entry: Record<string, unknown> | null = taken.data
       const document = entry?.['document']

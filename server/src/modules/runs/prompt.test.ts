@@ -5,7 +5,7 @@ import { EARLIER_CHARS, MESSAGE_CHARS, buildPrompt } from './prompt.ts'
 const RULES = [
   'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
   'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
-  'If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with LEGAN_QUESTION: followed by your question, and stop. The person’s answer comes back in this conversation.',
+  'If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with LEGAN_QUESTION: followed by your question, and stop. Write that line only when you have a question. The person’s answer comes back in this conversation.',
 ].join('\n')
 
 const none = { issue: null, document: null, project: null, sources: { documents: [], issues: [] }, attached: [], held: [], earlier: [], files: [], earlierFiles: [], resuming: false }

@@ -50,7 +50,7 @@ async function begin(router = true) {
   }
   const project = (files: Array<{ file?: RunFile; name: string; excerpt?: string[]; outside?: true }>) =>
     write('projects', 'p-1', { name: 'Audit', files: files.map(({ file: held, ...entry }) => ({ id: held?.fileId ?? entry.name, usedByLegan: true, ...entry, ...(held && { fileId: held.fileId }) })) })
-  return { s, accountId, token, machineId, write, issue, file, post, allow, finish, claimOne, run, project }
+  return { s, headers: browser.headers, accountId, token, machineId, write, issue, file, post, allow, finish, claimOne, run, project }
 }
 
 const issueOf = (s: Setup, accountId: AccountId, id: string) => s.record(accountId, 'issues', id)
@@ -283,7 +283,8 @@ for (const [router, TOO_OLD] of [
   [true, 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.'],
 ] as const) {
   test(`a computer whose Legan can’t keep the web off waits with marked work and says why, and still gets the rest, with the rule ${router ? 'on' : 'off'}`, async () => {
-    const { s, accountId, token, issue } = await begin(router)
+    const { s, accountId, token, issue, machineId, headers } = await begin(router)
+    assert.equal((await s.request('PUT', `/api/machines/${machineId}/at-once`, { headers, body: { atOnce: 4 } })).status, 200)
     await issue('MKT-1', { outside: true })
     await s.poll(token, [], [CLAUDE, CODEX], { version: '0.2.34' })
     const marked = await s.start(accountId, { sessionId: 'ses-marked', issueId: 'MKT-1' })

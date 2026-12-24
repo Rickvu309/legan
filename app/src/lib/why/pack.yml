@@ -1,0 +1,7 @@
+metadata:
+  purpose: The sentences that say which AI account and computer did a job, and why, written once for every page that shows a job.
+layer: platform
+public: [why.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 5

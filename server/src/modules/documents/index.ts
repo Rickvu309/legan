@@ -14,7 +14,7 @@ import type { ExportedFile } from './files.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import type { DocumentBody } from './model.ts'
 import { createSamples } from './samples.ts'
-import { checkTool } from './tools.ts'
+import { checkTool, toolsFor } from './tools.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
@@ -26,6 +26,7 @@ export type { ExportedFile }
 export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<(ExportedFile & { outside: boolean }) | null>
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
   blocks(markdown: string, previous: Block[]): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
 }
@@ -105,7 +106,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), markdown: body => writeReport(body as DocumentBody), blocks }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toolsFor, markdown: body => writeReport(body as DocumentBody), blocks }
 
     return {
       ...handle,

@@ -72,7 +72,7 @@ export function signedInHome(dir, settings = {}) {
 const PROGRAM = `
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
-if (process.argv[2] === 'auth') { console.log('{"loggedIn":false}'); process.exit(1) }
+if (process.argv[2] === 'auth') { const said = process.env.LEGAN_FAKE_AUTH; console.log(said ?? '{"loggedIn":false}'); process.exit(said ? 0 : 1) }
 const flag = name => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null
 const json = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return {} } }
 const user = json((process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME + '/.claude') + '/settings.json')
@@ -93,7 +93,7 @@ const out = event => console.log(JSON.stringify(event))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
   fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), env: process.env, settings: own, mode: given.startsWith('{') ? null : fs.statSync(given).mode & 0o777 }) + '\\n')
-  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' })
+  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: made ? 'apiKeyHelper' : 'none' })
   const answer = await fetch((cloud ? env[CLOUDS[cloud]] : env.ANTHROPIC_BASE_URL) + '/v1/messages', { method: 'POST', headers, body: '{}' })
   const text = await answer.text()
   if ([401, 403].includes(answer.status)) {

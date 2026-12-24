@@ -622,6 +622,25 @@ const holdingRun = (documentId: string, title: string) => update(s => ({
   agentRuns: [{ id: 'run-hold-1', session: 'ses-hold', state: 'running', agent: 'claude', document: documentId } as NonNullable<AppState['agentRuns']>[number], ...(s.agentRuns ?? [])],
 }))
 
+export const AgentOnDocumentSaysWhy: Story = {
+  ...page('/documents', {
+    setup: () => {
+      addCongVan()
+      holdingRun('cong-van-gia-han', 'Fill the letter')
+      update(s => ({
+        computers: [{ id: 'm-desk', name: 'Studio Mac', os: 'macOS 16.2', status: 'online' } as NonNullable<AppState['computers']>[number]],
+        agentRuns: s.agentRuns!.map(run => run.id === 'run-hold-1' ? { ...run, machine: 'm-desk', choice: { kind: 'document' as const, source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting' as const, computer: 'your_default' as const } } : run),
+      }))
+      return '/document/cong-van-gia-han'
+    },
+  }),
+  name: 'A run on a document says which account and computer it uses',
+  play: async () => {
+    const root = await openPanel()
+    await waitFor(() => expect(within(root).getByText('Claude Code, t•••@k•••.com on Studio Mac.')).toBeVisible())
+  },
+}
+
 async function editAnyway() {
   await userEvent.click(await screen.findByRole('button', { name: 'Edit anyway' }))
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Edit while Legan is working?' })).getByRole('button', { name: 'Edit anyway' }))

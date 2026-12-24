@@ -137,7 +137,7 @@ test('when the old address cannot be asked, pairing still succeeds and says what
   const run = command(ctx, ['pair', '--server', backend.url.replace('127.0.0.1', 'localhost'), '--name', 'Again'], { LEGAN_CODE: backend.pairingCode() })
   assert.equal(await run.exited, 0, run.output())
   assert.match(run.output(), /Connected this computer to .* as “Again”/)
-  assert.match(run.output(), /may still be listed twice.*answered 302.*Remove the old one in Legan \(Settings, Computers\)/)
+  assert.match(run.output(), /may still be listed twice.*answered 302.*Remove the old one in Legan \(Router\)/)
   assert.notEqual(home.readConfig().token, config.token)
   assert.deepEqual(other.heard, [])
 })

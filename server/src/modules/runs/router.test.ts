@@ -1,61 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentId, WorkSpec } from '../../../../shared/index.ts'
-import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
-import { testSignIn } from '../identity/index.ts'
+import type { WorkSpec } from '../../../../shared/index.ts'
 import type { StartInput } from './index.ts'
-import { setup } from './testing/setup.ts'
-
-const REPO = 'github.com/acme/app'
-const MARK = 'c'.repeat(64)
-const OTHER = 'd'.repeat(64)
-const SHARED = `claude/mark/${MARK}`
-const account = (agent: AgentId, mark: string | null, over: object = {}) => ({ agent, method: agent === 'claude' ? 'claude.ai' : 'chatgpt', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark, address: null, expiresAt: null, ...over })
-const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'codex', name: 'Codex', version: '0.177.3' }]
-const RUNNER = { version: LATEST_RUNNER_VERSION, closes: true, commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
-
-type Paired = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['pair']>>
-
-async function bench(options: Parameters<typeof setup>[0] = {}) {
-  const s = await setup(options)
-  const person = await testSignIn(s.app, s.platform)
-  s.runs.workGrants(s.machines.grants)
-  s.machines.buildGate(async () => null)
-  const reported = new Map<string, unknown[]>()
-  const poll = (computer: Paired, accounts = reported.get(computer.token) ?? [account('claude', MARK), account('codex', null)], running: string[] = [], agents: unknown[] = AGENTS, more: object = {}) => {
-    reported.set(computer.token, accounts)
-    return s.poll(computer.token, running, agents, { ...RUNNER, ...more, accounts })
-  }
-  const claim = async (computer: Paired) => (await poll(computer)).flatMap(c => (c.type === 'run' ? [c.run] : []))
-  const computer = async (name: string, accounts?: unknown[], os?: string) => {
-    const paired = await s.pair(person.accountId, name, os)
-    await poll(paired, accounts)
-    return paired
-  }
-  const set = async (data: Record<string, unknown>) => {
-    await s.records.mutate(person.accountId, 'browser', [{ mutationId: `set-${Math.random()}`, op: 'put', collection: 'settings', id: 'computer', data: { agent: 'claude', models: {}, ...data } }])
-  }
-  let n = 0
-  const start = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: `ses-${++n}`, requestId: `req-${n}`, message: 'Do it', ...more })
-  const run = async (id: Parameters<typeof s.runs.get>[1]) => {
-    const found = await s.runs.get(person.accountId, id)
-    assert.ok(found)
-    return found
-  }
-  const finish = async (on: Paired, id: string, leaseToken: string, last: object = { type: 'done', text: 'Done.' }) =>
-    assert.equal((await s.report(on.token, id, leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }, { seq: 2, ...last }])).status, 200)
-  const post = async (path: string, body: object) => {
-    const res = await s.request('POST', path, { headers: person.headers, body: { requestId: `http-${++n}`, ...body } })
-    return { status: res.status, body: (await res.json()) as { run: Awaited<ReturnType<typeof run>>; error?: { code: string; message: string } } }
-  }
-  const settled = async () => { s.platform.clock.advance(5_000); for (let i = 0; i < 5; i++) await s.runs.sweep() }
-  const keyOf = async (on: Paired, agent: AgentId) => {
-    const found = (await s.records.snapshot(person.accountId)).records.find(r => r.collection === 'agentAccounts' && r.data?.['machine'] === on.machineId && r.data?.['agent'] === agent)
-    assert.ok(found?.data)
-    return { id: found.id, source: String(found.data['source']) }
-  }
-  return { ...s, person, poll, claim, computer, set, start, run, finish, post, settled, keyOf }
-}
+import { REPO, MARK, OTHER, SHARED, account, AGENTS, RUNNER, bench, type Paired } from './testing/router.ts'
 
 const KINDS: Record<'chat' | 'document' | 'message' | 'factory_chat', Partial<StartInput>> = { chat: {}, document: { documentId: 'doc-1' }, message: { kind: 'message', issueId: 'iss-1' }, factory_chat: { factory: { record: null } } }
 
@@ -184,6 +131,23 @@ test('after a computer’s update its account gets a mark, the counter stays, an
   const now = (await s.machines.signIns(s.platform.db, s.person.accountId, desk.machineId)).find(a => a.agent === 'claude')
   assert.deepEqual([now?.id, now?.version, now?.refusal], [id, 1, null])
 })
+
+for (const [name, mark] of [['has no mark', null], ['reports a mark for the first time', MARK]] as const) {
+  test(`work that waits starts after its computer is paired again, when its account ${name}`, async () => {
+    const s = await bench()
+    const desk = await s.computer('Desk', [account('claude', null)])
+    const { source } = await s.keyOf(desk, 'claude')
+    s.platform.clock.advance(10 * 60_000)
+    const run = await s.start()
+    assert.deepEqual([run.choice?.source, run.queuedCause], [source, 'chosen_offline'])
+    const { code } = await s.machines.createPairingCode(s.person.accountId)
+    const paired = await s.request('POST', '/api/runner/pair', { body: { code, name: 'Desk', os: 'Ubuntu 24.04', previousToken: desk.token } })
+    const again = (await paired.json()) as Paired
+    assert.notEqual(again.machineId, desk.machineId)
+    await waits(s, run.id, 'chosen_offline')
+    assert.deepEqual((await s.poll(again, [account('claude', mark)])).map(c => c.type === 'run' && c.run.id), [run.id])
+  })
+}
 
 const pause = (s: Awaited<ReturnType<typeof bench>>, on: Paired, paused: boolean) => s.request('PUT', `/api/machines/${on.machineId}/paused`, { headers: s.person.headers, body: { paused } })
 const waits = async (s: Awaited<ReturnType<typeof bench>>, id: Parameters<typeof s.run>[0], cause: string | null) => {
@@ -405,7 +369,7 @@ for (const router of [true, false]) test(`thread: with ${router ? 'the rule on' 
   assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'disconnected', computer: 'Desk' })
   assert.equal((await s.platform.db.query('select 1 from runs_runs')).rowCount, 0)
 })
-test('thread: the next turn stays with the account of the last one, and waits for it instead of going to another account', async () => {
+test('thread: every turn is new work: it follows the setting, and waits for that computer instead of going to another account', async () => {
   const s = await bench()
   const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop', [account('claude', OTHER)])]
   const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
@@ -423,4 +387,34 @@ test('thread: the next turn stays with the account of the last one, and waits fo
   s.platform.clock.advance(5 * 60_000)
   await s.poll(laptop)
   assert.deepEqual(await turns.queue(s.person.accountId, 'turn_3'), { state: 'offline', computer: 'Desk' })
+})
+
+test('thread: a turn waits when the setting names an account that is disconnected, also while another one is ready', async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop', [account('claude', OTHER)])]
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+  await s.set({ routes: { thread: { agent: 'claude', source: SHARED, model: null } } })
+  assert.equal((await s.request('DELETE', '/api/runner/accounts/claude', { token: desk.token })).status, 204)
+  for (const computer of [desk, laptop]) await s.poll(computer)
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'disconnected', computer: 'Desk' })
+  assert.deepEqual(await s.poll(laptop), [])
+})
+
+test('thread: a turn that waits in line for a computer that was removed goes to the account that fits now, and a running one is left alone', async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop', [account('claude', OTHER)])]
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+  await s.set({ machine: desk.machineId })
+  assert.equal(await turns.queue(s.person.accountId, 'turn_1'), null)
+  assert.deepEqual(await s.poll(laptop), [])
+  assert.equal((await s.request('DELETE', `/api/machines/${desk.machineId}`, { headers: s.person.headers })).status, 204)
+  assert.equal(await turns.queue(s.person.accountId, 'turn_1'), null)
+  assert.deepEqual((await s.poll(laptop)).flatMap(c => (c.type === 'run' ? [c.run.sessionId] : [])), ['turn_1'])
+  const row = async () => (await s.platform.db.query("select state, source, source_reason, claimed_by, bound->>'source' as bound from runs_runs where turn is not null")).rows
+  const running = await row()
+  assert.deepEqual(running, [{ state: 'running', source: `claude/mark/${OTHER}`, source_reason: 'default_agent', claimed_by: laptop.machineId, bound: `claude/mark/${OTHER}` }])
+  const again = await s.computer('Desk')
+  await s.set({ machine: again.machineId })
+  assert.equal(await turns.queue(s.person.accountId, 'turn_1'), null)
+  assert.deepEqual(await row(), running)
 })

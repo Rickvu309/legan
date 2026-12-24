@@ -19,7 +19,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const AT = '2026-12-20T09:00:00.000Z'
-const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command.'
+const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.'
 const sample = (id: string, title: string, more: Partial<Doc>): Doc => ({ id, title, owner: null, pinned: false, visibility: 'Restricted', draft: false, sample: true, createdBy: 'legan', updatedBy: 'legan', updatedAt: AT, ...more })
 const SAMPLES: Doc[] = [
   sample('sample-deck', 'Second kitchen: board deck', { kind: 'deck', body: [] }),

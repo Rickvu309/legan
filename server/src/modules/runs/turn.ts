@@ -12,6 +12,8 @@ export type TurnKeeper = {
 
 export type TurnWait = Pick<WaitsFor, 'state' | 'computer'>
 
+export const turnWait = ({ state, computer, hub }: WaitsFor): TurnWait => ({ state, computer: hub ?? computer })
+
 export type ChatTurns = {
   questionPrefix: string
   waits(accountId: AccountId): Promise<TurnWait | null>

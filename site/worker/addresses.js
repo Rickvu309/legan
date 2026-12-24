@@ -48,10 +48,13 @@ export function addressOf(url, env) {
   return { serves: isMain ? 'app' : 'site', ...at, linked: false, textAt: null, end: url.origin, ...alone }
 }
 
+export const UNSENT = '/app/unsent'
+export const isUnsent = path => path === UNSENT || path === UNSENT + '/'
+
 const inWorkspace = path => '/' + path.split('/').slice(2).join('/')
 
 export function elsewhere(at, own, path) {
-  const place = placeOf(inWorkspace(path), PRODUCTS)
+  const place = isUnsent(path) ? null : placeOf(inWorkspace(path), PRODUCTS)
   const origin = place && (at.places?.[place] ?? (at.app ? null : at.places?.[PRODUCTS.find(isRest).key]))
   return origin && origin !== own ? origin : null
 }

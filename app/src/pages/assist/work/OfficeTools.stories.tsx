@@ -238,6 +238,30 @@ export const Refused = story('Issue, a refused start keeps the inputs and tries 
   await expect(server.starts[1]!.files?.map(file => file.fileId)).toEqual(['file-1'])
 })
 
+export const FreshAfterRefusal = story('Issue, a form opened again after a refused start shows no old error', PAGE, async ({ canvasElement }) => {
+  server.answer = refuses
+  let form = await openOn(canvasElement, MEMO)
+  await fill(form, 'Email thread', THREAD)
+  await fill(form, 'Reader', 'Finance director')
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  form = await memoForm(canvasElement)
+  await expect(await form.findByRole('alert')).toHaveTextContent(OFFLINE)
+  await fill(form, 'Reader', 'The board')
+  await expect(form.getByRole('alert')).toHaveTextContent(OFFLINE)
+
+  await userEvent.click(form.getByRole('button', { name: 'Cancel' }))
+  form = await openOn(canvasElement, MEMO)
+  await expect(form.getByLabelText('Reader')).toHaveValue('')
+  await expect(form.queryByRole('alert')).toBeNull()
+  await expect(form.getByRole('button', { name: 'Start' })).toBeVisible()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  form = await memoForm(canvasElement)
+  await waitFor(() => expect(form.getByLabelText('Reader')).toHaveValue('The board'))
+  await expect(form.getByRole('alert')).toHaveTextContent(OFFLINE)
+  await expect(form.getByRole('button', { name: 'Try again' })).toBeVisible()
+})
+
 export const Picked = story('Issue, a tool uses the model chosen on the issue, and the setting when none is chosen', PAGE, async ({ canvasElement }) => {
   server.answer = refuses
   const memo = async () => {
