@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { newId, type AccountId, type Module, type RunId } from '../../platform/index.ts'
-import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import days from './days.json' with { type: 'json' }
@@ -22,7 +19,7 @@ async function setup(options: TestPlatformOptions = {}) {
   let records: WorkspaceHandle | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       handle = use(machines)
       records = use(workspace)

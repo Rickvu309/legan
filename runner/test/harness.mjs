@@ -8,8 +8,12 @@ import { createRunner } from '../runner.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { fakeClaude, fakeCodex } from './fake-agents.mjs'
 
+const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }
+const folder = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
+process.on('exit', () => rmSync(folder, REMOVE))
+
 export async function setup(t, { backend: options = {}, ...runnerOptions } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
+  const dir = mkdtempSync(join(folder, 't-'))
   const backend = await fakeBackend({ holdMs: 200, ...options })
   const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir), gh: join(dir, 'no-gh') }
   const home = legan(join(dir, 'home'))
@@ -18,7 +22,7 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   t.after(async () => {
     await Promise.all(runners.map(r => r.close()))
     await backend.close()
-    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
+    rmSync(dir, REMOVE)
   })
   const config = await pair(backend, home)
   return {
