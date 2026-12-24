@@ -5,7 +5,7 @@ import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
-import { Button, Toggle, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
+import { Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { accountView, connectRefusal, disconnectRefusal, noAccountView, type Help } from './accountStates.ts'
@@ -44,7 +44,7 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
     try {
       const now = await api().machines.connectAccount(computer.id, { agent, method: account.method, label: account.label, person: account.person ?? null })
       setAnswered({ over: stored, now })
-      toast(router ? `${label} is on` : `${label} account connected`)
+      toast(`${label} account connected`)
     } catch (error) {
       toast(connectRefusal(error as ApiError, computer.name), { tone: 'error' })
     }
@@ -55,8 +55,8 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
   const disconnect = async () => {
     if (!account || !stored) return
     const done = await confirmDialog({
-      title: `${router ? 'Turn off' : 'Disconnect'} ${label} on ${computer.name}?`, danger: true, confirm: router ? 'Turn off' : 'Disconnect account',
-      body: router ? `Legan stops work using this account on ${computer.name}. ${label} stays signed in there.` : `No new build can use this account, and one that is running stops. ${label} stays signed in on the computer.`,
+      title: `Disconnect ${label} on ${computer.name}?`, danger: true, confirm: 'Disconnect account',
+      body: router ? `Work that uses this account stops, and Legan starts nothing new with it. ${label} stays signed in on ${computer.name}.` : `No new build can use this account, and one that is running stops. ${label} stays signed in on the computer.`,
       onConfirm: async () => {
         try {
           await api().machines.disconnectAccount(computer.id, account.id)
@@ -64,7 +64,7 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
           if ((error as ApiError).status !== 404) throw new Error(disconnectRefusal(error as ApiError), { cause: error })
         }
         setAnswered({ over: stored, now: account.state === 'signed_out' ? null : { ...account, state: 'disconnected', connectedAt: null } })
-        toast(router ? `${label} is off` : `${label} account disconnected`)
+        toast(`${label} account disconnected`)
       },
     })
     if (done) keepFocus()
@@ -75,15 +75,22 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
       <State tone="neutral">Signed out</State>
     </SettingsRow>
   )
+  const controls = (
+    <>
+      {view.action === 'connect' && <Button ref={control} size="sm" loading={busy} onClick={connect} aria-label={`Connect ${label}`}>Connect</Button>}
+      {view.action === 'disconnect' && (
+        <RowMenu ref={control} label={`Actions for the ${label} account`} items={[
+          { id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, onSelect: disconnect },
+        ]} />
+      )}
+    </>
+  )
   if (router && account) {
-    const on = account.state === 'ready'
-    const asks = account.state === 'changed'
     const who = account.method === 'api_key' ? `Custom address: ${account.label}` : account.label
     return (
-      <SettingsRow label={label} description={<span className="pc-line">{who}{asks && `. This sign-in changed. Let Legan use it on ${computer.name}?`}</span>}>
-        <State tone={asks ? 'pending' : on ? 'review' : 'neutral'}>{asks ? 'New sign-in' : on ? 'On' : 'Off'}</State>
-        {asks ? <Button size="sm" loading={busy} onClick={connect}>Use this account</Button>
-          : <Toggle size="lg" label={`Use ${label} on ${computer.name}`} checked={on} onChange={checked => checked ? connect() : disconnect()} />}
+      <SettingsRow label={label} description={<span className="pc-line">{account.state === 'changed' ? `Now signed in as ${who}. Connect it if Legan may use it.` : who}</span>}>
+        <State tone={view.tone}>{account.state === 'disconnected' ? 'Disconnected' : view.state}</State>
+        {controls}
       </SettingsRow>
     )
   }
@@ -96,12 +103,7 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
         </>
       )}>
       <State tone={view.tone}>{view.state}</State>
-      {view.action === 'connect' && <Button ref={control} size="sm" loading={busy} onClick={connect} aria-label={`Connect ${label}`}>Connect</Button>}
-      {view.action === 'disconnect' && (
-        <RowMenu ref={control} label={`Actions for the ${label} account`} items={[
-          { id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, onSelect: disconnect },
-        ]} />
-      )}
+      {controls}
     </SettingsRow>
   )
 }
@@ -124,7 +126,7 @@ export function ComputerAccounts({ computer }: DetailProps) {
   const accounts = useStore(s => s.agentAccounts)
   const own = accounts?.filter(a => a.machine === computer.id) ?? []
   return (
-    <DetailSection computer={computer} title="Accounts" description={router ? `Legan can use an account that’s on for any kind of work. Your sign-in stays on ${computer.name}.` : 'Work orders use an account only after you connect it. The sign-in stays on this computer.'}>
+    <DetailSection computer={computer} title="Accounts" description={router ? `Legan uses an account signed in on ${computer.name} until you disconnect it. The sign-in stays on ${computer.name}.` : 'Work orders use an account only after you connect it. The sign-in stays on this computer.'}>
       <SettingsCard flush>
         {own.length === 0
           ? <NoAccount computer={computer} />

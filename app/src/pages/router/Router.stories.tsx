@@ -28,7 +28,7 @@ export const OfflineComputer: Story = page('/router/computer/studio')
 export const Hub: Story = page('/router?demo=hub')
 export const WithConversation: Story = page('/router?demo=thread')
 export const Dark: Story = { ...page('/router'), globals: { theme: 'dark' } }
-export const ChangedSignInAndOff: Story = page('/router?demo=accounts')
+export const DifferentSignInAndDisconnected: Story = page('/router?demo=accounts')
 export const ComputerFull: Story = page('/router?demo=full')
 export const JobReasons: Story = page('/router?demo=reasons')
 export const TwoAccounts: Story = {
@@ -39,4 +39,4 @@ export const TwoAccounts: Story = {
     await userEvent.click(menu)
   },
 }
-export const AccountSwitches: Story = page('/router/computer/laptop?demo=accounts')
+export const AccountActions: Story = page('/router/computer/laptop?demo=accounts')

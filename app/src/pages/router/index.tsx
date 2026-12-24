@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useState, useSyncExternalStore, type ComponentProps } from 'react'
-import { Badge, Button, CodeBlock, Crumbs, EmptyState, Icon, Inline, Panel, Select, SettingsCard, SettingsPage, SettingsRow, SettingsSection, Spinner, confirmDialog, toast, useHotkey } from '../../design-system/index.ts'
+import { ActionMenu, Badge, Button, CodeBlock, Crumbs, EmptyState, Icon, Inline, Panel, Select, SettingsCard, SettingsPage, SettingsRow, SettingsSection, Spinner, confirmDialog, toast, useHotkey } from '../../design-system/index.ts'
 import { available } from '../../lib/available.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { navigate } from '../../lib/router.ts'
@@ -67,10 +67,7 @@ function Demo({ demo, path, params }: Route & { demo: string }) {
     setLimits({ ...limits, [machine]: value })
     if (machine === 'laptop') setStarted(n => Math.max(n, stopped.length + Number(value)))
   }
-  const ahead = (title: string) => {
-    const n = pending.indexOf(title)
-    return `Waiting for Laptop. ${n === 1 ? '1 job is' : `${n} jobs are`} ahead.`
-  }
+  const ahead = (title: string) => `Waiting for Laptop. ${inLine.indexOf(title) === 0 ? 'Next in line' : '2nd in line'}.`
   const stop = (title: string) => confirmDialog({
     title: `Stop “${title}”?`, body: 'Legan keeps the work so far.', danger: true, confirm: 'Stop job',
     onConfirm: () => {
@@ -127,16 +124,31 @@ function Demo({ demo, path, params }: Route & { demo: string }) {
     const active = on.filter(c => c.status === 'online' && !c.pausedAt)
     const account = !on.length && matches.find(a => a.state === 'changed' || a.state === 'disconnected')
     const asks = account && account.state === 'changed'
-    const state = asks ? 'New sign-in' : !on.length ? 'Off' : active.length ? 'On' : on.some(c => c.status === 'online') ? 'Paused' : 'Offline'
-    const connect = account && (() => api().machines.connectAccount(account.machine, account))
+    const state = asks ? 'Different sign-in' : !on.length ? 'Disconnected' : active.length ? 'Connected' : on.some(c => c.status === 'online') ? 'Paused' : 'Offline'
+    const connect = account && (async () => {
+      await api().machines.connectAccount(account.machine, account)
+      toast(`${source.name} account connected`)
+    })
+    const targets = matches.filter(a => a.state === 'ready').map(a => {
+      const name = computers.find(c => c.id === a.machine)!.name
+      const label = a.agent === 'claude' ? 'Claude Code' : 'Codex'
+      return { id: a.id, label: name, onSelect: () => confirmDialog({
+        title: `Disconnect ${label} on ${name}?`, danger: true, confirm: 'Disconnect account',
+        body: `Work that uses this account stops, and Legan starts nothing new with it. ${label} stays signed in on ${name}.`,
+        onConfirm: async () => {
+          await api().machines.disconnectAccount(a.machine, a.id)
+          toast(`${label} account disconnected`)
+        },
+      }) }
+    })
     const where = account ? computers.find(c => c.id === account.machine)?.name : new Intl.ListFormat('en').format((active.length ? active : on).map(c => c.name))
     const mask = source.value === 'custom' ? undefined : matches[0]?.label
     const note = source.value === 'custom' ? `Claude Code on ${where}.` : source.value === 'hub' ? `On ${where}.`
       : mask && where ? `${mask} on ${where}.` : 'Sign in on a computer to use it.'
-    const question = asks ? 'Use this new sign-in?' : account ? 'You turned this account off.' : ''
-    return { ...source, state, asks, connect, question, note, mask, disabled: !on.length }
+    const question = asks ? 'Connect it if Legan may use it.' : ''
+    return { ...source, state, asks, connect, targets, question, note, mask, disabled: !on.length }
   })
-  const missing = sources.find(s => s.state !== 'On')
+  const missing = sources.find(s => s.state !== 'Connected')
   const heading = empty ? 'Add your first computer' : offline ? 'All computers are offline' : signedOut ? 'Sign in on Laptop'
     : missing?.asks ? 'Check your new sign-in' : waiting || inLine.length ? 'One job is waiting' : missing ? `${missing.label} is ${missing.state.toLowerCase()}`
       : running.length === 1 ? 'One job is running' : running.length ? `${running.length} jobs are running` : 'Ready for work'
@@ -146,7 +158,7 @@ function Demo({ demo, path, params }: Route & { demo: string }) {
     : waiting ? 'Wake Desktop so Codex can start your mail summary.'
     : inLine.length ? `Laptop is busy. “${inLine[0]}” will start when there’s room.`
     : missing?.asks ? 'Claude Code changed accounts on Laptop. Choose whether to use the new sign-in.'
-    : missing?.connect ? `Turn on ${missing.label} to let it take new work.`
+    : missing?.connect ? `Connect ${missing.label} to let it take new work.`
     : missing ? 'Open the computer’s page to check its sign-in and turn on new work.'
     : computers.length === 1 ? `${online[0]?.name} is online. Claude Code and Codex are ready.` : `${online.length} of ${computers.length} computers are online. Claude Code and Codex are ready.`
   const add = <Button kind={empty ? 'primary' : 'secondary'} onClick={() => actions.addComputer?.()}>Add computer</Button>
@@ -156,8 +168,12 @@ function Demo({ demo, path, params }: Route & { demo: string }) {
       <span className="pc-line">{s.note} Only you. {s.cost}</span>
       {s.question && <span className="pc-line">{s.question}</span>}
       <span className="pc-line">{left(s.value)}</span>
-    </>}><span className="pc-state"><Badge dot tone={s.asks ? 'pending' : s.state === 'On' ? 'review' : 'neutral'} />{s.state}</span>
-      {s.connect && <Button size="sm" onClick={s.connect}>{s.asks ? 'Use this account' : 'Turn on'}</Button>}
+    </>}><span className="pc-state"><Badge dot tone={s.asks ? 'pending' : s.state === 'Connected' ? 'review' : 'neutral'} />{s.state}</span>
+      {s.connect && <Button size="sm" aria-label={`Connect ${s.label}`} onClick={s.connect}>Connect</Button>}
+      {s.targets.length > 0 && <ActionMenu label={`Actions for the ${s.label} account`} items={[
+        { id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true,
+          ...s.targets.length === 1 ? { onSelect: s.targets[0]!.onSelect } : { submenu: s.targets } },
+      ]} />}
     </SettingsRow>)}</SettingsCard>}
     {show && computers.map(c => <SettingsCard flush key={c.id}>
       <SettingsRow label={<span className="pc-line">{signedOut ? 'Choose a program' : c.name}</span>} description={<span className="pc-line">Open Terminal on {c.name} and run the command for your program.</span>} />
@@ -214,7 +230,7 @@ function Demo({ demo, path, params }: Route & { demo: string }) {
                 const state = active ? 'Running' : inLine.includes(title) ? 'Waiting' : 'Stopped'
                 const why = state === 'Waiting' ? `${ahead(title)} Claude Code is your choice for documents and decks.`
                   : `${active ? 'Running' : 'Ran'} on ${laptop?.name ?? 'Laptop'} with Claude Code, your choice for documents and decks.`
-                return <SettingsRow key={title} label={title} description={<span className="pc-line">{why} {state === 'Stopped' && (stopped.includes(title) ? 'You stopped this job. Legan saved your work.' : 'The account was turned off. Legan saved your work.')}</span>}><Badge>{state}</Badge></SettingsRow>
+                return <SettingsRow key={title} label={title} description={<span className="pc-line">{why} {state === 'Stopped' && (stopped.includes(title) ? 'You stopped this job. Legan saved your work.' : 'The account was disconnected. Legan saved your work.')}</span>}><Badge>{state}</Badge></SettingsRow>
               })}
               <SettingsRow label="Winter sales deck" description={<><span className="pc-line">Ran on {laptop?.name ?? 'Laptop'} with Claude Code, your choice for documents and decks.</span><span className="pc-line">4,120 tokens. Reported by Claude Code: $0.08. On your plan, this is an estimate only.</span></>}><Badge>Done</Badge></SettingsRow>
               <SettingsRow label="Reply to a supplier" description={<span className="pc-line">Ran on {desktop?.name ?? laptop?.name} with Codex, your choice for mail and Telegram.</span>}><Badge>Done</Badge></SettingsRow>

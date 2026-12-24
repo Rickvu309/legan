@@ -33,7 +33,7 @@ export function fleet(demo: string) {
       if (signedOut) continue
       agentAccounts.push({
         id: `${id}-${agent}`, machine: id, agent, state: demo === 'accounts' ? claude ? 'changed' : 'disconnected' : 'ready', plan: custom ? null : claude ? 'Max' : 'Plus',
-        label: custom ? 'models.example.com' : claude ? 'a…@ai.test' : 'b…@demo.test', method: custom ? 'api_key' : claude ? 'claude.ai' : 'chatgpt',
+        label: custom ? 'models.example.com' : claude ? 't•••@k•••.com' : 'd•••@s•••.com', method: custom ? 'api_key' : claude ? 'claude.ai' : 'chatgpt',
         connectedAt: demo === 'accounts' ? null : ago(8000), checkedAt: ago(offline ? 85 : 0), expiresAt: null,
       })
     }
