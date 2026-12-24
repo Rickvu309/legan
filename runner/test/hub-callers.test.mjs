@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import { legan } from '../home.mjs'
 import { hashOf, newKey } from '../hub-callers.mjs'
 import { createHub } from '../hub-listen.mjs'
+import { bornAt } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { tailnetOf } from '../tailscale.mjs'
 import { eventually, sleep } from './harness.mjs'
@@ -325,14 +326,14 @@ test('one failed answer of Tailscale leaves the door open, and an address that l
   let looks = 0
   const { hub, keys, store, tailscale } = await setup(t, { network: { held: () => { looks++; return here } } })
   const address = hub.address()
-  assert.deepEqual(store.live(), { pid: process.pid, address })
+  assert.deepEqual(store.live(), { pid: process.pid, started: await bornAt(process.pid), address })
   tailscale.down(true)
   await eventually(() => looks > 3 || !hub.address(), 'the hub to look at its address a few times')
   assert.equal(hub.address(), address)
   here = false
   await eventually(() => hub.address() === null, 'the door to close')
   await assert.rejects(ask(address, { key: keys.laptop }), { code: 'ECONNREFUSED' })
-  assert.equal(store.live(), null)
+  assert.deepEqual(store.live(), { pid: process.pid, started: await bornAt(process.pid), address: null })
   here = true
   tailscale.down(false)
   await eventually(() => hub.address() === address, 'the door to open')

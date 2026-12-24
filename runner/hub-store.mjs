@@ -58,13 +58,15 @@ export function hubStore(home) {
     chmodSync(folder, 0o700)
     writePrivate(path(name), value)
   }
-  const live = () => {
+  const running = name => {
     try {
-      return read(path('live.json'), null)
+      return read(path(name), null)
     } catch {
       return null
     }
   }
+  const live = () => running('live.json')
+  const loop = () => running('background.json')
   const seen = () => {
     try {
       return read(path('seen.json'), {}) ?? {}
@@ -88,8 +90,12 @@ export function hubStore(home) {
       callers: lastGood(path('callers.json'), 'callers', isCaller, log),
     }),
     live,
-    setLive: ({ pid, address }) => write('live.json', { pid, address }),
+    setLive: ({ pid, started, address }) => write('live.json', { pid, started, address }),
     clearLive: () => live()?.pid === process.pid && rmSync(path('live.json'), { force: true }),
+    leftBehind: () => [live()].filter(Boolean),
+    loop,
+    setLoop: ({ pid, started }) => write('background.json', { pid, started }),
+    clearLoop: () => loop()?.pid === process.pid && rmSync(path('background.json'), { force: true }),
     seen,
     keepSeen({ callers, everyMs = SEEN_MS, log }) {
       const changed = new Map()
