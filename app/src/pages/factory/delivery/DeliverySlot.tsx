@@ -12,7 +12,7 @@ import { revisionPath } from '../work-orders/links.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords, holdsKey, isLate, openedOf, pullTrouble, waitingWords, type Opened } from './words.ts'
+import { failureWords, holdsKey, isLate, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import type { BuildAgain } from '../work-orders/slots.ts'
 import './delivery.css'
@@ -29,6 +29,7 @@ export function DeliveryProblem({ order, attempts, buildAgain }: SlotProps & { b
     <>
       {late}
       {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} />}
+      {delivery?.unseen && order.stage === 'delivered' && delivery.pullRequest?.state === 'open' && <Unseen unseen={delivery.unseen} computer={attempt.target.machineName} repository={delivery.repository} />}
       {delivery && order.stage === 'delivery_failed' && !late && <Failure delivery={delivery} attempt={attempt} {...(buildAgain && { buildAgain })} />}
       {holdsKey(attempt) && order.stage !== 'delivered' && order.stage !== 'closed' && (
         <Callout tone="error" size="sm" title="These changes contain what looks like a key">
@@ -74,6 +75,16 @@ function Trouble({ delivery, pullRequest, computer }: { delivery: WorkDelivery; 
   )
 }
 
+function Unseen({ unseen, computer, repository }: { unseen: NonNullable<WorkDelivery['unseen']>; computer: string; repository: string }) {
+  const { title, text, command } = unseenWords(unseen, { computer, repository })
+  return (
+    <Callout tone="pending" size="sm" icon="alert" title={title}>
+      <p>{text}</p>
+      {command && <div className="fac-callout-acts"><CopyCommand command={command} /></div>}
+    </Callout>
+  )
+}
+
 function Late({ delivery, pullRequest, stage, computer }: { delivery: WorkDelivery; pullRequest: PullRequest; stage: WorkOrder['stage']; computer: string }) {
   const { title, text } = failureWords(delivery, { computer, os: '', repository: delivery.repository })
   return (
@@ -108,6 +119,7 @@ const OPENED: Record<Opened, string> = { no: 'Not opened yet', unknown: 'Not kno
 const STATE: Record<PullRequest['state'], string> = { open: 'Open', merged: 'Merged', closed: 'Closed' }
 
 function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAttempt; delivery: WorkDelivery | null }) {
+  const time = useTime()
   const computer: (Pick<Computer, 'name'> & { repos?: MachineRepository[] | null }) | undefined = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
   const target = computer?.repos?.find(one => one.key === attempt.repository)?.defaultBranch
   const pullRequest = delivery?.pullRequest ?? null
@@ -126,6 +138,7 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
         {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">{OPENED[openedOf(tries)]}</span>}
       </div>
       {pullRequest && delivery && !pullRequest.lost && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
+      {pullRequest?.state === 'open' && <p className="dlv-more">Last checked {seenText(pullRequest.seenAt, time)} by {attempt.target.machineName}</p>}
       <WhatItSays attempt={attempt.id} />
     </div>
   )

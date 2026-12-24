@@ -41,6 +41,20 @@ export function pullTrouble(pull: Closing, accepted: string): PullTrouble | null
     : { title: gone, text: [restore], tone: 'error', check: true }
 }
 
+export type UnseenWords = { title: string; text: string; command?: string }
+
+export function unseenWords({ reason, error }: Pick<NonNullable<WorkDelivery['unseen']>, 'reason' | 'error'>, { computer, repository }: Omit<Place, 'os'>): UnseenWords {
+  const title = 'Legan can’t check this pull request now'
+  switch (reason) {
+    case 'gh_signed_out': return { title, text: `GitHub’s command line is signed out on ${computer}. Sign in there, then choose Check GitHub.`, command: 'gh auth login' }
+    case 'gh_missing': return { title, text: `GitHub’s command line isn’t on ${computer}. Install it there and sign in, then choose Check GitHub.` }
+    case 'repo_missing': return { title, text: `${computer} can’t use ${repositoryName(repository)}. Run this in the repository’s folder there, then choose Check GitHub.`, command: leganCommand('repo add .') }
+    case 'machine_revoked': return { title, text: `${computer} was removed from Legan. Follow this pull request on GitHub.` }
+    case 'github_unreachable': return { title, text: `${computer} can’t reach GitHub. Check its connection. Legan tries again later.` }
+    default: return { title, text: joined(error, 'Choose Check GitHub to try again.') }
+  }
+}
+
 export const branchPlace = (branch: string | undefined, computer: string): string => [...(branch ? [`The branch ${branch} is on ${computer}.`] : []), 'Legan opens pull requests only on github.com.'].join(' ')
 
 export type Opened = 'no' | 'unknown' | 'closed'

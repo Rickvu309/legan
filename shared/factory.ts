@@ -438,6 +438,7 @@ export type WorkDelivery = {
   reason: WorkFailure | string | null
   startedAt: string
   endedAt: string | null
+  unseen?: { at: string; reason: WorkFailure | string; error: string }
 }
 
 export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }

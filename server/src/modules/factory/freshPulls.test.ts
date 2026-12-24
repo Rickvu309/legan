@@ -1,0 +1,344 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { PullRequest, WorkOrder } from '../../../../shared/index.ts'
+import type { AccountId, RunId } from '../../platform/index.ts'
+import { DUE } from './freshPulls.ts'
+import { BODY, CRITERIA, setup } from './testing/bench.ts'
+import { REPO } from './testing/builds.ts'
+import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
+
+const MINUTE = 60_000
+
+type Job = { ms: number; job: () => unknown }
+
+const roundOf = (jobs: Job[]) => async () => {
+  for (const { ms, job } of jobs) if (ms === MINUTE) await job()
+}
+
+async function pulls({ delivered = true } = {}) {
+  const jobs: Job[] = []
+  const t = await setupDeliveries({ every: (ms, job) => void jobs.push({ ms, job }) })
+  const { clock, outbox, db } = t.platform
+  const { accountId } = t.person
+  if (delivered) await t.deliverAs('d1', { seenAt: clock.now().toISOString() })
+  const round = roundOf(jobs)
+  const beat = () => t.desk.claim()
+  const after = async (minutes: number) => {
+    clock.advance(minutes * MINUTE)
+    assert.deepEqual(await beat(), [])
+    await round()
+    return beat()
+  }
+  const answer = async (run: Awaited<ReturnType<typeof beat>>[number] | undefined, extra: Partial<PullRequest> = {}) => {
+    assert.ok(run)
+    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ seenAt: clock.now().toISOString(), ...extra }) }]), 200)
+  }
+  const fail = async (run: Awaited<ReturnType<typeof beat>>[number] | undefined, reason: string) => {
+    assert.ok(run)
+    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'failed', error: `It said ${reason}.`, reason }]), 200)
+  }
+  const waiting = async (requestId = 'waits', blockedBy = [t.id]) => {
+    const made = await t.call<{ workOrder: WorkOrder }>(t.person, 'POST', '/factory/work-orders', { requestId, project: 'portal', title: 'Next', body: BODY, criteria: CRITERIA, repository: REPO, blockedBy })
+    assert.equal(made.status, 200)
+    return made.body.workOrder.id
+  }
+  const asked: RunId[] = []
+  const { start } = t.runs
+  t.runs.start = async (...input) => {
+    const run = await start(...input)
+    if (run.work?.action === 'deliver' && run.work.quiet) asked.push(run.id)
+    return run
+  }
+  const quiet = () => Promise.all(asked.map(async id => (await t.runs.get(accountId, id))?.state))
+  const row = async () => (await db.query<{ next_at: Date | null; run: string | null; misses: number }>('select next_at, run, misses from factory_pulls where account_id = $1', [accountId])).rows[0]
+  const minutesLeft = async () => {
+    const next = (await row())?.next_at
+    return next ? Math.round((next.getTime() - clock.now().getTime()) / MINUTE) : null
+  }
+  return { ...t, clock, outbox, db, accountId, jobs, round, beat, after, answer, fail, waiting, quiet, row, minutesLeft }
+}
+
+test('a merged pull request shows on the work order without its record being opened, and is not asked again', async () => {
+  const t = await pulls()
+  const [run] = await t.after(30)
+  assert.equal(run?.work?.action === 'deliver' && run.work.quiet && run.work.pullRequest, 7)
+  await t.answer(run, { state: 'merged' })
+  assert.deepEqual([(await t.delivery())?.pullRequest?.state, (await t.order()).stage], ['merged', 'delivered'])
+  assert.deepEqual([await t.after(31), await t.minutesLeft()], [[], null])
+  const shown = (await t.records.snapshot(t.accountId)).records
+  assert.equal(shown.some(one => one.collection === 'agentRuns' && one.id === run?.id), false)
+  assert.equal(shown.some(one => one.collection === 'agentSessions' && one.id.startsWith('pull-')), false)
+})
+
+test('a pull request closed without a merge shows as closed, and is not asked again', async () => {
+  const t = await pulls()
+  await t.answer((await t.after(30))[0], { state: 'closed' })
+  assert.deepEqual([(await t.delivery())?.pullRequest?.state, (await t.order()).stage], ['closed', 'closed'])
+  assert.deepEqual([await t.after(31), await t.minutesLeft()], [[], null])
+})
+
+test('it asks every 30 minutes, or every 5 for a day when another work order waits', async () => {
+  const t = await pulls()
+  assert.equal(await t.minutesLeft(), 30)
+  assert.deepEqual(await t.after(29), [])
+  await t.answer((await t.after(1))[0])
+  assert.equal(await t.minutesLeft(), 30)
+  await t.waiting()
+  assert.equal(await t.minutesLeft(), 5)
+  assert.deepEqual(await t.after(4), [])
+  await t.answer((await t.after(1))[0])
+  assert.equal(await t.minutesLeft(), 5)
+  await t.answer((await t.after(24 * 60 + 1))[0])
+  assert.equal(await t.minutesLeft(), 30)
+  const other = await t.waiting('other', [])
+  assert.equal(await t.minutesLeft(), 30)
+  assert.equal((await t.call(t.person, 'POST', `/factory/work-orders/${other}/links`, { requestId: 'link', blockedBy: [t.id] })).status, 200)
+  assert.equal(await t.minutesLeft(), 5)
+})
+
+test('it stops 14 days after the delivery', async () => {
+  const t = await pulls()
+  await t.answer((await t.after(13 * 24 * 60))[0])
+  assert.equal((await t.quiet()).length, 1)
+  assert.deepEqual([await t.after(24 * 60 + 1), await t.minutesLeft(), (await t.quiet()).length], [[], null, 1])
+})
+
+test('nothing is asked while the computer is offline or paused, the Factory is off or the build gate is closed, and it goes on after', async () => {
+  const t = await pulls()
+  t.clock.advance(31 * MINUTE)
+  await t.round()
+  assert.deepEqual(await t.quiet(), [], 'offline')
+  await t.beat()
+  await t.machines.setPaused(t.accountId, t.desk.machineId, true)
+  await t.round()
+  assert.deepEqual(await t.quiet(), [], 'paused')
+  await t.machines.setPaused(t.accountId, t.desk.machineId, false)
+  await t.turn(t.person, false)
+  await t.round()
+  assert.deepEqual(await t.quiet(), [], 'off')
+  await t.turn(t.person, true)
+  t.mayBuild(t.person, false)
+  await t.round()
+  assert.deepEqual(await t.quiet(), [], 'gate')
+  t.mayBuild(t.person, true)
+  await t.round()
+  assert.deepEqual(await t.quiet(), ['queued'])
+})
+
+test('a computer that was asleep for a day gets one check, not one for each time', async () => {
+  const t = await pulls()
+  await t.after(29)
+  t.clock.advance(MINUTE)
+  await t.beat()
+  await t.round()
+  for (let i = 0; i < 48; i++) {
+    t.clock.advance(30 * MINUTE)
+    await t.round()
+  }
+  assert.deepEqual(await t.quiet(), ['stopped'])
+  await t.beat()
+  await t.round()
+  assert.deepEqual([(await t.beat()).length, await t.quiet()], [1, ['stopped', 'running']])
+})
+
+test('a check that is still running is not asked again', async () => {
+  const t = await pulls()
+  const [run] = await t.after(30)
+  for (let i = 0; i < 40; i++) {
+    t.clock.advance(50_000)
+    assert.equal(await t.desk.report(run!, [{ seq: i + 1, type: 'step', id: `s${i}`, label: 'Looking' }]), 200)
+    await t.desk.claim([run!.id])
+    await t.round()
+  }
+  assert.deepEqual(await t.quiet(), ['running'])
+})
+
+test('a check that was lost blocks no later one, and its late answer changes nothing newer', async () => {
+  const t = await pulls()
+  const loseOne = async () => {
+    const [run] = await t.after((await t.minutesLeft())!)
+    assert.ok(run)
+    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'started' }]), 200)
+    await t.lose()
+    assert.equal((await t.quiet()).at(-1), 'lost')
+    return run
+  }
+  const late = (run: Awaited<ReturnType<typeof loseOne>>, seenAt: string) => t.desk.report(run, [{ seq: 2, type: 'done', text: '', pullRequest: pullRequest({ state: 'merged', seenAt }) }])
+  const first = await loseOne()
+  const then = t.clock.now().toISOString()
+  const [second] = await t.after((await t.minutesLeft())!)
+  await t.answer(second)
+  const newer = await t.delivery()
+  assert.equal(await late(first, then), 409)
+  assert.deepEqual(await t.delivery(), newer)
+  const third = await loseOne()
+  const before = t.clock.now().toISOString()
+  t.clock.advance(MINUTE)
+  assert.equal((await t.refresh(newer!.id, 'pressed')).status, 200)
+  await t.answer((await t.beat())[0])
+  const pressed = await t.delivery()
+  assert.equal(await late(third, before), 200)
+  assert.deepEqual([await t.delivery(), pressed?.pullRequest?.state], [pressed, 'open'])
+})
+
+test('two servers at once ask once', async () => {
+  const t = await pulls()
+  const jobs: Job[] = []
+  const other = await setup(undefined, { database: t.platform.database, start: t.clock.now(), every: (ms, job) => void jobs.push({ ms, job }) })
+  other.mayBuild(t.person, true)
+  t.clock.advance(30 * MINUTE)
+  other.platform.clock.advance(30 * MINUTE)
+  await t.beat()
+  await Promise.all([t.round(), roundOf(jobs)()])
+  assert.equal((await t.beat()).length, 1)
+})
+
+test('a pull request that was asked while the round was starting is left alone', async () => {
+  const t = await pulls()
+  t.clock.advance(30 * MINUTE)
+  await t.beat()
+  const { query } = t.db
+  t.db.query = (async (sql: string, params?: readonly unknown[]) => {
+    const found = await query.call(t.db, sql, params)
+    if (sql === DUE) await query.call(t.db, 'update factory_pulls set next_at = $1', [new Date(t.clock.now().getTime() + MINUTE)])
+    return found
+  }) as typeof query
+  await t.round()
+  t.db.query = query
+  assert.deepEqual(await t.quiet(), [])
+})
+
+test('after a restart it goes on where it was', async () => {
+  const t = await pulls()
+  const jobs: Job[] = []
+  const again = await setup(undefined, { database: t.platform.database, start: t.clock.now(), every: (ms, job) => void jobs.push({ ms, job }) })
+  again.mayBuild(t.person, true)
+  again.platform.clock.advance(29 * MINUTE)
+  t.clock.advance(29 * MINUTE)
+  await t.beat()
+  await roundOf(jobs)()
+  assert.deepEqual(await t.beat(), [])
+  again.platform.clock.advance(MINUTE)
+  t.clock.advance(MINUTE)
+  await t.beat()
+  await roundOf(jobs)()
+  assert.equal((await t.beat()).length, 1)
+})
+
+test('a check a person pressed holds the timer back, and works beside a waiting one', async () => {
+  const t = await pulls()
+  const { id } = (await t.delivery())!
+  t.clock.advance(30 * MINUTE)
+  await t.beat()
+  assert.equal((await t.refresh(id, 'r1')).status, 200)
+  await t.round()
+  assert.deepEqual([await t.quiet(), await t.minutesLeft()], [[], 5])
+  await t.answer((await t.beat())[0])
+  assert.equal(await t.minutesLeft(), 30)
+  t.clock.advance(30 * MINUTE)
+  await t.beat()
+  await t.round()
+  assert.equal((await t.refresh(id, 'r2')).status, 200)
+  const both = await t.beat()
+  assert.equal(both.length, 2)
+  const pressed = both.find(run => run.work && !('quiet' in run.work))
+  await t.answer(pressed, { state: 'merged' })
+  assert.equal((await t.delivery())?.pullRequest?.state, 'merged')
+  assert.deepEqual(await t.quiet(), ['stopping'])
+})
+
+test('GitHub out of reach makes the next check later, and an answer brings the time back', async () => {
+  const t = await pulls()
+  const waits = []
+  let next = 30
+  for (let i = 0; i < 5; i++) {
+    await t.fail((await t.after(next))[0], 'github_unreachable')
+    next = (await t.minutesLeft())!
+    waits.push([next, (await t.delivery())?.unseen?.reason])
+  }
+  assert.deepEqual(waits, [[60, undefined], [120, undefined], [240, 'github_unreachable'], [360, 'github_unreachable'], [360, 'github_unreachable']])
+  await t.answer((await t.after(next))[0])
+  assert.deepEqual([await t.minutesLeft(), (await t.delivery())?.unseen], [30, undefined])
+})
+
+test('a computer signed out of GitHub is said once on the work order, with no notice', async () => {
+  const t = await pulls()
+  const notices = async () => (await t.records.list(t.accountId, 'inbox')).map(one => [one.id, one.rev])
+  const before = await notices()
+  await t.fail((await t.after(30))[0], 'gh_signed_out')
+  const first = await t.delivery()
+  assert.deepEqual([first?.unseen?.reason, first?.unseen?.error, first?.state, first?.pullRequest?.state], ['gh_signed_out', 'It said gh_signed_out.', 'delivered', 'open'])
+  await t.fail((await t.after((await t.minutesLeft())!))[0], 'gh_signed_out')
+  assert.deepEqual(await t.delivery(), first)
+  assert.deepEqual(await notices(), before)
+})
+
+test('when the computer was removed, the work order says so once and the asking ends', async () => {
+  const t = await pulls()
+  await t.machines.revoke(t.accountId, t.desk.machineId)
+  t.clock.advance(30 * MINUTE)
+  await t.round()
+  assert.deepEqual([(await t.delivery())?.unseen?.reason, await t.minutesLeft(), await t.quiet()], ['machine_revoked', null, []])
+})
+
+test('one round asks at most three for an account, the oldest first, and a sleeping computer holds back no other', async t => {
+  const s = await setup()
+  const now = s.platform.clock.now()
+  const at = (minutes: number) => new Date(now.getTime() - minutes * MINUTE)
+  const insert = (account: string, order: string, machine: string, minutes: number) => s.platform.db.query(
+    'insert into factory_pulls (account_id, order_id, delivery, machine, next_at, soon_until, until) values ($1, $2, $2, $3, $4, $5, $5)', [account, order, machine, at(minutes), at(-9999)])
+  for (let i = 0; i < 5; i++) await insert('acct_a', `asleep-${i}`, 'asleep', 100 - i)
+  for (let i = 0; i < 5; i++) await insert('acct_a', `awake-${i}`, 'awake', 50 - i)
+  await insert('acct_closed', 'closed', 'awake', 500)
+  await insert('acct_a', 'later', 'awake', -1)
+  const { rows } = await s.platform.db.query<{ order_id: string }>(DUE, [now, ['acct_a']])
+  assert.deepEqual(rows.map(row => row.order_id), ['asleep-0', 'asleep-1', 'asleep-2', 'awake-0', 'awake-1', 'awake-2'])
+  await s.platform.db.query(`insert into factory_pulls (account_id, order_id, delivery, machine, next_at, soon_until, until) select 'acct_' || i % 50, 'wor_' || i, 'd', 'm', case when i <= 1000 then $1::timestamptz + (i % 30 - 1) * interval '1 minute' end, $1, $1 from generate_series(1, 20000) i`, [now])
+  await s.platform.db.query('analyze factory_pulls')
+  const plan = (await s.platform.db.query<{ 'QUERY PLAN': string }>(`explain (analyze, buffers) ${DUE}`, [now, Array.from({ length: 50 }, (_, i) => `acct_${i}`)])).rows.map(row => row['QUERY PLAN']).join('\n')
+  t.diagnostic(plan)
+  assert.match(plan, /factory_pulls_due/)
+  assert.doesNotMatch(plan, /Seq Scan/)
+})
+
+test('four open pull requests of one account are asked three in the first round and one in the next', async () => {
+  const t = await pulls()
+  const copies = ['a', 'b', 'c']
+  for (const name of copies) {
+    const order = `${t.id}${name}`
+    const delivery = (await t.delivery())!
+    const attempt = await t.saved('workAttempts', t.attemptId)
+    const put = (collection: string, id: string, data: object) => t.records.mutate(t.accountId as AccountId, 'server:factory', [{ mutationId: `factory:copy-${collection}-${name}`, collection, id, op: 'put', data: { ...data, id } }])
+    await put('workOrders', order, { ...await t.order(), latestDelivery: `${delivery.id}${name}`, latestAttempt: `${order}:1`, acceptedAttempt: `${order}:1` })
+    await put('workAttempts', `${order}:1`, { ...attempt, order })
+    await put('workDeliveries', `${delivery.id}${name}`, { ...delivery, order, attempt: `${order}:1` })
+    await t.db.query('insert into factory_attempts (account_id, id, body) select account_id, $2, body from factory_attempts where id = $1', [t.attemptId, `${order}:1`])
+    await t.db.query('insert into factory_pulls (account_id, order_id, delivery, machine, next_at, soon_until, until) select account_id, $1, $2, machine, next_at, soon_until, until from factory_pulls where order_id = $3', [order, `${delivery.id}${name}`, t.id])
+  }
+  t.clock.advance(30 * MINUTE)
+  await t.beat()
+  await t.round()
+  assert.equal((await t.quiet()).length, 3)
+  await t.round()
+  assert.equal((await t.quiet()).length, 4)
+})
+
+test('pull requests that were open before the server could ask are taken up once, and no others', async () => {
+  const t = await pulls()
+  const restart = async () => {
+    const jobs: Job[] = []
+    const again = await setup(undefined, { database: t.platform.database, start: t.clock.now(), every: (ms, job) => void jobs.push({ ms, job }) })
+    again.mayBuild(t.person, true)
+    await roundOf(jobs)()
+  }
+  await t.db.query('delete from factory_pulls')
+  await restart()
+  assert.equal(await t.minutesLeft(), 30)
+  const [run] = await t.after(30)
+  await restart()
+  assert.equal((await t.row())?.run, run?.id)
+  await t.answer(run, { state: 'merged' })
+  await t.db.query('delete from factory_pulls')
+  await restart()
+  assert.equal(await t.row(), undefined)
+})
