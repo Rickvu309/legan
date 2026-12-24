@@ -113,6 +113,22 @@ test('what was left of one account is never told of the next one, and a key, a t
   assert.deepEqual(accounts.left(), [])
 })
 
+test('an account the program never names has no numbers, neither its own nor those of the one before', async t => {
+  const { ctx, accounts, changes } = await watched(t)
+  plant(ctx, 'codex.account', { account: { type: 'chatgpt', planType: 'pro' } })
+  plant(ctx, 'codex.limits', codexSays(window(27, 10080)))
+  await accounts.check()
+  const { label, fingerprint } = accounts.report().find(({ agent }) => agent === 'codex')
+  assert.deepEqual([label, fingerprint, accounts.left()], ['ChatGPT account', null, []])
+  const began = accounts.hears('codex')
+  plant(ctx, 'codex.account', { account: { type: 'chatgpt', planType: 'plus' } })
+  rmSync(join(ctx.dir, 'codex.limits.json'))
+  await accounts.check()
+  const before = changes()
+  for (const hears of [began, accounts.hears('codex')]) hears(codexLimits(codexSays(window(80, 10080))))
+  assert.deepEqual([accounts.left(), changes()], [[], before])
+})
+
 test('a job that began on one account says nothing about the next one signed in there', async t => {
   const { ctx, accounts, changes } = await watched(t)
   const hears = accounts.hears('claude')
