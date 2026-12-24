@@ -1,4 +1,5 @@
-import { buildCss, buildPage, landingFont as font } from './pages.mjs'
+import { buildCss, buildPage, landingFont as font, legalLinks } from './pages.mjs'
+import { PUBLISHED } from './published.mjs'
 
 export const LAB = 'https://lab.legan.app'
 const SITE = 'https://legan.app'
@@ -61,12 +62,13 @@ const list = (type, items) => new Intl.ListFormat('en-GB', { type }).format(item
 const labCss = (...styles) => buildCss({ font, display: 'optional', styles })
 
 export const labPage = ({ entries, date }) => buildPage('lab.html', {
-  css: labCss('frame.css', 'lab.css'),
+  css: labCss('frame.css', 'reading.css', 'lab.css'),
   font,
   values: {
     home: `${SITE}/`,
     login: `${SITE}/login`,
     nav: '',
+    legal: legalLinks(PUBLISHED, SITE),
     address: `${LAB}/`,
     products: list('disjunction', PRODUCTS.map(({ name }) => name)),
     working: list('conjunction', PRODUCTS.filter(({ open }) => open).map(({ name, address }) => `<a href="${address}">Legan ${name}</a>`)),

@@ -8,6 +8,7 @@ import { Readable } from 'node:stream'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
+import { PUBLISHED } from './published.mjs'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
@@ -87,6 +88,23 @@ const lab = createServer(async (req, res) => {
 })
 await new Promise(ok => lab.listen(0, '127.0.0.1', ok))
 
+const OPEN_ASSETS = {
+  async fetch(input) {
+    const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
+    const found = [path === '/' ? '/index.html' : path, path + '.html'].map(name => join(site, 'dist-open', normalize(name))).find(file => existsSync(file) && extname(file))
+    return new Response(readFileSync(found ?? join(site, 'dist-open/404.html')), { status: found ? 200 : 404, headers: { 'content-type': types[found ? extname(found) : '.html'] ?? 'application/octet-stream' } })
+  },
+}
+const open = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`)
+  if (fontDelay && url.pathname.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
+  const response = await worker.fetch(new Request(url, { method: req.method, headers: req.headers }), { ASSETS: OPEN_ASSETS })
+  res.writeHead(response.status, nodeHeaders(response))
+  res.end(Buffer.from(await response.arrayBuffer()))
+})
+await new Promise(ok => open.listen(0, '127.0.0.1', ok))
+const openOrigin = `http://localhost:${open.address().port}`
+
 const backend = await startBackend()
 
 const failures = []
@@ -97,6 +115,8 @@ try {
   const checks = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
     ...WIDTHS.map(width => [`landing-late-font-${width}`, () => checkLateFont(width)]),
     ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
+    ['held-pages', checkHeld],
     ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['move', checkMove]]
   for (const [name, check] of checks) {
     const before = failures.length
@@ -112,6 +132,7 @@ try {
   await cdp.close()
   server.close()
   lab.close()
+  open.close()
   backend.close()
 }
 
@@ -152,9 +173,41 @@ async function checkLanding(width) {
 }
 
 async function checkLab(width) {
-  for (const path of ['/', '/missing']) {
-    const where = `the Lab's ${path} at ${width}px${fontDelay ? ' with the font late' : ''}`
-    await cdp.open(`http://localhost:${lab.address().port}${path}`, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  await checkReading(`http://localhost:${lab.address().port}`, "the Lab's ", ['/', '/missing'], width)
+}
+
+async function checkLegal(width) {
+  await checkReading(openOrigin, 'with every page published, ', ['/privacy', '/terms'], width)
+  const where = `the footer with every page published, at ${width}px`
+  await cdp.open(openOrigin + '/', { width, height: 900 })
+  const seen = await cdp.evaluate(`({
+    scroll: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    links: [...document.querySelectorAll('.site-footer a')].map(a => a.getAttribute('href')),
+  })`)
+  if (seen.scroll) fail(where, 'the landing page scrolls horizontally')
+  if (seen.links.join(' ') !== '/privacy /terms https://docs.legan.app #top') fail(where, `links to ${seen.links.join(' ')}`)
+  for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function checkHeld() {
+  const answer = async (from, path) => {
+    const res = await fetch(from + path)
+    return { status: res.status, body: await res.text() }
+  }
+  const unknown = await answer(origin, '/pricing')
+  const [live, checked] = await Promise.all([origin, openOrigin].map(from => answer(from, '/sitemap.xml')))
+  for (const path of ['/privacy', '/terms']) {
+    const { status, body } = await answer(origin, path)
+    if (PUBLISHED.legal ? status !== 200 : status !== 404 || body !== unknown.body) fail(path, `answers ${status} while published.mjs says legal: ${PUBLISHED.legal}`)
+    if (live.body.includes(path) !== PUBLISHED.legal) fail('/sitemap.xml', `does not follow published.mjs for ${path}`)
+    if (!checked.body.includes(`<loc>https://legan.app${path}</loc>`)) fail('/sitemap.xml with every page published', `does not name ${path}`)
+  }
+}
+
+async function checkReading(from, name, paths, width) {
+  for (const path of paths) {
+    const where = `${name}${path} at ${width}px${fontDelay ? ' with the font late' : ''}`
+    await cdp.open(from + path, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
     const shift = await cdp.evaluate(SHIFT_ON_LOAD)
     if (shift.total > 0.001) fail(where, shiftMessage(shift))
     const seen = await cdp.evaluate(`({
@@ -163,13 +216,15 @@ async function checkLab(width) {
       h1: document.querySelectorAll('h1').length,
       font: [...document.fonts].some(f => f.family === 'Inter Variable' && f.status === 'loaded'),
       moving: document.getAnimations().length,
+      lost: [...document.querySelectorAll('a[href^="#"]')].map(a => a.getAttribute('href')).filter(href => !document.getElementById(href.slice(1))),
     })`)
     if (seen.scroll > seen.view) fail(where, `scrolls horizontally (${seen.scroll} > ${seen.view})`)
     if (seen.h1 !== 1) fail(where, `expected one h1, found ${seen.h1}`)
     if (!seen.font) fail(where, 'Inter Variable did not load')
     if (seen.moving) fail(where, `${seen.moving} animations run with reduced motion`)
+    if (seen.lost.length) fail(where, `links to places that are not on it: ${seen.lost.join(', ')}`)
     await axe(where)
-    for (const error of cdp.takeErrors()) if (path === '/' || !error.includes('404')) fail(where, error)
+    for (const error of cdp.takeErrors()) if (path !== '/missing' || !error.includes('404')) fail(where, error)
   }
 }
 

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { PAGES_STORIES, changes, landedLanes, staticRoots } from './changes.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS } from './journeys-lane.mjs'
+import { TIME_FILES } from '../site/scripts/times.mjs'
 
 const everything = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys', 'factory'], stories: 'all' }
 const appEverything = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
@@ -70,7 +71,11 @@ test('the workspace address rule the Worker shares with identity also runs the s
   for (const path of ['server/src/modules/identity/address.json', 'server/src/modules/identity/address.ts', 'server/src/modules/identity/testing/address.ts']) {
     assertSelects([path], { lanes: ['server', 'site', 'image', 'journeys'], stories: null })
   }
-  assertSelects(['server/src/modules/identity/index.ts'], server)
+  assertSelects(['server/src/modules/identity/familyTag.ts'], server)
+})
+
+test('a change to any file that holds a time the Privacy page states runs the site lane', () => {
+  for (const file of TIME_FILES) assert.ok(changes([file]).lanes.includes('site'), file)
 })
 
 test('the lists of fields a run’s prompt reads also run the static lane, where they are checked against the app', () => {
