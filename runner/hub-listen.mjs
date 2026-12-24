@@ -110,6 +110,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
       return waiting ? { waiting } : { address: listening?.address ?? null }
     },
     address: () => listening?.address ?? null,
+    open: () => listening?.door.open() ?? 0,
     close({ waitMs = FINISH_MS } = {}) {
       closed ??= (async () => {
         clearInterval(timer)

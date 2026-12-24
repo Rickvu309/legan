@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { randomInt } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -13,6 +13,7 @@ import { Unreachable } from '../api.mjs'
 import { alive, legan } from '../home.mjs'
 import { hiddenBy, newAccount, readAddress, readKey, readLabel, readModels } from '../hub-accounts.mjs'
 import { GUIDE, createAsk, hubCommand, hubService } from '../hub-command.mjs'
+import { newKey } from '../hub-callers.mjs'
 import { bornAt, hubServiceOf, isStill } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { secretFiles } from '../reach.mjs'
@@ -84,7 +85,7 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
     await backend.close()
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   })
-  return { dir, backend, home, store, run, cli, token, env, port: () => store.settings().port, log: () => existsSync(join(home.home, 'hub.log')) ? readFileSync(join(home.home, 'hub.log'), 'utf8') : '' }
+  return { dir, backend, home, network, store, run, cli, token, env, port: () => store.settings().port, log: () => existsSync(join(home.home, 'hub.log')) ? readFileSync(join(home.home, 'hub.log'), 'utf8') : '' }
 }
 
 const answers = (...lines) => ({ input: `${lines.join('\n')}\n` })
@@ -403,6 +404,88 @@ test('off lets an open answer finish, and takes no new request', POSIX, async t 
   assert.ok(!alive(pid))
   assert.match((await here.run(['status'])).said, /The hub is off/)
   assert.equal((await here.run(['off'])).code, 0)
+})
+
+async function updating(t, times) {
+  const here = await desk(t)
+  const versions = join(here.home.home, 'runner')
+  const point = version => {
+    mkdirSync(join(versions, version), { recursive: true })
+    writeFileSync(join(versions, version, 'cli.mjs'), '')
+    rmSync(join(versions, 'current'), { force: true })
+    symlinkSync(join(versions, version), join(versions, 'current'))
+  }
+  point('1.0.0')
+  let finish
+  const provider = await standInProvider(t, async (_, res) => {
+    res.write('first ')
+    await new Promise(ok => { finish = ok })
+    res.end('last')
+  })
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  await here.run(['add', 'local'], answers('Slow', '1', provider.address, ''))
+  const { key, hash } = newKey()
+  here.store.saveCallers([{ id: 'c1', name: 'desk', hash, device: { id: 'n1', user: '1' }, addedAt: '' }])
+  const lines = []
+  let ended = null
+  const done = hubService({ ...here, log: line => lines.push(line), lookMs: 10, own: join(realpathSync(versions), '1.0.0'), ...times }).then(code => { ended = code; return code })
+  t.after(async () => { here.store.saveSettings({ on: false, port: null }); finish?.(); await done })
+  await eventually(() => here.store.live()?.address, 'the hub')
+  const open = async () => {
+    const { path, headers, body } = message(key)
+    const { req, answered } = begin(here.port(), { path, headers })
+    req.end(body)
+    const whole = bytesOf(await answered).then(String, error => error.code)
+    return { whole }
+  }
+  const off = () => here.store.saveSettings({ ...here.store.settings(), on: false })
+  return { off, point, open, finisher: () => finish, lines, done, ended: () => ended }
+}
+
+test('a new version cuts no answer: the hub moves when none is open, and takes requests until then', POSIX, async t => {
+  const hub = await updating(t, { finishMs: 5000 })
+  const first = await hub.open()
+  hub.point('1.0.1')
+  await eventually(() => hub.lines.some(line => /1\.0\.1 is here/.test(line)), 'the hub to see the new version')
+  const finishFirst = hub.finisher()
+  const second = await hub.open()
+  finishFirst()
+  assert.equal(await first.whole, 'first last')
+  await sleep(100)
+  assert.equal(hub.ended(), null)
+  hub.finisher()()
+  assert.equal(await second.whole, 'first last')
+  await hub.done
+  assert.equal(hub.ended(), 75)
+})
+
+test('a hub that is never quiet moves in the end, and still finishes what is open', POSIX, async t => {
+  const hub = await updating(t, { finishMs: 5000, patienceMs: 50 })
+  const first = await hub.open()
+  hub.point('1.0.1')
+  await eventually(() => hub.lines.some(line => /moves to Legan runner 1\.0\.1/.test(line)), 'the hub to lose its patience')
+  await sleep(100)
+  assert.equal(hub.ended(), null)
+  hub.finisher()()
+  assert.equal(await first.whole, 'first last')
+  await hub.done
+  assert.equal(hub.ended(), 75)
+})
+
+test('a hub that is told to stop while it moves stays off', POSIX, async t => {
+  for (const [how, stop] of [['SIGTERM', () => process.emit('SIGTERM')], ['off', hub => hub.off()]]) {
+    await t.test(how, async t => {
+      const hub = await updating(t, { finishMs: 5000, patienceMs: 50 })
+      const first = await hub.open()
+      hub.point('1.0.1')
+      await eventually(() => hub.lines.some(line => /finishes the open ones/.test(line)), 'the hub to move')
+      stop(hub)
+      hub.finisher()()
+      assert.equal(await first.whole, 'first last')
+      await hub.done
+      assert.equal(hub.ended(), 0)
+    })
+  }
 })
 
 test('allow offers only the person’s own devices, and says why another can’t be allowed', POSIX, async t => {

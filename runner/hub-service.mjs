@@ -9,7 +9,8 @@ import { quiet } from './agents.mjs'
 import { leganHere } from './command.mjs'
 import { alive } from './home.mjs'
 import { quietEnv } from './reach.mjs'
-import { installed } from './update.mjs'
+import { hubStore } from './hub-store.mjs'
+import { UPDATE_EXIT, installed } from './update.mjs'
 
 const LABEL = 'app.legan.hub'
 const UNIT = 'legan-hub.service'
@@ -260,6 +261,14 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
   }
 }
 
+export async function removeHub(home, options) {
+  const store = hubStore(home)
+  const had = existsSync(store.folder)
+  await hubServiceOf(home, store, options).remove()
+  for (const name of ['hub', 'hub.log', 'hub.log.1', 'hub-use.json']) rmSync(join(home.home, name), { recursive: true, force: true })
+  return had
+}
+
 export async function hubLoop({ home, store, log, againMs = AGAIN_MS }) {
   await endLeft([store.loop()].filter(Boolean))
   store.setLoop({ pid: process.pid, started: await bornAt(process.pid) })
@@ -287,6 +296,7 @@ export async function hubLoop({ home, store, log, againMs = AGAIN_MS }) {
     while (!ending.signal.aborted) {
       const why = await one()
       if (why === 0 || ending.signal.aborted) break
+      if (why === UPDATE_EXIT) continue
       log(`The hub ended (${typeof why === 'number' ? `exit ${why}` : why}). It starts again in ${againMs / 1000} seconds.`)
       await sleep(againMs, null, { signal: ending.signal }).catch(() => {})
     }

@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -11,12 +12,15 @@ import { newKey } from './hub-callers.mjs'
 import { createHub } from './hub-listen.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
+import { real } from './reach.mjs'
 import { splitAddress, tailnetOf, withPort } from './tailscale.mjs'
+import { UPDATE_EXIT } from './update.mjs'
 
 export const GUIDE = 'https://docs.legan.app/your-computer/hub'
 const FINISH_MS = 30_000
 const START_MS = 15_000
 const LOOK_MS = 500
+const PATIENCE_MS = 6 * 60 * 60 * 1000
 const USAGE = `Usage:
   legan hub on|off|status                 let your other computers use the AI accounts on this one
   legan hub add key|local                 add an API key, or a model that runs on your network
@@ -129,7 +133,12 @@ async function freePort(host) {
   throw new Error('This computer has no free port for the hub.')
 }
 
-export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS }) {
+function newVersion(home, own) {
+  const current = real(join(home.home, 'runner', 'current'))
+  return current && current !== own && dirname(current) === dirname(own) && existsSync(join(current, 'cli.mjs')) ? basename(current) : null
+}
+
+export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, own = real(import.meta.dirname) }) {
   const settings = store.settings()
   if (!settings.on) { log('The hub is off.'); return 0 }
   const started = await bornAt(process.pid)
@@ -138,10 +147,11 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
   const end = () => ending.abort()
   process.once('SIGTERM', end)
   process.once('SIGINT', end)
-  process.once('uncaughtException', error => {
+  const fail = error => {
     log(`The hub stopped on an error: ${error.code ?? error.name}.`)
     process.exit(1)
-  })
+  }
+  process.once('uncaughtException', fail)
   const wanted = () => {
     try {
       const { on, port } = store.settings()
@@ -154,20 +164,32 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
     const live = store.live()
     return !!live && live.pid !== process.pid && await isStill(live)
   }
+  let waitingSince = null
+  const mayMove = () => {
+    const version = newVersion(home, own)
+    if (!version) return false
+    if (!waitingSince && hub.open()) log(`Legan runner ${version} is here. The hub moves to it when no answer is open.`)
+    waitingSince ??= Date.now()
+    if (hub.open() && Date.now() - waitingSince < patienceMs) return false
+    log(`The hub moves to Legan runner ${version}.`)
+    return true
+  }
+  let moving = false
   try {
     const left = store.leftBehind()
     store.setLive({ pid: process.pid, started, address: null })
     await endLeft(left)
     if (!ending.signal.aborted) await hub.start()
-    while (!ending.signal.aborted && wanted() && !await another()) await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
+    while (!ending.signal.aborted && wanted() && !(moving = mayMove()) && !await another()) await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
     log('The hub takes no new requests and finishes the open ones.')
   } finally {
     await hub.close({ waitMs: finishMs })
     process.off('SIGTERM', end)
     process.off('SIGINT', end)
+    process.off('uncaughtException', fail)
   }
   log('The hub has stopped.')
-  return 0
+  return moving && !ending.signal.aborted && wanted() ? UPDATE_EXIT : 0
 }
 
 export async function hubCommand(home, argv, print, options = {}) {
