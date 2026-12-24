@@ -4,6 +4,7 @@ import { ConvertError, writeReport } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
 import { parseDocumentBody } from './model.ts'
 import type { DocState } from './store.ts'
+import type { VersionContent } from './versions.ts'
 
 export const TEMPLATES_COLLECTION = 'documentTemplates'
 export const GUIDELINES_COLLECTION = 'documentGuidelines'
@@ -94,12 +95,22 @@ export async function toolTemplateRules(records: WorkspaceHandle, accountId: Acc
   const outline = await outlineOf(template['blocks'])
   return [
     `Legan makes the document from the template ${quote(oneLine(str(template['name']), 200) || id)}${standard ? ` (${standard})` : ''}, with that template’s page and font.`,
+    'Start report.md with one line, “# ” and a title that says in a few words what the document is about: its matter, never the kind of document or the heading of a section. Legan names the document with it and takes the line out of the body.',
     fields.length > 0 && `The template has fields, which Legan prints above the body, so do not repeat them in report.md. Save their values as ${TEMPLATE_FILE} in this folder, as { "fields": { "<field id>": "<value>" } }. Give a value only when the request or its files give one, and leave out the others. The fields are:`,
     ...fields.map(field => `- "${field.id}": ${oneLine(field.label, 200)}`),
-    outline && 'The body starts from the outline between the two lines of ~~~. Keep its headings, their order and its fixed wording, and fill in the rest. If the document is in another language than the outline, translate them.',
+    outline && 'After the title, the body starts from the outline between the two lines of ~~~. Keep its headings, their order and its fixed wording, and fill in the rest. If the document is in another language than the outline, translate them.',
     outline && `~~~\n${outline}\n~~~`,
     ...(await guidelineRules(records, accountId, idsOf(template['guidelines']))),
   ].filter(Boolean).join('\n')
+}
+
+const folded = (text: string) => oneLine(text.normalize('NFC'), VALUE_CHARS).toLowerCase()
+
+export async function titleBesideTemplate(records: WorkspaceHandle, accountId: AccountId, id: string, content: VersionContent): Promise<string> {
+  const lead = 'body' in content ? content.body[0] : undefined
+  const title = lead?.type === 'h' ? str(lead.text) : ''
+  const outline = parseDocumentBody(live(await records.get(accountId, TEMPLATES_COLLECTION, id))?.['blocks'])
+  return outline.ok && outline.value.some(block => block.type === 'h' && folded(block.text) === folded(title)) ? '' : title
 }
 
 export async function exportTemplate(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<DocxTemplate | null> {

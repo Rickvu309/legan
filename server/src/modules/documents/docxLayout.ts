@@ -132,6 +132,8 @@ export function longVietnameseDate(value: string): string {
   return `ngày ${(m[1] ?? '').padStart(2, '0')} tháng ${month < 3 ? String(month).padStart(2, '0') : month} năm ${m[3]}`
 }
 
+const aboutLine = (subject: string): string => (!subject.trim() || /^(?:v\/v|về việc)(?!\p{L})/iu.test(subject.trim()) ? subject.trim() : `V/v ${subject.trim()}`)
+
 function memoFields(format: PageFormat, rows: [string, string][]): Table {
   const width = textWidth(format)
   const a = mmToTwips(28)
@@ -161,7 +163,7 @@ function congVan(_title: string, t: DocxTemplate): Layout {
     line(format, f('org'), { align: C, size: 13, bold: true, caps: true }),
     rule(format, leftWidth, 0.4),
     line(format, `Số: ${f('number')}`, { align: C, size: 13, before: 120 }),
-    line(format, f('subject'), { align: C, size: 12, before: 120 }),
+    line(format, aboutLine(f('subject')), { align: C, size: 12, before: 120 }),
   ], [
     line(format, 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { align: C, size: 12, bold: true }),
     line(format, 'Độc lập - Tự do - Hạnh phúc', { align: C, size: 13, bold: true }),
@@ -174,7 +176,7 @@ function congVan(_title: string, t: DocxTemplate): Layout {
     : [line(format, `Kính gửi: ${recipients[0] ?? ''}`, { align: C, before: 240, after: 240 })]
   const cc = f('cc').split('\n').map(c => c.trim()).filter(Boolean)
   const signature = columns(format, 0.45, [
-    line(format, 'Nơi nhận:', { size: 12, bold: true, italics: true, before: 120 }),
+    ...(cc.length ? [line(format, 'Nơi nhận:', { size: 12, bold: true, italics: true, before: 120 })] : []),
     ...cc.map(c => line(format, `- ${c}`, { size: 11 })),
   ], [
     line(format, f('signerTitle'), { align: C, size: 14, bold: true, caps: true, before: 120 }),

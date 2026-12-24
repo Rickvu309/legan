@@ -180,8 +180,8 @@ test('when the report was edited while Legan worked, the reply keeps report.md, 
 
 test('a request that came by email and was stopped, failed or cut off during the check still gets its report, and is told it was not checked', async t => {
   for (const [event, opening] of [
-    [{ type: 'stopped' }, /^The work on [\s\S]* was stopped, but the report was already written\./],
-    [{ type: 'failed', error: 'Agent died.' }, /^Legan could not finish [\s\S]*, but the report was already written\./],
+    [{ type: 'stopped' }, /^The work on [\s\S]* was stopped, but the file was already written\./],
+    [{ type: 'failed', error: 'Agent died.' }, /^Legan could not finish [\s\S]*, but the file was already written\./],
     [{ type: 'done', text: '', unchecked: true }, /^Done: /],
   ] as const) {
     const s = await setup(t)
