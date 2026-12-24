@@ -145,7 +145,7 @@ async function readCodex(command, home, key) {
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
   const said = stdout + stderr
   if (failed) return !/not logged in/i.test(said) ? UNCLEAR : await usesOwnProvider(command, home.tasks) ? signedIn(home, 'codex', { method: 'own_provider' }) : OUT
-  const answer = await askCodex(command, home.tasks, 'account/read', { refreshToken: false })
+  const [answer] = await askCodex(command, home.tasks, ['account/read', { refreshToken: false }])
   const { type, email, planType } = answer?.account ?? {}
   const method = Object.hasOwn(CODEX_METHODS, type ?? '') ? CODEX_METHODS[type] : CODEX_WORDS.find(([word]) => word.test(said))?.[1]
   if (!answer && !method) return UNCLEAR
@@ -171,7 +171,7 @@ async function readTwice(agent, where) {
 export async function readLimits(agent, { command, home }) {
   if (agent !== 'codex' || !command || process.env.CODEX_API_KEY) return null
   mkdirSync(home.tasks, { recursive: true })
-  const answer = await askCodex(command, home.tasks, 'account/rateLimits/read')
+  const [answer] = await askCodex(command, home.tasks, ['account/rateLimits/read'])
   return answer && codexLimits(answer)
 }
 
