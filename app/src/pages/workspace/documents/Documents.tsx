@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type
 import type { DeletedDocument, Doc, DocumentSort, HomeDocumentView } from '../../../../../shared/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import {
-  copyWithToast, Avatar, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
+  copyWithToast, Avatar, Badge, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
   ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, VirtualList, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
@@ -403,6 +403,7 @@ export function Documents({ query, path }: DocumentsProps) {
                         if (e.metaKey || e.ctrlKey || e.shiftKey) select(e, d.id)
                         else open(d)
                       }}>{d.title}</a>
+                      {'sample' in d && d.sample && <Badge size="sm">Sample</Badge>}
                       {pinnable && <IconButton className={'wx-pin' + (d.pinned ? ' is-pinned' : '')} size="sm" icon={d.pinned ? 'pinned' : 'pin'} label={d.pinned ? 'Unpin' : 'Pin'} tabIndex={-1}
                         onClick={e => { e.stopPropagation(); toggleDocumentPin(d.id) }} />}
                     </span>

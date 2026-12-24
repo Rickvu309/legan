@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
@@ -23,6 +23,7 @@ export type IdentityHandle = {
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
   accountByEmail(email: string): Promise<Account | null>
+  onWorkspaceCreated(fill: (tx: Tx, accountId: AccountId) => Promise<void>): void
 }
 
 const MINUTE = 60_000
@@ -213,6 +214,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return unauthenticated()
   }
   const handover = createHandover(platform, rules, forget)
+
+  const fills: ((tx: Tx, accountId: AccountId) => Promise<void>)[] = []
 
   const dropAccountSessions = (accountId: AccountId) => {
     for (const [key, entry] of sessionCache) {
@@ -419,6 +422,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       const refusal = await claimSlug(tx, accountId, slug, now)
       if (refusal) return { refusal }
       await tx.query(`insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1, $2, $3, $4, $4)`, [accountId, slug, body.name, now])
+      for (const fill of fills) await fill(tx, accountId)
       return { workspace: { slug, name: body.name }, created: true }
     })
     if ('refusal' in outcome) {
@@ -515,6 +519,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     testSignIn,
     account: accountById,
     accountByEmail: accountWithEmail,
+    onWorkspaceCreated: fill => void fills.push(fill),
     routes(app) {
       app.post('/auth/start', c => start(c))
       app.post('/auth/link', c => openLink(c))

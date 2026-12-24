@@ -49,7 +49,7 @@ export const EmptyHomeSections = {
     const tops = ['Pinned documents', 'Recently updated', 'Project updates'].map(name => c.getByRole('region', { name }))
     const gap = (above, below) => below.querySelector('h2').getBoundingClientRect().top - above.querySelector('.empty-inline').getBoundingClientRect().bottom
     await expect(Math.round(gap(tops[0], tops[1]))).toBe(Math.round(gap(tops[1], tops[2])))
-    await expect(c.queryByRole('button', { name: 'Open menu' })).toBeNull()
+    for (const section of tops) await expect(within(section).queryByRole('button', { name: 'Open menu' })).toBeNull()
     await expect(await button(c, 'Add to workspace home')).toBeVisible()
     await expect(await button(c, /Agent/)).toBeVisible()
     await click(button(c, 'Add to workspace home'))

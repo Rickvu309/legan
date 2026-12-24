@@ -20,7 +20,7 @@ import { ComputerSettings } from './computers.tsx'
 import { OneComputer } from './oneComputer.tsx'
 import { COMPUTERS_PATH, ComputersPlace } from './computerFacts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
-import { openAddComputer } from './addComputer.tsx'
+import { ConnectComputer, openAddComputer } from './addComputer.tsx'
 import { Email, Telegram } from './channelPages.tsx'
 import { FeedingChannels } from './remoteChannelPages.tsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.tsx'
@@ -36,6 +36,7 @@ type NavGroup = { group?: string; items: NavItem[] }
 type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
 
 actions.addComputer = openAddComputer
+actions.ConnectComputer = ConnectComputer
 actions.editLabel = openLabel
 actions.Computers = ({ at, id }) => <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <ComputerSettings />}</ComputersPlace>
 actions.FeedingChannels = FeedingChannels
