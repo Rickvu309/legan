@@ -197,9 +197,9 @@ test('Telegram: a message that fails five times is answered once, by name, and n
   assert.equal((await issues(s, accountId)).length, 0)
 })
 
-test('email: a message that fails five times is answered once, in its own thread', async t => {
+test('email: a message that fails five times is answered once, in its own thread, and an answer to that makes work', async t => {
   const s = await setup(t)
-  await ready(s)
+  const { accountId } = await ready(s)
   await sendEmail(s, NEW)
   await s.platform.db.query("update channels_inbound set attempts = $1 where channel = 'email'", [MAX_CLAIM_ATTEMPTS])
   for (let i = 0; i < 3; i++) await work(s)
@@ -207,6 +207,11 @@ test('email: a message that fails five times is answered once, in its own thread
     ['an@khachhang.vn', 'Legan <task@in.legan.app>', 'Re: Rà soát hợp đồng thuê nhà trước thứ Sáu', 'I could not read your message about “Rà soát hợp đồng thuê nhà trước thứ Sáu”. Please send it again.', '<CAF1a2b3c4d5@mail.khachhang.vn>'],
   ])
   assert.deepEqual(await statuses(s), ['failed'])
+  const [told] = s.platform.mail.sent
+  const ids = `In-Reply-To: ${told?.headers?.['Message-ID'] ?? '<told@in.legan.app>'}\r\nReferences: ${told?.headers?.['References']}`
+  await sendEmail(s, NEW.replace(/^Message-ID: .*$/m, `Message-ID: <again@mail.khachhang.vn>\r\n${ids}`))
+  await work(s)
+  assert.equal((await issues(s, accountId)).length, 1)
 })
 
 test('above the hourly limit messages wait, the person is told once on each channel, and they start when the hour frees up', async t => {
