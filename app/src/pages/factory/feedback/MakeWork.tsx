@@ -4,16 +4,18 @@ import { Button, Dialog, Field, Input, openDialog, toast } from '../../../design
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { arrived, factoryApi } from '../api.ts'
+import type { DraftKey } from '../kit/edits.ts'
+import { useKeptText } from '../kit/keptText.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { recordSaved } from '../kit/useEdits.ts'
 import { problemOf } from './actions.ts'
 import { counted } from './model.ts'
 import { oneLine, quoteOf } from './words.ts'
 
-type TitleDialogProps = { heading: string; label: string; initial?: string; submit: string; onSubmit: (title: string, requestId: string) => Promise<void>; close: () => void; children?: ReactNode }
+type TitleDialogProps = { keep: DraftKey; heading: string; label: string; initial?: string; submit: string; onSubmit: (title: string, requestId: string) => Promise<void>; close: () => void; children?: ReactNode }
 
-function TitleDialog({ heading, label, initial = '', submit, onSubmit, close, children }: TitleDialogProps) {
-  const [title, setTitle] = useState(initial)
+function TitleDialog({ keep, heading, label, initial = '', submit, onSubmit, close, children }: TitleDialogProps) {
+  const [title, setTitle, clear] = useKeptText(keep, initial)
   const [state, setState] = useState<'idle' | 'busy'>('idle')
   const [problem, setProblem] = useState('')
   const [requestId] = useState(() => newRequestId('feedback'))
@@ -31,6 +33,7 @@ function TitleDialog({ heading, label, initial = '', submit, onSubmit, close, ch
     setProblem('')
     try {
       await onSubmit(words, requestId)
+      clear()
       close()
     } catch (error) {
       setState('idle')
@@ -64,7 +67,7 @@ const SHOWN = 3
 export function openMakeWork({ project, from, title, make, quotes }: MakeWork): void {
   const what = make === 'requirement' ? 'requirement' : 'work order'
   openDialog(close => (
-    <TitleDialog heading={`New ${what} from ${from.key}`} label="Title" initial={title} submit={`Create ${what}`} close={close} onSubmit={async (words, requestId) => {
+    <TitleDialog keep={`factory:title:${make}:${from.id}`} heading={`New ${what} from ${from.key}`} label="Title" initial={title} submit={`Create ${what}`} close={close} onSubmit={async (words, requestId) => {
       await Promise.all([recordSaved(from.kind === 'theme' ? 'feedbackThemes' : 'feedback', from.id), ...quotes.map(one => recordSaved('feedback', one.id))])
       const made = await factoryApi().workFromFeedback({ requestId, project, from: { kind: from.kind, id: from.id }, make, title: words })
       await arrived(make === 'requirement' ? 'requirements' : 'workOrders', made.id)
@@ -85,7 +88,7 @@ export function openMakeWork({ project, from, title, make, quotes }: MakeWork): 
 
 export function openNewTheme({ project, status = 'new' }: { project: string; status?: FeedbackStatus }): void {
   openDialog(close => (
-    <TitleDialog heading="New theme" label="What do people keep asking for?" submit="Create theme" close={close} onSubmit={async (title, requestId) => {
+    <TitleDialog keep={`factory:title:theme:${project}`} heading="New theme" label="What do people keep asking for?" submit="Create theme" close={close} onSubmit={async (title, requestId) => {
       const theme = await factoryApi().createTheme({ requestId, project, title, status })
       await arrived('feedbackThemes', theme.id)
       navigate(recordPath('theme', theme.key))
