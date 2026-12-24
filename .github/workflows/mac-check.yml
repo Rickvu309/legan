@@ -1,0 +1,34 @@
+name: mac-check
+
+on:
+  push:
+    branches: ['remote/minhquanvu3902/leg-350-mac-check']
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-14]
+        codex: ['0.139.0', '0.177.3']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: npm install -g @openai/codex@${{ matrix.codex }}
+      - run: sw_vers && codex --version
+      - run: printf '%s' 'sk-check-not-a-key' | codex login --with-api-key
+        continue-on-error: true
+      - run: codex login status || true
+      - run: node runner/cli.mjs status || true
+      - run: |
+          mkdir -p "$HOME/.legan/tasks/check"
+          cd "$HOME/.legan/tasks/check"
+          task=$(pwd -P)
+          codex -c 'default_permissions="legan_document"' -c "permissions.legan_document.filesystem={\":minimal\"=\"read\",\"/usr\"=\"read\",\"/opt\"=\"read\",\"$task\"=\"write\"}" -c 'permissions.legan_document.network.enabled=false' sandbox -P legan_document -- /bin/sh -c 'echo inside > inside.txt; cat inside.txt' || echo "exit $?"
