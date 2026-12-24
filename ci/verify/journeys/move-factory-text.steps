@@ -35,7 +35,7 @@ copy-link
 fill textbox Leave a comment… = Ask the roaster on Monday
 unsent site has Ask the owner how many cups are enough
 unsent site has Ask the roaster on Monday
-note The split starts, and Task is opened first: it takes its own text, and the Factory's waits
+note The split starts, and Office is opened first: it takes its own text, and the Factory's waits
 move on
 move split
 session-expires

@@ -234,7 +234,7 @@ test('the launcher runs the site check only from main', async () => {
 })
 
 const APPS = [
-  { key: 'task', name: 'Task', main: true, link: '/previous-release/issues?from=old-link', address: 'https://office.legan.app', old: [] },
+  { key: 'task', name: 'Office', main: true, link: '/previous-release/issues?from=old-link', address: 'https://office.legan.app', old: [] },
   { key: 'factory', name: 'Factory', main: false, link: '/previous-release/factory?from=old-link', address: 'https://factory.legan.app', old: [] },
   { key: 'room', name: 'Room', main: false, link: '/previous-release/room?from=old-link', address: 'https://room.legan.app', old: [] },
 ]
@@ -270,7 +270,7 @@ test('the signed-in link is opened at legan.app and must land at the address peo
   assert.equal(at('back')[1], 'url https://legan.app/legancicheck/issues')
   assert.equal(parseSteps(at('on')).length, 3)
   const opens = app => [`open /legancicheck/${app.key}`, `url ${app.address}/legancicheck/${app.key}`, 'drawn']
-  assert.deepEqual(at('split'), [...at('on'), ...opens(FACTORY), ...opens(ROOM), 'open /legancicheck?choose', 'url https://legan.app/legancicheck', 'find link ~Task', 'find link ~Factory', 'find link ~Room'])
+  assert.deepEqual(at('split'), [...at('on'), ...opens(FACTORY), ...opens(ROOM), 'open /legancicheck?choose', 'url https://legan.app/legancicheck', 'find link ~Office', 'find link ~Factory', 'find link ~Room'])
   assert.deepEqual(ownSteps(ROOM, WORKSPACE_SLUG), [...opens(ROOM), 'shot room'])
   for (const steps of [at('split'), ownSteps(ROOM, WORKSPACE_SLUG)]) assert.equal(parseSteps(steps).length, steps.length)
 })

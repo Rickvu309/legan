@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type
 import type { Doc, Issue } from '../../../../../shared/index.ts'
 import { ActionMenu, DURATION, EASE, Icon, IconButton, ModelLogo, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
+import { productOf } from '../../../lib/places/places.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { ReplyPill, stampOf } from '../chat.tsx'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
@@ -201,7 +202,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const checking = useCheckingOn(run)
   const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
   const name = sessionName(session as NamedSession, issue)
-  useEffect(() => { document.title = name; return () => { document.title = 'Legan' } }, [name])
+  useEffect(() => { document.title = name; return () => { document.title = productOf(getRoute().path)?.title ?? 'Legan' } }, [name])
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
   useNoticeRead(session.id)
   useToastClearance(foot)

@@ -76,7 +76,7 @@ The tools look at every open address of the product list (`server/src/platform/p
 1. Deploy before the move: `node ci/ops.mjs deploy`. The first deploy creates the domain and its certificate. The deploy waits up to 10 minutes for it, then goes on without it. A computer that asked for the address too early can remember "not found" for 30 minutes.
 2. Check the new address: `node ci/ops.mjs move`. A note that nobody can save at `task.legan.app` is expected here.
 3. Set `TASK_ORIGIN` to `https://task.legan.app` on the backend (see Variables). The backend restarts.
-4. Check saving: `node ci/ops.mjs move` must show `pass  Task`. Then run `node ci/dev.mjs live --address task`, which walks the new address signed in.
+4. Check saving: `node ci/ops.mjs move` must show `pass  Office`. Then run `node ci/dev.mjs live --address task`, which walks the new address signed in.
 5. Turn it on: `node ci/ops.mjs move on`. It refuses unless the new address opens and saves, waits until every answer agrees, and runs the smoke check.
 6. Check: `node ci/dev.mjs live`. It follows old links from `legan.app`, signed out and signed in, then walks the address people use now.
 

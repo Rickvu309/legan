@@ -45,7 +45,7 @@ export const OwnFrame: Story = {
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('textbox', { name: 'Message Legan' })).toBeEnabled()
     await expect(await link(canvasElement, 'Conversation')).toHaveAttribute('aria-current', 'page')
-    await expect(await link(canvasElement, 'Task')).toBeVisible()
+    await expect(await link(canvasElement, 'Office')).toBeVisible()
     await userEvent.click((await sidebar(canvasElement)).getByRole('button', { name: /^Account: / }))
     await waitFor(() => expect(screen.getByRole('menuitem', { name: /Log out/ })).toBeVisible())
     await userEvent.keyboard('{Escape}')

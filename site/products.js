@@ -8,7 +8,7 @@ export const ON_FOR_EVERYONE = {
 export const PRODUCTS = [
   {
     "key": "task",
-    "name": "Task",
+    "name": "Office",
     "icon": "checkCircle",
     "line": "Track issues, projects and documents.",
     "address": "https://office.legan.app",
@@ -108,7 +108,7 @@ export const STEPS = [
     "text": "ask: in the app, by email or by Telegram."
   },
   {
-    "who": "Task or Factory",
+    "who": "Office or Factory",
     "text": "holds the work: the request, the files and the result."
   },
   {

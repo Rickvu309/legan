@@ -13,9 +13,9 @@ const words = html => html.replace(/<(style|script|title)\b[\s\S]*?<\/\1>/g, ' '
 const between = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)))
 
 test('a new name in the product list reaches every place, and the old one is on none', () => {
-  const html = page(change('task', { name: 'Office', address: 'https://office.legan.app' }))
-  assert.doesNotMatch(html.replaceAll('task@in.legan.app', ''), /task\b/i)
-  for (const text of ['<title>Legan · Office and Factory</title>', '<a href="#office">Office</a>', 'id="office"', 'Legan Office <span>Beta</span>', '<a class="button" href="https://office.legan.app">Open Legan Office</a>', 'Read about Office']) assert.ok(html.includes(text), text)
+  const html = page(change('task', { name: 'Desk', address: 'https://desk.legan.app' }))
+  assert.doesNotMatch(html.replaceAll('task@in.legan.app', ''), /\b[Tt]ask\b|\bOffice\b|office\.legan/)
+  for (const text of ['<title>Legan · Desk and Factory</title>', '<a href="#desk">Desk</a>', 'id="desk"', 'Legan Desk <span>Beta</span>', '<a class="button" href="https://desk.legan.app">Open Legan Desk</a>', 'Read about Desk']) assert.ok(html.includes(text), text)
 })
 
 test('a chapter whose product left the list stops the build', () => {
@@ -28,7 +28,7 @@ test('the page makes one promise and names every product with its stage, in the 
   assert.equal(titles.length, 1)
   assert.ok(words(titles[0]).trim().split(' ').length <= 8)
   const text = words(html)
-  const places = ['Legan Task Beta', 'Legan Factory Beta', 'Router Beta', 'Bot In development'].map(name => text.indexOf(name))
+  const places = ['Legan Office Beta', 'Legan Factory Beta', 'Router Beta', 'Bot In development'].map(name => text.indexOf(name))
   assert.ok(places.every((at, i) => at > (places[i - 1] ?? 0)), places.join())
   const footer = words(between(html, '<nav aria-label="Products">', '</nav>')).trim()
   assert.equal(footer, ['Products', ...PRODUCTS.map(({ name }) => name)].join(' '))
