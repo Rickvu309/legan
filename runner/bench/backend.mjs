@@ -31,7 +31,8 @@ export async function benchBackend({ holdMs = 25000 } = {}) {
       res.end(bytes)
       entry.end = now()
     }
-    if (req.headers.authorization !== `Bearer ${token}`) return send(401, { error: { code: 'unauthorized' } })
+    const refuse = (status, code) => send(status, { error: { code, message: `The bench refused this: ${code}.` } })
+    if (req.headers.authorization !== `Bearer ${token}`) return refuse(401, 'device_unauthorized')
     const parts = new URL(req.url, 'http://x').pathname.split('/').filter(Boolean)
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
 
@@ -51,11 +52,11 @@ export async function benchBackend({ holdMs = 25000 } = {}) {
     }
     const run = runs.get(parts[3])
     entry.runId = run?.id
-    if (!run) return send(404, { error: { code: 'not_found' } })
+    if (!run) return refuse(404, 'not_found')
     if (req.method === 'POST' && parts[4] === 'events') {
       entry.route = 'events'
       const { leaseToken, events = [] } = json()
-      if (leaseToken !== run.leaseToken) return send(409, { error: { code: 'lease_lost' } })
+      if (leaseToken !== run.leaseToken) return refuse(409, 'lease_lost')
       run.posts.push({ arrive: entry.arrive, count: events.length })
       for (const event of events) {
         if (run.events.has(event.seq)) { run.duplicates++; continue }
@@ -69,13 +70,13 @@ export async function benchBackend({ holdMs = 25000 } = {}) {
     if (req.method === 'GET' && parts[4] === 'inputs') {
       entry.route = 'input'
       const input = run.files.get(parts[5])
-      if (!input) return send(404, { error: { code: 'not_found' } })
+      if (!input) return refuse(404, 'not_found')
       return send(200, input.bytes, 'application/octet-stream')
     }
     if (req.method === 'POST' && parts[4] === 'artifacts') {
       entry.route = 'artifact'
       const form = await new Request('http://x', { method: 'POST', headers: { 'content-type': req.headers['content-type'] }, body: raw }).formData()
-      if (form.get('leaseToken') !== run.leaseToken) return send(409, { error: { code: 'lease_lost' } })
+      if (form.get('leaseToken') !== run.leaseToken) return refuse(409, 'lease_lost')
       const bytes = Buffer.from(await form.get('file').arrayBuffer())
       const fileId = `fil_out_${++ids}`
       run.uploads.push({ path: form.get('path'), fileId, bytes, arrive: entry.arrive })
@@ -83,7 +84,7 @@ export async function benchBackend({ holdMs = 25000 } = {}) {
       changed()
       return
     }
-    send(404, { error: { code: 'not_found' } })
+    refuse(404, 'not_found')
   }
 
   const server = createServer((req, res) => {
