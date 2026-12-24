@@ -1,72 +1,75 @@
-import { useState } from 'react'
-import type { WorkAttempt, WorkCheck } from '../../../../../shared/index.ts'
+import { useState, type Ref } from 'react'
+import type { TouchedFile, WithoutChange, WorkAttempt } from '../../../../../shared/index.ts'
 import { Button, Collapse, Icon } from '../../../design-system/index.ts'
+import { addRepository } from '../../../lib/agent/fixes.ts'
 import { useStore } from '../../../lib/store.ts'
 import { computersPath } from '../frame/paths.ts'
 import { checksOf } from '../gaps.ts'
-import { addRepository, CLEAN_COPY } from '../kit/repository.ts'
+import { CLEAN_COPY } from '../kit/repository.ts'
 import { VisibleText } from './changes/parts.tsx'
-import { CheckLog } from './CheckLog.tsx'
-import { CHECK, plural, ranked, resultOf } from './words.ts'
+import { Box, clean, Row, Why } from './CheckRow.tsx'
+import { Head } from './Head.tsx'
+import { PathLink } from './Place.tsx'
+import { byWeight, comparison, plural, ranked, TOUCHED } from './words.ts'
 
-const nameless = ({ name, command }: WorkCheck): boolean => name === command || (name.endsWith('…') && command.startsWith(name.slice(0, -1)))
-const clean = (check: WorkCheck): boolean => check.status === 'passed' && !check.reason
-
-function Row({ check }: { check: WorkCheck }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <li className="fac-rv-check" data-check={check.status === 'passed' && check.reason ? 'doubt' : check.status}>
-      <Button kind="ghost" className="fac-rv-check-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name={CHECK[check.status].icon} className="fac-rv-check-mark" />
-        <span className="fac-rv-check-name"><VisibleText text={nameless(check) ? check.command : check.name} /></span>
-        {!nameless(check) && <code><VisibleText text={check.command} /></code>}
-        <span className="fac-rv-check-result">{resultOf(check)}</span>
-        <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />
-      </Button>
-      {check.reason && <p className="fac-rv-check-why"><VisibleText text={check.reason} /></p>}
-      <Collapse open={open}>
-        <div className="fac-rv-check-log">
-          <CheckLog check={check} open={open} />
-        </div>
-      </Collapse>
-    </li>
-  )
+const WITHOUT: Record<WithoutChange['result'], { title: string; text?: string; icon: string; look: string }> = {
+  fail: { title: 'Without the change, the checks fail', text: 'The tests notice this change. That doesn’t mean they cover all of it.', icon: 'info', look: 'hint' },
+  pass: { title: 'Without the change, the checks still pass', text: 'The new tests don’t show that it works.', icon: 'alert', look: 'doubt' },
+  none: { title: 'No test was added or changed', icon: 'info', look: 'hint' },
+  not_run: { title: 'Legan couldn’t run the checks without the change', text: 'So it isn’t known whether the new tests show that it works.', icon: 'statusBacklog', look: 'not_run' },
 }
 
-const Rows = ({ checks }: { checks: readonly WorkCheck[] }) => <ul>{checks.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}</ul>
-
-const titleOf = (checks: readonly WorkCheck[]): string => {
-  if (!checks.length) return 'Checks'
-  if (checks.every(check => check.status === 'not_run')) return 'Checks that didn’t run'
-  return checks.some(check => check.status === 'passed') ? 'Checks to look at' : 'Checks that didn’t pass'
+function Without({ without: { result, log, note } }: { without: WithoutChange }) {
+  const { title, text, icon, look } = WITHOUT[result]
+  const why = note ?? text
+  const under = why && <Why><VisibleText text={why} /></Why>
+  if (!log) return <li className="fac-rv-check is-plain" data-check={look}><div className="fac-rv-check-head"><Icon name={icon} className="fac-rv-check-mark" /><span className="fac-rv-check-content"><span className="fac-rv-check-name">{title}</span>{under}</span></div></li>
+  return <Box look={look} icon={icon} name={title} under={under} check={{ name: 'the checks without the change', command: '', status: result === 'pass' ? 'passed' : 'failed', exitCode: null, durationMs: null, log }} />
 }
 
-export function OpenChecks({ attempt }: { attempt: WorkAttempt }) {
-  const { evidence, target: { machine: id, machineName: machine } } = attempt
-  const known = useStore(s => !!s.computers?.some(one => one.id === id))
-  const all = checksOf(attempt)
-  const checks = ranked(all.filter(check => !clean(check)))
-  if (all.length > 0 && !checks.length) return null
-  const title = titleOf(checks)
+const MOST = 8
+
+function Touched({ touched }: { touched: readonly TouchedFile[] }) {
+  const [all, setAll] = useState(false)
+  const rows = byWeight(touched)
+  const shown = all ? rows : rows.slice(0, MOST)
+  if (!rows.length) return null
   return (
-    <section className="fac-rv-checks" aria-label={title}>
-      <h2 className="type-section">{title}</h2>
-      {checks.length > 0 ? <Rows checks={checks} /> : evidence
-        ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there, with your own commands. {CLEAN_COPY} <code>{addRepository()}</code></p></div>
-        : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>}
-      {known && checks.some(check => check.status === 'not_run') && <Button size="sm" className="fac-rv-fix" to={computersPath(attempt.project, id, `repository:${attempt.repository}`)}>Open {machine} in Settings</Button>}
+    <section className="fac-rv-touched" aria-label="Tests and checks in this change">
+      <h3 className="fac-rv-label">Tests and checks in this change</h3>
+      <ul>{shown.map(({ path, how }) => <li key={path}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)}</ul>
+      {rows.length > MOST && <Button kind="ghost" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}
     </section>
   )
 }
 
-export function PassedChecks({ attempt }: { attempt: WorkAttempt }) {
-  const checks = checksOf(attempt).filter(clean)
+const listed = (names: readonly string[]): string => new Intl.ListFormat('en-US').format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more files`] : names)
+
+export function Checks({ attempt, section }: { attempt: WorkAttempt; section: Ref<HTMLElement> }) {
+  const { evidence, target: { machine: id, machineName: machine } } = attempt
+  const computer = useStore(s => s.computers?.find(one => one.id === id))
   const [open, setOpen] = useState(false)
-  if (!checks.length) return null
+  const all = checksOf(attempt)
+  const shown = ranked(all.filter(check => !clean(check)))
+  const passed = all.filter(clean)
+  const without = comparison(all, evidence?.without)
+  const changed = evidence?.packages?.changed ?? []
   return (
-    <section className="fac-rv-checks" aria-label="Checks that passed">
-      <h2><Button kind="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(checks.length, 'check', 'checks')} passed <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} /></Button></h2>
-      <Collapse open={open}><Rows checks={checks} /></Collapse>
+    <section ref={section} tabIndex={-1} className="fac-rv-checks" aria-label="Tests and checks">
+      <Head title="Tests and checks" {...(all.length > 0 && { who: `Measured on ${machine}` })} />
+      {all.length > 0 && changed.length > 0 && <p className="fac-rv-packages">This build changed <VisibleText text={listed(changed)} />. The packages are from before the build.</p>}
+      {!all.length && (evidence
+        ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there, with your own commands. {CLEAN_COPY} <code>{addRepository(computer)}</code></p></div>
+        : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>)}
+      {(shown.length > 0 || without) && <ul>{shown.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}{without && <Without without={without} />}</ul>}
+      {computer && shown.some(check => check.status === 'not_run') && <Button size="sm" className="fac-rv-fix" to={computersPath(attempt.project, id, `repository:${attempt.repository}`)}>Open {machine} in Settings</Button>}
+      {passed.length > 0 && (
+        <div className="fac-rv-passed">
+          <Button kind="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(passed.length, 'check', 'checks')} passed <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} /></Button>
+          <Collapse open={open}><ul>{passed.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}</ul></Collapse>
+        </div>
+      )}
+      {evidence?.touched && <Touched touched={evidence.touched} />}
     </section>
   )
 }

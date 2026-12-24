@@ -46,6 +46,8 @@ const schema = z.object({
   FACTORY_ORIGIN: optionalText.pipe(origin.optional()),
   FACTORY_BUILDERS: workspaceIds,
   WINDOWS_TRIES: workspaceIds,
+  BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
+  BOT_THREAD_ACCOUNTS: workspaceIds,
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -106,7 +108,7 @@ const schema = z.object({
     .transform(value => (value ? new Secret(value) : null)),
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
-  ROUTER: z.enum(['on', 'off']).default('off'),
+  ROUTER: z.enum(['on', 'off']).default('on'),
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(4),
   DECK_MEMORY_MB: z.coerce.number().int().min(300).max(8000).default(700),
   DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),
@@ -145,6 +147,8 @@ export type ChannelsConfig = {
   perHour: { work: number; chat: number }
 }
 
+export type BotConfig = { thread: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
+
 export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
 
 export type HubConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
@@ -173,6 +177,7 @@ export type Config = {
   taskResendApiKey: Secret<string> | null
   mailFrom: string | null
   channels: ChannelsConfig
+  bot: BotConfig
   decks: DecksConfig
   router: boolean
   hub: HubConfig
@@ -212,6 +217,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       worker: true,
       perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },
+    bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
     router: e.ROUTER === 'on',
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },

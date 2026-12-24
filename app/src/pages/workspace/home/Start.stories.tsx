@@ -3,6 +3,7 @@ import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Computer, Doc, Project } from '../../../../../shared/index.ts'
 import { api } from '../../../lib/remote/index.ts'
 import { getState, update } from '../../../lib/store.ts'
+import { actions } from '../../../shell/actions.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from './useNeeds.ts'
 
@@ -38,7 +39,21 @@ const setShown = (state: DocumentVisibilityState | null) => {
   document.dispatchEvent(new Event('visibilitychange'))
 }
 
-const start = (path: string, { computers = [], documents = SAMPLES, setup }: { computers?: Computer[]; documents?: Doc[]; setup?: () => void } = {}) => page(path, {
+const ARRIVES = 'story:arrives'
+const arrivesLate = (): (() => void) => {
+  const loaded = { ...actions }
+  const restore = () => { Object.assign(actions, loaded) }
+  const arrived = new Promise<void>(resolve => window.addEventListener(ARRIVES, () => resolve(), { once: true }))
+  Object.assign(actions, Object.fromEntries(Object.keys(actions).map(name => [name, null])))
+  api().machines.pairingCode = async () => { await arrived; return asked() }
+  void arrived.then(() => {
+    restore()
+    update(s => ({ documents: [...s.documents] }))
+  })
+  return restore
+}
+
+const start = (path: string, { computers = [], documents = SAMPLES, late = false, setup }: { computers?: Computer[]; documents?: Doc[]; late?: boolean; setup?: () => void } = {}) => page(path, {
   fresh: true,
   setup: () => {
     update({ documents, computers, agentSessions: [], runs: [] })
@@ -51,10 +66,12 @@ const start = (path: string, { computers = [], documents = SAMPLES, setup }: { c
     standIn.read = async () => []
     asked.mockClear()
     machines.pairingCode = asked
+    const loaded = late ? arrivesLate() : undefined
     Object.defineProperty(document, 'visibilityState', { get: () => shown ?? 'visible', configurable: true })
     return () => {
       standIn.read = read
       machines.pairingCode = pairingCode
+      loaded?.()
       shown = null
       delete (document as { visibilityState?: unknown }).visibilityState
     }
@@ -176,6 +193,43 @@ export const HomeStartNarrow: Story = {
 }
 
 export const HomeStartWaitingNarrow: Story = { ...inFrame('pages--home-start', 320, 'Get started at 320px'), name: 'Home, get started waiting at 320px' }
+
+export const HomeStartArrives: Story = { ...start('/workspace', { late: true }), name: 'Home, get started before the rest has loaded' }
+export const HomeStartArrivesConnected: Story = { ...start('/workspace', { late: true, computers: [STUDIO] }), name: 'Home, get started with a computer before the rest has loaded' }
+
+const WIDTHS = [1200, 390]
+const ARRIVING = [
+  { id: 'pages--home-start-arrives', heading: 'Connect your computer', not: 'Your computer', settled: /LEGAN_CODE=ABCD2345/ },
+  { id: 'pages--home-start-arrives-connected', heading: 'Your computer', not: 'Connect your computer', settled: /Studio Mac/ },
+]
+const ARRIVING_FRAMES = ARRIVING.flatMap(story => WIDTHS.map(width => ({ ...story, width, title: `${story.heading} at ${width}px` })))
+const headingTops = (page: HTMLElement) => Object.fromEntries([...page.querySelectorAll('.home-content :is(h2, h3)')].map(heading => [heading.textContent, Math.round(heading.getBoundingClientRect().top)]))
+
+export const HomeStartStaysPut: Story = {
+  render: () => <>{ARRIVING_FRAMES.map(({ id, width, title }) => <iframe key={title} title={title} src={'iframe.html?id=' + id + '&viewMode=story'} style={{ display: 'block', width, height: 900, border: 0 }} />)}</>,
+  name: 'Home, nothing moves while get started loads',
+  play: async ({ canvasElement }) => {
+    await Promise.all(ARRIVING_FRAMES.map(async ({ title, heading, not, settled }) => {
+      const frame = await within(canvasElement).findByTitle<HTMLIFrameElement>(title)
+      const body = await waitFor(() => {
+        const found = frame.contentDocument!.body
+        expect(within(found).getByRole('heading', { name: 'Recently updated' })).toBeVisible()
+        return found
+      }, { timeout: 20_000 })
+      await frame.contentDocument!.fonts.ready
+      const first = headingTops(body)
+      await expect(Object.keys(first), title).toContain(heading)
+      await expect(Object.keys(first), title).not.toContain(not)
+      frame.contentWindow!.dispatchEvent(new Event(ARRIVES))
+      for (let look = 0; look < 20; look++) {
+        await expect(headingTops(body), title).toEqual(first)
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      await waitFor(() => expect(within(body).getByText(settled)).toBeVisible())
+      await expect(headingTops(body), title).toEqual(first)
+    }))
+  },
+}
 
 export const SampleDocument: Story = {
   ...start('/document/sample-memo'), name: 'A sample document',

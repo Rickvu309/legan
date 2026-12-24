@@ -26,7 +26,7 @@ export default defineRailway(() => {
       FILES_DIR: '/data/files',
       LOG_LEVEL: 'info',
       DECK_ENGINE: 'on',
-      ROUTER: 'off',
+      ROUTER: 'on',
       RAILWAY_RUN_UID: '0',
     },
   })
@@ -46,6 +46,8 @@ export default defineRailway(() => {
         'api/CHANNELS_TOKEN_KEY',
         'api/CHANNELS_WORK_PER_HOUR',
         'api/CHANNELS_CHAT_TURNS_PER_HOUR',
+        'api/BOT_THREAD',
+        'api/BOT_THREAD_ACCOUNTS',
         'api/TASK_EMAIL_DOMAIN',
         'api/TASK_EMAIL_FROM',
         'api/FACTORY_BUILDERS',

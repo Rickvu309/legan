@@ -26,6 +26,7 @@ export type ActivityEntry = {
   unsent?: true
   delivery?: Delivery
   source?: MessageSource
+  outside?: boolean
   document?: string
   version?: number
 }
@@ -70,7 +71,7 @@ export const issueDocumentSet = (write: Write<{ document: string }>): Mutation<'
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })
 
 export const issueMarked = (write: Write<object>): Mutation<'issues'> =>
-  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { outside: true } })
+  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { outside: true, web: null } })
 
 export const issueWebSet = (write: Write<{ web: IssueWeb | null }>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { web: write.web } })

@@ -115,7 +115,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     await records.addActivity(claim.accountId, origin, {
       mutationId: `${claim.mutationId}:activity`,
       id: `act-${claim.id}`,
-      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), ...(!m.bare && { unsent: true as const }), source: { kind: m.channel, from: m.from, name: m.name } },
+      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), ...(!m.bare && { unsent: true as const }), outside: m.origin !== 'own', source: { kind: m.channel, from: m.from, name: m.name } },
     })
   }
 

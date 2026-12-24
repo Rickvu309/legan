@@ -33,6 +33,8 @@ const DEVICE_RULES = [
   ['other_user', (who, _, { device }) => who.user !== device.user],
 ]
 
+export const brokenRule = (who, from, device) => DEVICE_RULES.find(([, broken]) => broken(who, from, { device }))?.[0] ?? null
+
 export const hashOf = key => createHash('sha256').update(key).digest('hex')
 
 export function newKey() {
@@ -131,7 +133,7 @@ export function createAdmission({ callers, network, limits, log, seen, wrong = W
     } catch {
       return refused(503, 'tailscale_silent')
     }
-    const reason = caller ? DEVICE_RULES.find(([, broken]) => broken(who, from, caller))?.[0] : key ? 'wrong_key' : 'no_key'
+    const reason = caller ? brokenRule(who, from, caller.device) : key ? 'wrong_key' : 'no_key'
     if (reason) return turnAway(reason)
     const running = open.get(caller.id) ?? 0
     if (running >= limits.each) return refused(429, 'busy', caller)

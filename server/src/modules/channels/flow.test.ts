@@ -105,6 +105,7 @@ test('a question goes back by email, and a reply to the item address answers it 
   assert.ok(second)
   const answered = await run(s, accountId, second.id)
   assert.equal(answered.message, 'Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.')
+  assert.match(second.prompt, /<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\nCảm ơn\. Thêm giúp mình điều khoản về tiền cọc nhé\.\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>/)
   assert.equal(answered.sessionId, (await run(s, accountId, first.id)).sessionId)
   const comments = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'comment' && a.data?.['source'])
   assert.equal(comments[0]?.data?.['text'], 'Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.')

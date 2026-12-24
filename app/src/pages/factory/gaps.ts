@@ -31,6 +31,7 @@ export function gapsOf(attempt: Evident & Pick<WorkAttempt, 'criteria'>, verdict
       if (status !== 'passed') gaps.push({ kind: 'check', name, status, ...(reason && { reason }) })
       else if (reason) gaps.push({ kind: 'check_doubt', name, reason })
     }
+    if (evidence.without?.result === 'pass' && checks.length && checks.every(({ status }) => status === 'passed')) gaps.push({ kind: 'weak_tests' })
     const paths = evidence.files.map(file => file.path)
     const unseen = new Set(evidence.files.flatMap(({ path, added, removed }) => (added === null || removed === null ? [path] : [])))
     if (unseen.size) gaps.push({ kind: 'unseen', files: [...unseen] })
