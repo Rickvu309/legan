@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { queries } from 'storybook/test'
-import type { AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunChoice, RunFile, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../lib/store.ts'
@@ -65,7 +65,7 @@ type Play = NonNullable<Story['play']>
 
 type ComputerStatus = 'online' | 'offline'
 
-type CodeSession = { live?: boolean; starting?: boolean; stopping?: boolean; stopped?: boolean; failed?: boolean | 'restarted'; lost?: boolean; interrupted?: boolean; asking?: boolean; rerun?: boolean; computer?: ComputerStatus | null; runs?: number; withDocument?: boolean; waiting?: keyof typeof REASON | null; issue?: string | null }
+type CodeSession = { live?: boolean; starting?: boolean; stopping?: boolean; stopped?: boolean; failed?: boolean | 'restarted'; lost?: boolean; interrupted?: boolean; asking?: boolean; rerun?: boolean; computer?: ComputerStatus | null; runs?: number; withDocument?: boolean; waiting?: keyof typeof REASON | null; issue?: string | null; choices?: readonly Partial<RunChoice>[] }
 
 type StepState = NonNullable<Activity['action']>['state']
 
@@ -88,7 +88,7 @@ const REASON = {
   still_held: '“Bàn làm việc” took this work but hasn’t reported back. Stop it, then send it again.',
 }
 
-function codeSession({ live = false, starting = false, stopping = false, stopped = false, failed = false, lost = false, interrupted = false, asking = false, rerun = false, computer = null, runs = 1, withDocument = false, waiting = null, issue = null }: CodeSession = {}) {
+function codeSession({ live = false, starting = false, stopping = false, stopped = false, failed = false, lost = false, interrupted = false, asking = false, rerun = false, computer = null, runs = 1, withDocument = false, waiting = null, issue = null, choices = [] }: CodeSession = {}) {
   const id = 'story-theme'
   const first = 'run-story-1'
   const activities: Activity[] = [
@@ -126,6 +126,10 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
   }
   if (computer) update(s => ({ computer: { ...s.computer, name: 'Bàn làm việc', status: computer as ThisComputer['status'] } }))
+  if (choices.length) update({
+    computers: [fixture<Computer>({ id: 'mach_laptop', name: 'Laptop', os: 'Ubuntu 24.04', status: 'online', agents: [] })],
+    agentRuns: choices.map((choice, i) => fixture<AgentRun>({ id: list[i]!.id, session: id, state: list[i]!.state, agent: 'claude', machine: 'mach_laptop', choice: { kind: 'chat', source: 'claude/mark/a', label: null, reason: 'default_agent', computer: 'your_default', ...choice } })),
+  })
   update(s => ({
     ...(waiting && { agentRuns: [fixture<AgentRun>({ id: list.at(-1)!.id, state: 'queued', queuedCause: waiting, queuedReason: REASON[waiting] })] }),
     agentSessions: [{
@@ -1179,6 +1183,27 @@ export const IssueSessionWaiting: Story = {
     await expect(inside.getByRole('button', { name: /^Open / })).toBeVisible()
     await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
     await expect(inside.queryByText('Starting…')).toBeNull()
+  },
+}
+
+const CONTINUES: Partial<RunChoice> = { reason: 'continues', computer: 'holds_conversation' }
+
+export const SessionSaysWhy: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 3, choices: [{ reason: 'your_setting' }, CONTINUES, { reason: 'picked', computer: 'picked', source: 'claude/mark/b' }] }) }),
+  name: 'Session says once where it ran and why, and again when that changed',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Ran on Laptop with Claude Code, your choice for issues, chats and tools.')).toBeVisible()
+    await expect(c.getByText('Ran on Laptop with Claude Code, which you picked.')).toBeVisible()
+    await expect(c.getAllByText(/^Ran on Laptop/)).toHaveLength(2)
+  },
+}
+
+export const IssueSessionSaysWhy: Story = {
+  ...page('/workbench', { setup: () => codeSession({ issue: 'ADV-84', choices: [{ kind: 'message', computer: 'same_source' }] }) }),
+  name: 'Issue session says where it ran and why',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Ran on Laptop with Claude Code, your default agent. Laptop has the same account and was ready.')).toBeVisible()
   },
 }
 

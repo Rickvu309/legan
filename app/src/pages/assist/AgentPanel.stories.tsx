@@ -594,6 +594,18 @@ export const AgentOnDocumentOpensItsConversation: Story = {
   },
 }
 
+const RAN = { id: 'run-report-1', session: 'ses-report', state: 'done', agent: 'claude', machine: 'mach_laptop', choice: { kind: 'document', source: 'claude/mark/a', label: null, reason: 'your_setting', computer: 'your_default' } } as NonNullable<AppState['agentRuns']>[number]
+const LAPTOP = { id: 'mach_laptop', name: 'Laptop', os: 'Ubuntu 24.04', status: 'online', agents: [] } as unknown as NonNullable<AppState['computers']>[number]
+
+export const DocumentRunSaysWhy: Story = {
+  ...page('/document/brand-voice', { setup: () => { reportSession(); update({ computers: [LAPTOP], agentRuns: [RAN] }); return '/document/brand-voice' } }),
+  name: 'The run of a document says where it ran and why',
+  play: async () => {
+    const line = await within(await openPanel()).findByText('Ran on Laptop with Claude Code, your choice for documents and decks.')
+    await waitFor(() => expect(line).toBeVisible())
+  },
+}
+
 const HELD_AT = '2026-12-18T09:40:00.000Z'
 
 const holdingRun = (documentId: string, title: string) => update(s => ({
