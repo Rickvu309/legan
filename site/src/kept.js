@@ -3,6 +3,7 @@
   const LEFT = 'legan.left.'
   const TAKEN = 'legan.taken.'
   const PLACE = 'legan.place.'
+  const CHOICE = 'legan.choose.last.'
   const REST = 'task'
   const OWNERS = [['factory', /^(?:factory(?:-chat)?|attempt):/]]
   const HERE = `${location.protocol}//${location.host}`
@@ -195,7 +196,7 @@
   }
 
   function wipe(account) {
-    const own = [PREFIX + account, `${PREFIX}documents.${account}`]
+    const own = [PREFIX + account, `${PREFIX}documents.${account}`, CHOICE + account]
     for (const name of Object.keys(localStorage)) if (own.includes(name) || [`${PREFIX}changes.${account}.`, `${PREFIX}documents.${account}.`, `${PREFIX}one.${account}.`].some(prefix => name.startsWith(prefix))) localStorage.removeItem(name)
   }
 
@@ -301,6 +302,7 @@
       return { gone }
     },
     async forget({ account, places }) {
+      localStorage.removeItem(CHOICE + account)
       if (!APPS) localStorage.setItem(LEFT + account, '1')
       const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1))))
       if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
