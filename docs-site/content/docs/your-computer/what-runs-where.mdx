@@ -63,7 +63,7 @@ For each Claude Code or Codex sign-in, the runner sends the tool's name, how you
 
 Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
 
-If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token or an address you set.
+If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token, or an address you set with its own key.
 
 If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key.
 

@@ -14,15 +14,16 @@ import { offerUpdate } from './offered.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
 const PERSON = { loggedIn: true, authMethod: 'claude.ai', email: 'tuan@kestrel.example', subscriptionType: 'max' }
-const agentAt = pid => `
+const agentAt = (pid, person = PERSON) => `
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
-if (process.argv.includes('auth')) { console.log(${JSON.stringify(JSON.stringify(PERSON))}); process.exit(0) }
+if (process.argv.includes('auth')) { console.log(${JSON.stringify(JSON.stringify(person))}); process.exit(0) }
 const fs = require('node:fs')
 const out = m => console.log(JSON.stringify(m))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync(${JSON.stringify(pid)}, String(process.pid))
   out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' })
+  out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.7 } })
   if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
   const go = prompt.split('[until ')[1]?.split(']')[0]
   while (go && !fs.existsSync(go)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
@@ -55,7 +56,7 @@ async function place(t, options = {}) {
 const PROOF = 'p'.repeat(43)
 const allow = ({ step, signedIn }) => step === 'open' ? { proof: PROOF, address: null, computer: 'This one' } : step === 'redeem' && signedIn ? { run: 'run_1', agent: 'claude', proof: PROOF } : { ok: true }
 
-async function twoComputers(t) {
+async function twoComputers(t, own) {
   const b = await place(t)
   const home = legan(join(b.dir, 'account-home'))
   const { machineId } = await pair(b.backend, home)
@@ -63,7 +64,7 @@ async function twoComputers(t) {
   const { createApi } = await import('../api.mjs')
   const lender = b.start({ home, api: createApi(home.readConfig()), commands: { claude: b.claude, codex: join(b.dir, 'none') } })
   await b.backend.until(() => b.machine(machineId).proxy, 30000, 'the proxy address')
-  b.start({ commands: { claude: join(b.dir, 'none'), codex: join(b.dir, 'none') } })
+  b.start({ commands: { claude: own ? fakeAgent(b.dir, 'own', agentAt(b.pid, own)) : join(b.dir, 'none'), codex: join(b.dir, 'none') } })
   b.backend.grants.answer = asked => asked.step === 'open' ? { proof: PROOF, address: b.machine(machineId).proxy.address, computer: 'Mac mini' } : allow(asked)
   const proxy = { machine: machineId, address: b.machine(machineId).proxy.address, grant: `lgg_${'a'.repeat(43)}` }
   return { ...b, lender, lenderHome: home, accountMachine: () => b.machine(machineId), proxy }
@@ -126,6 +127,18 @@ test('a computer with no agent builds with the account on another one, and its o
   assert.equal(refused.reason, 'account_expired')
   assert.match(refused.error, /on the computer with the account/)
   await b.backend.until(() => Date.parse(b.accountMachine().accounts[0]?.expiresAt) <= Date.now(), 30000, 'the expiry on the account computer')
+})
+
+test('a build on a borrowed account changes nothing about the account of the computer that builds', UNIX, async t => {
+  const b = await twoComputers(t, { loggedIn: true, authMethod: 'claude.ai', email: 'mai@kestrel.example', subscriptionType: 'pro' })
+  await b.backend.until(() => b.machine().accounts?.length, 30000, 'the account of the computer that builds')
+  const [own] = b.machine().accounts
+  assert.equal((await b.last(b.order('Fix it', b.proxy))).type, 'done')
+  assert.equal((await b.last(b.order('[refused]', b.proxy))).reason, 'account_expired')
+  await b.backend.until(() => b.accountMachine().left[0]?.used === 70 && Date.parse(b.accountMachine().accounts[0]?.expiresAt) <= Date.now(), 30000, 'both on the account computer')
+  const { polls } = b.machine()
+  await b.backend.until(() => b.machine().polls > polls + 1, 30000, 'more polls')
+  assert.deepEqual([b.machine().accounts, b.machine().left], [[own], []])
 })
 
 test('a stop here, and a revoked account computer, each end the agent over there', UNIX, async t => {

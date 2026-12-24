@@ -296,6 +296,22 @@ test('a sign-in that worked is not called failed when Codex does not say which a
   assert.deepEqual([failed.code, /did not finish/.test(failed.output)], [1, true])
 })
 
+test('a refusal after a remembered sign-out stays until a run succeeds', async t => {
+  const ctx = await setup(t)
+  writeFileSync(join(ctx.dir, 'codex.signed-out'), '')
+  says(ctx, 'Not logged in')
+  const { accounts, codex: shown } = await watched(ctx)
+  rmSync(join(ctx.dir, 'codex.signed-out'))
+  says(ctx, 'Logged in using ChatGPT')
+  await accounts.check()
+  accounts.ended('codex', '401 Unauthorized')
+  await accounts.check()
+  assert.equal(shown().refused, true)
+  accounts.ended('codex', null)
+  assert.equal(shown().refused, false)
+  assert.equal((await accounts.problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) })).reason, 'account_changed', 'still no name since the sign-out')
+})
+
 test('the regular check asks once when there is no account to lose', async t => {
   const ctx = await setup(t)
   writeFileSync(join(ctx.dir, 'codex.silences'), '5')
@@ -399,7 +415,7 @@ test('a refused sign-in stays expired until the CLI shows a new one', () => {
   const longer = { ...account, expiresAt: new Date(Date.parse(later) + HOUR).toISOString() }
   assert.deepEqual(follow(refused, { state: 'in', account: longer }, 0), { account: longer })
   assert.deepEqual(follow(refused, { state: 'in', account: { ...account, fingerprint: 'b' } }, 0), { account: { ...account, fingerprint: 'b' } })
-  assert.deepEqual(follow(fresh, { state: 'out' }, 0), { cleared: true })
+  assert.deepEqual(follow(fresh, { state: 'out' }, 0), { forgot: true })
 })
 
 test('the runner reports an account, its expiry after a refused run, a new sign-in, and a sign-out', async t => {

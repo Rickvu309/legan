@@ -5,8 +5,8 @@ import test from 'node:test'
 import { watchAccounts } from '../accounts.mjs'
 import { claudeLimits, codexLimits, limitOf, windowsUsed } from '../limits.mjs'
 import { UNIX, builder } from './builder.mjs'
-import { saying } from './fake-agents.mjs'
-import { setup, withEnv } from './harness.mjs'
+import { fakeAgent, saying } from './fake-agents.mjs'
+import { setup, sleep, withEnv } from './harness.mjs'
 
 const MINUTE = 60_000
 const at = Date.UTC(2030, 0, 1) / 1000
@@ -112,6 +112,44 @@ test('what was left of one account is never told of the next one, and a key, a t
   says(0.5)
   assert.deepEqual(accounts.left(), [])
 })
+
+test('numbers that belong to an account that is not the known one yet are not kept', async t => {
+  const { ctx, accounts } = await watched(t)
+  plant(ctx, 'codex.account', codex)
+  await accounts.check()
+  plant(ctx, 'codex.account', { account: { type: 'chatgpt', email: 'mai@example.net', planType: 'pro' } })
+  plant(ctx, 'codex.limits', codexSays(window(88, 10080)))
+  const checking = accounts.check()
+  await sleep(1)
+  accounts.ended('codex', '401 Unauthorized')
+  await checking
+  assert.deepEqual([accounts.report().find(({ agent }) => agent === 'codex').label, accounts.left()], ['l•••@e•••.org', []])
+  await accounts.check()
+  assert.deepEqual([accounts.report().find(({ agent }) => agent === 'codex').label, accounts.left().map(({ used }) => used)], ['m•••@e•••.net', [88]])
+})
+
+for (const kind of ['chat', 'build']) {
+  test(`a ${kind} on an address of your own says nothing about the plan of this computer`, UNIX, async t => {
+    withEnv(t, { LEGAN_FAKE_AUTH: JSON.stringify(claude()) })
+    const b = await builder(t)
+    if (kind === 'chat') {
+      b.commands.claude = fakeAgent(b.dir, 'chatter', `if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
+if (process.argv[2] === 'auth') { console.log(process.env.LEGAN_FAKE_AUTH); process.exit(0) }
+process.stdin.resume().on('end', () => { for (const line of ${JSON.stringify([begun, share(0.7), finished])}) console.log(JSON.stringify(line)) })`)
+    }
+    b.home.writeSources({ 'source-1': { agent: 'claude', address: 'http://127.0.0.1:1', key: 'made-up-key-of-an-address' } })
+    await b.backend.until(() => machine(b).accounts?.length, 30000, 'the account')
+    const ask = source => (kind === 'build'
+      ? b.last(b.order(`fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n'); out(${JSON.stringify(share(0.7))}); out(${JSON.stringify(finished)})`, {}, { source }))
+      : b.last(b.backend.queueRun({ prompt: 'Say hello.', source })))
+    assert.equal((await ask('source-1')).type, 'done')
+    const { polls } = machine(b)
+    await b.backend.until(() => machine(b).polls > polls + 1, 30000, 'more polls')
+    assert.deepEqual(machine(b).left, [])
+    assert.equal((await ask()).type, 'done')
+    await b.backend.until(() => machine(b).left[0]?.used === 70, 30000, 'the same words without that address')
+  })
+}
 
 test('an account the program never names has no numbers, neither its own nor those of the one before', async t => {
   const { ctx, accounts, changes } = await watched(t)
