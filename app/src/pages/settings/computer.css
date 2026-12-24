@@ -1,5 +1,6 @@
 .pc-device .setlist-icon { width: var(--space-6); margin-right: calc(var(--space-2) - var(--space-4)); background: none; color: var(--body); }
 .pc-preview { margin-top: var(--space-3); }
+.pc-all-on { margin-bottom: var(--space-3); }
 
 .pc-wait { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); }
 .pc-wait .main { flex: 1; min-width: 0; }

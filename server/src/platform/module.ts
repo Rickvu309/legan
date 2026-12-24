@@ -1,10 +1,10 @@
 import type { Hono } from 'hono'
 import type { Clock } from './clock.ts'
 import type { Config } from './config.ts'
-import type { Db } from './db.ts'
+import type { Db, Tx } from './db.ts'
 import type { Every } from './every.ts'
 import type { FileStore } from './files.ts'
-import type { RequestId } from './ids.ts'
+import type { AccountId, RequestId } from './ids.ts'
 import type { Log } from './log.ts'
 import type { Mail } from './mail.ts'
 import type { Outbox } from './outbox.ts'
@@ -25,6 +25,16 @@ export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: str
 
 export type ModuleHandle = {
   routes?(app: Hono<Env>): void
+  erase?: {
+    close?(accountId: AccountId, tell: (note: string) => void): Promise<void>
+    stop?(accountId: AccountId, waitMs: number): Promise<void>
+    signIn?: string
+    addresses?: string
+    lock?: string
+    files?: { table: string; column: string; lock(tx: Tx, key: string): Promise<unknown> }
+    rows?: Readonly<Record<string, string>>
+    keeps?: Readonly<Record<string, string>>
+  }
 }
 
 export type Use = <H extends object>(module: Module<H>) => H

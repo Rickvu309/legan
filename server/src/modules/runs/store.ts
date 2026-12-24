@@ -154,6 +154,7 @@ type RunRow = {
   mode: RunMode | null
   web: boolean
   note: string | null
+  sign_in: string | null
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -233,19 +234,37 @@ const endedBy = (name: string, change: MachineChange): { reason: string; error: 
     : { reason: 'machine_revoked', error: `${name} is no longer linked to Legan, so this work ended. Connect it again, or choose another computer, then run it again.` }
 
 export const ACCOUNT_ENDED_TOPIC = 'machines.account.ended'
-export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; state: 'signed_out' | 'expired' | 'changed' | 'disconnected'; at: string }
+export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; agent?: Agent; state: 'signed_out' | 'expired' | 'changed' | 'disconnected'; onlyBuilds?: boolean; at: string }
 
-const ACCOUNT_ENDED: Record<AccountEnded['state'], (name: string) => string> = {
-  signed_out: name => `${name} was signed out, so this build ended. Sign in there again, then build again.`,
-  expired: name => `The sign-in of ${name} expired, so this build ended. Sign in there again, then build again.`,
-  changed: name => `A different person signed in to ${name}, so this build ended. Connect the account again if builds may use it, then build again.`,
-  disconnected: name => `${name} was disconnected from Legan, so this build ended. Connect it again or choose another account, then build again.`,
+const ACCOUNT_ENDED: Record<AccountEnded['state'], (name: string, what: string, again: string) => string> = {
+  signed_out: (name, what, again) => `${name} was signed out, so this ${what} ended. Sign in there again, then ${again}.`,
+  expired: (name, what, again) => `The sign-in of ${name} expired, so this ${what} ended. Sign in there again, then ${again}.`,
+  changed: (name, what, again) => `Another account signed in to ${name}, so this ${what} ended. Connect it in Settings, Computers if Legan may use it, then ${again}.`,
+  disconnected: (name, what, again) => `${name} was disconnected from Legan, so this ${what} ended. Connect it again in Settings, Computers, or choose another one, then ${again}.`,
 }
 
-function reasonChange(computers: readonly Computer[], row: RunRow, triesWindows: boolean) {
+const accountEnding = (state: AccountEnded['state'], name: string, build: boolean) => ({ reason: `account_${state}`, error: ACCOUNT_ENDED[state](name, build ? 'build' : 'work', build ? 'build again' : 'try again') })
+
+type SignIns = Awaited<ReturnType<MachinesHandle['signIns']>>
+
+const ENDED_STATE: Partial<Record<string, AccountEnded['state']>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected' }
+
+const SIGN_IN_WAITS: Record<AccountEnded['state'], (agent: Agent, computer: string) => string> = {
+  signed_out: (agent, computer) => `${AGENT_NAMES[agent]} is signed out on “${computer}”. Run ~/.legan/bin/legan account login ${agent} there, and the work begins.`,
+  expired: (agent, computer) => `The ${AGENT_NAMES[agent]} sign-in on “${computer}” has expired. Run ~/.legan/bin/legan account login ${agent} there, and the work begins.`,
+  changed: (agent, computer) => `Another account is signed in to ${AGENT_NAMES[agent]} on “${computer}” now. Connect it in Settings, Computers, and the work begins.`,
+  disconnected: (agent, computer) => `${AGENT_NAMES[agent]} on “${computer}” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.`,
+}
+
+function waitingForSignIn(signIns: SignIns, agent: Agent, computer: Computer): Waiting | null {
+  const state = ENDED_STATE[signIns.find(s => s.machine === computer.id && s.agent === agent)?.refusal ?? '']
+  return state ? { cause: 'sign_in', text: SIGN_IN_WAITS[state](agent, computer.name) } : null
+}
+
+function reasonChange(computers: readonly Computer[], signIns: SignIns, row: RunRow, triesWindows: boolean) {
   const target = targetOf(computers, row.machine_id)
   const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
-  const waiting = row.work ? waitingForWork(computers.find(c => c.id === row.machine_id)) : waitingForRun(computers, row, target.machineId, moved, triesWindows)
+  const waiting = row.work ? waitingForWork(computers.find(c => c.id === row.machine_id)) : waitingForRun(computers, signIns, row, target.machineId, moved, triesWindows)
   if (!target.moved && !waiting && row.queued_cause === 'still_held') return null
   if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) return null
   return { target, waiting }
@@ -263,30 +282,31 @@ function waitingForWork(computer: Builder | undefined): Waiting | null {
 
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.` })
 
-function waitingForRun(computers: readonly Computer[], run: Pick<RunRow, 'agent' | 'factory'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean): Waiting | null {
-  const waiting = waitingFor(computers, run.agent, machineId, moved)
+function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pick<RunRow, 'agent' | 'factory'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean): Waiting | null {
+  const waiting = waitingFor(computers, [], run.agent, machineId, moved)
   if (waiting) return waiting
   const chosen = computers.find(c => c.id === machineId)
-  const ready = (may: (c: Computer) => boolean) => !waitingFor((chosen ? [chosen] : computers).filter(may), run.agent, null)
-  if (ready(c => holdsRuns(run.agent, c, triesWindows))) return null
+  const ready = (may: (c: Computer) => boolean) => !waitingFor((chosen ? [chosen] : computers).filter(may), [], run.agent, null)
+  const holds = (c: Computer) => holdsRuns(run.agent, c, triesWindows)
+  if (ready(holds)) return waitingFor(computers.filter(holds), signIns, run.agent, machineId, moved)
   if (ready(c => startsWork(c, triesWindows))) return { cause: 'chosen_not_ready', text: `Legan on ${chosen ? `“${chosen.name}”` : 'your computer'} is too old. It updates itself when it is idle, and the work begins.` }
   return { cause: 'chosen_not_ready', text: `${chosen ? `“${chosen.name}”` : 'Your computer'} runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.` }
 }
 
-export function waitingFor(computers: readonly Computer[], agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
+function waitingFor(computers: readonly Computer[], signIns: SignIns, agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
   const name = AGENT_NAMES[agent]
   const ready = (c: Computer) => c.agents.some(a => a.id === agent && !a.problem)
   const old = (c: Computer) => c.agents.find(a => a.id === agent && a.problem === 'outdated')
   if (machineId) {
     const chosen = computers.find(c => c.id === machineId)
-    if (!chosen) return waitingFor(computers, agent, null, true)
+    if (!chosen) return waitingFor(computers, signIns, agent, null, true)
     if (chosen.pausedAt) return { cause: 'chosen_paused', text: `“${chosen.name}” is paused. Resume it in Settings, Computers, and the work begins.` }
     if (chosen.status !== 'online') return offline(chosen.name)
     if (old(chosen)) return { cause: 'chosen_not_ready', text: tooOld(agent, old(chosen)?.version, chosen.name) }
     if (!ready(chosen)) return { cause: 'chosen_not_ready', text: `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.` }
-    return null
+    return waitingForSignIn(signIns, agent, chosen)
   }
-  const any = waitingForAny(computers, agent, ready, old)
+  const any = waitingForAny(computers, signIns, agent, ready, old)
   return any && moved ? { cause: 'chosen_removed', text: `${MOVED} ${any.text}` } : any
 }
 
@@ -294,7 +314,7 @@ function tooOld(agent: Agent, version: string | undefined, computer: string): st
   return `${AGENT_NAMES[agent]} ${version ?? ''} on “${computer}” is too old for Legan. Run ${UPDATE_COMMANDS[agent]} there, and the work begins.`
 }
 
-function waitingForAny(computers: readonly Computer[], agent: Agent, ready: (c: Computer) => boolean, old: (c: Computer) => ComputerAgent | undefined): Waiting | null {
+function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: Agent, ready: (c: Computer) => boolean, old: (c: Computer) => ComputerAgent | undefined): Waiting | null {
   if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.' }
   const reachable = computers.filter(c => c.status === 'online')
   const online = reachable.filter(c => !c.pausedAt)
@@ -303,7 +323,8 @@ function waitingForAny(computers: readonly Computer[], agent: Agent, ready: (c: 
   const outdated = online.find(old)
   if (!online.some(ready) && outdated) return { cause: 'agent_not_ready', text: tooOld(agent, old(outdated)?.version, outdated.name) }
   if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${AGENT_NAMES[agent]} ready. Install it on one, or run this with another agent.` }
-  return null
+  const refused = online.filter(ready).map(c => waitingForSignIn(signIns, agent, c))
+  return refused.includes(null) ? null : refused[0] ?? null
 }
 
 function view(row: RunRow): RunView {
@@ -382,6 +403,8 @@ function mayHaveArrived(row: RunRow, at: Date, now: Date): boolean {
   return at.getTime() - row.offered_at.getTime() < CONFIRM_MS && now.getTime() - given < CONFIRM_MS
 }
 
+const signInUsed = (row: RunRow, own: SignIns[number] | null): string | null => (row.work ? (row.work.action === 'build' ? row.work.account : null) : own?.id ?? null)
+
 const unconfirmed = (row: RunRow): boolean => row.state === 'running' && !row.confirmed_at && row.last_seq === 0
 
 function recordData(row: RunRow): Stored<AgentRun> {
@@ -456,11 +479,11 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory, continued, mode, web, note`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory, continued, mode, web, note, sign_in`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request', 'continued',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request', 'continued', 'sign_in',
 ] as const
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'pull_request'])
@@ -700,6 +723,7 @@ export type Store = {
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
+  unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   onPoll(poll: PollRequest): Promise<RunnerCommand[]>
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
@@ -1177,7 +1201,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const prompt = await promptFor(resume)
       const freshPrompt = resume ? await promptFor(null) : null
       const now = clock.now()
-      const waiting = waitingForRun(computers, { agent: input.agent, factory }, target.machineId, target.moved, triesWindows(accountId))
+      const waiting = waitingForRun(computers, await machines.signIns(tx, accountId), { agent: input.agent, factory }, target.machineId, target.moved, triesWindows(accountId))
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
@@ -1256,6 +1280,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return one(db, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
   }
 
+  async function unfinished(accountId: AccountId): Promise<RunId[]> {
+    const { rows } = await db.query<{ id: RunId }>("select id from runs_runs where account_id = $1 and state in ('queued', 'running', 'stopping') order by n", [accountId])
+    return rows.map(row => row.id)
+  }
+
   async function stop(accountId: AccountId, runId: RunId): Promise<RunView | null> {
     return db.tx(async tx => {
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId])
@@ -1320,6 +1349,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const token = newLease()
         return { token, hash: sha256(token), expires: new Date(now.getTime() + LEASE_MS) }
       }
+      const signIns = await machines.signIns(tx, poll.accountId, poll.machineId)
+      const signInOf = (row: RunRow) => (row.work ? null : signIns.find(s => s.agent === row.agent) ?? null)
       const unsent = await tx.query<RunRow>(
         `select ${COLUMNS} from runs_runs where account_id = $1 and claimed_by = $2 and state in ('running', 'stopping') and last_seq = 0
            and (claimed_at < $3 or (confirmed_at is null and offered_at < $3)) and not (id = any($4)) for update skip locked`,
@@ -1337,6 +1368,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           continue
         }
         if (await stoppedBySwitch(tx, row)) continue
+        const ended = ENDED_STATE[signInOf(row)?.refusal ?? '']
+        if (ended) {
+          await endWithoutRunner(tx, row, accountEnding(ended, `${AGENT_NAMES[row.agent]} on “${await computerName(row) ?? 'its computer'}”`, false))
+          continue
+        }
         const grant = await grantFor(tx, row, poll.machineId)
         if (grant && 'reason' in grant) {
           await endWithoutRunner(tx, row, grant)
@@ -1353,7 +1389,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const stopping = await tx.query<{ id: RunId }>(
         `update runs_runs set stop_sent_at = $4 where id in (
            select id from runs_runs where account_id = $1 and claimed_by = $2 and id = any($3)
-             and (state = 'stopping' or (state in ('failed', 'stopped') and work is not null and lease_hash is null))
+             and (state = 'stopping' or (state in ('failed', 'stopped') and lease_hash is null))
              and (stop_sent_at is null or stop_sent_at <= $5) for update skip locked) returning id`,
         [poll.accountId, poll.machineId, poll.running, now, new Date(now.getTime() - STOP_RESEND_MS)],
       )
@@ -1374,7 +1410,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         await show(tx, row, false)
         logFor(row).warn('runs.still_held', {})
       }
-      const usable = poll.agents.filter(a => !a.problem && (a.id === 'claude' || a.id === 'codex')).map(a => a.id)
+      const usable = signIns.filter(s => !s.refusal && poll.agents.some(a => a.id === s.agent && !a.problem)).map(s => s.agent)
       if (mayClaim) {
         const builder = await records.get(poll.accountId, 'computers', poll.machineId, { tx })
         const queued = await tx.query<RunRow>(
@@ -1393,7 +1429,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             continue
           }
           const next = lease()
-          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, offered_at: at, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', sign_in: signInUsed(row, signInOf(row)), claimed_by: poll.machineId, claimed_at: now, offered_at: at, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
@@ -1546,8 +1582,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return { fileId: first, sha256: hint }
     }
     const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run' })
-    await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
-    const fileId = (await saved(ref.sha256)) ?? ref.id
+    await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
+    const fileId = await saved(ref.sha256)
+    if (!fileId) {
+      await stored.remove(row.account_id, ref.id)
+      throw notFound()
+    }
     await remember(fileId)
     logFor(row).info('runs.artifact_saved', { fileId, size: ref.size, ...(fileId !== ref.id && { duplicate: ref.id }) })
     return { fileId, sha256: ref.sha256 }
@@ -1706,17 +1746,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
   }
 
-  async function accountEnded({ account, accountId, machine, state, at }: AccountEnded) {
+  async function accountEnded({ account, accountId, machine, agent = undefined, state, onlyBuilds = false, at }: AccountEnded) {
     const computer = await machines.get(accountId, machine)
     await db.tx(async tx => {
       const { rows } = await tx.query<RunRow>(
-        `select ${COLUMNS} from runs_runs where account_id = $1 and work is not null and work->>'account' = $2 and created_at <= $3
+        `select ${COLUMNS} from runs_runs where account_id = $1
+           and ((work is not null and work->>'account' = $2 and created_at <= $3) or (work is null and (sign_in = $2 or (sign_in is null and claimed_by = $5 and agent = $6)) and claimed_at <= $3 and not $4))
            and (state in ('queued', 'running') or (state = 'lost' and lease_hash is not null)) order by n for update`,
-        [accountId, account, at],
+        [accountId, account, at, onlyBuilds, machine, agent ?? null],
       )
       for (const row of rows) {
         const name = `${AGENT_NAMES[row.agent]} on ${computer ? `“${computer.name}”` : 'the account’s computer'}`
-        await endWithoutRunner(tx, row, { reason: `account_${state}`, error: ACCOUNT_ENDED[state](name) })
+        if (row.state === 'queued' && !row.work) await save(tx, Object.assign(row, { lease_hash: null }))
+        else await endWithoutRunner(tx, row, accountEnding(state, name, row.work !== null))
       }
       if (rows.length) await wake.notify(tx, accountId)
     })
@@ -1818,9 +1860,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued'`)
     let count = 0
     for (const { account_id: accountId } of rows) {
-      const computers = await machines.list(accountId)
+      const [computers, signIns] = await Promise.all([machines.list(accountId), machines.signIns(db, accountId)])
       const queued = await db.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued'`, [accountId])
-      const due = queued.rows.filter(row => goneTarget(computers, row) ?? reasonChange(computers, row, triesWindows(accountId))).map(row => row.id)
+      const due = queued.rows.filter(row => goneTarget(computers, row) ?? reasonChange(computers, signIns, row, triesWindows(accountId))).map(row => row.id)
       if (!due.length) continue
       count += await db.tx(async tx => {
         const locked = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) and state = 'queued' for update skip locked`, [accountId, due])
@@ -1832,7 +1874,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             changed++
             continue
           }
-          const change = reasonChange(computers, row, triesWindows(accountId))
+          const change = reasonChange(computers, signIns, row, triesWindows(accountId))
           if (!change) continue
           const { target, waiting } = change
           if (target.moved) logFor(row).info('runs.moved', { from: row.machine_id })
@@ -1862,6 +1904,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return row ? view(row) : null
     },
     holdRunning,
+    unfinished,
     stop,
     onPoll,
     report,

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test, type TestContext } from 'node:test'
 import type { AgentAccount, DetectedAccount } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Module, Tx } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { accountState, readableAccounts } from './accounts.ts'
+import { accountState, followSignIn, readableAccounts, sameSignIn, UNREAD } from './accounts.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const A = 'a'.repeat(64)
@@ -24,7 +25,6 @@ async function setup(t: TestContext) {
     start(platform, use) {
       handle = use(machines)
       records = use(workspace)
-      handle.workSwitch(async () => null)
       platform.outbox.on('machines.account.ended', async message => void ended.push(message.payload))
       return {}
     },
@@ -35,14 +35,14 @@ async function setup(t: TestContext) {
   const [machinesHandle, workspaceHandle] = [handle, records]
   setPollHold(platform, 0)
   const browser = await testSignIn(app, platform)
-  const pair = async (accountId: AccountId) => {
+  const pair = async (accountId: AccountId, previousToken?: string) => {
     const { code } = await machinesHandle.createPairingCode(accountId)
-    const res = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Studio', os: 'Linux' }) })
+    const res = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Studio', os: 'Linux', previousToken }) })
     return (await res.json()) as { token: string; machineId: MachineId }
   }
   const { token, machineId } = await pair(browser.accountId)
-  const poll = async (accounts?: unknown, by = token) => {
-    const res = await app.request('/api/runner/poll', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${by}` }, body: JSON.stringify({ agents: [], running: [], ...(accounts !== undefined && { accounts }) }) })
+  const poll = async (accounts?: unknown, by = token, agents: unknown[] = []) => {
+    const res = await app.request('/api/runner/poll', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${by}` }, body: JSON.stringify({ agents, running: [], ...(accounts !== undefined && { accounts }) }) })
     assert.equal(res.status, 200)
     await res.text()
   }
@@ -57,34 +57,49 @@ async function setup(t: TestContext) {
   const connect = async (account: DetectedAccount, headers?: Record<string, string>, person?: string | null) =>
     ask('POST', `/machines/${machineId}/accounts`, { agent: account.agent, method: account.method, label: account.label, person: person === undefined ? (await shown()).find(a => a.agent === account.agent)?.person ?? null : person }, headers)
   const now = (id: string, owner = browser.accountId) => platform.db.tx(tx => machinesHandle.account(tx, owner, id))
-  return { app, platform, machines: machinesHandle, browser, machineId, token, poll, ask, connect, shown, only, now, ended, pair }
+  const signIns = () => machinesHandle.signIns(platform.db, browser.accountId)
+  const refusals = async () => (await signIns()).map(s => s.refusal)
+  return { signIns, refusals, app, platform, machines: machinesHandle, browser, machineId, token, poll, ask, connect, shown, only, now, ended, pair }
 }
 
-test('every state comes from what was connected, what is signed in now, and whether the computer is there', () => {
+test('every state comes from the person’s choice, what is signed in now, and whether the computer is there', () => {
   const now = new Date('2026-12-22T10:00:00Z')
-  const connected = { method: 'claude.ai', fingerprint: A }
-  const key = claude({ method: 'api_key', fingerprint: null })
-  const state = (over: Partial<Parameters<typeof accountState>[0]>) => accountState({ online: true, connected, detected: claude(), now, ...over })
+  const state = (over: Partial<Parameters<typeof accountState>[0]>) => accountState({ online: true, choice: 'on', detected: claude(), now, ...over })
   assert.equal(state({}), 'ready')
-  assert.equal(state({ connected: null }), 'disconnected')
-  assert.equal(state({ connected: null, online: false }), 'disconnected')
+  assert.equal(state({ choice: 'off' }), 'disconnected')
+  assert.equal(state({ choice: 'off', online: false, detected: null }), 'disconnected')
   assert.equal(state({ online: false }), 'unknown')
   assert.equal(state({ detected: null }), 'signed_out')
-  assert.equal(state({ detected: claude({ fingerprint: B }) }), 'changed')
-  assert.equal(state({ detected: claude({ fingerprint: null }) }), 'changed')
-  assert.equal(state({ detected: key }), 'changed')
-  assert.equal(state({ connected: { method: 'api_key', fingerprint: null }, detected: key }), 'ready')
-  assert.equal(state({ connected: { method: 'oauth_token', fingerprint: null }, detected: key }), 'changed')
+  assert.equal(state({ choice: 'asks' }), 'changed')
+  assert.equal(state({ choice: 'asks', online: false }), 'unknown')
   assert.equal(state({ detected: claude({ expiresAt: '2026-12-22T09:59:59Z' }) }), 'expired')
   assert.equal(state({ detected: claude({ expiresAt: '2026-12-22T10:00:01Z' }) }), 'ready')
 })
 
-test('an account is found, connected once, expires, comes back, and is disconnected', async t => {
+test('a sign-in is another one only when the two reports say so', () => {
+  const [a, b, unnamed] = [claude(), claude({ fingerprint: B }), claude({ fingerprint: null })]
+  const key = claude({ method: 'api_key', fingerprint: null })
+  const token = claude({ method: 'oauth_token', fingerprint: null })
+  const unread = claude({ method: UNREAD, fingerprint: null })
+  for (const [before, now, same] of [[a, a, true], [a, b, false], [a, key, false], [key, key, true], [token, key, false], [a, unnamed, true], [unnamed, a, true], [unread, a, true], [a, unread, true]] as const) {
+    assert.equal(sameSignIn(before, now), same, `${before.method} ${before.fingerprint?.[0]} then ${now.method} ${now.fingerprint?.[0]}`)
+  }
+  assert.deepEqual(followSignIn({ choice: 'on', connected: null }, a), { choice: 'on', connected: a })
+  assert.deepEqual(followSignIn({ choice: 'on', connected: unread }, a), { choice: 'on', connected: a })
+  assert.deepEqual(followSignIn({ choice: 'on', connected: a }, unnamed), { choice: 'on', connected: a })
+  assert.deepEqual(followSignIn({ choice: 'on', connected: a }, b), { choice: 'asks', connected: a })
+  assert.deepEqual(followSignIn({ choice: 'asks', connected: a }, unnamed), { choice: 'asks', connected: a })
+  assert.deepEqual(followSignIn({ choice: 'asks', connected: a }, a), { choice: 'on', connected: a })
+  assert.deepEqual(followSignIn({ choice: 'off', connected: a }, b), { choice: 'off', connected: a })
+  assert.deepEqual(followSignIn({ choice: 'on', connected: a }, null), { choice: 'on', connected: a })
+})
+
+test('with the Factory off, a first account is on, expires, comes back, and is disconnected and connected by the person', async t => {
   const ctx = await setup(t)
   await ctx.poll([claude()])
   const found = await ctx.only()
-  assert.deepEqual([found.state, found.connectedAt, found.label, found.machine], ['disconnected', null, 'm•••@e•••.com', ctx.machineId])
-  assert.equal((await ctx.now(found.id))?.refusal, 'account_disconnected')
+  assert.deepEqual([found.state, found.connectedAt, found.label, found.machine], ['ready', ctx.platform.clock.now().toISOString(), 'm•••@e•••.com', ctx.machineId])
+  assert.equal((await ctx.now(found.id))?.refusal, null)
 
   const first = await ctx.connect(claude())
   assert.equal(first.status, 200)
@@ -116,9 +131,12 @@ test('an account is found, connected once, expires, comes back, and is disconnec
   assert.equal((await ctx.only()).state, 'disconnected')
   await ctx.platform.outbox.drain()
   assert.deepEqual(ctx.ended.map(e => (e as { state: string }).state), ['expired', 'signed_out', 'disconnected'])
-  assert.deepEqual(ctx.ended.at(-1), { account: found.id, accountId: ctx.browser.accountId, machine: ctx.machineId, state: 'disconnected', at })
+  assert.deepEqual(ctx.ended.at(-1), { account: found.id, accountId: ctx.browser.accountId, machine: ctx.machineId, agent: 'claude', state: 'disconnected', onlyBuilds: false, at })
   await ctx.poll([])
-  assert.deepEqual(await ctx.shown(), [])
+  await ctx.poll([claude()])
+  assert.equal((await ctx.only()).state, 'disconnected')
+  assert.equal((await ctx.connect(claude())).status, 200)
+  assert.equal((await ctx.only()).state, 'ready')
 })
 
 test('another person signed in on the computer must be connected again, and only as who is there now', async t => {
@@ -147,7 +165,7 @@ test('connecting connects the person who was shown, not another one with the sam
   assert.notEqual((await ctx.only()).person, person)
   assert.equal(await errorCode(await ctx.connect(claude(), undefined, person)), 'account_moved')
   assert.equal(await errorCode(await ctx.connect(claude(), undefined, null)), 'account_moved')
-  assert.equal((await ctx.now(id))?.state, 'disconnected')
+  assert.equal((await ctx.now(id))?.state, 'changed')
   assert.equal((await ctx.connect(claude())).status, 200)
   assert.deepEqual([(await ctx.now(id))?.state, (await ctx.now(id))?.fingerprint], ['ready', B])
 })
@@ -251,6 +269,207 @@ test('a runner that reports nothing, or nonsense, keeps polling and never makes 
   assert.equal((await ctx.only()).state, 'signed_out')
 })
 
+const PROGRAM = { id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }
+
+test('a ready program whose account can’t be read is on, from any runner, and stays on when its account can be read', async t => {
+  const ctx = await setup(t)
+  await ctx.poll(undefined, ctx.token, [PROGRAM])
+  const found = await ctx.only()
+  assert.deepEqual([found.agent, found.method, found.label, found.state], ['claude', UNREAD, 'Account Legan can’t read', 'ready'])
+  assert.deepEqual(await ctx.refusals(), [null])
+  for (const agents of [[], [{ ...PROGRAM, problem: 'sandbox' }], [PROGRAM]]) {
+    await ctx.poll([], ctx.token, agents)
+    assert.equal((await ctx.only()).state, 'ready')
+  }
+  await ctx.poll([claude()], ctx.token, [PROGRAM])
+  assert.deepEqual([(await ctx.only()).state, (await ctx.only()).label], ['ready', 'm•••@e•••.com'])
+  assert.deepEqual((await ctx.signIns()).map(a => [a.version, a.refusal]), [[1, null]])
+  await ctx.poll([], ctx.token, [PROGRAM])
+  assert.deepEqual([(await ctx.only()).state, (await ctx.only()).label], ['ready', 'm•••@e•••.com'])
+  await ctx.poll([claude({ fingerprint: B })], ctx.token, [PROGRAM])
+  assert.equal((await ctx.only()).state, 'changed')
+  await ctx.poll([], ctx.token, [{ ...PROGRAM, problem: 'signed_out' }])
+  assert.equal((await ctx.only()).state, 'signed_out')
+})
+
+test('a computer that has not checked its accounts yet adds none and changes none', async t => {
+  const ctx = await setup(t)
+  await ctx.poll(null, ctx.token, [PROGRAM])
+  assert.deepEqual([await ctx.shown(), await ctx.signIns()], [[], []])
+  await ctx.poll([claude()], ctx.token, [PROGRAM])
+  const before = await ctx.only()
+  ctx.platform.clock.advance(1000)
+  for (const agents of [[PROGRAM], [{ ...PROGRAM, problem: 'signed_out' }], []]) {
+    await ctx.poll(null, ctx.token, agents)
+    assert.deepEqual(await ctx.only(), before)
+  }
+  await ctx.poll([claude({ fingerprint: B })], ctx.token, [PROGRAM])
+  assert.equal((await ctx.only()).state, 'changed')
+  await ctx.poll(null, ctx.token, [PROGRAM])
+  assert.equal((await ctx.only()).state, 'changed')
+})
+
+test('an account that was refused once still takes other work, and one whose own date has passed takes none', async t => {
+  const ctx = await setup(t)
+  const expiresAt = ctx.platform.clock.now().toISOString()
+  await ctx.poll([claude({ method: 'api_key', fingerprint: null })])
+  await ctx.poll([claude({ method: 'api_key', fingerprint: null, expiresAt })])
+  assert.equal((await ctx.only()).state, 'expired')
+  assert.deepEqual(await ctx.refusals(), [null])
+  const person = await ctx.pair(ctx.browser.accountId)
+  await ctx.poll([claude()], person.token)
+  await ctx.poll([claude({ expiresAt, refused: true })], person.token)
+  assert.deepEqual(await ctx.refusals(), [null, null])
+  await ctx.poll([claude()], person.token)
+  assert.deepEqual((await ctx.shown()).map(a => a.state).toSorted(), ['expired', 'ready'], 'a run that succeeds clears the mark')
+  await ctx.poll([claude({ expiresAt, refused: false })], person.token)
+  assert.deepEqual((await ctx.refusals()).toSorted(), ['account_expired', null])
+  await ctx.platform.outbox.drain()
+  assert.deepEqual(ctx.ended.map(e => (e as { onlyBuilds: boolean }).onlyBuilds), [true, true, false])
+})
+
+test('the version of an account goes up only when the person says yes to one that replaced another', async t => {
+  const ctx = await setup(t)
+  const other = claude({ fingerprint: B, label: 't•••@k•••.org' })
+  const version = async () => (await ctx.signIns())[0]?.version
+  const disconnect = async () => assert.equal((await ctx.ask('DELETE', `/machines/${ctx.machineId}/accounts/${(await ctx.only()).id}`)).status, 204)
+  await ctx.poll([claude()])
+  await ctx.connect(claude())
+  await disconnect()
+  await ctx.connect(claude())
+  await ctx.poll([other])
+  await ctx.poll([claude()])
+  assert.deepEqual([await version(), (await ctx.only()).state], [1, 'ready'])
+  await ctx.poll([other])
+  assert.deepEqual([await version(), await ctx.refusals()], [1, ['account_changed']])
+  await ctx.connect(other)
+  assert.deepEqual([await version(), await ctx.refusals()], [2, [null]])
+  await disconnect()
+  await ctx.poll([claude()])
+  assert.deepEqual([await version(), await ctx.refusals()], [2, ['account_disconnected']])
+  await ctx.connect(claude())
+  assert.equal(await version(), 3)
+})
+
+test('after an update the same sign-in says more about itself, stays on and keeps its counter, and only a real change asks', async t => {
+  const token = claude({ method: 'oauth_token', plan: null, label: 'Token set on this computer', fingerprint: null })
+  const through = (host: string, mark: string | null) => ({ ...token, label: 'Custom address', mark, address: { host, custom: true } })
+  const plain = { ...token, mark: null, address: null }
+  const gateway = through('ai.example.net', A)
+  for (const [before, now, same] of [
+    [token, gateway, true], [token, plain, true], [gateway, token, true], [through('ai.example.net', null), gateway, true],
+    [gateway, through('ai.example.net', B), false], [through('ai.example.net', null), through('ai.example.org', null), false], [gateway, plain, false], [plain, gateway, false],
+    [claude(), claude({ mark: A, address: null }), true], [claude({ mark: A, address: null }), claude({ mark: B, address: null }), false],
+    [claude({ mark: A, address: null }), claude({ mark: A, address: { host: 'ai.example.net', custom: false } }), true],
+  ] as const) assert.equal(sameSignIn(before, now), same, `${JSON.stringify(before)} then ${JSON.stringify(now)}`)
+
+  const ctx = await setup(t)
+  const now = async () => { const [signIn] = await ctx.signIns(); return [signIn?.version, signIn?.refusal, signIn?.mark ?? null, signIn?.label] }
+  await ctx.poll([token])
+  const { id, source } = await ctx.only()
+  assert.equal(source, `${id}/1`)
+  await ctx.poll([through('ai.example.net', null)])
+  await ctx.poll([gateway])
+  assert.deepEqual(await now(), [1, null, A, 'Custom address'])
+  assert.deepEqual([(await ctx.only()).state, (await ctx.only()).source], ['ready', `claude/mark/${A}`])
+  await ctx.poll([token])
+  await ctx.poll([through('ai.example.net', null)])
+  assert.deepEqual(await now(), [1, null, A, 'Custom address'], 'a report that says less takes nothing away')
+  await ctx.poll([through('ai.example.org', B)])
+  assert.deepEqual(await now(), [1, 'account_changed', A, 'Custom address'])
+})
+
+test('a computer whose runner sends no mark and no address works as before, and its account is a source on that computer only', async t => {
+  const ctx = await setup(t)
+  const second = await ctx.pair(ctx.browser.accountId)
+  await ctx.poll([claude()])
+  await ctx.poll([claude()], second.token)
+  const accounts = await ctx.shown()
+  assert.deepEqual(accounts.map(a => [a.state, a.source, 'address' in a]), accounts.map(a => ['ready', `${a.id}/1`, false]))
+  assert.equal(new Set(accounts.map(a => a.source)).size, 2)
+  assert.deepEqual((await ctx.signIns()).map(s => [s.mark ?? null, s.refusal]), [[null, null], [null, null]])
+})
+
+test('a page gets the source of the account that is signed in now, also when the person disconnected or was asked about another one', async t => {
+  const ctx = await setup(t)
+  const [a, b] = [claude({ mark: A, address: null }), claude({ fingerprint: B, mark: B, address: null })]
+  const shown = async () => { const { state, source } = await ctx.only(); return [state, source] }
+  await ctx.poll([a])
+  assert.deepEqual(await shown(), ['ready', `claude/mark/${A}`])
+  await ctx.poll([b])
+  assert.deepEqual(await shown(), ['changed', `claude/mark/${B}`])
+  await ctx.poll([a])
+  assert.equal((await ctx.ask('DELETE', `/machines/${ctx.machineId}/accounts/${(await ctx.only()).id}`)).status, 204)
+  await ctx.poll([b])
+  assert.deepEqual(await shown(), ['disconnected', `claude/mark/${B}`])
+  assert.deepEqual((await ctx.signIns()).map(s => s.mark), [A], 'the rule still reads the account the person agreed to')
+})
+
+for (const [when, leave] of [
+  ['the first one was disconnected', async (ctx: Awaited<ReturnType<typeof setup>>, machine: MachineId, id: string) => void await ctx.ask('DELETE', `/machines/${machine}/accounts/${id}`)],
+  ['the first one was on and the computer went offline', async () => {}],
+] as const) test(`another account with the same mask is never shown as the account of the other computer, when ${when}`, async t => {
+  const ctx = await setup(t)
+  const [a, b] = [claude({ mark: A, address: null }), claude({ fingerprint: B, mark: B, address: null })]
+  const desktop = await ctx.pair(ctx.browser.accountId)
+  await ctx.poll([a])
+  await ctx.poll([a], desktop.token)
+  const at = async (machine: MachineId) => (await ctx.shown()).find(one => one.machine === machine)!
+  assert.equal((await at(ctx.machineId)).source, (await at(desktop.machineId)).source)
+  await leave(ctx, desktop.machineId, (await at(desktop.machineId)).id)
+  await ctx.poll([b], desktop.token)
+  ctx.platform.clock.advance(46_000)
+  await ctx.poll([a])
+  await ctx.machines.sweep()
+  const [here, there] = [await at(ctx.machineId), await at(desktop.machineId)]
+  assert.deepEqual([here.label, here.state, there.state === 'ready'], [there.label, 'ready', false])
+  assert.deepEqual([here.source, there.source], [`claude/mark/${A}`, `claude/mark/${B}`])
+})
+
+test('a computer that is paired again keeps what the person disconnected', async t => {
+  const ctx = await setup(t)
+  await ctx.poll([claude()])
+  assert.equal((await ctx.ask('DELETE', `/machines/${ctx.machineId}/accounts/${(await ctx.only()).id}`)).status, 204)
+  const again = await ctx.pair(ctx.browser.accountId, ctx.token)
+  assert.notEqual(again.machineId, ctx.machineId)
+  await ctx.poll([claude()], again.token)
+  const account = await ctx.only()
+  assert.deepEqual([account.machine, account.state], [again.machineId, 'disconnected'])
+  const fresh = await ctx.pair(ctx.browser.accountId)
+  await ctx.poll([claude()], fresh.token)
+  assert.equal((await ctx.shown()).find(a => a.machine === fresh.machineId)?.state, 'ready')
+})
+
+test('pairing again never lets another account in without the person’s yes', async t => {
+  const ctx = await setup(t)
+  await ctx.poll([claude()])
+  const again = await ctx.pair(ctx.browser.accountId, ctx.token)
+  await ctx.poll([claude({ fingerprint: B, label: 't•••@k•••.org' })], again.token)
+  assert.deepEqual([(await ctx.only()).state, await ctx.refusals()], ['changed', ['account_changed']])
+  await ctx.poll([claude()], again.token)
+  assert.deepEqual([(await ctx.only()).state, await ctx.refusals()], ['ready', [null]])
+})
+
+test('the migration turns on every account that exists, and an old disconnected one shows as on after the next check', async t => {
+  const ctx = await setup(t)
+  const sql = readFileSync(new URL('./migrations/008_account_choice.sql', import.meta.url), 'utf8')
+  const other = claude({ fingerprint: B })
+  const old = { never: { detected: claude(), connected: null }, connected: { detected: claude(), connected: claude() }, changed: { detected: other, connected: claude() }, signedOut: { detected: null, connected: claude() } }
+  await ctx.platform.db.query('alter table machines_accounts drop column choice, drop column version')
+  const tokens: Record<string, string> = {}
+  for (const [id, { detected, connected }] of Object.entries(old)) {
+    const { token, machineId } = await ctx.pair(ctx.browser.accountId)
+    tokens[id] = token
+    await ctx.platform.db.query("insert into machines_accounts (id, account_id, machine_id, agent, detected, connected, checked_at) values ($1, $2, $3, 'claude', $4, $5, now())", [id, ctx.browser.accountId, machineId, detected && JSON.stringify(detected), connected && JSON.stringify(connected)])
+  }
+  await ctx.platform.db.query(sql)
+  const { rows } = await ctx.platform.db.query('select id, choice, version, connected from machines_accounts')
+  assert.deepEqual(new Map(rows.map(row => [row['id'], [row['choice'], row['version'], row['connected']]])), new Map([['never', ['on', 1, claude()]], ['connected', ['on', 1, claude()]], ['changed', ['on', 1, other]], ['signedOut', ['on', 1, claude()]]]))
+  await ctx.poll([claude()], tokens['never'])
+  await ctx.poll([other], tokens['changed'])
+  assert.deepEqual((await ctx.shown()).filter(a => ['never', 'changed'].includes(a.id)).map(a => a.state), ['ready', 'ready'])
+})
+
 const cleaned = (over: Partial<DetectedAccount>) => {
   const [account] = readableAccounts([claude(over)]) ?? []
   return [account?.label, account?.plan]
@@ -280,5 +499,5 @@ test('a secret or a full address in a report is dropped before it is stored, syn
   assert.match(kept, /Another sign-in method/)
   const places = { database: kept, sync: JSON.stringify(rows), answer: await refused.text(), log: JSON.stringify(ctx.platform.logs) }
   for (const [place, text] of Object.entries(places)) for (const secret of secrets) assert.ok(!text.includes(secret), `${secret} is in the ${place}`)
-  assert.deepEqual(readableAccounts([claude({ method: 'api_key', label: 'minh', plan: 'max' })]), [{ agent: 'claude', method: 'api_key', plan: null, fingerprint: null, expiresAt: null, label: 'API key' }])
+  assert.deepEqual(readableAccounts([claude({ method: 'api_key', label: 'minh', plan: 'max' })]), [{ agent: 'claude', method: 'api_key', plan: null, fingerprint: null, mark: null, expiresAt: null, label: 'API key' }])
 })

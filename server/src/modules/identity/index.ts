@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform, type Queryable } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
@@ -195,7 +195,7 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
   return { accountId: account.id, cookie, headers: { ...headers, cookie } }
 }
 
-function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono<Env>): void } {
+function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const { db, clock, log, mail } = platform
   const rules = createSignInRule(platform)
   type CachedSession = SignInMade & { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
@@ -532,6 +532,18 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
   }
 
   return {
+    erase: {
+      async close(accountId) {
+        await db.query(`delete from identity_sign_ins where email = (select email from identity_accounts where id = $1)`, [accountId])
+        await db.query(`delete from identity_sessions where account_id = $1`, [accountId])
+      },
+      signIn: 'select id as account_id, email as address from identity_accounts',
+      rows: {
+        identity_accounts: 'id = (select id from erasing)',
+        identity_sign_ins: 'email = (select email from identity_accounts where id = (select id from erasing))',
+      },
+      keeps: { identity_switches: 'the times at which sign-in moved to one address' },
+    },
     requireAccount,
     connection: rules.connection,
     testSignIn,

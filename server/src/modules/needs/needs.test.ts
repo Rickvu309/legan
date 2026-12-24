@@ -114,7 +114,7 @@ test('one fact of each kind gives exactly those rows, newest first, with both no
   assert.deepEqual(await p.list(), rows)
 })
 
-test('a result or a failure leaves when its chat was seen up to its end, and stays while only its start was seen', async () => {
+test('a result or a failure leaves when its chat was seen up to its end, stays while only its start was seen, and comes back when that is undone', async () => {
   const p = await person()
   const before = platform.clock.now().toISOString()
   const done = await p.ends('ses-done', DONE)
@@ -126,6 +126,8 @@ test('a result or a failure leaves when its chat was seen up to its end, and sta
     await p.write('agentSessions', id, { seenAt: activities?.at(-1)?.at }, 'patch')
   }
   assert.deepEqual(await p.ids(), [])
+  for (const id of ['ses-done', 'ses-failed']) await p.write('agentSessions', id, { seenAt: id === 'ses-done' ? '' : before }, 'patch')
+  assert.deepEqual(await p.ids(), [`failed:${failed}`, `finished:${done}`].toSorted())
 })
 
 test('a question leaves when it is answered or its work is closed, not when it is only seen', async () => {

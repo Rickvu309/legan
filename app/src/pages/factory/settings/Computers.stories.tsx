@@ -288,6 +288,30 @@ const fresh = (computers: Computer[], accounts = [account('mach_studio')]) => ()
   update(s => ({ workOrders: s.workOrders!.map(one => ({ ...one, repository: PORTAL })) }))
 }
 
+const answersLate = () => {
+  const before = access.answer
+  let tell = () => {}
+  const told = new Promise<void>(resolve => { tell = resolve })
+  access.answer = async () => told.then(() => ({ enabled: true, mayBuild: false }))
+  late.tell = tell
+  return () => { access.answer = before }
+}
+const late = { tell: () => {} }
+
+export const SharingNotOpen: Story = {
+  ...page(`${LIST}/mach_studio`, { setup: fleet(), beforeEach: answersLate }),
+  name: 'A person who may not build yet reads that lending an account isn’t open yet, and nothing before Legan knows',
+  play: async ({ canvasElement }) => {
+    await expect(await inPage(canvasElement).findByRole('region', { name: 'Accounts' })).toBeVisible()
+    await expect(inPage(canvasElement).queryByRole('region', { name: 'Use its accounts from your other computers' })).toBeNull()
+    late.tell()
+    const sharing = within(await inPage(canvasElement).findByRole('region', { name: 'Use its accounts from your other computers' }))
+    await waitFor(() => expect(sharing.getByText('Not open yet')).toBeVisible())
+    await expect(sharing.getByText('Building isn’t open for your account yet.')).toBeVisible()
+    await expect(sharing.queryByText(/proxy on/)).toBeNull()
+  },
+}
+
 export const ReadyFromAnOrder: Story = {
   ...page('/work-order/WO-11', { setup: fresh([studio({ commands: false, repos: [repo(PORTAL, { checks: [] })] })]) }),
   name: 'Ready to build opens from a work order, and advice leaves Build on',
