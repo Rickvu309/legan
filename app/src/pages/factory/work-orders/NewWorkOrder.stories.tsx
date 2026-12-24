@@ -139,15 +139,25 @@ export const OneComputer: Story = {
       agentAccounts: [{ id: 'claude', machine: 'studio', agent: 'claude', method: 'subscription', plan: 'Max', label: 'm…v@kestrel.example', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }],
     }))
   } }),
-  name: 'The only computer shows and can be left for later',
+  name: 'The only computer can be picked, and is saved only when it is',
   play: async ({ canvasElement }) => {
     const dialog = await open(canvasElement)
-    await userEvent.click(await dialog.findByRole('button', { name: 'Builds on: Studio Mac' }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Choose later' }))
+    await userEvent.click(await dialog.findByRole('button', { name: 'Computer' }))
+    await expect(await screen.findByRole('menuitemradio', { name: 'Choose later' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Studio Mac' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Work order title' }), 'Say when an invoice was opened')
     await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
     await waitFor(() => expect(screen.getByText(`${newest().key} created`)).toBeVisible())
-    await expect(newest().target).toBeNull()
+    await expect(newest().target).toEqual({ machine: 'studio', account: 'claude', model: null })
+  },
+}
+
+export const ComputerLeftOpen: Story = {
+  ...OneComputer,
+  name: 'A new work order leaves the computer to the server',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await expect(await dialog.findByRole('button', { name: 'Computer' })).toBeVisible()
   },
 }
 

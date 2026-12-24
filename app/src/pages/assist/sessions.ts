@@ -1,4 +1,4 @@
-import type { ActivityItem, AgentId, AgentSession, Issue, IssueFile, LocalAgentCheck, NotificationSettings, ThisComputer } from '../../../../shared/index.ts'
+import type { ActivityItem, AgentId, AgentSession, Issue, IssueFile, LocalAgentCheck, NotificationSettings, SourcePick, ThisComputer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, patch, subscribe, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -29,6 +29,7 @@ import type { SaveDocument, Trip } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, splitQuote, withQuote } from './quote.ts'
 import { followUpInput } from './followUpInput.ts'
+import { followUpPick, startPick, type Touched } from './pick.ts'
 import { available } from '../../lib/available.ts'
 
 type WithRequestId = Parameters<ReturnType<typeof createApi>['runs']['start']>[0]
@@ -64,6 +65,7 @@ type StartInput = {
   projectId: string | null
   title?: string
   message: string | null
+  pick?: SourcePick
   agent: AgentId
   model: string | null
   machineId: string
@@ -74,7 +76,7 @@ type StartInput = {
 
 type FactoryPlace = { record: string | null }
 
-type RemoteStart = { factory: FactoryPlace | null; issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; sources: string[]; files: unknown[] }
+type RemoteStart = { factory: FactoryPlace | null; issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; touched: Touched | null; sources: string[]; files: unknown[] }
 
 type WorkStart = {
   issue?: string | null | undefined
@@ -83,6 +85,7 @@ type WorkStart = {
   document?: string | null | undefined
   agent?: AgentId | undefined
   model?: string | null | undefined
+  touched?: Touched | null | undefined
   sources?: string[] | undefined
   files?: unknown[] | undefined
   connection?: string | null | undefined
@@ -94,7 +97,7 @@ type Quote = NonNullable<AppState['pendingReplies']>[string]['quote']
 
 type FollowUpOptions = { documentId?: string | null | undefined; quote?: Quote; sources?: string[] | undefined; files?: unknown[] | undefined; requestId?: string | undefined; factory?: FactoryPlace | null | undefined }
 
-type Added = { factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined }
+type Added = { factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; touched?: Touched | null | undefined }
 
 const read = (): Sessions => getState().agentSessions
 const write = (fn: (list: Sessions) => Sessions): void => update(s => ({ agentSessions: fn(s.agentSessions) }))
@@ -376,7 +379,7 @@ export function retryStart(id: string, reply?: Reply): Promise<RunReply | boolea
 }
 
 export { pendingOf, pendingStarts }
-export { runModel } from './runModel.ts'
+export { runModel, touched } from './runModel.ts'
 
 export function discardStart(id: string): void {
   const start = pendingOf(getState(), id)
@@ -573,26 +576,29 @@ function tend(): void {
 subscribe(tend)
 tend()
 
-function startRemote({ issue, ask, project, document, agent, model, sources, files, factory }: RemoteStart): string | null {
+function startRemote({ issue, ask, project, document, agent, model, touched, sources, files, factory }: RemoteStart): string | null {
   const s = getState()
   const computer = workComputer(s)
   if (computer?.status !== 'online') return null
   const existing = issue && sessionOfIssue(s, issue.id)
   if (existing) {
     delegate(issue, existing.id)
-    followUpRemote(existing, ask ?? '')
+    followUpRemote(existing, ask ?? '', undefined, null, { touched })
     return existing.id
   }
   const id = uid('ses')
   const title = issue ? issue.title : titleOf(ask)
+  const pick = startPick(touched)
   const input: StartInput = {
     requestId: newRequestId(), sessionId: id, issueId: issue?.id ?? null, documentId: document ?? null,
     projectId: issue ? issue.project ?? null : project ?? null, title, message: ask ?? null,
     agent: agent ?? s.computer?.agent ?? 'claude', model: model ?? null, machineId: computer.id, sources,
     ...(files.length > 0 && { files }),
     ...(factory && { factory }),
+    ...(pick && { pick }),
   }
   setPending(id, () => ({ input, at: now(), error: null }))
+  if (touched && s.workView?.runWith) update(({ workView: { runWith: _used, ...workView } }) => ({ workView }))
   if (issue) delegate(issue, id)
   queue(id, input)
   return id
@@ -610,11 +616,13 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
     return true
   }
   const s = getState()
-  const ranOn = run && s.agentRuns?.find(r => r.id === run.id)?.machine
+  const record = run && s.agentRuns?.find(r => r.id === run.id)
+  const ranOn = record?.machine
   const computer = computersOf(s).list.find(c => c.id === ranOn && c.status === 'online') ?? workComputer(s)
   if (!text && !session.issue && !documentId) return false
   if (computer?.status !== 'online') return canStartWork()
-  const input = followUpInput({ session, run, requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, machineId: computer.id, sources: added.sources, files: added.files as Parameters<typeof followUpInput>[0]['files'], factory: added.factory })
+  const ran = run ? { agent: run.agent, asked: record?.requestedModel ?? run.model ?? null, source: record?.choice?.source ?? null } : null
+  const input = followUpInput({ session, run, pick: followUpPick(ran, session.model, added.touched), requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, machineId: computer.id, sources: added.sources, files: added.files as Parameters<typeof followUpInput>[0]['files'], factory: added.factory })
   const files = (added.files ?? []) as SentFile[]
   const carried = { documentId, sources: added.sources, files: files.map(({ fileId, name }) => ({ fileId, ...(name && { name }) })) }
   if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start(input), trip)().catch(async (error: Failure) => { throw await namingFiles(error, files, sendAgain) }))
@@ -622,14 +630,14 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   return true
 }
 
-export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, model = null, sources = [], files = [], connection = null, parent = null, factory = null }: WorkStart = {}): string | null {
+export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, model = null, touched = null, sources = [], files = [], connection = null, parent = null, factory = null }: WorkStart = {}): string | null {
   const s = getState()
   const issue = issueId ? s.issues.find(i => i.id === issueId) : null
   if (issueId && (!issue || !agentIssue(s, issue))) return null
   const team = issue?.team ?? s.projects.find(p => p.id === project)?.team
   if (!canAssign(s, team)) return null
   const ask = prompt?.trim() || undefined
-  if (!available('localRunner')) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, sources, files, factory }) : null
+  if (!available('localRunner')) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, touched, sources, files, factory }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null

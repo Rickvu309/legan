@@ -9,6 +9,7 @@ import { doWork, logTo, workStep } from './work.mjs'
 
 const PEOPLE = {
   owner: { email: 'owner@stock-room.test', orgId: '00000000-0000-4000-8000-000000000001', orgName: 'Stock Room', subscriptionType: 'max' },
+  partner: { email: 'partner@stock-room.test', orgId: '00000000-0000-4000-8000-000000000001', orgName: 'Stock Room', subscriptionType: 'max' },
   other: { email: 'someone.else@stock-room.test', orgId: '00000000-0000-4000-8000-000000000002', orgName: 'Another Shop', subscriptionType: 'pro' },
 }
 const home = process.env.STAND_IN_HOME
@@ -34,7 +35,7 @@ function auth(action) {
     process.exitCode = 1
     return
   }
-  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', ...PEOPLE[mode === 'changed' ? 'other' : 'owner'], loginExpiresAt: mode === 'expired' ? new Date(Date.now() - 3_600_000).toISOString() : null }, null, 2))
+  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', ...PEOPLE[mode === 'changed' ? 'other' : process.env.STAND_IN_PERSON || 'owner'], loginExpiresAt: mode === 'expired' ? new Date(Date.now() - 3_600_000).toISOString() : null }, null, 2))
 }
 
 function refused(prompt) {
