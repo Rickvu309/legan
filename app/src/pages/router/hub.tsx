@@ -6,7 +6,7 @@ import { hrefTo } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { STOPPING, accountLine, callerRows, hubView, kindsUsing, servesLegan, useLabel, type CallerAction, type CallerRow, type HubView } from './hubFacts.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
-import { thisWeek, weekLine } from './hubTokens.ts'
+import { GROUPINGS, HUB_WORDS, thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { ROUTER, hubPath } from './moved.ts'
 
@@ -218,7 +218,7 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
       </SettingsSection>
       <Callers hub={hub} name={name} />
       <Accounts hub={hub} name={name} online={state === 'online'} />
-      <Tokens key={current} hub={id} current={current} now={now} />
+      <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={now} description="Every request through this hub is counted, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
     </SettingsPage>
   )
 }
