@@ -267,12 +267,14 @@ test('a pseudo terminal, control: a plain program without Legan, whose terminal 
     process.stdout.on('resize', () => say({ resized: process.stdout.getWindowSize() }))
     process.on('SIGINT', () => process.exit(7))
     setInterval(() => {}, 1000)`)
-  for (const end of ['unread', 'ctrl+c']) {
+  const still = join(w.dir, 'still.sh')
+  writeFileSync(still, `trap 'exit 7' INT; echo '{"pid":0} "resized":[99,44]' > "$SAW"; while :; do sleep 0.2; done`)
+  for (const [end, ...command] of [['unread', process.execPath, plain], ['ctrl+c', process.execPath, plain], ['unread', '/bin/bash', still], ['ctrl+c', '/bin/bash', still]]) {
     rmSync(w.env.SAW, { force: true })
-    const child = spawn('python3', [fileURLToPath(new URL('terminal.py', import.meta.url)), process.execPath, plain, end], { cwd: w.work, env: { ...w.env, TERM: 'xterm' } })
+    const child = spawn('python3', [fileURLToPath(new URL('terminal.py', import.meta.url)), ...command, end], { cwd: w.work, env: { ...w.env, TERM: 'xterm' } })
     let said = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', piece => { said += piece })
     await new Promise(ok => child.once('close', ok))
-    t.diagnostic(JSON.stringify({ plain: end, platform: process.platform, said }))
+    t.diagnostic(JSON.stringify({ plain: end, command, platform: process.platform, said }))
   }
 })
