@@ -108,6 +108,20 @@ const readyOf = (order: WorkOrder): Ready => {
   return { repository: chosen.data, title: name.data, body: text.data, outOfScope: excluded.data, criteria: listed.data, pins }
 }
 
+const complete = (order: WorkOrder): boolean => {
+  try {
+    return !!readyOf(order)
+  } catch (error) {
+    if (error instanceof HttpError) return false
+    throw error
+  }
+}
+
+export const stageOfText = (data: Readonly<Record<string, unknown>>): Partial<WorkOrder> => {
+  const order = data as WorkOrder
+  return order.attempts || order.canceledAt ? {} : { stage: order.ready && complete(order) ? 'ready' : 'draft' }
+}
+
 type FactCollection = 'workAttempts' | 'workReviews' | 'workDeliveries'
 
 type Stores = { platform: Platform; records: WorkspaceHandle; store: FactoryStore }
@@ -128,7 +142,7 @@ function createFacts({ platform, records, store }: Stores) {
     const attempt = await read(tx, accountId, 'workAttempts', current)
     const review = await read(tx, accountId, 'workReviews', attempt?.review ?? null)
     const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
-    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready, attempt, review, delivery: delivery?.attempt === current ? delivery : null })
+    const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready && complete(next), attempt, review, delivery: delivery?.attempt === current ? delivery : null })
     const patch = Object.fromEntries(Object.entries({ ...change, stage }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
     if (!Object.keys(patch).length) return order
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() })).data as WorkOrder
@@ -160,7 +174,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
       allow(order, START)
       if (order.archivedAt) throw new HttpError(409, 'work_order_archived', `${order.key} is archived. Restore it before you build it.`)
       if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
-      if (order.stage === 'draft') throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
+      if (!order.ready) throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
       const ready = readyOf(order)
       const blueprint = await pinned(tx, accountId, ready.pins.blueprint)
       const requirements: SpecRevisionContent[] = []

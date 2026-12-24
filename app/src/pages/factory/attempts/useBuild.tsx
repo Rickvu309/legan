@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Button, toast } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
@@ -23,6 +24,12 @@ function useSettled(stage: WorkOrderStage): () => boolean {
   return () => nowMs() - seen.current.at > SAFE_AFTER_MS
 }
 
+const useShut = ({ key, project, archivedAt }: WorkOrder): string | null => {
+  const deleted = useStore(s => !s.projects.some(one => one.id === project))
+  if (archivedAt) return `${key} is archived. Restore it before you build it.`
+  return deleted ? 'This project was deleted, so nothing can be built in it.' : null
+}
+
 const step = (note: ReactNode, primary: ReactNode): Step => ({ note, primary })
 
 export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>, before: Before = go => go(), picks = true): Step | null {
@@ -37,8 +44,10 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const settled = useSettled(stage)
   const { choice: { machine, account, model }, state: { blocked, sends, warning, computer } } = target
   const n = order.attempts + 1
+  const shut = useShut(order)
 
   const start = () => {
+    if (shut) return void toast(shut, { tone: 'error' })
     if (!mayBuild) return void toast(NOT_OPEN, { tone: 'error' })
     if (blocked && blocked.reason !== 'no_repository') {
       const { action } = blocked.fix
@@ -49,6 +58,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   }
   const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => {
+    if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
     const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={busy} reason={!mayBuild ? NOT_OPEN : target.ready ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={start}>{label}</ReasonButton>
     const note = (
       <>
