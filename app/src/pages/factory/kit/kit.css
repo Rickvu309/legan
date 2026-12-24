@@ -31,6 +31,8 @@
 .fac-crit-text { flex: 1; min-width: 0; margin: 0; color: var(--body); overflow-wrap: anywhere; resize: none; }
 .fac-crit-text::placeholder { color: var(--caption); }
 .fac-crit-text:focus-visible { outline: none; }
+.fac-left { margin-top: var(--space-5); }
+.fac-left-before { display: block; }
 .fac-crit-x { opacity: 0; }
 .fac-crit:is(:hover, :focus-within) .fac-crit-x { opacity: 1; }
 @media (hover: none) {
