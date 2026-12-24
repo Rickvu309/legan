@@ -44,13 +44,17 @@ Legan's server also keeps what you send it directly: your requests, the files yo
 
 For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, and when the sign-in expires. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
 
+Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
+
+If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key.
+
 Your password, tokens, keys and full email address are never sent to Legan.
 
 The runner checks about every ten minutes, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`.
 
 ## What goes to Anthropic or OpenAI
 
-Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms. It does not pass through Legan's server.
+Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms. If you set another address in Claude Code's own settings, it goes there instead, and whoever runs that address can read it. It does not pass through Legan's server.
 
 ## How the agent is limited
 
