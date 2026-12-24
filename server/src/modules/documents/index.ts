@@ -24,7 +24,7 @@ export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
 
 export type DocumentsHandle = {
-  exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<ExportedFile | null>
+  exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<(ExportedFile & { outside: boolean }) | null>
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   markdown(body: Block[]): Promise<string>
   blocks(markdown: string, previous: Block[]): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>

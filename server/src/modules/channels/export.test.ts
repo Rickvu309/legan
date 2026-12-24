@@ -49,6 +49,9 @@ test('documents first: the reply carries the Word export and the other result fi
   assert.equal(s.platform.mail.sent.length, 1)
   assert.deepEqual(names(s), ['ghi-chu.txt', 'Báo cáo rà soát hợp đồng.docx'])
   assert.ok(isZip(s.platform.mail.sent[0]?.attachments?.[1]?.content))
+  const kept = await s.files.put(accountId, { name: 'x', body: Buffer.from('x'), source: 'export', outside: false, idempotencyKey: `channels:export:${spec.id}` })
+  const meta = await s.files.meta(accountId, kept.id)
+  assert.deepEqual([meta?.name, meta?.outside], ['Báo cáo rà soát hợp đồng.docx', true])
   assert.equal(s.platform.mail.sent[0]?.text, 'Đã rà soát.\n\nAttached: ghi-chu.txt, Báo cáo rà soát hợp đồng.docx.')
 })
 
