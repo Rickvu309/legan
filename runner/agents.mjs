@@ -67,6 +67,7 @@ const OLDEST_IN_FOLDER = '2.1.319'
 const OLDEST_BUILDER = '2.1.341'
 const REPOSITORY_RULES = 'You are working in a Git repository for Legan. Read its AGENTS.md or CLAUDE.md first if it has one, and follow it. Leave your changes as files: Legan commits them after you finish, so do not commit, push or make branches. '
 const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in this folder and have no network. Legan runs the checks of this repository after you finish.'
+const withPackages = home => ` The packages of this repository are installed, so you can run its checks yourself. A tool that keeps its packages in the home folder finds them in ${home}: if it can't, put HOME=${home} in front of the command.`
 const WITHOUT_COMMANDS = 'You can read and edit files, but you can not run commands here. Do not say that you ran or tested anything.'
 
 function personalSettings() {
@@ -155,18 +156,28 @@ function codexProfile(reads) {
   return ['default_permissions="legan_build"', `permissions.legan_build.filesystem={${table},":workspace_roots"={"."="write"}}`, 'permissions.legan_build.network.enabled=false'].flatMap(setting => ['-c', setting])
 }
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [] }) {
+const PACKAGE_HOMES = {
+  GOPATH: 'go', CARGO_HOME: '.cargo', GRADLE_USER_HOME: '.gradle', NUGET_PACKAGES: '.nuget/packages', COMPOSER_HOME: '.composer', BUNDLE_USER_HOME: '.bundle', PUB_CACHE: '.pub-cache', MIX_HOME: '.mix', HEX_HOME: '.hex',
+}
+
+export const packageEnv = home => home ? {
+  XDG_CACHE_HOME: join(home, '.cache'), ...Object.fromEntries(Object.entries(PACKAGE_HOMES).map(([name, folder]) => [name, join(home, folder)]).filter(([, folder]) => existsSync(folder))),
+} : {}
+
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], packages = null }) {
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile(reads), '-c', 'shell_environment_policy.inherit="core"', ...(model ? ['-m', model] : []), '-',
+      ...codexProfile(reads), '-c', 'shell_environment_policy.inherit="core"',
+      ...Object.entries(packageEnv(packages)).flatMap(([name, folder]) => ['-c', `shell_environment_policy.set.${name}=${JSON.stringify(folder)}`]), ...(packages ? ['-c', `developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : []),
+      ...(model ? ['-m', model] : []), '-',
     ]
   }
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
     '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', '--setting-sources', 'user',
-    '--settings', JSON.stringify(claudeSettings(commands, reads, alsoDeny)), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS : WITHOUT_COMMANDS),
+    '--settings', JSON.stringify(claudeSettings(commands, reads, alsoDeny)), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
 }
@@ -174,10 +185,10 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
 export const buildEnv = (agent, env = process.env) => ({ ...ownEnv(env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
 export function localAgent({ commands, sandboxed, killGraceMs, onSpawn = () => {} }) {
-  return ({ agent, model, prompt, cwd, reads = [], temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
+  return ({ agent, model, prompt, cwd, reads = [], packages = null, temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
     const { name, stopSignal } = AGENTS[agent]
     signal.throwIfAborted()
-    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
+    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
     if (!launched) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
     const { child, identity } = launched
     const stop = () => endTree(child, killGraceMs, stopSignal)

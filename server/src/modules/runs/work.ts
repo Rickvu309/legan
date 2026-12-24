@@ -41,7 +41,8 @@ const evidence = z.object({
   redacted: z.boolean(),
   unchanged: z.literal(true).optional(),
   checks: z.array(check).max(50),
-})
+  packages: z.object({ changed: z.array(line(4096)).min(1).max(100) }).optional().catch(undefined),
+}).transform(({ packages, ...rest }) => ({ ...rest, ...(packages && { packages }) }))
 
 const pullRequest = z.object({
   url: z.url({ protocol: /^https$/ }).max(500),

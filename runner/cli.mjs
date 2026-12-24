@@ -10,7 +10,7 @@ import { account } from './accounts.mjs'
 import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { proxyCommand } from './proxy.mjs'
-import { repo } from './repos.mjs'
+import { installLines, repo } from './repos.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
@@ -204,7 +204,8 @@ async function status(home) {
     }
   }
   for (const line of agentLines(await probeAgents(commands(), home.tasks))) print(line)
-  if (home.readRepos().length) for (const line of await sandboxLines()) print(line)
+  const repos = home.readRepos()
+  if (repos.length) for (const line of [...await sandboxLines(), ...installLines(repos)]) print(line)
   return code
 }
 

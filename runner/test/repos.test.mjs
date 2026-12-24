@@ -7,7 +7,7 @@ import { gitSaid } from '../git.mjs'
 import { legan } from '../home.mjs'
 import { redact, redactAll } from '../redact.mjs'
 import { mayOpen, toolFolders } from '../reach.mjs'
-import { allowOnline, repo, reportRepos, repositoryKey } from '../repos.mjs'
+import { allowOnline, installLines, repo, reportRepos, repositoryKey } from '../repos.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
 import { setup } from './harness.mjs'
 
@@ -70,6 +70,25 @@ test('the owner allows the internet per check and names extra tool folders, and 
   assert.equal(allowOnline({ key, checks: [{ command: `echo "it's $HOME"`, online: false }] }, ''), `~/.legan/bin/legan repo add ${key} --check 'echo "it'\\''s $HOME"'`)
   assert.equal((await repo('add', folder, '--tools', homedir())).code, 1)
   assert.equal((await repo('add', folder, '--tools', join(dir, 'nowhere'))).code, 1)
+})
+
+test('the owner names one install command, adding the repository again keeps it, and an empty one takes it off', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder, key } = repository(dir)
+  assert.equal((await repo('add', folder, '--online-check', 'npm ci', '--check', 'npm test')).code, 0)
+  assert.equal(home.readRepos()[0].install, undefined)
+  assert.deepEqual(installLines(home.readRepos()), [`${key}: Add your install command with --install, so the agent can run your tests.`])
+  const { code, text } = await repo('add', folder, '--install', ' npm ci ', '--check', 'npm test')
+  assert.equal(code, 0)
+  assert.match(text, /Before the agent starts it runs, with the internet: npm ci/)
+  assert.match((await repo('list')).text, /Installs with npm ci {2}\(with the internet\)\n {2}npm test/)
+  assert.deepEqual([(await reportRepos(home))[0].install, installLines(home.readRepos())], ['npm ci', []])
+  await repo('add', folder, '--check', 'npm test')
+  assert.equal(home.readRepos()[0].install, 'npm ci')
+  await repo('add', folder, '--install', '', '--check', 'npm test')
+  assert.equal(Object.hasOwn(home.readRepos()[0], 'install'), false)
+  for (const wrong of ['a\nb', 'x'.repeat(501)]) assert.equal((await repo('add', folder, '--install', wrong)).code, 1)
+  assert.match((await repo('help')).text, /--install "<command>"/)
 })
 
 test('a folder that is home, holds a sign-in or sits inside one is never opened to a build', UNIX, t => {

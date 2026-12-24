@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { buildArgs, packageEnv } from '../agents.mjs'
+import { packageLists } from '../place.mjs'
+import { forgetOld } from '../work.mjs'
+import { FIX, UNIX, builder, editOnly } from './builder.mjs'
+import { commit, put, run } from './git-fixture.mjs'
+import { eventually } from './harness.mjs'
+
+const files = { '.gitignore': 'deps/\n', 'package.json': '{}\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
+const INSTALL = 'mkdir -p deps "$HOME/kept" && echo installed > deps/tool && echo module > "$HOME/kept/module" && echo x >> "$COUNT"'
+
+async function installing(t, { install = INSTALL, wrap = place => place, ...options } = {}) {
+  const calls = []
+  const contained = (command, given) => {
+    const place = wrap(given, command)
+    calls.push({ command, ...place })
+    return { file: '/bin/sh', args: ['-c', command], cwd: place.folder, env: { ...process.env, HOME: place.ownHome, TMPDIR: place.temp, ...(process.env.LEGAN_TEST_COUNT && { COUNT: process.env.LEGAN_TEST_COUNT }), ...place.env } }
+  }
+  const b = await builder(t, { install, files, sandbox: { problem: async () => null, contained }, ...options })
+  const count = join(b.dir, 'installs')
+  process.env.LEGAN_TEST_COUNT = count
+  t.after(() => { delete process.env.LEGAN_TEST_COUNT })
+  const folders = name => (existsSync(b.home.work) ? readdirSync(b.home.work) : []).filter(folder => folder.startsWith(name)).map(folder => join(b.home.work, folder))
+  return { ...b, calls, folders, installs: () => existsSync(count) ? readFileSync(count, 'utf8').split('\n').length - 1 : 0, step: task => b.backend.events(task.id).filter(e => e.type === 'step').map(e => e.label) }
+}
+
+const next = (b, work, from) => b.order(work, { attempt: 2, from })
+
+test('the install runs first with the internet, and the agent and the checks both find what it left, without it', UNIX, async t => {
+  const b = await installing(t, { checks: ['grep -q installed deps/tool && grep -q module "$HOME/kept/module"'] })
+  const task = b.order(`const home = '.git/legan-home'; if (!fs.readFileSync('deps/tool', 'utf8') || !fs.readFileSync(home + '/kept/module', 'utf8')) throw 1; ${FIX}`)
+  const done = await b.last(task)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.deepEqual([done.evidence.checks[0].status, done.evidence.files.map(f => f.path), done.evidence.packages], ['passed', ['src/sum.js'], undefined])
+  const online = b.calls.filter(call => call.online !== undefined).map(({ command, online }) => [command.slice(0, 8), online])
+  assert.deepEqual(online, [['mkdir -p', true], ['grep -q ', false]])
+  const labels = b.step(task)
+  assert.ok(labels.indexOf('Installing the packages') < labels.indexOf('Saving the changes'))
+})
+
+test('Codex finds the packages of the home folder in its temp folder, which it can write, and they are in no commit and in no check', UNIX, async t => {
+  const b = await installing(t, { checks: ['test ! -e "$TMPDIR/legan-home" && grep -q module "$HOME/kept/module"'] })
+  b.commands.codex = b.commands.claude
+  await b.runner.close()
+  b.start()
+  const task = b.order(`const home = process.env.TMPDIR + '/legan-home'; if (process.env.XDG_CACHE_HOME !== home + '/.cache') throw 1; fs.writeFileSync(process.env.XDG_CACHE_HOME + '/x', fs.readFileSync(home + '/kept/module')); fs.writeFileSync('src/sum.js', 'fixed\\n'); out({ type: 'item.completed', item: { id: 'i1', type: 'agent_message', text: 'Fixed.' } }); out({ type: 'turn.completed', usage: {} })`, {}, { agent: 'codex' })
+  const done = await b.last(task)
+  assert.deepEqual([done.type, done.evidence?.files.map(file => file.path), done.evidence?.checks[0].status], ['done', ['src/sum.js'], 'passed'], JSON.stringify(done))
+})
+
+test('an install that fails ends the build with its output, and no agent starts', UNIX, async t => {
+  const b = await installing(t, { install: 'echo "no matching version"; exit 7', checks: ['true'] })
+  const end = await b.last(b.order(`fs.writeFileSync('../../../agent-ran', ''); ${FIX}`))
+  assert.deepEqual([end.type, end.reason], ['failed', 'install_failed'])
+  assert.match(end.error, /ended with code 7[\s\S]*no matching version/)
+  assert.ok(!existsSync(join(b.home.home, 'agent-ran')))
+})
+
+test('a file the install changed or wrote outside an ignored folder is in no build, even when it hides itself', UNIX, async t => {
+  const b = await installing(t, { install: `${INSTALL} && echo x > stray.txt && echo '*' > .gitignore && echo broken > src/sum.js && rm package.json`, checks: ['test ! -e stray.txt && test -e package.json && grep -q "a + b" src/sum.js'] })
+  const { evidence } = await b.last(b.order(`if (fs.existsSync('stray.txt')) throw 1; ${FIX}`))
+  assert.deepEqual([evidence.files.map(f => f.path), evidence.checks[0].status], [['src/sum.js'], 'passed'])
+})
+
+for (const install of [INSTALL, undefined]) {
+  test(`what the agent left in an ignored folder, the temp folder or its home is not there for the checks, ${install ? 'with' : 'without'} an install command`, UNIX, async t => {
+    const b = await installing(t, { install, checks: ['test ! -e deps/planted && test ! -e "$TMPDIR/planted" && test ! -e "$HOME/planted"', install ? 'grep -q installed deps/tool' : 'true'] })
+    const work = `fs.mkdirSync('deps', { recursive: true }); fs.writeFileSync('deps/tool', 'mine'); for (const f of ['deps/planted', '../tmp/planted', '../home/planted']) fs.writeFileSync(f, 'x'); ${FIX}`
+    const { evidence } = await b.last(b.order(work))
+    assert.deepEqual(evidence.checks.map(check => check.status), ['passed', 'passed'])
+  })
+}
+
+test('a process the agent left running writes in its own folder, never in the one the checks use', UNIX, async t => {
+  const b = await installing(t, { checks: ['sleep 0.5; test ! -e deps/late && grep -q installed deps/tool'] })
+  const loop = 'echo $$ > ../left.pid; n=0; while [ $n -lt 100 ]; do n=$((n+1)); mkdir -p deps; echo x > deps/late; echo x > deps/tool; sleep 0.05; done'
+  const { evidence } = await b.last(b.order(`require('node:child_process').spawn('/bin/sh', ['-c', ${JSON.stringify(loop)}], { detached: true, stdio: 'ignore' }).unref(); setTimeout(() => { ${FIX} }, 200)`))
+  assert.equal(evidence.checks[0].status, 'passed')
+})
+
+test('a later attempt uses what the first one installed, at the same path, and installs nothing by itself', UNIX, async t => {
+  const b = await installing(t, { install: `${INSTALL} && pwd > deps/where`, checks: ['test "$(cat deps/where)" = "$(pwd)" && grep -q module "$HOME/kept/module"'] })
+  const first = (await b.last(b.order("fs.writeFileSync('package.json', '{\"dependencies\":{}}'); done('Added a package.')"))).evidence
+  assert.deepEqual([first.checks[0].status, first.packages], ['passed', { changed: ['package.json'] }])
+  const second = (await b.last(next(b, `if (!fs.existsSync('deps/tool')) throw 1; ${FIX}`, first.head))).evidence
+  assert.deepEqual([second.checks[0].status, b.installs()], ['passed', 1])
+  assert.deepEqual(second.packages, { changed: ['package.json'] })
+})
+
+test('when the kept packages are gone a later attempt builds without them and says so', UNIX, async t => {
+  const b = await installing(t, { checks: ['test -e deps/tool'] })
+  const first = (await b.last(b.order(FIX))).evidence
+  rmSync(b.folders('kept-')[0], { recursive: true })
+  const task = next(b, "fs.writeFileSync('more.js', 'x\\n'); done('More.')", first.head)
+  const { evidence } = await b.last(task)
+  assert.equal(b.installs(), 1)
+  assert.match(b.step(task).join('\n'), /Building without packages/)
+  assert.deepEqual([evidence.checks[0].status, /no longer on this computer/.test(evidence.checks[0].reason)], ['failed', true])
+})
+
+test('a build from the default branch installs again only when the branch or the command changed', UNIX, async t => {
+  const b = await installing(t)
+  await b.last(b.order(FIX))
+  await b.last(b.order(FIX))
+  assert.equal(b.installs(), 1)
+  commit(b.folder, { 'later.txt': 'x\n' }, 'Main moved on')
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  assert.equal((await b.last(b.order(FIX))).type, 'done')
+  assert.equal(b.installs(), 2)
+})
+
+test('packages are installed at one path of the work order, and a real virtual environment works there in a later attempt', UNIX, async t => {
+  const b = await installing(t, { install: 'python3 -m venv --without-pip deps/venv && printf "#!%s/deps/venv/bin/python\\nimport sys\\nprint(sys.prefix)\\n" "$(pwd)" > deps/venv/bin/tool && chmod +x deps/venv/bin/tool', checks: ['test "$(deps/venv/bin/tool)" = "$(pwd)/deps/venv"'] })
+  const first = (await b.last(b.order(FIX))).evidence
+  const second = (await b.last(next(b, "fs.writeFileSync('more.js', 'x\\n'); done('More.')", first.head))).evidence
+  assert.deepEqual([first.checks[0].status, second.checks[0].status], ['passed', 'passed'])
+})
+
+test('two builds of one work order at once never share a folder', UNIX, async t => {
+  const b = await installing(t, { checks: ['grep -q installed deps/tool'] })
+  const early = b.order(`fs.writeFileSync('../started', ''); const go = () => fs.existsSync('../go') ? (() => { ${FIX} })() : setTimeout(go, 20); go()`)
+  await eventually(() => b.folders('order-').some(dir => existsSync(join(dir, 'started'))), 'the first agent')
+  const late = await b.last(b.order(FIX, {}, { folder: 'wo-1-again' }))
+  assert.deepEqual([late.type, late.evidence.checks[0].status, b.installs()], ['done', 'passed', 2])
+  writeFileSync(join(b.folders('order-')[0], 'go'), '')
+  assert.equal((await b.last(early)).evidence.checks[0].status, 'passed')
+})
+
+test('the copies go away when the build has ended, and what a stopped agent wrote stays', UNIX, async t => {
+  const b = await installing(t, { install: `${INSTALL} && chmod 555 deps "$HOME/kept"`, checks: ['true'] })
+  await b.last(b.order(FIX))
+  const [dir] = b.folders('order-')
+  await eventually(() => !existsSync(join(dir, 'code')), 'the copies to go')
+  assert.deepEqual(readdirSync(dir).sort(), ['git', 'out'])
+  assert.deepEqual(readdirSync(b.folders('kept-')[0]).sort(), ['code', 'home', 'note.json'])
+  const has = path => existsSync(join(b.folders('kept-')[0], 'code', path))
+  assert.deepEqual([has('deps/tool'), has('src/sum.js'), has('package.json'), has('.git')], [true, false, false, false], 'only what Git ignores is kept')
+  await b.last(b.order("fs.writeFileSync('half.js', 'x'); process.exit(1)"))
+  await eventually(() => !existsSync(join(dir, 'code/deps')), 'the packages to go')
+  assert.ok(existsSync(join(dir, 'code/half.js')))
+  assert.ok(!existsSync(join(dir, 'code/.git/legan-home')))
+  for (const path of ['code/deps', 'home/kept']) chmodSync(join(b.folders('kept-')[0], path), 0o755)
+})
+
+test('a build started while one that lost its lease is still ending waits for its folder, and finds the packages', UNIX, async t => {
+  const b = await installing(t, { checks: ['test -e deps/tool'], install: `${INSTALL}; mkdir -p deps/many; for n in $(seq 3000); do : > deps/many/$n; done` })
+  const first = (await b.last(b.order(FIX))).evidence
+  const lost = next(b, "fs.writeFileSync('../started', ''); wait()", first.head)
+  await eventually(() => existsSync(join(b.folders('order-')[0], 'started')), 'the agent')
+  b.backend.loseLease(lost.id)
+  await eventually(() => b.runner.busy().some(run => run.includes(lost.id) && run.includes('ending')), 'the lost build to be ending')
+  const again = await b.last(next(b, "fs.writeFileSync('more.js', 'x\\n'); done('More.')", first.head))
+  assert.deepEqual([again.evidence?.checks[0].status, b.installs()], ['passed', 1], JSON.stringify(again))
+})
+
+test('a clean-up that fails changes no result: the build is done, and so is the next one in that folder', UNIX, async t => {
+  const b = await installing(t, { checks: ['test -e deps/tool && chmod 555 ..'] })
+  try {
+    for (const attempt of [1, 2]) {
+      const done = await b.last(b.order(FIX, { attempt }))
+      assert.deepEqual([done.type, done.evidence?.checks[0].status], ['done', 'passed'], JSON.stringify(done))
+    }
+    assert.equal(b.lines.filter(line => line.includes("couldn't tidy")).length, 3)
+  } finally {
+    for (const folder of [...b.folders('order-'), ...b.folders('')]) chmodSync(folder, 0o755)
+  }
+})
+
+test('a link the install left is kept as a link, and nothing outside is read, changed or removed through it', UNIX, async t => {
+  const b = await installing(t, { install: `${INSTALL} && ln -s "$OUTSIDE" deps/link && ln -s "$OUTSIDE" "$HOME/link"`, wrap: place => ({ ...place, env: { ...place.env, OUTSIDE: process.env.LEGAN_TEST_OUTSIDE } }) })
+  const outside = join(b.dir, 'outside')
+  put(outside, { 'mine.txt': 'the owner’s file\n' })
+  process.env.LEGAN_TEST_OUTSIDE = outside
+  t.after(() => { delete process.env.LEGAN_TEST_OUTSIDE })
+  assert.equal((await b.last(b.order(FIX))).type, 'done')
+  const [kept] = b.folders('kept-')
+  for (const link of ['code/deps/link', 'home/link']) assert.ok(lstatSync(join(kept, link)).isSymbolicLink())
+  await eventually(() => !b.runner.busy().length, 'the build to end')
+  utimesSync(kept, 0, 0)
+  chmodSync(outside, 0o555)
+  await forgetOld(b.home.work, [], { olderThanMs: 60000, log: () => {} })
+  const { mode } = statSync(outside)
+  chmodSync(outside, 0o755)
+  assert.ok(!existsSync(kept))
+  assert.deepEqual([readFileSync(join(outside, 'mine.txt'), 'utf8'), mode & 0o777], ['the owner’s file\n', 0o555])
+})
+
+test('an install that swaps the build folder for a link ends the build', UNIX, async t => {
+  const b = await installing(t, { install: 'here=$(pwd); cd .. && mv code gone && ln -s "$HOME" code' })
+  const end = await b.last(b.order(FIX))
+  assert.equal(end.type, 'failed')
+  assert.match(end.error, /replaced the build folder/)
+})
+
+test('no command of a build gets the kept folder: only the copying may read it', UNIX, async t => {
+  const b = await installing(t, { checks: ['true'] })
+  await b.last(b.order(FIX))
+  const kept = realpathSync(b.home.work)
+  const commands = b.calls.filter(call => call.online !== undefined)
+  assert.equal(commands.length, 2)
+  for (const { reads, writes = [], hidden } of commands) {
+    assert.ok(![...reads, ...writes].some(path => path.startsWith(kept)))
+    assert.deepEqual(hidden, [b.home.home])
+  }
+})
+
+test('a restart during the checks finds the kept packages again', UNIX, async t => {
+  const b = await installing(t, { checks: ['test -e "$COUNT.go" || { touch "$COUNT.checking"; sleep 60; }; grep -q installed deps/tool'] })
+  const count = join(b.dir, 'installs')
+  const task = b.order(FIX)
+  await eventually(() => existsSync(`${count}.checking`), 'the check')
+  await b.runner.close()
+  writeFileSync(`${count}.go`, '')
+  b.start()
+  const { evidence } = await b.last(task)
+  assert.deepEqual([evidence.checks[0].status, b.installs()], ['passed', 1])
+})
+
+test('without a working sandbox nothing is installed', UNIX, async t => {
+  const b = await builder(t, { install: 'touch ../installed', checks: ['true'], sandbox: editOnly, files })
+  const task = b.order(FIX)
+  assert.equal((await b.last(task)).evidence.checks[0].status, 'not_run')
+  assert.ok(!existsSync(join(b.home.work, task.id, 'installed')))
+})
+
+test('the agent is told where its packages are, and tools that name their folder find it', UNIX, t => {
+  const home = join(process.env.TMPDIR ?? '/tmp', `legan-packages-${process.pid}`)
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  mkdirSync(join(home, 'go'), { recursive: true })
+  symlinkSync('go', join(home, 'other'))
+  assert.deepEqual(packageEnv(home), { XDG_CACHE_HOME: join(home, '.cache'), GOPATH: join(home, 'go') })
+  assert.deepEqual(packageEnv(null), {})
+  const claude = buildArgs({ agent: 'claude', commands: true, packages: home })
+  assert.ok(claude[claude.indexOf('--append-system-prompt') + 1].includes(`HOME=${home}`))
+  const codex = buildArgs({ agent: 'codex', commands: true, packages: home }).join('\n')
+  assert.ok(codex.includes(`shell_environment_policy.set.GOPATH="${home}/go"`) && codex.includes(`HOME=${home}`))
+  for (const args of [buildArgs({ agent: 'claude', commands: true }), buildArgs({ agent: 'codex', commands: true })]) assert.ok(!args.join('\n').includes('packages of this repository'))
+})
+
+test('the files that list packages are known by name', () => {
+  const lists = ['package.json', 'web/package-lock.json', 'requirements-dev.txt', 'go.mod', 'Cargo.lock', 'api/Api.csproj', 'gradle/libs.versions.toml']
+  assert.deepEqual(packageLists([...lists, 'src/package.json.js', 'my-go.mod.md', 'README.md'].map(path => ({ path }))), lists)
+  assert.deepEqual(packageLists([{ from: 'pom.xml', path: 'old/pom.txt' }]), ['pom.xml'])
+})
