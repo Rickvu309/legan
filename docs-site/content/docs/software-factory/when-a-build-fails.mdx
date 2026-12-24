@@ -17,6 +17,7 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | It's offline | Turn it on and check its connection |
 | It's paused, so it takes no new work | Select **Open computer** and turn on **Take new work** |
 | It was removed from Legan | Choose another computer, or add it again |
+| It was removed while the agent waited for your answer | Stop the build, then build again on another computer. The answer you typed goes with it |
 | It runs Windows | Choose a Mac or a Linux computer |
 | It has an older Legan that can't build yet | Wait. It updates by itself when it isn't working. Or run the command from **Add computer** again |
 | It can't start its sandbox, and Legan never runs Codex without one | Select **How to fix** and follow the steps, or build with Claude Code |
@@ -57,6 +58,8 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 
 | What it says | What to do |
 | --- | --- |
+| The work order is archived | Restore it, then build |
+| The project was deleted | Make the work order again in another project. Nothing more can be built in this one |
 | The agent finished without changing a file | Say more clearly in the work order what should change |
 | The build ran out of time | Split the work order into smaller ones |
 | The changes didn't apply | Build again. Your files are untouched |

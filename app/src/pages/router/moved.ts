@@ -1,4 +1,5 @@
 export const ROUTER = '/router'
 export const MODELS = '/router/models'
 export const computerPath = (id: string): string => `/router/computer/${encodeURIComponent(id)}`
+export const hubPath = (id: string): string => `/router/hub/${encodeURIComponent(id)}`
 export const movedTo = ({ id }: { id?: string }): string => id ? computerPath(id) : ROUTER

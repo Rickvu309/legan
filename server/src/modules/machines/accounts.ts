@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AgentAccount, AgentAccountState, ComputerAgent, DetectedAccount, WorkFailure } from '../../../../shared/index.ts'
@@ -9,6 +10,7 @@ import { addressSchema, CUSTOM_ADDRESS, markSchema, sharedBy, sourceKey, type Si
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
+const CHECKED_EVERY_MS = 5 * 60_000
 
 type SignInId = Id<'agac'>
 type Detected = DetectedAccount & { agent: 'claude' | 'codex' }
@@ -139,8 +141,9 @@ type Shown = Omit<AgentAccount, 'id'>
 const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner
   from machines_accounts a join machines_computers c on c.id = a.machine_id and c.revoked_at is null`
 
-const same = (a: Shown | null, b: Shown) =>
-  a !== null && JSON.stringify({ ...a, checkedAt: null }) === JSON.stringify({ ...b, checkedAt: null }) && (b.state !== 'unknown' || a.checkedAt === b.checkedAt)
+const timeOf = (shown: Shown): number => (shown.checkedAt ? Date.parse(shown.checkedAt) : 0)
+const stillFresh = (a: Shown, b: Shown): boolean => (b.state === 'unknown' ? a.checkedAt === b.checkedAt : timeOf(b) - timeOf(a) < CHECKED_EVERY_MS)
+const same = (a: Shown | null, b: Shown) => a !== null && stillFresh(a, b) && isDeepStrictEqual({ ...a, checkedAt: null }, { ...b, checkedAt: null })
 
 const personOf = (row: Pick<Row, 'id'>, { fingerprint }: SignIn): string | null => fingerprint && createHash('sha256').update(`${row.id}:${fingerprint}`).digest('hex').slice(0, 32)
 
@@ -186,12 +189,12 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
 
   async function reconcile(tx: Tx, row: Row, before: Detected | null = row.detected): Promise<Shown | null> {
     const next = shownOf(row)
-    if (next && same(row.shown, next)) return next
-    if (row.shown || next) await mirror(tx, row, next)
-    await tx.query('update machines_accounts set shown = $2, shown_rev = shown_rev + 1 where id = $1', [row.id, next && JSON.stringify(next)])
     const was = row.shown?.state
     const state = next?.state ?? 'disconnected'
     const worse = was === 'expired' && stopsOnlyBuilds(was, before) && !stopsOnlyBuilds(state, row.detected)
+    if (next && !worse && same(row.shown, next)) return next
+    if (row.shown || next) await mirror(tx, row, next)
+    await tx.query('update machines_accounts set shown = $2, shown_rev = shown_rev + 1 where id = $1', [row.id, next && JSON.stringify(next)])
     if (was && (was !== state || worse) && was !== 'disconnected' && state !== 'ready' && state !== 'unknown') {
       await platform.outbox.add(tx, ENDED_TOPIC, `${row.id}:${row.shown_rev + 1}`, { account: row.id, accountId: row.account_id, machine: row.machine_id, agent: row.agent, state, onlyBuilds: stopsOnlyBuilds(state, row.detected), at: clock.now().toISOString() })
     }

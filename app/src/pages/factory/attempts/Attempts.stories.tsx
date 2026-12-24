@@ -1,9 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, patch } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
+import { SAFE_AFTER_MS } from './useBuild.tsx'
 import { ORDER, THERE, at, attempt, check, evidence, review, show, type Scene } from './samples.ts'
 
 const meta = {
@@ -127,6 +129,44 @@ export const Question: Story = {
     await expect(getState().composerDrafts[`attempt:${ORDER}:1:answer`]).toBeUndefined()
   },
 }
+export const AnswerKeptForTheNextBuild: Story = {
+  ...scene({ stage: 'needs_input', attempts: [attempt(1, 'waiting_input')], steps: { 'run-1': { end: asked } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await userEvent.type(await one.findByRole('textbox', { name: 'Your answer' }), 'Skip them')
+    await userEvent.click(one.getByRole('button', { name: 'Stop' }))
+    const kept = within(await one.findByRole('group', { name: 'Your unsent answer' }))
+    await expect(kept.getByText('Skip them')).toBeVisible()
+    const next = await side(canvasElement)
+    const again = await next.findByRole('button', { name: 'Build again' })
+    await waitFor(() => expect(again).toBeEnabled())
+    await userEvent.click(again)
+    await waitFor(() => expect(attempts()).toHaveLength(2))
+    await expect(attempts()[1]!.answers).toEqual([{ attempt: 1, question: asked, answer: 'Skip them', withNextBuild: true }])
+    await waitFor(() => expect(getState().composerDrafts[`attempt:${ORDER}:1:answer`]).toBeUndefined())
+    saveDraft(`attempt:${ORDER}:1:answer`, 'Skip them')
+    const stop = await next.findByRole('button', { name: 'Stop' })
+    await new Promise(resolve => setTimeout(resolve, SAFE_AFTER_MS + 100))
+    await userEvent.click(stop)
+    const third = await next.findByRole('button', { name: 'Build again' })
+    await waitFor(() => expect(third).toBeEnabled())
+    await expect(within(canvasElement).queryByRole('group', { name: 'Your unsent answer' })).toBeNull()
+    await userEvent.click(third)
+    await waitFor(() => expect(attempts()).toHaveLength(3))
+    await expect(attempts()[2]!.answers).toBeUndefined()
+  },
+}
+
+export const AnswerKept: Story = {
+  ...scene({ stage: 'needs_input', attempts: [attempt(1, 'waiting_input')], steps: { 'run-1': { end: asked } } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await userEvent.type(await one.findByRole('textbox', { name: 'Your answer' }), 'Skip them')
+    await userEvent.click(one.getByRole('button', { name: 'Stop' }))
+    await expect(await one.findByRole('group', { name: 'Your unsent answer' })).toBeVisible()
+  },
+}
+
 export const QuestionOnAPhone: Story = phone('question')
 
 export const Finished: Story = {

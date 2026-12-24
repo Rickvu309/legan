@@ -36,6 +36,7 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   const { folder, key } = repository(dir)
   const { code, text } = await repo('add', join(folder, 'src'), '--check', 'npm test', '--check', 'npm run lint', '--check', 'npm test')
   assert.equal(code, 0, text)
+  assert.match(text, /only on github\.com\. Work you accept here stays on its own branch/)
   const [saved] = home.readRepos()
   assert.deepEqual(saved, { key, path: run(folder, 'rev-parse', '--show-toplevel'), remote: 'origin', defaultBranch: 'main', host: 'other', name: 'app', checks: [{ name: 'npm test', command: 'npm test', online: false }, { name: 'npm run lint', command: 'npm run lint', online: false }] })
   assert.equal(statSync(home.repos).mode & 0o777, 0o600)
@@ -65,6 +66,19 @@ test('adding a repository again keeps every option that was left out, and says w
   await repo('remove', 'Store')
   await repo('add', folder)
   assert.deepEqual(home.readRepos().map(({ name, checks, tools: opened }) => ({ name, checks, opened })), [{ name: 'app', checks: [], opened: undefined }], 'removing it first starts over')
+})
+
+test('only a repository outside GitHub is told that Legan can’t open its pull requests', UNIX, async t => {
+  const { dir, repo } = place(t)
+  const { folder } = repository(dir)
+  const url = 'https://github.com/acme/app.git'
+  run(folder, 'config', '--add', `url.${join(dir, 'app.git')}.insteadOf`, url)
+  assert.match((await repo('add', folder)).text, /pull requests only on github\.com/)
+  run(folder, 'remote', 'set-url', 'origin', url)
+  const { code, text } = await repo('add', folder)
+  assert.equal(code, 0, text)
+  assert.match(text, /^Legan may now build work in github\.com\/acme\/app/)
+  assert.doesNotMatch(text, /pull requests only/)
 })
 
 test('the owner allows the internet per check and names extra tool folders, and adding it again keeps the name and the folders', UNIX, async t => {

@@ -10,7 +10,7 @@ import { linuxFix } from '../sandbox.mjs'
 import { parseChanges } from '../work.mjs'
 import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
-import { WIDE, eventually, setup, types, withEnv } from './harness.mjs'
+import { WIDE, eventually, killsMiss, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
@@ -229,6 +229,35 @@ for (const [what, options] of [['the install command', { install: LINGERS }], ['
     assert.deepEqual(b.runner.busy(), [])
   })
 }
+
+const STARTS = 'touch ../started; sleep 40'
+const SOON = 15000
+
+for (const [what, options, ending] of [['the install command', { install: STARTS }, 'stop'], ['a check', { checks: [STARTS] }, 'stop'], ['a check', { checks: [STARTS], buildCheckMs: 1500 }, 'time limit']]) {
+  test(`a ${ending} during ${what} also ends a command that starts at the same moment`, UNIX, async t => {
+    const b = await builder(t, options)
+    const kills = killsMiss(t)
+    const order = b.order(FIX)
+    await eventually(() => existsSync(b.home.work) && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'started'))), what)
+    if (ending === 'stop') b.backend.askStop(order.id)
+    await eventually(() => ['stopped', 'done'].includes(b.backend.events(order.id).at(-1)?.type), 'the work to end', SOON)
+    const { type, evidence } = b.backend.events(order.id).at(-1)
+    assert.deepEqual([type, evidence?.checks[0].status], ending === 'stop' ? ['stopped', undefined] : ['done', 'timed_out'])
+    await eventually(() => !kills.left().length, 'every command to end')
+    assert.equal(kills.late(), false, 'nothing is ended after its group was gone')
+    assert.ok(!b.lines.some(line => line.includes('could not be stopped')), b.lines.join('\n'))
+  })
+}
+
+test('work ends without a command that can not be stopped, and the log says so', UNIX, async t => {
+  const b = await builder(t, { checks: [STARTS] })
+  killsMiss(t, { always: true })
+  const order = b.order(FIX)
+  await eventually(() => existsSync(join(b.home.work, order.id, 'started')), 'the check')
+  b.backend.askStop(order.id)
+  await eventually(() => b.backend.events(order.id).at(-1)?.type === 'stopped', 'the work to end', SOON)
+  assert.equal(b.lines.filter(line => line === `run ${order.id}: a command could not be stopped in 5 seconds, so the work goes on without waiting for it.`).length, 1, b.lines.join('\n'))
+})
 
 test('a log that can not be written still ends the check, and the build says so', UNIX, async t => {
   const b = await builder(t, { checks: ['mkdir ../out/check-1.log && exit 3', 'exit 0'] })

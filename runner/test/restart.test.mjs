@@ -64,6 +64,19 @@ test('an error nobody caught ends the service with a failed exit and one line th
   await polling(ctx)
 })
 
+test('an error that names the key of an AI source is logged without that key', POSIX, async t => {
+  const ctx = await setup(t)
+  const key = 'made up key for this test'.replaceAll(' ', '-')
+  ctx.home.writeSources({ 'source-1': { agent: 'claude', address: 'https://ai.example.com', key } })
+  const throwing = `data:text/javascript,${encodeURIComponent(`process.on('SIGUSR2', () => { throw new Error('refused <${key}>') })`)}`
+  const run = begin(t, ctx, 'service', { NODE_OPTIONS: `--import=${throwing}` })
+  await polling(ctx)
+  run.child.kill('SIGUSR2')
+  assert.equal(await run.exited, 1)
+  assert.match(logOf(ctx), /stopped on an error.*refused <\[redacted\]>/)
+  assert.ok(!logOf(ctx).includes(key))
+})
+
 test('an error in the loop ends the run with that error, and the service has nothing to call a success', async t => {
   const ctx = await setup(t, { backend: { newest: '9.0.0' } })
   const { ended } = ctx.start({ onNewest: () => { throw new Error('the hint broke') } })

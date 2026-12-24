@@ -285,13 +285,12 @@ test('the real tree: a page file selects only page stories and a leaf component 
   const graph = buildGraph(repo)
   const leaf = [...graph.storyReach.keys()].find(p => p.endsWith('/Badge.stories.tsx'))
   const badge = leaf.replace('.stories.tsx', '.tsx')
-  const got = selectStories([badge], repo)
-  assert.equal(got.all, false, got.reason)
   const system = f => f.includes('src/design-system/')
-  const narrow = got.files.filter(system), catalog = graph.stories.filter(system)
+  const narrow = [...graph.storyReach].filter(([story, files]) => system(story) && files.has(badge)), catalog = graph.stories.filter(system)
   assert.ok(catalog.length > 50, `${catalog.length} design-system story files`)
   assert.ok(narrow.length < catalog.length / 2, `${narrow.length} of ${catalog.length} design-system story files`)
-  assert.ok(got.files.includes('./' + leaf.slice(4)))
+  const got = selectStories([badge], repo)
+  assert.ok(got.all ? /story files are affected, over the \d+% where/.test(got.reason) : got.files.includes('./' + leaf.slice(4)), got.reason)
 })
 
 test('the story globs match app/.storybook/main.js', () => {

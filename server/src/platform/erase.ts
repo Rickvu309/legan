@@ -20,7 +20,8 @@ type FileRule = NonNullable<Rules['files']> & { where: string }
 type Plan = { steps: Step[]; signIn: string; addresses: string; locks: string[]; files: FileRule[] }
 
 export type Found = { rows: Record<string, number>; rawMails: number }
-export type EraseOptions = { settleMs?: number; stopMs?: number; found?: Found; tell?: (note: string) => void }
+type Told = { tell?: (note: string) => void; step?: (name: string) => void }
+export type EraseOptions = Told & { settleMs?: number; stopMs?: number; found?: Found }
 
 const MAX_PASSES = 5
 const SETTLE_MS = 10_000
@@ -149,16 +150,21 @@ export async function ownsAddress({ db }: Pick<Platform, 'db'>, handles: readonl
   return rows.some(({ address }) => createHash('sha256').update(address).digest('hex') === hash)
 }
 
-export async function eraseAccount(platform: Pick<Platform, 'db' | 'files' | 'log'>, handles: readonly ModuleHandle[], accountId: AccountId, { settleMs = SETTLE_MS, stopMs = STOP_MS, found: counted, tell = () => {} }: EraseOptions = {}): Promise<Found> {
+export async function eraseAccount(platform: Pick<Platform, 'db' | 'files' | 'log'>, handles: readonly ModuleHandle[], accountId: AccountId, { settleMs = SETTLE_MS, stopMs = STOP_MS, found: counted, tell = () => {}, step = () => {} }: EraseOptions = {}): Promise<Found> {
   const { db, files } = platform
   const plan = await planOf(db, handles)
   const found = counted ?? (await countAccount(platform, handles, accountId))
+  step('signing the person out and disconnecting their bot')
   for (const handle of handles) await handle.erase?.close?.(accountId, tell)
+  step('stopping their runs and computers')
   for (const handle of handles.toReversed()) await handle.erase?.stop?.(accountId, stopMs)
   for (let pass = 1; ; pass++) {
     const who = [accountId, await addressesOf(db, plan, accountId)]
+    step('removing raw mail')
     await removeFiles(db, files, plan, who)
+    step('deleting the rows')
     for (const { rule, key } of await deleteRows(db, plan, who)) await removeFile(db, files, rule, key, who)
+    step('deleting the files and looking for late writes')
     await files.removeFolder(accountId)
     await sleep(settleMs)
     if (!totalOf(await countAccount(platform, handles, accountId))) break
@@ -217,25 +223,32 @@ const MODES = ['count', 'rehearse', 'confirm', 'erase', 'again'] as const
 type Mode = (typeof MODES)[number]
 export type EraseAnswer = { outcome: 'counted' | 'confirmed' | 'erased' | 'no_account' | 'wrong_address' } & Partial<Found>
 
-async function answerOf(platform: Platform, modules: readonly Module[], mode: Mode, accountId: AccountId, addressHash: string | undefined, tell: (note: string) => void): Promise<EraseAnswer> {
-  if (mode === 'rehearse') await migrate(platform.db, modules)
+async function answerOf(platform: Platform, modules: readonly Module[], mode: Mode, accountId: AccountId, addressHash: string | undefined, { tell, step }: Required<Told>): Promise<EraseAnswer> {
+  if (mode === 'rehearse') {
+    step('bringing the copy up to date')
+    await migrate(platform.db, modules)
+  }
   const handles = startModules(modules, platform)
+  step('counting the rows of the account')
   const found = await countAccount(platform, handles, accountId)
   if (mode === 'count') return { outcome: totalOf(found) ? 'counted' : 'no_account', ...found }
   if (mode !== 'again' && !totalOf(found)) return { outcome: 'no_account' }
+  if (mode === 'confirm' || mode === 'erase') step('checking the address')
   if ((mode === 'confirm' || mode === 'erase') && !(addressHash && (await ownsAddress(platform, handles, accountId, addressHash)))) return { outcome: 'wrong_address' }
   if (mode === 'confirm') return { outcome: 'confirmed' }
-  if (mode !== 'rehearse') return { outcome: 'erased', ...(await eraseAccount(platform, handles, accountId, { found, tell })) }
+  if (mode !== 'rehearse') return { outcome: 'erased', ...(await eraseAccount(platform, handles, accountId, { found, tell, step })) }
   const plan = await planOf(platform.db, handles)
+  step('counting the rows of other accounts')
   const others = await otherAccounts(platform.db, plan, accountId)
   const before = await censusOf(platform.db, plan, accountId, others)
-  await eraseAccount(platform, handles, accountId, { settleMs: 0, stopMs: 0, found })
+  await eraseAccount(platform, handles, accountId, { settleMs: 0, stopMs: 0, found, step })
+  step('comparing the rows of other accounts')
   const wrong = wronglyDeleted(before, await censusOf(platform.db, plan, accountId, others), found)
   if (wrong.length) throw new Error(`The rehearsal deleted rows that are not this account's in ${wrong.join(', ')}. Correct the erase rule of the module that owns the table.`)
   return { outcome: 'erased', ...found }
 }
 
-export async function runErase(modules: readonly Module[], env: Record<string, string | undefined>, [mode, id, addressHash]: readonly string[], tell: (note: string) => void = () => {}): Promise<EraseAnswer> {
+export async function runErase(modules: readonly Module[], env: Record<string, string | undefined>, [mode, id, addressHash]: readonly string[], { tell = () => {}, step = () => {} }: Told = {}): Promise<EraseAnswer> {
   const accountId = parseId('acct', id ?? '')
   const known = MODES.find(one => one === mode)
   if (!accountId || !known) throw new Error(`Pass one of ${MODES.join(', ')}, then an account id.`)
@@ -248,7 +261,7 @@ export async function runErase(modules: readonly Module[], env: Record<string, s
   const shutdown = new AbortController()
   const outbox = createOutbox({ db, clock: systemClock, log })
   try {
-    return await answerOf({ config, db, log, clock: systemClock, outbox, files: diskFileStore(config.filesDir), mail: unconfiguredMail, shutdown: shutdown.signal, every: () => {} }, modules, known, accountId, addressHash, tell)
+    return await answerOf({ config, db, log, clock: systemClock, outbox, files: diskFileStore(config.filesDir), mail: unconfiguredMail, shutdown: shutdown.signal, every: () => {} }, modules, known, accountId, addressHash, { tell, step })
   } finally {
     shutdown.abort()
     await db.close()
