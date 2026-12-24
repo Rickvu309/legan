@@ -20,7 +20,7 @@ export type Asked = { answers: Choice[] | null; card?: { id: string; version: nu
 type Said =
   | { kind: 'message'; text: string | null; content: Words }
   | { kind: 'card'; subkind: 'mail'; content: MailCard }
-  | { kind: 'notice'; subkind: string; text: string; reason: string }
+  | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory' } }
   | { kind: 'question'; text: string; reason: string; content: Asked; expiresAt: Date }
 
 type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null }
@@ -198,6 +198,10 @@ export async function shownAt(db: Queryable, accountId: AccountId, id: string): 
 
 export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void> {
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
+}
+
+export async function keepInApp(tx: Queryable, accountId: AccountId, key: string, at: Date): Promise<void> {
+  await tx.query("update bot_entries set channel = $3, sent_at = $4 where account_id = $1 and key = $2 and refs = '{}'", [accountId, key, APP, at])
 }
 
 export async function answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered> {
