@@ -26,6 +26,7 @@ export type SaverClient = {
   landing(collection: string, id: string, options?: { parked?: boolean }): Promise<boolean> | null
   idle(): Promise<unknown>
   held(collection: string, id: string): Held | null
+  undone(collection: string, id: string): Held | null
   parked(collection: string, id: string): Data
   answering(collection: string, id: string): boolean
   current(collection: string, id: string): { data: Data | null; rev: number }
@@ -272,7 +273,7 @@ export function createSaver({
   function store(id: string) {
     clearTimer(storing.get(id))
     storing.delete(id)
-    const held = client.held(COLLECTION, id)
+    const held = client.held(COLLECTION, id) ?? client.undone(COLLECTION, id)
     const draft = held && prepare(id, false, held)
     if (draft) keepDraft(id, held, draft)
   }
@@ -585,7 +586,10 @@ export function createSaver({
         client.release(COLLECTION, id, answer.fields, answer.rev, answer.hold)
       }
       const held = client.held(COLLECTION, id)
-      if (!held) continue
+      if (!held) {
+        store(id)
+        continue
+      }
       const draft = prepare(id, false, held)
       if (!draft) continue
       const { requestId: ask, baseRev, ...content } = draft
