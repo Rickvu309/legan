@@ -2,7 +2,7 @@ import type { DataOf } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
-import { applyBatch, inTx, markInPlace } from './mutate.ts'
+import { applyBatch, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { readChanges, readList, readOne, readSnapshot, readValue } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
@@ -77,6 +77,7 @@ export type WorkspaceHandle = {
   isOutside(data: Readonly<Record<string, unknown>>): boolean
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
+  unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
   allowWeb(accountId: AccountId, id: string, input: { requestId: string; allowed: boolean }): Promise<WorkspaceRecord<'issues'>>
   notify(accountId: AccountId, origin: ServerOrigin, write: Write<{ notice: RunNotice }>, options?: Options): Promise<MutationResult | null>
   listenerCount(): number
@@ -122,6 +123,7 @@ export const workspace: Module<WorkspaceHandle> = {
       isOutside,
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
+      unmarkInPlace,
       allowWeb: (accountId, id, { requestId, allowed }) => platform.db.tx(async tx => {
         const result = await own(accountId, 'server:workspace', issueWebSet({ mutationId: `workspace:web:${requestId}`, id, web: allowed ? { by: accountId, at: platform.clock.now().toISOString() } : null }), { tx })
         const issue = result.status === 'refused' ? null : await readOne(tx, accountId, ISSUES_COLLECTION, id)
