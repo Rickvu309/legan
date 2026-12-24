@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { limitNow, signInRefused } from './accounts.mjs'
 import { AGENTS, quiet } from './agents.mjs'
 import { Refused, Revoked } from './api.mjs'
+import { createEnding } from './limits.mjs'
 import { endGroup, endLeftover, startAgent, startedAt, validModel } from './proxy-agent.mjs'
 import { askLegan, failureOf, keepAsking } from './proxy-grant.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
@@ -139,11 +141,11 @@ export function createProxyHost({
         mkdirSync(records, { recursive: true, mode: 0o700 })
         writeFileSync(record, JSON.stringify({ dir }), { mode: 0o600 })
         received = await receiveTree(dir, { signal: over.signal, gitMs })
-        const { code, signal } = await Promise.race([take(), new Promise((_, no) => {
+        const { code, signal, limit } = await Promise.race([take(), new Promise((_, no) => {
           if (over.signal.aborted) no(over.signal.reason)
           over.signal.addEventListener('abort', () => no(over.signal.reason), { once: true })
         })])
-        await wire.put('closed', { code, signal })
+        await wire.put('closed', { code, signal, ...(limit && { limit }) })
         log('proxy: the run finished.')
         wire.end()
       } catch (error) {
@@ -199,7 +201,8 @@ export function createProxyHost({
         const end = () => void endGroup(pid, killGraceMs)
         over.signal.addEventListener('abort', end, { once: true })
         if (over.signal.aborted) end()
-        const sent = Promise.all([wire.putAll('out', watched(out, agent, received.work)), wire.putAll('err', err)])
+        const ending = createEnding()
+        const sent = Promise.all([wire.putAll('out', watched(out, agent, received.work, ending)), wire.putAll('err', err)])
         sent.catch(() => {})
         writeFileSync(record, JSON.stringify({ dir, pid, started: await startedAt(pid) }), { mode: 0o600 })
         const ended = await exited
@@ -212,7 +215,8 @@ export function createProxyHost({
           if (bytes > LIMITS.patch) throw new ProxyFailure('patch_refused', 'The changes are too large to send back to the build computer.')
           await wire.putAll('patch', [chunk])
         }
-        return ended
+        const limit = ending.outcome?.type === 'done' || signInRefused(agent, ending.outcome?.error) ? null : await limitNow(agent, { command: commands[agent], home })
+        return { ...ended, limit }
       }
     }
   }
@@ -235,18 +239,18 @@ export function createProxyHost({
     }
   }
 
-  async function* watched(output, agent, cwd) {
+  async function* watched(output, agent, cwd, ending) {
     const parse = AGENTS[agent].parser({ cwd, streams: [] })
     const text = new StringDecoder('utf8')
     let rest = ''
-    let ended = null
     for await (const chunk of output) {
       yield chunk
       const lines = (rest + text.write(chunk)).split('\n')
       rest = lines.pop()
-      for (const line of lines) ended ??= parse(line).find(event => event.type === 'done' || event.type === 'failed') ?? null
+      for (const line of lines) parse(line).forEach(ending.take)
     }
-    if (ended) onEnded(agent, ended.type === 'failed' ? ended.error : null)
+    const { outcome } = ending
+    if (outcome) onEnded(agent, outcome.type === 'failed' ? outcome.error : null)
   }
 
   async function open(at) {

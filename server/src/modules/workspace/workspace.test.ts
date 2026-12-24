@@ -612,3 +612,28 @@ test('the migration marks the issues that came from a channel or were given a me
   assert.deepEqual(told.map(c => c.id).toSorted(), ['ISS-1', 'ISS-3'])
   for (const c of told) assert.deepEqual({ data: c.data, rev: c.rev }, { data: (await ws.get(a, 'issues', c.id))?.data, rev: (await ws.get(a, 'issues', c.id))?.rev })
 })
+
+test('a deleted record made again keeps its mark, and brings back only the server fields its policy names', async () => {
+  ws.policy('undoneNotes', { owner: 'factory', serverOwnedFields: ['stamp', 'yes'], undeletedFields: ['yes'], marks: { outside: ws.isOutside } })
+  const a = account()
+  const data = { text: 'x', stamp: 1, yes: 2, outside: true }
+  await ws.mutate(a, 'server:factory', [by('factory', put('undoneNotes', 'n-1', data))])
+  await ws.mutate(a, 'browser', [del('undoneNotes', 'n-1')])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('undoneNotes', 'n-1', data), put('undoneNotes', 'n-1', { text: 'y' })])), ['refused:server_owned', 'applied'])
+  assert.deepEqual((await ws.get(a, 'undoneNotes', 'n-1'))?.data, { text: 'y', yes: 2, outside: true })
+})
+
+test('a record marked in place keeps its number and adds no change, and one deleted before comes back marked', async () => {
+  ws.policy('markedNotes', { owner: 'factory', marks: { outside: ws.isOutside } })
+  const a = account()
+  await ws.mutate(a, 'browser', [put('markedNotes', 'n-1', { text: 'x' }), put('markedNotes', 'n-2', { text: 'y' }), put('markedNotes', 'n-3', { text: 'z' })])
+  await ws.mutate(a, 'browser', [del('markedNotes', 'n-2')])
+  const { seq } = await ws.snapshot(a)
+  await platform.db.tx(tx => ws.markInPlace(tx, a, 'markedNotes', ['n-1', 'n-2']))
+  assert.equal((await ws.snapshot(a)).seq, seq)
+  const noted = await ws.get(a, 'markedNotes', 'n-1')
+  assert.deepEqual([noted?.rev, noted?.data], [1, { text: 'x', outside: true }])
+  assert.deepEqual((await ws.get(a, 'markedNotes', 'n-3'))?.data, { text: 'z' })
+  await ws.mutate(a, 'browser', [put('markedNotes', 'n-2', { text: 'again' })])
+  assert.deepEqual((await ws.get(a, 'markedNotes', 'n-2'))?.data, { text: 'again', outside: true })
+})

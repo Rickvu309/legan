@@ -7,7 +7,6 @@ import test from 'node:test'
 import { legan } from '../home.mjs'
 
 const HOME = new URL('../home.mjs', import.meta.url).href
-const KNOWS_STARTS = { skip: !['linux', 'darwin'].includes(process.platform) && 'This system gives no start time' }
 
 function place(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-lock-test-'))
@@ -23,7 +22,7 @@ function other(t, script = '') {
 
 const locking = dir => `import { legan } from ${JSON.stringify(HOME)}; const held = legan(${JSON.stringify(dir)}).lock(); if (held) throw new Error('held by ' + held)`
 
-test('a lock left by a runner that is gone does not stop the start when another program now has its number', KNOWS_STARTS, async t => {
+test('a lock left by a runner that is gone does not stop the start when another program now has its number', async t => {
   const { dir, home, lock } = place(t)
   execFileSync(process.execPath, ['--input-type=module', '-e', locking(dir)])
   const left = readFileSync(lock, 'utf8')
@@ -44,4 +43,16 @@ test('a runner that is working keeps its lock, also one whose lock says only its
   assert.equal(home.lock(), pid)
   home.unlock()
   assert.ok(existsSync(lock), 'only its own runner removes it')
+})
+
+test('a lock counts as held when Windows can’t say when its holder started', { skip: process.platform !== 'win32' && 'Only Windows asks another program' }, async t => {
+  const { dir, home, lock } = place(t)
+  execFileSync(process.execPath, ['--input-type=module', '-e', locking(dir)])
+  const left = readFileSync(lock, 'utf8')
+  const { pid } = await other(t)
+  for (const name of readdirSync(dir)) writeFileSync(join(dir, name), readFileSync(join(dir, name), 'utf8').replace(left, String(pid)))
+  const root = process.env.SystemRoot
+  t.after(() => { process.env.SystemRoot = root })
+  process.env.SystemRoot = dir
+  assert.equal(home.lock(), pid)
 })

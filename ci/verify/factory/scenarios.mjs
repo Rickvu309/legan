@@ -298,7 +298,7 @@ export const SCENARIOS = {
       await no('a used permission', knock(proxy.address, { from: mine, grant }))
       const late = await grantFor()
       await open(late)
-      const changed = await w.database("update machines_grants set opened_at = opened_at - interval '3 minutes' where redeemed_at is null and run_id = $1 returning id", [held.at(-1)])
+      const changed = await w.database("update machines_grants set opened_at = opened_at - interval '3 minutes' where redeemed_at is null and ended_at is null and run_id = $1 returning id", [held.at(-1)])
       assert.equal(changed.length, 1)
       await no('a permission older than two minutes', knock(proxy.address, { from: mine, grant: late }))
       const canceled = await grantFor()

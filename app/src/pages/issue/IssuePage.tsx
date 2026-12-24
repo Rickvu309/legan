@@ -8,19 +8,19 @@ import {
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
 } from '../../design-system/index.ts'
-import { detachIssue, isOutside } from './lifecycle.ts'
+import { copyOf, detachIssue, isOutside, isSaidByOther } from './lifecycle.ts'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.ts'
 import { navigate, useRoute, hrefTo } from '../../lib/router.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { canAssign } from '../assist/access.ts'
-import { COMPUTER_LINK, buildInputs, canStartWork, markSeen, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.ts'
+import { COMPUTER_LINK, buildInputs, canStartWork, markSeen, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, touched, workSources } from '../assist/sessions.ts'
 import { useRunTarget } from './runTarget.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
-import { Markdown } from '../assist/Markdown.tsx'
+import { Markdown } from '../assist/kit/Markdown.tsx'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { feedTime, placeByTime } from '../../lib/feed.ts'
 import { sourceOf } from '../../lib/triage.ts'
@@ -34,6 +34,7 @@ import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDat
 import { LinkPreview } from './LinkPreview.tsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
+import { IssueWeb } from './IssueWeb.tsx'
 import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 
@@ -149,10 +150,13 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
   const runTarget = useRunTarget()
-  const { agent: buildAgent, model: buildModel } = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session })
+  const lastRun = session && latestRun(session)?.id
+  const record = useStore(s => lastRun ? s.agentRuns?.find(r => r.id === lastRun) ?? null : null)
+  const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session, record })
+  const { agent: buildAgent, model: buildModel } = buildChoice
   const pickBuild = (agent: AgentId, model: string) => {
     patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
-    if (session) setSessionModel(session.id, model)
+    if (session && (latestRun(session)?.agent ?? session.agent) === agent) setSessionModel(session.id, model)
   }
   const bodyRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
@@ -235,8 +239,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
-    const { web: _web, outside: _outside, ...copied } = issue
-    insert('issues', { ...copied, ...(isOutside(issue) && { outside: true }), id: nid, title: issue.title + ' (copy)', status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
+    insert('issues', { ...copyOf(issue), id: nid, title: issue.title + ' (copy)', status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
     update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
@@ -266,7 +269,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
     if (kind === 'work') return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
     if (kind === 'build') {
       if (!canStartWork()) return
-      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, ...buildInputs(getState(), id) })) return toast('Legan doesn’t have access here')
+      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, touched: touched(buildChoice), ...buildInputs(getState(), id) })) return toast('Legan doesn’t have access here')
       return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     }
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
@@ -364,6 +367,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
           <IssueSource issue={issue} />
+          <IssueWeb issue={issue} project={project?.name ?? null} />
           {inline && (
             <PropertyList className="iss-inline">
               {properties}
@@ -762,7 +766,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   const time = useTime()
   const meId = useStore(s => s.session.me)
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
-  const outside = useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))) || !!c.source
+  const outside = isSaidByOther(c, useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))), meId)
   const session = useStore(s => thread && sessionById(s, thread.id as string))
   const threadTime = useLatestTryTime(session, (thread && time(feedTime(thread))) as string)
   const replies = c.replies || []

@@ -85,10 +85,21 @@ export function hubStore(home) {
     saveAccounts: accounts => write('accounts.json', { accounts }),
     callers: () => readList(path('callers.json'), 'callers'),
     saveCallers: callers => write('callers.json', { callers }),
-    lists: log => ({
-      accounts: lastGood(path('accounts.json'), 'accounts', isAccount, log),
-      callers: lastGood(path('callers.json'), 'callers', isCaller, log),
-    }),
+    joined: () => readList(path('joined.json'), 'callers'),
+    saveJoined: callers => write('joined.json', { callers }),
+    forgotten: () => readList(path('forgotten.json'), 'joins'),
+    saveForgotten: joins => write('forgotten.json', { joins }),
+    lists(log) {
+      const allowed = lastGood(path('callers.json'), 'callers', isCaller, log)
+      const joined = lastGood(path('joined.json'), 'callers', isCaller, log)
+      const forgotten = lastGood(path('forgotten.json'), 'joins', isText, log)
+      return {
+        accounts: lastGood(path('accounts.json'), 'accounts', isAccount, log),
+        callers: () => [...allowed(), ...joined().filter(({ id }) => !forgotten().includes(id))],
+        joined,
+        forgotten,
+      }
+    },
     live,
     setLive: ({ pid, started, address }) => write('live.json', { pid, started, address }),
     clearLive: () => live()?.pid === process.pid && rmSync(path('live.json'), { force: true }),

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { homedir } from 'node:os'
-import { claudeArgs, codexArgs, personalGrants, questionOf, runProblem } from '../agents.mjs'
+import { claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
@@ -190,6 +190,36 @@ test('a closed run has no web, shell or network tool, first time and resumed', (
   }
 })
 
+test('a run without the web gets no web tool from either program, first time and resumed', () => {
+  for (const sessionId of [undefined, CODEX_SESSION]) {
+    const claude = claudeArgs({ sessionId, web: false, tools: TOOLS_OF_LEGAN })
+    assert.deepEqual(flagOf(claude, '--tools').split(','), ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite'])
+    assert.doesNotMatch(flagOf(claude, '--allowedTools'), /Web/)
+    assert.equal(JSON.parse(flagOf(claude, '--settings')).disableAllHooks, true)
+    assert.ok(claude.includes('--strict-mcp-config') && claude.includes('--disable-slash-commands'))
+    assert.match(flagOf(claudeArgs({ sessionId }), '--tools'), /WebSearch,WebFetch/)
+    const codex = codexArgs({ sessionId, web: false, task: TASK, servers: [] })
+    for (const wanted of ['web_search="disabled"', 'permissions.legan_document.network.enabled=false', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(codex.includes(wanted), wanted)
+    assert.match(codex.join(' '), new RegExp(`"${TASK}"="write"`))
+    assert.ok(!codexArgs({ sessionId, task: TASK, servers: [] }).includes('web_search="disabled"'))
+  }
+})
+
+test('a chat turn gets Legan’s own tools and no file or web tool, keeps no conversation on the computer, and works only with Claude Code', () => {
+  const chat = claudeArgs({ chat: true, tools: TOOLS_OF_LEGAN })
+  assert.equal(flagOf(chat, '--tools'), '')
+  assert.equal(flagOf(chat, '--allowedTools'), 'mcp__legan__read_record')
+  assert.equal(flagOf(claudeArgs({ chat: true }), '--allowedTools'), '')
+  assert.ok(chat.includes('--no-session-persistence'))
+  for (const other of [{}, { web: false }, { closed: true }]) assert.ok(!claudeArgs(other).includes('--no-session-persistence'))
+  assert.match(runProblem({ agent: 'codex', version: '0.139.0', chat: true }), /Choose Claude Code/)
+})
+
+test('the web opens only when the server says so, and a server from before modes keeps today’s tools', () => {
+  const said = [{}, { mode: 'work', web: true }, { mode: 'outside', web: true }, { mode: 'outside', web: false }, { mode: 'outside' }, { mode: 'chat', web: true }, { mode: 'later' }]
+  assert.deepEqual(said.map(spec => rightsOf(spec).web), [true, true, true, false, false, false, false])
+})
+
 test('a closed run can’t reach the person’s own MCP servers, apps, hooks or skills', () => {
   for (const args of closedClaude) {
     assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'))
@@ -228,7 +258,7 @@ test('without the names of the person’s tool servers, Codex runs without the p
 })
 
 const IN_FOLDER = { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true }
-const KINDS = [{}, { sessionId: 'session-42' }, { tools: TOOLS_OF_LEGAN }, { closed: true }, { closed: true, tools: TOOLS_OF_LEGAN, sessionId: 'session-42' }]
+const KINDS = [{}, { web: false }, { web: false, tools: TOOLS_OF_LEGAN, sessionId: 'session-42' }, { chat: true, tools: TOOLS_OF_LEGAN }, { sessionId: 'session-42' }, { tools: TOOLS_OF_LEGAN }, { closed: true }, { closed: true, tools: TOOLS_OF_LEGAN, sessionId: 'session-42' }]
 const WINDOWS = process.platform === 'win32'
 const adding = folders => personalGrants({ permissions: { additionalDirectories: folders } })
 const addsFolder = shown => `Your own Claude Code settings on this computer add the folder ${shown}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.`

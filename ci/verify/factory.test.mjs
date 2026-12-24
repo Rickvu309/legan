@@ -153,6 +153,7 @@ test('each account state shows in auth status and in a run, the way the runner r
   const probe = () => probeAgents({ claude: build.env.LEGAN_CLAUDE }, join(b.dir, 'scratch'))
   assert.equal(JSON.parse(status().stdout).email, 'owner@stock-room.test')
   assert.equal((await probe())[0].problem, undefined)
+  assert.equal(JSON.parse(spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', env: envOf(b.computers.account) }).stdout).email, 'partner@stock-room.test')
   setMode(build.home, 'claude', 'changed')
   assert.equal(JSON.parse(status().stdout).email, 'someone.else@stock-room.test')
   setMode(build.home, 'claude', 'expired')

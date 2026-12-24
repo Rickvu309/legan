@@ -94,7 +94,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
           team, title: titleFrom(m.subject, m.text, fallback), description: m.text, status: 'triage', priority: 'none',
           assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null,
           parent: null, subscribed: true, createdAt: at,
-          source: { kind: m.channel, from: m.from, name: m.name, message: claim.id, at }, outside: true,
+          source: { kind: m.channel, from: m.from, name: m.name, message: claim.id, at }, outside: m.origin !== 'own',
         },
       })
       if (issue.status === 'applied' || issue.status === 'duplicate') {
@@ -115,7 +115,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     await records.addActivity(claim.accountId, origin, {
       mutationId: `${claim.mutationId}:activity`,
       id: `act-${claim.id}`,
-      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), ...(!m.bare && { unsent: true as const }), source: { kind: m.channel, from: m.from, name: m.name } },
+      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), ...(!m.bare && { unsent: true as const }), outside: m.origin !== 'own', source: { kind: m.channel, from: m.from, name: m.name } },
     })
   }
 
@@ -164,7 +164,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const attached = await storeAttachments(claim, m)
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached)
     await saveThread(db, claim.accountId, itemId, m.channel, columns, claim.receivedAt)
-    if (!created) await records.markOutside(claim.accountId, origin, { mutationId: `${claim.mutationId}:outside`, id: itemId })
+    if (!created && m.origin !== 'own') await records.markOutside(claim.accountId, origin, { mutationId: `${claim.mutationId}:outside`, id: itemId })
     if (!created) await addMessage(claim, m, itemId, attached)
     await steps.wait(claim.id, itemId, Boolean(m.bare))
     const { run, busy, blockedBy } = m.bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id)

@@ -94,7 +94,7 @@ export function duplicateDocument(id: string): ReturnType<typeof toast> | void {
     duplicateDeck(doc, { id: nid, title, place: { visibility: 'Restricted', draft: true, team: undefined, project: undefined, access: undefined, ...touch() } })
     return toast('Deck duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
   }
-  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, body: cloneBlocks(doc.body || []), ...firstRevision(me, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
+  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, ...(doc.outside && { outside: true }), body: cloneBlocks(doc.body || []), ...firstRevision(me, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
   toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
 }
 

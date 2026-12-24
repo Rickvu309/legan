@@ -14,38 +14,48 @@ import { newer } from './update.mjs'
 
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
 
+const WEB_TOOLS = ['WebSearch', 'WebFetch']
+
 const CLOSED_TOOLS = ['Read', 'Glob', 'Grep', 'TodoWrite']
 
 const DECK_SERVER = JSON.stringify({ mcpServers: { legan: { type: 'http', url: '${LEGAN_TOOLS_URL}', headers: { Authorization: 'Bearer ${LEGAN_TOOLS_TOKEN}' } } } })
 
-export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, grants = personalGrants() } = {}) {
-  const own = closed ? CLOSED_TOOLS : TOOLS
-  const ownSetupOff = !!tools || closed
+export const rightsOf = ({ mode, web }) => ({ chat: mode === 'chat', web: mode === undefined || (mode !== 'chat' && web === true) })
+
+function claudeTools({ chat, closed, web }) {
+  if (chat) return []
+  if (closed) return CLOSED_TOOLS
+  return web ? TOOLS : TOOLS.filter(tool => !WEB_TOOLS.includes(tool))
+}
+
+export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, chat = false, web = true, grants = personalGrants() } = {}) {
+  const own = claudeTools({ chat, closed, web })
+  const ownSetupOff = !!tools || closed || chat || !web
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
     '--tools', own.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...own, ...(tools?.allow ?? [])].join(' '),
     ...(tools ? ['--mcp-config', DECK_SERVER] : []),
     '--settings', JSON.stringify({ ...(ownSetupOff && { disableAllHooks: true }), permissions: inFolder(grants.added) }),
-    ...(ownSetupOff ? ['--disable-slash-commands'] : []),
+    ...(ownSetupOff ? ['--disable-slash-commands'] : []), ...(chat ? ['--no-session-persistence'] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
   ]
 }
 
 const CODEX_PROFILE = 'legan_document'
 const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
-const CODEX_CLOSED = ['web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']
+const CODEX_NO_WEB = ['web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']
 
 const settings = list => list.flatMap(setting => ['-c', setting])
 
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, task, reads = [], servers = null }) {
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   return [
     'exec', ...(sessionId ? ['resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
     ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
-    ...settings([distrust(task), ...CODEX_ALONE, ...(closed ? CODEX_CLOSED : []), ...off]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
+    ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
 
@@ -91,7 +101,7 @@ const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in th
 const withPackages = home => ` The packages of this repository are installed, so you can run its checks yourself. A tool that keeps its packages in the home folder finds them in ${home}: if it can't, put HOME=${home} in front of the command.`
 const WITHOUT_COMMANDS = 'You can read and edit files, but you can not run commands here. Do not say that you ran or tested anything.'
 
-function personalSettings() {
+export function personalSettings() {
   try {
     return JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'), 'utf8')) ?? {}
   } catch {
@@ -133,8 +143,9 @@ function inFolder(granted, alsoDeny = []) {
 
 const tooOld = (agent, version) => !version || newer(OLDEST_IN_FOLDER[agent], version)
 
-export function runProblem({ agent, version, cwd, grants }) {
+export function runProblem({ agent, version, cwd, grants, chat = false }) {
   const { name } = AGENTS[agent]
+  if (chat && agent !== 'claude') return `${name} can't answer a chat without reading files on this computer. Choose Claude Code, then send it again.`
   if (tooOld(agent, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${OLDEST_IN_FOLDER[agent]} or newer on this computer.`.replace('  ', ' ')
   if (agent !== 'claude') return null
   const { unheld, added } = grants ?? personalGrants()

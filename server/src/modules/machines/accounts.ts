@@ -15,7 +15,7 @@ type Detected = DetectedAccount & { agent: 'claude' | 'codex' }
 type SignIn = Pick<DetectedAccount, 'method' | 'fingerprint' | 'mark' | 'address'>
 type Choice = 'on' | 'off' | 'asks'
 
-export type AccountNow = { machine: MachineId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
+export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
 export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent'] }
 
 export const UNREAD = 'unread'
@@ -132,10 +132,11 @@ type Row = {
   shown: Shown | null
   shown_rev: number
   last_seen_at: Date | null
+  owner: AccountId
 }
 type Shown = Omit<AgentAccount, 'id'>
 
-const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at
+const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner
   from machines_accounts a join machines_computers c on c.id = a.machine_id and c.revoked_at is null`
 
 const same = (a: Shown | null, b: Shown) =>
@@ -321,7 +322,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const facts = row?.connected ?? row?.detected
       if (!row || !facts) return null
       const state = stateOf(row)
-      return { machine: row.machine_id, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state, refusal: REFUSALS[state], expiresAt: row.detected?.expiresAt ?? null }
+      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state, refusal: REFUSALS[state], expiresAt: row.detected?.expiresAt ?? null }
     },
   }
 }

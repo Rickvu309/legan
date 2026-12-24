@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
+import { readCalls } from '../verify/core/call-log.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const serverDir = join(root, 'server')
@@ -159,7 +160,7 @@ export function serverProcess({ root: codeRoot = root, work, databaseUrl, port, 
 }
 
 export function mailbox(file) {
-  const all = () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : [])
+  const all = () => readCalls(file)
   return {
     all,
     to: address => all().filter(m => JSON.stringify(m.body.to ?? '').toLowerCase().includes(address.toLowerCase())),
@@ -173,6 +174,4 @@ export function agentCommand(work, realClaude) {
   return { path, calls: join(work, 'agent-calls.jsonl'), realClaude }
 }
 
-export function agentCalls(file) {
-  return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
-}
+export { readCalls as agentCalls }

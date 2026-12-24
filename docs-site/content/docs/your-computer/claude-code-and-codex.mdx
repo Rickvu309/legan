@@ -63,6 +63,8 @@ Legan starts the agent inside the task's own folder on your computer, `.legan/ta
 - **Claude Code** gets tools to read, write and search files, to search the web and open web pages, and to keep a to-do list. It gets no shell, so it cannot run commands, and no other tools or MCP servers.
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read the programs installed on your computer, such as Python, but no other files of yours. It gets no connected services, plugins or MCP servers from your own Codex settings.
 
+When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one arrives by email or Telegram, Legan gives it to Claude Code; in the app, choose Claude Code for it.
+
 Codex also follows your own rules in `~/.codex/AGENTS.md`, if you have that file. Legan can't switch that file off, so a rule there can change what Codex writes. If your Codex settings name your own model provider, Codex still uses it.
 
 Before Legan gives Codex any work, it checks on your computer that the limits hold. If Codex is too old for them, or its safety sandbox can't start, the work doesn't start and Legan tells you what to do.

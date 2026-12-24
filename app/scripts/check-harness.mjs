@@ -404,7 +404,7 @@ const motionFindings = (() => {
         else if (!bodies.has(key)) bodies.set(key, name)
       }
     }
-    const SCROLL_OWNED = ['pages/assist/chat.tsx', 'pages/assist/SessionView.tsx', 'pages/assist/AgentPanel.tsx', 'pages/assist/work/SessionPage.tsx', 'pages/assist/work/ChatPage.tsx'].map(p => join(SRC, ...p.split('/')))
+    const SCROLL_OWNED = ['pages/assist/chat.tsx', 'pages/assist/kit/follow.tsx', 'pages/assist/SessionView.tsx', 'pages/assist/AgentPanel.tsx', 'pages/assist/work/SessionPage.tsx', 'pages/assist/work/ChatPage.tsx'].map(p => join(SRC, ...p.split('/')))
     for (const f of motionCode) {
       const code = stripJsComments(read(f))
       for (const found of code.matchAll(/(\.animate|\buseExit|\bexitGhost|\buseFlip)(?:<[^<>()]*>)?\(/g)) {

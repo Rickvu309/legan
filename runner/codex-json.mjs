@@ -73,7 +73,7 @@ export function createCodexParser({ cwd }) {
         return [{ type: 'done', text: clean(reply), tokens: { input: usage.input_tokens ?? 0, output: usage.output_tokens ?? 0 } }]
       }
       case 'turn.failed': return [{ type: 'failed', error: clean(message.error?.message || 'Codex stopped with an error.') }]
-      case 'error': return [{ type: 'failed', error: clean(message.message || 'Codex stopped with an error.') }]
+      case 'error': return [{ type: 'trouble', error: clean(message.message || 'Codex stopped with an error.') }]
       default: return []
     }
   }

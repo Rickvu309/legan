@@ -292,6 +292,26 @@ test('a run its computer’s runner restarted under says which computer restarte
   assert.equal((await s.runs.get(accountId, spec.id))?.error, 'Claude Code exited.')
 })
 
+test('a run stopped at the plan’s limit keeps the window and the reset time beside the program’s own words, and drops what makes no sense', async () => {
+  const s = await setup()
+  const resetsAt = '2030-01-01T05:00:00.000Z'
+  for (const [more, reason, limit] of [
+    [{ reason: 'plan_limit', limit: { window: 'five_hour', resetsAt } }, 'plan_limit', { window: 'five_hour', resetsAt }],
+    [{ reason: 'plan_limit' }, 'plan_limit', {}],
+    [{ reason: 'plan_limit', limit: { window: '../Five hour', resetsAt: 'soon', more: 'x' } }, 'plan_limit', {}],
+    [{ reason: 'plan_limit', limit: 'five_hour' }, 'plan_limit', {}],
+    [{ limit: { window: 'five_hour', resetsAt } }, null, null],
+  ] as const) {
+    const { accountId, token, spec } = await claimedRun(s)
+    await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'failed', error: 'Usage limit reached.', ...more }])
+    const run = await s.runs.get(accountId, spec.id)
+    assert.deepEqual([run?.state, run?.error, run?.reason, run?.limit], ['failed', 'Usage limit reached.', reason, limit])
+    const session = await s.records.get(accountId, 'agentSessions', run?.sessionId ?? '')
+    const [shown] = (session?.data?.['runs'] ?? []) as { limit?: unknown }[]
+    assert.deepEqual(shown?.limit, limit ?? undefined)
+  }
+})
+
 test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
@@ -393,7 +413,7 @@ test('a requeued run whose computer comes back with the finished work takes the 
   assert.equal((await s.runs.get(accountId, run.id))?.state, 'queued')
   assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Xong.', files: [fileId] }])).status, 200)
   const done = await s.runs.get(accountId, run.id)
-  assert.deepEqual([done?.state, done?.text, done?.files.map(f => f.path)], ['done', 'Xong.', ['report.md']])
+  assert.deepEqual([done?.state, done?.text, done?.files.map(f => f.path)], ['done', 'Xong.\n\nLegan did not use the web, because this chat includes a file or text from someone else.', ['report.md']])
 })
 
 test('the run record says a claimed run is unconfirmed until its computer’s first report, and only a report with something to show updates the session, once', async () => {
@@ -1589,7 +1609,7 @@ test('the prompt rules provider learns the run id before the run is saved, and t
     return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md', sha256: 'f'.repeat(64), size: 1 }] } : null
   })
   const run = await s.start(accountId, { requestId: 'req-rules', sessionId: 'ses-rules', issueId: 'MKT-1', message: 'Write it' })
-  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, projectId: null, sources: [], factory: null, hasSources: false, message: 'Write it' }])
+  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, projectId: null, sources: [], factory: null, tool: null, hasSources: false, message: 'Write it' }])
   const [spec] = await s.claim(token)
   assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId, i.sha256, i.size]), [['report.md', doc.id, doc.sha256, doc.size]])
   const head = spec?.prompt.split('---')[0] ?? ''
@@ -1599,6 +1619,34 @@ test('the prompt rules provider learns the run id before the run is saved, and t
   const [other] = await s.claim(token, [spec?.id ?? ''])
   assert.equal(other?.id, plain.id)
   assert.deepEqual(other?.inputs, [])
+})
+
+test('with no check registered every tool is refused; a check that refuses leaves no run, and one that passes keeps the tool on it', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const start = () => s.start(accountId, { tool: { id: 'client-memo' } })
+  await assert.rejects(start(), { status: 422, code: 'tool_unknown' })
+  s.runs.checkTool(async () => { throw new Error('refused') })
+  await assert.rejects(start(), /refused/)
+  assert.equal((await s.platform.db.query('select id from runs_runs')).rows.length, 0)
+  s.runs.checkTool(async () => {})
+  assert.deepEqual((await start()).tool, { id: 'client-memo' })
+})
+
+test('a chat, one that began earlier and a Factory chat refuse a tool, whose rules they would never get', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  await s.poll(token, [], [CLAUDE], { version: '1.0.0' })
+  s.runs.checkTool(async () => {})
+  const tool = { id: 'client-memo' }
+  const refused = { status: 422, code: 'chat_takes_no_tool' }
+  await assert.rejects(s.start(accountId, { sessionId: 'ses-bot', mode: 'chat', tool }), refused)
+  await assert.rejects(s.start(accountId, { sessionId: 'ses-factory', factory: { record: null }, tool }), refused)
+  assert.equal((await s.platform.db.query('select id from runs_runs')).rows.length, 0)
+  const turn = await s.start(accountId, { sessionId: 'ses-bot', mode: 'chat' })
+  await assert.rejects(s.start(accountId, { sessionId: 'ses-bot', tool }), refused)
+  assert.deepEqual((await s.platform.db.query('select id from runs_runs')).rows, [{ id: turn.id }])
 })
 
 test('check rules are handed to a runner that holds the run, and they are not stored on it', async () => {
