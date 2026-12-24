@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkTargets } from '../../../../../shared/index.ts'
+import type { WorkTargets } from '../../../shared/index.ts'
 import { createAsks } from './asks.ts'
 
 const answer = (repository: string | null): WorkTargets => ({ repository, computers: [], accounts: {} })
@@ -8,7 +8,7 @@ const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
 test('two readers of one repository ask once, and a change asks again and drops the older answer', async () => {
   const sent: Array<(value: WorkTargets) => void> = []
-  const asks = createAsks(() => new Promise(resolve => sent.push(resolve)))
+  const asks = createAsks<string, WorkTargets>(() => new Promise(resolve => sent.push(resolve)))
   asks.open('app')
   asks.open('app')
   asks.ask('app', 'one')
@@ -26,7 +26,7 @@ test('two readers of one repository ask once, and a change asks again and drops 
 
 test('a failure is said until a retry answers, and nothing is kept once the last reader leaves', async () => {
   let fail = true
-  const asks = createAsks(async repository => {
+  const asks = createAsks(async (repository: string) => {
     if (fail) throw new Error('offline')
     return answer(repository)
   })

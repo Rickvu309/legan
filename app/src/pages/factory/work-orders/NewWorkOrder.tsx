@@ -52,7 +52,7 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
     kind: 'workOrder', project, carried, close,
     extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
     chosen: given(links),
-    send: (input, { blueprint, criteria, repository, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), criteria, repository }),
+    send: (input, { blueprint, criteria, repository, target, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), criteria, repository, ...(target && { target }) }),
   })
   const { draft: { project: here, extra }, setExtra, preset } = form
   const revisions = useStore(s => s.factoryRevisions) ?? NONE

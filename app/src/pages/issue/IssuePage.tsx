@@ -147,7 +147,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const runTarget = useRunTarget()
+  const runTarget = useRunTarget(session?.id)
   const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session })
   const { agent: buildAgent, model: buildModel } = buildChoice
   const pickBuild = (agent: AgentId, model: string) => {

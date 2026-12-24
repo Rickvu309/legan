@@ -7,7 +7,7 @@ import { agentDocument, agentIssue, canAssign } from './access.ts'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.ts'
 import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
-import { agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.ts'
+import { agentChoice, startComputer } from '../../lib/agent/computer.ts'
 import { clock, updateInbox } from './runs.ts'
 import { nowIso } from '../../lib/feed.ts'
 import { api, flushDocument, newRequestId, remote } from '../../lib/remote/index.ts'
@@ -223,11 +223,9 @@ async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Pro
 
 const titleOf = promptTitle
 
-export const workComputer = (state: Pick<AppState, 'computer' | 'computers'> = getState()) => chosenComputer(state.computer, computersOf(state).list)
-
 export function canStartWork(): boolean {
   if (available('localRunner')) return true
-  const computer = workComputer()
+  const computer = startComputer(getState())
   if (computer?.status === 'online') return true
   toast(computer ? `“${computer.name}” is offline. Turn it on, or add another computer.` : 'Connect a computer so Legan can do this work.', {
     tone: 'error', replaceKey: 'need-computer', action: 'Add computer', onAction: () => actions.addComputer?.(),
@@ -580,7 +578,7 @@ tend()
 
 function startRemote({ issue, ask, project, document, agent, model, touched, sources, files, factory }: RemoteStart): string | null {
   const s = getState()
-  const computer = workComputer(s)
+  const computer = startComputer(s)
   if (computer?.status !== 'online') return null
   const existing = issue && sessionOfIssue(s, issue.id)
   if (existing) {
@@ -590,7 +588,7 @@ function startRemote({ issue, ask, project, document, agent, model, touched, sou
   }
   const id = uid('ses')
   const title = issue ? issue.title : titleOf(ask)
-  const pick = startPick(s, touched, computer.id)
+  const pick = startPick(touched)
   const input: StartInput = {
     requestId: newRequestId(), sessionId: id, issueId: issue?.id ?? null, documentId: document ?? null,
     projectId: issue ? issue.project ?? null : project ?? null, title, message: ask ?? null,
@@ -620,11 +618,11 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const s = getState()
   const record = run && s.agentRuns?.find(r => r.id === run.id)
   const ranOn = record?.machine
-  const computer = computersOf(s).list.find(c => c.id === ranOn && c.status === 'online') ?? workComputer(s)
+  const computer = startComputer(s, ranOn)
   if (!text && !session.issue && !documentId) return false
   if (computer?.status !== 'online') return canStartWork()
   const ran = run ? { agent: run.agent, asked: record?.requestedModel ?? run.model ?? null, source: record?.choice?.source ?? null } : null
-  const input = followUpInput({ session, run, pick: followUpPick(s, { ran, sessionModel: session.model, machine: computer.id }), requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, machineId: computer.id, sources: added.sources, files: added.files as Parameters<typeof followUpInput>[0]['files'], factory: added.factory })
+  const input = followUpInput({ session, run, pick: followUpPick(ran, session.model), requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, machineId: computer.id, sources: added.sources, files: added.files as Parameters<typeof followUpInput>[0]['files'], factory: added.factory })
   const files = (added.files ?? []) as SentFile[]
   const carried = { documentId, sources: added.sources, files: files.map(({ fileId, name }) => ({ fileId, ...(name && { name }) })) }
   if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start(input), trip)().catch(async (error: Failure) => { throw await namingFiles(error, files, sendAgain) }))

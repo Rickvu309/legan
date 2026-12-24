@@ -1,16 +1,10 @@
-import { useStore } from '../../lib/store.ts'
-import { modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
-
-type Computer = Parameters<typeof workTarget>[0]
+import { modelOf, modelsOf } from '../../lib/agent/computer.ts'
+import { useWorkTarget } from '../../lib/agent/workTarget.ts'
 
 type AgentId = Parameters<typeof modelOf>[1]
 
-const NO_COMPUTER = {} as Computer
-
-export function useRunTarget() {
-  const computer = useStore(s => s.computer) ?? NO_COMPUTER
-  const listed = useStore(s => s.computers)
-  const { chosen, target, agentIds } = workTarget(computer, listed)
+export function useRunTarget(sessionId: string | null | undefined) {
+  const { chosen, target, agentIds } = useWorkTarget({ kind: 'chat', sessionId })
   return {
     name: chosen?.name ?? null,
     agentIds,

@@ -31,8 +31,8 @@ const NEVER_WAITS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
 
 const holds = (place: SourcePlace, key: string): boolean => place.source === key || place.own === key
 
-function sourceFor({ agent, prefer }: Bound, { places, home }: RuleFacts): string | null {
-  const own = places.filter(place => place.agent === agent)
+function sourceFor({ agent, prefer, only }: Bound, { places, home }: RuleFacts): string | null {
+  const own = places.filter(place => place.agent === agent && (only === null || place.machine === only))
   return (own.find(place => place.machine === prefer) ?? own.find(place => place.machine === home) ?? own.find(place => place.state === 'ready') ?? own[0])?.source ?? null
 }
 
@@ -80,6 +80,16 @@ export function placeFor(asked: Bound, facts: RuleFacts): Placed {
   return { source: known, label, machine: chosen.machine, lender: null, because, waits: null }
 }
 
+function picked({ earlier, setting }: RuleAsk, pick: SourcePick, { places }: RuleFacts): { source: string | null; agent: AgentId | null } {
+  if (pick.source) {
+    const place = places.find(p => holds(p, pick.source ?? ''))
+    return { source: place?.source ?? null, agent: place?.agent ?? null }
+  }
+  const usual = [earlier, setting].find(one => one?.agent === pick.agent)?.source ?? null
+  const place = places.find(p => usual !== null && holds(p, usual) && (!pick.machine || p.machine === pick.machine))
+  return { source: place?.source ?? null, agent: pick.agent ?? null }
+}
+
 export function decide(ask: RuleAsk, facts: RuleFacts): Decision {
   const { kind, pick, earlier, setting } = ask
   if (NO_AI.has(kind)) {
@@ -93,12 +103,12 @@ export function decide(ask: RuleAsk, facts: RuleFacts): Decision {
   let model: string | null
   let reason: SourceReason
   if (pick) {
-    const place = facts.places.find(p => holds(p, pick.source))
-    if (!place) return { refused: 'source_unknown', waits: null }
-    const there = !pick.machine || facts.places.some(p => p.source === place.source && p.machine === pick.machine)
-    const lent = !there && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
+    const { source, agent } = picked(ask, pick, facts)
+    if (!agent) return { refused: 'source_unknown', waits: null }
+    const there = !pick.machine || facts.places.some(p => p.machine === pick.machine && (source === null ? p.agent === agent : p.source === source))
+    const lent = !there && source !== null && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
     if (!there && !lent) return { refused: 'machine_unknown', waits: null }
-    bound = { agent: place.agent, source: place.source, only: pick.machine ?? null, prefer: earlier?.machine ?? null, repository, lent }
+    bound = { agent, source, only: pick.machine ?? null, prefer: earlier?.machine ?? null, repository, lent }
     model = pick.model ?? null
     reason = 'picked'
   } else if (earlier && !(claudeOnly && earlier.agent !== 'claude')) {
