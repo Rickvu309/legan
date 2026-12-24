@@ -63,7 +63,7 @@ export function createLeft({ platform, requireAccount }: PartContext): Part {
       const { rows } = await tx.query<SignIn>("select id, version, agent, detected as facts from machines_accounts where machine_id = $1 and choice <> 'off' and detected is not null", [machineId])
       const now = clock.now().getTime()
       const windows = left.flatMap(({ agent, window, used, resetsAt, agoMs }) => {
-        const signIn = rows.find(row => row.agent === agent && ON_A_PLAN.has(row.facts.method))
+        const signIn = rows.find(row => row.agent === agent && ON_A_PLAN.has(row.facts.method) && row.facts.mark)
         return signIn ? [{ sign_in_id: signIn.id, source: keyOf(signIn), window_name: window, used, resets_at: resetsAt, reported_at: new Date(now - agoMs) }] : []
       })
       if (!windows.length) return

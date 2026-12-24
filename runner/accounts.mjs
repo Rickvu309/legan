@@ -214,16 +214,18 @@ export function savedSharedKey(home) {
 const renewed = (before, after) => after !== null && Date.parse(after) > Date.parse(before ?? 0)
 const sameSignIn = (a, b) => a.method === b.method && a.fingerprint === b.fingerprint && a.address?.host === b.address?.host && !renewed(a.expiresAt, b.expiresAt)
 
-const stillKnown = (kept, marked) => !kept?.cleared && (kept?.named ?? 0) === marked
+const stillKnown = (kept, marked) => !kept?.cleared && !kept?.forgot && (kept?.named ?? 0) === marked
 
 export function follow(kept, seen, marked) {
   if (seen.state === 'unclear') return kept
   const refused = kept?.refusedAt && Date.parse(kept.refusedAt) >= marked
-  if (seen.state === 'out') return refused ? { ...kept, cleared: true } : { cleared: true }
+  if (seen.state === 'out') return refused ? { ...kept, cleared: true } : { forgot: true }
   const known = seen.methodOnly && stillKnown(kept, marked) && kept?.account?.method === seen.account.method
   const account = known ? kept.account : seen.account
   const named = names(seen) ? marked : kept?.named
-  return { ...(refused && !kept.cleared && sameSignIn(kept.account, account) ? kept : { account }), ...(named && { named }), ...(kept?.cleared && !names(seen) && { cleared: true }) }
+  const forgot = (kept?.cleared || kept?.forgot) && !names(seen)
+  const stays = refused && !kept.cleared && sameSignIn(kept.account, account)
+  return { ...(stays ? { account: kept.account, refusedAt: kept.refusedAt } : { account }), ...(named && { named }), ...(forgot && { forgot }) }
 }
 
 const pastDate = ({ expiresAt }) => expiresAt !== null && Date.parse(expiresAt) <= Date.now()
@@ -274,7 +276,7 @@ export function keyDiffers(agent, method, line) {
 export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, clock = Date.now }) {
   let key = savedSharedKey(home)
   let askedKey = 0
-  let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.cleared === true)))
+  let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.forgot === true)))
   if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, k.account ? { ...k, account: { ...k.account, mark: null } } : k]))
   let marked = markedAt(home)
   let checking = null
@@ -333,7 +335,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     const began = kept
     const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
-    for (const [agent, { limits }] of found) if (limits) used(agent, limits)
+    for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
   }
 
   function check() {
@@ -376,7 +378,8 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {
-        if (now?.refusedAt && !now.cleared) keep({ [agent]: { account: now.account, ...(now.named && { named: now.named }) } })
+        const { refusedAt, ...accepted } = now ?? {}
+        if (refusedAt && !now.cleared) keep({ [agent]: accepted })
         return null
       }
       if (!signInRefused(agent, error)) return null
