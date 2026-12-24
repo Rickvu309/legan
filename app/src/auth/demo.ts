@@ -58,6 +58,7 @@ export function createDemoBackend({ wait = DEMO_WAIT, newCode = () => String(100
     return ok(200, answer())
   }
 
+  const opens = (token: string): boolean => token === 'demo-' + state.token && state.code !== null && !state.expired
   const pause = (): Promise<void> => new Promise(done => setTimeout(done, wait))
   const auth: SignInAuth = {
     async session() {
@@ -70,9 +71,13 @@ export function createDemoBackend({ wait = DEMO_WAIT, newCode = () => String(100
       change({ email: email.toLowerCase(), code: newCode(), used, expired: false, token: state.token + 1 })
       return ok(204, null)
     },
+    async openLink(token) {
+      await pause()
+      return opens(token) ? ok(200, { email: state.email }) : refuse(400, 'auth_code_invalid')
+    },
     async verify(proof) {
       await pause()
-      if (proof.token) return proof.token === 'demo-' + state.token && state.code && !state.expired ? signIn() : refuse(400, 'auth_code_invalid')
+      if (proof.token) return opens(proof.token) ? signIn() : refuse(400, 'auth_code_invalid')
       return proof.code === state.code && !state.expired && proof.email === state.email ? signIn() : refuse(400, 'auth_code_invalid')
     },
     async workspace(details) {

@@ -26,12 +26,14 @@ test('each step sends the request the server expects', async () => {
   const auth = createAuthApi({ fetch })
   await auth.session()
   await auth.start('a@b.co')
+  await auth.openLink('t')
   await auth.verify({ token: 't' })
   await auth.verify({ email: 'a@b.co', code: '123456' })
   await auth.workspace({ name: 'Kestrel Co' })
   assert.deepEqual(calls.map(c => [c.method, c.url, c.body]), [
     ['GET', '/api/auth/session', undefined],
     ['POST', '/api/auth/start', '{"email":"a@b.co"}'],
+    ['POST', '/api/auth/link', '{"token":"t"}'],
     ['POST', '/api/auth/verify', '{"token":"t"}'],
     ['POST', '/api/auth/verify', '{"email":"a@b.co","code":"123456"}'],
     ['POST', '/api/auth/workspace', '{"name":"Kestrel Co"}'],

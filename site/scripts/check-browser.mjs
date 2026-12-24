@@ -343,6 +343,7 @@ async function startBackend() {
       if (body.email === 'down@example.com') return refuse(res, 503, 'mail_failed')
       return json(res, 204, null)
     }
+    if (req.url === '/api/auth/link') return body.token === 'good-token' ? json(res, 200, { email: 'link@example.com' }) : refuse(res, 400, 'auth_code_invalid')
     if (req.url === '/api/auth/verify') {
       if (body.token === 'good-token') return signedIn('link@example.com')
       if (body.code === '123456') return signedIn(body.email.toLowerCase())
@@ -585,6 +586,7 @@ async function checkSignIn() {
 
   await cdp.open(origin + '/', { width: 390, height: 900 })
   await cdp.open(origin + '/login#token=good-token', { width: 390, height: 900 })
+  await pressLink('/login#token')
   await until('/login#token', visible('workspace'))
   if (await cdp.evaluate('location.hash')) fail('/login#token', 'the token stays in the address')
   await cdp.open(origin + '/', { width: 390, height: 900 })
@@ -628,6 +630,13 @@ async function expectFocus(where, expected) {
     at = await focused()
   }
   if (at !== expected) fail(where, `focus is on ${at}, expected ${expected}`)
+}
+
+async function pressLink(where) {
+  await until(where, visible('link') + ` && ${text('link-email')} === 'link@example.com'`)
+  const session = await cdp.evaluate(`fetch('/api/auth/session').then(r => r.status)`)
+  if (session !== 401) fail(where, `opening the link answered ${session} for the session before the press`)
+  await cdp.evaluate(`document.getElementById('link-log-in').click()`)
 }
 
 async function checkKeyboard() {
@@ -797,7 +806,7 @@ async function checkMove() {
 
     let where = 'an old page address'
     await visit(oldOrigin + page)
-    await endsAt(where, `${taskOrigin}/login?next=${encodeURIComponent(page)}`)
+    await endsAt(where, `${taskOrigin}/login?next=${encodeURIComponent(page.split('#')[0])}`)
     await signInAt('signing in at the new address', taskOrigin, email, slug)
 
     where = 'another website'
@@ -861,6 +870,7 @@ async function checkMove() {
     move.TASK_MOVE = 'on'
     await visit(`${origin}/`)
     await visit(`${oldOrigin}/login#token=good-token`)
+    await pressLink(where)
     await until(where, `location.origin === ${JSON.stringify(taskOrigin)} && ${visible('workspace')}`)
   } finally {
     move = {}
