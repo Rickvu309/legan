@@ -16,7 +16,8 @@ const networkSchema: z.ZodType<NetworkFacts> = z.object({
   blocksIncoming: z.boolean().nullable().catch(null),
   mark: z.string().regex(/^[0-9a-f]{64}$/).nullable().catch(null),
   sharing: z.boolean(),
-})
+  addresses: z.array(z.object({ id: z.string().regex(/^[a-z0-9_-]{4,40}$/i), on: z.enum(['this', 'device', 'none', 'unknown', 'network']), open: z.boolean().nullable() })).max(20).optional().catch(undefined),
+}).transform(({ addresses, ...facts }) => ({ ...facts, ...(addresses?.length && { addresses }) }))
 
 export function readableNetwork(value: unknown): NetworkFacts | null {
   const read = networkSchema.safeParse(value)

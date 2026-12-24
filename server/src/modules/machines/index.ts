@@ -6,6 +6,7 @@ import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
+import { createAddressing, type AddressAsk } from './addresses.ts'
 import { hubTargetFor, targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
@@ -45,7 +46,7 @@ export type RunSpec = {
   hub?: { join: string; name: string; kind: WorkKind }
 }
 
-export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' }
+export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' } | AddressAsk
 
 export type PollRequest = {
   machineId: MachineId
@@ -136,7 +137,8 @@ export const machines: Module<MachinesHandle> = {
     const permits = createGrants(context, signIns.now)
     const hubs = createHubs(context)
     const hubPlaces = createHubPlaces(hubs.open)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, ownSources.part, permits.part, createNetworks(context, hubs.open)]
+    const addressing = createAddressing(context)
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, ownSources.part, permits.part, createNetworks(context, hubs.open), addressing.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep())
     const store = createStore(
       platform,
@@ -255,7 +257,14 @@ export const machines: Module<MachinesHandle> = {
       }
       const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
       const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...hub.news() })
-      const waiting = wait()
+      const asks = async (): Promise<RunnerCommand[]> => {
+        if (!looks.signal.aborted || revoked.signal.aborted || left.signal.aborted || c.req.raw.signal.aborted) return []
+        return addressing.asks(machineId).catch((error: unknown) => {
+          platform.log.warn('machines.asks_failed', { machineId, error })
+          return []
+        })
+      }
+      const waiting = wait().then(async commands => [...commands, ...(await asks())])
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
       c.header(POLL_BEAT_HEADER, String(beatMs))

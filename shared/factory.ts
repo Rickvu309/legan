@@ -373,7 +373,16 @@ export type NetworkFacts = {
   blocksIncoming: boolean | null
   mark: string | null
   sharing: boolean
+  addresses?: AddressPlace[]
 }
+
+export type AddressPlace = { id: string; on: 'this' | 'device' | 'none' | 'unknown' | 'network'; open: boolean | null }
+
+export type AddressCheck = { state: 'checking' | 'answers' | 'fails' | 'late'; text: string; at: string | null }
+
+export type AddressState = { source: string; text: string | null; warning: string | null; mayCheck: boolean; check: AddressCheck | null }
+
+export type AddressStates = { addresses: AddressState[] }
 
 export type OtherReason =
   | 'not_open' | 'windows' | 'offline' | 'paused' | 'runner_outdated' | 'not_reported'

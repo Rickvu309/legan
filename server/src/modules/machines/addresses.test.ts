@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { AddressPlace, AddressStates } from '../../../../shared/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { checkOf, placeText, type CheckResult } from './addresses.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type RunnerCommand } from './index.ts'
+import { readableNetwork } from './network.ts'
+
+const NOW = new Date('2026-12-25T12:00:00.000Z')
+const HOST = 'attic.kestrel-net.ts.net:8000'
+const FACTS = { tailscale: 'running', keyExpiresAt: null, blocksIncoming: false, mark: null, sharing: false }
+const SOURCE = { id: 'src-one', agent: 'claude', name: 'Attic model', kind: 'key', host: HOST, model: null, rev: 1, problem: null }
+const AT: AddressPlace = { id: 'src-one', on: 'device', open: null }
+
+const says = (on: AddressPlace['on'], host = HOST) => placeText({ on }, host, 'Laptop')
+
+test('an address says which device it is on, by the name in the address only', () => {
+  assert.equal(says('this'), 'It’s on Laptop.')
+  assert.equal(says('device'), 'It’s on attic, a device of yours in Tailscale.')
+  for (const bare of ['100.64.1.3:8000', '100.64.1.3', '[fd7a:115c:a1e0::3]:8000']) assert.equal(says('device', bare), 'It’s on another device of yours in Tailscale.')
+  assert.equal(says('none'), 'It’s on none of your own devices in Tailscale.')
+  assert.match(says('unknown'), /^Legan can’t read Tailscale on Laptop/)
+  assert.equal(says('network'), 'It’s on your own network.')
+})
+
+test('each step that fails has its own sentence, and a check of an earlier address says nothing', () => {
+  const row = { host: HOST, name: 'Laptop', rev: 2, check_rev: 2, asked_at: NOW, result: null as CheckResult | null, checked_at: null as Date | null }
+  const done = (result: CheckResult) => checkOf({ ...row, result, checked_at: NOW }, NOW)
+  const results: CheckResult[] = ['answers', 'name', 'connection', 'certificate', 'silent', 'missing']
+  assert.equal(new Set(results.map(result => done(result)?.text)).size, results.length)
+  assert.deepEqual(results.map(result => done(result)?.state), ['answers', 'fails', 'fails', 'fails', 'fails', 'fails'])
+  assert.match(done('name')?.text ?? '', /can’t find the name/)
+  assert.match(done('connection')?.text ?? '', /can’t connect/)
+  assert.match(done('certificate')?.text ?? '', /certificate isn’t valid/)
+  assert.match(done('answers')?.text ?? '', /sent it no key/)
+  assert.equal(checkOf(row, NOW)?.state, 'checking')
+  assert.equal(checkOf(row, new Date(NOW.getTime() + 60_000))?.state, 'late')
+  assert.equal(checkOf({ ...row, check_rev: 1, result: 'answers' }, NOW), null)
+  assert.equal(checkOf({ ...row, asked_at: null, check_rev: null }, NOW), null)
+})
+
+test('an odd report of a place costs only the places, and an empty one is none', () => {
+  assert.deepEqual(readableNetwork({ ...FACTS, addresses: [AT] }), { ...FACTS, addresses: [AT] })
+  for (const odd of [[], 'x', [{ ...AT, on: 'attic' }], [{ ...AT, id: 'a name with spaces' }]]) assert.deepEqual(readableNetwork({ ...FACTS, addresses: odd }), FACTS)
+  assert.ok(!JSON.stringify(readableNetwork({ ...FACTS, addresses: [{ ...AT, name: 'attic' }] })).includes('attic'))
+})
+
+async function setup(t: TestContext) {
+  const { app, platform } = await testApp([identity, workspace, machines], { ownSources: true })
+  t.after(() => platform.close())
+  setPollHold(platform, 0)
+  const person = await testSignIn(app, platform)
+  const call = (method: string, path: string, headers: Record<string, string>, body?: unknown) => app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body !== undefined && { body: JSON.stringify(body) }) })
+  const pair = async (name: string) => {
+    const { code } = (await (await call('POST', '/machines/pairing', person.headers)).json()) as { code: string }
+    const { token, machineId } = (await (await call('POST', '/runner/pair', {}, { code, name, os: 'Linux' })).json()) as { token: string; machineId: string }
+    return { machineId, headers: { authorization: `Bearer ${token}` } }
+  }
+  const laptop = await pair('Laptop')
+  const poll = async (on = laptop, { sources = [SOURCE] as unknown[], addresses = [AT] as unknown[] } = {}) => {
+    const res = await call('POST', '/runner/poll', on.headers, { agents: [], running: [], version: LATEST_RUNNER_VERSION, sources, network: { ...FACTS, addresses } })
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(command => (command.type === 'check' ? [command] : []))
+  }
+  const read = async (headers = person.headers) => ((await (await call('GET', `/machines/${laptop.machineId}/addresses`, headers)).json()) as AddressStates).addresses
+  const press = async (source: string, headers = person.headers) => (await call('POST', `/machines/${laptop.machineId}/sources/${source}/check`, headers)).status
+  const tell = async (check: string, result: string, on = laptop) => (await call('POST', '/runner/checks', on.headers, { check, result })).status
+  return { app, platform, person, laptop, pair, poll, read, press, tell }
+}
+
+test('a check goes to the computer only after the press, once, and names no address', async t => {
+  const s = await setup(t)
+  assert.deepEqual(await s.poll(), [])
+  const [shown] = await s.read()
+  assert.ok(shown)
+  assert.deepEqual(shown, { source: shown.source, text: 'It’s on attic, a device of yours in Tailscale.', warning: null, mayCheck: true, check: null })
+  assert.deepEqual(await s.poll(), [])
+  assert.equal(await s.press(shown.source), 202)
+  assert.equal(await s.press(shown.source), 202)
+  assert.equal((await s.read())[0]?.check?.state, 'checking')
+  const [ask, ...more] = await s.poll()
+  assert.ok(ask)
+  assert.deepEqual([more, ask], [[], { type: 'check', check: ask.check, source: 'src-one' }])
+  assert.deepEqual(await s.poll(), [])
+  assert.equal(await s.tell(ask.check, 'https://attic.kestrel-net.ts.net'), 400)
+  const desktop = await s.pair('Desktop')
+  assert.equal(await s.tell(ask.check, 'name', desktop), 204)
+  assert.equal((await s.read())[0]?.check?.state, 'checking')
+  assert.equal(await s.tell(ask.check, 'certificate'), 204)
+  assert.equal(await s.tell(ask.check, 'answers'), 204)
+  assert.match((await s.read())[0]?.check?.text ?? '', /certificate isn’t valid/)
+  assert.equal(await s.press(shown.source), 202)
+  const [second] = await s.poll()
+  assert.ok(second && second.check !== ask.check)
+  await s.poll(s.laptop, { sources: [{ ...SOURCE, rev: 2 }] })
+  assert.equal((await s.read())[0]?.check, null)
+})
+
+test('a warning shows for an address that Funnel opens, and an address on the internet has no line and no check', async t => {
+  const s = await setup(t)
+  await s.poll(s.laptop, { addresses: [{ ...AT, on: 'this', open: true }] })
+  const [open] = await s.read()
+  assert.deepEqual([open?.text, open?.warning], ['It’s on Laptop.', 'This address is open to the whole internet. If you don’t want that, turn off Funnel for it in Tailscale.'])
+  await s.poll(s.laptop, { sources: [{ ...SOURCE, kind: 'local', host: 'localhost:11434' }], addresses: [{ ...AT, on: 'this', open: true }] })
+  const [local] = await s.read()
+  assert.deepEqual([local?.text, local?.warning, local?.mayCheck], [null, open?.warning, true])
+  await s.poll(s.laptop, { addresses: [] })
+  assert.deepEqual(await s.read(), [])
+  assert.equal(await s.press(open?.source ?? ''), 409)
+})
+
+test('only the owner sees and checks an address, an offline computer checks nothing, and a check goes with the address', async t => {
+  const s = await setup(t)
+  await s.poll()
+  const source = (await s.read())[0]?.source ?? ''
+  const stranger = await testSignIn(s.app, s.platform)
+  assert.deepEqual(await s.read(stranger.headers), [])
+  assert.equal(await s.press(source, stranger.headers), 404)
+  assert.equal(await s.press(source), 202)
+  s.platform.clock.advance(60_000)
+  assert.deepEqual(await s.poll(), [])
+  assert.equal((await s.read())[0]?.check?.state, 'late')
+  s.platform.clock.advance(60_000)
+  assert.equal((await s.read())[0]?.mayCheck, false)
+  assert.equal(await s.press(source), 409)
+  await s.app.request(`/api/machines/${s.laptop.machineId}`, { method: 'DELETE', headers: s.person.headers })
+  assert.equal((await s.platform.db.query('select 1 from machines_address_checks')).rowCount, 0)
+})

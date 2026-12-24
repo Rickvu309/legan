@@ -117,6 +117,12 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return send(res, 200, grants.answer(asked))
     }
 
+    if (route === 'POST /api/runner/checks') {
+      machine.checks = [...(machine.checks ?? []), json()]
+      changed()
+      return res.writeHead(204).end()
+    }
+
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
       const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, network, hub: hubNow } = json()

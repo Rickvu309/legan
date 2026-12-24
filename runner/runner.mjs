@@ -69,7 +69,7 @@ export function createRunner({
   }
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
-  const around = watchNetwork({ home, network, everyMs: networkMs })
+  const around = watchNetwork({ home, network, tell: api.checked, everyMs: networkMs })
   let gitHub = null
   let probing = null
   let lookedAt = null
@@ -910,6 +910,7 @@ export function createRunner({
   function obey(command) {
     if (command?.type === 'run') claim(command)
     else if (command?.type === 'look') void lookNow({ answer: true })
+    else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
       if (run) dispatch(run, { type: 'stop', working: jobs.has(run) })

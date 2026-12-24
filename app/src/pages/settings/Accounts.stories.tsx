@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AiSource, Computer } from '../../../../shared/index.ts'
+import type { AddressState, AgentAccount, AiSource, Computer } from '../../../../shared/index.ts'
 import { OverlayHost } from '../../design-system/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, reset, update } from '../../lib/store.ts'
@@ -8,6 +8,7 @@ import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { frameReady, inFrame, pageParameters } from '../StoryPage.tsx'
 import { Page } from './kit.tsx'
 import { ComputerAccounts } from './accounts.tsx'
+import { addressCalls } from './addressCalls.ts'
 import './icons.ts'
 import './settings.css'
 
@@ -305,3 +306,73 @@ export const AddressesThatCannotWork: Story = {
     await waitFor(() => expect(turned).toHaveBeenCalledWith(STUDIO.id, 'asrc_local', true))
   },
 }
+
+const pressed = fn(async (_machine: string, _source: string) => {})
+const NAS: AiSource = { ...PAID, id: 'asrc_near', name: 'Attic model', host: 'attic.kestrel-net.ts.net' }
+const OPEN = 'This address is open to the whole internet. If you don’t want that, turn off Funnel for it in Tailscale.'
+const placed = (text: string, more: Partial<AddressState> = {}): AddressState => ({ source: NAS.id, text, warning: null, mayCheck: true, check: null, ...more })
+const MINE = 'It’s on attic, a device of yours in Tailscale.'
+const ANSWERS = 'A server answers Studio Mac at attic.kestrel-net.ts.net. Legan sent it no key, so it doesn’t know if yours works.'
+const checked = (text: string, state: 'fails' | 'answers' | 'late' = 'fails') => placed(MINE, { check: { state, text, at: state === 'late' ? null : STORY_NOW } })
+let answers: AddressState[] = []
+
+const withAddress = (title: string, first: AddressState, play: Story['play'], source: AiSource = NAS): Story => {
+  const story = shown([CLAUDE], {}, {}, [source])
+  return {
+    ...story,
+    name: title,
+    beforeEach: [...story.beforeEach, () => {
+      const before = { ...addressCalls }
+      answers = [first]
+      pressed.mockReset()
+      Object.assign(addressCalls, { read: async () => answers, check: pressed })
+      return () => { Object.assign(addressCalls, before) }
+    }],
+    play,
+  }
+}
+
+const says = (title: string, state: AddressState, ...texts: string[]) => withAddress(title, state, async ({ canvasElement }) => {
+  const row = rowOf(canvasElement, /^Attic model/)
+  for (const text of [state.text ?? '', ...texts].filter(Boolean)) await expect(await row.findByText(text, { exact: false })).toBeVisible()
+  if (state.mayCheck) await expect(row.getByRole('button', { name: 'Check the address of Attic model' })).toBeEnabled()
+  else await expect(row.queryByRole('button', { name: /^Check the address/ })).toBeNull()
+  await expect(pressed).not.toHaveBeenCalled()
+  await stacked(canvasElement)
+})
+const fails = (title: string, text: string) => says(title, checked(text), text, 'Checked just now.')
+
+export const AddressOnADevice: Story = says('An address on a device of the person', placed(MINE))
+export const AddressOnNoDevice: Story = says('An address on none of the person’s devices', placed('It’s on none of your own devices in Tailscale.'))
+export const AddressOpenToTheInternet: Story = says('An address that Funnel opens to the internet', placed('It’s on Studio Mac.', { warning: OPEN }), OPEN)
+export const AddressWhileOffline: Story = says('An address of a computer that is offline', placed(MINE, { mayCheck: false }))
+export const AddressNameFails: Story = fails('An address whose name is not found', 'Studio Mac can’t find the name attic.kestrel-net.ts.net. Check the address.')
+export const AddressConnectionFails: Story = fails('An address that takes no connection', 'Studio Mac finds attic.kestrel-net.ts.net but can’t connect. Check that the model server runs and that no firewall blocks it.')
+export const AddressCertificateFails: Story = fails('An address whose certificate is not valid', 'Studio Mac connects to attic.kestrel-net.ts.net, but its certificate isn’t valid there. Renew it, or use the name it was made for.')
+export const AddressSilent: Story = fails('An address where no web server answers', 'Studio Mac connects to attic.kestrel-net.ts.net, but no web server answers. Check that the port is the one of your model server.')
+
+export const AddressOfALocalModel: Story = withAddress('A local model says once where it runs, and can be checked', { ...placed(''), source: LOCAL.id, text: null, warning: OPEN }, async ({ canvasElement }) => {
+  const row = rowOf(canvasElement, /^Small model/)
+  await expect(await row.findByText(OPEN)).toBeVisible()
+  await expect(row.getAllByText(/on Studio Mac/)).toHaveLength(1)
+  await expect(row.getByRole('button', { name: 'Check the address of Small model' })).toBeEnabled()
+  answers = [{ ...answers[0]!, warning: null }]
+  window.dispatchEvent(new Event('focus'))
+  await waitFor(() => expect(row.queryByText(OPEN)).toBeNull())
+  await stacked(canvasElement)
+}, LOCAL)
+
+export const AddressChecked: Story = withAddress('An address is checked only after the press', placed(MINE), async ({ canvasElement }) => {
+  const row = rowOf(canvasElement, /^Attic model/)
+  const button = await row.findByRole('button', { name: 'Check the address of Attic model' })
+  await expect(pressed).not.toHaveBeenCalled()
+  pressed.mockImplementation(async () => { answers = [placed(MINE, { check: { state: 'checking', text: 'Studio Mac is checking it.', at: null } })] })
+  await userEvent.click(button)
+  await expect(pressed.mock.calls).toEqual([[STUDIO.id, NAS.id]])
+  await expect(await row.findByText('Studio Mac is checking it.')).toBeVisible()
+  await expect(button).toBeDisabled()
+  answers = [checked(ANSWERS, 'answers')]
+  await expect(await row.findByText(ANSWERS, { exact: false }, { timeout: 5000 })).toBeVisible()
+  await expect(button).toBeEnabled()
+  await expect(pressed).toHaveBeenCalledOnce()
+})
