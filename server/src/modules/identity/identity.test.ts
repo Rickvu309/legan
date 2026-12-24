@@ -370,6 +370,34 @@ test('an email whose answer comes after a newer one was sent opens nothing, and 
   assert.equal((await post(app, '/api/auth/verify', { email: to, code: newer.code })).status, 200)
 })
 
+test('an email whose answer comes after a newer one failed still opens its code', async t => {
+  const { app, platform } = await setup(t)
+  const to = 'slow@example.com'
+  const slow = holdMail(platform)
+  const starting = start(app, to)
+  await slow.reached
+  const older = lastMail(platform, to)
+  platform.clock.advance(MINUTE)
+  const failing = holdMail(platform)
+  const newer = start(app, to)
+  await failing.reached
+  failing.fail()
+  assert.equal((await newer).status, 503)
+  slow.answer()
+  assert.equal((await starting).status, 204)
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: older.code })).status, 200)
+})
+
+test('a clean-up that fails is logged, and the email is sent and its code works', async t => {
+  const { app, platform } = await setup(t)
+  const to = 'tidy@example.com'
+  await platform.db.query(`create function refuse_delete() returns trigger language plpgsql as $$ begin raise exception 'no delete'; end $$`)
+  await platform.db.query(`create trigger refuse_delete before delete on identity_sign_ins for each statement execute function refuse_delete()`)
+  assert.equal((await start(app, to)).status, 204)
+  assert.ok(platform.logs.some(line => line['event'] === 'identity.clean_up_failed'))
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: lastMail(platform, to).code })).status, 200)
+})
+
 test('two starts for one address at the same moment send one email, and its code works', async t => {
   const { app, platform } = await setup(t)
   const to = 'both@example.com'

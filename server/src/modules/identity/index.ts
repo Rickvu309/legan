@@ -279,7 +279,6 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       const body: ErrorBody = { error: { code: 'auth_rate_limited', message: `Too many sign-in emails. Try again in ${wait} seconds.` } }
       return c.json(body, 429, { 'retry-after': String(wait) })
     }
-    await cleanUp(now)
 
     try {
       await mail.send({ ...signInMail(address, code, `${c.get('pageOrigin')}/login?mail#token=${token}`), idempotencyKey: signInId })
@@ -289,6 +288,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     }
     await db.tx(tx => openSignIn(tx, address, signInId))
     log.info('identity.sign_in_sent', { signInId })
+    await cleanUp(now).catch(error => log.error('identity.clean_up_failed', { error }))
     return c.body(null, 204)
   }
 
