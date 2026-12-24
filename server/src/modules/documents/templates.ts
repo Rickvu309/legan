@@ -1,6 +1,8 @@
-import type { AccountId } from '../../platform/index.ts'
+import type { AccountId, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { ConvertError, writeReport } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
+import { parseDocumentBody } from './model.ts'
 import type { DocState } from './store.ts'
 
 export const TEMPLATES_COLLECTION = 'documentTemplates'
@@ -9,6 +11,7 @@ export const GUIDELINES_COLLECTION = 'documentGuidelines'
 const VALUE_CHARS = 2_000
 const GUIDELINE_CHARS = 4_000
 const MAX_ITEMS = 40
+const OUTLINE_CHARS = 20_000
 
 type Field = { id: string; label: string }
 type Guideline = { name: string; text: string }
@@ -39,17 +42,21 @@ async function templateOf(records: WorkspaceHandle, accountId: AccountId, doc: D
   return { templateId, template, values, guidelines }
 }
 
+async function guidelineRules(records: WorkspaceHandle, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
+  const guidelines: Guideline[] = []
+  for (const id of ids) {
+    const data = live(await records.get(accountId, GUIDELINES_COLLECTION, id))
+    const text = oneLine(str(data?.['text']), GUIDELINE_CHARS)
+    if (text) guidelines.push({ name: oneLine(str(data?.['name']), 200) || id, text })
+  }
+  return guidelines.length ? ['Follow the guidelines this document was made with:', ...guidelines.map(g => `- ${g.name}: ${g.text}`)] : []
+}
+
 export async function templateFacts(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<string | null> {
   const { templateId, template, values, guidelines: guidelineIds } = await templateOf(records, accountId, doc)
   if (!templateId) return null
   const known = fieldsOf(template)
   const fields = [...known, ...Object.keys(values).filter(id => !known.some(f => f.id === id)).map(id => ({ id, label: id }))].slice(0, MAX_ITEMS)
-  const guidelines: Guideline[] = []
-  for (const id of guidelineIds) {
-    const data = live(await records.get(accountId, GUIDELINES_COLLECTION, id))
-    const text = oneLine(str(data?.['text']), GUIDELINE_CHARS)
-    if (text) guidelines.push({ name: oneLine(str(data?.['name']), 200) || id, text })
-  }
   const name = oneLine(str(template?.['name']), 200)
   const standard = oneLine(str(template?.['standard']), 200)
   const lines: string[] = []
@@ -63,11 +70,36 @@ export async function templateFacts(records: WorkspaceHandle, accountId: Account
       lines.push(`- ${oneLine(field.label, 200)}: ${value || 'not filled in yet'}`)
     }
   }
-  if (guidelines.length) {
-    lines.push('Follow the guidelines this document was made with:')
-    for (const g of guidelines) lines.push(`- ${g.name}: ${g.text}`)
-  }
-  return lines.join('\n')
+  return [...lines, ...(await guidelineRules(records, accountId, guidelineIds))].join('\n')
+}
+
+export const hasTemplate = async (records: WorkspaceHandle, accountId: AccountId, id: string, options: { tx: Tx }): Promise<boolean> =>
+  live(await records.get(accountId, TEMPLATES_COLLECTION, id, options)) !== null
+
+async function outlineOf(blocks: unknown): Promise<string | null> {
+  const body = parseDocumentBody(blocks)
+  if (!body.ok) return null
+  const outline = await writeReport(body.value).then(text => text.trim(), (error: unknown) => {
+    if (error instanceof ConvertError) return ''
+    throw error
+  })
+  return outline && outline.length <= OUTLINE_CHARS ? outline : null
+}
+
+export async function toolTemplateRules(records: WorkspaceHandle, accountId: AccountId, id: string): Promise<string | null> {
+  const template = live(await records.get(accountId, TEMPLATES_COLLECTION, id))
+  if (!template) return null
+  const standard = oneLine(str(template['standard']), 200)
+  const fields = fieldsOf(template).slice(0, MAX_ITEMS)
+  const outline = await outlineOf(template['blocks'])
+  return [
+    `Legan makes the document from the template ${quote(oneLine(str(template['name']), 200) || id)}${standard ? ` (${standard})` : ''}, with that template’s page and font.`,
+    fields.length > 0 && `The template has fields, which Legan prints above the body, so do not repeat them in report.md. Save their values as ${TEMPLATE_FILE} in this folder, as { "fields": { "<field id>": "<value>" } }. Give a value only when the request or its files give one, and leave out the others. The fields are:`,
+    ...fields.map(field => `- "${field.id}": ${oneLine(field.label, 200)}`),
+    outline && 'The body starts from the outline between the two lines of ~~~. Keep its headings, their order and its fixed wording, and fill in the rest. If the document is in another language than the outline, translate them.',
+    outline && `~~~\n${outline}\n~~~`,
+    ...(await guidelineRules(records, accountId, idsOf(template['guidelines']))),
+  ].filter(Boolean).join('\n')
 }
 
 export async function exportTemplate(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<DocxTemplate | null> {
@@ -96,16 +128,19 @@ export async function templateChoices(records: WorkspaceHandle, accountId: Accou
 
 export type ChosenTemplate = { template: string; fields: Record<string, string>; guidelines: string[] }
 
-export async function chosenTemplate(records: WorkspaceHandle, accountId: AccountId, bytes: Uint8Array): Promise<ChosenTemplate | null> {
-  if (bytes.byteLength > TEMPLATE_FILE_BYTES) return null
-  let parsed: unknown
+function templateFile(bytes: Uint8Array | null): Record<string, unknown> {
+  if (!bytes || bytes.byteLength > TEMPLATE_FILE_BYTES) return {}
   try {
-    parsed = JSON.parse(new TextDecoder().decode(bytes))
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
   } catch {
-    return null
+    return {}
   }
-  const asked = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
-  const id = str(asked['template'])
+}
+
+export async function chosenTemplate(records: WorkspaceHandle, accountId: AccountId, bytes: Uint8Array | null, picked: string | null = null): Promise<ChosenTemplate | null> {
+  const asked = templateFile(bytes)
+  const id = picked ?? str(asked['template'])
   const template = id ? live(await records.get(accountId, TEMPLATES_COLLECTION, id)) : null
   if (!template) return null
   const given = asked['fields'] && typeof asked['fields'] === 'object' ? (asked['fields'] as Record<string, unknown>) : {}

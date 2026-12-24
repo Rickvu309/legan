@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { createServer as tcp } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +11,7 @@ import { hashOf, newKey } from '../hub-callers.mjs'
 import { createHub } from '../hub-listen.mjs'
 import { bornAt } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
+import { readTotals } from '../hub-usage.mjs'
 import { tailnetOf } from '../tailscale.mjs'
 import { eventually, sleep } from './harness.mjs'
 import { bytesOf, standInProvider } from './hub-provider.mjs'
@@ -153,6 +155,31 @@ for (const [what, [how, device = LAPTOP, reason, id = 'c1']] of Object.entries(R
     assert.equal(named.length, 1)
   })
 }
+
+test('what a computer used is in the totals of the hub when it has stopped', POSIX, async t => {
+  const { hub, keys, home } = await setup(t, { answer: (_, res) => res.end('{"model":"m-1","usage":{"input_tokens":3,"output_tokens":4}}') })
+  for (const key of [keys.laptop, keys.laptop, WRONG]) await ask(hub.address(), { key, headers: { 'x-legan-work': 'build' } })
+  await hub.close()
+  const { days } = await readTotals(home)
+  assert.deepEqual(Object.values(days).flat(), [{ caller: 'c1', account: 'a1', model: 'm-1', kind: 'build', fresh: 6, cached: 0, written: 0, output: 8, requests: 2, notCounted: 0 }])
+})
+
+test('a hub says that it is gone only after its last count is saved', POSIX, async t => {
+  const { hub, keys, store } = await setup(t, { answer: (_, res) => res.end('{"model":"m-1","usage":{"input_tokens":3,"output_tokens":4}}') })
+  await ask(hub.address(), { key: keys.laptop })
+  const days = join(store.folder, 'usage', 'days')
+  const requests = []
+  const remove = fs.rmSync
+  t.mock.method(fs, 'rmSync', (path, options) => {
+    if (path === join(store.folder, 'live.json')) requests.push(existsSync(days) ? readdirSync(days).flatMap(name => JSON.parse(readFileSync(join(days, name), 'utf8')).totals.map(total => total.requests)) : [])
+    return remove(path, options)
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  await hub.close()
+  assert.equal(store.live(), null)
+  assert.deepEqual(requests, [[1]])
+})
 
 test('an exit node may call', POSIX, async t => {
   const { hub, keys, tailscale } = await setup(t)
@@ -395,7 +422,7 @@ test('no key of a caller is in a file or a log line, and the files are the owner
   await ask(hub.address(), { key: keys.mini, path: `/v1/messages?key=${keys.mini}` })
   await ask(hub.address(), { key: WRONG })
   await eventually(() => store.seen().c1?.at && store.seen().c2?.refused, 'both callers to be seen')
-  const names = readdirSync(store.folder)
+  const names = readdirSync(store.folder).filter(name => name !== 'usage')
   assert.deepEqual(names.sort(), ['accounts.json', 'callers.json', 'hub.json', 'live.json', 'seen.json'])
   const text = [...names.map(name => readFileSync(join(store.folder, name), 'utf8')), ...lines].join('\n')
   assert.ok(text.includes(hashOf(keys.laptop)))

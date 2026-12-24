@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ComponentProps, ReactNode } from 'react'
-import type { actions } from '../../shell/actions.ts'
+import type { ReactNode } from 'react'
 import { Button, Dialog, SegmentedControl, Spinner, Stack, Text, openDialog } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { setComputer } from '../../lib/agent/computer.ts'
@@ -138,7 +137,7 @@ export function AddComputer({ close }: { close: () => void }) {
   )
 }
 
-export function ConnectComputer({ children }: ComponentProps<NonNullable<typeof actions.ConnectComputer>>) {
+export function ConnectComputer({ children }: { children: (connected: boolean, computer: ReactNode) => ReactNode }) {
   const listed = useStore(s => s.computers) ?? NONE
   const ready = listed.find(c => !isWindows(c))
   const windows = listed.find(isWindows)
