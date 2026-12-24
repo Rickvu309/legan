@@ -86,11 +86,11 @@ const isUnknownZone = (error: unknown): boolean => error instanceof Error && 'co
 
 export async function tokenWeek(db: Queryable, accountId: AccountId, query: Record<string, string | undefined>): Promise<TokenWeek> {
   const { from, days, zone } = weekQuery.parse(query)
-  const wanted = [accountId, zone]
   const ran = `account_id = $1 and claimed_by is not null and (agent_session_id is not null or tokens is not null) and (work is null or work->>'action' = 'build')`
+  const began = 'select min(ended_at) from runs_runs where account_id = $1 and ended_at is not null and tokens is not null'
   try {
     const [{ rows: firsts }, { rows }] = await Promise.all([
-      db.query<{ first: string | null }>(`select to_char(min(ended_at) at time zone $2, 'YYYY-MM-DD') as first from runs_runs where account_id = $1 and ended_at is not null and tokens is not null`, wanted),
+      db.query<{ first: Date | null }>(`select (${began}) as first`, [accountId]),
       db.query<TokenWeek['rows'][number]>(
         `select to_char(r.ended_at at time zone $2, 'YYYY-MM-DD') as day, r.claimed_by as machine, r.agent, r.kind, r.source, r.source_label as label, t.model,
            coalesce(sum((t.counts->>'fresh')::float8), 0) as fresh, coalesce(sum((t.counts->>'cached')::float8), 0) as cached,
@@ -98,13 +98,13 @@ export async function tokenWeek(db: Queryable, accountId: AccountId, query: Reco
            (count(*) filter (where t.model is null))::int as "notCounted"
          from (select ended_at, claimed_by, agent, source, source_label, tokens,
              coalesce(kind, case when work is not null then 'build' when factory is not null then 'factory_chat' when document_id is not null then 'document' else 'chat' end) as kind
-           from runs_runs where ${ran} and ended_at >= $3::date::timestamp at time zone $2 and ended_at < ($3::date + $4::int)::timestamp at time zone $2) r
+           from runs_runs where ${ran} and ended_at >= $3::date::timestamp at time zone $2 and ended_at < ($3::date + $4::int)::timestamp at time zone $2 and ended_at >= (${began})) r
          left join lateral jsonb_each(case when jsonb_typeof(r.tokens->'own') = 'object' then r.tokens->'own' end) as t(model, counts) on true
          group by 1, 2, 3, 4, 5, 6, 7 order by 1, 2, 3, 4, 5, 6, 7`,
-        [...wanted, from, days],
+        [accountId, zone, from, days],
       ),
     ])
-    return { from, first: firsts[0]?.first ?? null, rows }
+    return { from, first: firsts[0]?.first?.toISOString() ?? null, rows }
   } catch (error) {
     if (isUnknownZone(error)) throw new HttpError(400, 'unknown_time_zone', 'Legan doesn’t know this time zone.')
     throw error

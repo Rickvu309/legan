@@ -144,7 +144,7 @@ test('a planted week adds up by day, computer, kind, account and model, and says
   await s.job('else', { ...DONE, tokens: total({ haiku: [7, 0, 0, 3] }) }, { pick: { source: elsewhere } }, laptop)
   const { status, body } = await s.week('from=2026-12-21&zone=UTC')
   assert.equal(status, 200)
-  assert.deepEqual([body.from, body.first], ['2026-12-21', '2026-12-21'])
+  assert.deepEqual([body.from, body.first?.slice(0, 10)], ['2026-12-21', '2026-12-21'])
   assert.deepEqual(body.rows, [
     row('2026-12-21', s.on.machineId, SHARED, 'haiku', [14, 90, 120, 9]),
     row('2026-12-21', s.on.machineId, SHARED, 'opus', [1, 1, 1, 1]),
@@ -153,6 +153,20 @@ test('a planted week adds up by day, computer, kind, account and model, and says
   ])
   assert.deepEqual((await s.week('from=2026-12-22&days=1&zone=UTC')).body.rows.map(({ day }) => day), ['2026-12-22'])
   assert.deepEqual((await s.week('from=2026-12-28&zone=UTC')).body.rows, [])
+})
+
+test('jobs from before the first count are no part of a week, also on its day', async () => {
+  const s = await desk({ start: new Date('2026-12-21T10:00:00Z') })
+  const seen = async () => (await s.week('from=2026-12-21&zone=UTC')).body
+  await s.job('old', DONE)
+  assert.deepEqual(await seen(), { from: '2026-12-21', first: null, rows: [] })
+  s.platform.clock.advance(60_000)
+  const { id } = await s.job('talk', { ...DONE, tokens: total({ haiku: [10, 0, 100, 5] }) })
+  s.platform.clock.advance(60_000)
+  await s.job('mute', DONE)
+  const { first, rows } = await seen()
+  assert.equal(first, (await s.run(id)).endedAt)
+  assert.deepEqual(rows.map(({ model, notCounted }) => [model, notCounted]), [['haiku', 0], [null, 1]])
 })
 
 test('a build with an account of another computer counts for that account, on the computer that built', async () => {
