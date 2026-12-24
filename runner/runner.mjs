@@ -21,7 +21,7 @@ import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
-import { spentAt } from './tokens.mjs'
+import { hiddenNames, spentAt } from './tokens.mjs'
 import { build, canCheckAgain, checkAgain, forgetOld, invalidJob } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
@@ -175,7 +175,8 @@ export function createRunner({
 
   function queue(run, event) {
     run.seq += 1
-    run.pending.push({ seq: run.seq, ...redactAll(event, secrets), ...(ENDS.has(event.type) && run.spent) })
+    const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent) }
+    run.pending.push({ seq: run.seq, ...redactAll(sent, secrets), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })
   }
 
   function emit(run, event) {

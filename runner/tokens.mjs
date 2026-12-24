@@ -1,3 +1,5 @@
+import { redact } from './redact.mjs'
+
 const CLAUDE = ['inputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens', 'outputTokens']
 const CLAUDE_TURN = ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens']
 const CODEX = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens']
@@ -25,3 +27,5 @@ export function spentAt(event) {
   const spent = spentOf(event)
   return Object.keys(spent).length ? { ...spent, ...(event.type === 'done' && { finished: true }) } : null
 }
+
+export const hiddenNames = ({ total, ...tokens }, secrets) => ({ total: Object.fromEntries(Object.entries(total).map(([model, counts]) => [redact(model, secrets), counts])), ...tokens })
