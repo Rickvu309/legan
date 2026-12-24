@@ -6,6 +6,7 @@ import { answerTools, HttpError, tool, ToolRefused, type AccountId, type Env, ty
 import type { RunsHandle } from '../runs/index.ts'
 import { mark } from './marks.ts'
 import type { Reader, Shown } from './reading.ts'
+import type { Steps } from './steps.ts'
 import { clockTime, folded, tokens } from './words.ts'
 
 const PATH = '/bot/tools'
@@ -14,8 +15,9 @@ const MESSAGES = { rows: 40, tokens: 1000, before: 80, after: 240 } as const
 
 const words = z.string().max(200)
 const workId = z.string().trim().min(1).max(128)
+const asking = z.array(workId).min(1).max(5).describe('The ids of the messages that ask for it, for example ent_1.')
 
-type Turn = { id: string; account_id: AccountId; hash: string; zone: string | null }
+type Turn = { id: string; account_id: AccountId; hash: string; zone: string | null; may_read: boolean }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the answer that used them has ended.')
@@ -58,18 +60,37 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
   return { outside: false, text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
 }
 
-export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, reader: Reader): { routes(app: Hono<Env>): void } {
-  async function shown(turn: Turn, reading: Promise<Shown>): Promise<string> {
+export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, reader: Reader, steps: Pick<Steps, 'propose'>): { routes(app: Hono<Env>): void } {
+  async function shown(turn: Turn, reading: Promise<Shown>, readsWords = false): Promise<string> {
     const { text, outside } = await reading
     await db.tx(async (tx: Tx) => {
-      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3 where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside])
+      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4) where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords])
       if (!rowCount) throw closed()
       await tx.query('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at', [turn.account_id, clock.now()])
     })
     return text
   }
 
-  const toolsOf = (turn: Turn): Tool[] => [
+  const noted = (turn: Turn, item: string | null, messages: readonly string[]): Promise<string> => db.tx(async tx => {
+    const { rowCount } = await tx.query("select 1 from bot_turns where id = $1 and tools_hash = $2 and state = 'running' for update", [turn.id, turn.hash])
+    if (!rowCount) throw closed()
+    return steps.propose(tx, turn.account_id, turn.id, item, messages)
+  })
+
+  const steering = (turn: Turn): Tool[] => [
+    tool('start_work', 'Start one new piece of work from the person’s own messages. Legan copies their words.', {
+      reads: false,
+      input: z.strictObject({ messages: asking }),
+      use: given => noted(turn, null, given.messages),
+    }),
+    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words.', {
+      reads: false,
+      input: z.strictObject({ item: workId.describe('The id of the item, for example ISS-1.'), messages: asking }),
+      use: given => noted(turn, given.item, given.messages),
+    }),
+  ]
+
+  const reading = (turn: Turn): Tool[] => [
     tool('find_work', 'Find the person’s work by words in its title or id: items, documents, decks and projects, newest first. Empty words list the newest work.', {
       reads: true,
       input: z.strictObject({ words }),
@@ -81,7 +102,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
       use: ({ id, file = null, from }) => shown(turn, reader.read(turn.account_id, id, { file, from }).then(read => {
         if (!read) throw new ToolRefused(`${file ?? id} is not here. Use find_work to see what is.`)
         return read
-      })),
+      }), true),
     }),
     tool('find_messages', 'Find earlier messages of this conversation that have all these words, with or without accents.', {
       reads: true,
@@ -90,21 +111,23 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
     }),
   ]
 
+  const toolsOf = (turn: Turn): Tool[] => [...(turn.may_read ? reading(turn) : []), ...steering(turn)]
+
   runs.chatTools(async (tx, run) => {
     const token = `bot_${randomBytes(32).toString('base64url')}`
-    const { rowCount } = await tx.query(
+    const { rows } = await tx.query<Turn>(
       `update bot_turns set tools_hash = $3 where id = $1 and account_id = $2 and state = 'running'
-         and not exists (select 1 from bot_people p where p.account_id = $2 and not p.may_read)`,
+       returning id, account_id, tools_hash as hash, coalesce((select p.may_read from bot_people p where p.account_id = $2), true) as may_read`,
       [run.sessionId, run.accountId, sha256(token)],
     )
-    return rowCount ? { path: `/api${PATH}`, token, allow: ['find_work', 'read_work', 'find_messages'].map(name => `mcp__legan__${name}`) } : null
+    return rows[0] ? { path: `/api${PATH}`, token, allow: toolsOf(rows[0]).map(({ name }) => `mcp__legan__${name}`) } : null
   })
 
   async function turnOf(authorization: string | undefined): Promise<Turn> {
     const token = /^Bearer (bot_[\w-]{43})$/.exec(authorization ?? '')?.[1]
     const { rows } = token ? await db.query<Turn>(
-      `select t.id, t.account_id, t.tools_hash as hash, t.now->>'zone' as zone from bot_turns t left join bot_people p on p.account_id = t.account_id
-       where t.tools_hash = $1 and t.state = 'running' and coalesce(p.may_read, true)`,
+      `select t.id, t.account_id, t.tools_hash as hash, t.now->>'zone' as zone, coalesce(p.may_read, true) as may_read from bot_turns t left join bot_people p on p.account_id = t.account_id
+       where t.tools_hash = $1 and t.state = 'running'`,
       [sha256(token)],
     ) : { rows: [] }
     if (!rows[0]) throw closed()
