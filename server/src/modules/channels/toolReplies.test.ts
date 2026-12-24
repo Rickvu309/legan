@@ -22,6 +22,7 @@ const TOOLS = [
   { tool: { id: 'proposal', template: 'dt-offer' }, file: 'Lease.docx' },
   { tool: { id: 'board-deck' }, file: 'Lease.pptx' },
   { tool: { id: 'cong-van' }, file: 'Lease.docx' },
+  { tool: { id: 'meeting-record' }, file: 'Lease.docx' },
 ] as const
 
 const drain = (s: Setup) => s.platform.outbox.drain()
