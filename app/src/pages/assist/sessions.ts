@@ -760,16 +760,22 @@ export function followUp(id: string, text: string, { documentId, quote = null, s
 const rerunning = (id: string, rerun: { from: string; at: string } | null): void => update(s => ({ rerunning: { ...s.rerunning, [id]: rerun } }))
 const refuse = (id: string, reason: string | null): void => update(s => ({ refusedRuns: { ...s.refusedRuns, [id]: reason } as Record<string, string> }))
 
-export function runAgain(id: string) {
+export function runAgain(id: string, source: string | null = null) {
   const runs = hostedRuns()
   if (!runs) return begin(id)
   if (unsentStart(id)) return retryStart(id)
   const session = sessionById(getState(), id)!
   const run = latestRun(session)
-  if (!run || isLive(run) || getState().rerunning?.[id]?.from === run.id) return
+  const moves = source !== null && run?.state === 'queued'
+  if (!run || (isLive(run) && !moves) || getState().rerunning?.[id]?.from === run.id) return
   refuse(id, null)
-  rerunning(id, { from: run.id, at: now() })
-  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId() })), error => { rerunning(id, null); refuse(id, failure(error)); return false })
+  if (!moves) rerunning(id, { from: run.id, at: now() })
+  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source } }) })), error => {
+    rerunning(id, null)
+    if (error?.code === 'already_started') toast('This has already started', { tone: 'error' })
+    else refuse(id, failure(error))
+    return false
+  })
 }
 
 export const setSessionModel = (id: string, model: string): void => change(id, s => ({ ...s, model }))

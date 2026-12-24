@@ -18,6 +18,7 @@ import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { AccountLine } from './AccountLine.tsx'
+import { SendElsewhere } from './SendElsewhere.tsx'
 import { useWorkTarget } from './workTarget.ts'
 import { useReplySources } from './replySources.ts'
 import { useSources } from './Sources.tsx'
@@ -189,6 +190,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const back = useComputerBack(last)
   const rerun = useStore(s => s.rerunning?.[session.id] ?? null)
   const asked = pendingRerun(session, rerun)
+  const elsewhere = last && <SendElsewhere session={session.id} run={last.id} onSent={keepFocus} />
   const shown: Seg[] = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
@@ -218,7 +220,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
           ...kind && !hideEnding ? [<RunEnd key="end" kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
-            onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
+            onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} elsewhere={run === last && elsewhere} refused={run === last ? refused : null} />] : [],
         ]
         const whyOpen = run && !folded && (running || !work.length || ENDED_BADLY.has(run.state))
         const again = rerunOf(i) && (run!.claimedAt ?? run!.startedAt)
@@ -237,7 +239,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
-              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} computer={said.computer} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} />
+              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} computer={said.computer} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} refused={refused} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
@@ -311,11 +313,15 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
 
 const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: plainLabel(a.action!.label), detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done', folded: a.action!.folded })
 
-function Waiting({ waiting, stated }: { waiting: Waiting; stated: boolean }) {
+function Waiting({ waiting, stated, elsewhere, refused }: { waiting: Waiting; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{waiting.reason}</p>}
-      <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open Router'}</Button>
+      <div className="ses-callout-actions">
+        <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open Router'}</Button>
+        {elsewhere}
+      </div>
+      {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
     </Callout>
   )
 }
@@ -400,7 +406,7 @@ function keepFocus(button: HTMLElement) {
   })
 }
 
-function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; className?: string }) {
+function RunEnd({ kind, run, a, onAgain, elsewhere, refused, className = '' }: { kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; elsewhere: ReactNode; refused: string | null; className?: string }) {
   return (
     <div className={'ses-end ' + className} data-end={kind}>
       {kind === 'lost' ? (
@@ -416,6 +422,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
           {onAgain && <Button size="sm" onClick={e => { keepFocus(e.currentTarget); onAgain() }}>{againLabel(kind, run, a)}</Button>}
+          {onAgain && elsewhere}
           {a?.discard && <Button size="sm" variant="ghost" onClick={a.discard}>Discard</Button>}
           {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open Router</a>}
         </div>
@@ -502,7 +509,7 @@ const Tools = memo(function Tools({ items, flat, className }: { items: readonly 
   return records ? <QuietSteps steps={items.map(stepOf)} className={className} /> : <ToolsFold steps={items.map(stepOf)} flat={flat} className={className} />
 }, sameProps)
 
-const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [] }: {
+const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, refused = null }: {
   items?: Shown[]
   run?: Run | null
   live?: boolean
@@ -516,6 +523,8 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   after?: ReactElement[]
   draft?: ResultDraft | null
   documents?: readonly string[]
+  elsewhere?: ReactNode
+  refused?: string | null
 }) {
   const exit = useStatusExit(live)
   const active = live ? items.filter(a => a.type === 'action' && a.action!.state === 'active') : []
@@ -542,7 +551,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
           : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
         ...after,
       ]}
-      {live && waiting && <Waiting waiting={waiting} stated={stated} />}
+      {live && waiting && <Waiting waiting={waiting} stated={stated} elsewhere={elsewhere} refused={refused} />}
       {live && shown && (
         <div ref={exit.status} className="ses-status">
           <Shimmer still={!line!.moving} detail={count ? null : line!.detail} className={run?.state === 'stopping' ? 'is-stopping' : ''}>{line!.text}</Shimmer>
