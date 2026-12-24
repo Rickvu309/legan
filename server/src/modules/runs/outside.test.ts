@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { AccountId, FileId } from '../../platform/index.ts'
 import type { FileSource } from '../files/index.ts'
@@ -322,8 +323,8 @@ test('a run queued before runs had a mode is given out as marked work without th
   assert.deepEqual([spec.mode, spec.web], ['outside', false])
 })
 
-test('a file Legan wrote carries the mode of the run that wrote it, and an unknown one counts as a stranger’s', async () => {
-  const { s, accountId, file, token, run, finish } = await begin()
+test('a file Legan wrote carries the mark of the run that wrote it, and one without a mark counts as a stranger’s', async () => {
+  const { s, accountId, file, token, issue, project, run, finish } = await begin()
   const written = async (extra: Parameters<Setup['start']>[1]) => {
     const { spec } = await run(extra)
     const form = new FormData()
@@ -333,15 +334,49 @@ test('a file Legan wrote carries the mode of the run that wrote it, and an unkno
     const res = await s.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
     const { fileId } = (await res.json()) as { fileId: FileId }
     await finish(spec, { files: [fileId] })
-    return { run: spec.id, attached: { inputs: [{ fileId, path: 'inputs/memo.txt' }] } }
+    return { fileId, attached: { inputs: [{ fileId, path: 'inputs/memo.txt' }] } }
   }
   const typed = await written({})
   const hostile = await written({ inputs: [await file('mail.txt', 'channel')] })
   assert.equal((await s.start(accountId, typed.attached)).mode, 'work')
   assert.equal((await s.start(accountId, hostile.attached)).mode, 'outside')
-  await s.platform.db.query('update runs_runs set mode = null where id = $1', [typed.run])
-  assert.equal((await s.start(accountId, typed.attached)).mode, 'outside')
-  assert.equal((await s.start(accountId, { inputs: [await file('copy.txt', 'export')] })).mode, 'outside')
+  for (const source of ['run', 'export'] as const) assert.equal((await s.start(accountId, { inputs: [await file('memo.txt', source)] })).mode, 'outside', source)
+
+  await project([{ file: { fileId: typed.fileId, path: '' }, name: 'typed.txt' }, { file: { fileId: hostile.fileId, path: '' }, name: 'hostile.txt' }])
+  await issue('MKT-1', { project: 'p-1' })
+  const work = await s.start(accountId, { issueId: 'MKT-1' })
+  assert.deepEqual([work.mode, work.web, work.inputs.map(i => i.path)], ['work', true, ['inputs/typed.txt']])
+})
+
+test('a file from a channel stays marked when it is moved into a project and attached to an item there', async () => {
+  const { issue, file, project, run } = await begin()
+  const mail = await file('mail.txt', 'channel')
+  await project([{ file: mail, name: 'mail.txt' }])
+  await issue('MKT-1', { project: 'p-1' })
+  const { spec } = await run({ issueId: 'MKT-1', inputs: [mail] })
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+})
+
+test('the text copy of a Word file carries the mark of the file, and the copy of an upload is no way around the upload’s rule', async () => {
+  const { s, accountId, run, finish } = await begin()
+  const body = readFileSync(new URL('./fixtures/report.docx', import.meta.url))
+  const cases = [
+    [{ source: 'channel' }, true, 'outside'],
+    [{ source: 'run', outside: true }, true, 'outside'],
+    [{ source: 'run', outside: false }, false, 'work'],
+    [{ source: 'upload' }, null, 'outside'],
+  ] as const
+  for (const [from, mark, mode] of cases) {
+    const word = await s.files.put(accountId, { name: 'report.docx', body, ...from })
+    const { spec } = await run({ inputs: [{ fileId: word.id, path: 'inputs/report.docx' }] })
+    await finish(spec)
+    const copy = spec.inputs.find(i => i.path === 'inputs/report.docx.txt')
+    assert.ok(copy)
+    assert.equal((await s.files.meta(accountId, copy.fileId))?.outside, mark, JSON.stringify(from))
+    const alone = await run({ inputs: [{ fileId: copy.fileId, path: 'inputs/report.txt' }] })
+    await finish(alone.spec)
+    assert.equal(alone.started.mode, mode, JSON.stringify(from))
+  }
 })
 
 test('an older conversation is judged by the files it was given', async () => {

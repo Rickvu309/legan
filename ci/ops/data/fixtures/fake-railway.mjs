@@ -26,6 +26,7 @@ if (args[0] === 'ssh') {
     appendFileSync(join(dir, 'calls.jsonl'), `${JSON.stringify(['erase', script.trim().split('erase.ts ')[1]])}\n`)
     answer(`ssh-erase-${erase[1]}.txt`)
   }
+  if (script.includes('RAILWAY_DEPLOYMENT_ID')) answer('ssh-deployment.txt')
   if (script.includes('legan_erase_rehearsal')) answer(`ssh-rehearsal-${encoded[2]}.txt`)
   if (script.includes('pg_restore') && script.includes('legan_restore_drill')) answer('ssh-drill.txt')
   if (script.includes('pg_dump')) answer('ssh-backup.txt')

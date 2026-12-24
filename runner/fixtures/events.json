@@ -168,7 +168,7 @@
    "sessionId": "01a27d0d-2ece-7563-aac3-12852651f31b"
   },
   {
-   "type": "failed",
+   "type": "trouble",
    "error": "The 'no-such-model' model is not supported when using Codex with a ChatGPT account."
   },
   {

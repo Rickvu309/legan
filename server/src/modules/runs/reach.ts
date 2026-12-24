@@ -1,9 +1,9 @@
-import type { FileSource } from '../files/index.ts'
+import type { FileMeta } from '../files/index.ts'
 import type { RunFile } from './context.ts'
 
 export type RunMode = 'chat' | 'outside' | 'work'
 
-export type FileOrigin = { source: FileSource; mode: RunMode | null }
+export type FileOrigin = Pick<FileMeta, 'source' | 'outside'>
 
 export type Given = { chat: boolean; factory: boolean; outside: boolean; allowed: boolean }
 
@@ -31,10 +31,11 @@ export const needsModes = (run: { work: unknown; mode: RunMode | null }): boolea
   !run.work && (run.mode === 'chat' || (outsideRules.on && run.mode !== 'work'))
 
 export function isOutsideFile(file: RunFile, files: readonly RunFile[], origins: ReadonlyMap<string, FileOrigin>, kept: ReadonlySet<string>): boolean {
-  if (file.document) return false
   const origin = origins.get(file.fileId)
+  if (origin?.outside) return true
+  if (file.document) return false
   if (origin?.source === 'upload') return !kept.has(file.fileId)
-  if (origin?.source === 'run') return origin.mode !== 'work'
+  if (origin?.outside === false) return false
   if (origin?.source === 'export' && file.path.endsWith('.txt')) {
     const read = files.find(other => `${other.path}.txt` === file.path)
     if (read) return isOutsideFile(read, files, origins, kept)

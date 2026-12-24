@@ -79,6 +79,17 @@ test('text from Legan can’t notify people, close issues or change the shape of
   assert.doesNotMatch(pullRequestTitle({ key: 'WO-4', title: 'Fixes #12 for @acme' }), /@a|#1/)
 })
 
+const SKIPS = ['[skip ci]', '[ci skip]', '[no ci]', '[skip actions]', '[actions skip]']
+
+test('no mark in a title makes GitHub skip its checks, and the title reads the same', () => {
+  for (const mark of SKIPS.flatMap(one => [one, one.toUpperCase(), one.replace(' ', '\n'), one.replace(' ', ' /home/mai/')])) {
+    const title = pullRequestTitle({ key: 'WO-4', title: `Send ${mark} reminders` })
+    for (const skip of SKIPS) assert.ok(!title.toLowerCase().includes(skip), title)
+    assert.equal(title.replaceAll('\u2060', '').toLowerCase(), `wo-4 send ${mark.replaceAll('\n', ' ').replaceAll('/home/mai/', '').toLowerCase()} reminders`)
+  }
+  for (const title of ['Skip CI for drafts', '[ci] Skip drafts', '[skip city]']) assert.equal(pullRequestTitle({ key: 'WO-4', title }), `WO-4 ${title}`)
+})
+
 type Node = { type: string; value?: string; children?: Node[] }
 const nodes = (node: Node): Node[] => [node, ...(node.children ?? []).flatMap(nodes)]
 const read = (extra: Partial<PullRequestFacts>) => nodes(fromMarkdown(pullRequestBody(facts(extra))) as Node)

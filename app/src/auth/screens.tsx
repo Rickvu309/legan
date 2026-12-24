@@ -22,9 +22,18 @@ const submitWith = (busy: boolean, onSubmit: () => void) => (event: FormEvent) =
   if (!busy) onSubmit()
 }
 
-type AuthPageProps = { step: Step; home?: string | undefined; aside?: ReactNode; children: ReactNode }
+function LegalLinks() {
+  return (
+    <Inline justify="center" gap={1}>
+      <Button kind="ghost" size="sm" href="https://legan.app/privacy" target="_blank" rel="noreferrer" aria-label="Privacy, opens in a new tab">Privacy</Button>
+      <Button kind="ghost" size="sm" href="https://legan.app/terms" target="_blank" rel="noreferrer" aria-label="Terms, opens in a new tab">Terms</Button>
+    </Inline>
+  )
+}
 
-export function AuthPage({ step, home, aside, children }: AuthPageProps) {
+type AuthPageProps = { step: Step; home?: string | undefined; legal?: boolean | undefined; aside?: ReactNode; children: ReactNode }
+
+export function AuthPage({ step, home, legal, aside, children }: AuthPageProps) {
   const logo = <LeganLogo size={48} />
   return (
     <div className="auth">
@@ -40,6 +49,7 @@ export function AuthPage({ step, home, aside, children }: AuthPageProps) {
         <div className="auth-col" key={step} data-step={step}>
           {home ? <a className="auth-home" href={home} aria-label="Legan home">{logo}</a> : logo}
           {children}
+          {legal && <LegalLinks />}
         </div>
       </main>
       {aside}

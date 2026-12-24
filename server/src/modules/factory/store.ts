@@ -27,6 +27,7 @@ export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 export type FactoryStore = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
   once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>): Promise<T>
+  hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
   read<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
@@ -88,9 +89,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       })
     },
 
-    async requireProject(tx, accountId, project) {
+    async hasProject(tx, accountId, project) {
       const record = await records.get(accountId, 'projects', project, { tx })
-      if (!record?.data || record.deleted) throw new HttpError(404, 'project_not_found', 'This project was deleted or never existed.')
+      return !!record?.data && !record.deleted
+    },
+
+    async requireProject(tx, accountId, project) {
+      if (!(await store.hasProject(tx, accountId, project))) throw new HttpError(404, 'project_not_found', 'This project was deleted or never existed.')
     },
 
     async create(tx, accountId, kind, data) {

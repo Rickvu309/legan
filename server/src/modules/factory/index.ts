@@ -20,7 +20,7 @@ import { createStore } from './store.ts'
 import { createSuggestionLane } from './suggestions.ts'
 import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './switch.ts'
 import { createTests } from './tests.ts'
-import { createOrders, createWorkOrders } from './workOrders.ts'
+import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
 export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]> }
 
@@ -40,6 +40,7 @@ export const factory: Module<FactoryHandle> = {
       owner: 'factory',
       serverCreated: true,
       openWhile: factoryOn,
+      derived: stageOfText,
       serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })

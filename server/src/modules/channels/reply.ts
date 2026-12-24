@@ -137,7 +137,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
         files.push(...working)
         continue
       }
-      const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', idempotencyKey: i === 0 ? `channels:export:${run.id}` : `channels:export:${run.id}:${i + 1}` })
+      const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', outside: exported.outside, idempotencyKey: i === 0 ? `channels:export:${run.id}` : `channels:export:${run.id}:${i + 1}` })
       files.push({ fileId: file.id, name: exported.fileName })
       if (result.file) renamed.push([result.file, exported.fileName])
     }
@@ -163,7 +163,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     }
     const exported = await docs.exportFor(accountId, documentId, taken.results[0]?.version)
     if (!exported) return raw
-    const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', idempotencyKey: `channels:export:${run.id}` })
+    const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', outside: exported.outside, idempotencyKey: `channels:export:${run.id}` })
     return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '', renamed: replaced(taken.results, working).map(from => [from, exported.fileName]) }
   }
 
