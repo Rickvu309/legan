@@ -1,0 +1,26 @@
+name: scratch-start
+on:
+  push:
+    branches: ['remote/minhquanvu3902/leg-343-windows-start']
+permissions:
+  contents: read
+jobs:
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [before, after]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - if: matrix.code == 'before'
+        run: git checkout b60b95e8c -- runner/home.mjs
+      - run: node --test runner/test/lock.test.mjs
+      - if: always()
+        run: node .github/workflows/scratch-start.mjs
