@@ -146,6 +146,7 @@ export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation<'inbo
 export type Issue = {
   id: string
   title: string | null
+  description: string | null
   status: string | null
   team: string | null
   project: string | null
@@ -159,6 +160,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : null)
 export const issueOf = (id: string, data: DataOf<'issues'>): Issue => ({
   id,
   title: text(data['title']),
+  description: text(data['description']),
   status: text(data['status']),
   team: text(data['team']),
   project: text(data['project']),

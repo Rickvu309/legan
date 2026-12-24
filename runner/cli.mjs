@@ -12,6 +12,7 @@ import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { isStill, removeHub } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
+import { sourceCommand } from './own-sources.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { errorLine } from './redact.mjs'
@@ -40,7 +41,7 @@ const USAGE = `Usage:
   legan hub on|off|status|add|list|allow             let your other computers use the keys and local models here
   legan version`
 
-const ASKED = new Set(['repo', 'account', 'proxy', 'hub', 'status', 'link'])
+const ASKED = new Set(['repo', 'account', 'source', 'proxy', 'hub', 'status', 'link'])
 const print = line => console.log(line)
 const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', gh: process.env.LEGAN_GH || 'gh' })
 
@@ -48,6 +49,7 @@ export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
   if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, ['service', 'background'].includes(argv[1]) ? { log: fileLog(home, join(home.home, 'hub.log')) } : {})
+  if (argv[0] === 'source') return sourceCommand(home, argv.slice(1), { print })
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
   })
@@ -100,19 +102,22 @@ async function startEmpty(home) {
   const sharing = proxySwitch(home)
   const store = hubStore(home)
   const hub = existsSync(store.folder)
+  const sources = hasSources(home)
   const gone = [
     hub && ['deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts', `${leganHere()} hub on`],
     existsSync(join(home.home, 'hub-use.json')) && ['deleted the key it used another hub with', '“Use the hub” in Legan (Router)'],
     hasRepos(home) && ['removed the repositories it may build in, with their checks', `${leganHere()} repo add`],
+    sources && ['removed its AI sources, with their keys', `${leganHere()} source add`],
     sharing.on() && ['turned off the sharing of its AI accounts', `${leganHere()} proxy on`],
   ].filter(Boolean)
   if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')
   await removeHub(home)
   rmSync(home.repos, { force: true })
+  rmSync(home.sourceList, { force: true })
   if (sharing.on()) sharing.turn(false)
   if (!gone.length) return null
   const [done, again] = [0, 1].map(part => gone.map(one => one[part]))
-  return `Legan can’t be sure that this is the account this computer had before, so it starts empty. Legan ${inWords(done, ', and ')}. To set ${gone.length > 1 ? 'them' : 'it'} up again, use ${inWords(again, ' and ')}.${hub ? ' The keys that Legan deleted still work at their providers until you end them there.' : ''}`
+  return `Legan can’t be sure that this is the account this computer had before, so it starts empty. Legan ${inWords(done, ', and ')}. To set ${gone.length > 1 ? 'them' : 'it'} up again, use ${inWords(again, ' and ')}.${hub || sources ? ' The keys that Legan deleted still work at their providers until you end them there.' : ''}`
 }
 
 const inWords = (parts, last) => [parts.slice(0, -1).join(', '), parts.at(-1)].filter(Boolean).join(last)
@@ -120,6 +125,14 @@ const inWords = (parts, last) => [parts.slice(0, -1).join(', '), parts.at(-1)].f
 function hasRepos(home) {
   try {
     return home.readRepos().length > 0
+  } catch {
+    return true
+  }
+}
+
+function hasSources(home) {
+  try {
+    return Object.keys(home.readSources()).length > 0
   } catch {
     return true
   }

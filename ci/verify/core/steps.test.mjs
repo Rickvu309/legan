@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { readList } from '../../products.mjs'
 import { forAgent, GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, StepError, stepsFile } from './steps.mjs'
+
+const AT = ['site', ...readList(join(import.meta.dirname, '../../..')).products.map(product => product.key)].join('|')
 
 const EXAMPLES = {
   'sign-in [email]': ['sign-in', { verb: 'sign-in', email: null }],
@@ -16,16 +19,16 @@ const EXAMPLES = {
   'kept-page held|answers': ['kept-page held', { verb: 'kept-page', held: true }],
   'see-once <text>': ['see-once Oat milk', { verb: 'see-once', text: 'Oat milk' }],
   'still-open': ['still-open', { verb: 'still-open' }],
-  'address old|new|factory': ['address new', { verb: 'address', at: 'new' }],
+  [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],
   'move on|split|off': ['move split', { verb: 'move', to: 'split' }],
   'sign-in-here [email]': ['sign-in-here', { verb: 'sign-in-here', email: null }],
-  'unsent old|new|factory has [no] <words>': ['unsent old has no Oat milk', { verb: 'unsent', at: 'old', absent: true, words: 'Oat milk' }],
-  'workspace-copy old|new|factory has [no] <words>': ['workspace-copy new has Oat milk', { verb: 'workspace-copy', at: 'new', absent: false, words: 'Oat milk' }],
+  [`unsent ${AT} has [no] <words>`]: ['unsent site has no Oat milk', { verb: 'unsent', at: 'site', absent: true, words: 'Oat milk' }],
+  [`workspace-copy ${AT} has [no] <words>`]: ['workspace-copy task has Oat milk', { verb: 'workspace-copy', at: 'task', absent: false, words: 'Oat milk' }],
   'mail-later [email]': ['mail-later', { verb: 'mail-later', email: null }],
-  'signed-out old|new|factory': ['signed-out old', { verb: 'signed-out', at: 'old' }],
+  [`signed-out ${AT}`]: ['signed-out site', { verb: 'signed-out', at: 'site' }],
   'copy-link': ['copy-link', { verb: 'copy-link' }],
-  'mail-link <subject> at old|new|factory': ['mail-link Tea at noon at new', { verb: 'mail-link', words: 'Tea at noon', at: 'new' }],
-  'telegram-link <words> at old|new|factory': ['telegram-link Wrote report.md at old', { verb: 'telegram-link', words: 'Wrote report.md', at: 'old' }],
+  [`mail-link <subject> at ${AT}`]: ['mail-link Tea at noon at task', { verb: 'mail-link', words: 'Tea at noon', at: 'task' }],
+  [`telegram-link <words> at ${AT}`]: ['telegram-link Wrote report.md at site', { verb: 'telegram-link', words: 'Wrote report.md', at: 'site' }],
   'same-computer': ['same-computer', { verb: 'same-computer' }],
   'agent-finish': ['agent-finish', { verb: 'agent-finish' }],
   'clock +<n>m|h|d': ['clock +2d', { verb: 'clock', ms: 172_800_000 }],

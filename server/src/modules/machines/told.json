@@ -21,7 +21,9 @@
       "accounts": "The details of your accounts",
       "github": "Whether GitHub's command line tool is installed",
       "hub": "Your hub is on",
-      "proxy": "You share this computer's accounts"
+      "proxy": "You share this computer's accounts",
+      "sources": "An AI address of your own is saved",
+      "sourcesHeld": "Only that there is one"
     }
   },
   "poll.ts agentSchema": {
@@ -69,6 +71,19 @@
     "says": {
       "address": "Its Tailscale address and port",
       "name": "its name in Tailscale"
+    }
+  },
+  "own-sources.ts sourceSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "id": "also its name, its host and model",
+      "agent": "which agent it works with",
+      "name": "also its name, its host and model",
+      "kind": "whether it has a key or is a local model",
+      "host": "also its name, its host and model",
+      "model": "also its name, its host and model",
+      "rev": "when you last changed it",
+      "problem": "whether company settings block it"
     }
   },
   "accounts.ts accountSchema": {

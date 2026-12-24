@@ -522,11 +522,11 @@ test('a message source kind is any channel id slug, and nothing else', async () 
 test('issue reads a live work item as typed fields, with null for a missing or malformed field', async () => {
   const a = account()
   await ws.mutate(a, 'browser', [
-    put('issues', 'ISS-1', { title: 'Plan', status: 'todo', team: 't-1', project: { bad: true }, assignee: 'u-1', creator: null, document: 'doc-1', extra: 1 }),
+    put('issues', 'ISS-1', { title: 'Plan', description: 'In two steps', status: 'todo', team: 't-1', project: { bad: true }, assignee: 'u-1', creator: null, document: 'doc-1', extra: 1 }),
     put('issues', 'ISS-2', { title: 'Gone' }),
   ])
   await ws.mutate(a, 'browser', [del('issues', 'ISS-2')])
-  assert.deepEqual(await ws.issue(a, 'ISS-1'), { id: 'ISS-1', title: 'Plan', status: 'todo', team: 't-1', project: null, assignee: 'u-1', creator: null, document: 'doc-1' })
+  assert.deepEqual(await ws.issue(a, 'ISS-1'), { id: 'ISS-1', title: 'Plan', description: 'In two steps', status: 'todo', team: 't-1', project: null, assignee: 'u-1', creator: null, document: 'doc-1' })
   assert.equal(await ws.issue(a, 'ISS-2'), null)
   assert.equal(await ws.issue(a, 'ISS-3'), null)
 })

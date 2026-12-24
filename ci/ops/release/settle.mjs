@@ -23,7 +23,7 @@ export function newestFiles(files, count) {
   return Array.from({ length: count }, (_, i) => own[Math.floor((i * own.length) / count)])
 }
 
-export async function settleSite({ io, siteUrl, name = 'the site', task = false, sendsTo = null, until = 'the move', needed = true, sha, waitMs, answers = SETTLE.answers, gapMs = SETTLE.gapSeconds * 1000, files = SETTLE.files, now = Date.now, pause = sleep, timeout = 15_000 }) {
+export async function settleSite({ io, siteUrl, name = 'the site', app = false, sendsTo = null, until = 'the move', needed = true, sha, waitMs, answers = SETTLE.answers, gapMs = SETTLE.gapSeconds * 1000, files = SETTLE.files, now = Date.now, pause = sleep, timeout }) {
   const look = { timeout, init: FRESH }
   const start = now()
   const old = new Map()
@@ -39,7 +39,7 @@ export async function settleSite({ io, siteUrl, name = 'the site', task = false,
   while (true) {
     rounds++
     const at = now()
-    const [stamp, page] = await Promise.all([ask(siteUrl, '/version.json', look), pageProblem(siteUrl, task, { ...look, sendsTo })])
+    const [stamp, page] = await Promise.all([ask(siteUrl, '/version.json', look), pageProblem(siteUrl, app, { ...look, sendsTo })])
     const commit = stamp.status === 200 && typeof stamp.json?.commit === 'string' ? stamp.json.commit : null
     let good = true
     if (commit !== sha) {
@@ -54,7 +54,7 @@ export async function settleSite({ io, siteUrl, name = 'the site', task = false,
         good = false
         bump(other, `/version.json dirty`)
       }
-      if (sample === null) sample = newestFiles(task ? appFiles(stamp.json.files) : stamp.json.files, files)
+      if (sample === null) sample = newestFiles(app ? appFiles(stamp.json.files) : stamp.json.files, files)
     }
     if (page) {
       good = false

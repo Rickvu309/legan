@@ -42,10 +42,18 @@ export function checkedSource({ address, key } = {}) {
 export function managedSettings({ folder = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code', own = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude') } = {}) {
   const dropIns = join(folder, 'managed-settings.d')
   const found = [
-    join(folder, 'managed-settings.json'), ...(existsSync(dropIns) ? readdirSync(dropIns).filter(name => name.endsWith('.json')).map(name => join(dropIns, name)) : []),
+    join(folder, 'managed-settings.json'), ...dropped(dropIns),
     ...(process.platform === 'darwin' ? ['/Library/Managed Preferences/com.anthropic.claudecode.plist'] : []), join(own, 'remote-settings.json'),
   ].filter(path => existsSync(path))
   return found.find(path => !emptySettings(path)) ?? null
+}
+
+function dropped(folder) {
+  try {
+    return readdirSync(folder).filter(name => name.endsWith('.json')).map(name => join(folder, name))
+  } catch {
+    return [folder]
+  }
 }
 
 function emptySettings(path) {

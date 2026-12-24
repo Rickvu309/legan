@@ -4,11 +4,14 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { BotEntry } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { deleteOldText } from './retention.ts'
 import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
+import { inThisOrder } from './testing/holding.ts'
 import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const WORD = 'Quokkazar'
 const OTHER = 'Pangolinia'
+const small = (name: string) => ({ file_id: name, file_unique_id: name, file_name: name, file_size: 19 })
 const OURS = /^(?:bot|channels|platform)_/
 
 async function deleting(t: TestContext) {
@@ -237,6 +240,50 @@ for (const end of ['open', 'yes', '/stop'] as const) {
   })
 }
 
+for (const first of ['yes', 'delete'] as const) {
+  test(`a message is deleted at the moment its question gets a yes, and both take place: the ${first} is first`, async t => {
+    const c = await deleting(t)
+    await strange(c)
+    await c.telegram({ text: `${WORD} needs a memo` })
+    const run = await c.claimed(true)
+    const { id } = await c.find(WORD)
+    await c.tool(run, 'read_work', { id: 'ISS-1' })
+    assert.match(await c.tool(run, 'start_work', { messages: [id] }), /^Noted/)
+    await c.report(run, { type: 'done', text: '', files: [] })
+    await c.settle()
+    assert.ok((await c.history()).some(entry => entry.kind === 'question'), 'it asks first')
+    const yes = async () => {
+      await c.telegram({ text: 'yes' })
+      return 'heard'
+    }
+    const remove = async () => (await c.call('DELETE', `/bot/entries/${id}`)).ok
+    const words = "select 1 from channels_inbound where account_id = $1 and payload::text like '%' || $2 || '%' for update"
+    const done = await inThisOrder(c.s.platform, tx => tx.query(words, [c.accountId, WORD]), first === 'yes' ? [yes, remove] : [remove, yes])
+    assert.deepEqual(done, first === 'yes' ? ['heard', true] : [true, 'heard'])
+    await c.settle()
+    assert.equal((await c.history()).some(entry => entry.kind === 'question' || entry.text?.includes(WORD)), false)
+    assert.deepEqual((await c.s.records.list(c.accountId, 'issues')).map(issue => issue.id), ['ISS-1'], 'nothing starts')
+  })
+}
+
+test('a question that is deleted alone starts no new answer to its message', async t => {
+  const c = await deleting(t)
+  await strange(c)
+  await c.telegram({ text: `${WORD} needs a memo` })
+  const run = await c.claimed(true)
+  await c.tool(run, 'read_work', { id: 'ISS-1' })
+  assert.match(await c.tool(run, 'start_work', { messages: [(await c.find(WORD)).id] }), /^Noted/)
+  await c.report(run, { type: 'done', text: '', files: [] })
+  await c.settle()
+  const question = (await c.history()).find(entry => entry.kind === 'question')
+  await c.remove(question?.id ?? '')
+  assert.deepEqual((await c.history()).map(entry => entry.text), [`${WORD} needs a memo`])
+  c.clock.advance(6000)
+  await c.computer.claim()
+  await c.s.conversation.look()
+  assert.deepEqual(await c.computer.claim(), [])
+})
+
 test('a question before work goes with a message of an earlier answer, and Legan looks at the other message again', async t => {
   const c = await deleting(t)
   await strange(c)
@@ -260,6 +307,30 @@ test('a question before work goes with a message of an earlier answer, and Legan
   assert.equal(again.prompt.includes(WORD), false)
   assert.match(await c.tool(again, 'start_work', { messages: [other] }), /^Noted/, 'the old step holds it no longer')
 })
+
+for (const pickedUp of [false, true]) {
+  test(`one of two messages goes before their work is made, and the other still becomes work: ${pickedUp ? 'the first try was cut off' : 'not picked up yet'}`, async t => {
+    const c = await deleting(t)
+    await c.telegram({ text: `${WORD} needs a memo` })
+    await c.telegram({ text: `${OTHER} goes in it too` })
+    const turn = await c.claimed(true)
+    const ids = [(await c.find(WORD)).id, (await c.find(OTHER)).id]
+    assert.match(await c.tool(turn, 'start_work', { messages: ids }), /^Noted/)
+    await c.report(turn, { type: 'done', text: '', files: [] })
+    await c.s.platform.outbox.drain()
+    c.clock.advance(5000)
+    if (pickedUp) {
+      assert.equal((await c.s.handle.claimNextInbound())?.album.length, 1)
+      c.clock.advance(60 * 60_000)
+    }
+    assert.ok((await c.call('DELETE', `/bot/entries/${ids[0]}`)).ok)
+    await c.settle()
+    await c.computer.claim()
+    const work = await c.claimed(false)
+    assert.match(work.prompt, new RegExp(OTHER))
+    assert.deepEqual(await c.holding(WORD), [])
+  })
+}
 
 test('a message that became work on Telegram leaves its words only in the item', async t => {
   const c = await deleting(t)
@@ -287,6 +358,45 @@ test('an album with files leaves its words and file names only in the item', asy
   await c.planted()
   await c.remove((await c.find(WORD)).id)
   for (const word of [WORD, OTHER]) assert.deepEqual((await c.holding(word)).filter(name => OURS.test(name)), [], word)
+})
+
+test('an album is deleted with the answers to each of its files, also after its text was deleted for its age', async t => {
+  const c = await deleting(t)
+  await c.telegram({ media_group_id: 'album', caption: `${WORD} for you`, document: small('one.docx') })
+  await c.settle()
+  const run = await c.claimed(false)
+  await c.telegram({ media_group_id: 'album', document: small('two.docx') })
+  await c.settle()
+  const notice = /saved on it/
+  assert.ok((await c.history()).some(entry => notice.test(entry.text ?? '')), 'the second file got an answer of its own')
+  await c.computer.finish(run, 'The memo.')
+  await c.settle()
+  c.clock.advance(31 * 24 * 60 * 60_000)
+  await deleteOldText(c.s.platform)
+  Object.assign(c.headers, (await signIn(c.s, 'an@khachhang.vn')).headers)
+  assert.deepEqual((await c.db.query('select payload from channels_inbound where album is not null')).rows, [{ payload: {} }, { payload: {} }])
+  await c.remove((await c.find(WORD)).id)
+  assert.deepEqual((await c.history()).filter(entry => notice.test(entry.text ?? '')), [])
+})
+
+test('the chat number of a sender without an account goes with the message and its answer, also when it was an album', async t => {
+  const c = await deleting(t)
+  const chat = 7123456789
+  const stranger = { id: chat, username: 'binh_vn' }
+  const photo = (id: number) => privateMessage(stranger, { media_group_id: 'g', photo: [{ file_id: `f${id}`, file_unique_id: `u${id}` }] }, id)
+  for (const id of [6001, 6002]) assert.equal((await postUpdate(c.s, photo(id))).status, 200)
+  await c.settle()
+  const inbound = async () => (await c.db.query<{ left: string }>("select (to_jsonb(i) - 'payload')::text as left from channels_inbound i")).rows.map(row => row.left).join()
+  assert.ok(!(await inbound()).includes(String(chat)), 'straight away only the message itself has the number')
+  const where = async () => (await c.holding(String(chat))).map(name => name.split('_')[0]).toSorted()
+  assert.deepEqual(await where(), ['channels', 'platform'], 'the message and our answer')
+  await c.db.query("update channels_inbound set album = '9:' || $1 || ':g' where account_id is null", [String(chat)])
+  c.clock.advance(8 * 24 * 60 * 60_000)
+  await deleteOldText(c.s.platform)
+  assert.deepEqual(await where(), ['platform'])
+  c.clock.advance(23 * 24 * 60 * 60_000)
+  await c.settle()
+  assert.deepEqual(await c.holding(String(chat)), [])
 })
 
 test('a mail leaves its words only in the item, and its subject with the item’s mail thread', async t => {
