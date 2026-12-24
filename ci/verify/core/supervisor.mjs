@@ -159,7 +159,7 @@ async function main() {
   }
 
   const leganLinks = body => {
-    const mine = new Set([site.origin, site.task].filter(Boolean))
+    const mine = new Set([site.origin, ...Object.values(site.apps ?? {})])
     return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))
   }
   const routes = {
@@ -348,7 +348,7 @@ async function main() {
 
   writeState({
     run, repo, commit: options.ref ? options.ref.slice(0, 7) : head(), ...(options.ref ? { ref: options.ref, source: code } : {}), pid: process.pid, ready: true, startedAt: new Date().toISOString(),
-    site: site.origin, ...(site.task ? { task: site.task, factory: site.factory } : {}), server: server.url, database: pg.url, control: `http://127.0.0.1:${control.address().port}`,
+    site: site.origin, ...(site.apps ? { apps: site.apps } : {}), server: server.url, database: pg.url, control: `http://127.0.0.1:${control.address().port}`,
     agent: options.claude ? 'claude' : 'stand-in', ...(options.claude ? { model: options.model ?? 'haiku' } : {}), evidence: evidenceDir(run), scratch: work,
   })
   say(`ready at ${site.origin}`)

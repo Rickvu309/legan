@@ -9,6 +9,8 @@ export const REST = '*'
 const WORD = /^[a-z][a-z-]*$/
 const repeated = words => words.filter((word, i) => words.indexOf(word) !== i)
 
+export const settingOf = key => `${key.toUpperCase().replaceAll('-', '_')}_ORIGIN`
+
 export const readList = root => JSON.parse(readFileSync(join(root, LIST), 'utf8'))
 
 export function problemsIn({ site, onForEveryone, products }) {

@@ -9,7 +9,7 @@ import { downloadsIn, freshDownload } from './downloads.mjs'
 import { client } from './session.mjs'
 import { serverSnapshot } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
-import { LOCAL_ONLY, nearest } from './steps.mjs'
+import { LOCAL_ONLY, PLACES, nearest } from './steps.mjs'
 
 const PLACE = `function () {
   const shown = el => el.getClientRects().length > 0
@@ -74,9 +74,9 @@ export function agentCallsSince(scratch, since, runner = null) {
   })).filter(call => call?.filesAtStart && call.at >= since).sort((a, b) => a.at.localeCompare(b.at))
 }
 
-export function createDriver({ page, site: home, task = null, factory = null, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
+export function createDriver({ page, site: home, apps = null, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
   const began = new Date().toISOString()
-  const addresses = { old: home, new: task, factory }
+  const addresses = { site: home, ...apps }
   let site = home
   let link = null
   let computer = null
@@ -97,7 +97,8 @@ export function createDriver({ page, site: home, task = null, factory = null, di
     return liveRunner
   }
   const address = which => {
-    if (!addresses[which]) throw new Error('this stack has one address; start it with node ci/verify.mjs stack up --two-addresses')
+    if (!apps) throw new Error('this stack has one address; start it with node ci/verify.mjs stack up --two-addresses')
+    if (!addresses[which]) throw new Error(`${which} has no address of its own on this stack: it is not open in the product list`)
     return addresses[which]
   }
   const mine = verb => {
@@ -108,8 +109,9 @@ export function createDriver({ page, site: home, task = null, factory = null, di
     if (!link) throw new Error('no link yet; copy-link, mail-link or telegram-link keeps one')
     return link
   }
-  const slotted = text => text.replace(/\{(old|new|factory|path)\}/g, (_, slot) => {
-    if (slot !== 'path') return address(slot)
+  const slotted = text => text.replace(/\{([a-z-]+)\}/g, (whole, slot) => {
+    if (PLACES.includes(slot)) return address(slot)
+    if (slot !== 'path') return whole
     const { pathname, search } = new URL(linked())
     return pathname + search
   })
@@ -338,7 +340,7 @@ export function createDriver({ page, site: home, task = null, factory = null, di
   const run = async step => {
     picked = ''
     const out = await act(step)
-    if (task && !['signed-out', 'mail-later'].includes(step.verb)) for (const origin of [home, task, factory]) {
+    if (apps && !['signed-out', 'mail-later'].includes(step.verb)) for (const origin of Object.values(addresses)) {
       const token = await page.session(origin)
       if (token) sessions.set(origin, token)
     }
@@ -366,14 +368,14 @@ export function createDriver({ page, site: home, task = null, factory = null, di
       case 'tab': return page.tab(step.name)
       case 'close-tab': await page.closeTab(step.name); return
       case 'session-expires': await page.clearSession(site); return
-      case 'kept-page': address('new'); return ask('/kept', { held: step.held })
+      case 'kept-page': address('site'); return ask('/kept', { held: step.held })
       case 'still-open': {
         const again = page.log.loads - (page.log.opened ?? 0)
         if (again > 0) throw new Error(`the page in this tab loaded ${again} more time${again === 1 ? '' : 's'} since the drive opened it; it is at ${await page.js('location.origin + location.pathname')}`)
         return
       }
       case 'address': site = address(step.at); return
-      case 'move': address('new'); return ask('/move', { to: step.to })
+      case 'move': address('site'); return ask('/move', { to: step.to })
       case 'sign-in-here': {
         const who = step.email ?? mine('sign-in-here')
         const before = await page.js('location.origin')

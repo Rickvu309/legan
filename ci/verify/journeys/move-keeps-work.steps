@@ -1,6 +1,6 @@
 sign-in
 move off
-note Before the move, all at the old address: a computer, a work item open in tab A, a run that is going in tab C and an unsent message in tab B
+note Before the move, all at legan.app: a computer, a work item open in tab A, a run that is going in tab C and an unsent message in tab B
 go /workbench
 drawn
 click button Add computer
@@ -19,7 +19,7 @@ find-no dialog New issue
 click button Count the beans
 url /issue/
 drawn
-url {old}/
+url {site}/
 copy-link
 tab C
 go /workbench
@@ -34,7 +34,7 @@ go /workbench
 drawn
 click textbox Message Legan
 type {stand-in:report} Write a short note about oat milk
-unsent old has oat milk
+unsent site has oat milk
 note The move starts while all three tabs are open
 move on
 tab A
@@ -42,7 +42,7 @@ fill textbox Title = Count the beans twice
 press Enter
 server issues has Count the beans twice
 still-open
-url {old}{path}
+url {site}{path}
 tab C
 agent-finish
 wait run settled done
@@ -50,17 +50,17 @@ see Finished when told.
 still-open
 same-computer
 shot run-finished-after-the-move
-note Tab B lands at the new address, and its unsent message comes along
+note Tab B lands at the task app's address, and its unsent message comes along
 tab B
 reload
-url {new}/login
+url {task}/login
 shot sign-in-at-the-new-address
 mail-later
 sign-in-here
-url {new}/
+url {task}/
 drawn
 value textbox Message Legan = {stand-in:report} Write a short note about oat milk
-unsent old has no oat milk
+unsent site has no oat milk
 shot message-came-along
 click textbox Message Legan
 press Enter
@@ -68,54 +68,54 @@ url /workbench/
 wait run settled done
 see Wrote report.md
 server new agentSessions has once oat milk
-note Text typed later in the tab that is still open at the old address comes along at the next start
+note Text typed later in the tab that is still open at legan.app comes along at the next start
 tab A
 still-open
 fill textbox Leave a comment… = Ask the roaster on Monday
-unsent old has Ask the roaster on Monday
+unsent site has Ask the roaster on Monday
 tab B
 open {link}
-url {new}{path}
+url {task}{path}
 drawn
 value textbox Title = Count the beans twice
 value textbox Leave a comment… = Ask the roaster on Monday
-unsent old has no Ask the roaster on Monday
+unsent site has no Ask the roaster on Monday
 shot old-link-with-the-comment
-note Other text typed in the same box at the old address joins the text that is here
+note Other text typed in the same box at legan.app joins the text that is here
 tab A
 still-open
 fill textbox Leave a comment… = And ask about decaf
-unsent old has ask about decaf
+unsent site has ask about decaf
 tab B
 reload
 drawn
 value textbox Leave a comment… = Ask the roaster on Monday\n\nAnd ask about decaf
-unsent old has no ask about decaf
-note Logging out counts the text that is still at the old address
+unsent site has no ask about decaf
+note Logging out counts the text that is still at legan.app
 tab C
 still-open
 fill textbox Reply = Count the lids too
-unsent old has Count the lids too
+unsent site has Count the lids too
 tab B
-note Logging out at the new address ends both sign-ins and leaves nothing of this account at the old address
+note Logging out at the task app's address ends both sign-ins and leaves nothing of this account at legan.app
 click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 2 drafts aren’t sent yet
 shot logging-out-counts-both
 click button Log out and lose them
-url {new}/login
-signed-out new
-signed-out old
-unsent old has no ask about decaf
-unsent old has no Count the lids too
-unsent new has no ask about decaf
-workspace-copy old has no Count the beans
+url {task}/login
+signed-out task
+signed-out site
+unsent site has no ask about decaf
+unsent site has no Count the lids too
+unsent task has no ask about decaf
+workspace-copy site has no Count the beans
 note An old link works signed out too
 open {link}
-url {new}/login
+url {task}/login
 mail-later
 sign-in-here
-url {new}{path}
+url {task}{path}
 drawn
 value textbox Title = Count the beans twice
 note Text that was sent or given up does not come back

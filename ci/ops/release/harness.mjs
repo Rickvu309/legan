@@ -124,9 +124,11 @@ const body = req => new Promise(resolve => {
 
 const HANDS_OVER = '/api/auth/handover/begin'
 const ISSUES = '/api/auth/handover/issue'
+const PLACES = ['site', 'task', 'factory', 'room', 'before']
+const OTHERS = ['factory', 'room']
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -161,10 +163,11 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     state.next = json.value
   }
   const serve = place => async (req, res) => {
-    const second = place === 'task'
-    const third = place === 'factory'
+    const isMain = place === 'task'
+    const isOther = OTHERS.includes(place)
+    const isBefore = place === 'before'
     const { pathname: path, searchParams: asked } = new URL(req.url, 'http://site')
-    if ((second && !state.taskUp) || (third && !state.factoryUp) || (!second && !third && !state.siteUp && !path.startsWith('/__control/'))) return req.socket.destroy()
+    if (!state[`${place}Up`] && !path.startsWith('/__control/')) return req.socket.destroy()
     if (state.redirects.includes(path)) {
       res.writeHead(302, { location: origins.task + req.url })
       return res.end()
@@ -223,10 +226,10 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
     if (path === '/api/edge-probe') {
       if (Date.now() < state.downUntil) return send(res, 503, { error: { code: 'unavailable' } })
-      const accepted = state.accepts ?? [origins.site, origins.task, origins.factory]
+      const accepted = state.accepts ?? Object.values(origins)
       return accepted.includes(req.headers.origin) ? send(res, 404, { error: { code: 'not_found' } }) : send(res, 403, { error: { code: 'origin_refused' } })
     }
-    if ((second || (third && state.move === 'split' && !state.mixed)) && path === '/') {
+    if ((isMain || (isOther && state.move === 'split' && !state.mixed)) && path === '/') {
       res.writeHead(302, { location: '/login' })
       return res.end()
     }
@@ -236,12 +239,12 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     const now = !state.mixed ? state.move : turn % 2 === 0 ? state.next ?? 'on' : state.next ? state.move : 'never'
     if (path === '/kept') {
       const used = now !== 'never'
-      res.writeHead(used ? 200 : 404, { 'content-type': 'text/html', ...(used ? { 'content-security-policy': `default-src 'none'; frame-ancestors ${state.framedBy ?? (second ? origins.site : origins.task)}` } : {}) })
+      res.writeHead(used ? 200 : 404, { 'content-type': 'text/html', ...(used ? { 'content-security-policy': `default-src 'none'; frame-ancestors ${state.framedBy ?? (isMain ? origins.site : origins.task)}` } : {}) })
       return res.end()
     }
     if (now === 'split') {
-      const to = (second || third) && path === '/login' && !asked.has('here') ? HANDS_OVER
-        : (second || third) && path === HANDS_OVER ? (state.handsOver ? `${origins.site}${ISSUES}?app=${place}&challenge=c` : '/login?here')
+      const to = (isMain || isOther) && path === '/login' && !asked.has('here') ? HANDS_OVER
+        : (isMain || isOther) && path === HANDS_OVER ? (state.handsOver ? `${origins.site}${ISSUES}?app=${place}&challenge=c` : '/login?here')
         : place === 'site' && path === ISSUES ? `/login?app=${asked.get('app')}`
         : null
       if (to) {
@@ -249,29 +252,25 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
         return res.end()
       }
     }
-    const inFactory = /^\/[^/]+\/factory(\/|$)/.test(path)
-    const lives = now !== 'split' ? (third || (place === 'site' && now === 'on') ? 'task' : place) : path === '/login' ? place : inFactory ? 'factory' : 'task'
-    if (lives !== place && !/^\/(api|install|runner)/.test(path) && (path !== '/' || (third && now !== 'split'))) {
+    const word = OTHERS.find(one => path.split('/')[2] === one)
+    const lives = now !== 'split' ? (isOther || isBefore || (place === 'site' && now === 'on') ? 'task' : place) : path === '/login' && !isBefore ? place : word ?? 'task'
+    if (lives !== place && !/^\/(api|install|runner)/.test(path) && (path !== '/' || isBefore || (isOther && now !== 'split'))) {
       res.writeHead(302, { location: origins[lives] + req.url })
       return res.end()
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     res.end('<!doctype html><title>Legan</title>')
   }
-  const siteServer = await listen(serve('site'))
-  const taskServer = await listen(serve('task'))
-  const factoryServer = await listen(serve('factory'))
-  origins.site = siteServer.origin
-  origins.task = taskServer.origin
-  origins.factory = factoryServer.origin
+  const servers = await Promise.all(PLACES.map(place => listen(serve(place))))
+  PLACES.forEach((place, i) => { origins[place] = servers[i].origin })
   const backendServer = await listen((req, res) => {
     const path = new URL(req.url, 'http://backend').pathname
     if (path === '/api/health') return health(res)
     send(res, 404, { error: { code: 'not_found' } })
   })
-  return { state, seed, site: siteServer.origin, task: taskServer.origin, factory: factoryServer.origin, backend: backendServer.origin, close: () => {
+  return { state, seed, ...origins, backend: backendServer.origin, close: () => {
     for (const timer of timers) clearTimeout(timer)
-    return Promise.all([siteServer.close(), taskServer.close(), factoryServer.close(), backendServer.close()])
+    return Promise.all([...servers, backendServer].map(server => server.close()))
   } }
 }
 
@@ -286,6 +285,22 @@ export const MOVED = platform => ({
   'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN", "FACTORY_ORIGIN"]\n',
   'server/src/modules/identity/signInRule.ts': "export const HEADER = 'x-legan-sign-in'\nexport const EVENT = 'identity.family_unclear'\n",
 })
+
+const APPS = [
+  { key: 'task', name: 'Task', pages: '*' }, { key: 'factory', name: 'Factory', pages: ['factory'] }, { key: 'room', name: 'Room', pages: ['room'] },
+]
+
+export function listed(platform, { open = ['task', 'factory', 'room'], before = true } = {}) {
+  const products = APPS.map(app => ({ ...app, address: platform[app.key], open: open.includes(app.key), oldAddresses: app.key === 'task' && before ? [platform.before] : [] }))
+  const answers = products.filter(product => product.open).flatMap(product => [product.address, ...product.oldAddresses])
+  return {
+    ...MOVED(platform),
+    'site/wrangler.jsonc': JSON.stringify({ routes: answers.map(origin => ({ pattern: new URL(origin).host, custom_domain: true })), vars: { BACKEND_ORIGIN: platform.backend } }),
+    'site/worker/addresses.js': "import { PRODUCTS } from '../products.js'\nexport const split = env => env.TASK_MOVE && env.SPLIT_SINCE\n",
+    'server/src/platform/products.json': JSON.stringify({ site: platform.site, onForEveryone: {}, products }),
+    'server/src/platform/config.ts': "import list from './products.json' with { type: 'json' }\n",
+  }
+}
 
 export function makeRepo({ backendOrigin }) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-ops-repo-'))

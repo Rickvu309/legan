@@ -38,7 +38,7 @@ session-expires
 open /login
 mail-later
 sign-in-here
-url {old}/
+url {site}/
 find heading ~Verify
 find link ~Task
 find link ~Factory
@@ -61,19 +61,19 @@ unsent factory has Ask the owner how many cups are enough
 note Task app in the Factory leads to the task app's address, already signed in, and an old link to a work item does too
 click button ~back to the main menu
 click link Task app
-url {new}/
+url {task}/
 url /workspace
 drawn
-address old
+address site
 go /issues
-url {new}/
+url {task}/
 drawn
 click button Order paper cups
-url {new}/
+url {task}/
 url /issue/
 drawn
 note From the task app, the Factory and its records open at the Factory's address
-address new
+address task
 go /workspace
 drawn
 click link ~Stock room
@@ -92,7 +92,7 @@ url /requirement/REQ-1
 drawn
 note Nothing makes a Factory record in the task app: the shortcut opens the Factory
 go /issues
-url {new}/
+url {task}/
 drawn
 press n
 press r
@@ -102,19 +102,19 @@ drawn
 find-no dialog New requirement
 click button Comments
 value textbox Comment on the document = Ask the owner how many cups are enough
-unsent new has no Ask the owner how many cups are enough
+unsent task has no Ask the owner how many cups are enough
 note With the Factory off, the page that offers the apps says so and leads to Settings
 go /workspace
 drawn
 feature factory off
-address old
+address site
 go /
-url {old}/
+url {site}/
 see Factory is off
 find-no link ~Turn requirements into code
 shot choose-with-the-factory-off
 click link ~Turn it on in Settings
-url {new}/
+url {task}/
 url /settings/factory
 drawn
 click switch Enable the software factory
@@ -128,12 +128,12 @@ click button ~Account:
 click menuitem ~Log out
 find alertdialog ~yet
 click button ~Log out and lose
-url {old}/login
+url {site}/login
 signed-out factory
-signed-out old
+signed-out site
 note Going back from the split: the whole app is at the task app's address again
 move on
-address new
+address task
 go /requirement/REQ-1
-url {new}/
+url {task}/
 drawn

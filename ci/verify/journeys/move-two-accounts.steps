@@ -1,46 +1,46 @@
 sign-in ann@verify-legan.test
 move off
-note Ann leaves unsent text at the old address, and Ben signs in there in the same browser
+note Ann leaves unsent text at legan.app, and Ben signs in there in the same browser
 go /workbench
 drawn
 click textbox Message Legan
 type Ann plans a surprise party
-unsent old has surprise party
+unsent site has surprise party
 session-expires
 reload
-url {old}/login
-unsent old has surprise party
+url {site}/login
+unsent site has surprise party
 sign-in ben@verify-legan.test
 go /workbench
 drawn
 click textbox Message Legan
 type Ben orders more napkins
-unsent old has more napkins
+unsent site has more napkins
 move on
 reload
-url {new}/login
+url {task}/login
 mail-later
 sign-in-here
-url {new}/
+url {task}/
 drawn
 value textbox Message Legan = Ben orders more napkins
 see-no surprise party
-unsent new has no surprise party
-unsent old has no more napkins
-unsent old has surprise party
+unsent task has no surprise party
+unsent site has no more napkins
+unsent site has surprise party
 shot ben-sees-only-his-text
 click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 1 draft isn’t sent yet
 click button Log out and lose it
-url {new}/login
-signed-out new
-signed-out old
-unsent old has surprise party
-note Ann signs in at the new address and finds her text
+url {task}/login
+signed-out task
+signed-out site
+unsent site has surprise party
+note Ann signs in at the task app's address and finds her text
 mail-later ann@verify-legan.test
 sign-in-here ann@verify-legan.test
 go /workbench
 drawn
 value textbox Message Legan = Ann plans a surprise party
-unsent old has no surprise party
+unsent site has no surprise party
