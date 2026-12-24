@@ -6,6 +6,7 @@ import { ASKED, DERIVED, MIRRORS, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
+import { fingerprint, isLong } from './fingerprint.ts'
 
 export type SyncStatus = 'starting' | 'connecting' | 'live' | 'offline' | 'signed-out' | 'stopped'
 
@@ -56,7 +57,7 @@ export type ClientOptions = {
   later?: (fn: () => void, ms: number) => () => void
 }
 
-export type Mutation = Change & { mutationId: string; baseRev?: number; from?: Data }
+export type Mutation = Change & { mutationId: string; baseRev?: number; from?: Data; fromLong?: Record<string, string> }
 
 export type Outcome =
   | { status: 'applied'; record: ServerRecord; seq?: number }
@@ -425,10 +426,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return (server.get(k)?.rev ?? 0) + (pendingByRk.get(k)?.length ?? 0)
   }
 
-  function madeOver(change: Change): Data | null {
+  function madeOver(change: Change): Pick<Mutation, 'from' | 'fromLong'> {
     const fields = change.op === 'delete' ? [] : (ASKED[change.collection] ?? []).filter(f => f in change.data)
     const before = fields.length ? pendingView(rk(change.collection, change.id)) : null
-    return before && Object.fromEntries(fields.map(f => [f, before[f] ?? null]))
+    if (!before) return {}
+    const long = Object.fromEntries(fields.flatMap(f => (isLong(before[f]) ? [[f, fingerprint(before[f])]] : [])))
+    return { from: Object.fromEntries(fields.filter(f => !(f in long)).map(f => [f, before[f] ?? null])), ...(Object.keys(long).length && { fromLong: long }) }
   }
 
   function parts(change: Change): Change[] {
@@ -447,10 +450,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (baseRev !== undefined) m.baseRev = baseRev
     else if (!rebuild && change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
     else if (!rebuild && guarded) m.baseRev = expectedRev(k)
-    else if (!quiet && !rebuild) {
-      const from = madeOver(change)
-      if (from) m.from = from
-    }
+    else if (!quiet && !rebuild) Object.assign(m, madeOver(change))
     remember(m.mutationId)
     addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
     index(key, k)
