@@ -3,7 +3,7 @@ import { type AccountId, type MachineId, type OutboxMessage, type Platform, type
 import type { SourcePick } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Agent, PromptRules, RunFile, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
+import type { Agent, PromptRules, PromptRulesRun, RunFile, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import { ACTIVITY_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type Issue, type WorkspaceHandle } from '../workspace/index.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
@@ -11,7 +11,8 @@ import { DECK_CHECK_RULES, newDeckRules, openDeckRules, closedDeckRules } from '
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import { documentScope } from './visibility.ts'
-import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, type ChosenTemplate } from './templates.ts'
+import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, toolTemplateRules, type ChosenTemplate } from './templates.ts'
+import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
 import { VERSIONS_COLLECTION, contentHash, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
@@ -165,12 +166,23 @@ function createRules(kind: DocumentKind, target: DocState): string {
 
 type Reference = { doc: DocState; path: string }
 
+function givenRules(given: readonly Reference[]): string {
+  const named = given.map(r => `${r.path} is the ${noun(r.doc.kind)} ${quote(r.doc.title)}`).join('; ')
+  return `The folder ${REFERENCE_FOLDER}/ holds the other documents of this work item, to read and not to edit: ${named}. Legan never reads them back, so a change there is lost.`
+}
+
+function toolResultRules(kind: DocumentKind): string {
+  const name = FILE_FOR[kind]
+  return [
+    `Save the ${noun(kind)} as ${name} in this folder: Legan turns ${name} into a new ${noun(kind)}. Save no other version of it.`,
+    ...formatRules(kind),
+    `In your reply, call it ${called(kind)}, never ${name}.`,
+  ].join('\n')
+}
+
 function referenceRules(target: DocState, given: readonly Reference[], left: number, others: readonly DocState[], creates: DocumentKind | null): string | null {
   const lines: string[] = []
-  if (given.length) {
-    const named = given.map(r => `${r.path} is the ${noun(r.doc.kind)} ${quote(r.doc.title)}`).join('; ')
-    lines.push(`The folder ${REFERENCE_FOLDER}/ holds the other documents of this work item, to read and not to edit: ${named}. Legan never reads them back, so a change there is lost.`)
-  }
+  if (given.length) lines.push(givenRules(given))
   if (left) lines.push(`${left} older ${left === 1 ? 'document' : 'documents'} of this work item ${left === 1 ? 'was' : 'were'} left out of ${REFERENCE_FOLDER}/ to keep the folder small.`)
   if (others.length) lines.push(`Only ${quote(target.title)} can be changed in this turn. If the person asks for a change to another document of this work item, change nothing and tell them to open its tab in Legan and ask there.`)
   const taken = otherKind(target.kind)
@@ -406,14 +418,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   type Made = { key: string; slot: Slot; base: boolean }
 
   const templateAsked = async (accountId: AccountId, run: RunView): Promise<ChosenTemplate | null> => {
+    const tool = toolOf(run.tool)
+    const picked = tool && templateIdOf(tool, run.tool)
+    if (tool && !picked) return null
     const file = rootFile(run, TEMPLATE_FILE)
     const opened = file ? await stored.open(accountId, file.fileId) : null
-    if (!opened) return null
-    if (opened.meta.size > LIMITS.markdownBytes) {
-      opened.stream.destroy()
-      return null
-    }
-    return chosenTemplate(records, accountId, new Uint8Array(await buffer(opened.stream)))
+    const readable = opened !== null && opened.meta.size <= LIMITS.markdownBytes
+    if (!readable) opened?.stream.destroy()
+    return chosenTemplate(records, accountId, readable ? new Uint8Array(await buffer(opened.stream)) : null, picked)
   }
 
   const create = async (accountId: AccountId, run: RunView, issue: Issue | null, kind: DocumentKind | null, made: Made = { key: `run:${run.id}`, slot: 'first', base: true }): Promise<Outcome> => {
@@ -524,7 +536,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       report(await makeOnce(accountId, run, handed.creates, { key: second, slot: alone ? 'first' : 'second', base: false }))
       return
     }
-    if (run.documentId && !run.unchecked) return report(await toExisting(accountId, run, run.documentId))
+    if (run.documentId && !run.tool && !run.unchecked) return report(await toExisting(accountId, run, run.documentId))
     const kind: DocumentKind | null = written ? 'document' : rootFile(run, FILE_FOR.deck) || drafted ? 'deck' : run.unchecked ? 'document' : null
     report(await makeOnce(accountId, run, kind, { key: `run:${run.id}`, slot: 'first', base: !handed }))
     if (written && drafted) report(await makeOnce(accountId, run, 'deck', { key: second, slot: 'second', base: false }))
@@ -566,10 +578,25 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     await runs.resultsKept(accountId, runId as RunId)
   }
 
+  const toolPrompt = async (accountId: AccountId, run: PromptRulesRun, tool: Tool, target: Target): ReturnType<PromptRules> => {
+    const read = await references(accountId, run, target.doc ? [...target.others, target.doc] : [])
+    const templateId = templateIdOf(tool, run.tool)
+    const slides = tool.kind === 'deck' && decks.on
+    const sourced = run.hasSources || read.given.length > 0
+    return {
+      instructions: [toolRules(tool), toolResultRules(tool.kind), slides && newDeckRules('save deck.json as described above.'), templateId && (await toolTemplateRules(records, accountId, templateId)), read.given.length > 0 && givenRules(read.given)].filter(Boolean).join('\n'),
+      check: sourced && tool.kind === 'document' ? CHECK_RULES : null,
+      slidesCheck: sourced && slides ? DECK_CHECK_RULES : null,
+      inputs: read.inputs,
+    }
+  }
+
   const promptRules: AgentWork['promptRules'] = async (accountId, run) => {
     if (run.factory) return null
     const target = await targetOf(accountId, run)
     if (!target) return null
+    const tool = toolOf(run.tool)
+    if (tool) return toolPrompt(accountId, run, tool, target)
     const slides = decks.on && asksForDeck(run.message, ...(target.doc ? [] : wordsOf(target.issue)))
     if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? CHECK_RULES : null, slidesCheck: run.hasSources && slides ? DECK_CHECK_RULES : null }
     const { doc, holder, others, creates } = target
@@ -590,12 +617,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   decks.targets(async (accountId, run) => {
+    const tool = toolOf(run.tool)
+    if (tool?.kind === 'document') return null
     const target = await targetOf(accountId, run)
     if (!target) return null
-    if (target.doc && 'design' in target.doc.content) return { deck: target.doc.content.design, title: target.doc.title }
-    if (target.doc && target.creates !== 'deck') return null
+    if (!tool && target.doc && 'design' in target.doc.content) return { deck: target.doc.content.design, title: target.doc.title }
+    if (!tool && target.doc && target.creates !== 'deck') return null
     const issue = await liveIssue(accountId, run.issueId)
-    if (!asksForDeck(run.message, ...(target.doc ? [] : wordsOf(issue)))) return null
+    if (!tool && !asksForDeck(run.message, ...(target.doc ? [] : wordsOf(issue)))) return null
     return { deck: null, title: issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
   })
 

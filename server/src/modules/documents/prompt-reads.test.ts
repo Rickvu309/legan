@@ -4,7 +4,7 @@ import type { AccountId } from '../../platform/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import listed from './promptReads.json' with { type: 'json' }
 import { docState } from './store.ts'
-import { templateChoices, templateFacts } from './templates.ts'
+import { templateChoices, templateFacts, toolTemplateRules } from './templates.ts'
 
 const FULL: Record<string, Record<string, Record<string, unknown>>> = {
   documents: { d1: { title: 'Plan', kind: 'document', body: [], template: 't1', fields: { client: 'Acme' } }, d2: { title: 'Deck', kind: 'deck', slides: [] } },
@@ -32,6 +32,7 @@ test('a run’s document instructions read the fields promptReads.json lists, wh
     } as unknown as WorkspaceHandle
     for (const record of records.filter(r => r.collection === 'documents')) await templateFacts(handle, account, docState(record)!)
     await templateChoices(handle, account)
+    await toolTemplateRules(handle, account, 't1')
   }
   assert.deepEqual(Object.fromEntries(Object.entries(reads).map(([collection, fields]) => [collection, [...fields].toSorted()])), listed, FIX)
 })

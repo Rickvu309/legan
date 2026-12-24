@@ -12,7 +12,7 @@ export type { DeckFile }
 
 type DeckDraft = { deck: DeckFile; rev: number; complete: boolean }
 type DeckTarget = { deck: DeckFile | null; title: string }
-type TargetRun = Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message'>
+type TargetRun = Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
 
 export type DecksHandle = {
   on: boolean
