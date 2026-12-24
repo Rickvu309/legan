@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { newId, type AccountId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
+import { createReader, type ReaderDeps } from './reading.ts'
 import { findMessages } from './tools.ts'
 import { tokens } from './words.ts'
 
@@ -78,7 +79,7 @@ test('an answer from marked text leaves the next prompt, and the work it named s
   assert.match((await c.turn('The second one')).run.prompt, /\n1\. ISS-2 \| no longer here\n2\. ISS-1 \| todo \| Own plan\n/)
 })
 
-test('what was shown decides: a marked comment, project note, file or document of unknown origin counts, own work beside it does not', async t => {
+test('what was shown decides: a marked comment, project note, file or marked document counts, own work beside it does not', async t => {
   const c = await reading(t)
   const other = await testSignIn(c.app, c.platform, 'binh@khachhang.vn')
   const body = [{ id: 'b1', type: 'p', text: 'Terms are 30 days.' }]
@@ -91,12 +92,12 @@ test('what was shown decides: a marked comment, project note, file or document o
   for (let i = 0; i < 30; i++) await c.comment(`own${i}`, 'ISS-3', `Own ${i}`)
   await c.put('projects', 'p-1', { name: 'Launch', status: 'active' })
   await c.put('projects', 'p-2', { name: 'Notes', status: 'active', files: [{ id: 'f1', name: 'a.txt', text: 'From a file' }] })
-  await c.put('documents', 'd-1', { title: 'By hand', body, createdBy: c.accountId })
-  await c.put('documents', 'd-2', { title: 'Unknown', body, createdBy: 'legan' })
-  await c.put('documents', 'd-3', { title: 'From mail', body, createdBy: c.accountId, issue: 'ISS-9' })
+  await c.put('documents', 'd-1', { title: 'By hand', body })
+  await c.put('documents', 'd-2', { title: 'From mail', body, createdBy: c.accountId, outside: true })
+  await c.put('documents', 'd-3', { title: 'By hand, about mail', body, issue: 'ISS-9' })
   await c.item('ISS-9', 'Mail', FROM_MAIL)
   await c.item('ISS-7', 'Of someone else', {}, other.accountId)
-  for (const [id, origin] of [['ISS-1', 'legan'], ['ISS-2', 'outside'], ['ISS-3', 'outside'], ['p-1', 'legan'], ['p-2', 'outside'], ['d-1', 'legan'], ['d-2', 'outside'], ['d-3', 'outside']] as const) {
+  for (const [id, origin] of [['ISS-1', 'legan'], ['ISS-2', 'outside'], ['ISS-3', 'outside'], ['p-1', 'legan'], ['p-2', 'outside'], ['d-1', 'legan'], ['d-2', 'outside'], ['d-3', 'legan']] as const) {
     const turn = await c.turn(`About ${id}`)
     assert.match(await turn.use('read_work', { id }), new RegExp(`\\n${id} \\| `))
     assert.equal((await turn.reply('Read.')).origin, origin, id)
@@ -190,4 +191,32 @@ test('among 7,000 messages the search answers in time and within its cap', async
   t.diagnostic(`${Math.round(took)} ms`)
   assert.ok(took < 1000, `${took} ms`)
   assert.ok(tokens(text) <= 1000 && /Hợp đồng số 100\b/.test(text), text)
+})
+
+test('a document counts as someone else’s until every version of it is judged, also when that happens while it is read or found', async () => {
+  const account = 'acct_1' as AccountId
+  let [judged, marked, judging] = [false, false, false]
+  const reader = createReader({
+    records: { isOutside: (data: Record<string, unknown>) => data['outside'] === true, list: async (_account: AccountId, collection: string) => (collection === 'documents' ? [{ id: 'd-1', data: { title: 'Memo', body: [], outside: marked } }] : []) } as unknown as ReaderDeps['records'],
+    documents: {
+      markdown: async () => 'Terms',
+      async unjudged() {
+        const answer = judged ? [] : ['d-1']
+        judged = true
+        marked ||= judging
+        return answer
+      },
+    },
+  } as unknown as ReaderDeps)
+  const seen = [async () => (await reader.read(account, 'd-1', { file: null, from: 0 }))?.outside, async () => (await reader.find(account, 'memo')).outside]
+  for (const look of seen) {
+    ;[judged, marked] = [false, false]
+    assert.equal(await look(), true, 'it is not judged yet')
+    assert.equal(await look(), false, 'it is judged and not marked')
+    marked = true
+    assert.equal(await look(), true, 'it is marked')
+    ;[judged, marked, judging] = [true, false, true]
+    assert.equal(await look(), true, 'it was marked just after the question')
+    judging = false
+  }
 })

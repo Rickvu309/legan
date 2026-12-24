@@ -549,6 +549,30 @@ test('a deck finished as deck.json after the engine was turned off is the one th
   await ended(await s.claim())
 })
 
+test('a designed deck the agent called complete is the one kept, once, although the run saved deck.json too; with the engine off the file is kept', async () => {
+  await s.records.mutate(s.browser.accountId, 'browser', [{ mutationId: 'issue-twice', collection: 'issues', id: 'ISS-12', op: 'put', baseRev: 0, data: { title: 'Q4', status: 'todo', priority: 'none', team: 'studio', creator: 'me', created: '2026-01-01', assignee: null, labels: [] } }])
+  const engine = s.platform.config.decks as { on: boolean }
+  for (const [i, [tool, on]] of ([[{ id: 'board-deck' }, true], [null, true], [null, false]] as const).entries()) {
+    const run = await s.start('Make slides', { sessionId: `ses-twice-${i}`, ...(tool && { tool, issueId: 'ISS-12' }) })
+    const spec = await s.claim()
+    await s.title(toolsOf(spec), 'Designed')
+    await note(spec)
+    const fileId = await upload(spec, 'deck.json', JSON.stringify({ slides: [{ layout: 'title', title: 'Plain', body: 'Copy.' }] }), false)
+    engine.on = on
+    try {
+      await s.report(spec, { type: 'done', text: 'The slides are ready.', files: [fileId] })
+      const data = (await s.documentOf(run.id))?.data
+      assert.deepEqual([data?.['title'], data?.['design'] !== undefined, data?.['slides'] !== undefined], on ? ['Designed', true, false] : ['Plain', false, true], `case ${i}`)
+      assert.deepEqual(await documentsIn(`ses-twice-${i}`), [`deck-${run.id}`])
+      const { versions } = (await (await s.get(`/api/documents/deck-${run.id}/versions`)).json()) as { versions: unknown[] }
+      assert.equal(versions.length, 1)
+      if (tool) assert.deepEqual((await s.documents.agentOutcome(s.browser.accountId, run.id))?.results.map(({ document, version, applied }) => [document, version, applied]), [[`deck-${run.id}`, 1, true]])
+    } finally {
+      engine.on = true
+    }
+  }
+})
+
 test('a request over the limit is refused while it is still coming in', async () => {
   await s.start('Make slides', { sessionId: 'ses-large' })
   const spec = await s.claim()

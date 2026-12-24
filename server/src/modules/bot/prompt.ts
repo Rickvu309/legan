@@ -56,6 +56,8 @@ function newestThatFit(parts: readonly string[], cap: number): string[] {
   return kept
 }
 
+const NO_YES = 'If a message under “Answer these now” does nothing but agree to one of your messages whose words are left out, don’t propose it again: ask the person to write what they want done in one full sentence. A question, or a request that says on its own what to do, you handle as always.'
+
 export const factLine = (fact: string): string => `- ${fact.split('\n').map(line => line.trim()).filter(Boolean).join('\n  ')}`
 
 export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
@@ -81,7 +83,7 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
     rulesOf(context.questionPrefix, context.mayRead),
     context.now ? `Now, as of ${when(context.now.at)}:\n${mark('the person’s work', now || 'Nothing is working, and nothing waits for the person.')}` : 'Now: Legan can’t read the person’s work at the moment.',
     context.facts.length && `What the person asked you to remember, in their own words. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
-    recent.length && `Earlier in this conversation, oldest first:\n${recent.join('\n')}`,
+    recent.length && `Earlier in this conversation, oldest first:${context.recent.some(past => past.is === 'named') ? ` ${NO_YES}` : ''}\n${recent.join('\n')}`,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
     open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
     `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}\n${answering.join('\n')}`,

@@ -68,7 +68,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
     await tx.query('update bot_entries set apart = true where id = $1', [line])
   }
 
-  const say = (tx: Tx, accountId: AccountId, message: Message, text: string) => voice.say(tx, accountId, { key: `unsaved:${message.id}`, channel: message.channel, text, belongsTo: message.id })
+  const say = (tx: Tx, accountId: AccountId, message: Message, text: string) => voice.say(tx, accountId, { key: `unsaved:${message.id}`, channel: message.channel, text, belongsTo: message.id, ownOnly: true })
 
   return {
     isPlain: typed => plainIn(typed) !== null,
@@ -79,7 +79,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
       const text = message.text?.trim() ?? ''
       if (isUndo(text)) {
         const last = await newest(tx, accountId, message.id)
-        const taken = last !== null && (await couldBeSeen(tx, last.line, writtenAt))
+        const taken = last !== null && (await couldBeSeen(tx, last.line, { channel: message.channel, writtenAt }))
         if (taken) await tx.query('delete from bot_facts where account_id = $1 and entry_id = $2', [accountId, last.entry_id])
         await say(tx, accountId, message, taken ? 'All right, I’ve forgotten it.' : 'I took nothing back. Send “undo” again if you mean what I just remembered.')
         return true

@@ -1,5 +1,5 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
-import { record, type Choice } from './entries.ts'
+import { APP, record, type Choice } from './entries.ts'
 import { firstWords } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
@@ -8,7 +8,7 @@ export type Spoken = { accountId: AccountId; key: string; channel: string; text:
 
 export type Speak = (spoken: Spoken) => Promise<void>
 
-type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; items?: string[]; origin?: 'legan' | 'outside'; question?: { reason: string; answers: Choice[] | null; expiresAt: Date } }
+type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; items?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; question?: { reason: string; answers: Choice[] | null; expiresAt: Date } }
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
 
@@ -24,18 +24,19 @@ export function createVoice(platform: Platform, speak: () => Speak | null): Voic
       [accountId, key],
     )
     const entry = rows[0]
-    if (!entry || entry.channel === 'app') return
+    if (!entry || entry.channel === APP) return
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
     await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null })
   })
 
   return {
-    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], items, origin = 'legan', question, markdown = false }) {
-      const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, at: clock.now() }
+    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], items, origin = 'legan', ownOnly = false, question, markdown = false }) {
+      const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now() }
       const id = question
         ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(items && { items }) }, expiresAt: question.expiresAt })
         : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(items && { items }) } })
-      await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }) })
+      if (channel === APP) await tx.query('update bot_entries set sent_at = at where id = $1 and sent_at is null', [id])
+      else await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }) })
       return id
     },
   }

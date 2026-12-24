@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
-import { HttpError, parseId, type AccountId, type Env, type MachineId, type Module } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type MachineId, type Module, type Queryable } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -28,6 +28,7 @@ export type DocumentsHandle = {
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
+  unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
   blocks(markdown: string, previous: Block[]): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
 }
 
@@ -106,7 +107,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toolsFor, markdown: body => writeReport(body as DocumentBody), blocks }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks }
 
     return {
       ...handle,

@@ -1,3 +1,4 @@
+import type { BotAnswering, BotState } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
@@ -8,19 +9,21 @@ import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
-import { readiness } from './computers.ts'
-import { answer, byRef, card, holdBack, join, place, readPage, record, sent, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { answersWhen, readiness } from './computers.ts'
+import { APP, answer, byRef, card, holdBack, join, place, readPage, record, sent, shownAt, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { createFacts } from './facts.ts'
+import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
 import { createReader } from './reading.ts'
-import { createSteps, type TakeWork } from './steps.ts'
+import { createRemoving, type Forget } from './removing.ts'
+import { createSteps, proposed, type TakeWork } from './steps.ts'
 import { createTools } from './tools.ts'
-import { createTurns, type Outcome, type Thinking } from './turns.ts'
+import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
 import { createVoice, type Speak } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; typing(accountId: AccountId, channel: string): Promise<void> }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; forget: Forget; typing(accountId: AccountId, channel: string): Promise<void> }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -36,10 +39,12 @@ export type BotHandle = {
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
   route(accountId: AccountId, typed: string): Promise<Route>
-  hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null): Promise<void>
+  shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
+  hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
   look(): Promise<number>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
+  proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string | null>
 }
 
 const LOOK_EVERY_MS = 250
@@ -58,15 +63,22 @@ export const bot: Module<BotHandle> = {
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
     const typing = (accountId: AccountId, channel: string): void => {
-      if (channel !== 'app') parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
+      if (channel !== APP) parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
     const work = use(runs)
-    const reader = createReader({ records, documents: use(documents), decks: use(decks), files: use(files), runs: work })
+    const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files) })
     const facts = createFacts(platform, voice)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null)
     const tools = createTools(platform, work, reader, steps, facts)
-    const turns = createTurns({ ...outside, records, names: reader, steps, computers, isOn, typing })
-    parts.thinking = work.chatTurns({ begin: turns.begin, ended: turns.ended })
+    const turns = createTurns({ ...outside, records, documents: use(documents), names: reader, steps, computers, isOn, typing })
+    const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended })
+    parts.thinking = chatTurns
+    const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
+      const turn = await turns.answering(accountId)
+      return turn && { turn: turn.turn, run: turn.running ? await chatTurns.run(accountId, turn.turn) : null }
+    }
+    const live = createLive(platform, signedIn, answering)
+    const removing = createRemoving(platform, turns, outside.thinking, () => parts.forget ?? null)
     const commands = createCommands({ ...outside, turns, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
@@ -100,13 +112,14 @@ export const bot: Module<BotHandle> = {
         Object.assign(parts, more)
       },
       isOn,
+      shownAt: (accountId, entryId) => shownAt(db, accountId, entryId),
       async route(accountId, typed) {
         if (commandIn(typed)) return 'command'
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
         return readiness(await computers.list(accountId), config.windowsTries.has(accountId)).is === 'codex_only' ? 'needs_claude' : 'turn'
       },
-      async hear(tx, accountId, key, route, writtenAt) {
+      async hear(tx, accountId, key, route, writtenAt, pressed = null) {
         const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null; origin: Origin; content: { files?: EntryFile[] } }>("select id, channel, at, text, origin, content from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
         const message = rows[0]
         if (!message) return
@@ -114,10 +127,10 @@ export const bot: Module<BotHandle> = {
           if (message.origin === 'outside') await turns.waitLonger(tx, accountId, message.at)
           return facts.unsaved(tx, accountId, message, isOn(accountId))
         }
-        if (route === 'turn') return turns.hear(tx, accountId, { ...message, writtenAt })
+        if (route === 'turn') return turns.hear(tx, accountId, { ...message, writtenAt, pressed })
         if (route === 'needs_claude') {
           const day = clock.now().toISOString().slice(0, 10)
-          await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text: 'To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.', belongsTo: message.id })
+          await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text: 'To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.', belongsTo: message.id, ownOnly: true })
           return
         }
         const command = commandIn(message.text ?? '')
@@ -127,13 +140,35 @@ export const bot: Module<BotHandle> = {
       look: turns.look,
       begin: turns.begin,
       ended: turns.ended,
+      proposed,
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount)
+        app.get('/bot/stream', live.stream)
+        app.get('/bot/state', async ctx => {
+          const accountId = await signedIn.requireAccount(ctx)
+          const on = isOn(accountId)
+          const until = on ? answersWhen(await chatTurns.waits(accountId), await computers.list(accountId), config.windowsTries.has(accountId))?.until ?? null : null
+          return ctx.json({ account: accountId, on, until, answering: await answering(accountId) } satisfies BotState, 200, { 'cache-control': 'no-store' })
+        })
         app.get('/bot/history', async ctx => {
           const page = await readPage(db, await signedIn.requireAccount(ctx), ctx.req.query('before') ?? null)
           if (!page) throw new HttpError(400, 'invalid_cursor', 'That place in the conversation is not known.')
           return ctx.json(page)
+        })
+        app.post('/bot/turns/:id/stop', async ctx => {
+          const accountId = await signedIn.requireAccount(ctx)
+          const turn = ctx.req.param('id')
+          if (await db.tx(tx => turns.stop(tx, accountId, turn))) await parts.thinking?.stop(accountId, turn)
+          return ctx.body(null, 204)
+        })
+        app.delete('/bot/entries/:id', async ctx => {
+          if (!(await removing.one(await signedIn.requireAccount(ctx), ctx.req.param('id')))) throw new HttpError(404, 'not_found', 'This message is already deleted.')
+          return ctx.body(null, 204)
+        })
+        app.delete('/bot/entries', async ctx => {
+          await removing.all(await signedIn.requireAccount(ctx))
+          return ctx.body(null, 204)
         })
       },
     }

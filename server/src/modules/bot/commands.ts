@@ -48,7 +48,7 @@ export function createCommands({ platform, voice, turns, thinking, needs, stopWo
 
   outbox.on<Asked>(COMMAND_TOPIC, async ({ key, payload: { accountId, entryId, channel, turns: ended, dropped = [] } }) => {
     const { text, namesItems } = ended ? await stop(accountId, ended, dropped) : await now(accountId)
-    await db.tx(tx => voice.say(tx, accountId, { key: `command:${key}`, channel, text, belongsTo: entryId, origin: namesItems ? 'outside' : 'legan' }))
+    await db.tx(tx => voice.say(tx, accountId, { key: `command:${key}`, channel, text, belongsTo: entryId, origin: namesItems ? 'outside' : 'legan', ownOnly: !namesItems }))
   })
 
   return {

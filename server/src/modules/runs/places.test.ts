@@ -251,3 +251,26 @@ test('another person’s turn of the conversation does not wait for mine', async
   assert.deepEqual([mine.queuedReason, other.queuedReason], [null, null])
   assert.deepEqual((await Promise.all([s.claim(laptop), s.claim(theirs)])).flat().map(run => run.id), [mine.id, other.id])
 })
+
+test('with 1 at once, work whose lookup fails stays queued without a place, and starts within the limit once the lookup answers', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  assert.equal((await s.request('PUT', `/api/machines/${laptop.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 1 } })).status, 200)
+  let fails = true
+  const unread = await s.start()
+  s.platform.clock.advance(1)
+  s.runs.material(async (_tx, run) => {
+    if (fails && run.runId === unread.id) throw new Error('The lookup failed')
+    return null
+  })
+  const next = await s.start()
+  setPollHold(s.platform, 4000)
+  const [started] = await s.claim(laptop)
+  assert.equal(started?.id, next.id, 'the same poll looks again')
+  setPollHold(s.platform, 0)
+  assert.deepEqual(await states(s, [unread.id, next.id]), ['queued', 'running'])
+  fails = false
+  assert.deepEqual(await s.poll(laptop, undefined, [next.id]), [], 'the place is taken')
+  await s.finish(laptop, next.id, started?.leaseToken ?? '')
+  assert.deepEqual((await s.claim(laptop)).map(run => run.id), [unread.id])
+})

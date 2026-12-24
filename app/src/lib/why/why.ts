@@ -43,12 +43,13 @@ const COMPUTER: Record<ComputerReason, (name: string, reason: SourceReason) => s
   built_here: name => `${name} built it.`,
 }
 
-export function whyOf({ agent, choice }: Pick<AgentRun, 'agent' | 'choice'>, place: Place): Why {
+export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice' | 'work'>, place: Place): Why {
   const program = AGENT_NAME[agent]
   const name = place && place !== 'removed' ? place.name : null
   const on = place ? ` on ${name ?? 'a computer you removed'}` : ''
   if (choice?.kind === 'checks') return { what: `Checks${on}.`, why: NO_AI }
   const what = `${[program, choice?.label].filter(Boolean).join(', ')}${on}.`
+  if (!choice && work?.action === 'deliver') return { what: 'Pull request.', why: '' }
   if (!choice?.reason) return { what, why: '' }
   const { kind, reason, computer } = choice
   const account = ACCOUNT[reason]({ choice, program })

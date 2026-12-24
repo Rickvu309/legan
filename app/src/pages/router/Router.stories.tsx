@@ -36,7 +36,7 @@ type Shown = { computers: Computer[]; accounts?: AgentAccount[]; jobs?: [AgentRu
 const shows = ({ computers, accounts = [], jobs = [] }: Shown, path = '/router') => page(path, {
   setup: () => update(s => ({
     computers, agentAccounts: accounts, agentRuns: jobs.map(([run]) => run),
-    agentSessions: [...s.agentSessions, ...jobs.map(([run, title]) => ({ ...SESSION, id: run.session, title }))],
+    agentSessions: [...s.agentSessions, ...jobs.filter(([, title]) => title).map(([run, title]) => ({ ...SESSION, id: run.session, title }))],
   })),
 })
 
@@ -415,6 +415,86 @@ export const WhatGoesWhereLongNames: Story = {
   },
 }
 
+const chosen = (more: Partial<NonNullable<AgentRun['choice']>> = {}): Partial<AgentRun> => ({ choice: { kind: 'document', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default', ...more } })
+const past = (id: string, minutes: number, more: Partial<AgentRun> = {}, machine = 'laptop') => runOn(machine, id, { state: 'done', createdAt: ago(minutes), endedAt: ago(minutes - 1), ...more })
+const NO_AI = { source: null, label: null, reason: 'built_here', computer: 'built_here' } as const
+const PAST: Shown = {
+  ...FLEET,
+  jobs: [
+    [runOn('laptop', 'run-catalogue', { ...chosen(), createdAt: ago(3) }), 'Spring catalogue'],
+    [past('line', 5, { state: 'queued', queuedReason: 'Waiting for Studio to come online.', ...chosen({ kind: 'chat' }) }), 'Reply to the printer'],
+    [past('turn-old', 90, chosen({ kind: 'thread', reason: 'default_agent' })), 'Old turn'],
+    [past('turn', 8, chosen({ kind: 'thread', reason: 'default_agent' })), 'New turn'],
+    [past('mail', 20, { state: 'failed', ...chosen({ kind: 'message', reason: 'default_agent', computer: 'same_source' }) }, 'desktop'), 'Price list for March'],
+    [past('build', 40, { agent: 'codex', work: { action: 'build', order: 'o', key: 'WO-3', attempt: 1 }, ...chosen({ kind: 'build', label: 'd•••@s•••.com', reason: 'picked', computer: 'picked' }) }, 'desktop'), 'WO-3 Count the units per shelf'],
+    [past('deliver', 30, { work: { action: 'deliver', order: 'o', key: 'WO-3', attempt: 1 }, ...chosen({ kind: 'delivery', ...NO_AI }) }, 'desktop'), 'WO-3 Count the units per shelf'],
+    [past('tried', 50, { work: { action: 'checks', repository: 'kestrel/catalogue' } as unknown as NonNullable<AgentRun['work']>, ...chosen({ kind: 'checks', ...NO_AI }) }), ''],
+    [past('gone', 70, chosen({ reason: 'continues', computer: 'holds_conversation' }), 'sold'), 'Brand voice report'],
+    [past('old', 80), 'A job from before'],
+  ],
+}
+
+export const WhatHappened: Story = {
+  ...shows(PAST),
+  name: 'What happened, each kind of job',
+  play: async ({ canvasElement }) => {
+    const past = await part(canvasElement, 'What happened')
+    await expect(await rows(canvasElement, 'What happened')).toBe([
+      'Spring catalogue3 minutes ago. Claude Code, t•••@k•••.com on Laptop. You set this account for documents and decks. The computer was your default.Running',
+      'Reply to the printer5 minutes ago. Waiting for Studio to come online.Waiting',
+      'Conversation with Legan8 minutes ago. Claude Code, t•••@k•••.com on Laptop. This work needs Claude Code. The computer was your default.Done',
+      'Price list for March20 minutes ago. Claude Code, t•••@k•••.com on Desktop. No account was set for mail and Telegram, so Legan chose Claude Code. The computer had this account ready.Failed',
+      'WO-3 Count the units per shelf30 minutes ago. Pull request. Desktop built it. No AI account was used.Done',
+      'WO-3 Count the units per shelf40 minutes ago. Codex, d•••@s•••.com on Desktop. You chose Codex and the computer.Done',
+      'Tried the checks of kestrel/catalogue50 minutes ago. Checks on Laptop. No AI account was used.Done',
+      'Brand voice report1 hour ago. Claude Code, t•••@k•••.com on a computer you removed. It continued earlier work, so it kept Claude Code.Done',
+      'A job from before1 hour ago. Claude Code on Laptop.Done',
+    ].join('\n'))
+    await expect(past.getAllByRole('link', { name: /^WO-3/ })[0]).toHaveAttribute('href', expect.stringMatching(/\/work-order\/WO-3$/))
+    await expect(past.getByRole('link', { name: /^Price list/ })).toHaveAttribute('href', expect.stringMatching(/\/workbench\/ses-mail$/))
+    await expect(past.queryByRole('link', { name: /^(Tried|Conversation)/ })).toBeNull()
+    canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
+  },
+}
+
+export const WhatHappenedMore: Story = {
+  ...shows({ ...FLEET, jobs: Array.from({ length: 24 }, (_, i): [AgentRun, string] => [past(`job-${i + 1}`, i + 2, chosen()), `Job ${i + 1}`]) }),
+  name: 'What happened shows ten jobs, then more',
+  play: async ({ canvasElement }) => {
+    const past = await part(canvasElement, 'What happened')
+    await expect(past.getAllByRole('link')).toHaveLength(10)
+    await userEvent.click(past.getByRole('button', { name: 'Show more' }))
+    await expect(past.getAllByRole('link')).toHaveLength(24)
+    await expect(past.queryByRole('button', { name: 'Show more' })).toBeNull()
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toHaveClass('setlist-card'))
+  },
+}
+
+export const WhatHappenedEmpty: Story = {
+  ...shows({ computers: [LAPTOP], accounts: [signIn('laptop')] }),
+  name: 'What happened before the first job',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'What happened')).toBe('No jobs yetThey show here when Legan starts one.')
+  },
+}
+
+export const WhatHappenedLongNames: Story = {
+  ...shows({
+    computers: [{ ...LAPTOP, name: LONG_NAMES[0] }, { ...DESKTOP, name: LONG_NAMES[1] }], accounts: [signIn('laptop')],
+    jobs: [
+      [past('long', 4, { state: 'waiting_input', ...chosen() }), 'Bản hợp đồng dịch vụ tư vấn thiết kế và in ấn danh mục sản phẩm mùa xuân cho khách hàng doanh nghiệp'],
+      [past('unbroken', 9, chosen({ reason: 'default_agent', computer: 'same_source' }), 'desktop'), 'AReportTitleWithoutAnySpacesThatGoesOnForLongerThanAPhoneIsWideAndThenSomeMore'],
+    ],
+  }),
+  name: 'What happened with long names',
+  play: async ({ canvasElement }) => {
+    await part(canvasElement, 'What happened')
+    const body = canvasElement.querySelector('.s-panel')!
+    await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+    canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
+  },
+}
+
 export const OneComputersPage: Story = {
   ...shows(FLEET, '/router/computer/laptop'),
   name: 'A computer',
@@ -483,3 +563,5 @@ export const WithoutSignInOnAPhone: Story = phone('pages-router--without-sign-in
 export const CustomAddressOnAPhone: Story = phone('pages-router--custom-address', 'Router with a custom address on a phone', 'Ready for work')
 export const WhatGoesWhereOnAPhone: Story = phone('pages-router--what-goes-where-stuck', 'What goes where on a phone', 'Ready for work')
 export const WhatGoesWhereLongNamesOnAPhone: Story = phone('pages-router--what-goes-where-long-names', 'What goes where with long names on a phone', 'Ready for work')
+export const WhatHappenedOnAPhone: Story = phone('pages-router--what-happened', 'What happened on a phone', 'One job is running')
+export const WhatHappenedLongNamesOnAPhone: Story = phone('pages-router--what-happened-long-names', 'What happened with long names on a phone', 'Ready for work')

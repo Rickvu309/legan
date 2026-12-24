@@ -4,8 +4,9 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
+import { createForget } from './forget.ts'
 import type { Sender } from './send.ts'
-import type { Steps } from './steps.ts'
+import { isStep, type Steps } from './steps.ts'
 import { INBOUND_NOTIFY } from './store.ts'
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
@@ -23,7 +24,8 @@ function keepingLines(markdown: string): string {
   }).join('\n')
 }
 
-export function joinConversation({ platform: { db, clock, log }, conversation, channels, sender, steps, work, records, docs }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'> }): void {
+export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'> }): void {
+  const { db, clock, log } = platform
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
   const named = async (accountId: AccountId, id: string) => ({ id, title: (await records.issue(accountId, id))?.title ?? '' })
@@ -69,9 +71,16 @@ export function joinConversation({ platform: { db, clock, log }, conversation, c
     }
   }
 
+  work.material(async (tx, { accountId, runId, requestId }) => {
+    if (!isStep(requestId)) return null
+    const { rows } = await tx.query<{ id: string }>('select id from channels_inbound where account_id = $1 and (run_id = $2 or step = $3)', [accountId, runId, requestId])
+    return rows.length ? conversation.proposed(tx, accountId, rows.map(row => row.id)) : null
+  })
+
   conversation.connect({
     stopWork,
     takeWork,
+    forget: createForget(platform),
     async typing(accountId, channel) {
       await channels.of(channel).adapter.typing(accountId)
     },

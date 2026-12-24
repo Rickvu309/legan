@@ -1597,9 +1597,13 @@ test('documents from before are marked by what their runs were, without a new ve
   await db.query('update documents_versions set run_id = $2 where run_id = $1', [gone.run.id, 'run_gone'])
   const before = await docs()
 
+  const unjudged = async () => (await s.documents.unjudged(db, s.accountId, before.map(doc => doc.id))).toSorted()
+  assert.deepEqual(await unjudged(), before.map(doc => doc.id).filter(id => id !== 'doc-typed'))
+
   const { judgeAll } = createJudging(s.platform, s.records, judgeOf(s.platform, s.records, s.files, s.runs))
   await judgeAll()
   const after = await docs()
+  assert.deepEqual(await unjudged(), [])
   const marks = Object.fromEntries(after.map(doc => [doc.id, doc.data?.['outside'] === true]))
   assert.deepEqual(marks, { [writtenBy(marked)]: true, [writtenBy(plain)]: false, [writtenBy(gone)]: true, 'doc-own': true, 'doc-typed': false })
   assert.deepEqual(after.map(doc => doc.rev), before.map(doc => doc.rev))
