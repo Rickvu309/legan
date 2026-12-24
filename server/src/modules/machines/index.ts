@@ -10,6 +10,7 @@ import { targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubs } from './hubs.ts'
+import { createHubUsage } from './hub-usage.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
@@ -121,7 +122,7 @@ export const machines: Module<MachinesHandle> = {
     const signIns = createAccounts(context)
     const permits = createGrants(context, signIns.now)
     const hubs = createHubs(context)
-    const parts: Part[] = [hubs.part, signIns.part, permits.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, permits.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep())
     const store = createStore(
       platform,
