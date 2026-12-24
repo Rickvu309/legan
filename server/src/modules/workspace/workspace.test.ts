@@ -669,3 +669,12 @@ test('a record marked in place keeps its number and adds no change, and one dele
   await ws.mutate(a, 'browser', [put('markedNotes', 'n-2', { text: 'again' })])
   assert.deepEqual((await ws.get(a, 'markedNotes', 'n-2'))?.data, { text: 'again', outside: true })
 })
+
+test('every id of a collection includes the deleted ones and leaves out other accounts and collections', async () => {
+  const [a, other] = [account(), account()]
+  await ws.mutate(a, 'browser', [put('issues', 'ISS-1', { title: 'Stays' }), put('issues', 'ISS-2', { title: 'Goes' }), put('projects', 'p-1', { name: 'Alpha' })])
+  await ws.mutate(a, 'browser', [del('issues', 'ISS-2')])
+  await ws.mutate(other, 'browser', [put('issues', 'ISS-3', { title: 'Theirs' })])
+  assert.deepEqual((await ws.everyId(a, 'issues')).toSorted(), ['ISS-1', 'ISS-2'])
+  assert.deepEqual((await ws.list(a, 'issues')).map(record => record.id), ['ISS-1'])
+})
