@@ -12,6 +12,13 @@ import { inputPaths, titleFrom } from './text.ts'
 export const NOTICE_TOPIC = 'channels.notice'
 const CLOSED = new Set(['done', 'canceled', 'duplicate'])
 export const REPEAT_WINDOW_MS: number = 10 * 60_000
+const LOCK_WAIT_MS = 30_000
+
+const lockWaits = new WeakMap<Platform, number>()
+
+export function setLockWait(platform: Platform, waitMs: number): void {
+  lockWaits.set(platform, waitMs)
+}
 
 export type Joined = 'reply' | 'newest'
 
@@ -184,6 +191,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
   }
 
   const oneAtATime = <T>(chat: string | null, act: () => Promise<T>): Promise<T> => (chat === null ? act() : db.tx(async tx => {
+    await tx.query("select set_config('lock_timeout', $1, true)", [`${lockWaits.get(platform) ?? LOCK_WAIT_MS}ms`])
     await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`channels:chat:${chat}`])
     return act()
   }))
