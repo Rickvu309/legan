@@ -22,6 +22,7 @@ export type SourcePlace = {
   state: SourceState
   buildState?: SourceState
   on: boolean
+  unmarked?: boolean
   version?: string | null
   shares: boolean
 }

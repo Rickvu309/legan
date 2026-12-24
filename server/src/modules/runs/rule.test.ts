@@ -155,6 +155,25 @@ for (const { name, places, earlier = null, home = null, source, waits } of WHICH
   })
 }
 
+const OLD = { on: true, unmarked: true } as const
+
+for (const { name, places, home = null, chat, build } of [
+  { name: 'one computer sends no mark', places: [place(OLD), onB()], chat: A, build: null },
+  { name: 'one computer sends no mark and only the other one is ready', places: [place({ ...OLD, state: 'offline' }), onB()], chat: B, build: null },
+  { name: 'one of them is on the default computer', places: [place(OLD), onB()], home: 'desktop', chat: B, build: B },
+  { name: 'the shown addresses differ', places: [place(OLD), onB({ label: 'l•••@e•••.org' })], chat: null, build: null },
+  { name: 'every computer sends its mark', places: [place(), onB()], chat: null, build: null },
+] as { name: string; places: SourcePlace[]; home?: string; chat: string | null; build: string | null }[]) {
+  test(`two accounts that look the same, from a computer with an old runner: ${name}`, () => {
+    for (const kind of KINDS) {
+      const decision = decide(ask(kind, { setting: { agent: 'claude', source: null, model: null } }), { ...facts(...places), home })
+      const wanted = NEVER_WAITS.includes(kind) ? build : chat
+      assert.equal('source' in decision ? decision.source : null, wanted, kind)
+      assert.equal(decision.waits?.state ?? null, wanted ? null : 'choose', kind)
+    }
+  })
+}
+
 test('the account the setting names counts, also when another one is ready', () => {
   const named = decide(ask('chat', { setting: { agent: 'claude', source: B, model: null } }), { ...facts(place(), onB({ state: 'offline' })), home: null })
   assert.deepEqual([(named as { source: string }).source, named.waits?.state], [B, 'offline'])

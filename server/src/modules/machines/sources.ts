@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import type { AgentId, DetectedAccount, SourceComputer, SourceFacts, SourcePlace, SourceState, WorkFailure } from '../../../../shared/index.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
+import { isBehind, MARKS_FROM } from './install.ts'
 import type { Computer } from './store.ts'
 
 const WITH_A_TOKEN = new Set(['oauth_token', 'api_key', 'api_key_helper'])
@@ -48,7 +49,8 @@ export function sourceFacts(computers: readonly Computer[], signIns: readonly Si
       const { id, version, agent, label, on } = signIn
       const state = placeState(computer, signIn, signIn.refusal)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...old, shares: !!computer.proxy }
+      const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...old, ...unmarked, shares: !!computer.proxy }
     })),
   }
 }

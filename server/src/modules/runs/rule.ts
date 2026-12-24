@@ -31,7 +31,7 @@ const NEVER_WAITS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
 
 const holds = (place: SourcePlace, key: string): boolean => place.source === key || place.own === key
 
-function sourceFor({ agent, prefer }: Bound, { places, home }: RuleFacts): { source: string | null; choose: boolean } {
+function sourceFor({ agent, prefer, repository }: Bound, { places, home }: RuleFacts): { source: string | null; choose: boolean } {
   const own = places.filter(place => place.agent === agent)
   const held = own.find(place => place.machine === prefer)
   if (held) return { source: held.source, choose: false }
@@ -40,7 +40,8 @@ function sourceFor({ agent, prefer }: Bound, { places, home }: RuleFacts): { sou
   const able = usable.filter(place => place.state !== 'windows')
   const others = able.length ? able : usable
   const several = on.length > 0 && new Set(others.map(place => place.source)).size > 1
-  const usual = usable.find(place => place.machine === home) ?? (several ? null : others[0])
+  const alike = repository === null && others.some(place => place.unmarked) && new Set(others.map(place => place.label)).size === 1
+  const usual = usable.find(place => place.machine === home) ?? (several && !alike ? null : others.find(place => place.state === 'ready') ?? others[0])
   return { source: usual?.source ?? null, choose: several && !usual }
 }
 
