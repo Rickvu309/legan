@@ -372,6 +372,42 @@ export const LabelsFit: Story = {
   },
 }
 
+const FRACTIONS = [0, 0.25, 0.5, 0.75]
+
+function FractionMenu({ fraction }: { fraction: number }) {
+  const p = usePopover()
+  const name = 'Actions ' + fraction
+  return (
+    <>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>{name}</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} label={name} items={[{ id: 'switch', label: 'Switch product', trail: <span style={{ width: 160 + fraction }} /> }]} />}
+    </>
+  )
+}
+
+export const LabelsFitFractions: Story = {
+  name: 'Labels fit, a fraction of a pixel',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'The width a menu takes when it opens is rounded up, so a label that needs a fraction of a pixel is not cut.' } } },
+  render: () => <Inline gap={2} wrap>{FRACTIONS.map(fraction => <FractionMenu key={fraction} fraction={fraction} />)}</Inline>,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const fraction of FRACTIONS) {
+      const name = 'Actions ' + fraction
+      await userEvent.click(within(canvasElement).getByRole('button', { name }))
+      const card = (await screen.findByRole('menu', { name })).closest<HTMLElement>('.popover')!
+      const opened = parseFloat(getComputedStyle(card).width)
+      const width = card.style.width
+      card.style.width = 'max-content'
+      const needed = parseFloat(getComputedStyle(card).width)
+      card.style.width = width
+      await expect(needed, 'wider than the least width').toBeGreaterThan(229)
+      await expect(opened).toBeGreaterThanOrEqual(needed)
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
+  },
+}
+
 function SortMenu({ onSelect }: PickerProps) {
   const p = usePopover()
   return (

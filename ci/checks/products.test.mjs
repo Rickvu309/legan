@@ -32,7 +32,7 @@ test('a changed stage is one edit, and a copy left behind is named', t => {
   const now = list()
   product(now, 'factory').stage = 'Available'
   write(LIST, JSON.stringify(now))
-  assert.deepEqual(problems(), ['site/products.js', 'docs-site/src/products.mjs'].map(file => `${file} is not what ${LIST} says.`))
+  assert.deepEqual(problems(), ['site/products.js', 'docs-site/src/products.mjs', 'app/src/choose/products.ts'].map(file => `${file} is not what ${LIST} says.`))
   publish(now)
   assert.deepEqual(problems(), [])
 })
@@ -91,7 +91,7 @@ test('a new open product is on the choose page with its own words, from the list
   now.products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: 'https://crm.legan.app', open: true, pages: ['customers'], home: '/customers', oldAddresses: [], stage: 'Beta' })
   assert.deepEqual(problemsIn(now), [])
   const choose = COPIES['app/src/choose/products.ts'](now)
-  assert.ok(choose.includes('{"key":"crm","name":"CRM","icon":"project","line":"Keep customers.","home":"/customers"}'))
+  assert.ok(choose.includes('{"key":"crm","name":"CRM","icon":"project","line":"Keep customers.","home":"/customers","stage":"Beta","minor":false}'))
   assert.ok(!choose.includes('"bot"'))
 })
 

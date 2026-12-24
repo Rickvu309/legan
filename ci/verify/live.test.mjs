@@ -235,6 +235,6 @@ test('the signed-in link is opened at legan.app and must land at the address peo
   assert.deepEqual(at('on'), ['open /legancicheck/issues?from=old-link', 'url https://task.legan.app/legancicheck/issues', 'drawn'])
   assert.equal(at('back')[1], 'url https://legan.app/legancicheck/issues')
   assert.equal(parseSteps(at('on')).length, 3)
-  assert.deepEqual(at('split'), [...at('on'), 'open /legancicheck/factory', 'url https://factory.legan.app/legancicheck/factory', 'drawn', 'open /legancicheck', 'url https://legan.app/legancicheck', 'find link ~Task', 'find link ~Factory'])
+  assert.deepEqual(at('split'), [...at('on'), 'open /legancicheck/factory', 'url https://factory.legan.app/legancicheck/factory', 'drawn', 'open /legancicheck?choose', 'url https://legan.app/legancicheck', 'find link ~Task', 'find link ~Factory'])
   assert.equal(parseSteps(at('split')).length, 10)
 })

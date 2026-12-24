@@ -2,10 +2,12 @@ import { PRODUCTS, type Product } from './products.ts'
 
 type Places = Partial<Record<string, string>>
 
-export function placeOf(path: string, products: readonly Pick<Product, 'key' | 'pages'>[] = PRODUCTS): string | null {
+export function productOf(path: string): Product | null
+export function productOf<P extends Pick<Product, 'pages'>>(path: string, products: readonly P[]): P | null
+export function productOf(path: string, products: readonly Pick<Product, 'pages'>[] = PRODUCTS): Pick<Product, 'pages'> | null {
   const first = path.split(/[?#]/)[0]!.split('/').find(Boolean)
   if (first === undefined) return null
-  return (products.find(({ pages }) => pages !== '*' && pages.includes(first)) ?? products.find(({ pages }) => pages === '*'))?.key ?? null
+  return products.find(({ pages }) => pages !== '*' && pages.includes(first)) ?? products.find(({ pages }) => pages === '*') ?? null
 }
 
 const TAG = 'legan-places'
@@ -18,15 +20,20 @@ export function placesFrom(text: string | null | undefined): Places | null {
 }
 
 let places: Places | null = null
+let site: string | null = null
 
 export function readPlaces(): void {
-  places = placesFrom(globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="${TAG}"]`)?.content)
+  const said = (name: string) => globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content
+  places = placesFrom(said(TAG))
+  site = (places && said('legan-other-address')?.split(' ')[0]) || null
 }
 
 export const homeHere = (): string => PRODUCTS.find(({ key }) => places?.[key] === location.origin)?.home ?? ''
 
 export function otherAddress(path: string): string | null {
-  const place = placeOf(path)
+  const place = productOf(path)?.key
   const origin = place && places?.[place]
   return origin && origin !== location.origin ? origin : null
 }
+
+export const chooseAddress = (slug: string): string | null => site && `${site}/${slug}?choose`
