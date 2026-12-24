@@ -166,12 +166,12 @@ export const SettingsBilling: Story = { ...page('/settings/billing'), name: 'Bil
 export const SettingsTemplatesEmpty: Story = { ...page('/settings/templates', { fresh: true }), name: 'No templates' }
 export const SettingsAuditEmpty: Story = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }
 
-export const SettingsThisComputer: Story = { ...page('/settings/agents/computer'), name: 'This computer' }
+export const SettingsThisComputer: Story = { ...page('/router'), name: 'This computer' }
 export const SettingsComputerCodexSandbox: Story = {
-  ...page('/settings/agents/computer', { setup: () => demoState('codex_sandbox') }),
+  ...page('/router', { setup: () => demoState('codex_sandbox') }),
   name: 'This computer, Codex can’t write files',
   play: async ({ canvasElement }) => {
-    const { c } = await oneSurface(canvasElement)
+    const c = within(canvasElement)
     await c.findByRole('group', { name: 'Codex can’t write files on this computer' })
     await expect(c.getByText(/bubblewrap isn’t installed/)).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Use Claude Code instead' }))
@@ -179,7 +179,7 @@ export const SettingsComputerCodexSandbox: Story = {
     await expect(c.getByRole('button', { name: 'Default agent: Claude Code' })).toBeVisible()
   },
 }
-export const SettingsComputerNoWorker: Story = { ...page('/settings/agents/computer', { fresh: true }), name: 'This computer, no worker' }
+export const SettingsComputerNoWorker: Story = { ...page('/router', { fresh: true }), name: 'This computer, no worker' }
 
 const seen = '2027-01-15T09:12:00.000Z'
 const STUDIO: Computer = {
@@ -193,63 +193,49 @@ const THINKPAD: Computer = {
 }
 
 export const SettingsComputers: Story = {
-  ...page('/settings/agents/computer', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
+  ...page('/router', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
   name: 'Computers',
   play: async ({ canvasElement }) => {
-    const { c, nav } = await oneSurface(canvasElement)
-    await expect(nav.getByRole('link', { name: /computer/i })).toHaveAttribute('aria-current', 'page')
-    await userEvent.keyboard('{Escape}')
-    await expect(getRoute().path).toBe('/settings/agents/computer')
-    await expect(await c.findByRole('heading', { level: 1, name: 'Computers' })).toBeVisible()
-    await expect(c.getByText('Default')).toBeVisible()
-    await expect(c.getByText('Legan does your work on these computers, with Claude Code or Codex.')).toBeVisible()
-    const learn = c.getByRole('link', { name: 'Learn more' })
-    await expect(learn).toHaveAttribute('href', 'https://docs.legan.app/get-started/connect-your-computer')
-    await expect(learn).toHaveAttribute('target', '_blank')
-    await expect(c.getByText('Work you start with Legan uses this agent.')).toBeVisible()
-    await expect(c.getByText('New work uses these unless you pick others when you start it.')).toBeVisible()
-    const studio = within(c.getByText('Studio Mac').closest<HTMLElement>('.setlist-row')!)
+    const c = within(canvasElement)
+    await expect(await c.findByRole('heading', { level: 1, name: 'Sign in on Studio Mac' })).toBeVisible()
+    const studio = within(c.getByText('Studio Mac', { selector: '.setlist-label' }).closest<HTMLElement>('.setlist-row')!)
     await expect(studio.getByText('Online')).toBeVisible()
-    await expect(studio.getByText('macOS 15.2, 1 repository, no account connected')).toBeVisible()
-    const thinkpad = within(c.getByText('ThinkPad').closest<HTMLElement>('.setlist-row')!)
-    await expect(thinkpad.getByText('Offline')).toBeVisible()
-    await expect(thinkpad.getByText(/^Last seen .*\. Wake it, or start Legan on it again\.$/)).toBeVisible()
-    await expect(c.getByRole('link', { name: /^ThinkPad/ })).toHaveAttribute('href', expect.stringMatching(/\/settings\/computer\/mach_thinkpad$/))
+    await expect(c.getByRole('link', { name: /^ThinkPad/ })).toHaveAttribute('href', expect.stringMatching(/\/router\/computer\/mach_thinkpad$/))
   },
 }
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
 export const SettingsComputersOffline: Story = {
-  ...page('/settings/agents/computer', { setup: () => update({ computers: [{ ...THINKPAD, lastSeenAt: minutesAgo(2) }] }) }),
+  ...page('/router', { setup: () => update({ computers: [{ ...THINKPAD, lastSeenAt: minutesAgo(2) }] }) }),
   name: 'Computers, one offline',
   play: async ({ canvasElement }) => {
-    const { c } = await oneSurface(canvasElement)
+    const c = within(canvasElement)
     const row = within((await c.findByText('ThinkPad')).closest<HTMLElement>('.setlist-row')!)
     await expect(row.getByText('Offline')).toBeVisible()
-    await expect(row.getByText('Last seen 2 minutes ago. Wake it, or start Legan on it again.')).toBeVisible()
+    await expect(row.getByText('Last seen 2 minutes ago.')).toBeVisible()
     await expect(row.queryByRole('button', { name: /Add computer/ })).toBeNull()
   },
 }
 export const SettingsComputersCodexMissing: Story = {
-  ...page('/settings/agents/computer', { setup: () => update({ computers: [{ ...STUDIO, agents: [STUDIO.agents[0]!] }] }) }),
+  ...page('/router/models', { setup: () => update({ computers: [{ ...STUDIO, agents: [STUDIO.agents[0]!] }] }) }),
   name: 'Computers, no computer has Codex',
   play: async ({ canvasElement }) => {
-    const { c } = await oneSurface(canvasElement)
+    const c = within(canvasElement)
     await expect(await c.findByText('No computer has Codex yet.')).toBeVisible()
     await expect(c.getByRole('button', { name: /^Codex model/ }).closest('[aria-disabled="true"]')).not.toBeNull()
     await expect(c.getByRole('button', { name: /^Claude Code model/ }).closest('[aria-disabled="true"]')).toBeNull()
     await expect(c.getByRole('button', { name: /^Codex model/ })).toBeDisabled()
     await expect(c.getByRole('button', { name: /^Claude Code model/ })).toBeEnabled()
-    navigate('/settings/computer/mach_studio')
+    navigate('/router/computer/mach_studio')
     const codex = within(within(await c.findByRole('region', { name: 'What it can run' })).getByText('Codex', { selector: '.setlist-label' }).closest<HTMLElement>('.setlist-row')!)
     await expect(codex.getByText('Not installed')).toBeVisible()
     await expect(codex.getByRole('link', { name: 'How to install Codex' })).toHaveAttribute('href', 'https://learn.chatgpt.com/docs/codex/cli')
   },
 }
 export const SettingsComputersCodexOutdated: Story = {
-  ...page('/settings/computer/mach_studio', { setup: () => update({ computers: [{ ...STUDIO, agents: [STUDIO.agents[0]!, { id: 'codex', name: 'Codex', version: '0.78.0', model: null, problem: 'outdated' }] }] }) }),
+  ...page('/router/computer/mach_studio', { setup: () => update({ computers: [{ ...STUDIO, agents: [STUDIO.agents[0]!, { id: 'codex', name: 'Codex', version: '0.78.0', model: null, problem: 'outdated' }] }] }) }),
   name: 'One computer, Codex is too old',
   play: async ({ canvasElement }) => {
-    const { c } = await oneSurface(canvasElement)
+    const c = within(canvasElement)
     const row = within((await c.findByText('Codex')).closest<HTMLElement>('.setlist-row')!)
     await expect(row.getByText('Needs an update')).toBeVisible()
     await expect(row.getByText(/Codex needs an update\. On that computer, run:/)).toBeVisible()
@@ -261,19 +247,15 @@ export const SettingsComputersCodexOutdated: Story = {
   },
 }
 export const SettingsComputersEmpty: Story = {
-  ...page('/settings/agents/computer', { setup: () => update({ computers: [] }) }),
-  name: 'Computers, none yet',
+  ...page('/router/models', { setup: () => update({ computers: [] }) }),
+  name: 'Models and permissions, no computer yet',
   play: async ({ canvasElement }) => {
-    const { c } = await oneSurface(canvasElement)
-    await expect(await c.findByText('No computer yet')).toBeVisible()
-    const [add, ...more] = c.getAllByRole('button', { name: 'Add computer' })
-    await expect(more).toHaveLength(0)
-    await expect(add!.compareDocumentPosition(c.getByText('No computer yet')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    await expect(c.getByText('Add a computer to choose its agent and models.')).toBeVisible()
-    await expect(c.getByRole('button', { name: /^Default agent/ }).closest('[aria-disabled="true"]')).not.toBeNull()
-    await expect(c.getByRole('button', { name: /^Codex model/ }).closest('[aria-disabled="true"]')).not.toBeNull()
+    const c = within(canvasElement)
+    await expect(await c.findByText('Add a computer to choose its agent and models.')).toBeVisible()
     await expect(c.getByRole('button', { name: /^Default agent/ })).toBeDisabled()
     await expect(c.getByRole('button', { name: /^Codex model/ })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'Add computer' })).toBeEnabled()
+    await expect(c.getByRole('region', { name: 'What Legan may do' })).toBeVisible()
   },
 }
 
@@ -292,11 +274,11 @@ function WithPairing({ Story }: { Story: Parameters<Decorator>[0] }) {
 const withPairing: Decorator = Story => <WithPairing Story={Story} />
 
 export const SettingsAddComputerOnClose: Story = {
-  ...page('/settings/agents/computer', { setup: () => update({ computers: [] }) }),
+  ...page('/router', { setup: () => update({ computers: [] }) }),
   name: 'Add computer runs onClose once after it closes',
   decorators: [Story => <><Story /><Input aria-label="Draft" /></>, withPairing],
   play: async ({ canvasElement }) => {
-    const { c } = await oneSurface(canvasElement)
+    const c = within(canvasElement)
     const trigger = await c.findByRole('button', { name: 'Add computer' })
     const draft = () => screen.getByRole('textbox', { name: 'Draft' })
     let closed = 0
@@ -629,7 +611,7 @@ export const SettingsLabelIsTitle: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const nav = within(await c.findByRole('navigation', { name: 'Settings sections' }))
-    const labels = nav.getAllByRole('link').map(a => a.textContent.trim())
+    const labels = nav.getAllByRole('link').filter(a => a.getAttribute('href')!.includes('/settings')).map(a => a.textContent.trim())
     for (const label of labels) {
       await userEvent.click(nav.getByRole('link', { name: label }))
       await waitFor(() => expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page'))
@@ -791,8 +773,6 @@ export const SettingsSubPageBackLink: Story = {
       ['/settings/templates/new?type=document', 'Templates', '/settings/templates?kind=document'],
       ['/settings/templates/missing', 'Templates', '/settings/templates'],
       ['/settings/connections/gmail', 'Integrations', '/settings/connections'],
-      ['/settings/computer/mach_studio', 'Computers', '/settings/agents/computer'],
-      ['/settings/computer/nobody', 'Computers', '/settings/agents/computer'],
       ['/settings/import/results', 'Import', '/settings/import'],
     ]
     for (const [path, label, to] of pages) {

@@ -5,7 +5,7 @@ import { useStore } from '../../../lib/store.ts'
 import { gapsOf } from '../gaps.ts'
 import { stageIs } from '../kit/stages.ts'
 import { useReviewDraft, verdictsOf, type DraftChange, type ReviewDraft } from './draft.ts'
-import { builtAgainSince, lastFinished } from './lastFinished.ts'
+import { builtAgainSince, lastFinished, laterWords, stopWords } from './lastFinished.ts'
 import { usePress, type Press } from './press.ts'
 import { factoryApi } from '../api.ts'
 import { REMOVE_KEY, VERDICTS } from './words.ts'
@@ -17,7 +17,8 @@ export type ReviewState = {
   attempt: WorkAttempt
   latest: boolean
   newer: WorkAttempt | null
-  mayReturn: WorkAttempt[]
+  later: string | null
+  stop: string | null
   overtaken: boolean
   decided: WorkReview | null
   before: Earlier | null
@@ -84,7 +85,10 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const { newer, mayReturn } = lastFinished(attempt, attempts)
   const overtaken = builtAgainSince(order, attempt, attempts)
   const latest = !newer
+  const stop = stopWords(attempt, mayReturn)
   const can = latest && attempt.state === 'done' && !stageIs(order.stage, 'reviewLocked')
+  const last = attempts.at(-1)
+  const later = can && overtaken && last ? laterWords(attempt, last) : null
   const judging = can && (!decided || again)
   const verdicts = verdictsOf(attempt.criteria, draft)
   const [shown, setChangesShown] = useState<boolean | null>(null)
@@ -102,7 +106,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   }
 
   const send = async (decision: WorkReview['decision']) => {
-    if (decision === 'accepted' && draft.change && !(await confirmDialog(ACCEPT_WITHOUT))) return
+    if (decision === 'accepted' && draft.change && !(await confirmDialog({ ...ACCEPT_WITHOUT, body: [ACCEPT_WITHOUT.body, stop].filter(Boolean).join(' ') }))) return
     await sendNow(decision)
   }
 
@@ -129,7 +133,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   )
 
   const accept = () => {
-    if (gaps.length || mayReturn.length) change({ step: 'accept' })
+    if (gaps.length || stop) change({ step: 'accept' })
     else void send('accepted')
   }
   const request = () => change({ step: 'changes', ...(attempt.evidence?.redacted && !draft.note.trim() && { note: REMOVE_KEY }) })
@@ -149,10 +153,10 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   }
   return {
     openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
-    order, attempt, latest, newer, mayReturn, overtaken, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
+    order, attempt, latest, newer, later, stop, overtaken, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
     reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm,
     close: () => {
-      if (decided) setAgain(false)
+      if (decided && !overtaken) setAgain(false)
       change({ step: null })
     },
   }

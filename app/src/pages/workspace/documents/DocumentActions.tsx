@@ -217,7 +217,7 @@ export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | 
   const listed: (MenuItem | false | null | undefined)[] = [
     ...(editable && page?.comparing === 'use' ? [{ id: 'use', label: 'Use Legan’s version', icon: 'docHistory', onSelect: () => page.useKept?.() }, { separator: true }] : []),
     ...(page || !canPin ? [] : [pinItem, { separator: true }]),
-    editable && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
+    editable && !doc.sample && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
     page && !deck && !page.comparing && actions.canMakeDeckFrom?.(doc, state) && { id: 'deck', label: 'Make a deck from this', icon: 'deck', onSelect: () => { page.flush?.(); const now = getState(); actions.makeDeckFrom?.(doc, workOf(doc, now.agentSessions, now.issues)) } },
     editable && !deck && !page?.comparing && { id: 'page', label: 'Add document page', icon: 'docAddPage', onSelect: () => (page?.addPage ? page.addPage() : addDocumentPage(doc.id)) },
     { separator: true },

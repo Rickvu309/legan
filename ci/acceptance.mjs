@@ -445,7 +445,7 @@ async function main() {
       ctx.fact('records in the workspace at start', snap.records.length)
       S.startCounts = snap.records.length
       S.startIds = new Set(snap.records.map(r => `${r.collection}/${r.id}`))
-      if (local) ctx.check('the new workspace starts empty', snap.records.length === 0, `${snap.records.length} records`)
+      if (local) ctx.check('the new workspace starts with one sample memo and one sample deck', snap.records.map(r => `${r.collection}/${r.id}/${r.data.sample}`).toSorted().join() === 'documents/sample-deck/true,documents/sample-memo/true', `${snap.records.length} records`)
     })
 
     await step('a2', 'Connect a computer', { needs: ['a1'] }, async ctx => {
@@ -1117,10 +1117,10 @@ async function main() {
       const made = new Set(firstIds.filter(key => !S.startIds.has(key)))
       const all = new Set(firstIds)
       const shared = snap.records.filter(r => all.has(`${r.collection}/${r.id}`))
-      const outside = shared.filter(r => !STARTER_COLLECTIONS.has(r.collection))
+      const outside = shared.filter(r => !STARTER_COLLECTIONS.has(r.collection) && !r.data?.sample)
       ctx.fact('records of the first account', { all: all.size, madeInThisRun: made.size })
       ctx.fact('ids both accounts hold', { starter: shared.length - outside.length, other: outside.map(r => `${r.collection}/${r.id}`).slice(0, 10) })
-      ctx.check('the two accounts share no id outside the starter collections', outside.length === 0)
+      ctx.check('the two accounts share no id outside the starter collections and the samples', outside.length === 0)
       ctx.check('the second account’s snapshot holds none of the records this run made', made.size > 0 && !snap.records.some(r => made.has(`${r.collection}/${r.id}`) && !STORE_COLLECTIONS.has(r.collection)))
       const tries = []
       const tryIt = async (label, method, path, body) => {

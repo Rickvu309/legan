@@ -111,6 +111,7 @@ export type Doc = {
   autoTitle?: boolean
   pinned?: boolean
   draft?: boolean
+  sample?: true
   visibility?: string
   team?: string | null
   project?: string | null
@@ -296,6 +297,7 @@ export type HomeDocumentView = {
   viewed?: boolean
   parents?: boolean
   recentHidden?: boolean
+  startHidden?: boolean
 }
 
 export type DocumentSurfaceView = 'reading' | 'layout'

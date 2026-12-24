@@ -56,7 +56,7 @@ export function fresh(state: AppState, info: { email?: string | null | undefined
         notifications: { draftReady: true, agentInput: true },
         workspace: { fiscalMonth: 'January', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, region: '' },
       }),
-      preferences: { ...state.settings.preferences, home: 'Work' },
+      preferences: { ...state.settings.preferences, home: 'Home' },
       billing: { ...state.settings.billing, plan: 'Free', renews: '', paymentMethod: 'No card on file', billingEmail: info.email || state.settings.billing.billingEmail },
     },
     people: state.people.map(p => ({ ...p, joined })),

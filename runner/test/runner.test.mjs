@@ -273,6 +273,17 @@ test('with a server that never asks, the runner still looks by itself', async t 
   await eventually(() => at() > first + 900, 'a later look')
 })
 
+test('when it is time for the next look before one has ended, that look still ends and is reported', async t => {
+  const { backend, start } = await setup(t, { probeEveryMs: 20 })
+  start()
+  const marks = new Set()
+  await eventually(() => {
+    const { mark } = machineOf(backend)?.looked ?? {}
+    if (mark) marks.add(mark)
+    return marks.size > 2
+  }, 'three looks')
+})
+
 for (const fault of ['LEGAN_FAKE_NO_SANDBOX', 'LEGAN_FAKE_OPEN_SANDBOX']) test(`a Codex that can’t be held inside its folder is reported as not usable, and the runner never starts it (${fault})`, async t => {
   fakeEnv(t, fault, '1')
   const { backend, start, dir } = await setup(t)

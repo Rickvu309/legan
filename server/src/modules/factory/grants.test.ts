@@ -60,14 +60,15 @@ async function bench(t: TestContext) {
 
 test('a build without Legan’s leave to use its account never reaches the computer', async t => {
   const s = await bench(t)
+  await assert.rejects(s.build(s.person.accountId, 1, 'agac_nothing'), { code: 'target_changed' })
+  const run = await s.build(s.person.accountId, 1, s.account)
   assert.equal((await s.disconnect()).status, 204)
-  for (const [attempt, account] of [[1, s.account], [2, 'agac_nothing']] as const) {
-    const run = await s.build(s.person.accountId, attempt, account)
-    assert.deepEqual(await s.claim(), [])
-    const after = await s.now(run.id)
-    assert.deepEqual([after?.state, after?.reason], ['failed', 'account_disconnected'], after?.error ?? '')
-    assert.ok(after?.error)
-  }
+  await assert.rejects(s.build(s.person.accountId, 2, s.account), { code: 'session_busy' })
+  assert.deepEqual(await s.claim(), [])
+  const after = await s.now(run.id)
+  assert.deepEqual([after?.state, after?.reason], ['failed', 'account_disconnected'], after?.error ?? '')
+  assert.ok(after?.error)
+  await assert.rejects(s.build(s.person.accountId, 2, s.account), { code: 'cannot_start' })
 })
 
 test('a build with an account the person never had to connect gets a grant of its own', async t => {

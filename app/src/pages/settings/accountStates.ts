@@ -1,4 +1,5 @@
 import type { AgentAccount, AgentId, Computer, ComputerAgent } from '../../../../shared/index.ts'
+import { AGENTS, isWindows } from '../../lib/agent/computer.ts'
 
 type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
@@ -41,9 +42,12 @@ const STATES = {
   missing: { tone: 'neutral', state: 'Not installed' },
   outdated: { tone: 'pending', state: 'Needs an update' },
   sandbox: { tone: 'pending', state: 'Can’t start' },
+  no_work: { tone: 'neutral', state: 'Takes no work yet' },
 } satisfies Record<string, { tone: Tone; state: string }>
 
 type Situation = keyof typeof STATES
+
+const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'outdated', 'sandbox', 'missing', 'unchecked', 'not_found', 'offline']
 
 const FIXED_ON_AGENT: readonly Situation[] = ['missing', 'outdated', 'sandbox']
 
@@ -72,8 +76,11 @@ function planName(plan: string | null | undefined): string | null {
 const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. It updates by itself when it isn’t working, then its accounts show here.`
 const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, and it shows here within a minute.`
 
-function addressLine({ address }: AgentAccount): string | null {
+function addressLine({ address }: AgentAccount, where?: string): string | null {
   if (!address) return null
+  if (where) return address.custom
+    ? `On ${where}, Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
+    : `On ${where}, this sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.`
   return address.custom
     ? 'Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
     : 'This sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.'
@@ -105,6 +112,92 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
   const connects = situation === 'different_sign_in' || situation === 'disconnected'
   const connected = !!account?.connectedAt && account.state !== 'disconnected'
   return { ...STATES[situation], plan: planName(account?.plan), lines, help, action: connects ? 'connect' : connected ? 'disconnect' : null }
+}
+
+type Held = { computer: Computer; account: AgentAccount }
+
+export type Source = {
+  key: string
+  agent: AgentId
+  label: string
+  tone: Tone
+  state: string
+  lines: string[]
+  signIn: boolean
+  connect: Held | null
+  connectHere: Held[]
+  disconnect: Held[]
+}
+
+const PAID_BY_USE: ReadonlySet<string> = new Set(['api_key', 'apikey', 'api_key_helper', 'third_party'])
+
+function priceOf(account: AgentAccount): string | null {
+  if (account.address?.custom) return null
+  if (PAID_BY_USE.has(account.method)) return 'Your provider charges per use.'
+  if (!PEOPLE.has(account.method)) return 'Legan can’t see whether it costs money per use.'
+  const plan = planName(account.plan)
+  return plan ? `Included in your ${plan} plan.` : 'Included in your plan.'
+}
+
+const listed = (held: readonly Held[]): string => new Intl.ListFormat('en').format(held.map(({ computer }) => computer.name))
+
+function nowOn({ computer, account }: Held): Situation {
+  if (computer.status !== 'online' && account.state === 'unknown') return 'offline'
+  const situation = situationOf({ ...computer, status: 'online' }, account.agent, account)
+  return situation === 'ready' && isWindows(computer) ? 'no_work' : situation
+}
+
+const replacesKey = ({ state, method }: AgentAccount): boolean => state === 'expired' && !PEOPLE.has(method)
+
+export const keyExpired = (accounts: readonly AgentAccount[], computer: Pick<Computer, 'id'>, agent: AgentId): boolean =>
+  accounts.some(account => account.machine === computer.id && account.agent === agent && replacesKey(account))
+
+function sourceOf(key: string, held: readonly Held[]): Source {
+  const by = USED_FIRST.map(situation => ({ situation, held: held.filter(one => nowOn(one) === situation) })).filter(group => group.held.length)
+  const [{ situation, held: here }, ...others] = by as [typeof by[number], ...typeof by]
+  const { account } = here[0]!
+  const agent = AGENTS[account.agent].label
+  const name = nameOf(account)
+  const custom = account.address?.custom
+  const shown = here.some(({ computer }) => computer.status === 'online') ? situation : 'offline'
+  const doing = (action: AccountView['action'], among: readonly Held[]) => among.filter(one => accountView(one.computer, one.account.agent, one.account).action === action)
+  const asks = doing('connect', here)
+  const connect = asks.length === 1 ? asks[0]! : null
+  const through = held.filter(one => one.account.address)
+  const keys = held.filter(one => replacesKey(one.account))
+  return {
+    key,
+    agent: account.agent,
+    label: custom ? name : agent,
+    ...STATES[shown],
+    lines: [
+      [`${custom ? agent : name.replace(/ on this computer$/, '')} on ${listed(here)}.`, 'Only you.', priceOf(account)].filter(Boolean).join(' '),
+      situation === 'different_sign_in' ? 'Connect it if Legan may use it.' : null,
+      ...others.map(group => group.situation === 'offline'
+        ? `${listed(group.held)} ${group.held.length === 1 ? 'is' : 'are'} offline.`
+        : `${STATES[group.situation].state} on ${listed(group.held)}.`),
+      keys.length ? `Replace the key or token on ${listed(keys)}. Legan never asks for it here.` : null,
+      ...[true, false].map(kind => through.filter(one => one.account.address!.custom === kind)).filter(group => group.length).map(group => addressLine(group[0]!.account, listed(group))),
+    ].filter(line => line !== null),
+    signIn: here.some(one => accountView({ ...one.computer, status: 'online' }, one.account.agent, one.account).help === 'sign_in'),
+    connect,
+    connectHere: [...(connect ? [] : asks), ...doing('connect', others.flatMap(group => group.held))],
+    disconnect: doing('disconnect', held),
+  }
+}
+
+const sourceKey = ({ id, source, label }: AgentAccount): string => source ? JSON.stringify([source, label]) : id
+
+export function sourcesOf(computers: readonly Computer[], accounts: readonly AgentAccount[]): Source[] {
+  const groups = new Map<string, Held[]>()
+  for (const computer of computers) {
+    for (const account of accounts) {
+      if (account.machine !== computer.id) continue
+      const key = sourceKey(account)
+      groups.set(key, [...groups.get(key) ?? [], { computer, account }])
+    }
+  }
+  return [...groups].map(([key, held]) => sourceOf(key, held)).sort((a, b) => Number(a.agent > b.agent) - Number(a.agent < b.agent))
 }
 
 const signInFails = (account: AgentAccount | null): boolean =>

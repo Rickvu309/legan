@@ -1,6 +1,7 @@
 import { useRef, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import type { WorkTarget } from '../../../../../shared/index.ts'
-import { Button, Icon, Menu, ModelLogo, PropertySection, copyWithToast, usePopover } from '../../../design-system/index.ts'
+import { Button, Icon, Menu, ModelLogo, PropertySection, usePopover } from '../../../design-system/index.ts'
+import { CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
 import { useFleet } from '../kit/fleet.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
 import { STAYS, accountName, accountOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption, type FixAction } from './target.ts'
@@ -11,8 +12,6 @@ type Entries = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, readon
 
 const SEARCH_FROM = 9
 const CANT_CHECK = 'Can’t run your checks there. It can still edit files.'
-
-const copyCommand = (command: string) => copyWithToast(command, 'Command copied')
 
 const Two = ({ name, line, blocked }: { name: string; line: string; blocked: boolean }) => (
   <span className="ft-two" data-blocked={blocked || undefined}><span>{name}</span><small>{line}</small></span>
@@ -129,7 +128,7 @@ function FixLine({ blocked: { fix: { text, command, action, also } }, onAct }: {
   return (
     <span className="ft-fix">
       {text && <span>{text}</span>}
-      {command && <Button size="sm" className="ft-command" aria-label={`Copy ${command}`} onClick={() => copyCommand(command)}><code>{command}</code><Icon name="copy" /></Button>}
+      {command && <CopyCommand command={command} />}
       {action && <span className="ft-acts">{[action, also].map(one => one && <Button key={one.does} size="sm" onClick={() => onAct(one.does, 'at' in one ? one.at : undefined)}>{one.label}</Button>)}</span>}
     </span>
   )

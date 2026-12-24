@@ -1,10 +1,11 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
+import { sourceFacts } from './sources.ts'
 import { targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
@@ -65,6 +66,7 @@ export type MachinesHandle = {
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
+  sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
   sweep(): Promise<number>
@@ -254,6 +256,7 @@ export const machines: Module<MachinesHandle> = {
       get: (accountId, machineId) => store.get(accountId, machineId),
       createPairingCode: accountId => store.createPairingCode(accountId),
       signIns: signIns.list,
+      sources: sourceFacts,
       account: signIns.now,
       grants: permits.grants,
       sweep,

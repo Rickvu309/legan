@@ -106,7 +106,7 @@ export function SuggestionBox({ session }: { session: string }) {
     <section className="fac-sug" aria-label="Suggestions in this chat">
       <header className="fac-sug-head">
         <Button kind="ghost" size="sm" className="fac-sug-fold" aria-expanded={!folded} onClick={() => setFolded(now => !now)}>
-          <Icon name="chevronDown" size={12} />{counted(total, 'suggestion', 'suggestions')} in this chat
+          <Icon name="chevronDown" size={12} />{counted(total, 'suggestion', 'suggestions')}
         </Button>
         {away && <Button size="sm" to={away}>Open in the Factory</Button>}
         {!away && <Button kind="ghost" size="sm" disabled={busy} aria-label={`Reject ${scope}`} onClick={() => void every('reject')}>Reject all</Button>}
