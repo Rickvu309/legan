@@ -82,6 +82,8 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
 export const isOutside = (data: Readonly<Record<string, unknown>>): boolean =>
   data['outside'] === true || (data['outside'] !== false && objectOf(data['source']) !== null)
 
+export const leganMayRead = (issue: Readonly<Record<string, unknown>>): boolean => !issue['importedPrivate'] || !!issue['project']
+
 export type { RunOutcome }
 
 export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null }
