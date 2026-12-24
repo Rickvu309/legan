@@ -19,15 +19,19 @@ const REMOTE_MS = 20000
 
 const USAGE = `Usage:
   legan repo add <folder> [options]     let Legan build work in this repository
+      --install "<command>"             run this before the agent starts, with the internet
       --check "<command>"               run this after each build, without the internet
       --online-check "<command>"        run this after each build, with the internet
       --tools <folder>                  let builds read this folder, for a tool they need
-      --name <name>
+      --name <name>                     what Legan calls it
   legan repo remove <folder or name>    stop letting it
   legan repo list                       what Legan may build in here
 
 A build can read only its own copy of the repository and the tools on this computer.
-Checks run in the order you give them. To change a repository, add it again.`
+The install command runs on your default branch, and Legan keeps what it installs for later
+attempts. To take it off, add the repository again with --install "".
+Checks run in the order you give them. To change them, add the repository again with
+all of its checks. What you leave out stays as it was. To start over, remove it first.`
 
 export function repositoryKey(url) {
   if (typeof url !== 'string') return null
@@ -108,8 +112,8 @@ async function problemOf(repo) {
   }
 }
 
-const shownRepo = ({ key, name, defaultBranch, host, checks }) => ({
-  key, name, defaultBranch, host, checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })),
+const shownRepo = ({ key, name, defaultBranch, host, install, checks }) => ({
+  key, name, defaultBranch, host, ...(install && { install: redact(install) }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })),
 })
 
 export const savedRepos = home => home.readRepos().map(shownRepo)
@@ -121,11 +125,18 @@ export async function reportRepos(home) {
   }))
 }
 
+const SAVED = ['name', 'install', 'checks', 'tools']
+
 const checkOf = ({ command, online }) => ({ name: command.length > 80 ? `${command.slice(0, 79)}…` : command, command, online })
 const checkLines = checks => checks.map(({ command, online }) => `  ${command}${online ? '  (with the internet)' : ''}`)
 const inShell = text => /["$`\\!]/.test(text) ? `'${text.replaceAll("'", `'\\''`)}'` : `"${text}"`
 
 export const allowOnline = (repo, command) => [`${ANYWHERE} repo add`, repo.key, ...repo.checks.map(check => `${check.online || check.command === command ? '--online-check' : '--check'} ${inShell(check.command)}`)].join(' ')
+
+const oneLine = command => command.length <= MAX_COMMAND && !/[\r\n\0]/.test(command)
+
+export const installLines = repos => repos.filter(({ install, checks }) => !install && checks.some(({ online }) => online)).map(({ key }) =>
+  `${key}: Add your install command with --install, so the agent can run your tests.`)
 
 function toolsOf(folders) {
   return folders.map(folder => {
@@ -135,26 +146,29 @@ function toolsOf(folders) {
   })
 }
 
-async function add(home, target, { asked, name, tools }, print) {
+async function add(home, target, { asked, install, name, tools }, print) {
   const known = home.readRepos()
   const folder = existsSync(resolve(target)) ? target : known.find(({ key }) => key === target)?.path ?? target
   const wanted = new Map(asked.map(({ command, online }) => [command.trim(), online]))
   const commands = [...wanted.keys()]
-  if (commands.some(command => !command || command.length > MAX_COMMAND || /[\r\n\0]/.test(command))) throw new Error(`A check is one command on one line, at most ${MAX_COMMAND} characters.`)
+  if (commands.some(command => !command || !oneLine(command))) throw new Error(`A check is one command on one line, at most ${MAX_COMMAND} characters.`)
   if (commands.length > MAX_CHECKS) throw new Error(`A repository can have at most ${MAX_CHECKS} checks.`)
+  if (install !== undefined && !oneLine(install.trim())) throw new Error(`The install command is one command on one line, at most ${MAX_COMMAND} characters.`)
   const found = await inspect(folder)
   const before = known.find(({ key }) => key === found.key)
-  const opened = tools ? toolsOf(tools) : before?.tools ?? []
-  const repo = {
-    ...found, name: name?.trim().slice(0, 100) || before?.name || found.key.split('/').at(-1),
-    checks: commands.map(command => checkOf({ command, online: wanted.get(command) })), ...(opened.length && { tools: opened }),
+  const given = {
+    name: name?.trim().slice(0, 100) || null, install: install?.trim(),
+    checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) })) : null, tools: tools ? toolsOf(tools) : null,
   }
+  const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value)
+  const repo = { ...found, name: found.key.split('/').at(-1), checks: [], ...Object.fromEntries(kept) }
   const others = known.filter(({ key }) => key !== repo.key)
   home.writeRepos([...others, repo].sort((a, b) => a.key.localeCompare(b.key)))
   print(`Legan may now build work in ${repo.key}, from its ${repo.defaultBranch} branch. Your files in ${repo.path} are never changed.`)
-  if (commands.length) for (const line of ['After each build it runs these checks:', ...checkLines(repo.checks)]) print(line)
+  if (repo.install) print(`Before the agent starts it runs, with the internet: ${repo.install}`)
+  if (repo.checks.length) for (const line of [`After each build it runs these checks${given.checks ? '' : ', as before'}:`, ...checkLines(repo.checks)]) print(line)
   else print('It has no checks yet. To have Legan run your tests after each build, add it again with --check "<command>".')
-  if (process.platform === 'darwin' && commands.length) print('On macOS a check can still reach servers that run on this computer.')
+  if (process.platform === 'darwin' && repo.checks.length) print('On macOS a check can still reach servers that run on this computer.')
   for (const line of await sandboxLines()) print(line)
   return 0
 }
@@ -174,9 +188,10 @@ async function list(home, print) {
   const repos = home.readRepos()
   if (!repos.length) print(`Legan can’t build in any repository on this computer. Add one with: ${leganHere()} repo add <folder>`)
   const problems = await Promise.all(repos.map(problemOf))
-  for (const [index, { key, path, checks, tools = [] }] of repos.entries()) {
+  for (const [index, { key, path, install, checks, tools = [] }] of repos.entries()) {
     print(`${key} in ${path.replace(homedir(), '~')}`)
     if (problems[index]) print(`  Not usable: ${problems[index]}`)
+    if (install) print(`  Installs with ${install}  (with the internet)`)
     for (const line of checks.length ? checkLines(checks) : ['  no checks']) print(line)
     if (tools.length) print(`  Builds can also read ${tools.map(folder => folder.replace(homedir(), '~')).join(', ')}`)
   }
@@ -186,7 +201,7 @@ async function list(home, print) {
 export async function repo(home, argv, print) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, name: { type: 'string' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { install: { type: 'string' }, check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, name: { type: 'string' } } })
   } catch {
     print(usage(USAGE))
     return 64

@@ -23,6 +23,7 @@ go /settings/workspace
 drawn
 go /settings/agents/computer
 drawn
+url /router
 go /settings/connections
 drawn
 go /issues

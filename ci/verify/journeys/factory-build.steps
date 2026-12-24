@@ -1,7 +1,7 @@
 sign-in builder
 feature factory on
 note 2.0: a computer with a repository and a connected account, and an approved blueprint
-go /settings/agents/computer
+go /router
 drawn
 click button Add computer
 find dialog Add computer

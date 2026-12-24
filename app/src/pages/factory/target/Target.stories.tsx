@@ -185,6 +185,19 @@ export const BlockedAccount: Story = {
   },
 }
 
+export const CommandOfTwoLines: Story = {
+  ...BlockedAccount,
+  name: 'A command of two lines keeps clear of the edge of its box',
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })
+    const text = document.createRange()
+    text.selectNodeContents(box.querySelector('code')!)
+    await expect(text.getClientRects(), 'the command takes two lines here').toHaveLength(2)
+    const [outer, inner] = [box.getBoundingClientRect(), text.getBoundingClientRect()]
+    await expect(Math.min(inner.top - outer.top, outer.bottom - inner.bottom)).toBeGreaterThanOrEqual(4)
+  },
+}
+
 export const EditsOnly: Story = {
   name: 'A computer that can’t run checks',
   args: { scene: { ...both, computers: [{ ...STUDIO, commands: false }, WORKSTATION], order: order(chosen), warning: 'Studio Mac can’t run commands, so the agent only edits files and your checks will show as not run.' } },

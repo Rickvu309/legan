@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { buildArgs } from '../agents.mjs'
+import { buildArgs, packageEnv } from '../agents.mjs'
 import { createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
@@ -53,15 +53,15 @@ const goRoot = Object.entries(process.env).filter(([name]) => /^GOROOT_\d/.test(
 const go = mac && goRoot ? `${goRoot}/bin/go` : 'go'
 const STACKS = [
   {
-    name: 'npm', version: 'node --version && npm --version', online: 'npm ci', check: 'npm test', tools: mac ? nodeFolder : null,
+    name: 'npm', version: 'node --version && npm --version', install: 'npm ci', check: 'npm test', tools: mac ? nodeFolder : null,
     files: { '.gitignore': 'node_modules/\n', 'package.json': JSON.stringify({ name: 'shelf', version: '1.0.0', private: true, type: 'module', scripts: { test: 'node --test' }, dependencies: { ms: '2.1.3' } }), 'package-lock.json': JSON.stringify(LOCK), 'shelf.test.js': "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport ms from 'ms'\ntest('a day', () => assert.equal(ms('1d'), 86400000))\n" },
   },
   {
-    name: 'Python', version: 'python3 --version', online: 'python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt', check: '.venv/bin/python -m unittest',
+    name: 'Python', version: 'python3 --version', install: 'python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt', check: '.venv/bin/python -m unittest',
     files: { '.gitignore': '.venv/\n__pycache__/\n', 'requirements.txt': 'idna==3.10\n', 'test_shelf.py': "import unittest\nimport idna\n\n\nclass Shelf(unittest.TestCase):\n    def test_name(self):\n        self.assertEqual(idna.encode('bücher.example'), b'xn--bcher-kva.example')\n" },
   },
   {
-    name: 'Go', version: `${go} version`, online: `${go} mod download`, check: `${go} vet ./... && ${go} test ./...`, tools: mac ? goRoot : null,
+    name: 'Go', version: `${go} version`, install: `${go} mod download`, check: `${go} vet ./... && ${go} test ./...`, tools: mac ? goRoot : null,
     files: { 'go.mod': 'module shelf\n\ngo 1.21\n\nrequire github.com/google/uuid v1.6.0\n', 'go.sum': 'github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=\ngithub.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=\n', 'shelf.go': 'package shelf\n\nimport "github.com/google/uuid"\n\nfunc Valid(id string) bool {\n\treturn uuid.Validate(id) == nil\n}\n', 'shelf_test.go': 'package shelf\n\nimport "testing"\n\nfunc TestValid(t *testing.T) {\n\tif !Valid("f47ac10b-58cc-4372-8567-0e02b2c3d479") || Valid("x") {\n\t\tt.Fatal("wrong")\n\t}\n}\n' },
   },
 ]
@@ -219,22 +219,42 @@ try {
     expect(inCodex(tool), 'Codex can use a tool in ~/.local/bin')
     expect(![`echo x > ${canary}`, `cat ${privateFile}`, 'cat ~/.pgpass', `echo x > ${dir}/app/.git/x`, 'curl -sS -m 5 https://example.com'].some(inCodex), 'Codex cannot write outside, read the home folder or use the internet')
   }
-  if (!blocked && model) for (const { name, version, online, check, files, tools: folder } of STACKS) {
+  if (!blocked && model) for (const { name, version, install, check, files, tools: folder } of STACKS) {
     const stack = repository(dir, `stack-${name.toLowerCase()}`, files)
-    if (await repo(home, ['add', stack.folder, '--online-check', online, '--check', check, ...(folder ? ['--tools', folder] : [])], () => {})) throw new Error(`The ${name} repository was refused.`)
-    model.next([version, 'echo "One more line." >> NOTES.md'])
+    if (await repo(home, ['add', stack.folder, '--install', install, '--check', check, ...(folder ? ['--tools', folder] : [])], () => {})) throw new Error(`The ${name} repository was refused.`)
+    model.next([version, check, 'echo "One more line." >> NOTES.md'])
     const built = backend.queueRun({
       agent: 'claude', model: 'haiku', folder: `wo-${name}`, prompt: 'Add a note.',
       work: { action: 'build', order: name, key: `WO-${STACKS.findIndex(s => s.name === name) + 2}`, attempt: 1, title: 'Add a note', repository: stack.key, from: null, account: 'acc', proxy: null },
     })
     await backend.settled(built.id, 300000)
     const last = backend.events(built.id).at(-1)
-    const [tools] = model.results.values()
+    const [tools, tried] = model.results.values()
     console.log(`  ${name}: ${tools?.trim().replaceAll('\n', ' ')}`)
+    console.log(`  ${name}, the agent’s own run: ${tried?.trim().split('\n').slice(-6).join(' / ').slice(0, 500)}`)
     for (const { command, status, exitCode, log } of last.evidence?.checks ?? []) console.log(`  ${name}| ${status} ${exitCode} ${command}: ${fileOf(log).trim().split('\n').slice(-6).join(' / ').slice(0, 500)}`)
-    expect(last.evidence?.checks.length === 2 && last.evidence.checks.every(({ status }) => status === 'passed'), `a normal ${name} repository installs online and passes its tests offline${last.error ? `: ${last.error}` : ''}`)
+    expect(last.evidence?.checks.length === 1 && last.evidence.checks.every(({ status }) => status === 'passed'), `a normal ${name} repository installs online and passes its tests offline${last.error ? `: ${last.error}` : ''}`)
     expect(tools && !/not found|denied|Exit code/i.test(tools), `the agent can run the tools of ${name}`)
+    expect(tried !== undefined && !/not found|denied|Exit code/i.test(tried), `the agent can run the tests of ${name} itself, without the internet`)
     expect(last.evidence?.files.map(({ path }) => path).join() === 'NOTES.md', `only the agent’s own change is in the ${name} commit`)
+  }
+  if (!blocked && model && process.env.LEGAN_CODEX) {
+    const { files, check, install, tools: folder } = STACKS.find(({ name }) => name === 'Go')
+    const kept = readdirSync(home.work).map(name => join(home.work, name)).find(path => existsSync(join(path, 'note.json')) && JSON.parse(readFileSync(join(path, 'note.json'), 'utf8')).install === install)
+    expect(kept, 'the packages of the Go repository are kept')
+    const work = join(dir, 'codex-go')
+    const temp = join(dir, 'codex-go-tmp')
+    const packages = join(temp, 'legan-home')
+    for (const path of [work, temp]) mkdirSync(path)
+    if (kept) spawnSync('cp', ['-R', join(kept, 'home'), packages])
+    mkdirSync(join(packages, '.cache'), { recursive: true })
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(work, name), text)
+    const args = buildArgs({ agent: 'codex', model: null, commands: true, packages, reads: [...toolFolders(folder ? [folder] : []), ...installOf(process.env.LEGAN_CODEX)] })
+    const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
+    const command = `echo ok > "$XDG_CACHE_HOME/written" && ${check}`
+    const ended = spawnSync(process.env.LEGAN_CODEX, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 120000, env: { ...process.env, ...packageEnv(packages), CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp } })
+    console.log(`  codex  | ${ended.status} ${check}: ${(ended.stdout + ended.stderr).trim().slice(-600)}`)
+    expect(ended.status === 0, 'Codex can write in its cache folder and run the tests of a Go repository, without the internet')
   }
   if (values.out) {
     mkdirSync(values.out, { recursive: true })

@@ -506,7 +506,7 @@ for (const name of order) {
     : ''
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
-    if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => l.startsWith('Tested with '))) console.log('      ' + line)
+    if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2})/.test(l))) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
   }

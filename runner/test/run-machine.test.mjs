@@ -27,6 +27,12 @@ test('stop ends the agent first, and stopped is sent only when the agent has clo
   for (const state of ['settling', 'ended', 'lost']) assert.equal(transition(state, { type: 'stop' }), null)
 })
 
+test('a stop while a build is being prepared or checked waits until that work has ended', () => {
+  for (const state of ['preparing', 'uploading']) {
+    assert.deepEqual(transition(state, { type: 'stop', working: true }), { state: 'stopping', effects: ['abort'] })
+  }
+})
+
 test('a lost lease or a revoked token ends the agent and drops what was not sent', () => {
   assert.deepEqual(transition('running', { type: 'leaseLost' }), { state: 'lost', effects: ['kill', 'abort', 'drop'] })
   assert.deepEqual(transition('settling', { type: 'revoked' }), { state: 'lost', effects: ['abort', 'drop'] })

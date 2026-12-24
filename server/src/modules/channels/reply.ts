@@ -28,7 +28,7 @@ const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> =
 
 export function untilItStarts(run: RunView | null): string | null {
   if (run?.state !== 'queued' || !run.queuedCause) return null
-  return UNTIL_IT_STARTS[run.queuedCause]?.(AGENT_NAMES[run.agent]) ?? `It has not started yet. ${run.queuedReason ?? ''}`.trim()
+  return UNTIL_IT_STARTS[run.queuedCause]?.(AGENT_NAMES[run.agent]) ?? run.queuedReason ?? 'It has not started yet.'
 }
 
 type ReplyFile = Outgoing['files'][number]

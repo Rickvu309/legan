@@ -147,6 +147,7 @@ export type WorkEvidence = {
   redacted: boolean
   unchanged?: true
   checks: WorkCheck[]
+  packages?: { changed: string[] }
 }
 
 export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
@@ -202,12 +203,14 @@ export type WorkFailure =
   | 'runner_outdated'
   | 'agent_missing'
   | 'agent_outdated'
+  | 'agent_settings'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'
   | 'tree_too_large'
   | 'repo_missing'
   | 'fetch_failed'
+  | 'install_failed'
   | 'repo_unclean'
   | 'repo_unsupported'
   | 'timed_out'
@@ -337,6 +340,7 @@ export type MachineRepository = {
   name: string
   defaultBranch: string | null
   host: 'github' | 'other'
+  install?: string
   checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }

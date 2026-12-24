@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { remote, startRemote } from '../../../lib/remote/index.ts'
 import { standInSync } from '../../../lib/remote/testing/sync.ts'
@@ -97,6 +97,68 @@ export const TypedWithNoOtherWriter: Story = {
     expect(textOf(versions('saved')[0]!.content), 'the saved version holds the typed text').toBe(OURS + TYPED)
     expect(saves(), 'one save, on the revision the text was typed over').toEqual([{ id: ID, baseRev: rev }])
     expect(textOf(sync!.record('documents', ID)!.data!['body']), 'the typed text is the server body').toBe(OURS + TYPED)
+    expect(versions('conflict'), 'no conflict version').toHaveLength(0)
+  },
+}
+
+const field = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>('.ws-editor [data-block="plan-1"]')!
+const onDevice = () => Array.from({ length: sync!.storage.length }, (_, i) => String(sync!.storage.getItem(sync!.storage.key(i)!))).join('\n').replace(/\u00a0/g, ' ')
+
+export const TypedWithoutAPause: Story = {
+  render: () => <Synced />,
+  play: async ({ canvasElement }) => {
+    await typeAtEnd(canvasElement)
+    const typed: { text: string; at: number }[] = []
+    let slowest = 0
+    for (let i = 0; i < 40; i++) {
+      await userEvent.keyboard(String(i % 10))
+      typed.push({ text: textOf([{ text: field(canvasElement).textContent }]), at: Date.now() })
+      await new Promise(resolve => setTimeout(resolve, 60))
+      const stored = onDevice()
+      const first = typed.find(({ text }) => !stored.includes(text))
+      slowest = Math.max(slowest, first ? Date.now() - first.at : 0)
+    }
+    expect(slowest, 'the oldest text that was not on the device yet').toBeLessThan(2000)
+    expect(typed.at(-1)!.at - typed[0]!.at, 'the typing went on longer than that').toBeGreaterThan(2000)
+    expect(saves(), 'nothing is saved while somebody types').toHaveLength(0)
+    const node = document.createTreeWalker(field(canvasElement), NodeFilter.SHOW_TEXT).nextNode()!
+    getSelection()!.setBaseAndExtent(node, 5, node, 13)
+    await waitFor(() => expect(versions('saved'), 'one version after the typing').toHaveLength(1), { timeout: 8000 })
+    expect([node.isConnected, getSelection()!.toString()], 'a selection made before the hand-over stays').toEqual([true, 'at seven'])
+    expect(textOf(versions('saved')[0]!.content), 'with all of the text').toBe(typed.at(-1)!.text)
+    expect(versions('conflict'), 'no conflict version').toHaveLength(0)
+    await waitFor(() => expect(onDevice(), 'the copy on the device goes once the server has the text').not.toContain(TYPED))
+  },
+}
+
+export const ComposedWhileHandedOver: Story = {
+  render: () => <Synced />,
+  play: async ({ canvasElement }) => {
+    await typeAtEnd(canvasElement)
+    await waitFor(() => expect(versions('saved')).toHaveLength(1), { timeout: 8000 })
+    const el = field(canvasElement)
+    const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text
+    const before = node.data
+    const steps = ['t', 'ti', 'tie', 'tiê', 'tiên', 'tiêng', 'tiếng']
+    let ended = 0
+    el.addEventListener('compositionend', () => { ended++ })
+    fireEvent.compositionStart(el)
+    for (let i = 0; i < 24; i++) {
+      const step = steps[Math.min(i, steps.length - 1)]! + (i % 2 && i >= steps.length ? ' ' : '')
+      node.data = before + step
+      getSelection()!.collapse(node, node.length)
+      fireEvent.compositionUpdate(el, { data: step })
+      fireEvent.input(el, { isComposing: true, inputType: 'insertCompositionText', data: step })
+      await new Promise(resolve => setTimeout(resolve, 70))
+      expect([node.isConnected, node.data, getSelection()!.anchorNode, getSelection()!.anchorOffset, ended], 'the composed letters and the caret stay as they are').toEqual([true, before + step, node, node.length, 0])
+    }
+    expect(textOf(stored()?.body), 'the text was handed over while letters were composed').toContain('tiếng')
+    expect(saves(), 'and not saved for it').toHaveLength(1)
+    node.data = `${before}tiếng`
+    getSelection()!.collapse(node, node.length)
+    fireEvent.input(el, { inputType: 'insertCompositionText', data: 'tiếng' })
+    fireEvent.compositionEnd(el, { data: 'tiếng' })
+    await waitFor(() => expect(textOf(sync!.record('documents', ID)!.data!['body']), 'the server has the composed word').toBe(`${OURS}${TYPED}tiếng`), { timeout: 8000 })
     expect(versions('conflict'), 'no conflict version').toHaveLength(0)
   },
 }

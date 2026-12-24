@@ -45,6 +45,9 @@ export function reviewAttempt(id: string, { decision, note, criteria, change, le
   if (lesson && review.guidance) insert('guidanceNotes', { ...facts, id: review.guidance, text: lesson, review: review.id, state: 'proposed' } satisfies GuidanceNote)
   insert('workReviews', review)
   patch('workAttempts', id, { review: review.id })
+  if (decision === 'accepted') {
+    for (const later of getState().workAttempts ?? []) if (later.order === attempt.order && later.n > attempt.n && later.state === 'lost') patch('workAttempts', later.id, { state: 'stopped', endedAt: facts.at })
+  }
   patch('workOrders', attempt.order, { stage: decision, acceptedAttempt: decision === 'accepted' ? id : null })
   return review
 }

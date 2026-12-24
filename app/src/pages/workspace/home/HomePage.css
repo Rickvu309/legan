@@ -158,3 +158,8 @@
   .home-content .home-needs li > a { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-0-5); }
   .home-need-name { grid-column: 1 / -1; }
 }
+.home-start-part { margin-inline: var(--space-2); }
+.home-start-part + .home-start-part { margin-top: var(--space-6); }
+.home-start-part > p { margin: var(--space-0-5) 0 var(--space-3); color: var(--muted); line-height: var(--leading-normal); }
+.home-start-computer { max-width: 560px; }
+.home-start-computer > h3 { margin-bottom: var(--space-1); }

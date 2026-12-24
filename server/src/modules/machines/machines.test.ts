@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
-import { newId, type AccountId, type Module, type RunId } from '../../platform/index.ts'
+import { newId, parseId, type AccountId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
@@ -10,7 +10,7 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } fro
 import { isBehind } from './install.ts'
 
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/
-const UNREPORTED = { detailsOld: false, pausedAt: null, repos: null, commands: null, proxy: null, github: null }
+const UNREPORTED = { detailsOld: false, lookedAt: null, pausedAt: null, repos: null, commands: null, proxy: null, github: null }
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
 
@@ -355,6 +355,114 @@ test('a held poll beats through the whole app, uncompressed, and ends as plain J
   assert.match(await (await send()).text(), /^ +\{"commands":\[\]\}$/)
 })
 
+test('asking a computer to look ends its held poll with that command, and only its owner can ask', async () => {
+  const { app, pair, poll, platform, handle, request } = await setup()
+  const owner = await testSignIn(app, platform, 'owner@example.com')
+  const other = await testSignIn(app, platform, 'other@example.com')
+  const { token, machineId } = await pair(owner.accountId)
+  const ask = (who: typeof owner, id: string = machineId) => app.request(`/api/machines/${id}/look`, { method: 'POST', headers: who.headers })
+  setPollHold(platform, 60_000)
+  let ended = false
+  const holding = async () => {
+    const res = await poll(token)
+    ended = true
+    return res.json()
+  }
+  const held = holding()
+  await until(async () => (await handle.get(owner.accountId, machineId))?.status === 'online', 'the poll to arrive')
+  assert.equal((await ask(other)).status, 404)
+  assert.equal((await ask(owner, newId('mach'))).status, 404)
+  assert.equal((await request('POST', `/api/machines/${machineId}/look`)).status, 401)
+  assert.equal(ended, false)
+  assert.equal((await ask(owner)).status, 202)
+  assert.deepEqual(await held, { commands: [{ type: 'look' }] })
+  setPollHold(platform, 0)
+  assert.deepEqual(await (await poll(token)).json(), { commands: [] }, 'one ask is one look')
+})
+
+test('an ask that comes between two polls is given to the next one, unless that takes too long', async () => {
+  const { app, pair, poll, platform } = await setup()
+  const owner = await testSignIn(app, platform, 'owner@example.com')
+  const { token, machineId } = await pair(owner.accountId)
+  setPollHold(platform, 0)
+  await poll(token)
+  const ask = () => app.request(`/api/machines/${machineId}/look`, { method: 'POST', headers: owner.headers })
+  const commands = async () => ((await (await poll(token)).json()) as { commands: unknown[] }).commands
+  await ask()
+  await until(async () => (await commands()).length === 1, 'the look')
+  assert.deepEqual(await commands(), [])
+  await ask()
+  await new Promise(resolve => setTimeout(resolve, 200))
+  platform.clock.advance(31_000)
+  assert.deepEqual(await commands(), [])
+})
+
+test('an ask to look is a message that a server from before it reads as nothing', async () => {
+  const { app, pair, platform } = await setup()
+  const owner = await testSignIn(app, platform, 'owner@example.com')
+  const { machineId } = await pair(owner.accountId)
+  const heard: Array<string | null> = []
+  await platform.db.listen('machines_revoked', payload => void heard.push(payload))
+  assert.equal((await app.request(`/api/machines/${machineId}/look`, { method: 'POST', headers: owner.headers })).status, 202)
+  await until(() => heard.length === 1, 'the message')
+  assert.deepEqual(heard, [`look:${machineId}`])
+  assert.equal(parseId('mach', heard[0]), null, 'only a bare computer id ends a poll, and only null starts a check of every poll')
+})
+
+test('a poll is answered when the server can’t listen, and the next poll tries again', async () => {
+  const { pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const { token } = await pair(newId('acct'))
+  const { listen } = platform.db
+  let tries = 0
+  platform.db.listen = async () => {
+    tries++
+    throw new Error('too many connections')
+  }
+  try {
+    for (const expected of [1, 2]) {
+      const answer = await poll(token)
+      assert.deepEqual([answer.status, await answer.json(), tries], [200, { commands: [] }, expected])
+    }
+  } finally {
+    platform.db.listen = listen
+  }
+})
+
+test('a computer says how long ago it looked, and a runner that never says so has no such time', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const looked = async (more: object) => {
+    assert.equal((await poll(token, { agents: [], running: [], ...more })).status, 200, JSON.stringify(more))
+    return (await handle.get(account, machineId))?.lookedAt
+  }
+  const at = new Date(platform.clock.now().getTime() - 60_000).toISOString()
+  assert.equal(await looked({ looked: { mark: 7, agoMs: 60_000 } }), at)
+  platform.clock.advance(1000)
+  assert.equal(await looked({ looked: { mark: 7, agoMs: 60_000 } }), at, 'a request that took a second longer is not a new look')
+  assert.equal(await looked({ looked: { mark: 8, agoMs: 0 } }), platform.clock.now().toISOString())
+  platform.clock.advance(50)
+  assert.equal(await looked({ looked: { mark: 9, agoMs: 0 } }), platform.clock.now().toISOString(), 'two looks 50 ms apart are two')
+  assert.doesNotMatch(JSON.stringify(await handle.get(account, machineId)), /mark/i)
+  for (const bad of [{}, { looked: { mark: 9 } }, { looked: { mark: 9, agoMs: -1 } }, { looked: { mark: 'now', agoMs: 0 } }]) assert.equal(await looked(bad), null)
+})
+
+test('a poll says that an agent’s own settings stop a build with one word, and nothing else is kept', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
+  const kept = async (settings?: unknown) => {
+    assert.equal((await poll(token, { agents: [{ ...claude, settings }], running: [] })).status, 200)
+    return (await handle.get(account, machineId))?.agents
+  }
+  assert.deepEqual(await kept('too_wide'), [{ ...claude, settings: 'too_wide' }])
+  for (const other of [undefined, '/home/someone', { path: '/home/someone' }]) assert.deepEqual(await kept(other), [claude])
+})
+
 test('only a runner that is behind is told the newest version, in a quick answer and at the end of a beating one', async () => {
   const { handle, pair, poll, platform } = await setup()
   const { token } = await pair(newId('acct'))
@@ -622,6 +730,8 @@ test('a poll keeps the repositories, whether commands can run, and the proxy, an
   assert.deepEqual(await details({ repos: [REPO], commands: true, proxy }), [[REPO], true, proxy])
   const checks = [{ name: 'Tests', command: 'npm test', online: false }, { name: 'Links', command: 'npm run links', online: true }, { name: 'Lint', command: 'npm run lint', online: 'yes' }]
   assert.deepEqual((await details({ repos: [{ ...REPO, checks }] }))[0], [{ ...REPO, checks: [checks[0], checks[1], { name: 'Lint', command: 'npm run lint' }] }])
+  assert.deepEqual((await details({ repos: [{ ...REPO, install: 'npm ci' }] }))[0], [{ ...REPO, install: 'npm ci' }])
+  for (const install of ['', 7, 'x'.repeat(501)]) assert.deepEqual((await details({ repos: [{ ...REPO, install }] }))[0], [REPO], 'an install command Legan can’t read is left out, and the repository stays')
   assert.deepEqual(await details({}), [null, null, null])
 })
 

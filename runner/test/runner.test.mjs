@@ -5,8 +5,10 @@ import test from 'node:test'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
 import { alive } from '../home.mjs'
-import { calls, fakeOldClaude } from './fake-agents.mjs'
-import { eventually, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
+import { repo } from '../repos.mjs'
+import { calls, fakeAgent, fakeOldClaude } from './fake-agents.mjs'
+import { repository } from './git-fixture.mjs'
+import { eventually, gated, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
@@ -94,6 +96,7 @@ test('a Codex run stays in its folder, has its own place for temporary files and
 })
 
 const machineOf = backend => [...backend.machines.values()][0]
+const claudeOf = backend => machineOf(backend).agents?.find(a => a.id === 'claude')
 const codexOf = backend => machineOf(backend).agents?.find(a => a.id === 'codex')
 
 function fakeEnv(t, name, value) {
@@ -166,6 +169,119 @@ test('each Codex run asks for the person’s tool servers and switches them off,
     assert.ok(args.includes(wanted), args.join(' '))
     assert.ok(!args.join(' ').includes('planted'))
   }
+})
+
+const UNIX = { skip: process.platform === 'win32' }
+
+const lookable = async (t, options) => {
+  const can = { problem: null }
+  const s = await setup(t, { backend: { holdMs: 600000 }, sandbox: { problem: async () => can.problem }, ...options })
+  const settings = process.env.CLAUDE_CONFIG_DIR
+  mkdirSync(settings, { recursive: true })
+  s.commands.gh = fakeAgent(s.dir, 'gh', "require('node:fs').existsSync(__filename + '.in') ? process.stdout.write('gho_x') : (console.error('no oauth token found for github.com'), process.exitCode = 1)")
+  const machine = () => machineOf(s.backend)
+  const lookedAt = () => machine()?.looked ? machine().seenAt - machine().looked.agoMs : 0
+  const look = async () => {
+    const asked = Date.now()
+    const ask = () => s.backend.send({ type: 'look' })
+    ask()
+    const again = setInterval(ask, 1000)
+    await eventually(() => lookedAt() >= asked, 'the answer').finally(() => clearInterval(again))
+    return asked
+  }
+  return { ...s, can, settings, machine, lookedAt, look }
+}
+
+test('asked to look, the runner checks agents, settings, sandbox, repositories and GitHub at once, and answers', UNIX, async t => {
+  const { dir, backend, home, can, settings, machine, look, start } = await lookable(t)
+  start()
+  await eventually(() => machine()?.agents?.length === 2 && machine().runsCommands && machine().repos && machine().github?.state === 'signed_out', 'the first facts')
+  assert.equal(claudeOf(backend).settings, undefined)
+
+  can.problem = 'No sandbox.'
+  writeFileSync(join(settings, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/'] } }))
+  writeFileSync(join(dir, 'gh.in'), '')
+  const { folder, key } = repository(dir)
+  assert.equal(await repo(home, ['add', folder], () => {}), 0)
+  await look()
+  const { agents, runsCommands, github, repos } = machine()
+  assert.equal(agents.find(one => one.id === 'claude').settings, 'too_wide')
+  assert.deepEqual([runsCommands, github.state, repos.map(one => one.key)], [false, 'signed_in', [key]])
+  assert.ok(!JSON.stringify(agents).includes('/'), 'no path is reported')
+})
+
+test('a model list that arrives after a newer look changes nothing', UNIX, async t => {
+  fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'hang')
+  const modelListMs = 2000
+  const { backend, settings, lookedAt, look, start } = await lookable(t, { modelListMs })
+  start()
+  await eventually(() => lookedAt(), 'the first look')
+  writeFileSync(join(settings, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/'] } }))
+  const asked = await look()
+  const seen = new Set()
+  while (Date.now() < asked + modelListMs + 500) {
+    seen.add(claudeOf(backend).settings)
+    await sleep(20)
+  }
+  assert.deepEqual([...seen], ['too_wide'])
+})
+
+test('a look that finds nothing new still answers, each time it is asked for', UNIX, async t => {
+  const { machine, look, start } = await lookable(t)
+  start()
+  await eventually(() => machine()?.agents?.length === 2, 'the first facts')
+  await look()
+  const { mark } = machine().looked
+  await look()
+  assert.notEqual(machine().looked.mark, mark, 'each look has its own mark')
+})
+
+test('an ask that comes again during the look it asked for starts no second one', UNIX, async t => {
+  const { backend, dir, lookedAt, start } = await lookable(t)
+  const { lines } = start()
+  const looks = () => lines.filter(line => line.startsWith('Agents on this computer')).length
+  await eventually(() => lookedAt(), 'the first look')
+  await sleep(500)
+  const [before, probes] = [looks(), gated(t, dir)]
+  const asked = Date.now()
+  backend.send({ type: 'look' })
+  await eventually(() => probes.started().length, 'the look')
+  backend.send({ type: 'look' })
+  await sleep(300)
+  probes.open()
+  await eventually(() => lookedAt() >= asked, 'the answer')
+  await sleep(500)
+  assert.equal(looks(), before + 1)
+})
+
+test('a command the runner does not know is passed over, and work goes on', async t => {
+  const { backend, start } = await setup(t)
+  const { lines } = start()
+  await eventually(() => machineOf(backend)?.polls > 2 && machineOf(backend).looked, 'the first facts')
+  backend.send({ type: 'something_later', any: 'thing' })
+  await eventually(() => lines.some(line => line.includes('something_later')), 'the note')
+  const run = backend.queueRun({ prompt: 'Say hello.' })
+  assert.equal((await backend.settled(run.id)).status, 'done')
+})
+
+test('with a server that never asks, the runner still looks by itself', async t => {
+  const { backend, start } = await setup(t, { probeEveryMs: 1000 })
+  start()
+  const at = () => machineOf(backend)?.looked ? machineOf(backend).seenAt - machineOf(backend).looked.agoMs : 0
+  await eventually(at, 'the first look')
+  const first = at()
+  await eventually(() => at() > first + 900, 'a later look')
+})
+
+test('when it is time for the next look before one has ended, that look still ends and is reported', async t => {
+  const { backend, start } = await setup(t, { probeEveryMs: 20 })
+  start()
+  const marks = new Set()
+  await eventually(() => {
+    const { mark } = machineOf(backend)?.looked ?? {}
+    if (mark) marks.add(mark)
+    return marks.size > 2
+  }, 'three looks')
 })
 
 for (const fault of ['LEGAN_FAKE_NO_SANDBOX', 'LEGAN_FAKE_OPEN_SANDBOX']) test(`a Codex that can’t be held inside its folder is reported as not usable, and the runner never starts it (${fault})`, async t => {

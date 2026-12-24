@@ -5,10 +5,13 @@ import { resetAuth } from '../auth/Auth.tsx'
 import { App } from '../App.tsx'
 import { reset, startFresh, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
+import { api } from '../lib/remote/index.ts'
 import { initialPage } from '../lib/pageLink.ts'
 import type { Decorator, StoryContext } from '@storybook/react-vite'
 
 startDemo(demoRows)
+
+api().machines.pairingCode = async () => ({ code: 'EXAMPLE2', expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=EXAMPLE2 bash', windows: "$env:LEGAN_CODE='EXAMPLE2'; irm https://legan.app/install.ps1 | iex" } })
 
 type Step = (context: StoryContext) => unknown
 type Undo = () => unknown

@@ -132,7 +132,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
             {flabels.length ? (flabels.length === 1 ? flabels[0]!.name : `${flabels.length} labels`) : 'Labels'}
           </PickButton>
           <PickButton className={'ws-pchip' + (f.resources.length ? '' : ' noval')} width={280} search placeholder="Add a document…" label="Sources"
-            items={documents.filter(d => documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
+            items={documents.filter(d => !d.sample && documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
             <Icon name="documents" />{f.resources.length ? `${f.resources.length} ${f.resources.length === 1 ? 'document' : 'documents'}` : 'Sources'}
           </PickButton>
         </div>

@@ -205,10 +205,12 @@ export const ClosedPull: Story = {
   name: 'Closed without a merge: open it again and check, or build again',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await canvas.findByText('Pull request #128 was closed without a merge')).toBeVisible()
+    await expect(await canvas.findByText('Closed without a merge', { selector: '.callout-title' })).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Open pull request #128' })).toHaveAttribute('href', pullRequest().url)
     await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
     await expect(canvas.queryByRole('button', { name: /^Deliver/ })).toBeNull()
-    await expect(within(await section(canvasElement)).getByRole('button', { name: 'Check GitHub' })).toBeVisible()
+    await expect(canvas.getAllByRole('button', { name: 'Check GitHub' }), 'there is one place to check').toHaveLength(1)
+    await section(canvasElement)
   },
 }
 
@@ -217,9 +219,43 @@ export const OpenedLate: Story = {
   name: 'A pull request that is open for a canceled work order is linked, not called delivered',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(await canvas.findByText('Pull request #128 is open, though you decided against this work')).toBeVisible()
-    await expect(canvas.getByRole('link', { name: 'Open #128 on GitHub' })).toHaveAttribute('href', pullRequest().url)
+    await expect(await canvas.findByText('Pull request #128 is still open')).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Open pull request #128' })).toHaveAttribute('href', pullRequest().url)
     await expect(canvas.getByRole('button', { name: 'Reopen' })).toBeVisible()
+  },
+}
+
+export const LostCommit: Story = {
+  ...at(delivered({ lost: true, head: 'd'.repeat(40) })),
+  name: 'The accepted commit is gone from the pull request, and the page names it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('The accepted commit is no longer in this pull request')).toBeVisible()
+    await expect(canvas.getByText(/^Restore commit c70d2e9 on the branch/)).toBeVisible()
+    await expect(canvas.queryByText(/It has commits that were added/)).toBeNull()
+    await expect(canvas.getAllByRole('button', { name: 'Check GitHub' })).toHaveLength(1)
+  },
+}
+
+export const MergedWithout: Story = {
+  ...at(delivered({ state: 'merged', lost: true, head: 'd'.repeat(40) })),
+  name: 'Merged without the accepted commit: there is nothing left to check',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('This pull request was merged without the accepted commit')).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Open pull request #128' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Check GitHub' })).toBeNull()
+  },
+}
+
+export const OtherHost: Story = {
+  ...at({ stage: 'accepted', repository: 'git.example/kestrel/client-portal' }),
+  name: 'Accepted outside GitHub: the page says where the branch is and offers no Deliver',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('The branch legan/wo-1-attempt-2 is on Studio Mac. Legan opens pull requests only on github.com.')).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: /^Deliver/ })).toBeNull()
+    await expect(canvas.queryByRole('region', { name: 'Pull request' })).toBeNull()
   },
 }
 

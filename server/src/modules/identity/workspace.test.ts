@@ -8,11 +8,17 @@ import rules from './address.json' with { type: 'json' }
 import { identity, testSignIn, type Account } from './index.ts'
 
 const seen: { account: Account | null; byEmail: Account | null }[] = []
+const filled: string[] = []
+let fillFails = false
 const reader: Module = {
   name: 'reader',
   migrations: NO_MIGRATIONS,
   start: (_platform, use) => {
     const handle = use(identity)
+    handle.onWorkspaceCreated(async (_tx, accountId) => {
+      if (fillFails) throw new Error('the workspace could not be filled')
+      filled.push(accountId)
+    })
     return {
       routes(app) {
         app.get('/reader/:id', async c => {
@@ -430,4 +436,31 @@ test('every reserved word is released by an identity migration, so adding a word
   }
   const missing = rules.reserved.filter(word => !released.has(word))
   assert.deepEqual(missing, [], `add server/src/modules/identity/migrations/NNN_reserve_<word>.sql with select identity_release_reserved(array[${missing.map(w => `'${w}'`).join(', ')}]);`)
+})
+
+test('a new workspace is filled once, when it is made, and never when it is opened, repeated or changed', async () => {
+  const person = await signIn()
+  const times = () => filled.filter(id => id === person.accountId).length
+  const name = `Filled ${Date.now()}`
+  assert.equal(times(), 0)
+  assert.equal((await create(person.headers, { name })).status, 201)
+  assert.equal(times(), 1)
+  assert.equal((await create(person.headers, { name })).status, 200)
+  assert.equal((await change(person.headers, { name: `${name} again` })).status, 200)
+  await session(person.headers)
+  assert.equal(times(), 1)
+})
+
+test('a workspace that could not be filled is not made, and the next try makes it', async () => {
+  const person = await signIn()
+  const name = `Unfilled ${Date.now()}`
+  fillFails = true
+  try {
+    assert.equal((await create(person.headers, { name })).status, 500)
+  } finally {
+    fillFails = false
+  }
+  assert.equal((await session(person.headers)).workspace, null)
+  assert.equal((await create(person.headers, { name })).status, 201)
+  assert.equal(filled.filter(id => id === person.accountId).length, 1)
 })

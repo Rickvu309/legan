@@ -21,7 +21,7 @@ import { askedText, promptTitle, withQuote } from './quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { panelHistory } from './panelHistory.ts'
 import { runModel } from './runModel.ts'
-import { COMPUTERS_LABEL, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
@@ -631,7 +631,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       {runChoice.onlyCodex && (
         <Callout tone="pending" size="sm" icon="server" title="The Factory needs Claude Code">
           <p>Only Codex is ready on your computer. Install Claude Code there or sign in to it, then send your message.</p>
-          <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open {COMPUTERS_LABEL}</Button>
+          <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open Router</Button>
         </Callout>
       )}
       {session && factory && <factory.Suggestions session={session.id} />}
