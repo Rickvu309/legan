@@ -139,8 +139,8 @@ const refused = async (res: Response, status: number, code: string, words: RegEx
   assert.match(error.message, words)
 }
 
-test('the list holds the five tools, each input that must be filled says what is missing, and no deck goes past what Legan stores', () => {
-  assert.deepEqual(TOOLS.map(tool => [tool.id, tool.result, tool.kind]), [['client-memo', 'Word', 'document'], ['one-page-brief', 'Word', 'document'], ['proposal', 'Word', 'document'], ['board-deck', 'PowerPoint', 'deck'], ['cong-van', 'Word', 'document']])
+test('the list holds the six tools, each input that must be filled says what is missing, and no deck goes past what Legan stores', () => {
+  assert.deepEqual(TOOLS.map(tool => [tool.id, tool.result, tool.kind]), [['client-memo', 'Word', 'document'], ['one-page-brief', 'Word', 'document'], ['proposal', 'Word', 'document'], ['board-deck', 'PowerPoint', 'deck'], ['cong-van', 'Word', 'document'], ['meeting-record', 'Word', 'document']])
   for (const tool of TOOLS) {
     assert.ok(tool.rules.length > 0 && tool.checks, tool.id)
     for (const input of tool.inputs) assert.equal(input.missing === null, input.optional, `${tool.id} ${input.id}`)
@@ -279,6 +279,26 @@ test('the công văn is told to invent nothing, to quote only a legal basis it w
   assert.match(rules, /legal basis only when the person or their file names it/)
   assert.match(rules, /“number” only from the input “Letter number”\. A number in a file, a mail or the text of an issue belongs to another letter/)
   assert.ok(!toolsFor(['thread', 'file']).includes('Công văn'))
+})
+
+test('the meeting record receives the notes, the date and who was there, stays a plain page, and keeps what the notes leave open for the list', async () => {
+  const notes = await s.upload('notes.txt', 'We open the north building on 6 March. Linh calls the builder. Someone asks about parking.')
+  const message = 'Meeting record from notes\n\nMeeting notes: notes.txt\n\nMeeting date: 12 January\n\nPeople present: Mai, Linh'
+  const run = await s.start({ id: 'meeting-record' }, message, { files: [{ fileId: notes.id }] })
+  const spec = await s.claim(run.id)
+  const { rules, request } = parts(spec)
+  assert.ok(request.endsWith(message))
+  assert.match(await s.read(spec, 'inputs/notes.txt'), /Linh calls the builder/)
+  for (const rule of rulesOf('meeting-record')) assert.ok(rules.includes(rule), rule)
+  assert.match(rules, /only what the notes say was decided/)
+  assert.match(rules, /still open[^.]*name nobody by guess/)
+  assert.match(rules, /List, the most important first: [^.]*decision[^.]*owner[^.]*date/)
+  assert.doesNotMatch(rules, /template/i)
+  const open = { says: 'Who asks about parking?', where: 'Next steps', source: 'Meeting notes', quote: 'Someone asks about parking.' }
+  await s.finish(spec, { 'report.md': '# North building opens on 6 March\n\n## Decisions\n\n- Open on 6 March.\n\n## Next steps\n\n- Linh calls the builder.\n', 'checks.json': JSON.stringify({ checks: [open] }) })
+  const id = `doc-${run.id}`
+  assert.equal((await s.documentOf(id))?.['title'], 'North building opens on 6 March')
+  assert.deepEqual((await s.versionsOf(id)).map(version => version.checks), [{ ran: true, entries: [open] }])
 })
 
 test('the board deck receives the chosen Legan document, the number of slides and the decisions, and the deck tools without the word slides', async () => {

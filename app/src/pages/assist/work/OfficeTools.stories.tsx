@@ -28,6 +28,8 @@ const BRIEF = 'One-page brief from a long file'
 const PROPOSAL = 'Proposal from a template'
 const DECK = 'Board deck from a report'
 const LETTER = 'Công văn'
+const RECORD = 'Meeting record from notes'
+const NOTES = 'We open the north building on 6 March.\nLinh calls the builder.'
 const THREAD = 'From: Mai, 12 Jan\nWe can deliver by 6 March.'
 const OFFLINE = 'Your computer is offline.'
 const VI_THREAD = 'Kính gửi anh chị,\nĐơn vị thi công đề nghị lùi ngày bàn giao toà nhà phía bắc sang tuần thứ hai của tháng 3, vì giấy chứng nhận thang máy vẫn chưa được cấp và ban quản lý chưa thống nhất chi phí lưu kho.'
@@ -126,7 +128,7 @@ function reloadPage() {
 export const Choose = story('New issue, the tools above the issue templates', LIST, async ({ canvasElement }) => {
   await compose(canvasElement)
   await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
-  for (const tool of [MEMO, BRIEF, PROPOSAL, DECK, LETTER]) await waitFor(() => expect(screen.getByRole('menuitem', { name: new RegExp(tool) })).toBeVisible())
+  for (const tool of [MEMO, BRIEF, PROPOSAL, DECK, LETTER, RECORD]) await waitFor(() => expect(screen.getByRole('menuitem', { name: new RegExp(tool) })).toBeVisible())
 })
 
 export const Memo = story('New issue, a client memo from a pasted thread', LIST, async ({ canvasElement }) => {
@@ -135,7 +137,7 @@ export const Memo = story('New issue, a client memo from a pasted thread', LIST,
   await userEvent.paste(THREAD)
   await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
   await screen.findByRole('textbox', { name: 'Search tools and templates…' })
-  await expect(screen.getAllByRole('menuitem').slice(0, 5).map(item => item.textContent.trim())).toEqual([`${MEMO}Word`, `${BRIEF}Word`, `${PROPOSAL}Word`, `${DECK}PowerPoint`, `${LETTER}Word`])
+  await expect(screen.getAllByRole('menuitem').slice(0, 6).map(item => item.textContent.trim())).toEqual([`${MEMO}Word`, `${BRIEF}Word`, `${PROPOSAL}Word`, `${DECK}PowerPoint`, `${LETTER}Word`, `${RECORD}Word`])
   await userEvent.click(screen.getByRole('menuitem', { name: new RegExp(MEMO) }))
   await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue(MEMO)
   await expect(await dialog.findByLabelText('Email thread')).toHaveValue(THREAD)
@@ -239,6 +241,40 @@ export const LetterKeyboard = story('New issue, a công văn from start to finis
   const sent = await startedFrom(canvasElement)
   await expect(sent.tool).toEqual({ id: 'cong-van' })
   await expect(sent.message).toContain('Letter number: 12/2027/CV-KC')
+})
+
+export const Record = story('New issue, a meeting record from pasted notes', LIST, async ({ canvasElement }) => {
+  const dialog = await composeWith(canvasElement, RECORD)
+  await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue(RECORD)
+  for (const optional of ['Meeting date (optional)', 'People present (optional)']) await expect(dialog.getByLabelText(optional)).toHaveValue('')
+  await create(dialog)
+  await expect(await dialog.findByText('Paste the meeting notes or attach them.')).toBeVisible()
+  await expect(dialog.getByLabelText('Meeting notes')).toHaveFocus()
+  await expect(server.starts).toHaveLength(0)
+  await fill(dialog, 'Meeting notes', NOTES)
+  await fill(dialog, 'Meeting date (optional)', '12 January')
+  await create(dialog)
+  const sent = await startedFrom(canvasElement)
+  await expect(sent.tool).toEqual({ id: 'meeting-record' })
+  await expect(sent.message).toBe(`${RECORD}\n\nMeeting notes:\n${NOTES}\n\nMeeting date: 12 January`)
+})
+
+export const RecordKeyboard = story('New issue, a meeting record with the keyboard', LIST, async ({ canvasElement }) => {
+  const dialog = await compose(canvasElement)
+  await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
+  const search = await screen.findByRole('textbox', { name: 'Search tools and templates…' })
+  await waitFor(() => expect(search).toHaveFocus())
+  await userEvent.keyboard('meeting record{Enter}')
+  await waitFor(() => expect(dialog.getByLabelText('Meeting notes')).toHaveFocus())
+  await userEvent.keyboard('Linh calls the builder.')
+  await userEvent.tab()
+  await expect(dialog.getByRole('button', { name: 'Attach file' })).toHaveFocus()
+  await userEvent.tab()
+  await expect(dialog.getByLabelText('Meeting date (optional)')).toHaveFocus()
+  await userEvent.tab()
+  await expect(dialog.getByLabelText('People present (optional)')).toHaveFocus()
+  await userEvent.keyboard('Mai and Linh{Control>}{Enter}{/Control}')
+  await expect((await startedFrom(canvasElement)).tool).toEqual({ id: 'meeting-record' })
 })
 
 export const Missing = story('New issue, missing inputs are named beside their fields', LIST, async ({ canvasElement }) => {
@@ -628,6 +664,14 @@ export const LetterFromMail = story('Issue that came by mail, a công văn start
   await userEvent.click(form.getByRole('button', { name: 'Start' }))
   await working(canvasElement)
   await expect(server.starts.map(({ issueId, tool, message }) => [issueId, tool, message])).toEqual([[ISSUE, { id: 'cong-van' }, `${LETTER}\n\nRecipient: ${RECIPIENT}\n\nWhat the letter must say: the text of this issue\n\nSigner and title: ${SIGNER}`]])
+}, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
+
+export const RecordFromMail = story('Issue that came by mail, a meeting record points to its text', PAGE, async ({ canvasElement }) => {
+  const form = await openOn(canvasElement, RECORD)
+  await expect(form.getByLabelText('Meeting notes')).toHaveValue('')
+  await expect(form.getByText('This issue’s text')).toBeVisible()
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(server.starts.map(sent => [sent.tool, sent.message])).toEqual([[{ id: 'meeting-record' }, `${RECORD}\n\nMeeting notes: the text of this issue`]]))
 }, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
 
 export const FromMail = story('New issue from someone else’s comment, the text stays the issue’s own', LIST, async ({ canvasElement }) => {
