@@ -5,7 +5,7 @@ import type { Hook } from './bots.ts'
 import { sameSecret } from '../crypto.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
 import { telegramHeard } from './heard.ts'
-import { originOf } from './origin.ts'
+import { originOf, saysNothingOwn } from './origin.ts'
 import { telegramRef } from '../refs.ts'
 import { SAY_TOPIC, type Say } from './say.ts'
 import { classify, type Classified, type TelegramMessage, type TelegramUpdate } from './telegram.ts'
@@ -19,6 +19,8 @@ export type TelegramPayload = {
   messageId: number | null
   message: Classified | null
   origin?: Origin
+  sentAt?: number
+  bare?: true
 }
 
 export const ARMED_MS: number = 30 * 60_000
@@ -129,6 +131,8 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
     messageId: m?.message_id ?? null,
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
     origin,
+    ...(m?.date && { sentAt: m.date }),
+    ...(m && saysNothingOwn(m) && { bare: true }),
   }
   const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
   const heard = telegramHeard(payload)
