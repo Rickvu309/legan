@@ -3,7 +3,7 @@ import { latestRun } from '../../lib/agent/agentSession.ts'
 import type { Touched } from './pick.ts'
 import type { AgentId, AgentRun, AgentSession, Issue, SessionRun, ThisComputer } from '../../../../shared/index.ts'
 
-type ModelPick = { agent?: string | undefined; model?: string | null | undefined }
+type ModelPick = { agent?: string | undefined; model?: string | null | undefined; machine?: string | null | undefined }
 
 type ModelSession = Pick<AgentSession, 'agent'> & { model?: string | undefined; runs: readonly Pick<SessionRun, 'agent' | 'model' | 'startedAt'>[] }
 
@@ -43,4 +43,7 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
   return { agent, model: (wanted?.agent === agent && known(agent, wanted.model)) || usual(agent), from }
 }
 
-export const touched = ({ agent, model, from }: RunModelChoice): Touched | null => (from === 'build' || from === 'work' ? { agent, model } : null)
+export const touched = ({ agent, model, from }: RunModelChoice, picked: ModelPick | null = null): Touched | null => {
+  if (from !== 'build' && from !== 'work' && !picked?.machine) return null
+  return { agent, model, ...(picked?.machine && { machine: picked.machine }) }
+}

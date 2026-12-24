@@ -220,3 +220,24 @@ for (const [kind, input] of Object.entries(KINDS)) {
     assert.deepEqual((await s.claim(laptop)).map(r => r.id), [free.id])
   })
 }
+
+test('a build that names only the program never uses an account that is off or waits for a yes, and never moves to another account by itself', async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop', [account('claude', OTHER)])]
+  await s.set({ machine: desk.machineId })
+  const ask = async (pick: object | null) => {
+    const { chosen, refused } = await (await s.request('POST', '/api/runs/resolve', { headers: s.person.headers, body: { kind: 'build', repository: REPO, pick } })).json() as { chosen: { machine: string } | null; refused: { text: string } | null }
+    return chosen?.machine ?? refused?.text
+  }
+  const each = async () => [await ask(null), await ask({ agent: 'claude' }), await ask({ agent: 'claude', machine: desk.machineId })]
+  const every = (what: string) => [what, what, what]
+  assert.deepEqual(await each(), every(desk.machineId))
+  await s.poll(desk, [account('claude', 'f'.repeat(64), { fingerprint: 'f'.repeat(64) })])
+  const asks = await each()
+  assert.match(String(asks[0]), /another|changed|different/i)
+  assert.deepEqual(asks, every(String(asks[0])))
+  await s.poll(desk, [account('claude', MARK)])
+  assert.equal((await s.request('DELETE', '/api/runner/accounts/claude', { token: desk.token })).status, 204)
+  assert.deepEqual(await each(), every('Claude Code on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.'))
+  assert.equal(await ask({ agent: 'claude', machine: laptop.machineId }), laptop.machineId)
+})

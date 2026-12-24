@@ -350,8 +350,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
       if (actions.askLegan?.(t, { type: 'compose', ...context } as AgentContext)) close()
     } else {
       if (actions.canStartWork?.() === false) return
-      const { agent, model } = actions.modelChoice?.(getState().computer ?? undefined, getState().computers, chosenModel) as { agent?: string; model?: string | null } | undefined ?? {}
-      const run = actions.startWork?.({ prompt: t, ...context, agent, model, touched: chosenModel && { agent, model } })
+      const run = actions.startWork?.({ prompt: t, ...context, ...(chosenModel && { agent: chosenModel.agent, model: chosenModel.model, touched: chosenModel }) })
       if (!run) return toast('Legan doesn’t have access here')
       close()
       navigate('/workbench/' + (run as string))

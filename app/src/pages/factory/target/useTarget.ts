@@ -14,7 +14,7 @@ import { standIn } from './standIn.ts'
 import { filledIn, lastTarget, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
 async function answerOf(repository: string | null) {
-  const [answer, usual] = await Promise.all([serverCalls().targets(repository), repository ? serverCalls().usualTarget(repository) : null])
+  const [answer, usual] = await Promise.all([serverCalls().targets(repository), serverCalls().usualTarget(repository)])
   return { ...answer, usual }
 }
 
@@ -25,7 +25,7 @@ type TargetFacts = Facts & { checking: boolean; retry: () => void }
 export function useTargetFacts(repository: string | null): TargetFacts {
   const { computers, accounts } = useFleet()
   const setting = useStore(s => s.computer)
-  const key = useMemo(() => JSON.stringify([computers, accounts, setting?.machine, setting?.agent, setting?.models]), [computers, accounts, setting])
+  const key = useMemo(() => JSON.stringify([computers, accounts, setting?.machine, setting?.agent, setting?.models, setting?.routes]), [computers, accounts, setting])
   useEffect(() => asks.open(repository), [repository])
   useEffect(() => asks.ask(repository, key), [repository, key])
   const asked = useSyncExternalStore(asks.subscribe, () => asks.read(repository))

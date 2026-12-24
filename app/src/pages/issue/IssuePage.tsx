@@ -15,8 +15,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { canAssign } from '../assist/access.ts'
-import { COMPUTER_LINK, buildInputs, canStartWork, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, touched, workSources } from '../assist/sessions.ts'
-import { useRunTarget } from './runTarget.ts'
+import { COMPUTER_LINK, buildInputs, canStartWork, runModel, useRunTarget, sessionById, sessionOfIssue, setSessionModel, startWork, touched, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
@@ -147,7 +146,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const runTarget = useRunTarget()
+  const runTarget = useRunTarget(session?.id)
   const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session })
   const { agent: buildAgent, model: buildModel } = buildChoice
   const pickBuild = (agent: AgentId, model: string) => {

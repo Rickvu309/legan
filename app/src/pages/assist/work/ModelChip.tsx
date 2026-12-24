@@ -1,12 +1,14 @@
 import { Button, Icon, Menu, ModelLogo, Tooltip, WorkSpinner, useCut, usePopover } from '../../../design-system/index.ts'
-import { useMemo, type ComponentProps, type ReactNode } from 'react'
-import type { AgentId, AgentSession, Computer, ThisComputer } from '../../../../../shared/index.ts'
+import { type ComponentProps, type ReactNode } from 'react'
+import type { AgentId, AgentSession } from '../../../../../shared/index.ts'
 import { navigate } from '../../../lib/router.ts'
-import { update, useStore } from '../../../lib/store.ts'
+import { update } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { MODELS } from '../data.ts'
 import { COMPUTER_LINK } from '../sessions.ts'
-import { AGENTS, AGENT_IDS, chosenComputer, modelName, modelOf, modelShortName, modelsOf, workTarget } from '../../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
+import { useWorkTarget } from '../workTarget.ts'
+import { startPick } from '../pick.ts'
 import './ModelChip.css'
 
 type MenuItems = NonNullable<ComponentProps<typeof Menu>['items']>
@@ -34,7 +36,7 @@ type ModelChipProps = {
   existing?: Pick<AgentSession, 'id' | 'agent'> | null | undefined
   issueId?: string | undefined
   checking?: boolean
-  chosen?: ReturnType<typeof chosenComputer>
+  chosen?: ReturnType<typeof useWorkTarget>['chosen']
   agentIds: AgentId[]
   runsWith: AgentId
   runs: ReturnType<typeof modelOf>
@@ -103,11 +105,8 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
   )
 }
 
-const NO_COMPUTER: Partial<ThisComputer> = {}
-
-export function modelChoice(computer: Partial<ThisComputer> = NO_COMPUTER, listed: Computer[] | undefined, pick: ModelPick) {
-  const { synced, chosen, target, agentIds } = workTarget(computer as ThisComputer, listed)
-  const runsWith = [pick?.agent, computer.agent].find((id): id is AgentId => !!id && agentIds.includes(id)) ?? agentIds[0] ?? computer.agent ?? AGENT_IDS[0]!
+function choiceOn({ synced, chosen, target, agentIds }: Pick<ReturnType<typeof useWorkTarget>, 'synced' | 'chosen' | 'target' | 'agentIds'>, pick: ModelPick) {
+  const runsWith = [pick?.agent, target.agent].find((id): id is AgentId => !!id && agentIds.includes(id)) ?? agentIds[0] ?? target.agent ?? AGENT_IDS[0]!
   const models = modelsOf(target, runsWith)
   const runs = models.find(m => pick?.agent === runsWith && m.value === pick.model) ?? modelOf(target, runsWith)
   const offered = agentIds.includes(runsWith) && models.some(m => m.value === runs.value)
@@ -117,14 +116,10 @@ export function modelChoice(computer: Partial<ThisComputer> = NO_COMPUTER, liste
   return { chosen, agentIds, runsWith, runs, target, offered, usual, checking: synced && !!chosen && !chosen.lastSeenAt, agent: runsWith, model: offered ? runs.value : null }
 }
 
-export function PickModelChip({ pick, only, onPick }: { pick: ModelPick; only?: AgentId; onPick: ModelChipProps['onPick'] }) {
-  const computer = useStore(s => s.computer)
-  const listed = useStore(s => s.computers)
-  const choice = useMemo(() => {
-    if (!only) return modelChoice(computer ?? NO_COMPUTER, listed, pick)
-    const found = modelChoice({ ...computer, agent: only }, listed, pick?.agent === only ? pick : null)
-    return { ...found, agentIds: found.agentIds.filter(id => id === only) }
-  }, [computer, listed, pick, only])
+export function PickModelChip({ pick, only, onPick }: { pick: ModelPick; only?: 'claude'; onPick: ModelChipProps['onPick'] }) {
+  const own = pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null } : null
+  const found = useWorkTarget({ kind: only ? 'factory_chat' : 'chat', pick: startPick(own) })
+  const choice = choiceOn(only ? { ...found, target: { ...found.target, agent: only }, agentIds: found.agentIds.filter(id => id === only) } : found, own)
   const onAdd = () => (actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK))
   return <ModelChip {...choice} onPick={onPick} onAdd={onAdd} />
 }

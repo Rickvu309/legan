@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react'
-import type { AgentId, ThisComputer, WorkRunWith } from '../../../../../shared/index.ts'
+import type { AgentId, WorkRunWith } from '../../../../../shared/index.ts'
 import { Button, Composer, Icon, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { holdComposer } from './newChat.ts'
@@ -18,7 +18,9 @@ import { waitingOf } from '../waiting.ts'
 import { useDraft } from '../drafts.ts'
 import { sendReason } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
-import { AGENTS, modelName, modelOf, modelShortName, modelsOf, setComputer, workTarget } from '../../../lib/agent/computer.ts'
+import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
+import { useWorkTarget } from '../workTarget.ts'
+import { startPick, type Touched } from '../pick.ts'
 import { useLocalComputer } from '../../../lib/agent/computerLive.ts'
 import { computerSaid } from '../computerWords.ts'
 import { HomeHeading, HomeShelf } from './HomeShelf.tsx'
@@ -30,18 +32,18 @@ const CHAT_MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action
 const ALL_MODES = [{ id: 'issue', label: 'Issue', icon: 'compose' }, ...CHAT_MODES]
 type MenuItem = Extract<ComponentProps<typeof DockChip>['items'], readonly unknown[]>[number]
 
-type Target = ReturnType<typeof workTarget>
+type Target = ReturnType<typeof useWorkTarget>
 
 type ComputerProps = {
   chosen: Target['chosen']
   computers: Target['list']
   synced: boolean
   checking: boolean
+  onPick: (machine: string) => void
   onAdd: () => void
   chipRef?: RefObject<HTMLElement | null>
 }
 
-const NO_COMPUTER: Partial<ThisComputer> = {}
 const NO_PICK: Partial<WorkRunWith> = {}
 export let sendOrigin: { x: number; y: number; at: number } | null = null
 export const takeSendOrigin = () => {
@@ -111,7 +113,7 @@ function useTabFold(chip: RefObject<HTMLElement | null>, on: boolean, tabs: numb
   return on && folded
 }
 
-function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }: ComputerProps) {
+function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chipRef }: ComputerProps) {
   const menu = usePopover()
   const chip = useRef<HTMLElement>(null)
   const folded = useFolds(chip, !chosen)
@@ -123,7 +125,7 @@ function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }: C
   }
   const offline = !!chosen && !checking && chosen.status !== 'online'
   const state = !chosen ? null : checking ? 'checking' : offline ? 'offline' : null
-  const pick = (c: Target['list'][number]) => { if (synced) setComputer({ machine: c.id }) }
+  const pick = (c: Target['list'][number]) => { if (synced) onPick(c.id) }
   const said = chosen ? computerSaid(chosen, computers) : ''
   const tip = chosen ? (cut ? said : '') : folded ? 'Add computer' : ''
   const className = chosen ? 'as-computer' : 'as-computer is-add' + (folded ? ' is-folded' : '')
@@ -168,9 +170,6 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     [settings, people, session, teams, allProjects, issues, agentSessions, chats],
   )
   const projects = useMemo(() => allProjects.filter(p => canAssign(workspace, p.team)), [allProjects, workspace])
-  const computer = useStore(s => s.computer) ?? NO_COMPUTER
-  const listed = useStore(s => s.computers)
-  const { synced, list: computers, chosen, target, agentIds } = useMemo(() => workTarget(computer as ThisComputer, listed), [listed, computer])
   const handoff = useStore(s => s.workDraft)
   const [initial] = useState(handoff)
   const chatModel = useStore(s => s.agentModel) || MODELS[0]
@@ -181,6 +180,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const [text, setText] = useDraft('work')
   const picked = useStore(s => s.workView?.runWith) ?? NO_PICK
   const { agent = null, model = null } = picked
+  const own = agent ? picked as Touched : null
   const [project, setProject] = useState(initial?.project || null)
   const [issueId, setIssueId] = useState(initial?.issue || linked || null)
   const [linkedSeen, setLinkedSeen] = useState(linked)
@@ -230,6 +230,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const startsBare = !!issue && (remote || code)
   const existing = startsBare ? sessionOfIssue(workspace, issue.id) : null
   const busy = !!existing && isLive(latestRun(existing))
+  const { synced, list: computers, chosen, target, agentIds, agentsOn, waiting: waits, refused } = useWorkTarget({ kind: 'chat', sessionId: existing?.id, pick: existing ? null : startPick(own) })
   const waiting = busy ? waitingOf(latestRun(existing), agentRuns) : null
   const workProject = issue ? issue.project ?? null : project
   const pickIssue = (id: string | null) => {
@@ -244,7 +245,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     setSources(next.filter(id => id !== issueId))
   }
   const { tools, chips } = useSources(issueId ? [issueId, ...sources] : sources, onSources, { onFiles: remote ? uploads.add : undefined })
-  const choice = runModel({ target, agentIds, pick: agent ? picked : null })
+  const choice = runModel({ target, agentIds, pick: own })
   const runsWith = choice.agent
   const models = modelsOf(target, runsWith)
   const runs = models.find(m => m.value === choice.model) ?? modelOf(target, runsWith)
@@ -255,13 +256,18 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const checking = synced && !!chosen && !chosen.lastSeenAt
   const checkingWidth = useRef(0)
   const measureChecking = (el: HTMLElement | null) => { if (el && checking) checkingWidth.current = el.getBoundingClientRect().width }
-  const runWith = (id: AgentId, value: string | null = null) => { update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value } } })) }
+  const runWith = (id: AgentId, value: string | null = null, machine = own?.machine) => { update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value, ...(machine && { machine }) } } })) }
+  const runOn = (machine: string) => {
+    const there = agentsOn(machine)
+    const same = !there.length || there.includes(runsWith)
+    runWith(same ? runsWith : there[0]!, same && offered ? runs.value : null, machine)
+  }
   const addComputer = () => {
     if (!synced || !actions.addComputer) return navigate(COMPUTER_LINK)
     backToDraft.current = true
     actions.addComputer()
   }
-  const reason = sendReason({ busy, waiting, issue, remote, code, chosen, computers, files: uploads.files })
+  const reason = sendReason({ busy, waiting, issue, remote, code, chosen, computers, files: uploads.files, will: { waiting: waits, refused } })
   const blocked = !!reason?.blocked
   const settle = () => (reason?.action === 'choose' ? computerChip.current?.click() : reason?.action === 'computers' ? navigate(COMPUTER_LINK) : addComputer())
 
@@ -285,7 +291,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     if (blocked) return
     if (remote) {
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, touched: touched(choice), sources, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
+      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, touched: touched(choice, own), sources, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
       setText('')
@@ -312,7 +318,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   }
 
   const tabsFolded = useTabFold(computerChip, !!chosen, modes.length)
-  const modeTools = <ComputerChip chosen={chosen} computers={computers} synced={synced} checking={checking} onAdd={addComputer} chipRef={computerChip} />
+  const modeTools = <ComputerChip chosen={chosen} computers={computers} synced={synced} checking={checking} onPick={runOn} onAdd={addComputer} chipRef={computerChip} />
 
   const why = (header: string, action: MenuItem): MenuItem[] => [{ header }, action]
   const minWidth = checkingWidth.current || undefined

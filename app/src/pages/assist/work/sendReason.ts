@@ -10,6 +10,7 @@ type SendWork = {
   chosen?: SendComputer | null
   computers?: readonly SendComputer[]
   files?: readonly { state: string }[]
+  will?: { waiting: { text: string } | null; refused: { text: string } | null }
 }
 type SendReason = { text: string; action?: 'add' | 'choose' | 'computers'; blocked: boolean }
 
@@ -21,7 +22,7 @@ export function failedFiles(files: readonly { state: string }[]): string | null 
   return failed ? `${count(failed)} couldn’t upload. Remove ${failed === 1 ? 'it' : 'them'} to send.` : null
 }
 
-export function sendReason({ busy = false, waiting = null, issue = null, remote = false, code = false, chosen = null, computers = [], files = [] }: SendWork): SendReason | null {
+export function sendReason({ busy = false, waiting = null, issue = null, remote = false, code = false, chosen = null, computers = [], files = [], will }: SendWork): SendReason | null {
   if (busy) {
     const text = waiting ? `${issue!.id} is ${lower(waiting.label)}. Open it to see what it needs.` : `Legan is working on ${issue!.id}. Open it to follow along.`
     return { text, blocked: false }
@@ -38,5 +39,6 @@ export function sendReason({ busy = false, waiting = null, issue = null, remote 
   if (text) return { text, blocked: true }
   const uploading = files.filter(f => f.state === 'uploading').length
   if (uploading) return { text: `Uploading ${count(uploading)}…`, blocked: true }
-  return null
+  if (will?.refused) return { text: will.refused.text, action: 'choose', blocked: true }
+  return will?.waiting ? { text: will.waiting.text, blocked: false } : null
 }

@@ -210,7 +210,7 @@ export type SavedProjectView = SavedViewBase & {
 
 export type SavedView = SavedIssueView | SavedProjectView
 
-export type WorkRunWith = { agent: string; model: string | null }
+export type WorkRunWith = { agent: string; model: string | null; machine?: string | null }
 
 export type WorkView = {
   collapseRunning: boolean

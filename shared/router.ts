@@ -8,7 +8,7 @@ export type SourceReason = 'picked' | 'your_setting' | 'default_agent' | 'contin
 
 export type ComputerReason = 'picked' | 'your_default' | 'holds_conversation' | 'has_repository' | 'same_source' | 'built_here'
 
-export type SourcePick = { source: string; model?: string | null; machine?: string | null }
+export type SourcePick = ({ source: string; agent?: AgentId } | { source?: null; agent: AgentId }) & { model?: string | null; machine?: string | null }
 
 export type SourceState = 'ready' | 'offline' | 'paused' | 'agent_missing' | 'agent_not_ready' | 'agent_outdated' | 'runner_outdated' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'hub_off'
 
