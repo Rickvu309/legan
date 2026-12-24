@@ -57,7 +57,7 @@ export async function checkTool(records: WorkspaceHandle, accountId: AccountId, 
 }
 
 const proposalRules = (proposes: string): string =>
-  `- In the same ${CHECKS_FILE}, beside "checks", save what the person can turn into issues: "issues": [{ "title": "...", "description": "...", "owner": "...", "date": "..." }]. Give one to ${proposes}, at most ${MAX_PROPOSALS}. "title" says what to do in a few words that start with a verb, in the language of the request. "description" is one or two sentences with what the notes say about it. "owner" and "date" are the words the notes use, and stay empty when the notes name none. Save "issues": [] when there is none. Legan shows them for the person to accept or decline: you create no issue, and your reply does not say that one exists or list them.`
+  `- In the same ${CHECKS_FILE}, beside "checks", save what the person can turn into issues: "issues": [{ "title": "...", "description": "...", "owner": "...", "date": "..." }]. Give one to ${proposes}, at most ${MAX_PROPOSALS}. "title" says what to do in a few words that start with a verb. "description" is one or two sentences with what the notes say about it. "title" and "description" are in the language of the record, the document you wrote. "owner" and "date" are the words the notes use, and stay empty when the notes name none. Save "issues": [] when there is none. Legan shows them for the person to accept or decline: you create no issue, and your reply does not say that one exists or list them.`
 
 export function toolRules(tool: Tool): string {
   const made = tool.kind === 'deck' ? 'slide deck' : 'document'

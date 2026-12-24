@@ -342,6 +342,8 @@ test('the meeting record receives the notes, the date and who was there, stays a
   assert.match(await s.read(spec, 'inputs/notes.txt'), /Linh calls the builder/)
   for (const rule of rulesOf('meeting-record')) assert.ok(rules.includes(rule), rule)
   assert.match(rules, /only what the notes say was decided/)
+  assert.match(rules, /title and headings included, in the language the notes are written in/)
+  assert.match(rules, /"title" and "description" are in the language of the record/)
   assert.match(rules, /still open[^.]*name nobody by guess/)
   assert.match(rules, /List, the most important first: [^.]*decision[^.]*owner[^.]*date/)
   assert.doesNotMatch(rules, /template/i)
