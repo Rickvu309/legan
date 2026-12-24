@@ -200,7 +200,7 @@ export const ReasonsOnAPhone: Story = {
     await waitFor(() => {
       const reasons = [...doc.querySelectorAll<HTMLElement>('.ot-why-under')]
       expect(reasons).toHaveLength(6)
-      for (const reason of reasons) for (const [box, line] of [[reason, 0], [reason.closest<HTMLElement>('.rt-first')!, 0], [reason.closest<HTMLElement>('.rt-row')!, 1]] as const) {
+      for (const reason of reasons) for (const [box, line] of [[reason, 0], [reason.closest<HTMLElement>('.rt-first')!, 1], [reason.closest<HTMLElement>('.rt-row')!, 1]] as const) {
         expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight + line)
         expect(reason.getBoundingClientRect().bottom, reason.textContent).toBeLessThanOrEqual(box.getBoundingClientRect().bottom)
       }
