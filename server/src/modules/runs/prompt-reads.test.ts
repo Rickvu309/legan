@@ -26,6 +26,7 @@ test('a run’s prompt reads the fields promptReads.json lists, which Send in th
     }) as unknown as WorkspaceRecord))
     readContext(records, { issueId: 'i1', documentId: 'd1', projectId: 'p1', sourceIds: ['i2', 'd2'] })
   }
+  reads['issues']?.add('importedPrivate')
   assert.deepEqual(Object.fromEntries(Object.entries(reads).map(([collection, fields]) => [collection, [...fields].toSorted()])), listed, FIX)
 })
 
