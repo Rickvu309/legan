@@ -154,6 +154,35 @@ test('“Try again” starts only work that has failed, is lost or was stopped, 
   assert.deepEqual(await c.computer.claim(), [])
 })
 
+test('“Try again” starts nothing when the item is done, or when newer work on it runs, asks or has finished', async t => {
+  for (const since of ['item done', 'running', 'waiting_input', 'done'] as const) {
+    const c = await told(t)
+    const { again, message } = await c.fails()
+    const others: string[] = []
+    if (since === 'item done') await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'done', collection: 'issues', id: 'ABC-12', op: 'patch', data: { status: 'done' } }])
+    else {
+      await c.begins({ sessionId: 'ses-2' })
+      const other = await c.claimed()
+      others.push(other.id)
+      if (since === 'waiting_input') await c.computer.ask(other, 'Which year?')
+      if (since === 'done') await c.computer.finish(other, 'Ready.')
+      if (since === 'running') assert.equal((await c.computer.events(other, [{ seq: 1, type: 'started' }])).status, 200)
+      assert.equal((await c.s.runs.get(c.accountId, other.id))?.state, since)
+    }
+    assert.equal(await c.press(again, { on: message }), since === 'item done' ? MOVED_ON : NEWER, since)
+    assert.deepEqual((await c.keyboards()).map(labels), [['Open', 'Less of this']])
+    assert.deepEqual(await c.computer.claim(others), [], since)
+  }
+})
+
+test('“Try again” starts failed work when newer work on the item failed too', async t => {
+  const c = await told(t)
+  const { again, message } = await c.fails()
+  await c.begins({ sessionId: 'ses-failed' })
+  await c.computer.fail(await c.claimed(), 'The disk is full.')
+  assert.equal(await c.press(again, { on: message }), 'All right, I’ll try again.')
+})
+
 test('“Less of this” moves its kind one step once, from the message or from the app, and the button goes away', async t => {
   const c = await told(t)
   const { less, again, message } = await c.fails()
