@@ -140,6 +140,15 @@ test('only a commit that a build left on its own branch is pushed', only, async 
   await refused(hub, 'commit_missing')
 })
 
+test('a person’s commit on top of the attempt’s branch does not stop delivery, and is not delivered with it', only, async t => {
+  const hub = fakeGitHub(t)
+  hub.git('update-ref', `refs/${hub.branch}`, hub.head)
+  hub.git('update-ref', `refs/heads/${hub.branch}`, hub.commit('My own fix', hub.head))
+  const event = await send(hub)
+  assert.equal(event.type, 'done', JSON.stringify(event))
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
+})
+
 test('each gh problem stops before anything is pushed and names its own fix', only, async t => {
   const hub = fakeGitHub(t)
   const cases = [
