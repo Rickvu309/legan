@@ -68,7 +68,7 @@ for (const [step, [tests, lowStock]] of Object.entries(outcomes)) {
   })
 }
 
-test('wide changes more than 120 files, with a rename, a delete, a binary and a file over 3 MB', t => {
+test('wide changes more than 120 files, with a rename, a delete, a binary and a file over 5 MB', t => {
   const b = bench(t)
   const { path } = worktree(b)
   assert.equal(last(agent(b, path, work('wide'))).type, 'done')

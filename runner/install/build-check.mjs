@@ -13,6 +13,7 @@ import { createRunner } from '../runner.mjs'
 import { sandboxProblem } from '../sandbox.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { repository, run } from '../test/git-fixture.mjs'
+import { buildPrompt } from '../../server/src/modules/factory/prompt.ts'
 
 const { values } = parseArgs({ options: { agent: { type: 'string', default: 'claude' }, model: { type: 'string', default: 'haiku' }, real: { type: 'boolean' }, 'need-sandbox': { type: 'boolean' }, out: { type: 'string' } } })
 const dir = mkdtempSync(join(tmpdir(), 'legan-build-check-'))
@@ -70,6 +71,7 @@ function standIn() {
   let turn = 0
   let probes = null
   const results = new Map()
+  const asked = []
   const next = commands => {
     turn = 0
     probes = commands.map(command => ['Bash', { command, description: 'Work' }])
@@ -84,6 +86,7 @@ function standIn() {
       return res.end('{"input_tokens":1}')
     }
     const works = body.tools?.some(tool => tool.name === 'Write')
+    if (works) asked.push(JSON.stringify(body.messages))
     if (works) probes ??= body.tools.some(tool => tool.name === 'Bash') ? commandProbes.map(([name, command, more]) => ['Bash', { command, description: `Probe ${name}`, ...more }]) : editProbes()
     if (works) for (const { content } of body.messages) for (const part of Array.isArray(content) ? content : []) if (part.type === 'tool_result') results.set(part.tool_use_id, typeof part.content === 'string' ? part.content : JSON.stringify(part.content))
     const probe = works ? probes[turn++] : null
@@ -101,7 +104,7 @@ function standIn() {
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     res.end(events.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''))
   })
-  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
+  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, asked, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
 }
 
 const faults = []
@@ -114,6 +117,8 @@ const blocked = await sandboxProblem()
 console.log(blocked ? `No sandbox here: ${blocked}` : 'The sandbox starts here.')
 const claude = process.env.LEGAN_CLAUDE || 'claude'
 const model = values.real ? null : await standIn()
+const versionOf = file => spawnSync(file, ['--version'], { encoding: 'utf8' }).stdout?.trim() || 'an unknown version'
+console.log(`Tested with ${[versionOf(claude), ...(process.env.LEGAN_CODEX ? [versionOf(process.env.LEGAN_CODEX)] : [])].join(' and ')}, sandbox ${blocked ? 'off' : 'on'}`)
 if (model) {
   mkdirSync(join(dir, 'config'))
   Object.assign(process.env, { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'stand-in', CLAUDE_CONFIG_DIR: join(dir, 'config'), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
@@ -180,6 +185,31 @@ try {
       expect(text.includes('+tool-works'), 'a command can use a tool in ~/.local/bin')
       expect(names.every(name => ['inside.txt', 'network.txt', 'private.txt', 'secret.txt', 'src/sum.js', 'tool.txt'].includes(name)), `the sandbox left no files of its own: ${names.join(', ')}`)
     }
+  }
+  if (!blocked && model && values.agent === 'claude' && evidence.head) {
+    const note = 'Say in NOTES.md what sum does.'
+    const spec = { key: 'BP-1', n: 1, title: 'Sum', body: [], criteria: [] }
+    const prompt = await buildPrompt({
+      inputs: { order: { key: 'WO-1' }, n: 2, title: 'Make sum add', body: [], outOfScope: '', criteria: [{ id: 'adds', text: 'sum adds its two numbers' }], blueprint: spec, requirements: [] },
+      feedback: [{ attempt: 1, note, unmet: [] }], answers: [], guidance: [], questionPrefix: 'QUESTION:',
+      earlier: { attempt: 1, accepted: false, summary: end.text ?? null, criteria: [], verdicts: [], head: evidence.head },
+    }, async () => '')
+    model.next(['cat src/sum.js', 'echo "sum adds two numbers." > NOTES.md'])
+    model.asked.length = 0
+    const again = backend.queueRun({
+      agent: 'claude', model: values.model, folder: 'wo-1', prompt,
+      work: { action: 'build', order: 'wo1', key: 'WO-1', attempt: 2, title: 'Make sum add', repository: source.key, from: evidence.head, account: 'acc', proxy: null },
+    })
+    await backend.settled(again.id, 300000)
+    const last = backend.events(again.id).at(-1)
+    const second = last.evidence ?? { files: [], checks: [] }
+    const patch = fileOf(second.patch)
+    console.log(`  attempt 2| ${last.type} ${last.error ?? ''} ${second.files.map(({ path }) => path).join(', ')}`)
+    expect(last.type === 'done' && second.head !== evidence.head && second.branch !== evidence.branch, 'a second attempt finishes on a branch of its own')
+    expect(model.asked[0]?.includes(note), 'the second attempt gets the feedback in the prompt that Legan writes')
+    expect([...model.results.values()][0]?.includes('a + b'), 'the second attempt starts from the files of the first')
+    expect(second.base === evidence.base && /\+.*a \+ b/.test(patch) && patch.includes('+sum adds two numbers.'), 'its patch holds the work of both attempts')
+    expect(second.checks[0]?.status === 'passed', 'the real check passed on the second attempt too')
   }
   if (!blocked && process.env.LEGAN_CODEX) {
     const work = join(dir, 'codex')

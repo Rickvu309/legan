@@ -188,6 +188,7 @@ test('a computer without Claude Code builds a work order with the account on ano
   const evidence = done.evidence
   assert.ok(evidence)
   assert.deepEqual(evidence.files, [{ path: 'src/sum.js', change: 'modified', added: 1, removed: 1 }])
+  assert.deepEqual(evidence.checks.map(({ command, status, exitCode }) => ({ command, status, exitCode })), [{ command: 'grep "a + b" src/sum.js', status: 'passed', exitCode: 0 }])
   assert.equal(git(s.folder, { HOME: s.laptop.root }, 'show', `${evidence.branch}:src/sum.js`), 'export const sum = (a, b) => a + b')
   assert.equal(git(s.folder, { HOME: s.laptop.root }, 'status', '--porcelain'), '')
   assert.deepEqual(readdirSync(join(s.mac.root, 'tmp')), [])

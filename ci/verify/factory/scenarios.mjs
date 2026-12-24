@@ -216,13 +216,15 @@ export const SCENARIOS = {
       await w.deliver(order)
       const done = await w.delivered(order)
       assert.equal(git(w.bench.remote, 'rev-parse', attempt.evidence.branch), theirs, 'their commit is still there')
-      return `${done.state}: ${done.error ?? done.branch}`
+      assert.deepEqual([done.state, done.reason], ['failed', 'branch_moved'], done.error)
+      assert.equal(await w.stage(order), 'delivery_failed')
+      assert.equal(pulls(w).length, 0, 'no pull request opens on their work')
     },
   },
   'computer-lost-while-delivering': {
     what: 'a computer killed during delivery never leaves the work shown as delivered, and trying again ends in one pull request',
     async run(w) {
-      const { order } = await accepted(w)
+      const { order, attempt } = await accepted(w)
       await w.deliver(order)
       await w.lose('build')
       const now = await w.stage(order)
@@ -230,12 +232,15 @@ export const SCENARIOS = {
       await w.start('build')
       const first = await w.delivered(order, 1, 150_000)
       if (first.state === 'failed') {
+        assert.equal(first.reason, 'machine_offline', first.error)
+        assert.equal(await w.stage(order), 'delivery_failed')
         assert.equal((await w.deliver(order)).status, 200)
         const second = await w.delivered(order, 2)
         assert.equal(second.state, 'delivered', second.error)
       }
+      assert.equal(await w.stage(order), 'delivered')
       assert.equal(pulls(w).length, 1)
-      return `first delivery: ${first.state} ${first.reason ?? ''}`
+      assert.equal(git(w.bench.remote, 'rev-parse', attempt.evidence.branch), attempt.evidence.head, 'GitHub holds the accepted commit')
     },
   },
   'proxy-build': {
@@ -338,8 +343,11 @@ export const SCENARIOS = {
       assert.match(said, /The proxy is off/)
       const order = await w.order('good')
       const pressed = await w.press(order, target)
-      if (pressed.status === 200) assert.equal((await w.ended(order)).state, 'failed')
-      assert.equal(w.agentCalls('account').length, 0)
+      if (pressed.status === 200) {
+        const attempt = await w.ended(order)
+        assert.deepEqual([attempt.state, attempt.reason], ['failed', 'proxy_off'], attempt.error)
+      } else assert.equal(refused(pressed, 409).code, 'proxy_off')
+      for (const name of ['account', 'build']) assert.equal(w.agentCalls(name).length, 0, name)
     },
   },
   'proxy-revoked-mid-run': {
@@ -527,15 +535,17 @@ export const SCENARIOS = {
         await sleep(wait)
         await w.ask('POST', `/runs/${run}/stop`, {})
         const attempt = await w.ended(order)
+        assert.ok(['done', 'stopped'].includes(attempt.state), `${wait} ms ${attempt.state} ${attempt.reason}: ${attempt.error}`)
         await sleep(1500)
         assert.deepEqual(await w.attempt(order), attempt, 'the ending does not change later')
         const ends = (await w.events(run)).filter(event => ['done', 'failed', 'stopped'].includes(event.type))
         assert.equal(ends.length, 1, `endings: ${ends.map(event => event.type).join(', ')}`)
         assert.equal(await w.stage(order), attempt.state === 'done' ? 'review' : 'failed')
         assert.equal(Boolean(attempt.evidence), attempt.state === 'done')
-        seen.push(`${wait} ms ${attempt.state}`)
+        assert.equal(ends[0].type, attempt.state)
+        seen.push(attempt.state)
       }
-      return seen.join(', ')
+      assert.equal(seen[0], 'stopped', 'a stop right after the agent starts ends the work')
     },
   },
   'lost-computer': {
@@ -718,11 +728,11 @@ export const SCENARIOS = {
       setMode(w.bench.computers.build.home, 'claude', 'expired')
       const order = await w.order('good')
       const pressed = await w.press(order, target)
-      if (pressed.status !== 200) return `refused at once: ${pressed.code} "${pressed.message}"`
+      assert.equal(pressed.status, 200, `${pressed.code} ${pressed.message}`)
       const attempt = await w.ended(order)
       assert.deepEqual([attempt.state, attempt.reason], ['failed', 'account_expired'])
-      assert.doesNotMatch(attempt.error, /\{|API Error/)
-      return `"${attempt.error}"`
+      assert.match(attempt.error, /sign in/i)
+      assert.doesNotMatch(attempt.error, /\{|API Error|401/)
     },
   },
   'changed-account': {
@@ -772,18 +782,21 @@ export const SCENARIOS = {
     },
   },
   'wide-change': {
-    what: 'a change of 130 files keeps every name, and says when the patch is cut',
+    what: 'a change of 128 files keeps every name, and a patch over 5 MB is cut at a line and says so',
     async run(w) {
       const { attempt } = await built(w, 'wide')
       assert.equal(attempt.state, 'done', attempt.error)
       const { files, patchTruncated, patch } = attempt.evidence
       const paths = files.map(file => file.path)
+      assert.equal(files.length, 128, paths.join(' | '))
       assert.ok(paths.includes('dữ liệu/kiểm kê cuối ngày – "ca sáng".csv'), paths.filter(path => /li/.test(path)).join(' | '))
       assert.ok(files.some(file => file.change === 'renamed' && file.from === 'README.md'))
       assert.ok(files.some(file => file.path === 'data/scan.bin' && file.added === null))
       assert.ok(files.some(file => file.path === 'package.json' && file.change === 'deleted'))
       const { text } = await w.download(patch)
-      return `${files.length} files, patch ${(text.length / 1e6).toFixed(1)} MB, cut: ${patchTruncated}`
+      assert.equal(patchTruncated, true, 'it says that the patch is cut')
+      assert.ok(text.length > 1024 * 1024 && text.length <= 5 * 1024 * 1024, `${text.length} characters`)
+      assert.ok(text.endsWith('that repeats\n') && !text.includes('+++ b/src/stock.mjs'), 'the patch ends at a whole line, before the last files')
     },
   },
   'agent-commits': {
