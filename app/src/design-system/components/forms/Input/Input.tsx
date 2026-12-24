@@ -1,4 +1,5 @@
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type AriaAttributes, type ComponentPropsWithoutRef, type ForwardedRef } from 'react'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type AriaAttributes, type ComponentPropsWithoutRef, type ForwardedRef, type KeyboardEventHandler } from 'react'
+import { composing } from '../../../hooks/composing.ts'
 import './Input.css'
 
 export type InputSize = 'sm' | 'md' | 'lg'
@@ -22,12 +23,16 @@ export interface TextareaProps extends ComponentPropsWithoutRef<'textarea'> {
   'aria-invalid'?: AriaAttributes['aria-invalid']
 }
 
+function unlessComposing<T extends Element>(run: KeyboardEventHandler<T> | undefined): KeyboardEventHandler<T> | undefined {
+  return run && (event => { if (!composing(event)) run(event) })
+}
+
 export const Input = forwardRef(function Input({
-  size = 'md', htmlSize, pill = false, invalid = false, bare = false, className, 'aria-invalid': ariaInvalid, ...props
+  size = 'md', htmlSize, pill = false, invalid = false, bare = false, className, 'aria-invalid': ariaInvalid, onKeyDown, ...props
 }: InputProps, ref: ForwardedRef<HTMLInputElement>) {
   const classes = [bare ? 'input-bare' : 'input', !bare && size !== 'md' && size, pill && 'pill', className]
   return <input ref={ref} size={htmlSize} className={classes.filter(Boolean).join(' ')}
-    aria-invalid={ariaInvalid ?? (invalid || undefined)} {...props} />
+    aria-invalid={ariaInvalid ?? (invalid || undefined)} onKeyDown={unlessComposing(onKeyDown)} {...props} />
 })
 
 const widths = new Map<HTMLTextAreaElement, number>()
@@ -71,7 +76,7 @@ function keepFitted(field: HTMLTextAreaElement) {
 }
 
 export const Textarea = forwardRef(function Textarea({
-  invalid = false, bordered = false, bare = false, autoSize = false, className, 'aria-invalid': ariaInvalid, ...props
+  invalid = false, bordered = false, bare = false, autoSize = false, className, 'aria-invalid': ariaInvalid, onKeyDown, ...props
 }: TextareaProps, ref: ForwardedRef<HTMLTextAreaElement>) {
   const control = useRef<HTMLTextAreaElement>(null)
   const uncontrolled = props.value === undefined
@@ -94,5 +99,5 @@ export const Textarea = forwardRef(function Textarea({
   }, [autoSize, props.value, props.rows, props.placeholder])
   const classes = [bare ? 'textarea-bare' : 'textarea', bordered && 'bordered', className]
   return <textarea ref={control} data-autosize={autoSize ? '' : undefined} className={classes.filter(Boolean).join(' ')}
-    aria-invalid={ariaInvalid ?? (invalid || undefined)} {...props} />
+    aria-invalid={ariaInvalid ?? (invalid || undefined)} onKeyDown={unlessComposing(onKeyDown)} {...props} />
 })

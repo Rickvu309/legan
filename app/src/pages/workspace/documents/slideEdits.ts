@@ -117,8 +117,14 @@ export function createSlideEdits({ send, newId, show, saved, stuck }: Options) {
     for (const { edit, status } of entries) if (status === 'open' || status === 'failed') void save(edit.node, leaving)
   }
 
+  const unsaved = () => entries.some(({ edit, status }) => {
+    const draft = drafts.get(edit.node)
+    return status === 'saving' || draft === null || !unchanged(onto(edit, draft ?? edit))
+  })
+
   return {
     entries: () => entries,
+    unsaved,
     subscribe(fn: () => void) {
       listeners.add(fn)
       return () => { listeners.delete(fn) }
