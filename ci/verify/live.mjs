@@ -307,6 +307,11 @@ async function check(values, io) {
   }
 }
 
+async function signedOut(api) {
+  const { status } = await api.json('POST', '/auth/sign-out')
+  return [200, 204].includes(status) ? 'The session was signed out and not saved.' : `The session was not saved, but ${api.site} answered ${status} to the sign-out, so it is still open there until it expires.`
+}
+
 export async function mint({ site, email, file, ask, api = client(site) }) {
   const started = await api.json('POST', '/auth/start', { email })
   if (started.status !== 204) throw new Error(`${site} answered ${started.status} to the sign-in request${started.data?.error?.message ? `: ${started.data.error.message}` : ''}`)
@@ -315,16 +320,10 @@ export async function mint({ site, email, file, ask, api = client(site) }) {
   if (verified.status !== 200) throw new Error(`${site} refused the code (${verified.status}); run mint again for a new one`)
   if (!verified.data?.workspace) {
     const created = await api.json('POST', '/auth/workspace', { name: WORKSPACE_NAME })
-    if (![200, 201].includes(created.status)) {
-      await api.json('POST', '/auth/sign-out')
-      throw new Error(`${site} did not create the workspace "${WORKSPACE_NAME}" (${created.status}${created.data?.error?.code ? `, ${created.data.error.code}` : ''}); the session was signed out`)
-    }
+    if (![200, 201].includes(created.status)) throw new Error(`${site} did not create the workspace "${WORKSPACE_NAME}" (${created.status}${created.data?.error?.code ? `, ${created.data.error.code}` : ''}). ${await signedOut(api)}`)
   }
   const account = await checkAccount(api)
-  if (!account.ok) {
-    await api.json('POST', '/auth/sign-out')
-    throw new Error(`${account.line} The session was signed out and not saved.`)
-  }
+  if (!account.ok) throw new Error(`${account.line} ${await signedOut(api)}`)
   writeSessionFile(file, api.session())
   return { slug: account.slug }
 }
