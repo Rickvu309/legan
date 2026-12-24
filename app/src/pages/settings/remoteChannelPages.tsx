@@ -7,7 +7,8 @@ import { available } from '../../lib/available.ts'
 import { triageTeam } from '../../lib/triage.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, Spinner, Stack, openDialog, copyWithToast, toast, breakable } from '../../design-system/index.ts'
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.tsx'
-import { CHANNELS, EMAIL, useDates } from './channels.ts'
+import { CHANNELS, EMAIL } from './channels.ts'
+import { useDates } from './dates.ts'
 import {
   TELEGRAM_RULE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.ts'
