@@ -7,8 +7,9 @@ import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, P
 import { Page, Val, MenuRow, RowMenu, confirmDialog, logAudit, me } from './kit.tsx'
 import {
   CHANNELS, DEMO_CODE, EMAIL, RULES, addSender, cancelTelegramLink, connectEmail, disconnect, heldMail, removeSender,
-  sendTestMessage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
+  sendTestMessage, setChannel, startTelegramLink, verifyTelegramCode,
 } from './channels.ts'
+import { useDates } from './dates.ts'
 import { triageTeam } from '../../lib/triage.ts'
 import { available } from '../../lib/available.ts'
 import { ChannelsStatus as RemoteChannelsStatus, ConfirmSentence, HeldNote, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.tsx'

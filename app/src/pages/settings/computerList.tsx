@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import type { AgentId, Computer } from '../../../../shared/index.ts'
-import { useDates } from './channels.ts'
+import { useDates } from './dates.ts'
 import { NOT_WINDOWS, ON_WINDOWS, isWindows, problemWords } from './computerFacts.ts'
 import './computer.css'
 

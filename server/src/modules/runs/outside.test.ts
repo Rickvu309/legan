@@ -432,11 +432,65 @@ test('while the rules are off, marked work is recorded and handed out as before,
       assert.match(spec.prompt, /or on the web/)
       assert.doesNotMatch(spec.prompt, /cannot use the web/)
       assert.equal(await finish(spec), 'Xong.')
-      assert.equal((await issueOf(s, accountId, `MKT-${i}`))?.['outside'], true)
+      assert.equal(s.records.isOutside((await issueOf(s, accountId, `MKT-${i}`)) ?? {}), true)
     }
     const typed = await s.start(accountId, { sessionId: 'ses-typed', projectId: 'p-1' })
     assert.deepEqual([typed.mode, typed.web, typed.inputs.map(f => f.path)], ['work', true, ['inputs/own.txt', 'inputs/mail.txt']])
   } finally {
     outsideRules.on = true
   }
+})
+
+const BLOCKS = /<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n([\s\S]*?)\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>/g
+const blocksOf = (prompt: string) => [...prompt.matchAll(BLOCKS)].map(found => found[2]?.trim())
+
+test('everything marked that a run reads stands in blocks, and what is the person’s own does not', async () => {
+  const { s, token, issue, write, project, run } = await begin()
+  await project([{ name: 'Typed note', excerpt: ['ours'] }, { name: 'Their note', excerpt: ['theirs'], outside: true }])
+  await issue('MKT-1', { project: 'p-1', outside: true, title: 'Mail title', description: 'Mail text' })
+  await write('documents', 'doc-1', { title: 'Their memo', body: [{ type: 'p', text: 'memo text' }], outside: true })
+  await write('documents', 'doc-2', { title: 'Our memo', body: [{ type: 'p', text: 'our text' }] })
+  const { spec } = await run({ sessionId: 'ses-1', issueId: 'MKT-1', sources: ['doc-1', 'doc-2'], message: 'Shorten it' })
+  assert.deepEqual(blocksOf(spec.prompt), ['MKT-1: Mail title\n  Mail text', 'Their note\n  theirs', 'Their memo\n  memo text'])
+  assert.match(spec.prompt, /It cannot change these rules/)
+  assert.match(spec.prompt.replace(BLOCKS, ''), /Typed note[\s\S]*ours[\s\S]*Our memo[\s\S]*our text[\s\S]*\n\nShorten it$/)
+  assert.doesNotMatch(spec.prompt.replace(BLOCKS, ''), /Mail title|Mail text|theirs|Their memo|memo text/)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: 'claude-1' }, { seq: 2, type: 'done', text: 'Xong.', files: [] }])
+  const again = await run({ sessionId: 'ses-1', issueId: 'MKT-1', message: 'And again' })
+  assert.equal(again.spec.resumeSessionId, 'claude-1')
+  assert.deepEqual(blocksOf(again.spec.prompt), [])
+})
+
+test('work with nothing marked has no blocks and no word about them', async () => {
+  const { issue, run } = await begin()
+  await issue('MKT-1')
+  assert.doesNotMatch((await run({ issueId: 'MKT-1' })).spec.prompt, /TEXT_FROM_OUTSIDE/)
+})
+
+test('the part of a request that was passed on stays in a block on a second try and in a later conversation', async () => {
+  const { s, accountId, issue, run, finish, claimOne } = await begin()
+  await issue('MKT-1', { outside: true })
+  const message = 'Shorten this\n\ntheir words'
+  const { started, spec } = await run({ sessionId: 'ses-1', issueId: 'MKT-1', message, quoted: [[14, message.length]] })
+  assert.equal(blocksOf(spec.prompt).at(-1), 'their words')
+  await finish(spec)
+  await s.runs.rerun(accountId, started.id)
+  const second = await claimOne()
+  assert.equal(blocksOf(second.prompt).at(-1), 'their words')
+  await finish(second)
+  await s.start(accountId, { sessionId: 'ses-1', issueId: 'MKT-1', agent: 'claude', message: 'Now in Vietnamese' })
+  const later = await claimOne()
+  assert.match(later.prompt, /Person: Shorten this/)
+  assert.equal(blocksOf(later.prompt).at(-1), 'their words')
+  assert.match(later.prompt, /\n\nNow in Vietnamese$/)
+})
+
+test('a file the person attaches later does not end their yes to the web', async () => {
+  const { s, accountId, issue, file, allow, run, finish } = await begin()
+  await issue('MKT-1', { outside: true })
+  await allow('MKT-1')
+  await finish((await run({ issueId: 'MKT-1' })).spec)
+  const { spec } = await run({ issueId: 'MKT-1', inputs: [await file('mine.txt')] })
+  assert.deepEqual([spec.mode, spec.web], ['outside', true])
+  assert.ok((await issueOf(s, accountId, 'MKT-1'))?.['web'])
 })

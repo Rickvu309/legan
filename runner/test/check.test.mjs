@@ -142,6 +142,7 @@ test('a deck’s check shows as its own step, and a stop sends only the note, ev
   await backend.settled(first.id)
   const run = backend.queueRun({ prompt: '[check] [deck]', folder: 'check-deck', streams: STREAMS })
   await said(backend, run.id, 'Correcting.')
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'step' && e.id === 'c1'), 10000, 'the check on screen')
   backend.askStop(run.id)
   await backend.settled(run.id)
   assert.equal(run.status, 'stopped')

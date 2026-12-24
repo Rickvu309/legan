@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { issueDefaults } from './creation.ts'
-import { detachIssue, isOutside } from './lifecycle.ts'
+import { copyOf, detachIssue, isOutside, isSaidByOther } from './lifecycle.ts'
 import { issueIdSource } from '../../lib/issueFields.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { Issue } from '../../../../shared/index.ts'
@@ -118,4 +118,26 @@ test('a new label or project whose id is taken gets the next number, like teams'
 test('an item or a comment from a channel counts as someone else’s, unless the server says it is not', () => {
   const source = { kind: 'email' }
   assert.deepEqual([{}, { outside: true }, { source }, { source, outside: false }, { outside: false }].map(isOutside), [false, true, true, false, false])
+})
+
+test('a copy of an item keeps the mark it has, and never the yes to the web', () => {
+  const source = { kind: 'telegram', from: 'an' }
+  const base = { id: 'CL-1', title: 'VAT', web: { by: 'me', at: 'now' } }
+  const marksOf = (more: object) => {
+    const { id, web, ...copy } = { id: undefined, web: undefined, ...copyOf({ ...base, ...more } as unknown as Issue) }
+    assert.deepEqual([id, web], [undefined, undefined])
+    return copy
+  }
+  assert.deepEqual(marksOf({ source, outside: false }), { title: 'VAT' })
+  assert.deepEqual(marksOf({ source }), { title: 'VAT', outside: true, source })
+  assert.deepEqual(marksOf({ outside: true }), { title: 'VAT', outside: true })
+  assert.deepEqual(marksOf({}), { title: 'VAT' })
+})
+
+test('a new issue from a comment is marked by who wrote the words', () => {
+  const source = { kind: 'telegram', from: 'an' }
+  const marked = (comment: object, onMarked: boolean) => isSaidByOther({ who: null, ...comment }, onMarked, 'me')
+  assert.deepEqual([marked({ source, outside: false }, false), marked({ source, outside: false }, true), marked({ who: 'me' }, true)], [false, false, false])
+  assert.deepEqual([marked({ source }, false), marked({ source, outside: true }, false), marked({ who: 'legan' }, true)], [true, true, true])
+  assert.equal(marked({ who: 'legan' }, false), false)
 })
