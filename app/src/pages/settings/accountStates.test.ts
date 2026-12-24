@@ -25,7 +25,7 @@ test('each state has its word, its dot, its help and its one control', () => {
   assert.deepEqual(seen('expired'), ['error', 'Sign-in expired', 'sign_in', 'disconnect'])
   assert.deepEqual(seen('signed_out'), ['error', 'Signed out', 'sign_in', 'disconnect'])
   assert.deepEqual(seen('changed'), ['pending', 'Different sign-in', null, 'connect'])
-  assert.deepEqual(seen('disconnected'), ['neutral', 'Not connected', null, 'connect'])
+  assert.deepEqual(seen('disconnected'), ['neutral', 'Disconnected', null, 'connect'])
   assert.deepEqual(seen('unknown', { status: 'offline' }), ['neutral', 'Computer is offline', null, 'disconnect'])
 })
 
@@ -46,21 +46,22 @@ test('connecting needs the computer online', () => {
 })
 
 test('a changed sign-in names the person only when the sign-in names one', () => {
-  assert.deepEqual(view({ state: 'changed' }).lines, ['Now signed in as t•••@k•••.com. Connect it again if that’s you.'])
+  assert.deepEqual(view({ state: 'changed' }).lines, ['Now signed in as t•••@k•••.com. Connect it if Legan may use it.'])
   const key = view({ state: 'changed', ...KEY })
   assert.equal(key.state, 'Different sign-in')
-  assert.deepEqual(key.lines, ['Now it uses this: API key. Connect it again if you want Legan to use it.', 'Legan can’t tell whose it is.'])
+  assert.deepEqual(key.lines, ['Now it uses this: API key. Connect it if Legan may use it.', 'If another one replaces it, Legan can’t see such a change.'])
 })
 
-test('a person shows the masked label and plan, and a key says Legan cannot tell whose it is', () => {
+test('a person shows the masked label and plan, and a key says Legan can’t see another one take its place', () => {
   const who = (changes: Partial<AgentAccount>) => {
     const v = view(changes)
     return [v.plan, ...v.lines]
   }
   assert.deepEqual(who({}), ['Max', 't•••@k•••.com'])
   assert.deepEqual(who({ method: 'chatgpt', plan: 'business_plus' }), ['Business Plus', 't•••@k•••.com'])
-  assert.deepEqual(who(KEY), [null, 'API key', 'Legan can’t tell whose it is.'])
-  assert.deepEqual(who({ method: 'device_grant_v2', label: 'device_grant_v2', plan: null }), [null, 'Another sign-in method', 'Legan can’t tell whose it is.'])
+  assert.deepEqual(who(KEY), [null, 'API key', 'If another one replaces it, Legan can’t see such a change.'])
+  assert.deepEqual(who({ method: 'unread', label: 'unread', plan: null }), [null, 'Account Legan can’t read', 'If another one replaces it, Legan can’t see such a change.'])
+  assert.deepEqual(who({ method: 'device_grant_v2', label: 'device_grant_v2', plan: null }), [null, 'Another sign-in method', 'If another one replaces it, Legan can’t see such a change.'])
 })
 
 test('an expired key asks for a new key, because signing in would not replace it', () => {
@@ -76,12 +77,18 @@ test('the agent’s row never says more than its account allows', () => {
     return [v.tone, v.state, v.note]
   }
   const works = 'Version 2.1.347. Ready for documents and chats.'
-  const needs = `${works} Work orders need a connected account, below.`
+  const needs = `${works} Work orders need an account, below.`
   const fails = 'Version 2.1.347. Its sign-in doesn’t work now. See Accounts, below.'
   assert.deepEqual(row({}), ['neutral', 'Installed', works])
   assert.deepEqual(row(null), ['neutral', 'Installed', needs])
   assert.deepEqual(row(null, { updateAvailable: true }), ['neutral', 'Installed', needs])
-  for (const state of ['disconnected', 'changed'] as const) assert.deepEqual(row({ state }), ['neutral', 'Installed', needs])
+  const off = 'Version 2.1.347. You disconnected its account, so Legan doesn’t use it. See Accounts, below.'
+  const asks = 'Version 2.1.347. Another account is signed in, so Legan doesn’t use it yet. See Accounts, below.'
+  for (const builds of [true, false]) {
+    assert.deepEqual(row({ state: 'disconnected' }, {}, { builds, buildsHere: true }), ['neutral', 'Installed', off])
+    assert.deepEqual(row({ state: 'changed' }, {}, { builds, buildsHere: true }), ['neutral', 'Installed', asks])
+    assert.deepEqual(row({ state: 'signed_out' }, {}, { builds, buildsHere: true }), ['neutral', 'Installed', fails])
+  }
   for (const state of ['expired', 'signed_out'] as const) assert.deepEqual(row({ state }), ['neutral', 'Installed', fails])
   assert.deepEqual(row({ state: 'disconnected', expiresAt: '2020-01-01T00:00:00.000Z' }), ['neutral', 'Installed', fails])
   assert.deepEqual(row({ state: 'unknown' }, { status: 'offline' }), ['neutral', 'Was installed', 'Version 2.1.347.'])

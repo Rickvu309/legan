@@ -97,7 +97,7 @@ export type DocumentsFeature = {
   export?: boolean
 }
 
-export type FactoryFeature = { enabled?: boolean }
+export type FactoryFeature = { enabled?: boolean; accountsOnSeen?: boolean }
 
 export type FeatureSettings = {
   'project-updates'?: ProjectUpdatesFeature

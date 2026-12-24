@@ -9,6 +9,7 @@ import type { HomeFacts } from '../home/home.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { specState } from '../kit/spec.ts'
+import { stageIs } from '../kit/stages.ts'
 import { buildAnyway } from '../work-orders/OrderBlocked.tsx'
 import { useOrderRows } from '../work-orders/rows.ts'
 import { reviewPath } from '../review/paths.ts'
@@ -62,8 +63,6 @@ function Head({ built: { order, attempt } }: { built: Built }) {
 
 const NOTHING_TO_SAVE = () => Promise.resolve()
 
-const BUILDS: ReadonlySet<Built['order']['stage']> = new Set(['ready', 'failed', 'changes_requested'])
-
 function BuildNext({ order, attempts }: { order: Built['order']; attempts: HomeFacts['attempts'] }) {
   const waitsFor = useOrderRows(order.project).find(one => one.id === order.id)?.waitsFor ?? []
   const step = useBuild(order, attempts, NOTHING_TO_SAVE, buildAnyway({ key: order.key, waitsFor }), false)
@@ -77,7 +76,7 @@ function Review({ built, attempts }: { built: Built; attempts: HomeFacts['attemp
   return (
     <>
       <Head built={built} />
-      {BUILDS.has(order.stage) && <BuildNext key={order.id} order={order} attempts={attempts.filter(one => one.order === order.id)} />}
+      {stageIs(order.stage, 'buildNext') && <BuildNext key={order.id} order={order} attempts={attempts.filter(one => one.order === order.id)} />}
       {attempt.summary && <p className="fac-work-said">{attempt.summary}</p>}
       <section className="fac-at" aria-label="Checks">
         <h3>Checks</h3>

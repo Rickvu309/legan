@@ -2,10 +2,9 @@ import { useEffect } from 'react'
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
-import { changeOf } from '../kit/change.ts'
 import { nowMs } from '../kit/clock.ts'
 import { fleet } from '../kit/fleet.ts'
-import { duePulls } from './duePulls.ts'
+import { duePulls, mayHaveChanged } from './duePulls.ts'
 
 const asked = new Map<string, number>()
 
@@ -13,10 +12,9 @@ function refreshDue(orders: ReadonlySet<string>): void {
   const { workOrders = [], workDeliveries = [], workAttempts = [] } = getState()
   const online = new Set(fleet().computers.flatMap(one => one.status === 'online' && !one.pausedAt ? [one.id] : []))
   const open = workOrders.flatMap(order => {
-    const { state, pull } = orders.has(order.id) ? changeOf(order, workDeliveries) : { state: 'none', pull: null }
-    const delivery = workDeliveries.find(one => one.id === order.latestDelivery)
+    const delivery = orders.has(order.id) ? workDeliveries.find(one => one.id === order.latestDelivery) : undefined
     const machine = workAttempts.find(one => one.id === delivery?.attempt)?.target.machine
-    return state === 'open' && pull && delivery && machine && online.has(machine) ? [{ id: delivery.id, seenAt: pull.seenAt }] : []
+    return delivery?.pullRequest && mayHaveChanged(order, delivery) && machine && online.has(machine) ? [{ id: delivery.id, seenAt: delivery.pullRequest.seenAt }] : []
   })
   const now = nowMs()
   for (const id of duePulls(open, asked, now)) {

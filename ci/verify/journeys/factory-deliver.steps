@@ -20,7 +20,6 @@ click button Done
 second-computer proxy-on
 click link ~Second computer
 drawn
-click button Connect Claude Code
 find button ~Actions for the Claude Code account
 server agentAccounts has "state":"ready"
 shot a-second-computer
@@ -69,9 +68,15 @@ url /work-order/WO-1
 drawn
 click button Mark ready
 find button Build
+see Build needs an account.
+click button Account: Choose account
+click menuitemradio ~On Second computer
+find button ~on Second computer
+see The prompt and a copy of the files go from Verify computer to Second computer
 shot b-ready
 go /work-order/WO-1
 drawn
+find button ~on Second computer
 click button Build
 wait run settled done
 see Ready for review

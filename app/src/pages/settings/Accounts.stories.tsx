@@ -34,7 +34,7 @@ const CLAUDE: AgentAccount = {
   connectedAt: '2026-12-01T09:00:00.000Z', checkedAt: seen, expiresAt: null,
 }
 const CODEX: AgentAccount = { ...CLAUDE, id: 'acct_codex', agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'm•••@d•••.vn' }
-const FOUND: AgentAccount = { ...CODEX, state: 'disconnected', connectedAt: null }
+const FOUND: AgentAccount = { ...CODEX, state: 'disconnected' }
 const LONG = 'Máy tính của Nguyễn Thị Phương Thảo ở văn phòng Quận Bình Thạnh, tầng mười hai'
 
 const shown = (accounts: AgentAccount[], computer: Partial<Computer> = {}, machines: Partial<Machines> = {}) => {
@@ -69,13 +69,13 @@ const stacked = async (canvas: HTMLElement) => {
 
 export const ReadyAndFound: Story = {
   ...shown([CLAUDE, FOUND]),
-  name: 'One account ready, one found but not connected',
+  name: 'One account ready, one disconnected',
   play: async ({ canvasElement }) => {
     const claude = rowOf(canvasElement, /^Claude Code/)
     await expect(claude.getByText('Connected')).toBeVisible()
     await expect(claude.getByText('t•••@k•••.com')).toBeVisible()
     const codex = rowOf(canvasElement, /^Codex/)
-    await expect(codex.getByText('Not connected')).toBeVisible()
+    await expect(codex.getByText('Disconnected')).toBeVisible()
     await expect(codex.getByRole('button', { name: 'Connect Codex' })).toBeEnabled()
   },
 }
@@ -97,10 +97,49 @@ export const ChangedAndKey: Story = {
   play: async ({ canvasElement }) => {
     const claude = rowOf(canvasElement, /^Claude Code/)
     await expect(claude.getByText('Different sign-in')).toBeVisible()
-    await expect(claude.getByText('Now signed in as t•••@k•••.com. Connect it again if that’s you.')).toBeVisible()
+    await expect(claude.getByText('Now signed in as t•••@k•••.com. Connect it if Legan may use it.')).toBeVisible()
     await expect(claude.getByRole('button', { name: 'Connect Claude Code' })).toBeVisible()
-    await expect(rowOf(canvasElement, /^Codex/).getByText('Legan can’t tell whose it is.')).toBeVisible()
+    await expect(rowOf(canvasElement, /^Codex/).getByText('If another one replaces it, Legan can’t see such a change.')).toBeVisible()
     await stacked(canvasElement)
+  },
+}
+
+export const Unread: Story = {
+  ...shown([{ ...CLAUDE, method: 'unread', label: 'unread', plan: null, person: null }]),
+  name: 'An account Legan can’t read is on',
+  play: async ({ canvasElement }) => {
+    const claude = rowOf(canvasElement, /^Claude Code/)
+    await expect(claude.getByText('Connected')).toBeVisible()
+    await expect(claude.getByText('Account Legan can’t read')).toBeVisible()
+    await expect(claude.getByRole('button', { name: 'Actions for the Claude Code account' })).toBeVisible()
+  },
+}
+
+const ALL_ON = /^Every sign-in on your computers is on now, also ones you had disconnected\. Disconnect any you don’t want used\.$/
+
+const withSwitch = (enabled: boolean): Pick<Story, 'beforeEach' | 'render'> => {
+  const { beforeEach, render } = shown([CLAUDE, CODEX])
+  return { render, beforeEach: [...beforeEach, () => update(s => ({ settings: { ...s.settings, features: { factory: { enabled } } } }))] }
+}
+
+export const AllOn: Story = {
+  ...withSwitch(false),
+  name: 'Where the Factory was once switched, the page says one time that every sign-in is on',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByText(ALL_ON)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(c.queryByText(ALL_ON)).toBeNull())
+    await expect(getState().settings.features!.factory, 'the switch itself stays as it was').toEqual({ enabled: false, accountsOnSeen: true })
+  },
+}
+
+export const NeverSwitched: Story = {
+  ...shown([CLAUDE, CODEX]),
+  name: 'Without a stored Factory switch, that sentence never shows',
+  play: async ({ canvasElement }) => {
+    await expect(rowOf(canvasElement, /^Codex/).getByText('Connected')).toBeVisible()
+    await expect(within(canvasElement).queryByText(ALL_ON)).toBeNull()
   },
 }
 
@@ -166,7 +205,7 @@ export const Disconnects: Story = {
     const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect Claude Code on Studio Mac?' }))
     await expect(dialog.getByText(/Claude Code stays signed in on the computer/)).toBeInTheDocument()
     await userEvent.click(dialog.getByRole('button', { name: 'Disconnect account' }))
-    await expect(await rowOf(canvasElement, /^Claude Code/).findByText('Not connected')).toBeVisible()
+    await expect(await rowOf(canvasElement, /^Claude Code/).findByText('Disconnected')).toBeVisible()
     await waitFor(() => expect(rowOf(canvasElement, /^Claude Code/).getByRole('button', { name: 'Connect Claude Code' })).toHaveFocus())
     update({ agentAccounts: getState().agentAccounts!.map(a => a.id === CLAUDE.id ? { ...a, state: 'signed_out' } : a) })
     await expect(await rowOf(canvasElement, /^Claude Code/).findByText('Signed out')).toBeVisible()
