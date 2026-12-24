@@ -114,7 +114,7 @@ The docs at `docs.legan.app` deploy on their own; the backend deploy does not to
 
 ## Open or close a page of the site
 
-Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `legal` is `/privacy` and `/terms`.
+Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `home` is the new home page, at `/` and `/home`; while it is held, `/` is the present page. `legal` is `/privacy` and `/terms`.
 
 - To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links, the links under the sign-in form and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
 - To take it back, change the line to `false` and deploy.

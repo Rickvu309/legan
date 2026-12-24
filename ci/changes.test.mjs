@@ -86,6 +86,11 @@ test('a change to any file that holds a time the Privacy page states runs the si
   for (const file of TIME_FILES) assert.ok(changes([file]).lanes.includes('site'), file)
 })
 
+test('the docs picture the home page shows also runs the site lane, and no other docs file does', () => {
+  assert.deepEqual(changes(['docs-site/public/shots/pages-factory--blueprint-approved-light.webp']).lanes.sort(), ['docs', 'site'])
+  assertSelects(['docs-site/public/shots/pages--issue-light.webp'], docsSite)
+})
+
 test('the lists of fields a run’s prompt reads also run the static lane, where they are checked against the app', () => {
   for (const path of ['runs/promptReads.json', 'documents/promptReads.json']) {
     assertSelects(['server/src/modules/' + path], { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null })

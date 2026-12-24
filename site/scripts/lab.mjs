@@ -1,15 +1,8 @@
-import { buildCss, buildPage, landingFont as font, legalLinks } from './pages.mjs'
+import { linkOf, PRODUCTS, SITE } from '../products.js'
+import { buildCss, buildPage, escape, landingFont as font, legalLinks } from './pages.mjs'
 import { PUBLISHED } from './published.mjs'
 
 export const LAB = 'https://lab.legan.app'
-const SITE = 'https://legan.app'
-
-const PRODUCTS = [
-  { name: 'Task', address: 'https://task.legan.app', open: true },
-  { name: 'Factory', address: 'https://factory.legan.app', open: true },
-  { name: 'Router', address: 'https://router.legan.app', open: false },
-  { name: 'Bot', address: 'https://bot.legan.app', open: false },
-]
 
 const STAGES = {
   Exploring: { means: 'We are building it. You cannot try it.', needs: ['decideBy'], never: ['link', 'learned'] },
@@ -21,7 +14,6 @@ const STAGES = {
 const FIELDS = ['name', 'question', 'stage', 'firstShown', 'lastChanged', 'decideBy', 'needs', 'link', 'learned']
 const DATES = ['firstShown', 'lastChanged', 'decideBy']
 
-const escape = text => text.replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
 const isDate = text => /^\d{4}-\d\d-\d\d$/.test(text) && new Date(`${text}T00:00:00Z`).toJSON()?.startsWith(text)
 const words = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 const time = date => `<time datetime="${date}">${words.format(new Date(`${date}T00:00:00Z`))}</time>`
@@ -71,7 +63,7 @@ export const labPage = ({ entries, date }) => buildPage('lab.html', {
     legal: legalLinks(PUBLISHED, SITE),
     address: `${LAB}/`,
     products: list('disjunction', PRODUCTS.map(({ name }) => name)),
-    working: list('conjunction', PRODUCTS.filter(({ open }) => open).map(({ name, address }) => `<a href="${address}">Legan ${name}</a>`)),
+    working: list('conjunction', PRODUCTS.filter(linkOf).map(product => `<a href="${linkOf(product)}">Legan ${product.name}</a>`)),
     entries: entries.length
       ? `<h2 id="experiments">Experiments</h2>\n    ${entries.map(entryHtml).join('\n    ')}`
       : `<h2 id="experiments" class="lab-nothing">Nothing to try yet, as of ${time(date)}.</h2>`,
