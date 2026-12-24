@@ -101,6 +101,8 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
       about: payload => titleFrom(null, wordsOf(payload) || (payload.message?.kind === 'document' ? (payload.message.file.name ?? '') : ''), '') || null,
 
+      ownWords: payload => payload.own ?? wordsOf(payload),
+
       told: (payload, text) => ({ kind: 'message', text, content: { files: [] }, refs: [], repliesTo: telegramHeard(payload)?.refs ?? [] }),
 
       async tell({ accountId, payload, key }, text) {

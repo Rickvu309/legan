@@ -5,7 +5,7 @@ import type { Hook } from './bots.ts'
 import { sameSecret } from '../crypto.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
 import { telegramHeard } from './heard.ts'
-import { originOf } from './origin.ts'
+import { originOf, wordsBesideTheirs } from './origin.ts'
 import { telegramRef } from '../refs.ts'
 import { SAY_TOPIC, type Say } from './say.ts'
 import { classify, type Classified, type TelegramMessage, type TelegramUpdate } from './telegram.ts'
@@ -21,6 +21,7 @@ export type TelegramPayload = {
   origin?: Origin
   sentAt?: number
   bare?: true
+  own?: string
 }
 
 export const ARMED_MS: number = 30 * 60_000
@@ -121,6 +122,7 @@ export class RaceLost extends Error {}
 export async function receiveTelegram(platform: Platform, conversation: BotHandle, hook: Hook, update: TelegramUpdate): Promise<Stored> {
   const m = update.message
   const message = m ? classify(m, hook.username) : null
+  const own = m ? wordsBesideTheirs(m) : null
   const origin = m ? originOf(m) : 'outside'
   const payload: TelegramPayload = {
     botId: hook.botId,
@@ -132,6 +134,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
     message: message?.kind === 'start' ? { kind: 'start', code: null } : message,
     origin,
     ...(m?.date && { sentAt: m.date }),
+    ...(own !== null && { own }),
   }
   const album = m?.media_group_id ? `${hook.botId}:${m.chat.id}:${m.media_group_id}` : null
   const heard = telegramHeard(payload)

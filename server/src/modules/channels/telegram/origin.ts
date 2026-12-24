@@ -13,3 +13,17 @@ const quotes = (raw: TelegramMessage['raw']): boolean => {
 export function originOf(message: TelegramMessage): Origin {
   return message.text !== undefined && Object.keys(message.raw).every(field => TYPED.has(field)) && !quotes(message.raw) ? 'own' : 'outside'
 }
+
+const FORWARDED = ['forward_origin', 'forward_date', 'forward_from', 'forward_from_chat', 'forward_sender_name']
+
+type Mark = { type?: unknown; offset?: unknown; length?: unknown } | null
+
+export function wordsBesideTheirs({ raw, text, caption }: TelegramMessage): string | null {
+  if (FORWARDED.some(field => raw[field] !== undefined)) return ''
+  const marks: unknown = raw[text === undefined ? 'caption_entities' : 'entities']
+  const blocks = (Array.isArray(marks) ? (marks as Mark[]) : []).filter(mark => BLOCKQUOTE.has(String(mark?.type)))
+  if (!blocks.length) return null
+  const letters = (text ?? caption ?? '').split('')
+  for (const mark of blocks) letters.fill('', Number(mark?.offset), Number(mark?.offset) + Number(mark?.length))
+  return letters.join('').trim()
+}
