@@ -59,6 +59,7 @@ const meta = {
     confirm: { control: 'text', description: 'Label of the confirming action. Name the action, such as Delete template.' },
     cancel: { control: 'text' },
     danger: { control: 'boolean', description: 'Red confirm button, alertdialog role and initial focus on Cancel.' },
+    afterFailure: { control: 'object', description: 'After onConfirm fails, the confirm button takes the retry label, and a second button closes the dialog as confirmed without calling onConfirm again.' },
     width: { control: { type: 'range', min: 320, max: 640, step: 20 } },
     onConfirm: { control: false, description: 'Runs on confirm. Return a promise to show a pending button and keep the dialog open until it settles. A rejection shows its message and keeps the dialog open.' },
     onClose: { control: false, description: 'Called with true after confirming or false after cancelling.' },
