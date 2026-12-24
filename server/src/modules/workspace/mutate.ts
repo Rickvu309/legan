@@ -211,6 +211,18 @@ export async function markInPlace(tx: Tx, accountId: AccountId, collection: stri
   }
 }
 
+export async function unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void> {
+  await lockAccount(tx, accountId)
+  const ids = await clean()
+  if (!ids.length) return
+  for (const table of ['workspace_records', 'workspace_changes']) {
+    await tx.query(
+      `update ${table} set data = data - 'outside' where account_id = $1 and collection = $2 and id = any($3) and data -> 'outside' = 'true'::jsonb`,
+      [accountId, collection, ids],
+    )
+  }
+}
+
 export async function applyBatch(
   tx: Tx,
   clock: Clock,

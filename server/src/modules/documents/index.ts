@@ -90,7 +90,7 @@ export const documents: Module<DocumentsHandle> = {
     const engine = use(decks)
     records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside } })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
-    const wroteOutside = judgeOf(agentRuns)
+    const wroteOutside = judgeOf(platform, records, stored, agentRuns)
     const store = createStore(platform, records, wroteOutside)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, wroteOutside)

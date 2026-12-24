@@ -12,6 +12,7 @@ import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
+import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
@@ -71,7 +72,7 @@ export type RunsHandle = {
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
-  wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean }): Promise<boolean>
+  wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>

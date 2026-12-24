@@ -5,6 +5,8 @@ import { clockTime, fit, safeTitle, tokens } from './words.ts'
 export const CAPS = { rules: 500, now: 500, recent: 4000, found: 1000, facts: 1000 } as const
 
 const SMALLEST_MESSAGE = 60
+const MOST_OPEN = 5
+const OPEN_TOKENS = 300
 
 export type Own = { is: 'own'; id: string; at: Date; text: string }
 
@@ -17,6 +19,7 @@ export type TurnContext = {
   zone: string | null
   mayRead: boolean
   answering: readonly Own[]
+  open: readonly Own[]
   recent: readonly Past[]
   now: { at: Date; needs: readonly Need[] } | null
   found: readonly Past[]
@@ -32,6 +35,7 @@ export const rulesOf = (questionPrefix: string, mayRead: boolean): string => [
   mayRead
     ? 'With find_work, read_work and find_messages you can look up the person’s work and this conversation. Look before you say what is in a piece of work. If you don’t have these tools, say that you can’t look now.'
     : 'You can’t open the person’s work or older messages, because the person turned that off in Legan’s settings. If you need it, say so.',
+  'To start new work, or to add to an open item, call start_work or continue_work with the ids of the person’s messages that ask for it. Do it only when they ask for work, not for an answer you can give here. Legan does it when your answer ends and tells the person, so never announce it yourself. If you must ask something first, ask, and call neither.',
   'Write no web or mail address that the person did not write. Legan takes it out.',
   `To ask the person something, end with one line that starts with ${questionPrefix} followed by your question.`,
 ].join('\n')
@@ -73,9 +77,10 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
   }
   const mostAnswered = Math.floor(CAPS.recent / SMALLEST_MESSAGE)
   const answered = context.answering.slice(-mostAnswered)
-  const share = Math.floor(CAPS.recent / Math.max(answered.length, 1)) - SMALLEST_MESSAGE / 2
+  const share = Math.floor((CAPS.recent - context.open.slice(-MOST_OPEN).length * (OPEN_TOKENS + SMALLEST_MESSAGE)) / Math.max(answered.length, 1)) - SMALLEST_MESSAGE / 2
   const answering = answered.map(said => own(said, share))
-  const left = CAPS.recent - answering.reduce((sum, part) => sum + tokens(part) + 1, 0)
+  const open = context.open.slice(-MOST_OPEN).map(said => own(said, OPEN_TOKENS))
+  const left = CAPS.recent - [...answering, ...open].reduce((sum, part) => sum + tokens(part) + 1, 0)
   const recent = newestThatFit(context.recent.map(past => shown(past, CAPS.recent / 4)), left)
   const found = newestThatFit(context.found.map(past => shown(past, CAPS.found / 4)), CAPS.found)
   const facts = firstThatFit(context.facts.map(fact => `- ${fact}`), CAPS.facts)
@@ -87,6 +92,7 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
     facts && `What the person asked you to remember:\n${facts}`,
     recent.length && `Earlier in this conversation, oldest first:\n${recent.join('\n')}`,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
+    open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
     `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}\n${answering.join('\n')}`,
   ].filter(Boolean).join('\n\n')
 }
