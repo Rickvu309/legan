@@ -109,10 +109,10 @@ function ShareBody({ id }: BodyProps) {
         </>
       )}
       <div className="ws-sp-foot">
-        <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
+        {!doc.sample && <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
           {place.kind === 'workspace' ? <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /> : <Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />}
           <span>{place.label}</span><Icon name="chevronDown" />
-        </PickButton>
+        </PickButton>}
         <Button kind="ghost" icon="link" className="ws-sp-copy" onClick={() => copyWithToast(docUrl(id), 'Link copied')}>Copy link</Button>
       </div>
     </>

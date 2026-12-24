@@ -1,3 +1,26 @@
 sign-in
 shot home
 server computers has no Verify computer
+note The same person logs in from another browser, sees both, and logs the first one out
+tab B in another browser
+open /login
+mail-later
+sign-in-here
+go /settings/account
+drawn
+find heading Where you’re logged in
+find button ~. Logged in
+shot two-browsers
+click button ~. Logged in
+click button Log out
+see You’re not logged in anywhere else.
+find-no button ~. Logged in
+note The first browser is asked to log in, and the one in use stays logged in
+tab A
+go /issues
+url /login
+find textbox Email address
+tab B
+reload
+drawn
+see You’re not logged in anywhere else.

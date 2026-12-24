@@ -6,7 +6,6 @@ import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, Leg
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.tsx'
 import { PLANS } from './billing.tsx'
 import { APPROVERS } from './features.tsx'
-import { COMPUTERS_LABEL, computersOf } from '../../lib/agent/computer.ts'
 
 type Assigner = AgentSettings['assigners']
 
@@ -20,10 +19,6 @@ export const SOURCES: AgentSettings['sources'][] = ['Linked only', 'Linked and t
 
 export function Agents() {
   const a = useStore(s => s.settings.agent)
-  const computer = useStore(s => s.computer)
-  const computers = useStore(s => s.computers)
-  const { synced, list } = computersOf({ computers, computer })
-  const online = list.filter(c => c.status === 'online').length
   const plan = useStore(s => s.settings.billing.plan)
   const limit = (PLANS[plan] || PLANS.Team).drafts
   const set = (c: Partial<AgentSettings>) => setIn('agent', c)
@@ -34,9 +29,6 @@ export function Agents() {
         <SettingsCard flush>
           <SettingsRow href={access ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
             {access && <><Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go /></>}
-          </SettingsRow>
-          <SettingsRow href={hrefTo('/settings/agents/computer')} icon="computer" label={COMPUTERS_LABEL} description="Where Legan works, using Claude Code or Codex.">
-            <Val>{synced ? (list.length ? `${online} of ${list.length} online` : 'None yet') : computer.name || 'Not connected'}</Val><Go />
           </SettingsRow>
           {access && <MenuRow icon="people" label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}
             items={ASSIGNER_NAMES.map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />}

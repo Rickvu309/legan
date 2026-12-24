@@ -204,6 +204,45 @@ test('a stop ends the agent, or the check that is running, and keeps what was do
   assert.match(run(b.folder, 'show', '--stat', 'legan/wo-1-attempt-2'), /src\/sum\.js/, 'the saved work stays on its branch')
 })
 
+const LINGERS = `echo $$ > ../command.pid; "${process.execPath}" -e "require('node:child_process').spawn('sleep', ['1'], { detached: true, stdio: 'inherit' }).unref()"; touch ../lingers; sleep 60`
+
+for (const [what, options] of [['the install command', { install: LINGERS }], ['a check', { checks: [LINGERS] }]]) {
+  test(`a stop during ${what} is reported when the work has ended, and closing the runner waits for it too`, UNIX, async t => {
+    const b = await builder(t, options)
+    const lingering = async attempt => {
+      const order = b.order(FIX, { attempt })
+      await eventually(() => b.runner.busy().length && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'lingers'))), what)
+      return order
+    }
+    const stopped = await lingering(1)
+    let busy = null
+    stopped.onEvent.push(event => { if (event.type === 'stopped') busy = b.runner.busy() })
+    b.backend.askStop(stopped.id)
+    assert.equal((await b.last(stopped)).type, 'stopped')
+    assert.deepEqual(busy, [])
+    for (const name of readdirSync(b.home.work)) rmSync(join(b.home.work, name, 'lingers'), { force: true })
+
+    const lost = await lingering(2)
+    b.backend.loseLease(lost.id)
+    await eventually(() => !b.runner.runs.has(lost.id), 'the run to be given up')
+    await b.runner.close()
+    assert.deepEqual(b.runner.busy(), [])
+  })
+}
+
+test('a log that can not be written still ends the check, and the build says so', UNIX, async t => {
+  const b = await builder(t, { checks: ['mkdir ../out/check-1.log && exit 3', 'exit 0'] })
+  const { type, evidence } = await b.last(b.order(FIX))
+  assert.equal(type, 'done')
+  assert.deepEqual(evidence.checks.map(({ status, exitCode, log, reason }) => [status, exitCode, !!log, reason]), [
+    ['failed', 3, false, "This check's log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
+  ])
+  const c = await builder(t, { install: 'mkdir ../out/install.log && exit 3' })
+  const failed = await c.last(c.order(FIX))
+  assert.equal(failed.reason, 'install_failed')
+  assert.match(failed.error, /ended with code 3[^]*Its log could not be saved on the computer \(EISDIR\)\./)
+})
+
 test('an agent or a check that takes too long is stopped and reported as such', UNIX, async t => {
   const b = await builder(t, { checks: ['sleep 60'], buildMs: 1500, buildCheckMs: 300 })
   const slow = await b.last(b.order('wait()'))

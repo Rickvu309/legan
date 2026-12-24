@@ -7,6 +7,7 @@ import { createClient } from './client.ts'
 import type { SaveEvent } from './documents.ts'
 import { createSaver } from './documents.ts'
 import type { Data } from './records.ts'
+import { MIRRORS } from './keys.ts'
 import { changes, project, same } from './records.ts'
 
 type Row = {
@@ -60,7 +61,7 @@ type State = {
   settings: { theme: string }
   inbox: Row[]
   inboxUnread: number
-  computer: { agent: string; models: Record<string, string>; name?: string }
+  computer: { agent: string; models: Record<string, string>; name?: string; machine?: string; routes?: Data }
   documentTemplates: Row[]
   documentVersions?: Row[]
   remote: { status: SyncStatus }
@@ -634,6 +635,46 @@ test('the computer choice is also written to settings/computer, the record chann
   second.client.stop()
 })
 
+test('a page from before the settings per kind of work keeps them on the server when it saves another agent', async t => {
+  const mirror = MIRRORS.computer!
+  const { fields } = mirror
+  t.after(() => Object.assign(mirror, { fields }))
+  const routes = { build: { agent: 'codex', source: 'codex/mark/1', model: null } }
+  const first = { agent: 'claude', models: { claude: 'sonnet' } }
+  const server = fakeServer()
+  const put = (mutationId: string, collection: string, data: Data) => server.mutate([{ mutationId, op: 'put', collection, id: 'computer', data }])
+  put('v-1', 'storeValues', { value: first })
+  put('s-1', 'settings', first)
+  const read = () => [server.records.get('settings/computer').data, (server.records.get('storeValues/computer').data as { value: Data }).value]
+
+  Object.assign(mirror, { fields: ['agent', 'models'] })
+  const old = open(server)
+  await old.client.start()
+  await settled(old.client)
+  Object.assign(mirror, { fields })
+  const fresh = open(server)
+  await fresh.client.start()
+  await settled(fresh.client)
+  fresh.store.update(s => ({ computer: { ...s.computer, machine: 'mach_1', routes } }))
+  await settled(fresh.client)
+  assert.deepEqual(read(), [{ ...first, machine: 'mach_1', routes }, { ...first, machine: 'mach_1', routes }])
+  await waitFor(() => old.store.getState().computer.machine === 'mach_1')
+
+  Object.assign(mirror, { fields: ['agent', 'models'] })
+  old.store.update(s => ({ computer: { ...s.computer, agent: 'codex' } }))
+  await settled(old.client)
+  const kept = { agent: 'codex', models: { claude: 'sonnet' }, machine: 'mach_1', routes }
+  assert.deepEqual(read(), [kept, kept])
+  old.client.stop()
+
+  const late = open(server)
+  await late.client.start()
+  await settled(late.client)
+  assert.deepEqual(read(), [kept, kept], 'a page that starts late fills nothing in over them')
+  late.client.stop()
+  fresh.client.stop()
+})
+
 test('server-owned versions reach the store with no echo, and reached waits until the store shows the record at that rev', async () => {
   const server = fakeServer()
   server.mutate([{ mutationId: 'doc-1', op: 'put', collection: 'documents', id: 'd1', data: { id: 'd1', kind: 'deck', slides: [] } }])
@@ -872,7 +913,7 @@ function saveRoute(server: FakeServer) {
 
 function memoryStorage() {
   const map = new Map<string, string>()
-  return { map, getItem: (k: string) => (map.has(k) ? map.get(k)! : null), setItem: (k: string, v: unknown) => map.set(k, String(v)), removeItem: (k: string) => map.delete(k) }
+  return { map, get length() { return map.size }, key: (i: number) => [...map.keys()][i] ?? null, getItem: (k: string) => (map.has(k) ? map.get(k)! : null), setItem: (k: string, v: unknown) => map.set(k, String(v)), removeItem: (k: string) => map.delete(k) }
 }
 
 type Route = ReturnType<typeof saveRoute>
@@ -3298,7 +3339,7 @@ test('text typed while a version save is refused for good is still sent and save
   page.tab.client.stop()
 })
 
-test('hiding the page does not keep or send an edit the server refused for good that is not being saved, and a restart finds nothing', async () => {
+test('an edit the server refused for good is not sent again on hiding, stays on the device, and is offered again after a restart', async () => {
   const server = strictDocs()
   const page = await scriptedPage(server)
   page.plans.push({ refuse: tooLarge })
@@ -3307,12 +3348,12 @@ test('hiding the page does not keep or send an edit the server refused for good 
   await page.drain()
   const before = page.saver.state('d').state
   await page.saver.hide()
-  const kept = page.storage.getItem(DRAFTS)
+  const kept = draftsOf(page.storage)
   page.tab.client.stop()
   const again = await scriptedPage(server, { storage: page.storage })
   await again.saver.restore()
   await again.drain()
-  assert.deepEqual({ before, sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd'), state: again.saver.state('d').state, sent: again.sent.length }, { before: 'refused', sends: 1, kept: null, held: null, state: 'saved', sent: 0 })
+  assert.deepEqual({ before, sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd'), state: again.saver.state('d').state, sent: again.sent.length }, { before: 'refused', sends: 1, kept: ['C'], held: null, state: 'saved', sent: 1 })
   again.tab.client.stop()
 })
 
@@ -3363,6 +3404,10 @@ test('a title changed while a save was out and the page then closed comes back a
 
 const DRAFTS = 'legan.drafts.documents.acct_1'
 const draftOf = (storage: MemoryStorage) => JSON.parse(storage.getItem(DRAFTS) ?? 'null')?.d ?? null
+const draftsOf = (storage: MemoryStorage) => {
+  const all = Object.values(JSON.parse(storage.getItem(DRAFTS) ?? '{}') as Record<string, { content: { body: string[] } }>).flatMap(entry => entry.content.body)
+  return all.length ? all : null
+}
 
 async function movedOn(route?: (server: FakeServer) => Route) {
   const server = strictDocs()
@@ -3451,7 +3496,7 @@ test('a draft from an earlier visit stays on the device when another edit is sav
   page.edit(['E'])
   await settled(page.tab.client)
   await page.drain()
-  const kept = draftOf(storage)?.content.body ?? null
+  const kept = draftsOf(storage)
   await page.saver.restore()
   await page.drain()
   assert.deepEqual({ kept, versions: realConflicts(page.route).map(v => v.content), body: bodyOf(server), left: storage.getItem(DRAFTS) }, { kept: ['D'], versions: [['D']], body: ['E'], left: null })
@@ -3529,14 +3574,14 @@ test('a draft this page kept on hiding goes from the device when its text was un
   page.tab.client.stop()
 })
 
-test('a draft this page kept on hiding stays on the device when the next save of that text comes back as a conflict', async () => {
+test('a draft this page kept on hiding goes once a later save with that text in it is kept as a version', async () => {
   const { server, page, kept } = await ownDraft()
   page.theirs()
   await settled(page.tab.client)
   page.edit(['C', 'F'])
   await settled(page.tab.client)
   await page.drain()
-  assert.deepEqual({ kept, body: bodyOf(server), versions: realConflicts(page.route).map(v => v.content), left: draftOf(page.storage)?.content.body ?? null }, { kept: ['C'], body: ['B'], versions: [['C', 'F']], left: ['C'] })
+  assert.deepEqual({ kept, body: bodyOf(server), versions: realConflicts(page.route).map(v => v.content), left: draftOf(page.storage)?.content.body ?? null }, { kept: ['C'], body: ['B'], versions: [['C', 'F']], left: null })
   page.tab.client.stop()
 })
 
@@ -3779,7 +3824,7 @@ test('an unrelated draft refused for good as a conflict version stays on the dev
   await settled(page.tab.client)
   await page.drain()
   await page.saver.hide()
-  const left = draftOf(storage)?.content.body ?? null
+  const left = draftsOf(storage)
   page.tab.client.stop()
   const again = await scriptedPage(server, { storage })
   await again.saver.restore()

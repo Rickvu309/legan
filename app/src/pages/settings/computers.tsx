@@ -1,15 +1,15 @@
-import { use, type ComponentProps } from 'react'
+import { Fragment, use, type ComponentProps } from 'react'
 import type { AgentId, Computer as ComputerRecord, ThisComputer } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system/index.ts'
 import { Go, Page } from './kit.tsx'
-import { AGENTS, AGENT_IDS, chosenComputer, computersOf, modelOf, modelsOf, setComputer, setModel, workTarget } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, chosenComputer, computersOf, isWindows, modelOf, modelsOf, setComputer, setModel, workTarget } from '../../lib/agent/computer.ts'
 import { useDates } from './channels.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
 import { ComputerList, State } from './computerList.tsx'
-import { ComputersPlace, computerLine, computerMark } from './computerFacts.ts'
+import { ComputersPlace, ON_WINDOWS, computerLine, computerMark } from './computerFacts.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
 import './computer.css'
@@ -17,6 +17,28 @@ import './computer.css'
 const NONE: ComputerRecord[] = []
 const NO_MODEL = undefined as unknown as string
 const fieldPick: Pick<ComponentProps<typeof Select>, 'variant' | 'align'> = { variant: 'field', align: 'end' }
+
+export function ComputerRows() {
+  const list = useStore(s => s.computers) ?? NONE
+  const { one, jobs } = use(ComputersPlace)
+  return list.map(computer => (
+    <Fragment key={computer.id}>
+      <Readable computer={computer} instead={<UnreadableRow computer={computer} />}><SeenRow computer={computer} to={one(computer.id)} /></Readable>
+      {jobs?.(computer.id)}
+    </Fragment>
+  ))
+}
+
+function SeenRow({ computer, to }: { computer: ComputerRecord; to: string }) {
+  const d = useDates()
+  const { tone, label } = computerMark(computer)
+  const seen = computer.lastSeenAt ? `Last seen ${recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}.` : 'Not connected yet.'
+  return (
+    <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={to} label={computer.name} description={`${seen}${computer.pausedAt ? ' Paused for new work.' : isWindows(computer) ? ` ${ON_WINDOWS}.` : ''}`}>
+      <State tone={tone}>{label}</State><Go />
+    </SettingsRow>
+  )
+}
 
 function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRecord; chosen: boolean; many: boolean; builds: boolean }) {
   const d = useDates()
@@ -103,6 +125,16 @@ export function Computers() {
       {ready?.(null)}
       {!(none && ready) && <Defaults off={none} list={list} />}
       <Permissions builds={builds} />
+    </Page>
+  )
+}
+
+export function ModelsAndPermissions() {
+  const list = useStore(s => s.computers) ?? NONE
+  return (
+    <Page title="Models and permissions" actions={!list.length && <Button kind="secondary" icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
+      <Defaults off={list.length === 0} list={list} />
+      <Permissions builds={useStore(factoryOn)} />
     </Page>
   )
 }

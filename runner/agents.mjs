@@ -6,6 +6,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { ownEnv } from './git.mjs'
 import { endTree, launch, resolveCommand } from './launch.mjs'
+import { leganHere } from './command.mjs'
 import { installOf, secretFiles, secretNames } from './reach.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { createStreamParser } from './stream-json.mjs'
@@ -87,6 +88,7 @@ const OLDEST_IN_FOLDER = { claude: '2.1.319', codex: '0.139.0' }
 const OLDEST_BUILDER = '2.1.341'
 const REPOSITORY_RULES = 'You are working in a Git repository for Legan. Read its AGENTS.md or CLAUDE.md first if it has one, and follow it. Leave your changes as files: Legan commits them after you finish, so do not commit, push or make branches. '
 const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in this folder and have no network. Legan runs the checks of this repository after you finish.'
+const withPackages = home => ` The packages of this repository are installed, so you can run its checks yourself. A tool that keeps its packages in the home folder finds them in ${home}: if it can't, put HOME=${home} in front of the command.`
 const WITHOUT_COMMANDS = 'You can read and edit files, but you can not run commands here. Do not say that you ran or tested anything.'
 
 function personalSettings() {
@@ -146,8 +148,7 @@ export function buildProblem({ agent, version, commands }) {
   if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS.')
   if (agent === 'codex') return commands ? null : refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
   if (!version || newer(OLDEST_BUILDER, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${OLDEST_BUILDER} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
-  const { tooWide } = personalGrants()
-  return tooWide ? refused(`Your own ${name} settings on this computer give it access to ${tooWide}, which reaches outside the build folder. Remove that from ~/.claude/settings.json to build with Legan.`) : null
+  return personalGrants().tooWide ? refused(`Your own ${name} settings on this computer give it access outside the build folder. Run ${leganHere()} status there to see which one, then remove it.`) : null
 }
 
 function claudeSettings(commands, reads, alsoDeny) {
@@ -179,18 +180,28 @@ function codexProfile(name, reads, own) {
   return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [] }) {
+const PACKAGE_HOMES = {
+  GOPATH: 'go', CARGO_HOME: '.cargo', GRADLE_USER_HOME: '.gradle', NUGET_PACKAGES: '.nuget/packages', COMPOSER_HOME: '.composer', BUNDLE_USER_HOME: '.bundle', PUB_CACHE: '.pub-cache', MIX_HOME: '.mix', HEX_HOME: '.hex',
+}
+
+export const packageEnv = home => home ? {
+  XDG_CACHE_HOME: join(home, '.cache'), GOCACHE: join(home, '.cache/go-build'), ...Object.fromEntries(Object.entries(PACKAGE_HOMES).map(([name, folder]) => [name, join(home, folder)]).filter(([, folder]) => existsSync(folder))),
+} : {}
+
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], packages = null }) {
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false']), ...(model ? ['-m', model] : []), '-',
+      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false']),
+      ...settings([...Object.entries(packageEnv(packages)).map(([name, folder]) => `shell_environment_policy.set.${name}=${JSON.stringify(folder)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : [])]),
+      ...(model ? ['-m', model] : []), '-',
     ]
   }
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
     '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', '--setting-sources', 'user',
-    '--settings', JSON.stringify(claudeSettings(commands, reads, alsoDeny)), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS : WITHOUT_COMMANDS),
+    '--settings', JSON.stringify(claudeSettings(commands, reads, alsoDeny)), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
 }
@@ -198,10 +209,10 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
 export const buildEnv = (agent, env = process.env) => ({ ...ownEnv(env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
 export function localAgent({ commands, sandboxed, killGraceMs, onSpawn = () => {} }) {
-  return ({ agent, model, prompt, cwd, reads = [], temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
+  return ({ agent, model, prompt, cwd, reads = [], packages = null, temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
     const { name, stopSignal } = AGENTS[agent]
     signal.throwIfAborted()
-    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
+    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
     if (!launched) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
     const { child, identity } = launched
     const stop = () => endTree(child, killGraceMs, stopSignal)
@@ -258,7 +269,7 @@ export async function probeAgents(commands, scratch) {
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
     const problem = signedOut ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
-    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
+    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().tooWide && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
 }

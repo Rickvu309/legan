@@ -127,7 +127,7 @@ test('all text of the account comes along and leaves the old address', async () 
   const here = storageOf()
   const kept = keptPage(old)
   assert.equal(await take(here, kept), 5)
-  for (const key of Object.keys(saved).filter(key => key !== KEY)) assert.deepEqual(json(here, key), saved[key as keyof typeof saved])
+  for (const key of Object.keys(saved).filter(key => key !== KEY)) assert.deepEqual(json(here, key.includes('.documents.') ? `${key}.r1` : key), saved[key as keyof typeof saved])
   assert.deepEqual(readDrafts(here, ME), { composerDrafts: { 'comment:ISS-1': 'Hello', 'start:s1': '{"input":{}}' }, issueDrafts: { eng: issue } })
   assert.deepEqual(Object.keys(old).sort(), ['legan.drafts.back', 'legan.split.a'])
   assert.equal(here.getItem(TAKEN_PREFIX + ME), null)
@@ -221,7 +221,7 @@ test('an open old tab holds back only its own changes and documents, everything 
   await kept.pass(1000)
   assert.deepEqual(Object.keys(old).sort(), [open, documents].sort(), 'a tab with today’s code waits its turn, so it stops nothing')
   assert.equal(await take(here, keptPage(old)), 2)
-  assert.deepEqual([here.getItem(open) !== null, here.getItem(documents) !== null, old.length], [true, true, 0])
+  assert.deepEqual([here.getItem(open) !== null, here.getItem(`${documents}.r`) !== null, old.length], [true, true, 0])
 })
 
 test('the workspace copy is emptied before the page answers, also when there was no text', async () => {
@@ -376,8 +376,21 @@ test('a document with text at both addresses keeps both', async () => {
   const old = storageOf({ [at]: { d: entry('old') } })
   const here = storageOf({ [at]: { d: entry('new') } })
   await take(here, keptPage(old))
-  assert.deepEqual(json(here, at), { d: entry('new'), 'd\nold': entry('old') })
+  assert.deepEqual([json(here, at), json(here, `${at}.old`)], [{ d: entry('new') }, { d: entry('old') }])
   assert.equal(old.length, 0)
+})
+
+test('document text of every closed tab is handed over once and its place goes, the version before’s too', async () => {
+  const at = `legan.drafts.documents.${ME}`
+  const entry = (requestId: string) => ({ requestId, baseRev: 1, content: { body: [requestId] }, base: [] })
+  const all = { [`${at}.1-2-3`]: { d: entry('one'), e: entry('two') }, [`${at}.4-5-6`]: { d: entry('three') }, [at]: { d: entry('before') } }
+  const [old, here] = [storageOf(all), storageOf()]
+  assert.equal(await take(here, keptPage(old)), 4)
+  assert.deepEqual([Object.keys(here).filter(key => key.startsWith(at)).sort(), old.length], [['before', 'one', 'three', 'two'].map(id => `${at}.${id}`), 0])
+  assert.deepEqual(json(here, `${at}.three`), { d: entry('three') })
+  const again = storageOf(all)
+  await take(here, keptPage(again))
+  assert.deepEqual([Object.keys(here).filter(key => key.startsWith(at)).length, again.length], [4, 0])
 })
 
 test('a broken value stays, and never blocks the good ones', async () => {

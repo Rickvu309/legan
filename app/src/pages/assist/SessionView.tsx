@@ -10,7 +10,7 @@ import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
-import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.ts'
+import { computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
@@ -306,7 +306,7 @@ function Waiting({ waiting, stated }: { waiting: Waiting; stated: boolean }) {
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{waiting.reason}</p>}
-      <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open ' + COMPUTERS_LABEL}</Button>
+      <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open Router'}</Button>
     </Callout>
   )
 }
@@ -391,7 +391,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
         <div className="ses-end-actions">
           {onAgain && <Button size="sm" onClick={e => { keepFocus(e.currentTarget); onAgain() }}>{againLabel(kind, run, a)}</Button>}
           {a?.discard && <Button size="sm" variant="ghost" onClick={a.discard}>Discard</Button>}
-          {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open {COMPUTERS_LABEL}</a>}
+          {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open Router</a>}
         </div>
       )}
       {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
@@ -593,7 +593,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
     case 'error': return (
       <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
         <p>{a.body}</p>
-        {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate('/settings/agents/computer')}>Fix in This computer</Button>}
+        {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Fix in Router</Button>}
       </Callout>
     )
     case 'elicitation': return answered

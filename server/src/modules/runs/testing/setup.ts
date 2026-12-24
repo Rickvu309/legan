@@ -13,7 +13,14 @@ import { SETTLED_TOPICS, WAITING_TOPICS, type RunWaiting } from '../store.ts'
 export const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
 
+export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs]
+
 export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.341', model: 'sonnet' }
+
+const MARKS: Record<string, string> = { claude: 'c'.repeat(64), codex: 'e'.repeat(64) }
+
+export const sharedAccounts = (agents: readonly unknown[]): object[] =>
+  (agents as { id: string }[]).flatMap(({ id }) => (MARKS[id] ? [{ agent: id, method: id === 'claude' ? 'claude.ai' : 'chatgpt', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: MARKS[id], address: null, expiresAt: null }] : []))
 
 export async function setup(options: TestPlatformOptions = {}) {
   await Promise.all(closers.splice(0).map(close => close()))
@@ -32,7 +39,7 @@ export async function setup(options: TestPlatformOptions = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe], options)
+  const { app, platform } = await testApp([...MODULES, probe], options)
   closers.push(() => platform.close())
   if (!handles) throw new Error('runs did not start')
   const h = handles
@@ -47,14 +54,18 @@ export async function setup(options: TestPlatformOptions = {}) {
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     })
+  const paired: { machineId: MachineId; token: string }[] = []
   const pair = async (accountId: AccountId, name = 'Quan laptop', os = 'Ubuntu 24.04') => {
+    platform.clock.advance(1)
     const { code } = await h.machines.createPairingCode(accountId)
     const res = await request('POST', '/api/runner/pair', { body: { code, name, os } })
     assert.equal(res.status, 200)
-    return (await res.json()) as { token: string; machineId: MachineId }
+    const computer = (await res.json()) as { token: string; machineId: MachineId }
+    paired.push(computer)
+    return computer
   }
   const poll = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE], more: object = {}): Promise<RunnerCommand[]> => {
-    const res = await request('POST', '/api/runner/poll', { token, body: { agents, running, version: LATEST_RUNNER_VERSION, ...more } })
+    const res = await request('POST', '/api/runner/poll', { token, body: { agents, running, version: LATEST_RUNNER_VERSION, accounts: sharedAccounts(agents), ...more } })
     assert.equal(res.status, 200)
     return ((await res.json()) as { commands: RunnerCommand[] }).commands
   }
@@ -72,8 +83,22 @@ export async function setup(options: TestPlatformOptions = {}) {
     await platform.outbox.drain()
     return settled
   }
-  const start = (accountId: AccountId, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) =>
-    h.runs.start(accountId, { sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Tóm tắt hợp đồng', ...extra })
+  const pickOf = async (accountId: AccountId, { agent = 'claude', model, machineId, work, pick }: Partial<Parameters<RunsHandle['start']>[1]>) => {
+    const mark = MARKS[agent]
+    if (work?.action === 'build' && !pick) {
+      const own = (await h.machines.signIns(platform.db, accountId, machineId ?? undefined)).find(s => s.agent === agent)
+      return own ? { pick: { source: `${own.id}/${own.version}`, model: model ?? null, machine: machineId ?? null }, work: { ...work, account: own.id } } : {}
+    }
+    if (work || pick || (agent === 'claude' && !model && !machineId)) return {}
+    const reported = await h.machines.signIns(platform.db, accountId)
+    const linked = (await h.machines.list(accountId)).map(c => c.id)
+    const silent = reported.some(s => s.agent === agent && !machineId) ? [] : paired.filter(c => linked.includes(c.machineId) && (!machineId || c.machineId === machineId) && !reported.some(s => s.machine === c.machineId && s.agent === agent))
+    for (const { token } of silent) await poll(token, [], [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'codex', name: 'Codex', version: '0.177.3' }])
+    const known = (await h.machines.signIns(platform.db, accountId)).some(s => s.agent === agent && s.mark === mark && (!machineId || s.machine === machineId))
+    return known ? { pick: { source: `${agent}/mark/${mark}`, model: model ?? null, machine: machineId ?? null } } : {}
+  }
+  const start = async (accountId: AccountId, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}, within: Parameters<RunsHandle['start']>[2] = {}) =>
+    h.runs.start(accountId, { sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Tóm tắt hợp đồng', ...extra, ...await pickOf(accountId, extra) }, within)
   return { app, platform, ...h, request, pair, poll, claim, report, record, changes, outbox, start, waiting }
 }
 

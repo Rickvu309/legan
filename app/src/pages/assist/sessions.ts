@@ -176,7 +176,7 @@ function delegate(issue: Issue, sessionId: string): void {
   if (entries.length) feed(issue.id, ...entries)
 }
 
-export const COMPUTER_LINK = '/settings/agents/computer'
+export const COMPUTER_LINK = '/router'
 
 async function computerNow(): Promise<ThisComputer | null> {
   if (!available('localRunner')) return null
@@ -193,8 +193,8 @@ const CONNECT = {
   body: 'Connect this computer to let Legan work. Legan runs Claude Code or Codex on your computer, and your files stay there.',
 }
 const ENABLE = {
-  link: { label: 'Open This computer', to: COMPUTER_LINK },
-  body: 'No agent on this computer can run this yet. Turn on Claude Code or Codex in This computer, or fix the one that has a problem.',
+  link: { label: 'Open Router', to: COMPUTER_LINK },
+  body: 'No agent on this computer can run this yet. Turn on Claude Code or Codex in Router, or fix the one that has a problem.',
 }
 
 async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Promise<string | null | undefined | void> {

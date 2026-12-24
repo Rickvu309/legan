@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { chatStep, doChat } from './chat.mjs'
 import { logCall, readTool, setMode } from './state.mjs'
 import { doWork, logTo, workStep } from './work.mjs'
 
@@ -58,6 +59,18 @@ function work(found, prompt) {
   } })
 }
 
+function chat(step, prompt) {
+  const log = logTo(calls)
+  const session = valueOf('--resume') ?? randomUUID()
+  log({ chat: step, session, model: valueOf('--model'), resume: valueOf('--resume'), marker: 'chat', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
+  out({ type: 'system', subtype: 'init', session_id: session, model: 'stand-in' })
+  process.on('SIGTERM', () => process.exit(143))
+  return doChat(step, prompt, args, { out, end: code => {
+    log({ ended: true, code })
+    process.exitCode = code
+  } })
+}
+
 const OLD = '2.1.320'
 const VERSION = process.env.STAND_IN_CLAUDE_VERSION || '2.1.347'
 const stand = () => import('../../acceptance/agent.mjs')
@@ -73,6 +86,7 @@ else {
   const found = workStep(prompt, valueOf('--resume'), logged())
   if (mode === 'expired' || mode === 'signed_out') refused(prompt)
   else if (found) work(found, prompt)
+  else if (chatStep(prompt)) await chat(chatStep(prompt), prompt)
   else {
     Object.defineProperty(process, 'stdin', { value: Readable.from([prompt]) })
     await stand()

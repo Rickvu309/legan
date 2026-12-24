@@ -66,7 +66,7 @@ server factoryRevisions has "key":"BP-1"
 server blueprints has "approved":{
 shot a-approved
 note 1.1: a work order made from the approved blueprint takes its criteria and pins the revisions it is built from
-go /settings/agents/computer
+go /router
 drawn
 click button Add computer
 find dialog Add computer

@@ -43,3 +43,8 @@ test('leaves out a document the person can no longer open, and the next one take
   assert.deepEqual(recentResults(sessions, docs, 'me').map(x => x.id), ['a', 'b', 'c'])
   assert.deepEqual(recentResults(sessions, shut, 'me').map(x => x.id), ['a', 'c', 'd'])
 })
+
+test('leaves out a sample, because no run made it', () => {
+  const sessions = [session('s1', ['a'], run('done', '2026-12-04T09:00:00Z')), session('s2', ['b'], run('done', '2026-12-03T09:00:00Z'))]
+  assert.deepEqual(recentResults(sessions, docs.map(doc => (doc.id === 'a' ? { ...doc, sample: true as const } : doc)), 'me').map(x => x.id), ['b'])
+})

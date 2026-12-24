@@ -100,7 +100,7 @@ export function HomePage({ team, tab, options, description, details, automations
   const access = useStore(s => s.settings.features?.documents?.access)
   const docs = useMemo(() => documentsForTab({ documents: all, projects, me, place: placement }, team ? 'team' : 'workspace', team?.id),
     [all, projects, me, access, team?.id])
-  const latest = useMemo(() => team ? docs : documentsForTab({ documents: all, projects, me }, 'recent'), [team, docs, all, projects, me])
+  const latest = useMemo(() => (team ? docs : documentsForTab({ documents: all, projects, me }, 'recent')).filter(doc => !doc.sample), [team, docs, all, projects, me])
   const { tools, filters, list } = useHomeDocuments(docs, team, tab === 'documents')
   const results = useTabScroll(tab)
   const name = (team || workspace).name

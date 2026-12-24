@@ -15,6 +15,7 @@ import { createHeld } from './email/held.ts'
 import { answerStrangers } from './email/stranger.ts'
 import { joinConversation } from './chat.ts'
 import { createCopy } from './copy.ts'
+import { eraseRules } from './erase.ts'
 import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
@@ -102,13 +103,14 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     }
 
     return {
+      erase: eraseRules(platform, bots),
       inboundNotifyChannel: INBOUND_NOTIFY,
       processNext,
       ...queue,
       openRawEmail: (accountId, inboundId) => openRawEmail(platform, 'email', accountId, inboundId),
       ...accounts,
       connectTelegram: bots.connect,
-      disconnectTelegram: bots.disconnect,
+      disconnectTelegram: async accountId => (await bots.disconnect(accountId)) !== null,
       routes(app) {
         for (const [, channel] of kinds.all()) channel.adapter.routes(app)
 

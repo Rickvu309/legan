@@ -177,6 +177,8 @@ test('/login sends a signed-in visitor to a safe next address, and ignores one t
     ['/login?next=%2F%2Fevil.example%2Fx', 'https://legan.app/acme#'],
     ['/login?next=https%3A%2F%2Fevil.example', 'https://legan.app/acme#'],
     ['/login?next=%2Flogin', 'https://legan.app/acme#'],
+    ['/login?next=%2Fapp%2Finbox', 'https://legan.app/acme/inbox#'],
+    ...rules.reserved.filter(name => name !== 'app').flatMap(name => [`/${name}`, `/${name}/x?a=b`].map(next => [`/login?next=${encodeURIComponent(next)}`, 'https://legan.app/acme#'])),
   ]
   for (const [path, location] of cases) {
     const res = await worker.fetch(signedIn(path), env(API))

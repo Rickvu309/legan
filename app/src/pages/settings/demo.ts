@@ -81,6 +81,9 @@ function seedAudit(): AuditEntry[] {
   ]
 }
 
+const HOUR = 3600000
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+
 export const data = (state: AppState): SettingsData => {
   const labelMeta: Record<string, LabelMeta> = {}
   for (const [id, m] of Object.entries(SEED_LABEL_META)) {
@@ -98,8 +101,8 @@ export const data = (state: AppState): SettingsData => {
     },
     computer: demoComputer(), channels: demoChannels(), channelMessages: demoHeldMail(),
     sessions: [
-      { id: 's1', device: 'MacBook Pro', place: 'Ho Chi Minh City', note: 'Current session', current: true },
-      { id: 's2', device: 'iPhone', place: 'Ho Chi Minh City', note: 'Last active Jan 14, 2027', current: false },
+      { id: 's1', browser: 'Chrome on Linux', signedInAt: ago(127 * HOUR), lastUsedAt: ago(0), current: true },
+      { id: 's2', browser: 'Safari on iPhone', signedInAt: ago(58 * HOUR), lastUsedAt: ago(2.2 * HOUR), current: false },
     ],
     connections: [
       { id: 'gmail', name: 'Gmail', description: 'Read linked threads and send approved drafts.', status: 'needs-signin', account: 'tuan@kestrel.example', reconnectedAt: null, draftRestored: true },

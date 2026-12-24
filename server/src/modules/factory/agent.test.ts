@@ -5,6 +5,7 @@ import { contentMark } from './mark.ts'
 import { CLOSES, setupAgent } from './testing/agent.ts'
 
 const text = (body: unknown[]) => body.map(block => (block as { text?: string }).text)
+const stateIn = (shown: string) => /<record key="BP-1"[^>]* state="([^"]*)"/.exec(shown)?.[1]
 
 test('the agent gets the open record and the project in its prompt, and its suggestion changes nothing until the person accepts', async () => {
   const t = await setupAgent()
@@ -291,16 +292,19 @@ test('a run a computer has already taken is handed back while it is unconfirmed,
 
 test('a Factory chat never runs with Codex: not started, not followed up, not run again', async () => {
   const t = await setupAgent()
-  const ask = { sessionId: 'chat', message: 'Draft this', agent: 'codex', machineId: t.desk.machineId, projectId: 'portal' }
+  await t.desk.claim([], { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'codex', name: 'Codex', version: '0.177.3' }] })
+  const codex = (await t.all('agentAccounts')).find(a => (a as unknown as { agent: string }).agent === 'codex') as unknown as { source: string }
+  const pick = { source: codex.source }
+  const ask = { sessionId: 'chat', message: 'Draft this', pick, projectId: 'portal' }
   const refusal = async (path: string, body: object) => {
     const { status, body: answer } = await t.call(t.person, 'POST', path, body)
     return [status, answer.error?.code]
   }
-  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'new', factory: { record: null } }), [422, 'factory_needs_claude'])
+  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'new', factory: { record: null } }), [422, 'needs_claude'])
   const spec = await t.start()
   await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
-  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'factory_needs_claude'])
-  assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', agent: 'codex' }), [422, 'factory_needs_claude'])
+  assert.deepEqual(await refusal('/runs', { ...ask, requestId: 'follow' }), [422, 'needs_claude'])
+  assert.deepEqual(await refusal(`/runs/${spec.id}/rerun`, { requestId: 'again', pick }), [422, 'needs_claude'])
   assert.deepEqual((await t.desk.claim([], CLOSES)).length, 0)
 })
 
@@ -395,6 +399,69 @@ test('the agent reads the state of a blueprint that its page shows, also after a
   assert.equal(await state(), 'blueprint, edited since revision 1')
   await t.type({ title: before.title, archivedAt: '2027-01-01T00:00:00.000Z' })
   assert.equal(await state(), 'blueprint, approved, revision 1')
+})
+
+test('the open record and one the agent reads say that they were edited since their approval', async () => {
+  const t = await setupAgent()
+  const approved = await t.start({ factory: { record: t.blueprintId } })
+  assert.equal(stateIn(approved.prompt), 'approved, revision 1')
+  await t.type({ title: 'Remind every client' })
+  assert.equal(stateIn((await t.use(approved, 'read_record', { key: 'BP-1' })).text), 'edited since revision 1')
+  const later = await t.start({ sessionId: 'chat-2', factory: { record: t.blueprintId } })
+  assert.equal(stateIn(later.prompt), 'edited since revision 1')
+})
+
+test('a record that is too long for the chat is cut and says so, wherever its length is', async () => {
+  const t = await setupAgent()
+  await t.type({ criteria: Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, text: `${i} ${'x'.repeat(1900)}` })) })
+  const { prompt } = await t.start()
+  assert.match(prompt, /<record key="REQ-1"/)
+  assert.match(prompt, /\[Cut here\. The rest of this record is \d+ characters\. Read it with read_record\.\]/)
+})
+
+test('an open record that is both edited since its approval and too long says both, and is cut between two characters', async () => {
+  const t = await setupAgent()
+  const body = [{ id: 'b1', type: 'p', text: `a${'🌾'.repeat(20_000)}` }]
+  await t.sync(t.person, { mutationId: 'long-blueprint', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { body } })
+  const { prompt } = await t.start({ factory: { record: t.blueprintId } })
+  assert.match(prompt, /<record key="BP-1"[^>]* state="edited since revision 1"[^>]*>[^<]*\[Cut here\. The whole text is 40001 characters\. Read it with read_record\.\]/)
+  assert.match(prompt, /Linked to:\n- REQ-1 Remind clients/)
+  assert.ok(prompt.isWellFormed() && !prompt.includes('\ufffd'))
+})
+
+test('a text longer than read_record gives says so there, and not to read it again', async () => {
+  const t = await setupAgent()
+  await t.type({ body: Array.from({ length: 3 }, (_, i) => ({ id: `b${i}`, type: 'p', text: `${i}${'x'.repeat(79_999)}` })) })
+  const read = await t.use(await t.start(), 'read_record', { key: 'REQ-1' })
+  assert.match(read.text, /\[Cut here\. The whole text is 24\d{4} characters\. read_record gives no more than this, so tell the person that you read only the first part\.\]/)
+  assert.doesNotMatch(read.text, /Read it with read_record/)
+  assert.ok(read.text.length < 201_000)
+})
+
+test('records that no longer fit in the chat are named, and what the Factory adds has one limit', async () => {
+  const t = await setupAgent()
+  const long = [{ id: 'b1', type: 'p', text: 'Nhắc khách hàng trước hạn nộp hồ sơ. '.repeat(900) }]
+  await t.type({ body: long })
+  const mentioned = []
+  for (let i = 0; i < 6; i++) mentioned.push(await t.newRequirement(t.person, { requestId: `long-${i}`, title: `Long ${i}`, body: long }))
+  const { prompt } = await t.start({ sources: mentioned.map(one => one.id) })
+  const shown = [...prompt.matchAll(/<record key="(REQ-\d+)"/g)].map(([, key]) => key)
+  const [, left = ''] = /\[Left out, because this message would get too long: ([^\]]*)\. Read them with read_record\.\]/.exec(prompt) ?? []
+  assert.equal(shown[0], 'REQ-1')
+  assert.deepEqual([...shown, ...left.split(', ')], ['REQ-1', ...mentioned.map(one => one.key)])
+  assert.ok(left)
+  assert.match(prompt, /BP-1 Reminder job/)
+  const from = prompt.indexOf('The person has this record open')
+  assert.ok(from > 0 && prompt.lastIndexOf('</project-records>') - from < 60_000)
+})
+
+test('a long list of records stays inside the same limit, also when titles look like tags', async () => {
+  const t = await setupAgent()
+  await Promise.all(Array.from({ length: 290 }, (_, i) => t.newRequirement(t.person, { requestId: `tag-${i}`, title: `${i} ${'<record '.repeat(24)}` })))
+  const { prompt } = await t.start()
+  const from = prompt.indexOf('The person has this record open')
+  assert.ok(from > 0 && prompt.lastIndexOf('</project-records>') - from < 60_000)
+  assert.match(prompt, /\[Not listed: \d+ more requirements, blueprints and work orders/)
 })
 
 const idIn = (said: string) => /sug_\w+/.exec(said)?.[0] ?? ''

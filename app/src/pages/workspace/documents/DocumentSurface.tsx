@@ -455,10 +455,11 @@ function DeckChips({ doc, readOnly, onOpenPage }: { doc: Doc; readOnly: boolean;
     { id: 'none', label: 'No team', checked: !team, onSelect: () => place({ team: undefined, project: undefined, visibility: 'Restricted', draft: !doc.access }) },
     ...teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, checked: team?.id === t.id, onSelect: () => place({ team: t.id, project: project?.team === t.id ? project.id : undefined, draft: false, visibility: t.name }) })),
   ]
+  if (doc.sample && !items.length && !chat) return null
   return (
     <div className="ws-doc-chips">
-      <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
-      {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
+      {!doc.sample && <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />}
+      {!doc.sample && (team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
       {items.map(issue => <a key={issue.id} className="ws-chip" href={hrefTo('/issue/' + issue.id)} onClick={openLink('/issue/' + issue.id, onOpenPage)}><StatusIcon status={issue.status} />{issue.id}</a>)}
       {chat && <CutTip name={threadTitle(chat, issues)}>{ref => <a className="ws-chip" href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><WorkSessionMark status={sessionMark(chat) as SessionStatus} done={!!chat.doneAt} icon="server" /><span ref={ref} className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}</CutTip>}
     </div>
@@ -491,6 +492,9 @@ function useEditClaim(id: string | null | undefined, wanted: boolean) {
   return { editing: holder === null || holder === token, elsewhere: holder !== null && holder !== token }
 }
 
+const HAND_OVER_AFTER_PAUSE = 350
+const HAND_OVER_WITHIN = 1000
+
 const storedTitle = (v: string): string => v.trim() || 'Untitled'
 
 function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefined; doc: Doc | undefined; newDocument: NewDocument | undefined }) {
@@ -506,6 +510,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   }
   const pending = useRef<Block[] | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
+  const since = useRef(0)
   const shown = useRef<Block[] | null | undefined>(doc ? doc.body : null)
 
   const ensure = (t: string, body: Block[]) => {
@@ -537,10 +542,11 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const leave = () => flush(true)
   const onBody = (body: Block[]) => {
     if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current, shown.current === null ? undefined : { body: shown.current })
+    if (!pending.current) since.current = Date.now()
     pending.current = body
     shown.current = body
     clearTimeout(timer.current)
-    timer.current = setTimeout(flush, 350)
+    timer.current = setTimeout(flush, Math.min(HAND_OVER_AFTER_PAUSE, Math.max(0, since.current + HAND_OVER_WITHIN - Date.now())))
   }
   const onTitle = (v: string) => {
     setTitle(v)

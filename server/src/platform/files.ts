@@ -13,6 +13,7 @@ export type FileStore = {
   put(key: string, body: Uint8Array | Readable): Promise<StoredFile>
   open(key: string): Readable
   remove(key: string): Promise<void>
+  removeFolder(key: string): Promise<void>
 }
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)*$/
@@ -49,6 +50,7 @@ export function diskFileStore(root: string): FileStore {
     },
     open: key => createReadStream(path(key)),
     remove: key => rm(path(key), { force: true }),
+    removeFolder: key => rm(path(key), { recursive: true, force: true }),
   }
 }
 
@@ -184,6 +186,9 @@ export function s3FileStore(options: S3Options): FileStore {
         })(),
         { objectMode: false },
       )
+    },
+    async removeFolder() {
+      throw new Error('This store cannot remove a folder.')
     },
     async remove(key) {
       const res = await send('DELETE', key, { timeoutMs: 30_000 })

@@ -12,6 +12,7 @@ import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import type { DocumentBody } from './model.ts'
+import { createSamples } from './samples.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
@@ -43,7 +44,8 @@ const askBody = z.object({
   requestId,
   sessionId: recordId,
   message: z.string().max(50_000),
-  agent: z.enum(['claude', 'codex']),
+  pick: z.unknown().optional(),
+  agent: z.enum(['claude', 'codex']).optional(),
   model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish(),
   machineId: z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').nullish(),
   issueId: recordId.nullish(),
@@ -82,9 +84,10 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'] })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'] })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
     const store = createStore(platform, records)
+    accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
@@ -152,7 +155,7 @@ export const documents: Module<DocumentsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
           const body = askBody.parse(await c.req.json())
-          const run: RunView = await work.ask(accountId, id, { ...body, machineId: (body.machineId ?? null) as MachineId | null })
+          const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
           return c.json({ run })
         })
         app.get('/documents/:id/export', async c => {

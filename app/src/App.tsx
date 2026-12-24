@@ -21,7 +21,7 @@ const resolve = pageResolver(pageRoutes)
 
 type Hit = ReturnType<typeof resolve>
 
-const packsOf = (...hits: (Hit | undefined)[]) => hits.includes(null) ? packNames : [...new Set(hits.filter(Boolean).map(hit => hit!.route.pack))]
+const packsOf = (...hits: (Hit | undefined)[]) => hits.includes(null) ? packNames : [...new Set(hits.filter(Boolean).flatMap(hit => hit!.route.pack === 'router' ? ['router', 'settings'] : hit!.route.pack))]
 const componentOf = (route: PageRoute) => loadedPack(route.pack)?.routes.find(r => r.path === route.path)?.Component
 
 function pathOfHref(href: string) {

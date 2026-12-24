@@ -5,7 +5,7 @@ const HEAD_BYTES = 256 * 1024
 const TAIL_BYTES = 768 * 1024
 const NO_INTERNET = /could not resolve|couldn't resolve|name resolution|name or service not known|nodename nor servname|getaddrinfo|ENOTFOUND|EAI_AGAIN|ENETUNREACH|network is unreachable|no such host|failed to lookup address|dial tcp|dns error|failed to establish a new connection/i
 
-const CLOSED = 'A command this check needs was not found where a build can look. If it is installed on this computer, open its folder to builds: add the repository again with --tools <folder>.'
+const CLOSED = 'A command this check needs was not found where a build can look. If an install puts it there, as npm ci does, add the repository again with --install "<command>". If it is installed on this computer, open its folder to builds with --tools <folder>.'
 
 function record() {
   const head = []
@@ -57,9 +57,14 @@ export function runCheck({ file, args, cwd, env }, { log, timeout, signal, clean
       kill()
       const note = timedOut ? `\nStopped after ${Math.round(timeout / 1000)} seconds, the longest a check may take.\n` : broken ? `Couldn't start the check: ${broken.message}\n` : ''
       const text = output.text()
-      writeFileSync(log, clean(text + note), { mode: 0o600 })
+      let unsaved = null
+      try {
+        writeFileSync(log, clean(text + note), { mode: 0o600 })
+      } catch (error) {
+        unsaved = error.code ?? error.name
+      }
       const status = broken ? 'not_run' : timedOut ? 'timed_out' : code === 0 ? 'passed' : 'failed'
-      ok({ status, exitCode: timedOut || broken ? null : code, durationMs: broken ? null : Math.round(performance.now() - began), needs: status === 'failed' && NO_INTERNET.test(text), ...((code === 126 || code === 127) && !timedOut && !broken && { reason: CLOSED }) })
+      ok({ status, exitCode: timedOut || broken ? null : code, durationMs: broken ? null : Math.round(performance.now() - began), needs: status === 'failed' && NO_INTERNET.test(text), unsaved, ...((code === 126 || code === 127) && !timedOut && !broken && { reason: CLOSED }) })
     })
   })
 }

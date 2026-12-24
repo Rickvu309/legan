@@ -80,8 +80,12 @@
   }
 
   function documentsOf(account) {
-    const saved = parsed(`${PREFIX}documents.${account}`)
-    return isData(saved) ? Object.entries(saved).map(([slot, value]) => ({ parts: ['documents', slot], value })) : []
+    const shared = `${PREFIX}documents.${account}`
+    return Object.keys(localStorage).filter(name => name === shared || name.startsWith(`${shared}.`)).flatMap(name => {
+      const saved = parsed(name)
+      const tab = name.slice(shared.length + 1)
+      return isData(saved) ? Object.entries(saved).map(([slot, value]) => ({ parts: ['documents', slot, ...(tab ? [tab] : [])], value })) : []
+    })
   }
 
   function changesOf(account, open) {
@@ -113,9 +117,10 @@
       }
       localStorage.removeItem(ownKey(account, a, b))
     } else if (store === 'documents') {
-      const saved = parsed(`${PREFIX}documents.${account}`)
+      const name = `${PREFIX}documents.${account}${b ? `.${b}` : ''}`
+      const saved = parsed(name)
       delete saved[a]
-      put(`${PREFIX}documents.${account}`, saved, !Object.keys(saved).length)
+      put(name, saved, !Object.keys(saved).length)
     } else {
       const name = `${PREFIX}changes.${account}.${a}`
       const saved = parsed(name)
@@ -194,7 +199,7 @@
       const other = mark.slice(LEFT.length)
       if (other === account || (await locksOf(other))?.length !== 0) continue
       const own = [PREFIX + other, `${PREFIX}documents.${other}`]
-      for (const name of Object.keys(localStorage)) if (own.includes(name) || [`${PREFIX}changes.${other}.`, `${PREFIX}one.${other}.`].some(prefix => name.startsWith(prefix))) localStorage.removeItem(name)
+      for (const name of Object.keys(localStorage)) if (own.includes(name) || [`${PREFIX}changes.${other}.`, `${PREFIX}documents.${other}.`, `${PREFIX}one.${other}.`].some(prefix => name.startsWith(prefix))) localStorage.removeItem(name)
     }
   }
 

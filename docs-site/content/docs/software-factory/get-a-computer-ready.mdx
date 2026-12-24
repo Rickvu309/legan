@@ -32,19 +32,35 @@ A **check** is a command Legan runs after every build. You can add up to ten, an
 ~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm run lint" --check "npm test"
 ```
 
-To change the checks, add the repository again with the full list. Checks you leave out are removed.
+To change the checks, add the repository again with the full list. If you give no check at all, they stay as they were.
 
 | Command | What it does |
 | --- | --- |
 | `~/.legan/bin/legan repo list` | Shows the repositories Legan may build in, and what is wrong with any it can't use |
 | `~/.legan/bin/legan repo remove .` | Stops Legan from building in this one. Nothing in the folder changes |
 
-### Checks that need the internet
+### Install the packages first
 
-Checks run without the internet. If one needs it, for example to download packages, allow it for that check only:
+Most checks need the packages of your repository. Give Legan the command that installs them:
 
 ```bash
-~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"
+~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"
+```
+
+Legan runs it with the internet, on the newest commit of your default branch, before the agent starts. The agent can then run your tests itself, and your checks find the same packages without the internet. If the command fails, the build ends with its output and no agent starts.
+
+A build that starts from the default branch may run the command. An attempt that builds on an earlier attempt's commit uses the packages that are already there and never runs it. If they are gone, the attempt goes on without them and says so.
+
+Only what Git ignores, such as `node_modules`, and what the command puts in the home folder are kept. A cache in the temp folder isn't.
+
+Adding the repository again keeps the command. To take it off, use `--install ""`.
+
+### Checks that need the internet
+
+Checks run without the internet. To download packages, use `--install`. If a check itself needs the internet, allow it for that check only:
+
+```bash
+~/.legan/bin/legan repo add . --check "npm test" --online-check "npm audit"
 ```
 
 ### Tools outside the usual places
@@ -116,7 +132,7 @@ In the Factory, **Settings**, **Computers** has a list called **Ready to build**
 | **Not signed in** or **Not found**, on **GitHub CLI** | You can build. Opening the pull request needs it |
 | **Not known**, or **Not known yet** | The computer hasn't reported this. It never stops a build |
 
-**Signed in**, on **GitHub CLI**, means `gh` holds a sign-in on that computer. Legan looks when it starts there and every 10 minutes. It never reads the sign-in itself.
+**Signed in**, on **GitHub CLI**, means `gh` holds a sign-in on that computer. Legan looks when it starts there, every 10 minutes, and when you select **Check again** in the fix. It never reads the sign-in itself.
 
 ## For delivery: GitHub's command line
 

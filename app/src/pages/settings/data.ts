@@ -56,7 +56,7 @@ export function fresh(state: AppState, info: { email?: string | null | undefined
         notifications: { draftReady: true, agentInput: true },
         workspace: { fiscalMonth: 'January', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, region: '' },
       }),
-      preferences: { ...state.settings.preferences, home: 'Work' },
+      preferences: { ...state.settings.preferences, home: 'Home' },
       billing: { ...state.settings.billing, plan: 'Free', renews: '', paymentMethod: 'No card on file', billingEmail: info.email || state.settings.billing.billingEmail },
     },
     people: state.people.map(p => ({ ...p, joined })),
@@ -64,7 +64,7 @@ export function fresh(state: AppState, info: { email?: string | null | undefined
     connections: !available('integrations') ? [] : state.connections.map(c => c.id === 'gmail' ? { ...c, status: 'available', account: info.email || c.account, reconnectedAt: null, draftRestored: false } : c.status === 'connected' ? { ...c, status: 'available' } : c),
     labelMeta,
     ...EMPTY,
-    sessions: available('sessions') ? state.sessions.slice(0, 1) : [],
+    sessions: available('localSessions') ? state.sessions.slice(0, 1) : [],
     computer: emptyComputer(), channels: noChannels(),
   }
 }

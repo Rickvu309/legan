@@ -17,11 +17,12 @@ export type ComputerRow = {
   proxy: MachineProxy | null
   github: MachineGitHub | null
   last_seen_at: Date | null
+  looked_at: Date | null
   runner_version: string | null
   paused_at: Date | null
 }
 
-export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, runner_version, paused_at'
+export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, paused_at'
 
 export function shownComputer(row: ComputerRow, now: Date): Shown {
   const seen = row.last_seen_at
@@ -30,6 +31,7 @@ export function shownComputer(row: ComputerRow, now: Date): Shown {
     os: row.os,
     ...freshness(seen, now),
     lastSeenAt: seen?.toISOString() ?? null,
+    lookedAt: row.looked_at?.toISOString() ?? null,
     pausedAt: row.paused_at?.toISOString() ?? null,
     agents: row.agents,
     repos: row.repos,
@@ -42,7 +44,7 @@ export function shownComputer(row: ComputerRow, now: Date): Shown {
 }
 
 const SHOWN: Record<keyof Shown, true> = {
-  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, pausedAt: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true,
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true,
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 

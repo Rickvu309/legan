@@ -1,0 +1,309 @@
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, userInfo } from 'node:os'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { quiet } from './agents.mjs'
+import { leganHere } from './command.mjs'
+import { alive } from './home.mjs'
+import { quietEnv } from './reach.mjs'
+import { hubStore } from './hub-store.mjs'
+import { UPDATE_EXIT, installed } from './update.mjs'
+
+const LABEL = 'app.legan.hub'
+const UNIT = 'legan-hub.service'
+const CLI = fileURLToPath(new URL('./cli.mjs', import.meta.url))
+const FOLDERS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
+const STOP_SECONDS = 45
+const STOP_MS = 35_000
+const AGAIN_MS = 5000
+const CLOCK_SLIP = 2
+const TICKS = 100
+const LINKED = join('runner', 'current', 'cli.mjs')
+
+const ps = pid => new Promise(ok => {
+  execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }, (error, stdout) => ok(error ? '' : stdout.trim()))
+})
+
+function bornOnLinux(pid) {
+  try {
+    const ticks = readFileSync(`/proc/${pid}/stat`, 'utf8').split(')').at(-1).trim().split(' ')[19]
+    const [, booted] = /^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'))
+    return Number(booted) + Number(ticks) / TICKS
+  } catch {
+    return null
+  }
+}
+
+export async function bornAt(pid) {
+  if (process.platform === 'linux') return bornOnLinux(pid)
+  const at = Date.parse(`${await ps(pid)} UTC`)
+  return Number.isNaN(at) ? null : at / 1000
+}
+
+export async function isStill({ pid, started } = {}) {
+  if (!Number.isInteger(pid) || pid <= 1 || !Number.isFinite(started) || !alive(pid)) return false
+  const born = await bornAt(pid)
+  return born !== null && Math.abs(born - started) <= CLOCK_SLIP
+}
+
+export async function endLeft(left, waitMs = STOP_MS) {
+  for (const one of left) {
+    if (one.pid === process.pid || !await isStill(one)) continue
+    try { process.kill(one.pid, 'SIGTERM') } catch {}
+    for (const end = Date.now() + waitMs; alive(one.pid) && Date.now() < end;) await sleep(50)
+    if (await isStill(one)) try { process.kill(one.pid, 'SIGKILL') } catch {}
+  }
+}
+
+const xml = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+const percent = text => text.replaceAll('%', '%%')
+const unitText = text => `"${percent(text.replaceAll('\\', '\\\\').replaceAll('"', '\\"'))}"`
+
+const unitWord = text => unitText(text).replaceAll('$', '$$$$')
+const plistText = text => `<string>${xml(text)}</string>`
+
+const plist = ({ command, env, home }) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+${command.map(part => `    ${plistText(part)}`).join('\n')}
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+${Object.entries(env).map(([name, value]) => `    <key>${name}</key><string>${xml(value)}</string>`).join('\n')}
+  </dict>
+  <key>WorkingDirectory</key><string>${xml(home)}</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key><false/>
+  </dict>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>ExitTimeOut</key><integer>${STOP_SECONDS}</integer>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>${xml(join(home, 'hub', 'errors.log'))}</string>
+</dict>
+</plist>
+`
+
+const unit = ({ command, env, home }) => `[Unit]
+Description=Legan hub
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=${command.map((part, index) => index ? unitWord(part) : unitText(part)).join(' ')}
+WorkingDirectory=${percent(home)}
+${Object.entries(env).map(([name, value]) => `Environment=${unitText(`${name}=${value}`)}`).join('\n')}
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=${STOP_SECONDS}
+
+[Install]
+WantedBy=default.target
+`
+
+function folderOf(command, env) {
+  const runs = path => { try { accessSync(path, constants.X_OK); return true } catch { return false } }
+  return (env.PATH ?? '').split(delimiter).filter(isAbsolute).find(folder => runs(join(folder, command)))
+}
+
+function serviceEnv(home, env) {
+  const own = folderOf('tailscale', env)
+  return {
+    PATH: [...new Set([...FOLDERS, ...(own ? [own] : [])])].join(delimiter),
+    LEGAN_HOME: home.home,
+    ...(env.LEGAN_TAILSCALE && { LEGAN_TAILSCALE: env.LEGAN_TAILSCALE }),
+  }
+}
+
+const detach = (command, { cwd, env }) => spawn(command[0], command.slice(1), { cwd, detached: true, stdio: 'ignore', env }).unref()
+
+function write(file, text) {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(`${file}.tmp`, text, { mode: 0o600 })
+  renameSync(`${file}.tmp`, file)
+}
+
+const linksOf = home => ({ node: join(home.home, 'node', 'bin', 'node'), linked: join(home.home, LINKED) })
+
+export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000 } = {}) {
+  const { node, linked } = linksOf(home)
+  const wanted = { command: [node, linked, 'hub', 'service'], env: serviceEnv(home, env), home: home.home }
+  const { uid } = userInfo()
+  const target = `gui/${uid}/${LABEL}`
+  const ask = (command, args) => run(command, args, undefined, (STOP_SECONDS + 15) * 1000)
+  const systemctl = async (...args) => !(await ask('systemctl', ['--user', ...args])).failed
+  const launchctl = async (...args) => !(await ask('launchctl', args)).failed
+
+  const launchd = {
+    file: join(userHome, 'Library', 'LaunchAgents', `${LABEL}.plist`),
+    text: plist(wanted),
+    names: plistText(linked),
+    loaded: async () => (await ask('launchctl', ['print', target])).stdout,
+    runs: () => launchctl('print', target),
+    async stop() {
+      await launchctl('bootout', target)
+      for (const end = Date.now() + (STOP_SECONDS + 5) * 1000; await this.runs() && Date.now() < end;) await sleep(tryMs / 2)
+    },
+    async forget() { rmSync(this.file, { force: true }) },
+    async start() {
+      await launchctl('enable', target)
+      for (let tries = 0; tries < 10; tries++) {
+        if (await launchctl('bootstrap', `gui/${uid}`, this.file)) return
+        await sleep(tryMs)
+      }
+      throw new Error('macOS didn’t accept the background service of the hub. Log out and back in, then turn on the hub again.')
+    },
+  }
+  const systemd = {
+    file: join(env.XDG_CONFIG_HOME || join(userHome, '.config'), 'systemd', 'user', UNIT),
+    text: unit(wanted),
+    names: unitWord(linked),
+    loaded: async () => (await ask('systemctl', ['--user', 'show', UNIT, '--property=ExecStart'])).stdout,
+    runs: async () => await systemctl('is-active', UNIT) && await systemctl('is-enabled', UNIT),
+    stop: () => systemctl('stop', UNIT),
+    async forget() {
+      await systemctl('disable', UNIT)
+      for (const file of [this.file, join(dirname(this.file), 'default.target.wants', UNIT)]) rmSync(file, { force: true })
+      await systemctl('daemon-reload')
+    },
+    async start() {
+      if (await systemctl('daemon-reload') && await systemctl('enable', UNIT) && await systemctl('restart', UNIT)) return
+      throw new Error(`systemd didn’t start the background service of the hub. To see why, run: systemctl --user status ${UNIT}`)
+    },
+  }
+  const mac = platform === 'darwin'
+  const manager = mac ? launchd : systemd
+
+  async function findKind() {
+    if (!installed(home)) return 'detached'
+    if (mac) return 'launchd'
+    return await systemctl('show-environment') ? 'systemd' : 'background'
+  }
+  let found = null
+  const kind = () => (found ??= findKind())
+  const written = () => existsSync(manager.file) ? readFileSync(manager.file, 'utf8') : null
+
+  async function owner() {
+    const text = written()
+    if (text?.includes(manager.names)) return 'this'
+    if (text?.includes(LINKED)) return 'another'
+    const loaded = await manager.loaded()
+    if ([' ', '\t'].some(gap => loaded.includes(`${gap}${linked}`))) return 'this'
+    if (loaded.includes(LINKED)) return 'another'
+    return text === null ? null : 'this'
+  }
+
+  async function canTurnOff() {
+    if (mac || written() === null || await owner() === 'another' || await systemctl('show-environment')) return
+    throw new Error(`The hub runs as a service of systemd, and this terminal can’t reach it, so nothing was changed. Run this, then try again: export XDG_RUNTIME_DIR=/run/user/${uid}\nIf this computer has no systemd any more, delete ${manager.file} and try again.`)
+  }
+
+  async function canTurnOn() {
+    if (await kind() !== 'detached' && await owner() === 'another') throw new Error('Another Legan on this login already has the hub service, so nothing was changed. One login can run one hub.')
+    await canTurnOff()
+  }
+
+  async function clear({ keep = false } = {}) {
+    if (await owner() === 'this') {
+      await manager.stop()
+      if (!keep) await manager.forget()
+    }
+    await endLeft([store.loop(), ...store.leftBehind()].filter(Boolean))
+  }
+
+  return {
+    canTurnOn,
+    canTurnOff,
+    async current() {
+      const name = await kind()
+      if (name === 'detached') return true
+      if (name === 'background') return isStill(store.loop() ?? undefined)
+      return written() === manager.text && manager.runs()
+    },
+    async start() {
+      await canTurnOn()
+      const name = await kind()
+      const managed = ['launchd', 'systemd'].includes(name)
+      await clear({ keep: managed })
+      if (managed) {
+        write(manager.file, manager.text)
+        return manager.start()
+      }
+      if (name === 'background') launch([node, linked, 'hub', 'background'], { cwd: home.home, env: { ...wanted.env, HOME: userHome } })
+      else launch([process.execPath, CLI, 'hub', 'service'], { cwd: home.home, env: { ...quietEnv(env), LEGAN_HOME: home.home, ...(env.LEGAN_TAILSCALE && { LEGAN_TAILSCALE: env.LEGAN_TAILSCALE }) } })
+    },
+    async remove() {
+      await canTurnOff()
+      await clear()
+    },
+    async lasts() {
+      const name = await kind()
+      const again = `turn on the hub again with: ${leganHere()} hub on`
+      if (name === 'detached') return `This copy of Legan isn’t installed, so the hub doesn’t come back by itself. After a restart of this computer, ${again}`
+      if (name === 'background' && written() === null) return `This Linux has no user service manager (systemd --user), so after a restart of this computer, ${again}`
+      if (name !== 'launchd') {
+        const { failed, stdout } = await run('loginctl', ['show-user', String(uid), '--property=Linger'])
+        if (!failed && /^Linger=no$/m.test(stdout)) return 'The hub starts when you log in to this computer and stops when you log out. To keep it on without you, run: loginctl enable-linger'
+        if (!failed && /^Linger=yes$/m.test(stdout)) return 'It starts by itself after a restart of this computer, and again if it ever stops by accident.'
+      }
+      return 'It starts by itself when you log in to this computer, and again if it ever stops by accident.'
+    },
+  }
+}
+
+export async function removeHub(home, options) {
+  const store = hubStore(home)
+  const had = existsSync(store.folder)
+  await hubServiceOf(home, store, options).remove()
+  for (const name of ['hub', 'hub.log', 'hub.log.1', 'hub-use.json']) rmSync(join(home.home, name), { recursive: true, force: true })
+  return had
+}
+
+export async function hubLoop({ home, store, log, againMs = AGAIN_MS }) {
+  await endLeft([store.loop()].filter(Boolean))
+  store.setLoop({ pid: process.pid, started: await bornAt(process.pid) })
+  const ending = new AbortController()
+  let child = null
+  const end = () => {
+    ending.abort()
+    child?.kill('SIGTERM')
+  }
+  process.once('SIGTERM', end)
+  process.once('SIGINT', end)
+  async function one() {
+    const [node, cli] = installed(home) ? [linksOf(home).node, linksOf(home).linked] : [process.execPath, CLI]
+    try {
+      child = spawn(node, [cli, 'hub', 'service'], { stdio: 'ignore', env: process.env })
+      const [code, signal] = await once(child, 'exit')
+      return code ?? signal
+    } catch (error) {
+      return error.code ?? error.name
+    } finally {
+      child = null
+    }
+  }
+  try {
+    while (!ending.signal.aborted) {
+      const why = await one()
+      if (why === 0 || ending.signal.aborted) break
+      if (why === UPDATE_EXIT) continue
+      log(`The hub ended (${typeof why === 'number' ? `exit ${why}` : why}). It starts again in ${againMs / 1000} seconds.`)
+      await sleep(againMs, null, { signal: ending.signal }).catch(() => {})
+    }
+  } finally {
+    process.off('SIGTERM', end)
+    process.off('SIGINT', end)
+    store.clearLoop()
+  }
+  return 0
+}

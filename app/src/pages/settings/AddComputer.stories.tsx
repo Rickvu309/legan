@@ -41,7 +41,7 @@ const NO_AGENT: Computer = { ...UBUNTU, agents: [] }
 const CLAUDE_SETUP = 'https://code.claude.com/docs/en/setup'
 const CODEX_SETUP = 'https://learn.chatgpt.com/docs/codex/cli'
 const UPDATES = 'This updates by itself once it’s installed.'
-const LEAD = 'Legan works through Claude Code or Codex on your computer. Install one and sign in, then run this command.'
+const LEAD = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command.'
 
 let codes = 0
 const code = (life = 600_000, fixed?: string) => {
@@ -90,7 +90,7 @@ function OnMac({ Story }: { Story: StoryFn }) {
 }
 const onMac: Decorator = Story => <OnMac Story={Story} />
 
-const computersPage = (computers: Computer[]) => page('/settings/agents/computer', { setup: () => update({ computers }) })
+const computersPage = (computers: Computer[]) => page('/router', { setup: () => update({ computers }) })
 
 function Opened({ Story, joining }: { Story: StoryFn; joining: Computer | undefined }) {
   useEffect(() => {
