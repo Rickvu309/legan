@@ -456,6 +456,7 @@ describe('reading files', () => {
       files: {
         put: platform.files.put,
         remove: platform.files.remove,
+        removeFolder: platform.files.removeFolder,
         open(key: string) {
           opens++
           return platform.files.open(key)

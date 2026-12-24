@@ -1,5 +1,6 @@
 {
   "fileCopyDays": 30,
   "databaseCopyDays": 30,
-  "databaseCopiesOnServer": 7
+  "databaseCopiesOnServer": 7,
+  "erasedAccountDays": 30
 }
