@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, AiSource, Computer, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
-import { accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, lastTarget, picked, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
+import type { AgentAccount, AiSource, Computer, Hub, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -197,4 +197,64 @@ test('a model never goes along to an address or away from one, and stays between
 
 test('an address the server doesn’t know is not listed', () => {
   assert.deepEqual(addressOptions(withAddress(null), 'studio'), [])
+})
+
+const HUB = 'claude/hub/desk'
+const hub = (more: Partial<Hub> = {}): Hub => ({ id: 'desk', machine: 'desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [], callers: [{ join: 'j1', machine: 'studio', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }], ...more })
+const withHub = (at: ReturnType<typeof block> | typeof FINE | null, signIns: AgentAccount[] = [account('a-studio', 'studio')], signIn: ReturnType<typeof block> | typeof FINE = FINE, one = hub()) => facts({
+  computers: [{ id: 'studio', ...FINE, accounts: { ...Object.fromEntries(signIns.map(one => [one.id, signIn])), ...(at && { [HUB]: at }) } }, { id: 'desk', ...block('repo_missing', 'computer'), accounts: {} }],
+  accounts: { ...Object.fromEntries(signIns.map(one => [one.id, signIn])), ...(at && { [HUB]: at }) },
+}, { accounts: [...signIns, ...hubAccounts([one], [studio, desk])], hubs: [one] })
+
+test('a hub is one more account in the list, by its own name, and builds with the program’s default model', () => {
+  const options = accountOptions(withHub(FINE), 'studio')
+  assert.deepEqual(options.map(one => [one.account.id, accountName(one.account), one.computer?.id]), [['a-studio', 'Claude Code Max', 'studio'], [HUB, 'Claude Code, through the hub on Workstation', 'studio']])
+  assert.deepEqual(modelOptions(options[1]!), [{ value: null, name: 'Claude Code default' }])
+  const state = readTarget(withHub(FINE), REPO, choose('studio', HUB))
+  assert.deepEqual([state.blocked, state.sends, state.account?.account.id], [null, null, HUB])
+})
+
+test('a hub that can’t be used blocks the build with the reason and the way out', () => {
+  const blocked = (at: Parameters<typeof withHub>[0], choice = choose('studio', HUB)) => readTarget(withHub(at), REPO, choice).blocked!
+  const off = blocked(block('hub_off', 'account'))
+  assert.deepEqual([off.reason, off.says, off.fix.command], ['hub_off', 'The hub on Workstation doesn’t answer.', '~/.legan/bin/legan hub on'])
+  const left = blocked(block('hub_left', 'account'))
+  assert.deepEqual([left.reason, left.says, left.fix.action?.does], ['hub_left', 'Studio Mac doesn’t use the hub on Workstation now.', 'choose_account'])
+  const empty = blocked(null)
+  assert.deepEqual([empty.reason, empty.says, empty.fix.action?.does], ['hub_no_account', 'The hub on Workstation has no account for Claude Code.', 'choose_account'])
+  assert.deepEqual(blocked(block('hub_no_account', 'account')), empty)
+  assert.equal(blocked(block('agent_missing', 'account')).says, 'Claude Code isn’t installed on Studio Mac.')
+  assert.equal(accountOptions(withHub(null), null).find(one => one.account.id === HUB)?.blocked?.reason, 'hub_no_account')
+})
+
+test('a hub the server doesn’t list has no account, isn’t used by the chosen computer, or isn’t used at all', () => {
+  const said = (one: Hub, machine: string | null) => {
+    const { blocked } = accountOptions(withHub(null, undefined, FINE, one), machine).find(option => option.account.id === HUB)!
+    return [blocked?.reason, blocked?.says, blocked?.fix.text]
+  }
+  const nobody = hub({ callers: hub().callers.map(caller => ({ ...caller, state: 'refused' as const })) })
+  const empty = ['hub_no_account', 'The hub on Workstation has no account for Claude Code.', 'Turn on or add one on the hub’s computer, or choose another account.']
+  assert.deepEqual([said(hub(), 'studio'), said(hub(), null)], [empty, empty])
+  assert.deepEqual(said(nobody, 'studio'), ['hub_left', 'Studio Mac doesn’t use the hub on Workstation now.', 'Connect Studio Mac to the hub in Router, or choose another account.'])
+  assert.deepEqual(said(nobody, null), ['hub_unused', 'No computer uses the hub on Workstation now.', 'Connect a computer to the hub in Router, or choose another account.'])
+})
+
+test('a hub that exists moves nobody’s builds, and one that the rule or the person chose stays', () => {
+  const expired = block('account_expired', 'account')
+  assert.deepEqual(usualChoice(withHub(FINE), REPO, null), choose('studio', 'a-studio'))
+  assert.deepEqual(usualChoice(withHub(FINE, undefined, expired), REPO, null), choose('studio', 'a-studio'))
+  assert.equal(usualChoice(withHub(FINE, []), REPO, null).account, null)
+  const ruled = withHub(FINE)
+  ruled.answer!.usual = choose('studio', HUB)
+  assert.deepEqual(usualTarget(ruled, REPO, null), choose('studio', HUB))
+  assert.deepEqual(usualChoice(withHub(FINE), REPO, choose('studio', HUB)), choose('studio', HUB))
+})
+
+test('a model never goes along to a hub or away from one, and a hub builds with the program’s default', () => {
+  const model = (before: string, after: string) => picked(withHub(FINE), REPO, { machine: 'studio', account: before, model: 'opus' }, { account: after }).model
+  assert.deepEqual([model('a-studio', HUB), model(HUB, 'a-studio')], [null, null])
+})
+
+test('a hub that was removed is an account that is gone', () => {
+  assert.equal(reason(facts({}), choose('studio', HUB)), 'account_removed')
 })

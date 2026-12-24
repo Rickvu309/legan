@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { Hub } from '../../../../../shared/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
@@ -383,16 +384,20 @@ export const LostSaysWhy: Story = {
   },
 }
 
-const THROUGH_HUB = { ...attempt(1, 'failed').target, account: 'claude/hub/desk', accountLabel: 'the hub on Desktop' }
+const THROUGH_HUB = { ...attempt(1, 'failed').target, account: 'claude/hub/desk', accountLabel: 'the hub on Workstation' }
+
+const HUB: Hub = { id: 'desk', machine: 'desk', on: false, address: '100.64.0.9:47820', version: null, accounts: [], callers: [{ join: 'join-studio', machine: 'studio', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
 
 export const HubEnded: Story = {
-  ...scene({ stage: 'failed', attempts: [attempt(1, 'failed', { target: THROUGH_HUB, reason: 'hub_off', error: 'The hub on Desktop can’t be reached.' })], steps: { 'run-1': { run: { choice: { kind: 'build', source: 'claude/hub/desk', label: 'the hub on Desktop', reason: 'your_setting', computer: 'has_repository' } } } } }),
+  ...scene({ stage: 'failed', hubs: [HUB], attempts: [attempt(1, 'failed', { target: THROUGH_HUB, reason: 'hub_off', error: 'The hub on Workstation can’t be reached.' })], steps: { 'run-1': { run: { choice: { kind: 'build', source: 'claude/hub/desk', label: 'the hub on Workstation', reason: 'your_setting', computer: 'has_repository' } } } } }),
   name: 'A build that lost its hub says what to do',
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(await one.findByText('Lost contact with the hub on Desktop')).toBeVisible()
+    await expect(await one.findByText('Lost contact with the hub on Workstation')).toBeVisible()
     await expect(one.getByText('Check that its computer is awake and the hub is on, then build again. Anything it had written is kept on Studio Mac.')).toBeVisible()
-    await expect(await one.findByText(/^Claude Code, through the hub on Desktop, on Studio Mac\./)).toBeVisible()
+    await expect(await one.findByText(/^Claude Code, through the hub on Workstation, on Studio Mac\./)).toBeVisible()
+    const next = await side(canvasElement)
+    await expect(await next.findByText('The hub on Workstation doesn’t answer.')).toBeVisible()
   },
 }
 

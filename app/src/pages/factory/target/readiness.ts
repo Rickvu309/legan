@@ -1,5 +1,6 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
+import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { addRepository } from '../../../lib/agent/fixes.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
@@ -41,6 +42,10 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   account_windows: (_, home) => [`${home} runs Windows`, 'Choose another'],
   agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
+  hub_off: () => ['Its hub doesn’t answer', 'How to fix'],
+  hub_left: () => ['The computer doesn’t use this hub', 'How to fix'],
+  hub_no_account: () => ['The hub has no account for this', 'How to fix'],
+  hub_unused: () => ['No computer uses this hub', 'How to fix'],
   proxy_off: (_, home) => [`${home} doesn’t share it`, 'Share it'],
 }
 
@@ -56,6 +61,7 @@ const fixOf = ({ reason, says, fix: { text, command, action } }: Blocked, verb: 
 }
 
 const REPOSITORY: ReadonlySet<TargetReason> = new Set(['repo_missing', 'repo_problem', 'repo_unclean', 'repo_unsupported'])
+const HUB: ReadonlySet<TargetReason> = new Set(['hub_left', 'hub_no_account', 'hub_unused'])
 const SANDBOX: ReadonlySet<TargetReason> = new Set(['sandbox_unavailable', 'account_sandbox'])
 
 function computerRow({ facts, choice, state: { computer } }: Asked): ReadyRow {
@@ -89,9 +95,11 @@ function accountRow(asked: Asked): ReadyRow {
   const home = account?.computer
   if (!blocked && computer?.blocked && account?.account.state === 'unknown') return row('account', 'waiting', `Waiting for ${home?.name}`)
   if (!blocked && account?.address) return row('account', 'good', account.address.name)
+  const hub = isHubSource(account?.account.source) ? account.account.label : null
+  if (hub && (!blocked || SANDBOX.has(blocked.reason))) return row('account', 'good', `${agent}, through ${hub}`)
   if (!blocked || SANDBOX.has(blocked.reason)) return row('account', 'good', `${agent} signed in${home && home.id !== computer?.computer.id ? ` on ${home.name}` : ''}`)
   const [value, verb] = ON_ACCOUNT[blocked.reason]?.(agent, home?.name ?? 'Its computer') ?? [blocked.short, 'How to fix']
-  return row('account', 'fix', value, blocked.reason === 'account_removed' ? { verb, does: 'choose_account' } : fixOf(blocked, verb, account?.account.machine ?? null))
+  return row('account', 'fix', value, blocked.reason === 'account_removed' ? { verb, does: 'choose_account' } : HUB.has(blocked.reason) ? { verb, text: `${blocked.says} ${blocked.fix.text}`, machine: choice.machine } : fixOf(blocked, verb, account?.account.machine ?? null))
 }
 
 function repositoryRow({ repository, state: { computer } }: Asked, held: MachineRepository | undefined): ReadyRow {

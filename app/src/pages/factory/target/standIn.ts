@@ -1,4 +1,5 @@
-import type { AgentAccount, AiSource, CheckTry, Computer, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AiSource, CheckTry, Computer, Hub, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { hubSource } from '../../../lib/hubs/hubs.ts'
 import { getState, uid, update } from '../../../lib/store.ts'
 import { refusal } from '../demoStore.ts'
 import { nowISO } from '../kit/clock.ts'
@@ -26,9 +27,15 @@ function accountIs(account: AgentAccount, home: Computer): WorkAvailability {
 const addressesAt = (addresses: readonly AiSource[], machine: string | null) =>
   Object.fromEntries(addresses.map(({ id, machine: home, state }) => [id, state === 'ready' && (machine === null || machine === home) ? FINE : no(state === 'key_refused' ? 'source_refused' : 'source_missing', 'account')]))
 
+const hubsFor = (hubs: readonly Hub[], user: (machine: string) => boolean) => Object.fromEntries(hubs.filter(hub => hub.callers.some(caller => caller.state === 'joined')).map(hub => {
+  const joined = hub.callers.some(caller => caller.state === 'joined' && user(caller.machine))
+  return [hubSource('claude', hub.machine), !joined ? no('hub_left', 'account') : hub.on ? FINE : no('hub_off', 'account')]
+}))
+
 async function answer(repository: string | null): Promise<WorkTargets> {
   const { computers, accounts: agentAccounts } = fleet()
   const addresses = getState().aiSources ?? []
+  const hubs = getState().hubs ?? []
   const homes = agentAccounts.flatMap(account => {
     const home = computers.find(c => c.id === account.machine)
     return home ? [{ account, home }] : []
@@ -44,10 +51,10 @@ async function answer(repository: string | null): Promise<WorkTargets> {
         accounts: { ...Object.fromEntries(homes.map(({ account, home }) => {
           const alone = accountIs(account, home)
           return [account.id, !alone.block && home.id !== computer.id && !home.proxy ? no('proxy_off', 'account') : alone]
-        })), ...addressesAt(addresses, computer.id) },
+        })), ...addressesAt(addresses, computer.id), ...hubsFor(hubs, machine => machine === computer.id) },
       }
     }),
-    accounts: { ...Object.fromEntries(homes.map(({ account, home }) => [account.id, accountIs(account, home)])), ...addressesAt(addresses, null) },
+    accounts: { ...Object.fromEntries(homes.map(({ account, home }) => [account.id, accountIs(account, home)])), ...addressesAt(addresses, null), ...hubsFor(hubs, machine => computers.some(c => c.id === machine)) },
   }
 }
 

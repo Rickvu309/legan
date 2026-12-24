@@ -66,6 +66,7 @@ export function failureOf(attempt: Attempt): Failure | null {
   if (state !== 'failed' && state !== 'lost') return null
   const names = {
     computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), folder: repository.split('/').at(-1) || repository,
+    hub: (isHubSource(target.account) && target.accountLabel) || 'the hub',
   }
   const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' || reason === 'change_holds_key' ? target.accountMachine : target.machine
   const unknown = { title: UNKNOWN, text: error?.trim() || 'Legan has no reason for it. Build again.', about }

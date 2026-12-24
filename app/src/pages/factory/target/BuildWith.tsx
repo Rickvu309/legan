@@ -4,6 +4,7 @@ import { Button, Icon, Menu, ModelLogo, PropertySection, usePopover } from '../.
 import { isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
 import { CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
+import { capital, isHubSource } from '../../../lib/hubs/hubs.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
 import { STAYS, accountName, accountOptions, addressOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption, type FixAction } from './target.ts'
@@ -76,9 +77,12 @@ function MenuRow({ label, icon, value, placeholder, blocked, fixed, many, items,
   )
 }
 
+const hubRow = (label: string): string => capital(label.replace(/^the /, ''))
+
 function accountPlace({ state: { computer, account } }: Target): string | null {
   if (!account) return null
   if (account.address) return account.address.name
+  if (isHubSource(account.account.source)) return hubRow(account.account.label)
   const name = accountName(account.account)
   return account.computer && account.computer.id !== computer?.computer.id ? `${name} on ${account.computer.name}` : name
 }
@@ -116,7 +120,7 @@ export function BuildWith({ target, fixed = false }: { target: Target; fixed?: b
 
 export function BuiltWith({ target: { machineName, account, accountLabel, accountMachine, accountMachineName, machine, agent, model } }: { target: WorkTarget }) {
   const known = useFleet().accounts.find(one => one.id === account)
-  const name = known ? accountName(known) : isAddress(account) ? `${AGENTS[agent].label}, ${accountLabel}` : AGENTS[agent].label
+  const name = isHubSource(account) ? hubRow(accountLabel) : known ? accountName(known) : isAddress(account) ? `${AGENTS[agent].label}, ${accountLabel}` : AGENTS[agent].label
   return (
     <PropertySection title="Built with">
       <PropertyRow icon="computer" label="Computer">{machineName}</PropertyRow>

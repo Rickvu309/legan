@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AiSource, Computer, MachineRepository, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, Hub, MachineRepository, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, DesignSystemProvider, OverlayHost } from '../../../design-system/index.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { BuildWith, TargetNote } from './BuildWith.tsx'
@@ -30,6 +30,8 @@ const THERE = account('a-desk', 'desk')
 const CODEX = account('a-codex', 'desk', { agent: 'codex', plan: 'Plus', state: 'expired' })
 
 const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'studio', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
+const THROUGH = 'claude/hub/desk'
+const HUB: Hub = { id: 'desk', machine: 'desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [], callers: [{ join: 'join-studio', machine: 'studio', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
 
 type Scene = {
   computers: Computer[]
@@ -41,6 +43,7 @@ type Scene = {
   fixed?: boolean
   width?: number
   last?: WorkOrder['target']
+  hub?: Hub
 }
 
 const scene = { fail: false }
@@ -75,7 +78,7 @@ function Stage({ scene: next }: { scene: Scene }) {
     }
     scene.fail = next.fail ?? false
     reset()
-    update({ computers: next.computers, agentAccounts: next.accounts, aiSources: next.addresses ?? [], workOrders: [next.order, ...(next.last ? [{ ...order(next.last), id: 'order-0', key: 'WO-0' }] : [])] })
+    update({ computers: next.computers, agentAccounts: next.accounts, aiSources: next.addresses ?? [], hubs: next.hub ? [next.hub] : [], workOrders: [next.order, ...(next.last ? [{ ...order(next.last), id: 'order-0', key: 'WO-0' }] : [])] })
     setReady(true)
     return () => { standIn.answer = before; reset() }
   }, [next])
@@ -233,6 +236,41 @@ export const Running: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('Claude Code Max on Workstation')).toBeVisible()
     await expect(c.queryByRole('button', { name: /Computer/ })).toBeNull()
+  },
+}
+
+export const ThroughAHub: Story = {
+  name: 'A hub is chosen like an account',
+  args: { scene: { ...both, order: order(chosen), hub: HUB } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(c.getByText('Claude Code Max')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /Account/ }))
+    const menu = within(await screen.findByRole('menu', { name: 'Account' }))
+    await userEvent.click(menu.getByText('Claude Code, through the hub on Workstation'))
+    await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: THROUGH, model: null }), { timeout: 5000 })
+    await expect(await c.findByText('Hub on Workstation')).toBeVisible()
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+  },
+}
+
+export const HubOff: Story = {
+  name: 'The chosen hub is off',
+  args: { scene: { ...both, order: order({ ...chosen, account: THROUGH }), hub: { ...HUB, on: false } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('The hub on Workstation doesn’t answer.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Copy ~/.legan/bin/legan hub on' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    const account = c.getByRole('button', { name: /Account/ })
+    await userEvent.hover(account)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Hub on Workstation'))
+    await userEvent.unhover(account)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    for (let i = 0; i < 9 && document.activeElement !== account; i++) await userEvent.tab()
+    await expect(account).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Hub on Workstation'))
   },
 }
 
