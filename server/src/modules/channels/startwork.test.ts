@@ -654,3 +654,53 @@ for (const how of ['is deleted before Legan reads it', 'could not be read']) tes
   assert.equal((await c.settle()).filter(text => ASKS.test(text)).length, 1)
   assert.deepEqual(await c.work(), [])
 })
+
+const LETTERS: Record<string, Record<string, unknown>[]> = {
+  'one forward': [{}],
+  'two forwards': [{}, {}],
+  'an album of forwards': ['f1', 'f2'].map(file_id => ({ media_group_id: 'letters', document: { file_id, file_unique_id: file_id, file_name: `${file_id}.txt`, file_size: 10 } })),
+}
+
+for (const [what, letters] of Object.entries(LETTERS)) for (const gone of ['never', 'later', 'at once']) {
+  test(`${what} and a comment: ${gone === 'never' ? 'both become work together' : `it waits for the person’s words when the comment is deleted ${gone}`}`, async t => {
+    const c = await talking(t)
+    await c.asked('Write a memo')
+    await c.settle()
+    const [memo] = await c.work()
+    assert.ok(memo)
+    await c.handle.recordSent(c.accountId, { channel: 'telegram', workItemId: 'ISS-1', botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9001 })
+    c.platform.clock.advance(60_000)
+    await c.write('Make it follow these', { reply_to_message: { message_id: 9001, from: { id: 1, is_bot: true } } })
+    const remove = async () => {
+      const said = (await c.entries()).find(entry => entry.text === 'Make it follow these')
+      assert.ok((await c.app.request(`/api/bot/entries/${said?.id}`, { method: 'DELETE', headers: c.headers })).ok)
+    }
+    for (const more of letters) await c.write('Their words', { ...THEIRS, ...more })
+    if (gone === 'at once') {
+      assert.equal(await c.handle.processNext(), true)
+      const add = c.records.addActivity
+      c.records.addActivity = async (...args) => {
+        c.records.addActivity = add
+        const added = await add(...args)
+        await remove()
+        return added
+      }
+    }
+    const early = (await c.settle()).filter(text => ASKS.test(text))
+    if (gone === 'later') await remove()
+    await c.computer.finish(memo, 'Done.')
+    const asks = [...early, ...(await c.settle()).filter(text => ASKS.test(text))]
+    const runs = await c.work()
+    if (gone === 'never') {
+      assert.deepEqual(asks, [])
+      assert.equal(runs.length, 1)
+      assert.match(runs[0]?.prompt ?? '', /Make it follow these/)
+      assert.match(runs[0]?.prompt ?? '', /Their words/)
+    } else {
+      assert.deepEqual(runs, [])
+      assert.equal(asks.length, 1)
+      assert.doesNotMatch((await c.settle()).join('\n'), ASKS)
+      assert.deepEqual(await c.work(), [])
+    }
+  })
+}

@@ -3,7 +3,7 @@ import type { MachineChange, MachineRef, MachinesHandle } from '../machines/inde
 import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
-import { lookAtQuiet } from './late.ts'
+import { keepForwardsAlone, lookAtQuiet } from './late.ts'
 import { inputPaths } from './text.ts'
 
 export const NEXT_TOPIC = 'channels.next'
@@ -25,7 +25,7 @@ export const isStep = (requestId: string | null): boolean => requestId?.startsWi
 
 export type Attached = { fileId: string; name: string; path: string }
 
-export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean }
+export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean; alone?: boolean }
 
 export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
@@ -93,6 +93,9 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
   async function take(accountId: AccountId, workItemId: string): Promise<Step | null> {
     return db.tx(async tx => {
       const { rows } = await tx.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for update", [accountId, workItemId])
+      const alone = await keepForwardsAlone(tx, accountId, workItemId)
+      if (alone.size) await lookAtQuiet(platform, tx, accountId)
+      for (const row of rows.filter(one => alone.has(one.id))) Object.assign(row, { wordless: true, step: null })
       const open = rows.find(row => row.step)?.step ?? null
       const members: Member[] = []
       for (const row of open ? rows.filter(r => r.step === open) : rows) {
@@ -200,7 +203,10 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
       return { run, busy: false, blockedBy: null }
     }
     const step = await take(accountId, workItemId)
-    if (!step) return NOT_STARTED
+    if (!step) {
+      const { rowCount } = await db.query('select 1 from channels_inbound where id = $1 and wordless', [inboundId])
+      return rowCount ? { ...NOT_STARTED, alone: true } : NOT_STARTED
+    }
     const started = await begin(accountId, workItemId, step)
     return step.members.some(m => m.id === inboundId) ? started : { run: null, busy: true, blockedBy: started.run?.id ?? started.blockedBy }
   }
