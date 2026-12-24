@@ -40,7 +40,7 @@ export const PRODUCTS = [
     "home": "/factory",
     "oldAddresses": [],
     "stage": "Beta",
-    "note": null,
+    "note": "Building is by invitation for now.",
     "parts": []
   },
   {
