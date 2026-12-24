@@ -9,7 +9,7 @@ import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
-import { createButtons, type ShowChoice } from './buttons.ts'
+import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { APP, answer, byRef, card, holdBack, join, place, readAround, readNewer, readPage, record, sent, shownAt, UNKNOWN_PLACE, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { exportRoute } from './exporting.ts'
@@ -23,12 +23,13 @@ import { searchRoute } from './searching.ts'
 import { createSteps, proposed, type TakeWork } from './steps.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
+import { createUndo, type UndoWork } from './undo.ts'
 import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
 import { createVoice, type Speak, type Voice } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; forget: Forget; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; showChoice: ShowChoice }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; undoWork: UndoWork; forget: Forget; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; showChoice: ShowChoice }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -36,7 +37,7 @@ export type BotHandle = {
   record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string>
   join(tx: Queryable, accountId: AccountId, key: string, more: { text: string | null; files: EntryFile[]; refs: string[]; origin: 'own' | 'outside'; at: Date }): Promise<void>
   card(tx: Queryable, accountId: AccountId, card: NewCard): Promise<{ id: string; version: number }>
-  place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void>
+  place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void>
   sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void>
   holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
@@ -90,6 +91,7 @@ export const bot: Module<BotHandle> = {
     const live = createLive(platform, signedIn, answering)
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.forget ?? null, accountId => parts.needs.zone(accountId))
     const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, showChoice: () => parts.showChoice ?? null, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, speak: () => parts.speak ?? null })
+    const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
     const commands = createCommands({ ...outside, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
@@ -120,7 +122,7 @@ export const bot: Module<BotHandle> = {
       holdBack,
       answer,
       byRef,
-      press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, notices.act),
+      press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, async (_, entryId, step) => (step === 'undo' ? (await undo.press(accountId, entryId)) ?? SAID.gone : notices.act(accountId, entryId, step))),
       connect(more) {
         Object.assign(parts, more)
       },
@@ -161,6 +163,7 @@ export const bot: Module<BotHandle> = {
         exportRoute(app, platform, signedIn.requireAccount, accountId => parts.needs.zone(accountId))
         searchRoute(app, db, signedIn.requireAccount)
         notices.routes(app)
+        undo.routes(app)
         stops.routes(app)
         app.get('/bot/stream', live.stream)
         app.get('/bot/state', async ctx => {

@@ -22,7 +22,7 @@ export type MessageButton = { label: string } & ({ data: string } | { url: strin
 
 export type TelegramApi = {
   sendMessage(chatId: number, text: string, replyTo: number | null, buttons?: readonly MessageButton[]): Promise<number>
-  sendBlocks(chatId: number, blocks: readonly RichBlock[], replyTo: number | null): Promise<number>
+  sendBlocks(chatId: number, blocks: readonly RichBlock[], replyTo: number | null, buttons?: readonly MessageButton[]): Promise<number>
   editMessage(chatId: number, messageId: number, text: string | null, buttons?: readonly MessageButton[]): Promise<void>
   answerPress(pressId: string, text: string): Promise<void>
   sendTyping(chatId: number): Promise<void>
@@ -73,8 +73,8 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
     async sendMessage(chatId, text, replyTo, buttons = []) {
       return messageId(await call('sendMessage', JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...reply(replyTo), ...keyboard(buttons) }), { 'content-type': 'application/json' }))
     },
-    async sendBlocks(chatId, blocks, replyTo) {
-      return messageId(await call('sendRichMessage', JSON.stringify({ chat_id: chatId, rich_message: { blocks, skip_entity_detection: true }, ...reply(replyTo) }), { 'content-type': 'application/json' }))
+    async sendBlocks(chatId, blocks, replyTo, buttons = []) {
+      return messageId(await call('sendRichMessage', JSON.stringify({ chat_id: chatId, rich_message: { blocks, skip_entity_detection: true }, ...reply(replyTo), ...keyboard(buttons) }), { 'content-type': 'application/json' }))
     },
     async editMessage(chatId, sentId, text, buttons = []) {
       const where = { chat_id: chatId, message_id: sentId, ...keyboard(buttons) }

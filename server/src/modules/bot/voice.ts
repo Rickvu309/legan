@@ -7,7 +7,7 @@ import { firstWords } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; open?: string | null }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null }
 
 export type About = { subject: string; kind: Kind | null }
 
@@ -23,7 +23,7 @@ export function createVoice(platform: Platform, speak: () => Speak | null, stops
   outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; notice?: About }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, notice } }) => {
     if (unasked && !config.bot.notices) return keepInApp(db, accountId, key, clock.now())
     const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; refs: string[] | null; quoted: string[]; asks: boolean }>(
-      `select e.channel, e.text, e.origin, b.refs, jsonb_typeof(e.content->'answers') = 'array' as asks,
+      `select e.channel, e.text, e.origin, b.refs, (jsonb_typeof(e.content->'answers') = 'array' or e.content ? 'undo') as asks,
          array(select a.text from bot_entries a where a.account_id = e.account_id and e.content->'replies' ? a.id and a.text is not null order by a.at, a.seq) as quoted
        from bot_entries e left join bot_entries b on b.id = e.belongs_to
        where e.account_id = $1 and e.key = $2`,

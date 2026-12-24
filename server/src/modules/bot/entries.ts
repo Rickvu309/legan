@@ -9,7 +9,7 @@ export type Origin = 'own' | 'outside' | 'legan'
 
 export type EntryFile = { name: string; fileId?: string }
 
-export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; items?: string[] }
+export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; items?: string[]; undo?: true }
 
 export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
 
@@ -214,7 +214,7 @@ export async function card(tx: Queryable, accountId: AccountId, entry: NewCard):
   return row
 }
 
-export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void> {
+export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void> {
   await tx.query('update bot_entries set item_id = $3 where account_id = $1 and key = any($2)', [accountId, keys, itemId])
 }
 

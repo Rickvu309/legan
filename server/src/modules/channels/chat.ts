@@ -11,6 +11,7 @@ import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { isStep, type Steps } from './steps.ts'
 import { INBOUND_NOTIFY } from './store.ts'
+import { createUndo } from './undo.ts'
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
 
@@ -83,6 +84,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   conversation.connect({
     stopWork,
     takeWork,
+    undoWork: createUndo({ clock, conversation, channels, records, work }),
     forget: createForget(platform),
     async typing(accountId, channel) {
       await channels.of(channel).adapter.typing(accountId)
@@ -99,7 +101,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         email: { name: 'Email', chats: false, connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: config.channels.taskEmailFrom !== null },
       }
     },
-    async speak({ accountId, key, channel, text, origin, replyTo, answer, itemId = null, notice, buttons, open }) {
+    async speak({ accountId, key, channel, text, origin, replyTo, answer, itemId = null, notice, buttons, again, open }) {
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
       if (!address) {
@@ -107,7 +109,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         return
       }
       const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
-      const result = await sender.send(key, { accountId, workItemId: itemId, channel, address }, { text: open && !adapter.chats ? withLink(text, open) : text, files: [], ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }, origin)
+      const result = await sender.send(key, { accountId, workItemId: itemId, channel, address }, { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }, origin)
       log.info('channels.said', { key, result, accountId })
     },
   })

@@ -880,6 +880,7 @@ export type Store = {
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (runId: RunId) => boolean): Promise<RunView[]>
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stopTurn(accountId: AccountId, turn: string): Promise<void>
@@ -1604,6 +1605,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await stopRow(tx, row)
       return view(row)
     })
+  }
+
+  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (runId: RunId) => boolean): Promise<RunView[]> {
+    if (!runIds.length) return []
+    const { rows } = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) and turn is null order by n for update`, [accountId, runIds])
+    const going = rows.filter(row => LIVE.includes(row.state) || row.state === 'lost')
+    for (const row of going) if (stops(row.id)) await stopRow(tx, row)
+    return going.map(view)
   }
 
   async function placeTurn(accountId: AccountId): Promise<{ waits: TurnWait; chosen: null } | { waits: null; chosen: Choice | null }> {
@@ -2404,6 +2413,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     holdRunning,
     unfinished,
     stop,
+    stopTogether,
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,
     stopTurn,

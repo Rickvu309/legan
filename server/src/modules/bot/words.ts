@@ -14,6 +14,10 @@ export const short = (text: string, chars: number): string => (text.length > cha
 
 export const safeTitle = (title: string): string => short(oneLine(withoutAddresses(oneLine(title), () => false, '[link]')), TITLE_CHARS)
 
+export type Item = { id: string | null; title: string }
+
+export const lineOf = (item: Item): string => (item.id === null ? `“${safeTitle(item.title)}”` : `${item.id} ${safeTitle(item.title)}`.trim())
+
 export const folded = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
 
 export const firstWords = (text: string | null): string => short(oneLine(text ?? ''), 80)
