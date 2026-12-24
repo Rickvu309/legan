@@ -11,14 +11,16 @@ export const PRODUCTS = [
     "name": "Task",
     "icon": "checkCircle",
     "line": "Track issues, projects and documents.",
-    "address": "https://task.legan.app",
-    "nextAddress": "https://office.legan.app",
+    "address": "https://office.legan.app",
     "open": true,
     "pages": "*",
     "home": "",
     "drafts": "*",
-    "oldAddresses": [],
+    "oldAddresses": [
+      "https://task.legan.app"
+    ],
     "stage": "Beta",
+    "nextAddress": null,
     "note": null,
     "parts": []
   },

@@ -33,7 +33,7 @@ export const RelatedControls: Story = {
   render: () => (
     <Stack gap={4}>
       <Field label="Workspace URL" description="Use lowercase letters and numbers.">
-        <PrefixInput prefix="task.legan.app/" defaultValue="minh" />
+        <PrefixInput prefix="office.legan.app/" defaultValue="minh" />
       </Field>
       <Field label="About"><Textarea bordered rows={3} placeholder="Describe your workspace" /></Field>
     </Stack>

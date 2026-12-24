@@ -3,21 +3,21 @@ feature factory on
 note With the move on Ann signs in at the task app's address
 move on
 go /issues
-url {task}/login
+url {office}/login
 mail-later
 sign-in-here ann@verify-legan.test
-url {task}/
+url {office}/
 drawn
 note The split: that sign-in counts nowhere, and a page of an app leads to the one sign-in page
 move split
 go /issues
-url {site}/login?app=task
+url {site}/login?app=office
 find textbox Email address
 note Going back counts it again at once, with no new sign-in
 move on
-address task
+address office
 go /issues
-url {task}/
+url {office}/
 drawn
 note The day of the switch: four old tabs of the task app, and each one asks for the sign-in when it is loaded again
 tab B
@@ -32,31 +32,31 @@ drawn
 move split
 tab A
 reload
-url {site}/login?app=task
+url {site}/login?app=office
 tab B
 reload
-url {site}/login?app=task
+url {site}/login?app=office
 tab C
 reload
-url {site}/login?app=task
+url {site}/login?app=office
 tab D
 reload
-url {site}/login?app=task
+url {site}/login?app=office
 find textbox Email address
 note One sign-in, in one tab, and every tab opens signed in; a tab that was loaded again keeps its page
 mail-later
 sign-in-here ann@verify-legan.test
-url {task}/
+url {office}/
 find button ~Workspace menu
 tab A
-url {task}/
+url {office}/
 url /issues
 find button ~Workspace menu
 tab B
-url {task}/
+url {office}/
 find button ~Workspace menu
 tab C
-url {task}/
+url {office}/
 find button ~Workspace menu
 note A split after another move asks again, at the Factory too
 tab A
@@ -76,24 +76,24 @@ url {factory}/
 url /factory
 drawn
 note The task app opens already signed in
-address task
+address office
 go /issues
-url {task}/
+url {office}/
 url /issues
 drawn
 shot signed-in-at-every-address
 note Logging out of one app ends the sign-in everywhere
-address task
+address office
 go /issues
 drawn
 click button ~Workspace menu
 click menuitem ~Log out
 url {site}/login
 find textbox Email address
-signed-out task
+signed-out office
 signed-out site
 go /issues
-url {site}/login?app=task
+url {site}/login?app=office
 address factory
 go /factory
 url {site}/login?app=factory

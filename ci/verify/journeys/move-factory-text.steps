@@ -40,15 +40,15 @@ move on
 move split
 session-expires
 open {link}
-url {site}/login?app=task
+url {site}/login?app=office
 mail-later
 sign-in-here
-url {task}/
+url {office}/
 drawn
 value textbox Leave a comment… = Ask the roaster on Monday
 unsent site has Ask the owner how many cups are enough
 unsent site has no Ask the roaster on Monday
-unsent task has no Ask the owner how many cups are enough
+unsent office has no Ask the owner how many cups are enough
 note The Factory is opened later: its comment is in its box, and nowhere else
 address factory
 go /requirement/REQ-1
@@ -62,7 +62,7 @@ unsent site has no Ask the owner how many cups are enough
 shot the-factory-has-its-comment
 note With the split off again the text goes back to the one app there is
 move on
-address task
+address office
 go /requirement/REQ-1
 drawn
 click button Comments

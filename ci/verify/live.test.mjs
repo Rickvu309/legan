@@ -217,7 +217,7 @@ test('the launcher runs the site check only from main', async () => {
 })
 
 const APPS = [
-  { key: 'task', name: 'Task', main: true, link: '/previous-release/issues?from=old-link', address: 'https://task.legan.app', old: [] },
+  { key: 'task', name: 'Task', main: true, link: '/previous-release/issues?from=old-link', address: 'https://office.legan.app', old: [] },
   { key: 'factory', name: 'Factory', main: false, link: '/previous-release/factory?from=old-link', address: 'https://factory.legan.app', old: [] },
   { key: 'room', name: 'Room', main: false, link: '/previous-release/room?from=old-link', address: 'https://room.legan.app', old: [] },
 ]
@@ -249,7 +249,7 @@ test('the workflow takes any app of the list by name, and the launcher offers th
 
 test('the signed-in link is opened at legan.app and must land at the address people use, and in the split at every app', () => {
   const at = move => signedLinkSteps({ site: 'https://legan.app', apps: APPS, move, slug: WORKSPACE_SLUG })
-  assert.deepEqual(at('on'), ['open /legancicheck/issues?from=old-link', 'url https://task.legan.app/legancicheck/issues', 'drawn'])
+  assert.deepEqual(at('on'), ['open /legancicheck/issues?from=old-link', 'url https://office.legan.app/legancicheck/issues', 'drawn'])
   assert.equal(at('back')[1], 'url https://legan.app/legancicheck/issues')
   assert.equal(parseSteps(at('on')).length, 3)
   const opens = app => [`open /legancicheck/${app.key}`, `url ${app.address}/legancicheck/${app.key}`, 'drawn']
