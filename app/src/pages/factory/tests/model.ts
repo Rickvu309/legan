@@ -73,8 +73,31 @@ export const resultIn = (results: Results, run: string, testCase: string): TestR
   return latest && latest.status !== 'untested' ? latest : null
 }
 
-export function lastOf(results: Results, testCase: string): TestResult | null {
-  return results.case(testCase).find(one => resultIn(results, one.run, testCase)?.id === one.id) ?? null
+export const archivedIn = (runs: readonly Pick<TestRun, 'id' | 'archivedAt'>[]): ReadonlySet<string> => new Set(runs.filter(one => one.archivedAt).map(one => one.id))
+
+export function lastOf(results: Results, testCase: string, archived: ReadonlySet<string>): TestResult | null {
+  return results.case(testCase).find(one => !archived.has(one.run) && resultIn(results, one.run, testCase)?.id === one.id) ?? null
+}
+
+export type Last = { result: TestResult | null; changed: boolean }
+
+export const asRecorded = (result: TestResult | null): Last => ({ result, changed: false })
+
+export type LastOf = (testCase: TestCase) => Last
+
+export const countsAs = ({ result, changed }: Last): TestStatus => changed ? 'untested' : result?.status ?? 'untested'
+
+export const criterionNow = ({ requirement, criterion }: Pick<TestCase, 'requirement' | 'criterion'>, requirements: readonly Pick<Requirement, 'id' | 'criteria'>[]): string | null =>
+  requirements.find(one => one.id === requirement)?.criteria.find(one => one.id === criterion)?.text ?? null
+
+export const criterionChanged = ({ tested }: Pick<TestResult, 'tested'>, now: string | null): boolean => tested.criterion !== undefined && tested.criterion !== now
+
+export const standingsOf = (results: Results, runs: readonly TestRun[], requirements: readonly Pick<Requirement, 'id' | 'criteria'>[]): LastOf => {
+  const archived = archivedIn(runs)
+  return testCase => {
+    const result = lastOf(results, testCase.id, archived)
+    return { result, changed: result?.status === 'passed' && (changedSince(result, testCase) || criterionChanged(result, criterionNow(testCase, requirements))) }
+  }
 }
 
 export const countsOf = (run: TestRun, results: Results): Counts => {
@@ -120,14 +143,14 @@ export function nextToTest(run: TestRun, results: Results, orders: Orders, after
   return untested ?? ahead.find(id => readyAgain(resultIn(results, run.id, id), orders)) ?? null
 }
 
-export type Coverage = { state: 'none' | TestStatus; cases: { testCase: TestCase; last: TestResult | null }[] }
+export type Coverage = { state: 'none' | TestStatus; cases: { testCase: TestCase; last: Last }[] }
 
 const WORST: readonly TestStatus[] = ['failed', 'blocked', 'untested', 'skipped']
 
-export function coverageOf(criterion: string, requirement: Pick<Requirement, 'id'>, cases: readonly TestCase[], results: Results): Coverage {
-  const checking = cases.filter(one => one.requirement === requirement.id && one.criterion === criterion).map(testCase => ({ testCase, last: lastOf(results, testCase.id) }))
+export function coverageOf(criterion: string, requirement: Pick<Requirement, 'id'>, cases: readonly TestCase[], lastOf: LastOf): Coverage {
+  const checking = cases.filter(one => one.requirement === requirement.id && one.criterion === criterion).map(testCase => ({ testCase, last: lastOf(testCase) }))
   if (!checking.length) return { state: 'none', cases: [] }
-  const found = checking.map(one => one.last?.status ?? 'untested')
+  const found = checking.map(one => countsAs(one.last))
   return { state: WORST.find(status => found.includes(status)) ?? 'passed', cases: checking }
 }
 

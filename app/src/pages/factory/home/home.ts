@@ -11,7 +11,7 @@ import { onGitHub } from '../kit/repository.ts'
 import { ALL_STAGES, factsOf } from '../kit/stages.ts'
 import { reviewPath } from '../review/paths.ts'
 import { joinItems } from '../feedback/model.ts'
-import { casesIn, isUnfixed, keptAt, lastOf, readyAgain, resultIn, resultsOf } from '../tests/model.ts'
+import { archivedIn, casesIn, isUnfixed, keptAt, lastOf, readyAgain, resultIn, resultsOf } from '../tests/model.ts'
 
 export type HomeFacts = {
   project: string
@@ -135,8 +135,9 @@ const waitingProposals = (facts: HomeFacts): HomeRow[] => facts.proposals.filter
 function failedTests({ testCases, testResults, every }: HomeFacts): HomeRow[] {
   const results = resultsOf(testResults)
   const orders = byId(every.orders)
+  const archived = archivedIn(every.testRuns)
   const failed = testCases.flatMap(({ id }) => {
-    const last = lastOf(results, id)
+    const last = lastOf(results, id, archived)
     return last?.status === 'failed' && isUnfixed(last, orders) ? [last] : []
   })
   return every.testRuns.flatMap((run): HomeRow[] => {

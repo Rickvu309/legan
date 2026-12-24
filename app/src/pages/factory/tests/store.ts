@@ -7,8 +7,8 @@ import { navigate } from '../../../lib/router.ts'
 import { getState, uid, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { useRecords } from '../kit/useEdits.ts'
-import { casesIn, latestIds, readyAgain, resultIn, resultsOf, type Orders, type Results } from './model.ts'
+import { useEvery, useRecords } from '../kit/useEdits.ts'
+import { casesIn, criterionNow, latestIds, readyAgain, resultIn, resultsOf, standingsOf, type LastOf, type Orders, type Results } from './model.ts'
 import { useChanges } from '../kit/change.ts'
 import { nowISO } from '../kit/clock.ts'
 import { testResults, unsent, useTestResults } from './sending.ts'
@@ -16,6 +16,13 @@ import { testResults, unsent, useTestResults } from './sending.ts'
 const NONE: never[] = []
 
 export const useResults = (): Results => resultsOf(useTestResults())
+
+export function useLast(project: string): LastOf {
+  const results = useResults()
+  const runs = useEvery('testRuns', project)
+  const requirements = useEvery('requirements', project)
+  return useMemo(() => standingsOf(results, runs, requirements), [results, runs, requirements])
+}
 
 export function useOrders(): Orders {
   const orders = useStore(s => s.workOrders) ?? NONE
@@ -40,10 +47,9 @@ export function useReadyAgain(project: string): number {
 export type Outcome = { status: TestStatus; step?: string | null; note?: string; files?: TestFile[] }
 
 export function recordResult(run: TestRun, testCase: TestCase, { status, step = null, note = '', files = [] }: Outcome): TestResult {
-  const requirement = getState().requirements?.find(one => one.id === testCase.requirement)
   const result: TestResult = {
     id: uid('tsr'), project: run.project, run: run.id, case: testCase.id, status, step, note: note.trim(), files,
-    tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps, criterion: requirement?.criteria.find(one => one.id === testCase.criterion)?.text ?? null },
+    tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps, criterion: criterionNow(testCase, getState().requirements ?? NONE) },
     after: latestIds(testResults().filter(one => one.case === testCase.id)), recordedAt: nowISO(),
   }
   unsent.add(result)
