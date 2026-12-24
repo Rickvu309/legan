@@ -146,10 +146,12 @@ Run `node ci/ops.mjs rollback --to <commit>`. Rollbacks fail closed if a destruc
 
 ## 4. Back up and restore
 
-Railway Hobby has no automatic backups. A timer on the build computer copies the files and the database into `~/legan-backups` every day, readable only by its owner. Run `node ci/ops.mjs backup check` before every release: it prints the age of the newest copy of each and fails when one is missing or older than two days. Nothing else tells you about a missed copy.
+Railway Hobby has no automatic backups. A timer on the build computer copies the files and the database into `~/legan-backups` every day, readable only by its owner. Run `node ci/ops.mjs backup check` before every release: it prints the age of the newest copy of each and fails when one is missing or older than two days. It also names every copy on this computer that is older than 30 days, and fails. It deletes nothing, and it doesn't look at the database volume. Nothing else tells you about a missed copy.
 
 - A copy gets its final name only when every file or the whole dump matches its hash. A failed one keeps `.partial` or `.mismatch` in its name, never counts as the newest, and goes after 7 days.
-- Each run first deletes every copy older than 30 days, also when the new copy then fails. The database volume keeps the newest 7 dumps, none older than 30 days. While no run happens at all, nothing is deleted.
+- The privacy page promises that no copy is older than 30 days (`site/src/copy-days.json`). Each run first deletes every copy older than 25 days, also when the new copy then fails. The five days between leave room for four missed runs in a row.
+- The database volume keeps the newest 7 dumps. Only the daily database run deletes there, by the same 25 days.
+- While the build computer is off, nothing is deleted, here or on the database volume. After five missed runs in a row a copy can get older than 30 days. A missed run starts by itself when the computer is back; run `node ci/ops.mjs backup check` then.
 - Raw mail (`channels/email/`) is not copied. What a mail became is in the database and the account's files.
 - By hand: `node ci/ops.mjs backup db`, `node ci/ops.mjs backup files`, `node ci/ops.mjs backup check <files folder>` (every hash of one copy) and `node ci/ops.mjs drill`.
 
@@ -161,7 +163,7 @@ The units are in `ci/ops/timer/`. They run from a checkout of their own, so no o
 2. In `~/legan-ops`: `railway link --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production`. The computer must be signed in to Railway.
 3. Tell the timer where `node` 24 and `railway` are: `mkdir -p ~/.config/legan && echo "PATH=$(dirname "$(command -v node)"):$(dirname "$(command -v railway)"):/usr/bin:/bin" > ~/.config/legan/backup.env`. Run it in a shell where `command -v` finds both.
 4. `mkdir -p ~/.config/systemd/user && cp ~/legan-ops/ci/ops/timer/legan-backup@.* ~/.config/systemd/user/ && systemctl --user daemon-reload`
-5. Dry run, before any timer is on: `systemctl --user start legan-backup@db.service && systemctl --user start legan-backup@files.service`, then `node ci/ops.mjs backup check`. The first run deletes local copies older than 30 days.
+5. Dry run, before any timer is on: `systemctl --user start legan-backup@db.service && systemctl --user start legan-backup@files.service`, then `node ci/ops.mjs backup check`. The first run deletes copies older than 25 days.
 6. Turn it on: `systemctl --user enable --now legan-backup@db.timer legan-backup@files.timer`. The timers run only while the computer is on; `loginctl enable-linger` keeps them running after a logout. A missed run starts when the computer is back.
 
 See that it ran: `systemctl --user list-timers 'legan-backup@*'` and `journalctl --user -u 'legan-backup@*' --since yesterday`. The log holds counts, sizes and hashes, no names of files.
