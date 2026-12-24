@@ -14,6 +14,7 @@ import { blueprintSection } from '../kit/fields.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { RecordNotFound, RefRow, Section } from '../kit/RecordPage.tsx'
+import { stageIs } from '../kit/stages.ts'
 import { recordSaved, useEdits, useEvery, useRecords, type Edits } from '../kit/useEdits.ts'
 import { useApprove } from './approve.ts'
 import { eventsOf } from './events.ts'
@@ -27,7 +28,6 @@ export function BlueprintPage({ params, query }: { params: Record<string, string
 }
 
 const NONE: never[] = []
-const OVER = new Set(['delivered', 'canceled'])
 
 function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked: number | null; isNew: boolean }) {
   const edits = useEdits('blueprints', saved)
@@ -44,7 +44,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   const { approving, approve } = useApprove(blueprint, () => Promise.all([edits.saved(), ...state.linked.map(one => recordSaved('requirements', one.id))]), newWorkOrder)
   const orders = orderStep((relations.find(group => group.label === 'Work orders')?.rows ?? []).flatMap(({ key: order, group }) => (group ? [{ key: order, group }] : [])))
   const blocked = project ? state.blocked : 'Its project was deleted.'
-  const using = workOrders.filter(o => o.pins?.blueprint.revision === approved?.revision && !OVER.has(o.stage)).length
+  const using = workOrders.filter(o => o.pins?.blueprint.revision === approved?.revision && !stageIs(o.stage, 'over')).length
   const seeRevisions = blueprint.revision ? () => openRevisions(blueprint) : null
   const [only] = state.moved
   const seeChanges = () => (!state.textChanged && state.moved.length === 1 && only?.record ? openRevisions(only.record, { against: only.revision! }) : openRevisions(blueprint))

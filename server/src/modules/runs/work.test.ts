@@ -342,13 +342,13 @@ test('a delivery needs no ready agent and no grant, keeps its pull request as re
   const s = await bench()
   s.runs.workGrants({ issue: async () => assert.fail('a delivery asked for a grant'), end: async () => {} })
   const pullRequest = { url: 'https://github.com/acme/app/pull/7', number: 7, title: 'Add the job', branch: 'legan/wo-1-attempt-1', head: HEAD, state: 'open', seenAt: '2026-12-22T10:00:00.000Z' }
-  for (const [i, reported] of [pullRequest, { ...pullRequest, url: 'javascript:alert(1)' }].entries()) {
+  for (const [i, reported] of [pullRequest, { ...pullRequest, url: 'javascript:alert(1)' }, { ...pullRequest, lost: false }, { ...pullRequest, lost: true }].entries()) {
     const run = await s.start({ ...work(s.laptop.machineId, 1, { work: deliver, requestId: `deliver-${i}`, message: 'Deliver attempt 1' }), prompt: null })
     const spec = only(await s.claim(s.laptop.token, [], []))
     assert.deepEqual(spec.work, deliver)
     await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: reported }])
     const after = await s.runs.get(s.accountId, run.id)
-    assert.deepEqual([after?.state, after?.pullRequest], i ? ['failed', null] : ['done', pullRequest])
+    assert.deepEqual([after?.state, after?.pullRequest], i === 1 || i === 2 ? ['failed', null] : ['done', reported])
   }
   const inbox = (await s.records.snapshot(s.accountId)).records.filter(r => r.collection === 'inbox')
   assert.deepEqual(inbox, [])
