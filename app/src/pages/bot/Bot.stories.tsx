@@ -255,13 +255,19 @@ export const AsksFirstOpen: Story = {
 }
 
 export const DeleteMessage: Story = {
-  ...show(() => scripted({ entries: day() })),
+  ...show(() => {
+    const entries = day()
+    return { ...scripted({ entries }), remove: id => Promise.resolve([id, entries.at(-1)!.id]) }
+  }),
   play: async ({ canvasElement }) => {
     await ready(canvasElement, day().length)
-    await userEvent.click(within(canvasElement).getAllByRole('button', { name: /^Message actions/ }).at(-1)!)
+    await userEvent.click(within(canvasElement).getAllByRole('button', { name: /^Message actions/ }).at(-2)!)
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete message' }))
-    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Delete message?' })).getByRole('button', { name: 'Delete message' }))
-    await ready(canvasElement, day().length - 1)
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete message?' })
+    await expect(dialog).toHaveTextContent('My replies to it and anything I remembered from it are deleted too.')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete message' }))
+    await ready(canvasElement, day().length - 2)
+    await expect(within(canvasElement).queryByText('No, but the studio includes coffee with the room.')).toBeNull()
   },
 }
 

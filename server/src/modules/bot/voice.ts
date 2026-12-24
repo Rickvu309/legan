@@ -8,7 +8,7 @@ export type Spoken = { accountId: AccountId; key: string; channel: string; text:
 
 export type Speak = (spoken: Spoken) => Promise<void>
 
-type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; items?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; question?: { reason: string; answers: Choice[] | null; expiresAt: Date } }
+type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; question?: { reason: string; answers: Choice[] | null; expiresAt: Date } }
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
 
@@ -30,11 +30,11 @@ export function createVoice(platform: Platform, speak: () => Speak | null): Voic
   })
 
   return {
-    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], items, origin = 'legan', ownOnly = false, question, markdown = false }) {
+    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', ownOnly = false, question, markdown = false }) {
       const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now() }
       const id = question
-        ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(items && { items }) }, expiresAt: question.expiresAt })
-        : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(items && { items }) } })
+        ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(quotes.length > 0 && { quotes }), ...(items && { items }) }, expiresAt: question.expiresAt })
+        : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(quotes.length > 0 && { quotes }), ...(items && { items }) } })
       if (channel === APP) await tx.query('update bot_entries set sent_at = at where id = $1 and sent_at is null', [id])
       else await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }) })
       return id

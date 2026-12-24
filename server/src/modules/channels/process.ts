@@ -15,7 +15,7 @@ export const REPEAT_WINDOW_MS: number = 10 * 60_000
 
 export type Joined = 'reply' | 'newest'
 
-export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; quiet?: boolean; came?: Array<'thread' | 'file'>; notes: string[] }
+export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; quiet?: boolean; came?: Array<'thread' | 'file'> }
 
 type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
 
@@ -129,7 +129,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
 
   async function repeatOf(claim: InboundClaim, m: Message, addressed: string | null): Promise<string | null> {
     const fingerprint = fingerprintOf(m, addressed)
-    await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1', [claim.id, m.from, fingerprint])
+    await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1 and text_deleted_at is null', [claim.id, m.from, fingerprint])
     const { rows } = await db.query<{ work_item_id: string }>(
       `select work_item_id from channels_inbound
        where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true'
@@ -143,13 +143,17 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     return latest?.state === 'waiting_input' ? null : first
   }
 
-  async function finishRepeat(claim: InboundClaim, itemId: string) {
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: false, created: false, repeat: true, notes: [] }
+  async function finish(claim: InboundClaim, notice: Notice, notes: string[]): Promise<void> {
     await db.tx(async tx => {
-      await tx.query('update channels_inbound set outcome = $2 where id = $1', [claim.id, JSON.stringify(notice)])
+      await tx.query("update channels_inbound set outcome = $2::jsonb || case when text_deleted_at is null then jsonb_build_object('notes', $3::jsonb) else '{}' end where id = $1", [claim.id, JSON.stringify(notice), JSON.stringify(notes)])
       await platform.outbox.add(tx, NOTICE_TOPIC, claim.id, notice)
     })
-    if (!(await queue.finishInbound(claim, itemId))) log.warn('channels.claim_lost', { inboundId: claim.id })
+    if (!(await queue.finishInbound(claim, notice.workItemId))) log.warn('channels.claim_lost', { inboundId: claim.id })
+  }
+
+  async function finishRepeat(claim: InboundClaim, itemId: string) {
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: false, created: false, repeat: true }
+    await finish(claim, notice, [])
     log.info('channels.repeat', { inboundId: claim.id, workItemId: itemId, accountId: claim.accountId })
   }
 
@@ -194,12 +198,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const attached = await storeAttachments(claim, m)
     const { itemId, joined, instead, created, bare, quiet } = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, () => place(claim, m, continued, attached))
     const { run, busy, blockedBy } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, ...(bare && { bare, quiet, came: cameAs(m) }), notes }
-    await db.tx(async tx => {
-      await tx.query('update channels_inbound set outcome = $2 where id = $1', [claim.id, JSON.stringify(notice)])
-      await platform.outbox.add(tx, NOTICE_TOPIC, claim.id, notice)
-    })
-    if (!(await queue.finishInbound(claim, itemId))) log.warn('channels.claim_lost', { inboundId: claim.id })
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, ...(bare && { bare, quiet, came: cameAs(m) }) }
+    await finish(claim, notice, notes)
     log.info('channels.processed', { inboundId: claim.id, workItemId: itemId, created, busy, runId: run?.id ?? null, accountId: claim.accountId })
   }
 }
