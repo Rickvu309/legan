@@ -25,8 +25,7 @@ const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', ps1: 'text/plain; char
 const SERVES = {
   site: { home: landing, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: siteFile },
   moved: { home: movedHome, login: move, logout, kept, app: move, workspace: move, file: siteFile },
-  task: { home: appHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: taskFile },
-  factory: { home: appHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: taskFile },
+  app: { home: appHome, login, logout, kept, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
   hub: { home: landing, login, logout, kept, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
   waiting: { home: move, login: move, logout: move, kept: (...asked) => (asked[3].linked ? kept : move)(...asked), app: move, workspace: move, file: move },
 }
@@ -48,7 +47,7 @@ export default {
     const at = addressOf(url, env)
     const kind = pageKind(url.pathname)
     const page = await SERVES[at.serves][kind](request, env, url, at, kind)
-    return ['task', 'factory'].includes(at.serves) ? withHeaders(page, { 'x-robots-tag': 'noindex' }) : page
+    return at.serves === 'app' ? withHeaders(page, { 'x-robots-tag': 'noindex' }) : page
   },
 
   async email(message, env) {
@@ -129,12 +128,12 @@ function moveTo(origin, url, kind, end = '') {
 const leaveLogin = (url, path) => redirect(url, path.includes('#') ? path : path + '#')
 
 function move(request, env, url, at, kind) {
-  return moveTo(at.other, url, kind)
+  return moveTo((kind === 'workspace' && elsewhere(at, url.origin, url.pathname)) || at.other, url, kind)
 }
 
 function atItsAddress(serve) {
   return (request, env, url, at, kind) => {
-    if (at.app === 'factory' && isWorkspaceRoot(url.pathname)) return redirect(url, homeOf(at, url.pathname.split('/')[1]) + url.search)
+    if (at.home && isWorkspaceRoot(url.pathname)) return redirect(url, homeOf(at, url.pathname.split('/')[1]) + url.search)
     const origin = elsewhere(at, url.origin, url.pathname)
     if (origin) return moveTo(origin, url, kind)
     if (at.app && !hasSession(request)) return redirect(url, withNext('/login', nextIn(url.pathname + url.search, url.origin)))
@@ -155,7 +154,7 @@ function siteFile(request, env) {
   return env.ASSETS.fetch(request)
 }
 
-async function taskFile(request, env, url) {
+async function appFile(request, env, url) {
   if (isTaskFile(url.pathname)) return siteFile(request, env)
   return withHeaders(await env.ASSETS.fetch(new URL('/404', url)), {}, 404)
 }

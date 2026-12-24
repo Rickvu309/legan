@@ -1,0 +1,126 @@
+import { createHash, randomBytes } from 'node:crypto'
+import type { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { z } from 'zod'
+import { answerTools, HttpError, tool, ToolRefused, type AccountId, type Env, type Platform, type Queryable, type Tool, type Tx } from '../../platform/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
+import { mark } from './marks.ts'
+import type { Reader, Shown } from './reading.ts'
+import { clockTime, folded, tokens } from './words.ts'
+
+const PATH = '/bot/tools'
+const MAX_REQUEST_BYTES = 64 * 1024
+const MESSAGES = { rows: 40, tokens: 1000, before: 80, after: 240 } as const
+
+const words = z.string().max(200)
+const workId = z.string().trim().min(1).max(128)
+
+type Turn = { id: string; account_id: AccountId; hash: string; zone: string | null }
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the answer that used them has ended.')
+
+function partAround(text: string, wanted: readonly string[]): string {
+  const letters = [...text.normalize('NFC')]
+  const plain = letters.map(letter => folded(letter).slice(0, 1) || ' ').join('')
+  const score = (place: number) => wanted.filter(word => plain.slice(Math.max(0, place - MESSAGES.before), place + MESSAGES.after).includes(word)).length
+  let at = 0
+  let best = 0
+  for (const word of wanted) {
+    for (let place = plain.indexOf(word), tries = 0; place >= 0 && tries < 50; place = plain.indexOf(word, place + 1), tries++) {
+      if (score(place) >= best) [at, best] = [place, score(place)]
+    }
+  }
+  const from = Math.max(0, at - MESSAGES.before)
+  const to = at + MESSAGES.after
+  return `${from > 0 ? '…' : ''}${letters.slice(from, to).join('')}${to < letters.length ? '…' : ''}`
+}
+
+export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'account_id' | 'zone'>, asked: string, now: Date): Promise<Shown> {
+  const wanted = folded(asked).split(/\s+/).filter(Boolean)
+  if (!wanted.length) throw new ToolRefused('Say which words to look for.')
+  const { rows } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string }>(
+    `select author, at, text from bot_entries e
+     where account_id = $1 and folded is not null
+       and not exists (select 1 from unnest($2::text[]) as word where strpos(e.folded, word) = 0)
+       and not exists (select 1 from bot_turn_entries t where t.entry_id = e.id and t.turn_id = $3)
+     order by at desc, seq desc limit $4`,
+    [turn.account_id, wanted, turn.id, MESSAGES.rows],
+  )
+  const kept: string[] = []
+  let left: number = MESSAGES.tokens - 60
+  for (const row of rows) {
+    const said = `${row.author === 'person' ? 'Person' : 'You'}, ${clockTime(row.at, now, turn.zone)}: ${partAround(row.text, wanted)}`
+    left -= tokens(said) + 1
+    if (left < 0) break
+    kept.push(said)
+  }
+  return { outside: false, text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
+}
+
+export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, reader: Reader): { routes(app: Hono<Env>): void } {
+  async function shown(turn: Turn, reading: Promise<Shown>): Promise<string> {
+    const { text, outside } = await reading
+    await db.tx(async (tx: Tx) => {
+      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3 where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside])
+      if (!rowCount) throw closed()
+      await tx.query('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at', [turn.account_id, clock.now()])
+    })
+    return text
+  }
+
+  const toolsOf = (turn: Turn): Tool[] => [
+    tool('find_work', 'Find the person’s work by words in its title or id: items, documents, decks and projects, newest first. Empty words list the newest work.', {
+      reads: true,
+      input: z.strictObject({ words }),
+      use: given => shown(turn, reader.find(turn.account_id, given.words)),
+    }),
+    tool('read_work', 'Read one item with its comments, one document or deck, or one project. Give file as well to read a file named there. Long texts come in parts.', {
+      reads: true,
+      input: z.strictObject({ id: workId.describe('The id that find_work gave, for example ISS-1.'), file: workId.optional().describe('The id of a file that read_work named in this work.'), from: z.number().int().min(0).default(0).describe('Where to go on in a long text.') }),
+      use: ({ id, file = null, from }) => shown(turn, reader.read(turn.account_id, id, { file, from }).then(read => {
+        if (!read) throw new ToolRefused(`${file ?? id} is not here. Use find_work to see what is.`)
+        return read
+      })),
+    }),
+    tool('find_messages', 'Find earlier messages of this conversation that have all these words, with or without accents.', {
+      reads: true,
+      input: z.strictObject({ words }),
+      use: given => shown(turn, findMessages(db, turn, given.words, clock.now())),
+    }),
+  ]
+
+  runs.chatTools(async (tx, run) => {
+    const token = `bot_${randomBytes(32).toString('base64url')}`
+    const { rowCount } = await tx.query(
+      `update bot_turns set tools_hash = $3 where id = $1 and account_id = $2 and state = 'running'
+         and not exists (select 1 from bot_people p where p.account_id = $2 and not p.may_read)`,
+      [run.sessionId, run.accountId, sha256(token)],
+    )
+    return rowCount ? { path: `/api${PATH}`, token, allow: ['find_work', 'read_work', 'find_messages'].map(name => `mcp__legan__${name}`) } : null
+  })
+
+  async function turnOf(authorization: string | undefined): Promise<Turn> {
+    const token = /^Bearer (bot_[\w-]{43})$/.exec(authorization ?? '')?.[1]
+    const { rows } = token ? await db.query<Turn>(
+      `select t.id, t.account_id, t.tools_hash as hash, t.now->>'zone' as zone from bot_turns t left join bot_people p on p.account_id = t.account_id
+       where t.tools_hash = $1 and t.state = 'running' and coalesce(p.may_read, true)`,
+      [sha256(token)],
+    ) : { rows: [] }
+    if (!rows[0]) throw closed()
+    return rows[0]
+  }
+
+  return {
+    routes(app) {
+      app.all(PATH, bodyLimit({ maxSize: MAX_REQUEST_BYTES, onError: () => { throw new HttpError(413, 'too_large', 'This request is too large.') } }), async c => {
+        if (c.req.header('origin') !== undefined || c.req.header('cookie') !== undefined) throw closed()
+        const turn = await turnOf(c.req.header('authorization'))
+        if (c.req.method !== 'POST') return c.body(null, 405)
+        const reply = await answerTools(await c.req.text(), toolsOf(turn))
+        c.header('cache-control', 'no-store')
+        return reply ? c.json(reply) : c.body(null, 202)
+      })
+    },
+  }
+}

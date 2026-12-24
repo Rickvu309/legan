@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { FACTORY_PAGES } from '../src/lib/places/places.ts'
 import { readPackRoutes, readPageRoutes, routePreloads, specificity } from './page-routes.mjs'
 
 const APP = fileURLToPath(new URL('..', import.meta.url))
@@ -54,6 +54,7 @@ test('a page entry written in TypeScript is read the same way, through satisfies
 })
 
 test('the Factory’s list of first segments is exactly the routes in the Factory’s frame', () => {
+  const FACTORY_PAGES = new Set(JSON.parse(readFileSync(APP + '../server/src/platform/products.json', 'utf8')).products.find(product => product.key === 'factory').pages)
   const first = route => route.path.split('/')[1]
   const routes = readPageRoutes(APP)
   assert.deepEqual([...new Set(routes.filter(route => route.layout === 'factory').map(first))].sort(), [...FACTORY_PAGES].sort())

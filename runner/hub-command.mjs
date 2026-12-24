@@ -240,12 +240,12 @@ export async function hubCommand(home, argv, print, options = {}) {
       print(`The hub is already on, at http://${live.address}. ${await service.lasts()}`)
       return 0
     }
-    if (!config?.token) return no('This computer is not connected to Legan yet, so it can’t be a hub. Copy a command from Legan (Settings, Computers) and run it, then turn on the hub.')
+    if (!config?.token) return no('This computer is not connected to Legan yet, so it can’t be a hub. Copy a command from Legan (Router) and run it, then turn on the hub.')
     let answer
     try {
       answer = await (options.api ?? createApi(config)).me()
     } catch (error) {
-      if (error instanceof Revoked) return no('Legan no longer accepts this computer, so the hub stays off. Copy a fresh command from Legan (Settings, Computers) and run it, then turn on the hub.')
+      if (error instanceof Revoked) return no('Legan no longer accepts this computer, so the hub stays off. Copy a fresh command from Legan (Router) and run it, then turn on the hub.')
       if (error instanceof Unreachable) return no('Couldn’t reach Legan to check that this workspace may have a hub, so the hub stays off. Check the internet connection, then try again.')
       return no(`Legan refused to turn on the hub: ${error.message}`)
     }

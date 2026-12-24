@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { z } from 'zod'
+import { answerTools, HttpError, tool, ToolRefused } from './index.ts'
+
+const add = tool('add', 'Add two numbers.', { reads: true, input: z.strictObject({ a: z.number(), b: z.number().default(1) }), use: async ({ a, b }) => String(a + b) })
+const failing = (error: Error) => tool('fail', 'Fail.', { reads: false, input: z.strictObject({}), use: async () => { throw error } })
+const ask = (method: string, params?: unknown, tools = [add]) => answerTools(JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }), tools)
+const said = (text: string, isError = false) => ({ jsonrpc: '2.0', id: 7, result: { content: [{ type: 'text', text }], ...(isError && { isError }) } })
+
+test('the tools of this request are listed with what they take, and only those can be called', async () => {
+  const { result } = (await ask('tools/list')) as { result: { tools: { name: string; annotations: object; inputSchema: { required: string[] } }[] } }
+  assert.deepEqual(result.tools.map(one => [one.name, one.inputSchema.required]), [['add', ['a']]])
+  assert.deepEqual(result.tools[0]?.annotations, { readOnlyHint: true, destructiveHint: false, openWorldHint: false })
+  assert.deepEqual(await ask('tools/call', { name: 'add', arguments: { a: 2 } }), said('3'))
+  assert.deepEqual(await ask('tools/call', { name: 'add', arguments: { a: 2 } }, []), said('There is no such tool.', true))
+})
+
+test('a refusal is a result the agent can read, and a message that is not understood is a protocol error', async () => {
+  const fail = (error: Error) => ask('tools/call', { name: 'fail' }, [failing(error)])
+  assert.deepEqual(await fail(new ToolRefused('ISS-9 is not here.')), said('ISS-9 is not here.', true))
+  assert.deepEqual(await fail(new HttpError(409, 'taken', 'Someone was first.')), said('Someone was first.', true))
+  assert.match(JSON.stringify(await ask('tools/call', { name: 'add', arguments: { a: 'x' } })), /"text":"a: .*"isError":true/)
+  await assert.rejects(fail(new HttpError(401, 'closed', 'Closed.')), /Closed/)
+  await assert.rejects(fail(new Error('The database is away.')), /database/)
+  for (const body of ['{', '[]', 'null', '{"id":1}']) assert.deepEqual(await answerTools(body, [add]), { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'This is not a JSON-RPC message.' } })
+  assert.deepEqual(await ask('resources/list'), { jsonrpc: '2.0', id: 7, error: { code: -32601, message: 'resources/list is not available here.' } })
+})
+
+test('the greeting takes a version both know, and a notification gets no answer', async () => {
+  const version = async (protocolVersion: string) => ((await ask('initialize', { protocolVersion })) as { result: { protocolVersion: string } }).result.protocolVersion
+  assert.deepEqual([await version('2025-06-18'), await version('1999-01-01')], ['2025-06-18', '2025-11-25'])
+  assert.equal(await answerTools('{"jsonrpc":"2.0","method":"notifications/initialized"}', [add]), null)
+  assert.deepEqual(await ask('ping'), { jsonrpc: '2.0', id: 7, result: {} })
+})

@@ -3,7 +3,8 @@ import { once } from 'node:events'
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { configuredMail, loadConfig, MailError, resendMail, Secret, unconfiguredMail } from './index.ts'
+import { configuredMail, loadConfig, MailError, Secret, unconfiguredMail } from './index.ts'
+import { resendMail } from './mail.ts'
 
 type Seen = { method: string; path: string; headers: IncomingHttpHeaders; body: Record<string, unknown> }
 

@@ -76,6 +76,12 @@ const toIssue = (id: string, data: Data): PromptIssue => ({ id, title: str(data[
 
 export type ContextRequest = { issueId: string | null; documentId: string | null; projectId: string | null; sourceIds: string[] }
 
+export function documentsOf(data: Record<string, unknown>): string[] {
+  const listed = Array.isArray(data['documents']) ? data['documents'].filter((id): id is string => typeof id === 'string' && id.length > 0) : []
+  const latest = str(data['document'])
+  return [...new Set(latest ? [...listed, latest] : listed)]
+}
+
 export function readContext(records: readonly WorkspaceRecord[], request: ContextRequest): Context {
   const find = (collection: string, id: string | null) => {
     if (!id) return null

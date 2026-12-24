@@ -1,3 +1,4 @@
+import type { HubUsageWeek } from '../../../../shared/index.ts'
 import { api, remote, type ApiError } from '../../lib/remote/index.ts'
 
 const at = (machine: string): string => `/machines/${encodeURIComponent(machine)}/hub`
@@ -5,6 +6,7 @@ const at = (machine: string): string => `/machines/${encodeURIComponent(machine)
 export const hubCalls = {
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,
   use: async (machine: string, hub: string): Promise<string> => (await api().request<{ join: { id: string } }>('PUT', at(machine), { json: { hub } })).join.id,
+  usage: async (hub: string, from: string): Promise<HubUsageWeek | null> => remote() ? api().request<HubUsageWeek>('GET', `${at(hub)}/usage?from=${from}`) : null,
   stop: async (machine: string): Promise<void> => { await api().request('DELETE', at(machine)) },
 }
 

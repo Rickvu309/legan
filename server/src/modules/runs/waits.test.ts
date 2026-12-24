@@ -26,7 +26,9 @@ test('with more than one account and nothing that names one, a build asks on the
 test('with no place, the wait says whether a computer, the picked account or a program is missing', () => {
   const wait = { state: 'no_place', computer: null } as const
   assert.equal(saysWaiting(wait, { ...asked, computers: [] }).cause, 'no_computer')
-  assert.equal(saysWaiting(wait, asked).cause, 'source_gone')
+  const gone = 'The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Router, or choose another account, then'
+  assert.deepEqual(saysWaiting(wait, asked), { cause: 'source_gone', text: `${gone} send this again.` })
+  assert.deepEqual(saysWaiting(wait, { ...asked, kind: 'build' }), { cause: 'source_gone', text: `${gone} build again.` })
   assert.equal(saysWaiting(wait, { ...asked, source: null }).cause, 'agent_not_ready')
   assert.equal(saysWaiting(wait, { ...asked, source: null, computers: [{ state: 'offline' }] }).cause, 'all_offline')
   assert.equal(saysWaiting(wait, { ...asked, source: null, computers: [{ state: 'offline' }, { state: 'paused' }] }).cause, 'all_paused')

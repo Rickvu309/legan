@@ -59,11 +59,29 @@ The runner starts by itself when you log in to the computer. Work only runs whil
 
 <Screenshot story="pages--settings-computers" alt="Settings, Computers: a computer marked Online and Default, and the default agent and models." />
 
+## How many jobs it does at once
+
+A computer does two jobs at once until you change it. Open its page and pick a number from 1 to 4 under **Jobs at once**.
+
+- More jobs than that wait in line, and the oldest starts first. Each one says how many jobs are ahead of it.
+- A build that uses an account on another computer counts on both computers.
+- Delivering a pull request doesn't count.
+
 ## More than one computer
 
-Run **Add computer** on each computer you want to use. One of them is the **Default**: new work runs there. To change it, open the computer's page and select **Make default**. On the **Work** page, the computer chip lets you pick another computer for one request.
+Run **Add computer** on each computer you want to use. New work runs on the **Default computer** when the AI account it uses is on that computer. To change it, open **Settings**, then **Router**. Under **What goes where**, set **Default computer**. On the **Work** page, the computer chip lets you pick another computer for one request.
 
-Under **Agents** on the same page, **Default agent** sets whether new work uses Claude Code or Codex, and which model each one uses.
+On **Router**, open **Models and permissions**. **Default agent** sets whether new work uses Claude Code or Codex, and which model each one uses.
+
+## Pair only your own computer login
+
+Legan counts the AI accounts on a computer as belonging to whoever paired it. So pair only a login on the computer that is yours, not one you share.
+
+If another Legan account pairs the same login, that login starts empty. The runner removes the repositories Legan may build in, with their checks, and turns off sharing its AI accounts. The earlier Legan account no longer lists the computer. The command prints what it cleared.
+
+If you pair it again with the same Legan account, everything stays. When Legan can't tell whether it is the same account, for example because the runner lost its key, it clears the same things. You can add them again.
+
+If you uninstalled the runner before, the repositories are already gone, and sharing is turned off when you pair again.
 
 ## Remove a computer
 

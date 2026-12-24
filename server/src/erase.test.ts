@@ -19,7 +19,7 @@ type Column = { table: string; name: string; type: string; generated: boolean }
 async function columnsOf({ db }: TestPlatform): Promise<Column[]> {
   const { rows } = await db.query<Column>(
     `select c.table_name as "table", c.column_name as name, c.data_type as type,
-       (c.is_identity = 'YES' or coalesce(c.column_default, '') like 'nextval(%') as generated
+       (c.is_identity = 'YES' or c.is_generated = 'ALWAYS' or coalesce(c.column_default, '') like 'nextval(%') as generated
      from information_schema.columns c join information_schema.tables t using (table_schema, table_name)
      where c.table_schema = 'public' and t.table_type = 'BASE TABLE' order by c.table_name, c.ordinal_position`,
   )

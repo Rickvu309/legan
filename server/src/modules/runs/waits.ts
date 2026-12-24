@@ -26,6 +26,11 @@ const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose'>,
   not_shared: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${computer} doesn’t share its ${AGENT_NAMES[agent]} account. Run ~/.legan/bin/legan proxy on there, and the work begins.` }),
 }
 
+export function saysLine({ ahead }: { ahead: number }, computer: string | null): Said {
+  if (computer === null) return { cause: 'computer_full', text: 'Legan answers your earlier message first.' }
+  return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
+}
+
 export function saysWaiting({ state, computer, version = null }: WaitsFor, { kind, agent, source, computers }: Asked): Said {
   if (state === 'choose') return {
     cause: 'sign_in',
@@ -33,7 +38,7 @@ export function saysWaiting({ state, computer, version = null }: WaitsFor, { kin
   }
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', version)
   if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.' }
-  if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it again, and the work begins.` }
+  if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Router, or choose another account, then ${kind === 'build' || kind === 'test' ? 'build' : 'send this'} again.` }
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.' }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: 'Your online computers are paused. Resume one in Settings, Computers, and the work begins.' }
   if (CLAUDE_ONLY.has(kind)) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }
