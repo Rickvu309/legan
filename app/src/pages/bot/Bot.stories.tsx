@@ -267,7 +267,7 @@ export const DeleteMessage: Story = {
     await userEvent.click(actions)
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete message' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete message?' })
-    await expect(dialog).toHaveTextContent('My replies to it and anything I remembered from it are deleted too.')
+    await expect(dialog).toHaveTextContent('My replies to it and anything I remembered from it are deleted too. Copies in Telegram or a mailbox stay.')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete message' }))
     await ready(canvasElement, day().length - 2)
     await expect(within(canvasElement).queryByText('No, but the studio includes coffee with the room.')).toBeNull()
@@ -284,7 +284,20 @@ export const DeleteConversation: Story = {
   ...show(() => ({ ...scripted(), facts: () => Promise.resolve(facts()) })),
   play: async ({ canvasElement }) => {
     await userEvent.click(within(await openSettings(canvasElement)).getByRole('button', { name: 'Delete…' }))
-    await expect(await screen.findByRole('alertdialog', { name: 'Delete conversation?' })).toHaveTextContent('The 3 things you asked me to remember are deleted too.')
+    await expect(await screen.findByRole('alertdialog', { name: 'Delete conversation?' })).toHaveTextContent('The 3 things you asked me to remember are deleted too. Issues stay, with the text you sent. Copies in Telegram or a mailbox stay too.')
+  },
+}
+
+export const DeleteMessageWithIssue: Story = {
+  ...show(() => scripted({ entries: day() })),
+  name: 'Delete a message that started an issue',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, day().length)
+    const actions = within(within(canvasElement).getByText('Please check that the registration links work.').closest<HTMLElement>('article')!).getByRole('button', { name: /^Message actions/ })
+    actions.focus()
+    await userEvent.click(actions)
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete message' }))
+    await expect(await screen.findByRole('alertdialog', { name: 'Delete message?' })).toHaveTextContent('Its issue stays, with this message’s text in it, and so do notices that show its title. Copies in Telegram or a mailbox stay too.')
   },
 }
 

@@ -94,7 +94,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
   await conversation.lookAtNotices()
 
   let attempts = 0
-  const builds = async () => {
+  const starts = async () => {
     platform.clock.advance(1000)
     const n = ++attempts
     const at = platform.clock.now().toISOString()
@@ -107,7 +107,11 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
     })
     await write('workOrders', 'wor_1', { id: 'wor_1', ready: true, project: 'portal', key: 'WO-1', title: 'Add the reminder job', stage: 'queued', readyAt: at, canceledAt: null, latestAttempt: attempt, latestDelivery: null, acceptedAttempt: null, attempts: n, blockedBy: [], createdAt: at, updatedAt: at })
     await platform.outbox.drain()
-    return { run, spec: await claim(), n }
+    return { run, n }
+  }
+  const builds = async () => {
+    const { run, n } = await starts()
+    return { run, n, spec: await claim() }
   }
   const report = async (spec: RunSpec, event: Record<string, unknown>) => {
     platform.clock.advance(1000)
@@ -118,7 +122,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
     const res = await app.request('/api/bot/history', { headers })
     return ((await res.json()) as { entries: Entry[] }).entries.filter(one => one.kind === 'notice').toReversed()
   }
-  return { platform, runner, accountId, machineId, send, write, claim, builds, report, stage, settle, notices, said }
+  return { app, headers, platform, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
 }
 
 test('a build that asks, fails and waits for its review tells the person once each, with the Factory’s own address', async t => {
@@ -210,4 +214,56 @@ test('a pull request that could not be opened is told as not delivered, unless t
     await s.settle()
     assert.deepEqual(s.said.slice(1), told ? [`Legan: WO-1 Add the reminder job was not delivered: The branch is protected.${LINK}`] : [])
   }
+})
+
+test('a build that waits for a computer is told like other work that waits for one', async t => {
+  const s = await atFactory(t)
+  await s.starts()
+  s.platform.clock.advance(10 * 60_000)
+  await s.computers.sweep()
+  for (let i = 0; i < 6; i++) await s.runner.sweep()
+  await s.settle()
+  assert.deepEqual(s.said, [`Legan: WO-1 Add the reminder job can’t start yet. Wake up its computer.${LINK}`])
+  assert.deepEqual((await s.notices()).map(one => [one.subkind, one.reason]), [['needs_you', 'waiting']])
+  await s.settle()
+  assert.equal(s.said.length, 1)
+})
+
+test('a notice that an older server wrote during a deploy is not told again, and its kind can be turned down', async t => {
+  const s = await atFactory(t)
+  const { spec, run } = await s.builds()
+  await s.report(spec, { type: 'failed', error: 'The disk is full.' })
+  await s.settle()
+  const told = async () => (await s.platform.db.query('select fact, entry_id, kind, less, at from bot_notice_told where account_id = $1', [s.accountId])).rows
+  const before = await told()
+  assert.equal(before.length, 1)
+  const forgets = () => s.platform.db.query('delete from bot_notice_told where account_id = $1', [s.accountId])
+  await forgets()
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.changed.bot', 'again', { accountId: s.accountId, runId: run.id }))
+  await s.settle()
+  assert.deepEqual(await told(), before)
+  assert.equal(s.said.length, 1)
+  await forgets()
+  const [notice] = await s.notices()
+  assert.equal((await s.send(`/bot/notices/${notice?.id}/less`, {}))['now'], 'morning')
+  assert.equal((await told()).length, 1)
+  await forgets()
+  const binh = await testSignIn(s.app, s.platform, 'binh@khachhang.vn')
+  assert.equal((await s.app.request(`/api/bot/notices/${notice?.id}/less`, { method: 'POST', headers: binh.headers })).status, 404)
+  assert.equal((await s.platform.db.query('select 1 from bot_notice_told')).rowCount, 0, 'somebody else takes nothing over')
+})
+
+for (const [what, path] of [['it', (id: string) => `/api/bot/entries/${id}`], ['the conversation', () => '/api/bot/entries']] as const) test(`a notice that an older server wrote is not told again once ${what} was deleted`, async t => {
+  const s = await atFactory(t)
+  const { spec, run } = await s.builds()
+  await s.report(spec, { type: 'failed', error: 'The disk is full.' })
+  await s.settle()
+  await s.platform.db.query('delete from bot_notice_told')
+  const [notice] = await s.notices()
+  assert.ok(notice)
+  assert.ok((await s.app.request(path(notice.id), { method: 'DELETE', headers: s.headers })).ok)
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.changed.bot', 'again', { accountId: s.accountId, runId: run.id }))
+  await s.settle()
+  assert.deepEqual(await s.notices(), [])
+  assert.equal(s.said.length, 1)
 })

@@ -51,26 +51,27 @@ export async function writePrompt(tx: Tx, { records, documents }: { records: Pic
   const namesHidden = (row: Row) => [row.item_id, ...(row.items ?? []), ...(about.get(row) ?? [])].some(id => id !== null && hidden.has(id))
   const needs = listed.map(need => (typeof need.issue === 'string' && !known.has(need.issue) ? { ...need, title: '', key: null, step: '', issue: null, hidden: true as const } : need))
   const recent: Past[] = []
+  let allOwn = true
+  const put = (past: Past, own: boolean) => {
+    recent.push(past)
+    allOwn &&= own
+  }
+  const isTheirs = (id: string) => theirs.has(id) || !known.has(id)
   for (const row of rows) {
     if (answering.has(row.id)) continue
     if (row.origin !== 'outside') {
-      if (row.text && !(row.author === 'legan' && namesHidden(row))) recent.push({ is: row.author === 'person' ? 'own' : 'legan', id: row.id, at: row.at, text: row.text })
+      if (row.text && !(row.author === 'legan' && namesHidden(row))) put({ is: row.author === 'person' ? 'own' : 'legan', id: row.id, at: row.at, text: row.text }, row.origin === 'own' || (row.own_only ?? (row.item_id !== null && theirs.has(row.item_id))))
       continue
     }
     if (row.items) {
-      recent.push({ is: 'named', at: row.at, work: row.items.filter(id => !hidden.has(id)).map(id => known.get(id) ?? { item: id, gone: true }) })
+      put({ is: 'named', at: row.at, work: row.items.filter(id => !hidden.has(id)).map(id => known.get(id) ?? { item: id, gone: true }) }, row.items.every(isTheirs))
       continue
     }
+    if (!row.item_id && row.author === 'person') allOwn = false
     if (!row.item_id || cards.has(row.item_id) || cards.size === CARDS) continue
     cards.add(row.item_id)
     const card = known.get(row.item_id)
-    if (card) recent.push({ is: 'card', at: row.at, ...card })
-  }
-  const named = (row: Row) => [row.item_id, ...(row.items ?? [])].filter(id => id !== null)
-  const isOwn = (row: Row): boolean => {
-    if (row.origin === 'own') return true
-    if (row.origin === 'outside') return named(row).length > 0 && named(row).every(id => theirs.has(id) || !known.has(id))
-    return row.own_only ?? (row.item_id !== null && theirs.has(row.item_id))
+    if (card) put({ is: 'card', at: row.at, ...card }, isTheirs(row.item_id))
   }
   const { rowCount: strangeFacts } = await tx.query("select 1 from bot_facts f join bot_entries e on e.id = f.entry_id where f.account_id = $1 and (e.author <> 'person' or e.origin <> 'own') limit 1", [accountId])
   const { rowCount: ownWords } = await tx.query("select 1 from bot_entries where account_id = $1 and id = any($2) and author = 'person' and origin = 'own'", [accountId, [...answering]])
@@ -78,6 +79,6 @@ export async function writePrompt(tx: Tx, { records, documents }: { records: Pic
   return {
     given: [...new Set([...told, ...needs.flatMap(need => need.issue ?? [])])].filter(id => known.has(id)),
     prompt: buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, recent: recent.toReversed(), found: [], facts: (await factsOf(tx, accountId)).map(fact => fact.text) }, mark),
-    ownOnly: answering.size > 0 && ownWords === answering.size && rows.every(isOwn) && needs.every(need => need.hidden || typeof need.issue === 'string' && theirs.has(need.issue)) && !strangeFacts,
+    ownOnly: answering.size > 0 && ownWords === answering.size && allOwn && needs.every(need => need.hidden || typeof need.issue === 'string' && theirs.has(need.issue)) && !strangeFacts,
   }
 }

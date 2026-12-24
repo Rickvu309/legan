@@ -7,7 +7,7 @@ const SAY_TOPIC = 'bot.say'
 
 export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null }
 
-export type Waiting = { kind: Kind; needId: string; entryId: string }
+export type Waiting = { kind: Kind; needId: string; entryId: string | null }
 
 export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[]) => Promise<boolean>
 

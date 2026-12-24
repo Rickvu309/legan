@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import type { BotNotices } from '../../../../shared/index.ts'
 import { newId, type AccountId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
@@ -149,12 +150,16 @@ test('the tools are closed when the turn ends, however it ends, and to a browser
 
 test('with reading turned off a turn can’t look anything up and knows why, and the last use is kept', async t => {
   const c = await reading(t)
+  const reads = async () => ((await (await c.app.request('/api/bot/notices', { headers: c.headers })).json()) as BotNotices).reads
+  assert.deepEqual(await reads(), { on: true, lastAt: null })
   const on = await c.turn()
   assert.match(on.run.prompt, /With find_work, read_work and find_messages/)
   await on.use('find_work', { words: '' })
   const { rows } = await c.db.query<{ at: Date }>('select last_read_at as at from bot_people where account_id = $1', [c.accountId])
   assert.deepEqual(rows[0]?.at, c.platform.clock.now())
+  assert.deepEqual(await reads(), { on: true, lastAt: c.platform.clock.now().toISOString() }, 'the settings show it')
   await c.db.query('update bot_people set may_read = false')
+  assert.equal((await reads())?.on, false)
   assert.equal(await on.use('find_work', { words: '' }), 'REFUSED: There is no such tool.', 'also in the turn that is running')
   await on.reply('Nothing.')
   const off = await c.turn()
