@@ -38,6 +38,8 @@ export function installOf(command) {
   const file = places.map(real).find(Boolean)
   if (!file) return []
   const [, scope] = /^(.*\/node_modules\/@[^/]+)\//.exec(file) ?? []
+  const packages = real(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages'))
+  if (packages && dirname(file) !== packages && holds(packages, file)) return [dirname(file)]
   return [scope ?? dirname(file)].filter(mayOpen)
 }
 
