@@ -87,6 +87,12 @@ test('the chart values and page text rules the export shares with the app run bo
   assertSelects(['app/src/pages/workspace/documents/Deck.jsx'], app)
 })
 
+test('the counting rule the project history shares with the app runs both the server and the app lanes', () => {
+  for (const path of ['server/src/modules/workspace/countedAs.ts', 'app/src/pages/workspace/countedAs.ts']) {
+    assertSelects([path], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
+  }
+})
+
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
   for (const path of ['server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml']) assertSelects([path], factory)
   assertSelects(['server/AGENTS.md'], server)
