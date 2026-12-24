@@ -10,14 +10,16 @@ import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { answersWhen, readiness } from './computers.ts'
-import { ownZone } from './controls.ts'
-import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, place, readPage, record, sent, shownAt, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
+import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, place, readAround, readNewer, readPage, record, sent, shownAt, UNKNOWN_PLACE, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
 import { createNotices, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
+import { searchRoute } from './searching.ts'
 import { createSteps, proposed, type TakeWork } from './steps.ts'
 import { createTools } from './tools.ts'
 import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
@@ -85,6 +87,7 @@ export const bot: Module<BotHandle> = {
       return turn && { turn: turn.turn, run: turn.running ? await chatTurns.run(accountId, turn.turn) : null }
     }
     const live = createLive(platform, signedIn, answering)
+    const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
     const notices = createNotices({ platform, identity: signedIn, work, records, voice, needs: listed, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, speak: () => parts.speak ?? null })
     const commands = createCommands({ ...outside, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
@@ -157,7 +160,9 @@ export const bot: Module<BotHandle> = {
       proposed,
       routes(app) {
         tools.routes(app)
-        facts.routes(app, signedIn.requireAccount)
+        facts.routes(app, signedIn.requireAccount, isOn)
+        exportRoute(app, platform, signedIn.requireAccount, zoneShown)
+        searchRoute(app, db, signedIn.requireAccount)
         notices.routes(app)
         app.get('/bot/stream', live.stream)
         app.get('/bot/state', async ctx => {
@@ -167,8 +172,16 @@ export const bot: Module<BotHandle> = {
           return ctx.json({ account: accountId, on, until, answering: await answering(accountId) } satisfies BotState, 200, { 'cache-control': 'no-store' })
         })
         app.get('/bot/history', async ctx => {
-          const page = await readPage(db, await signedIn.requireAccount(ctx), ctx.req.query('before') ?? null)
-          if (!page) throw new HttpError(400, 'invalid_cursor', 'That place in the conversation is not known.')
+          const accountId = await signedIn.requireAccount(ctx)
+          const { before, after, around } = ctx.req.query()
+          if ([before, after, around].filter(given => given !== undefined).length > 1) throw new HttpError(400, 'invalid_cursor', 'Send only one place in the conversation.')
+          if (around !== undefined) {
+            const page = await readAround(db, accountId, around)
+            if (!page) throw new HttpError(404, 'not_found', 'This message is deleted.')
+            return ctx.json(page)
+          }
+          const page = after === undefined ? await readPage(db, accountId, before ?? null) : await readNewer(db, accountId, after)
+          if (!page) throw new HttpError(400, 'invalid_cursor', UNKNOWN_PLACE)
           return ctx.json(page)
         })
         app.post('/bot/turns/:id/stop', async ctx => {
@@ -176,6 +189,16 @@ export const bot: Module<BotHandle> = {
           const turn = ctx.req.param('id')
           if (await db.tx(tx => turns.stop(tx, accountId, turn))) await parts.thinking?.stop(accountId, turn)
           return ctx.body(null, 204)
+        })
+        app.get('/bot/days/:day', async ctx => {
+          const accountId = await signedIn.requireAccount(ctx)
+          return ctx.json(await removing.onDay(accountId, ctx.req.param('day'), await zoneShown(accountId, ctx.req.query('zone'))), 200, { 'cache-control': 'no-store' })
+        })
+        app.delete('/bot/days/:day', async ctx => {
+          const accountId = await signedIn.requireAccount(ctx)
+          const zone = ctx.req.query('zone')
+          if (!zone) throw new HttpError(400, 'zone_missing', 'Send the time zone the day was shown in.')
+          return ctx.json(await removing.day(accountId, ctx.req.param('day'), await zoneShown(accountId, zone)))
         })
         app.delete('/bot/entries/:id', async ctx => {
           const deleted = await removing.one(await signedIn.requireAccount(ctx), ctx.req.param('id'))

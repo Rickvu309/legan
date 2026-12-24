@@ -49,6 +49,15 @@ export const zoneFor = (person: Pick<Person, 'zone'>, workspace: string | null):
 export const ownZone = async (db: Queryable, accountId: AccountId): Promise<string | null> =>
   (await db.query<{ zone: string | null }>('select zone from bot_notice_people where account_id = $1', [accountId])).rows[0]?.zone ?? null
 
+export type ZoneShown = { zone: string; isAsked: boolean }
+
+export const zoneIn = async (db: Queryable, accountId: AccountId, workspace: string | null): Promise<string> => zoneFor({ zone: await ownZone(db, accountId) }, workspace)
+
+export function askedZone(asked: string): string {
+  if (!/^[A-Za-z][\w+/-]{0,63}$/.test(asked) || !isZone(asked)) throw new HttpError(400, 'invalid_zone', 'That is not a time zone.')
+  return asked
+}
+
 export const isPaused = (person: Person, now: Date): boolean => person.paused_at !== null && (person.paused_until === null || person.paused_until > now)
 
 export const sentToday = (person: Person, day: string): number => (person.sent_on === day ? person.sent : 0)

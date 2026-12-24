@@ -4,7 +4,7 @@ export const TITLE_CHARS = 120
 
 export const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 3)
 
-const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
+export const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
 
 export const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
 
