@@ -3,6 +3,8 @@ import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Descriptor, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
 import { chunks, TELEGRAM_CAPTION_LIMIT, titleFrom } from '../text.ts'
+import { telegramMessageIn, telegramRef } from '../refs.ts'
+import { telegramHeard } from './heard.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
 import { TELEGRAM_UPLOAD_LIMIT, TelegramError } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
@@ -17,12 +19,36 @@ type TelegramPart = { kind: 'text'; text: string } | { kind: 'file'; fileId: Fil
 
 export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   descriptor: TELEGRAM,
-  adapter({ id, platform, bots, kit, stored, newestInChat }: ChannelDeps) {
+  adapter({ id, platform, bots, kit, stored, newestInChat, conversation }: ChannelDeps) {
     const { db, log } = platform
 
     return {
       confirmsEveryMessage: true,
+      chats: true,
+
+      async chatAddress(accountId, replyTo) {
+        const bot = await bots.own(accountId)
+        return bot?.chatId ? { chatId: bot.chatId, personMessageId: telegramMessageIn(replyTo, bot.botId, bot.chatId) } : null
+      },
+
       repeats: 'files',
+      followsItem: () => false,
+
+      heard: telegramHeard,
+
+      said: (_address, outgoing) => ({ kind: 'message', text: outgoing.text, content: { files: outgoing.files }, refs: [], repliesTo: [] }),
+
+      saidBefore(payloads) {
+        const parts = payloads as Array<Partial<TelegramPart>>
+        if (!parts.every(part => part.kind)) return null
+        return {
+          kind: 'message',
+          text: parts.flatMap(part => (part.kind === 'text' ? [part.text] : [])).join('\n\n') || null,
+          content: { files: parts.flatMap(part => (part.kind === 'file' && part.fileId && part.name ? [{ fileId: part.fileId, name: part.name }] : [])) },
+          refs: [],
+          repliesTo: [],
+        }
+      },
 
       async read(claim) {
         const t = claim.payload
@@ -63,15 +89,18 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
       about: payload => titleFrom(null, wordsOf(payload) || (payload.message?.kind === 'document' ? (payload.message.file.name ?? '') : ''), '') || null,
 
+      told: (payload, text) => ({ kind: 'message', text, content: { files: [] }, refs: [], repliesTo: telegramHeard(payload)?.refs ?? [] }),
+
       async tell({ accountId, payload, key }, text) {
         const bot = await bots.own(accountId)
-        if (!bot || bot.botId !== payload.botId || payload.chatId === null || bot.chatId !== payload.chatId) return
+        if (!bot || bot.botId !== payload.botId || payload.chatId === null || bot.chatId !== payload.chatId) return null
         try {
-          await bot.api.sendMessage(payload.chatId, text, payload.messageId)
+          return telegramRef(bot.botId, payload.chatId, await bot.api.sendMessage(payload.chatId, text, payload.messageId))
         } catch (error) {
           if (!(error instanceof TelegramError)) throw error
           if (error.definite && (error.status === null || error.status === 429)) throw error
           log.warn('channels.telegram_tell_dropped', { key, status: error.status })
+          return null
         }
       },
 
@@ -108,7 +137,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
               }
               messageId = await bot.api.sendDocument(chatId, { name: part.name, bytes: await kit.bytesOf(opened.stream) }, part.caption, thread.address.personMessageId)
             }
-            await kit.recordSent(thread.accountId, { channel: id, workItemId: thread.workItemId, botId: bot.botId, chatId, telegramMessageId: messageId })
+            await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, botId: bot.botId, chatId, telegramMessageId: messageId })
             await kit.sent(partKey)
           } catch (error) {
             if (!(error instanceof TelegramError) || !error.definite) {
@@ -146,7 +175,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             ctx.get('log').warn('channels.telegram_unreadable', { botId: hook.botId, bytes: body?.byteLength ?? null })
             return ctx.json({ ok: true })
           }
-          const result = await receiveTelegram(platform, hook, update)
+          const result = await receiveTelegram(platform, conversation, hook, update)
           ctx.get('log').info('channels.telegram_received', { botId: hook.botId, stored: result.stored, status: result.status, reason: result.reason })
           return ctx.json({ ok: true, duplicate: !result.stored, status: result.status, reason: result.reason })
         })

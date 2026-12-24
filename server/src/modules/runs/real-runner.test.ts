@@ -5,11 +5,10 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { type Module, type OutboxMessage } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, type MachinesHandle } from '../machines/index.ts'
@@ -61,7 +60,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   let h: { runs: RunsHandle; machines: MachinesHandle; records: WorkspaceHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(platform, use) {
       for (const topic of SETTLED_TOPICS) platform.outbox.on(topic, async message => void messages.push(message))
       h = { runs: use(runs), machines: use(machines), records: use(workspace), files: use(files) }

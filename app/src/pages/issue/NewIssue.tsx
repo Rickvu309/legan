@@ -44,7 +44,7 @@ function startForm(state: AppState, opts: Opened, chosen: Opts): Draft {
   const blank: Draft = {
     team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
     project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: opts.title || '', description: opts.description || '',
-    delegate: false, links: [], subs: [],
+    delegate: false, links: [], subs: [], ...(opts.outside && { outside: true }),
   }
   const draft = state.issueDrafts?.[opts.team]
   return draft ? { ...blank, ...draft, ...Object.fromEntries(Object.keys(chosen).filter((k): k is keyof Draft => k in blank).map(k => [k, blank[k]])) } : blank
@@ -136,7 +136,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     const meId = me()
     insert('issues', {
       id, team: d.team, title: d.title.trim(), description: d.description.trim(), status: d.status, priority: d.priority,
-      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links,
+      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links, ...(d.outside && { outside: true }),
       ...(!localFiles && uploads.ready.length > 0 && { files: uploads.ready }),
     }, true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {

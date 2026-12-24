@@ -1,5 +1,7 @@
 import { newId, type AccountId, type InboundId, type Queryable, type Tx } from '../../platform/index.ts'
-import type { ThreadColumns } from './channel.ts'
+import type { BotHandle } from '../bot/index.ts'
+import type { Heard, Origin, ThreadColumns } from './channel.ts'
+
 export type InboundStatus = 'accepted' | 'held' | 'ignored' | 'processed' | 'failed'
 
 export type HeldReason =
@@ -14,7 +16,7 @@ export type HeldReason =
 export type IgnoredReason = 'automatic' | 'sender_verified' | 'linked' | 'unsupported' | 'empty' | 'armed'
 
 export type Decision = {
-  status: 'accepted' | 'held' | 'ignored'
+  status: 'accepted' | 'held' | 'ignored' | 'processed'
   reason: HeldReason | IgnoredReason | null
   accountId: AccountId | null
   kind: string
@@ -41,15 +43,30 @@ export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory
 
 export type Stored = { id: InboundId; stored: boolean; status: InboundStatus; reason: Decision['reason'] }
 
-export async function storeInbound(tx: Tx, row: InboundRow, decision: Decision): Promise<Stored> {
+export type Kept = { id: InboundId; accountId: AccountId | null; channel: string; status: string; reason: string | null; album: string | null; itemId: string | null; at: Date }
+
+const SAID = new Set(['accepted', 'processed', 'failed'])
+const SAID_TO_LEGAN = new Set(['armed', 'unsupported'])
+
+export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, heard: Heard & { origin: Origin }): Promise<void> {
+  if (!row.accountId || !(SAID.has(row.status) || (row.reason && SAID_TO_LEGAN.has(row.reason)))) return
+  if (row.album && heard.kind === 'message') {
+    const { rows } = await tx.query<{ id: InboundId }>('select id from channels_inbound where account_id = $1 and album = $2 order by seq limit 1', [row.accountId, row.album])
+    const first = rows[0]?.id
+    if (first && first !== row.id) return conversation.join(tx, row.accountId, first, { text: heard.text, files: heard.content.files, refs: heard.refs, origin: heard.origin, at: row.at })
+  }
+  await conversation.record(tx, row.accountId, { ...heard, key: row.id, channel: row.channel, itemId: row.itemId, author: 'person', at: row.at })
+}
+
+export async function storeInbound(tx: Tx, conversation: BotHandle, row: InboundRow, decision: Decision, heard: (Heard & { origin: Origin }) | null): Promise<Stored> {
   const id = newId('inb', row.receivedAt.getTime())
   const { rows } = await tx.query<{ id: InboundId }>(
-    `insert into channels_inbound (id, channel, source_id, account_id, status, reason, kind, continues_item_id, raw_file_key, payload, received_at, album)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    `insert into channels_inbound (id, channel, source_id, account_id, status, reason, kind, continues_item_id, raw_file_key, payload, received_at, album, recorded)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true)
      on conflict (channel, source_id) do update set
        account_id = excluded.account_id, status = excluded.status, reason = excluded.reason, kind = excluded.kind,
        continues_item_id = excluded.continues_item_id, raw_file_key = excluded.raw_file_key, payload = excluded.payload,
-       received_at = excluded.received_at, album = excluded.album
+       received_at = excluded.received_at, album = excluded.album, recorded = true
      where channels_inbound.status = 'held' and excluded.status <> 'held' and channels_inbound.text_deleted_at is null
      returning id`,
     [id, row.channel, row.sourceId, decision.accountId, decision.status, decision.reason, decision.kind, decision.continuesItemId, row.rawFileKey, JSON.stringify(row.payload), row.receivedAt, row.album ?? null],
@@ -64,11 +81,12 @@ export async function storeInbound(tx: Tx, row: InboundRow, decision: Decision):
     if (!found) throw new Error('The inbound row vanished while it was being stored.')
     return { ...found, stored: false }
   }
+  if (heard) await keep(tx, conversation, { id: stored.id, accountId: decision.accountId, channel: row.channel, status: decision.status, reason: decision.reason, album: row.album ?? null, itemId: decision.continuesItemId, at: row.receivedAt }, heard)
   if (decision.status === 'accepted') await tx.query('select pg_notify($1, $2)', [INBOUND_NOTIFY, stored.id])
   return { id: stored.id, stored: true, status: decision.status, reason: decision.reason }
 }
 
-export type ThreadRow = { channel: string; columns: ThreadColumns; busy: string[] }
+export type ThreadRow = { channel: string; columns: ThreadColumns }
 
 type ThreadSql = {
   channel: string
@@ -78,13 +96,12 @@ type ThreadSql = {
   email_subject: string | null
   email_last_message_id: string | null
   email_references: string[]
-  busy_inbound: string[]
 }
 
-export async function saveThread(tx: Queryable, accountId: AccountId, workItemId: string, channel: string, c: ThreadColumns, busy: string[], at: Date): Promise<void> {
+export async function saveThread(tx: Queryable, accountId: AccountId, workItemId: string, channel: string, c: ThreadColumns, at: Date): Promise<void> {
   await tx.query(
-    `insert into channels_threads (account_id, work_item_id, channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, busy_inbound, updated_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    `insert into channels_threads (account_id, work_item_id, channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      on conflict (account_id, work_item_id) do update set
        channel = excluded.channel,
        chat_id = coalesce(excluded.chat_id, channels_threads.chat_id),
@@ -93,22 +110,20 @@ export async function saveThread(tx: Queryable, accountId: AccountId, workItemId
        email_subject = coalesce(channels_threads.email_subject, excluded.email_subject),
        email_last_message_id = coalesce(excluded.email_last_message_id, channels_threads.email_last_message_id),
        email_references = (select coalesce(jsonb_agg(v order by o), '[]') from (select v, min(o) o from jsonb_array_elements_text(channels_threads.email_references || excluded.email_references) with ordinality as e(v, o) group by v) d),
-       busy_inbound = case when excluded.busy_inbound = '[]' or channels_threads.busy_inbound @> excluded.busy_inbound then channels_threads.busy_inbound else channels_threads.busy_inbound || excluded.busy_inbound end,
        updated_at = excluded.updated_at`,
-    [accountId, workItemId, channel, c.chatId, c.personMessageId, c.emailTo, c.emailSubject, c.emailLastMessageId, JSON.stringify(c.emailReferences), JSON.stringify(busy), at],
+    [accountId, workItemId, channel, c.chatId, c.personMessageId, c.emailTo, c.emailSubject, c.emailLastMessageId, JSON.stringify(c.emailReferences), at],
   )
 }
 
 export async function readThread(db: Queryable, accountId: AccountId, workItemId: string): Promise<ThreadRow | null> {
   const { rows } = await db.query<ThreadSql>(
-    'select channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, busy_inbound from channels_threads where account_id = $1 and work_item_id = $2',
+    'select channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references from channels_threads where account_id = $1 and work_item_id = $2',
     [accountId, workItemId],
   )
   const row = rows[0]
   if (!row) return null
   return {
     channel: row.channel,
-    busy: row.busy_inbound,
     columns: {
       chatId: row.chat_id === null ? null : Number(row.chat_id),
       personMessageId: row.person_message_id === null ? null : Number(row.person_message_id),
@@ -118,6 +133,11 @@ export async function readThread(db: Queryable, accountId: AccountId, workItemId
       emailReferences: row.email_references,
     },
   }
+}
+
+export async function channelsAsking(db: Queryable, runId: string): Promise<string[]> {
+  const { rows } = await db.query<{ channel: string }>('select channel from channels_inbound where run_id = $1 group by channel order by max(seq) desc', [runId])
+  return rows.map(r => r.channel)
 }
 
 export async function recentThreadsInChat(db: Queryable, accountId: AccountId, channel: string, chatId: number): Promise<string[]> {

@@ -138,6 +138,18 @@ test('mint signs out and saves nothing when the address comes out as neither /le
   assert.throws(() => statSync(file))
 })
 
+test('mint says so when the server refuses the sign-out, and still saves nothing', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'live-mint-')), 'session')
+  const api = fakeApi({
+    'POST /auth/start': { status: 204, data: null },
+    'POST /auth/verify': { status: 200, data: { account: { id: 'acct_1' }, workspace: { slug: 'acme', name: 'Acme' } }, session: TOKEN },
+    'GET /auth/session': { status: 200, data: { account: { id: 'acct_1' }, workspace: { slug: 'acme', name: 'Acme' } } },
+    'POST /auth/sign-out': { status: 415, data: null },
+  })
+  await assert.rejects(mint({ site: 'https://legan.test', email: 'ci@legan.test', file, ask: async () => '123456', api }), /not saved, but https:\/\/legan\.test answered 415 to the sign-out, so it is still open there/)
+  assert.throws(() => statSync(file))
+})
+
 test('mint takes https, or http only on localhost', () => {
   assert.equal(siteOf('https://legan.app/x'), 'https://legan.app')
   assert.equal(siteOf('http://localhost:5173'), 'http://localhost:5173')

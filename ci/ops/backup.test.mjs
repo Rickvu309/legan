@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import days from '../../site/src/copy-days.json' with { type: 'json' }
 import { stamp } from './data/files.mjs'
 import { run } from './backup.mjs'
 import { CONTENT_MARK, DUMP, world } from './data/fixtures/world.mjs'
@@ -38,6 +39,8 @@ test('backup db copies the dump, compares the hash and keeps it owner-only', asy
   assert.match(w.text(), new RegExp(`saved +.*legan-backups/${DUMP}, 1\\.\\d KB`))
   assert.deepEqual(w.calls()[1], ['volume', 'files', '--volume', 'postgres-volume', 'download', `/legan-backups/${DUMP}`, join(w.out, `${DUMP}.partial`)])
   assert.equal(w.calls()[0].slice(0, 4).join(' '), 'ssh --service postgres --')
+  const script = Buffer.from(/^echo (\S+) /.exec(w.calls()[0][4])[1], 'base64').toString()
+  assert.ok(script.startsWith(`KEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${days.databaseCopyDays}\nset -eu\n`))
   assert.doesNotMatch(w.text(), new RegExp(CONTENT_MARK))
 })
 
@@ -140,18 +143,18 @@ test('a files copy whose download stops half way leaves nothing behind and delet
   assert.deepEqual(copies(w), [good, `${good}.manifest.json`])
 })
 
-test('no copy, dump or leftover older than 30 days stays, also when the new copy fails', async t => {
+test('no copy, dump or leftover older than its limit stays, also when the new copy fails', async t => {
   for (const what of ['db', 'files']) {
     const w = world()
     t.after(w.cleanup)
-    dumpHere(w, 31)
+    dumpHere(w, days.databaseCopyDays + 1)
     dumpHere(w, 31.1, '.mismatch')
-    filesHere(w, 31)
+    filesHere(w, days.fileCopyDays + 1)
     filesHere(w, 32, { manifest: false })
     dumpHere(w, 8, '.partial')
     filesHere(w, 8, { suffix: '.partial', manifest: false })
-    const dump = dumpHere(w, 29)
-    const files = filesHere(w, 29)
+    const dump = dumpHere(w, days.databaseCopyDays - 1)
+    const files = filesHere(w, days.fileCopyDays - 1)
     const fresh = dumpHere(w, 1, '.mismatch')
     writeFileSync(join(w.out, 'notes.txt'), 'mine')
     w.put('ssh-backup.txt', 'pg_dump: error\n')

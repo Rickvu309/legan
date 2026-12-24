@@ -5,12 +5,11 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { AgentAccount } from '../../../../shared/index.ts'
 import type { MachineId, Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -19,7 +18,7 @@ test('the real runner and server carry an account from found to connected, chang
   let started: { machines: MachinesHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       started = { machines: use(machines), records: use(workspace) }
       started.machines.workSwitch(async () => null)

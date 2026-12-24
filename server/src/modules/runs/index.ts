@@ -69,6 +69,7 @@ export type RunsHandle = {
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider): void
+  chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
@@ -215,7 +216,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate } = { providers: [], tools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -285,6 +286,7 @@ export const runs: Module<RunsHandle> = {
         retry: false,
         previous: null,
         factory: input.factory ?? null,
+        chat: input.mode === 'chat',
       })
     }
 
@@ -310,6 +312,7 @@ export const runs: Module<RunsHandle> = {
         retry: false,
         previous: run.id,
         factory: run.factory,
+        chat: run.mode === 'chat',
       })
     }
 
@@ -338,6 +341,7 @@ export const runs: Module<RunsHandle> = {
         retry: run.state !== 'done',
         previous: run.id,
         factory: run.factory,
+        chat: run.mode === 'chat',
       })
     }
 
@@ -412,6 +416,9 @@ export const runs: Module<RunsHandle> = {
       },
       tools(provider) {
         rules.tools.push(provider)
+      },
+      chatTools(provider) {
+        rules.chatTools.push(provider)
       },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')

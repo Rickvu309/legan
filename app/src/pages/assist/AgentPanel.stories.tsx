@@ -223,6 +223,22 @@ const withSession = (state: RunState) => () => {
   return PATH
 }
 
+const END = '2026-12-18T09:41:00.000Z'
+const seenAt = () => getState().agentSessions.find(x => x.id === 'ses-panel-story')?.seenAt
+const unseen = () => update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === 'ses-panel-story' ? { ...x, issue: null, seenAt: x.createdAt } : x)) }))
+
+export const AgentPanelSeesTheAnswer: Story = {
+  ...page(PATH, { setup: () => { withSession('done')(); unseen(); return openWith(PATH, { issue: null, session: 'ses-panel-story' })() } }),
+  name: 'Agent panel, an answer on screen is seen, and an undo stays undone',
+  play: async () => {
+    await within(await panel()).findByText('1,284 cups')
+    await waitFor(() => expect(seenAt()).toBe(END))
+    unseen()
+    await new Promise(resolve => setTimeout(resolve, 100))
+    await expect(seenAt()).not.toBe(END)
+  },
+}
+
 export const AgentPanelRunningSession: Story = {
   ...page(PATH, { setup: () => { withSession('running')(); return openWith(PATH, { issue: ISSUE, session: 'ses-panel-story' })() } }),
   name: 'Agent panel, running session',

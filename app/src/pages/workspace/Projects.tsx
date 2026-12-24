@@ -9,7 +9,8 @@ import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { availableTeam } from '../../lib/teamState.ts'
 import { documentRole } from './documents/index.ts'
-import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, DateButton, PRIORITY_MENU, PROJECT_COLORS, STATUS_MENU, ProjectStatusIcon, StoryDatePopover, projectColor, projectStatusItems, healthId, healthRank, pctOf, personItems, progressSeries, scopeSeries } from './common.tsx'
+import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, DateButton, PRIORITY_MENU, PROJECT_COLORS, STATUS_MENU, ProjectStatusIcon, StoryDatePopover, projectColor, projectStatusItems, healthId, healthRank, pctOf, personItems, useProjectHistory } from './common.tsx'
+import { sparkOf, type DayCounts } from './projectHistory.ts'
 import { dv } from './kit/dates.ts'
 import { slug, sortBy } from './kit/lists.ts'
 import { keptView } from './kit/listView.ts'
@@ -199,17 +200,18 @@ const STATUS_RANK = Object.fromEntries(PROJECT_STATUS.map((s, i) => [s.id, i]))
 const CLOSED: string[] = ['completed', 'canceled']
 const noAnchor = (x: number, y: number) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
-type StatusCellProps = { p: Row; compact?: boolean; spark?: boolean }
+type StatusCellProps = { p: Row; compact?: boolean; changes?: DayCounts[] | null }
 
-function StatusCell({ p, compact, spark = true }: StatusCellProps) {
+function StatusCell({ p, compact, changes }: StatusCellProps) {
   const c = p.counts || { done: 0, active: 0, todo: 0 }
   const total = c.done + c.active + c.todo
   const pct = pctOf(c)
+  const spark = !compact && changes && total > 0 && p.status !== 'backlog' ? sparkOf(changes) : null
   return (
     <span className="ws-lstatus">
       <ProjectStatusIcon status={p.status} progress={pct} />
       {!compact && <span className="ws-lpct">{pct}%</span>}
-      {!compact && spark && total > 0 && p.status !== 'backlog' && <Sparkline className="ws-lspark" data={progressSeries(c)} target={scopeSeries(c)} width={32} height={14} tone="accent" showDot={false} label={`${pct}% complete`} />}
+      {spark && <Sparkline className="ws-lspark" data={spark.done} target={spark.scope} width={32} height={14} tone="accent" showDot={false} label={`${pct}% complete`} />}
     </span>
   )
 }
@@ -243,6 +245,7 @@ type ProjectsProps = { team?: Team | undefined; path?: string; query?: Record<st
 export function Projects({ team }: ProjectsProps) {
   const health = useStore(s => s.settings.features?.['project-statuses']?.health !== false)
   const all = useProjects()
+  const history = useProjectHistory()
   const projects = useMemo(() => team ? all.filter(p => p.team === team.id) : all, [all, team])
   const favorite = useStore(s => !!team && s.favorites.some(f => f.kind === 'team-projects' && f.id === team.id))
   const newProject = () => openNewProject({ team: team?.id })
@@ -424,7 +427,7 @@ export function Projects({ team }: ProjectsProps) {
     target: { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
     issues: { key: 'issues', label: 'Issues', width: 63, render: p => <span className="ws-lcount">{p.issues ?? 0}</span> },
     labels: { key: 'labels', label: 'Labels', width: 140, render: p => <span className="ws-llabels">{(p.labels || []).map(id => labels.find(l => l.id === id)).filter(l => !!l).slice(0, 2).map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>)}</span> },
-    status: { key: 'status', label: 'Status', width: compact ? 56 : 133, render: p => <StatusCell p={p} compact={compact} /> },
+    status: { key: 'status', label: 'Status', width: compact ? 56 : 133, render: p => <StatusCell p={p} compact={compact} changes={history.of(p)} /> },
   }
   const columns: Column[] = [
     { key: 'name', label: 'Name', render: p => (
@@ -467,6 +470,7 @@ export function ProjectTable({ projects }: ProjectTableProps) {
   const teams = useStore(s => s.teams)
   const labels = useStore(s => s.labels)
   const initiatives = useStore(s => s.initiatives)
+  const history = useProjectHistory()
   const [dateFor, setDateFor] = useState<DateFor | null>(null)
   const lastClick = useRef({ x: 0, y: 0 })
   const ctx = { people, teams, labels, initiatives }
@@ -482,7 +486,7 @@ export function ProjectTable({ projects }: ProjectTableProps) {
     { key: 'health', label: 'Health', width: narrow ? 64 : 136, render: p => <HealthBadge health={healthId(p.health)} showLabel={!narrow} /> },
     { key: 'lead', label: 'Lead', width: 60, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
     { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
-    { key: 'progress', label: 'Progress', width: narrow ? 92 : 133, render: p => <StatusCell p={p} spark={!narrow} /> },
+    { key: 'progress', label: 'Progress', width: narrow ? 92 : 133, render: p => <StatusCell p={p} changes={narrow ? null : history.of(p)} /> },
   ]
   const p = dateFor && projects.find(x => x.id === dateFor.id)
   return (

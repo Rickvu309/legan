@@ -51,10 +51,12 @@ Telegram has no threads, so Legan uses these rules:
 | A message while Legan works on an issue or waits for your answer | Your newest issue |
 | Any other message | A new issue |
 | A message that starts with `/new` | Always a new task |
+| `/now` | Nothing new. The bot lists what needs you, what is working and what is done, also when your computer is off |
+| `/stop` | Nothing new. The bot stops the work you started from Telegram and says what it stopped |
 
 If you send `/new` on its own, the bot asks for the request, and your next message starts a new task.
 
-If Legan is still working when you add to a task, your message is saved on the issue, and the bot tells you so. Reply again after the current work finishes for Legan to act on it.
+If Legan is still working when you add to a task, your message is saved on the issue, and the bot tells you so. When the current work finishes, Legan starts on every message that waited, in one go.
 
 ## Get the result
 

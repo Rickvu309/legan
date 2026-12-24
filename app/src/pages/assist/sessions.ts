@@ -693,7 +693,19 @@ export function runAgain(id: string) {
 
 export const setSessionModel = (id: string, model: string): void => change(id, s => ({ ...s, model }))
 
+const seenOnReturn = new Set<string>()
+globalThis.document?.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return
+  const ids = [...seenOnReturn]
+  seenOnReturn.clear()
+  ids.forEach(markSeen)
+})
+
 export function markSeen(id: string): void {
+  if (globalThis.document?.visibilityState === 'hidden') {
+    seenOnReturn.add(id)
+    return
+  }
   const session = sessionById(getState(), id)
   const at = session?.activities.at(-1)?.at
   if (at && !((session!.seenAt ?? '') >= at)) change(id, s => ({ ...s, seenAt: at }))

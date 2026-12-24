@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { pathToFileURL } from 'node:url'
 import type { Need } from '../../../../shared/index.ts'
 import { newId, type AccountId, type Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -23,7 +19,7 @@ type Latest = Awaited<ReturnType<RunsHandle['latest']>>
 let handles: { records: WorkspaceHandle; builds: FactoryHandle } | undefined
 const probe: Module = {
   name: 'probe',
-  migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+  migrations: NO_MIGRATIONS,
   start(_platform, use) {
     handles = { records: use(workspace), builds: use(factory) }
     return {}

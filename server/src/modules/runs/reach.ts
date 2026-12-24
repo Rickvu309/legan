@@ -1,0 +1,54 @@
+import type { FileSource } from '../files/index.ts'
+import type { RunFile } from './context.ts'
+
+export type RunMode = 'chat' | 'outside' | 'work'
+
+export type FileOrigin = { source: FileSource; mode: RunMode | null }
+
+export type Given = { chat: boolean; factory: boolean; outside: boolean; allowed: boolean }
+
+export type Reach = { mode: RunMode; web: boolean; projectFiles: 'all' | 'own' }
+
+export function reachOf({ chat, factory, outside, allowed }: Given): Reach {
+  if (chat) return { mode: 'chat', web: false, projectFiles: 'own' }
+  if (factory) return { mode: 'work', web: false, projectFiles: 'all' }
+  return outside ? { mode: 'outside', web: allowed, projectFiles: 'all' } : { mode: 'work', web: true, projectFiles: 'own' }
+}
+
+export const outsideRules = { on: false }
+
+const AS_BEFORE: Reach = { mode: 'work', web: true, projectFiles: 'all' }
+
+export const heldReach = (reach: Reach): Reach => (outsideRules.on || reach.mode === 'chat' ? reach : AS_BEFORE)
+
+export const refusesOutside = (run: { work: unknown; mode: RunMode | null; agent: string }): boolean =>
+  outsideRules.on && !run.work && (run.mode ?? 'outside') === 'outside' && run.agent !== 'claude'
+
+export function isOutsideFile(file: RunFile, files: readonly RunFile[], origins: ReadonlyMap<string, FileOrigin>, kept: ReadonlySet<string>): boolean {
+  if (file.document) return false
+  const origin = origins.get(file.fileId)
+  if (origin?.source === 'upload') return !kept.has(file.fileId)
+  if (origin?.source === 'run') return origin.mode !== 'work'
+  if (origin?.source === 'export' && file.path.endsWith('.txt')) {
+    const read = files.find(other => `${other.path}.txt` === file.path)
+    if (read) return isOutsideFile(read, files, origins, kept)
+  }
+  return true
+}
+
+const NAMED = 5
+
+export function leftOutNote(names: readonly string[], issueId: string | null): string | null {
+  if (!names.length) return null
+  const shown = names.slice(0, NAMED).map(name => `“${name}”`)
+  const more = names.length - shown.length
+  const [them, theyCome] = names.length === 1 ? ['it', 'it comes'] : ['them', 'they come']
+  return `Legan did not use ${shown.join(', ')}${more ? ` and ${more} more` : ''} from this project, because ${theyCome} from someone else and this work can use the web. To use ${them}, attach ${them} to ${issueId ?? 'an issue'} and ask again.`
+}
+
+export const CHAT_NOTE = 'Legan did not use the web, because this chat includes a file or text from someone else.'
+
+export const NOT_HELD = {
+  reason: 'not_held',
+  error: 'This work includes a file or text from someone else, and Legan can’t keep Codex inside the folder of its work yet. Choose Claude Code for this work, then run it again.',
+}

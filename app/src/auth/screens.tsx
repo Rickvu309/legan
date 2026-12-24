@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, StillInProps, WorkspaceProps } from './live.ts'
-import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Stack, Text } from '../design-system/signin.ts'
-import { COPY } from './copy.ts'
+import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Spinner, Stack, Text } from '../design-system/signin.ts'
+import { COPY, UNREACHABLE } from './copy.ts'
 import { shownHost } from '../lib/mode.ts'
 import './auth.css'
 
@@ -47,7 +47,7 @@ export function AuthPage({ step, home, aside, children }: AuthPageProps) {
   )
 }
 
-function Head({ title, lead, focus }: { title: string; lead?: ReactNode; focus?: number }) {
+function Head({ title, lead, focus }: { title: ReactNode; lead?: ReactNode; focus?: number }) {
   const ref = useFocus(focus)
   return (
     <Stack gap={2} className="auth-head">
@@ -128,11 +128,39 @@ export function WorkspaceStep({
   )
 }
 
-export function LinkStep({ focus = 0 }: LinkProps) {
+const breakable = (email: string) => email.split(/(?<=\.)|(?=[@+])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)
+
+export function LinkStep({ email = '', failed = false, error = '', busy = false, focus = 0, onSubmit, onRetry, onChangeEmail }: LinkProps) {
+  const logIn = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (error) logIn.current?.focus() }, [error])
+  const change = <Button kind="ghost" size="lg" disabled={busy} onClick={onChangeEmail}>Use another email</Button>
+  if (failed) {
+    return (
+      <>
+        <Head key="failed" title={COPY.linkFailed} lead={UNREACHABLE} focus={focus} />
+        <Stack gap={3} fullWidth>
+          <Button kind="primary" size="lg" onClick={onRetry}>Try again</Button>
+          {change}
+        </Stack>
+      </>
+    )
+  }
+  if (!email) {
+    return (
+      <>
+        <Head key="checking" title={COPY.linkChecking} focus={focus} />
+        <span aria-hidden="true"><Spinner /></span>
+      </>
+    )
+  }
   return (
     <>
-      <Head title="Signing you in…" focus={focus} />
-      <Text as="p" size="md" tone="muted" role="status" className="auth-lead">Checking the link from your email.</Text>
+      <Head key="question" title={<>{COPY.linkQuestion}<br /><bdi id="link-email">{breakable(email)}</bdi>?</>} lead={COPY.linkLead} focus={focus} />
+      <Stack gap={3} fullWidth>
+        <Button ref={logIn} id="link-log-in" kind="primary" size="lg" loading={busy} onClick={onSubmit}>{busy ? 'Logging in…' : 'Log in'}</Button>
+        {error && <Text as="p" size="sm" tone="error" role="alert" className="auth-refused">{error}</Text>}
+        {change}
+      </Stack>
     </>
   )
 }

@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { newId, type AccountId, type Module, type RunId } from '../../platform/index.ts'
-import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import days from './days.json' with { type: 'json' }
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 import { isBehind } from './install.ts'
 
@@ -21,7 +19,7 @@ async function setup(options: TestPlatformOptions = {}) {
   let records: WorkspaceHandle | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       handle = use(machines)
       records = use(workspace)
@@ -53,6 +51,18 @@ async function setup(options: TestPlatformOptions = {}) {
   const poll = (token: string, body: unknown = { agents: [], running: [] }, signal?: AbortSignal) =>
     request('POST', '/api/runner/poll', { token, body, ...(signal ? { signal } : {}) })
   return { app, platform, handle: machinesHandle, records: workspaceHandle, request, pair, poll }
+}
+
+async function pairFailures() {
+  const jobs: Array<() => unknown> = []
+  const { request, platform } = await setup({ every: (_ms, job) => void jobs.push(job) })
+  return {
+    platform,
+    minutes: days.pairingFailureMinutes,
+    wrong: async (ip: string) => assert.equal((await request('POST', '/api/runner/pair', { body: { code: 'WRONGCDE', name: 'A', os: 'Linux' }, headers: { 'x-legan-client-ip': ip } })).status, 400),
+    stored: async () => (await platform.db.query<{ client: string }>('select client from machines_pair_failures order by client')).rows.map(row => row.client),
+    tick: () => Promise.all(jobs.map(job => job())),
+  }
 }
 
 async function until(check: () => Promise<boolean> | boolean, label: string) {
@@ -119,6 +129,21 @@ test('ten wrong codes from one address lock that address out for ten minutes', a
   platform.clock.advance(10 * 60_000)
   const fresh = await handle.createPairingCode(account)
   assert.equal((await from('203.0.113.7', fresh.code)).status, 200)
+})
+
+test('the address of a wrong pairing code is deleted after its window, also when nobody fails again', async () => {
+  const { minutes, wrong, stored, tick, platform } = await pairFailures()
+  await wrong('203.0.113.7')
+  platform.clock.advance(minutes * 60_000 - 1)
+  await wrong('198.51.100.2')
+  await tick()
+  assert.deepEqual(await stored(), ['198.51.100.2', '203.0.113.7'])
+  platform.clock.advance(1)
+  await tick()
+  assert.deepEqual(await stored(), ['198.51.100.2'])
+  platform.clock.advance(minutes * 60_000)
+  await tick()
+  assert.deepEqual(await stored(), [])
 })
 
 test('the device token and the pairing code are never stored or logged in the clear', async () => {

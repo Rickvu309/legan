@@ -29,7 +29,8 @@
 .auth-col { width: 320px; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--space-8); animation: rise var(--duration-slow) var(--ease-out); }
 .auth-home { display: flex; border-radius: var(--r-pill); }
 .auth-head { width: 100%; text-align: center; }
-.auth-head h1 { outline: none; }
+.auth-head h1 { outline: none; overflow-wrap: anywhere; }
+.auth-refused { text-align: center; text-wrap: pretty; }
 .auth-lead { text-wrap: pretty; }
 .auth-address { font-weight: var(--weight-medium); color: var(--body); overflow-wrap: anywhere; }
 .auth-code { font-variant-numeric: tabular-nums; }

@@ -10,6 +10,7 @@ const templateData = () => ({ documentTemplates: docTemplates, documentGuideline
 export function fresh(state: AppState) {
   const { id, name, initials } = state.workspace
   return { library: [], updates: [], drafts: {}, pins: [], deletedDocuments: [], homeDocumentViews: {}, workspaceSnapshots: {},
+    ...(available('demoCalendar') && { projectHistory: {} }),
     ...templateData(),
     workspaces: [{ id, name, initials }, ...(available('localWorkspace') ? state.workspaces.filter(w => w.id !== id && w.id === 'personal') : [])] }
 }

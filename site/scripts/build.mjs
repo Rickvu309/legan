@@ -1,9 +1,11 @@
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { buildInstall } from '../../runner/install/build.mjs'
-import { appDir, appFont, buildCss, buildPage, hashOf, landingFont, openDist, readImages, src, writeShared } from './pages.mjs'
+import { appDir, appFont, buildCss, buildPage, hashOf, landingFont, legalLinks, openDist, readImages, sitemap, src, writeShared } from './pages.mjs'
+import { EVERYTHING, markGaps, pagesFor, PUBLISHED } from './published.mjs'
+import { readTimes } from './times.mjs'
 
 const NAV = ['<a href="#what-legan-can-do">Product</a>', '<a href="#private-by-design">Privacy</a>', ''].join('\n      ')
 const images = readImages(['canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp'])
@@ -28,16 +30,34 @@ const { output } = await build({
 })
 const landingScript = output.find(file => file.isEntry).fileName
 
-writeFileSync(join(dist, 'index.html'), buildPage('index.html', {
-  css: buildCss({ font: landingFont, styles: ['frame.css', 'landing.css', 'motion.css'], images }),
+const landingCss = buildCss({ font: landingFont, styles: ['frame.css', 'landing.css', 'motion.css'], images })
+const readingCss = buildCss({ font: landingFont, display: 'optional', styles: ['frame.css', 'reading.css'] })
+const times = Object.fromEntries(Object.entries(await readTimes()).map(([key, time]) => [`time:${key}`, time]))
+const legal = name => published => markGaps(buildPage(name, {
+  css: readingCss,
   font: landingFont,
-  images,
-  values: { scriptLanding: '/' + landingScript, home: '/', login: '/login', nav: NAV },
+  values: { home: '/', login: '/login', nav: '', legal: legalLinks(published), ...times },
 }))
-writeFileSync(join(dist, '404.html'), buildPage('404.html', { css: buildCss({ font: appFont }), font: appFont, values: { place: 'Legan' } }))
+const pages = [
+  { file: 'index.html', path: '/', html: published => buildPage('index.html', {
+    css: landingCss,
+    font: landingFont,
+    images,
+    values: { scriptLanding: '/' + landingScript, home: '/', login: '/login', nav: NAV, legal: legalLinks(published) },
+  }) },
+  { file: '404.html', html: () => buildPage('404.html', { css: buildCss({ font: appFont }), font: appFont, values: { place: 'Legan' } }) },
+  { file: 'privacy.html', path: '/privacy', when: 'legal', html: legal('privacy.html') },
+  { file: 'terms.html', path: '/terms', when: 'legal', html: legal('terms.html') },
+]
+function writePages(folder, published, options) {
+  const shown = pagesFor(pages, published, options)
+  for (const { file, html } of shown) writeFileSync(join(folder, file), html)
+  writeFileSync(join(folder, 'sitemap.xml'), sitemap('https://legan.app', shown.map(({ path }) => path).filter(Boolean)))
+}
+writePages(dist, PUBLISHED)
 
 for (const { hashed, bytes } of images) writeFileSync(join(dist, hashed), bytes)
-for (const asset of ['robots.txt', 'sitemap.xml', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
+for (const asset of ['robots.txt', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
 
 const installer = buildInstall(dist)
 console.log(`Built the installer for runner ${installer.version}`)
@@ -46,6 +66,10 @@ writeShared(dist, {
   fonts: [appFont, landingFont],
   immutable: [...output.map(file => '/' + file.fileName), ...images.map(image => '/' + image.hashed)],
 })
+
+const open = openDist('dist-open')
+cpSync(dist, open, { recursive: true })
+writePages(open, EVERYTHING, { draft: true })
 
 const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
