@@ -432,8 +432,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const tool = toolOf(run.tool)
     const picked = tool && templateIdOf(tool, run.tool)
     if (tool && !picked) return null
-    const file = rootFile(run, TEMPLATE_FILE)
-    const opened = file ? await stored.open(accountId, file.fileId) : null
+    const opened = run.templateFile ? await stored.open(accountId, run.templateFile.fileId) : null
     const readable = opened !== null && opened.meta.size <= LIMITS.markdownBytes
     if (!readable) opened?.stream.destroy()
     return chosenTemplate(records, accountId, readable ? new Uint8Array(await buffer(opened.stream)) : null, picked)

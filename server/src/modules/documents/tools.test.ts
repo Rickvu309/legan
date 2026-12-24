@@ -96,6 +96,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   const outcome = (runId: string) => h.documents.agentOutcome(browser.accountId, runId)
   const seen = (runId: string) => h.runs.get(browser.accountId, runId as RunView['id'])
   const comments = async () => (await h.records.list(browser.accountId, 'activity')).map((record): Record<string, unknown> => record.data ?? {})
+  const runRecord = async (runId: string) => (await h.records.get<string>(browser.accountId, 'agentRuns', runId))?.data ?? null
   const deckCall = async (spec: RunSpec, name: string, args: Record<string, unknown> = {}) => {
     const res = await app.request('/api/decks/tools', {
       method: 'POST',
@@ -108,7 +109,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentGuidelines', 'answer-first', { name: 'Answer first', text: 'State the conclusion first.' })
   await put('documentTemplates', 'consulting-memo', MEMO_TEMPLATE)
   await put('documentTemplates', 'dt-offer', OFFER)
-  return { platform, post, get, put, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, deckCall, count, close: () => platform.close() }
+  return { platform, post, get, put, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, close: () => platform.close() }
 }
 
 const s = await setup()
@@ -367,6 +368,28 @@ test('checks.json is kept out of the run’s result files, the comment on the wo
   const kept = await s.seen(own.id)
   assert.deepEqual([kept?.files.map(file => file.path), kept?.toolFile], [['checks.json'], null])
   assert.deepEqual(await attached(own.id), ['checks.json'])
+})
+
+const shownPaths = async (tool: unknown, issueId: string, saved: Record<string, string>) => {
+  await s.put('issues', issueId, { title: 'Offer' })
+  const run = await s.start(tool, 'Write the client proposal', { issueId })
+  await s.finish(await s.claim(run.id), saved)
+  const comment = (await s.comments()).find(entry => entry['run'] === run.id && Array.isArray(entry['attach']) && entry['attach'].length > 0)
+  const synced = await s.runRecord(run.id)
+  const paths = [(await s.seen(run.id))?.files, comment?.['attach'], synced?.['files']].map(list => (list as { path: string }[] | undefined)?.map(file => file.path))
+  return { id: run.id, paths }
+}
+
+test('template.json next to report.md is kept out of the run’s result files and the comment, with or without a tool, and still fills the document; one the person asked for stays', async () => {
+  const saved = { 'report.md': '# Offer\n\nTwo workshops.\n', 'template.json': JSON.stringify({ template: 'dt-offer', fields: { client: 'Kestrel' } }) }
+  for (const [tool, issueId] of [[null, 'OPS-20'], [{ id: 'proposal', template: 'dt-offer' }, 'OPS-21']] as const) {
+    const { id, paths } = await shownPaths(tool, issueId, saved)
+    assert.deepEqual(paths, [['report.md'], ['report.md'], ['report.md']])
+    const made = await s.documentOf(`doc-${id}`)
+    assert.deepEqual([made?.['template'], made?.['fields']], ['dt-offer', { client: 'Kestrel' }])
+  }
+  const own = await shownPaths(null, 'OPS-22', { 'template.json': '{}' })
+  assert.deepEqual(own.paths, [['template.json'], ['template.json'], ['template.json']])
 })
 
 test('a later version, made by hand or by a follow-up, has no list, and the first keeps its own', async () => {
