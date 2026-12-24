@@ -81,7 +81,7 @@ test('a mail about an issue that was imported as private names it nowhere, neith
   await drain()
   await at('2026-12-17T08:00:00Z')
   assert.deepEqual(mails.map(mail => mail.subject), ['Work on one of your issues did not finish. Open Legan to see it.', 'Your morning message'])
-  assert.match(mails[0]?.text ?? '', /\n\nhttps:\/\/legan\.test\/khach-hang\n/)
+  assert.match(mails[0]?.text ?? '', /\n\nOpen it: https:\/\/legan\.test\/khach-hang\n/)
   assert.match(mails[1]?.text ?? '', /1 more in Legan/)
   assert.doesNotMatch(JSON.stringify(mails).replace(/\?t=[\w.-]+|legan\.[0-9a-f]{32}/g, ''), /SEC-|Salary/)
 })

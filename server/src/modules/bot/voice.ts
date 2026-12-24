@@ -1,5 +1,6 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import { APP, keepInApp, record, type Choice } from './entries.ts'
+import type { Button, Buttons } from './buttons.ts'
 import type { Kind } from './controls.ts'
 import type { Behind } from './needs.ts'
 import type { StopLink, Stops } from './stops.ts'
@@ -7,7 +8,7 @@ import { firstWords } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> } }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; open?: string | null }
 
 export type About = { subject: string; kind: Kind | null }
 
@@ -21,13 +22,13 @@ type Say = { key: string; channel: string; text: string; markdown?: boolean; bel
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
 
-export function createVoice(platform: Platform, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>): Voice {
+export function createVoice(platform: Platform, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>): Voice {
   const { db, clock, outbox, config } = platform
 
   outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[]; notice?: About }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, told = [], notice } }) => {
     if (unasked && !config.bot.notices) return keepInApp(db, accountId, key, clock.now())
-    const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; items: string[] | null; refs: string[] | null; quoted: string[] }>(
-      `select e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.content->'items' as items, b.refs,
+    const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; items: string[] | null; refs: string[] | null; quoted: string[]; asks: boolean }>(
+      `select e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.content->'items' as items, b.refs, jsonb_typeof(e.content->'answers') = 'array' as asks,
          array(select a.text from bot_entries a where a.account_id = e.account_id and e.content->'replies' ? a.id and a.text is not null order by a.at, a.seq) as quoted
        from bot_entries e left join bot_entries b on b.id = e.belongs_to
        where e.account_id = $1 and e.key = $2`,
@@ -37,7 +38,7 @@ export function createVoice(platform: Platform, speak: () => Speak | null, mayGo
     if (!entry || entry.channel === APP) return
     if (unasked && !(await mayGo()(accountId, key, entry.channel, told, { items: entry.items, tried: entry.tried }))) return
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
-    await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }) })
+    await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }) })
   })
 
   return {

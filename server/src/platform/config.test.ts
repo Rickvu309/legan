@@ -116,6 +116,12 @@ test('the workspaces that may build, those that may try Windows and those that m
   }
 })
 
+test('bots connected earlier are left alone unless TELEGRAM_BUTTONS is on', () => {
+  assert.equal(loadConfig(base).channels.telegramButtons, false)
+  assert.equal(loadConfig({ ...base, TELEGRAM_BUTTONS: 'on' }).channels.telegramButtons, true)
+  assert.throws(() => loadConfig({ ...base, TELEGRAM_BUTTONS: 'yes' }), /TELEGRAM_BUTTONS/)
+})
+
 test('the conversation is off unless BOT_THREAD says so, its list holds workspace ids, and a wrong entry stops the server without showing it', () => {
   const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
   assert.deepEqual(loadConfig(base).bot, { thread: 'off', accounts: new Set(), notices: true })
