@@ -50,7 +50,7 @@ export type Turns = {
   close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: string[][] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
   stop(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
-  without(tx: Tx, accountId: AccountId, entryId: string): Promise<string[]>
+  without(tx: Tx, accountId: AccountId, entryIds: readonly string[]): Promise<string[]>
   closeAsked(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<void>
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
@@ -411,16 +411,16 @@ export function createTurns({ platform, records, documents, names, steps, button
       return true
     },
 
-    async without(tx, accountId, entryId) {
+    async without(tx, accountId, entryIds) {
       await lockConversation(tx, accountId)
       const { rows } = await tx.query<{ id: string; channel: string; state: string; held: boolean }>(
-        `select id, channel, state, held_by is not distinct from $2 as held from bot_turns where account_id = $1 and state in ('waiting', 'running')
-           and (held_by = $2 or exists (select 1 from bot_turn_entries m where m.turn_id = bot_turns.id and m.entry_id = $2)) order by state for update`,
-        [accountId, entryId],
+        `select id, channel, state, coalesce(held_by = any($2), false) as held from bot_turns where account_id = $1 and state in ('waiting', 'running')
+           and (held_by = any($2) or exists (select 1 from bot_turn_entries m where m.turn_id = bot_turns.id and m.entry_id = any($2))) order by state for update`,
+        [accountId, entryIds],
       )
       const ended: string[] = []
       for (const { id, channel, state, held } of rows) {
-        const { rows: others } = await tx.query<{ entry_id: string; at: Date }>('select t.entry_id, e.at from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = $1 and t.entry_id <> $2', [id, entryId])
+        const { rows: others } = await tx.query<{ entry_id: string; at: Date }>('select t.entry_id, e.at from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = $1 and t.entry_id <> all($2)', [id, entryIds])
         if (state === 'waiting' && others.length && !held) continue
         await end(tx, id, 'stopped')
         await steps.drop(tx, accountId, id)

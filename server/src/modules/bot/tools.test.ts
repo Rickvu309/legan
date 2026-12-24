@@ -167,6 +167,8 @@ test('find_messages finds with and without accents, own messages and Legan’s a
   const c = await reading(t)
   const forward = await c.write('Ngân sách quý Đông là 40 triệu', { origin: 'outside' })
   await c.db.query("update bot_entries set item_id = 'ISS-1' where id = $1", [forward])
+  await c.handle.record(c.db, c.accountId, { key: 'notice', kind: 'notice', subkind: 'finished', author: 'legan', origin: 'legan', channel: 'telegram', text: 'Ngân sách quý Đông 40 triệu is finished.', reason: 'run_done', at: AT })
+  await c.handle.record(c.db, c.accountId, { key: 'mail', kind: 'card', subkind: 'mail', author: 'person', origin: 'outside', channel: 'email', content: { subject: 'Ngân sách quý Đông 40 triệu', files: [] }, at: AT })
   const first = await c.turn('Ngân sách quý Đông là 30 triệu')
   await first.reply('Đã ghi: ngân sách 30 triệu.')
   const turn = await c.turn('What was the ngân sách?')

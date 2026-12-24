@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { BotEntry } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
+import { an, buttonsOn, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { inThisOrder } from './testing/holding.ts'
 import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
@@ -117,6 +117,32 @@ test('a message that is being answered is gone everywhere once its computer has 
   await c.computer.events(run, [{ seq: 2, type: 'done', text: `I heard ${WORD}.`, files: [] }])
   await c.settle()
   assert.deepEqual([await c.holding(WORD), await c.history()], [[], []])
+})
+
+test('a deleted day takes the replies of a later day and every stored send, and an older day stays', async t => {
+  const c = await deleting(t)
+  await c.telegram({ text: `${OTHER} is for today` })
+  await c.settle()
+  await c.answer(`I noted ${OTHER}.`)
+  const { at } = await c.find(OTHER)
+  c.clock.advance(24 * 60 * 60_000)
+  await c.settle()
+  const day = new Date(c.clock.now()).toISOString().slice(0, 10)
+  assert.notEqual(at.slice(0, 10), day)
+  await c.computer.claim()
+  await c.telegram({ text: `Remember: ${WORD} is my code word` })
+  await c.telegram({ text: `Look up ${WORD}` })
+  c.clock.advance(24 * 60 * 60_000)
+  await c.computer.claim()
+  await c.telegram({ text: '/stop' })
+  await c.settle()
+  assert.ok((await c.planted()).includes('channels_sends'))
+  assert.ok((await c.history()).some(entry => entry.author === 'legan' && entry.at.slice(0, 10) > day && entry.text?.includes(WORD)), 'a later day repeats it')
+  const removed = await c.call('DELETE', `/bot/days/${day}?zone=UTC`)
+  assert.equal(removed.status, 200)
+  await c.settle()
+  assert.deepEqual((await c.holding(WORD)), [])
+  await c.planted(OTHER)
 })
 
 test('“Remember:” leaves neither the fact nor the line that repeats it', async t => {
@@ -280,6 +306,31 @@ test('a question that is deleted alone starts no new answer to its message', asy
   await c.s.conversation.look()
   assert.deepEqual(await c.computer.claim(), [])
 })
+
+for (const first of ['day', 'press'] as const) {
+  test(`a day is deleted at the moment its question is answered, and both take place: the ${first} is first`, async t => {
+    const c = await deleting(t)
+    await strange(c)
+    await c.telegram({ text: `${WORD} needs a memo` })
+    const run = await c.claimed(true)
+    await c.tool(run, 'read_work', { id: 'ISS-1' })
+    assert.match(await c.tool(run, 'start_work', { messages: [(await c.find(WORD)).id] }), /^Noted/)
+    await c.report(run, { type: 'done', text: '', files: [] })
+    await c.settle()
+    const data = c.s.telegramCalls.flatMap(buttonsOn).find(button => button.text === 'Do it')?.callback_data ?? ''
+    const { rows } = await c.db.query<{ key: string; on: string }>("select regexp_replace(key, '(:[0-9]+)+$', '') as key, (select max(telegram_message_id) from channels_outbound) as on from channels_sends where key like 'turn:%:steps%'")
+    assert.equal(rows.length, 1)
+    const press = async () => {
+      await postUpdate(c.s, { update_id: 9001, callback_query: { id: 'press', from: { id: an.id, is_bot: false }, message: { message_id: Number(rows[0]?.on), chat: { id: an.id, type: 'private' }, date: 0 }, data } })
+      return c.s.telegramCalls.find(call => call.method === 'answerCallbackQuery')?.body['text']
+    }
+    const day = async () => (await c.call('DELETE', `/bot/days/${c.clock.now().toISOString().slice(0, 10)}?zone=UTC`)).status
+    const done = await inThisOrder(c.s.platform, tx => c.s.conversation.place(tx, c.accountId, rows.map(row => row.key), 'ISS-1'), first === 'day' ? [day, press] : [press, day])
+    assert.deepEqual(done, first === 'day' ? [200, 'This question is closed already, so nothing has changed.'] : ['All right.', 200])
+    await c.settle()
+    assert.equal((await c.history()).some(entry => entry.kind === 'question' || entry.text?.includes(WORD)), false)
+  })
+}
 
 test('a question before work goes with a message of an earlier answer, and Legan looks at the other message again', async t => {
   const c = await deleting(t)

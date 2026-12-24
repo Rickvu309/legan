@@ -4,15 +4,16 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { answerTools, HttpError, tool, ToolRefused, type AccountId, type Env, type Platform, type Queryable, type Tool, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import type { Facts } from './facts.ts'
+import { SAID_NOW, type Facts } from './facts.ts'
 import { mark } from './marks.ts'
 import type { Reader, Shown } from './reading.ts'
+import { partAround, wantedIn } from './searching.ts'
 import type { Steps } from './steps.ts'
 import { clockTime, folded, tokens } from './words.ts'
 
 const PATH = '/bot/tools'
 const MAX_REQUEST_BYTES = 64 * 1024
-const MESSAGES = { rows: 40, tokens: 1000, before: 80, after: 240 } as const
+const MESSAGES = { rows: 40, tokens: 1000 } as const
 
 const words = z.string().max(200)
 const workId = z.string().trim().min(1).max(128)
@@ -23,27 +24,11 @@ type Turn = { id: string; account_id: AccountId; hash: string; zone: string | nu
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the answer that used them has ended.')
 
-function partAround(text: string, wanted: readonly string[]): string {
-  const letters = [...text.normalize('NFC')]
-  const plain = letters.map(letter => folded(letter).slice(0, 1) || ' ').join('')
-  const score = (place: number) => wanted.filter(word => plain.slice(Math.max(0, place - MESSAGES.before), place + MESSAGES.after).includes(word)).length
-  let at = 0
-  let best = 0
-  for (const word of wanted) {
-    for (let place = plain.indexOf(word), tries = 0; place >= 0 && tries < 50; place = plain.indexOf(word, place + 1), tries++) {
-      if (score(place) >= best) [at, best] = [place, score(place)]
-    }
-  }
-  const from = Math.max(0, at - MESSAGES.before)
-  const to = at + MESSAGES.after
-  return `${from > 0 ? '…' : ''}${letters.slice(from, to).join('')}${to < letters.length ? '…' : ''}`
-}
-
 export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'account_id' | 'zone'>, asked: string, now: Date): Promise<Shown> {
-  const wanted = folded(asked).split(/\s+/).filter(Boolean)
+  const wanted = wantedIn(asked)
   if (!wanted.length) throw new ToolRefused('Say which words to look for.')
   const { rows } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string; own_only: boolean | null }>(
-    `select author, at, text, own_only from bot_entries e
+    `select author, at, ${SAID_NOW} as text, own_only from bot_entries e
      where account_id = $1 and folded is not null and not apart
        and not exists (select 1 from unnest($2::text[]) as word where strpos(e.folded, word) = 0)
        and not exists (select 1 from bot_turn_entries t where t.entry_id = e.id and t.turn_id = $3)
@@ -53,6 +38,8 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
   const kept: string[] = []
   let left: number = MESSAGES.tokens - 60
   for (const row of rows) {
+    const plain = folded(row.text)
+    if (!wanted.every(word => plain.includes(word))) continue
     const said = `${row.author === 'person' ? 'Person' : 'You'}, ${clockTime(row.at, now, turn.zone)}: ${partAround(row.text, wanted)}`
     left -= tokens(said) + 1
     if (left < 0) break

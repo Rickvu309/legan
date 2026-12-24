@@ -46,6 +46,18 @@ export const quietOf = (person: Person) => ({ from: person.quiet_from, to: perso
 
 export const zoneFor = (person: Person, workspace: string | null): string => person.zone ?? workspace ?? FALLBACK_ZONE
 
+export type ZoneShown = { zone: string; isAsked: boolean }
+
+export async function zoneIn(db: Queryable, accountId: AccountId, workspace: string | null): Promise<string> {
+  const { rows } = await db.query<{ zone: string | null }>('select zone from bot_notice_people where account_id = $1', [accountId])
+  return rows[0]?.zone ?? workspace ?? FALLBACK_ZONE
+}
+
+export function askedZone(asked: string): string {
+  if (!/^[A-Za-z][\w+/-]{0,63}$/.test(asked) || !isZone(asked)) throw new HttpError(400, 'invalid_zone', 'That is not a time zone.')
+  return asked
+}
+
 export const isPaused = (person: Person, now: Date): boolean => person.paused_at !== null && (person.paused_until === null || person.paused_until > now)
 
 export const sentToday = (person: Person, day: string): number => (person.sent_on === day ? person.sent : 0)

@@ -101,6 +101,7 @@ test('loading the address changes nothing, and the press from the mail program t
   assert.equal(pressed.status, 200)
   assert.match(pressed.page, /“Failed” notices are off\.[\s\S]*turn them on again in the Bot settings/)
   assert.deepEqual((await controls()).kinds, { needs_you: 'at_once', finished: 'at_once', failed: 'off', due: 'morning' })
+  s.platform.clock.advance(60_000)
   assert.equal((await oneClick(link)).page, pressed.page)
   assert.equal(await said('“Failed” notices are off'), 1)
   await fails()
