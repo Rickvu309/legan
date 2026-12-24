@@ -70,7 +70,7 @@ const LabelDots = ({ own }: { own: readonly Label[] }) => (
 function chipsOf({ row, by, group, labels }: Pick<CardProps, 'row' | 'by' | 'group' | 'labels'>): ReactNode {
   const own = row.labels.flatMap(id => { const one = labels.get(id); return one && !(by === 'label' && id === group) ? [one] : [] })
   const facts = [
-    by !== 'stage' && <StageTag key="stage" row={row} />,
+    (by !== 'stage' || row.stage === 'closed') && <StageTag key="stage" row={row} />,
     by !== 'priority' && row.priority !== 'none' && (
       <Tooltip key="priority" label={`${priorityLabel(row.priority)} priority`}><span className="wob-priority" role="img" aria-label={`${priorityLabel(row.priority)} priority`}><PriorityIcon priority={row.priority} /></span></Tooltip>
     ),

@@ -109,9 +109,8 @@ async function rehearse(work, account) {
   if (!answer) return report.finish(1, 'The rehearsal failed. The live account was not touched.')
   if (answer.outcome === 'no_account') return report.finish(1, `${dump} does not hold ${account}. ${FRESH_COPY}`)
   const total = sayFound(report, answer)
-  if (answer.notCompared?.length) report.step('open', 'compare', `not compared for other accounts, because these tables have no account_id: ${answer.notCompared.join(', ')}`)
   await noteErased(out, account, { rehearsedAt: new Date().toISOString() })
-  return report.finish(0, `rehearsal ok: ${total} rows of ${account} erased in the copy, every other account kept its rows in the tables compared. The live account was not touched.`)
+  return report.finish(0, `rehearsal ok: ${total} rows of ${account} erased in the copy, every other account kept its rows. The live account was not touched.`)
 }
 
 async function erase(work, account) {

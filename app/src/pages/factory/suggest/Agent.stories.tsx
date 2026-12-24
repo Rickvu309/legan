@@ -5,7 +5,7 @@ import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { placesTag, readPlaces } from '../../../lib/places/places.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 
 const meta = {
   title: 'Pages/Factory agent',
@@ -99,7 +99,7 @@ export const Asking: Story = story('Asking, with answers to pick', { state: 'wai
 
 export const Suggesting: Story = story('Suggestions wait above the composer', { activities: [...WORKED, ended({ body: ANSWER })], suggestions: () => [toRequirement(), ...orders()] }, async () => {
   const waiting = await box()
-  await expect(waiting.getByText('7 suggestions in this chat')).toBeVisible()
+  await expect(waiting.getByText('7 suggestions')).toBeVisible()
   await expect(waiting.getAllByRole('listitem')).toHaveLength(4)
   await expect(await (await panel()).findByRole('link', { name: 'Send reminders from an hourly job' })).toBeVisible()
   await expect(requirement().title).toBe('Remind clients before an invoice is due')
@@ -117,22 +117,67 @@ function inTheTaskApp() {
 
 export const SuggestingInTaskApp: Story = story('In the task app, suggestions are read there and decided in the Factory', { activities: [...WORKED, ended({ body: ANSWER })], suggestions: () => [toRequirement(), ...orders()], beforeEach: inTheTaskApp }, async () => {
   const waiting = await box()
-  await expect(waiting.getByText('7 suggestions in this chat')).toBeVisible()
+  await expect(waiting.getByText('7 suggestions')).toBeVisible()
   await expect(waiting.getByRole('link', { name: 'Open in the Factory' })).toBeVisible()
   await expect(waiting.queryByRole('button', { name: /^(Accept|Reject)/ })).toBeNull()
 })
 
 export const SuggestingDark: Story = { ...Suggesting, name: 'Suggestions wait above the composer, dark', globals: { theme: 'dark' } }
 
+const manyChanges = (): SuggestedChange[] => Array.from({ length: 128 }, (_, i) => ({ ...open, id: `chg-many-${i}`, part: 'criteria', before: null, after: { id: `crt-many-${i}`, text: `Rule ${i + 1} for a reminder.` }, follows: null }))
+const LONG = 'Nhắc khách hàng ba ngày trước khi hóa đơn đến hạn, kể cả khi khách hàng có nhiều hóa đơn đến hạn trong cùng một tuần làm việc'
+const crowded = () => [suggestion('sug-many', { of: requirement().id, changes: manyChanges() }), suggestion('sug-one', { of: requirement().id, at: at(10), changes: changes().slice(0, 1) }), ...orders().slice(0, 1).map(one => ({ ...one, record: { ...one.record!, title: LONG } }))]
+
+const wordsOf = (element: Element) => {
+  const range = element.ownerDocument.createRange()
+  range.selectNodeContents(element)
+  return range.getBoundingClientRect()
+}
+const nothingTouches = async (doc: Document) => {
+  const head = doc.querySelector('.fac-sug-head')!
+  const [fold, ...buttons] = [...head.children]
+  const words = wordsOf(fold!)
+  for (const button of buttons) {
+    const other = button.getBoundingClientRect()
+    await expect(words.right + 4 <= other.left || words.bottom <= other.top, `${fold!.textContent} keeps clear of ${button.textContent}`).toBe(true)
+  }
+  const rows = [...doc.querySelectorAll('.fac-sug-row')]
+  await expect(rows).toHaveLength(3)
+  for (const row of rows) {
+    const [count, acts] = [row.querySelector('.fac-sug-count')!, row.querySelector('.fac-sug-acts')!]
+    const seen = [count, acts].every(one => getComputedStyle(one).opacity !== '0')
+    await expect(!seen || count.getBoundingClientRect().right + 4 <= acts.getBoundingClientRect().left, `${count.textContent} keeps clear of its marks`).toBe(true)
+    await expect(row.querySelector('.fac-sug-title')!.clientWidth, 'a title keeps room').toBeGreaterThan(60)
+  }
+  const box = doc.querySelector('.fac-sug')!
+  await expect(box.scrollWidth, 'nothing is cut').toBeLessThanOrEqual(box.clientWidth)
+}
+
+export const Crowded: Story = story('A three-digit count and a long title fit the panel', { activities: [...WORKED, ended({ body: ANSWER })], suggestions: crowded }, async () => {
+  await box()
+  await nothingTouches(document)
+})
+
+export const CrowdedDark: Story = { ...Crowded, name: 'A three-digit count and a long title fit the panel, dark', globals: { theme: 'dark' } }
+
+export const CrowdedAt320: Story = {
+  ...inFrame('pages-factory-agent--crowded', 320, 'Suggestions at 320 px'),
+  name: 'A three-digit count and a long title fit at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-agent--crowded', found => found.querySelector('.fac-sug-row'))
+    await nothingTouches(doc)
+  },
+}
+
 export const AcceptOne: Story = story('Accepting one record leaves the others', { activities: [...WORKED, ended({ body: ANSWER })], suggestions: () => [toRequirement(), ...orders()] }, async () => {
   const waiting = await box()
   await userEvent.click(waiting.getByRole('button', { name: 'Accept 4 changes to Remind clients before an invoice is due' }))
   await waitFor(() => expect(requirement().title).toBe('Remind clients three days before an invoice is due'))
   await expect(requirement().criteria.at(-1)?.text).toBe('No reminder goes out for an invoice that is paid.')
-  await expect(await waiting.findByText('3 suggestions in this chat')).toBeVisible()
+  await expect(await waiting.findByText('3 suggestions')).toBeVisible()
   await waitFor(() => expect(screen.getByText('4 changes accepted')).toBeVisible())
   await userEvent.click(within(document.querySelector<HTMLElement>('.toasts')!).getByRole('button', { name: 'Undo' }))
-  await waitFor(async () => expect((await box()).getByText('7 suggestions in this chat')).toBeVisible())
+  await waitFor(async () => expect((await box()).getByText('7 suggestions')).toBeVisible())
   await expect(requirement().title).toBe('Remind clients before an invoice is due')
 })
 
@@ -199,7 +244,7 @@ export const SameTitle: Story = story('Two records with one title are told apart
 
 export const Stopped: Story = story('Stopped, keeps what it suggested', { state: 'stopped', activities: [...WORKED, ended({ signal: 'stop', body: 'Stopped before finishing.' })], suggestions: () => [toRequirement()] }, async () => {
   await expect(await (await panel()).findByRole('button', { name: 'Continue' })).toBeVisible()
-  await expect((await box()).getByText('4 suggestions in this chat')).toBeVisible()
+  await expect((await box()).getByText('4 suggestions')).toBeVisible()
 })
 
 export const Failed: Story = story('Failed', { state: 'failed', activities: [...READ, ended({ type: 'error', body: 'Claude Code is signed out on this computer. Sign in to it there, then try again.' })], run: { error: 'Claude Code is signed out on this computer.' } }, async () => {
@@ -215,8 +260,6 @@ export const Offline: Story = story('Its computer is offline', queued('all_offli
 export const NoComputer: Story = story('No computer connected', queued('no_computer', 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.'), async () => {
   await expect(await (await panel()).findByRole('button', { name: 'Connect a computer' })).toBeVisible()
 })
-
-const LONG = 'Nhắc khách hàng ba ngày trước khi hóa đơn đến hạn, kể cả khi khách hàng có nhiều hóa đơn đến hạn trong cùng một tuần làm việc'
 
 export const LongText: Story = story('Long Vietnamese names', {
   activities: [...WORKED, ended({ body: 'REQ-1 và BP-1 đã rõ. Tôi đề xuất bốn thay đổi.' })], suggestions: () => [toRequirement(), ...orders().map(item => ({ ...item, record: { ...item.record!, title: LONG } }))], also: () => patch('requirements', requirement().id, { title: LONG }),

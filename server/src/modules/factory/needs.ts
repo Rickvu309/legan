@@ -22,7 +22,7 @@ const FIELDS = {
   requirements: ['project', 'key', 'title', 'body', 'criteria', 'archivedAt'],
   blueprints: ['project', 'key', 'title', 'body', 'criteria', 'requirements', 'approved', 'revision', 'revisionMark', 'createdAt', 'updatedAt', 'archivedAt'],
   factoryRevisions: ['mark'],
-  workOrders: ['project', 'key', 'title', 'stage', 'blockedBy', 'latestAttempt', 'latestDelivery', 'createdAt', 'updatedAt', 'archivedAt'],
+  workOrders: ['project', 'key', 'title', 'stage', 'repository', 'blockedBy', 'latestAttempt', 'latestDelivery', 'createdAt', 'updatedAt', 'archivedAt'],
   workAttempts: ['project', 'n', 'state', 'reason', 'session', 'run', 'target', 'startedAt'],
   workDeliveries: ['run', 'pullRequest', 'startedAt'],
   factorySuggestions: ['project', 'kind', 'of', 'state', 'changes', 'at', 'updatedAt'],
@@ -59,7 +59,7 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
 }
 
 const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'delivering'])
-const DELIVERY: ReadonlySet<WorkOrderStage> = new Set(['delivering', 'delivery_failed', 'closed'])
+const DELIVERY: ReadonlySet<WorkOrderStage> = new Set(['delivering', 'delivery_failed', 'delivered', 'closed'])
 const STOPPED_BY_SERVER: ReadonlySet<string | null> = new Set(['factory_off', 'build_not_open'])
 
 const recordPath = (kind: FactoryRecordKind, key: string): string => `/${LISTS[kind].path}/${key}`
@@ -103,6 +103,11 @@ const isBlocked = (place: Place, order: WorkOrder): boolean => (order.blockedBy 
   return !!other && !other.archivedAt && other.stage !== 'canceled' && !pullOf(place, other)
 })
 
+const lostCommit = ({ deliveries }: Place, { latestDelivery }: WorkOrder): boolean => {
+  const pull = latestDelivery ? deliveries.get(latestDelivery)?.pullRequest : null
+  return !!pull?.lost && pull.state !== 'merged'
+}
+
 function orderRow(place: Place, order: WorkOrder): Row[] {
   const { stage, latestAttempt, latestDelivery } = order
   const attempt = lastAttempt(place, order)
@@ -113,6 +118,8 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
   }]
   if (BUILDING.has(stage)) return row('working', buildingStep(stage, attempt), attempt?.startedAt)
   if (stage === 'ready') return isBlocked(place, order) ? [] : row('waiting', 'Build it')
+  if (stage === 'delivered' && lostCommit(place, order)) return row('waiting', 'Check the accepted commit')
+  if ((stage === 'accepted' || stage === 'delivery_failed') && order.repository && !order.repository.startsWith('github.com/')) return row('waiting', 'See the branch')
   const step = STEPS[stage]
   if (!step) return []
   if (stage === 'failed' && attempt?.state === 'stopped' && !STOPPED_BY_SERVER.has(attempt.reason) && !place.lastRun.get(attempt.session)?.interrupted) return row('waiting', 'You stopped it. Build it again')
