@@ -745,7 +745,7 @@ export const SCENARIOS = {
       setMode(w.bench.computers.build.home, 'claude', 'outdated')
       const { attempt } = await built(w, 'good')
       assert.equal(attempt.state, 'failed')
-      assert.match(attempt.error, /2\.1\.0.*2\.1\.341/)
+      assert.match(attempt.error, /2\.1\.320.*2\.1\.341/)
       return `${attempt.reason}: "${attempt.error}"`
     },
   },

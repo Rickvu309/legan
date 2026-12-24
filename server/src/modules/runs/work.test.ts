@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId, MachineId } from '../../platform/index.ts'
 import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
-import { setPollHold, type RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, setPollHold, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
@@ -10,7 +10,7 @@ import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setu
 const REPO = 'github.com/acme/app'
 const BASE = 'a'.repeat(40)
 const HEAD = 'b'.repeat(40)
-const BUILDER = { version: '0.2.18', commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
+const BUILDER = { version: LATEST_RUNNER_VERSION, commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
 
 const build = (attempt = 1): WorkSpec => ({ action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Add the job', repository: REPO, from: null, account: 'agac_1', proxy: null })
 const deliver: WorkSpec = { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1-attempt-1', base: BASE, head: HEAD, title: 'Add the job', body: '', pullRequest: null }

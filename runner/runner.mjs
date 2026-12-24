@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, toolsOf, withModels } from './agents.mjs'
+import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
@@ -383,11 +383,14 @@ export function createRunner({
   }
 
   function spawnAgent(run) {
-    const { name, args, parser, defaultModel, envOf } = AGENTS[run.agent]
+    const { name, args, parser, defaultModel, envOf, grantsOf } = AGENTS[run.agent]
     const model = run.model ?? defaultModel
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
+    const grants = grantsOf?.()
+    const refusal = runProblem({ agent: run.agent, version, cwd: run.cwd, grants })
+    if (refusal) return dispatch(run, { type: 'fail', error: refusal })
     const tools = toolsOf(run, api.origin)
-    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, version, closed: run.closed }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...envOf?.(version), ...tools?.env } })
+    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, grants }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...envOf?.(), ...tools?.env } })
     if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
     const { child, identity: command } = launched
     Object.assign(run, { child, pid: child.pid, command })

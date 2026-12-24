@@ -6,7 +6,7 @@ import { accountView, connectRefusal, disconnectRefusal, installedView, noAccoun
 const BOTH: AgentId[] = ['claude', 'codex']
 const computer: Computer = {
   id: 'mach_studio', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-18T10:29:00.000Z', runnerVersion: '0.2.1', updateAvailable: false,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
 }
 const account: AgentAccount = {
   id: 'agac_1', machine: 'mach_studio', agent: 'claude', method: 'claude.ai', plan: 'max', label: 't•••@k•••.com', person: 'p1', state: 'ready',
@@ -75,18 +75,18 @@ test('the agent’s row never says more than its account allows', () => {
     const v = installedView({ ...computer, ...on }, 'claude', changes && { ...account, ...changes }, places)
     return [v.tone, v.state, v.note]
   }
-  const works = 'Version 2.1.4. Ready for documents and chats.'
+  const works = 'Version 2.1.347. Ready for documents and chats.'
   const needs = `${works} Work orders need a connected account, below.`
-  const fails = 'Version 2.1.4. Its sign-in doesn’t work now. See Accounts, below.'
+  const fails = 'Version 2.1.347. Its sign-in doesn’t work now. See Accounts, below.'
   assert.deepEqual(row({}), ['neutral', 'Installed', works])
   assert.deepEqual(row(null), ['neutral', 'Installed', needs])
   assert.deepEqual(row(null, { updateAvailable: true }), ['neutral', 'Installed', needs])
   for (const state of ['disconnected', 'changed'] as const) assert.deepEqual(row({ state }), ['neutral', 'Installed', needs])
   for (const state of ['expired', 'signed_out'] as const) assert.deepEqual(row({ state }), ['neutral', 'Installed', fails])
   assert.deepEqual(row({ state: 'disconnected', expiresAt: '2020-01-01T00:00:00.000Z' }), ['neutral', 'Installed', fails])
-  assert.deepEqual(row({ state: 'unknown' }, { status: 'offline' }), ['neutral', 'Was installed', 'Version 2.1.4.'])
+  assert.deepEqual(row({ state: 'unknown' }, { status: 'offline' }), ['neutral', 'Was installed', 'Version 2.1.347.'])
   assert.deepEqual(row(null, {}, { builds: true, buildsHere: false }), ['neutral', 'Installed', works])
-  assert.deepEqual(row(null, {}, { builds: false, buildsHere: true }), ['review', 'Ready', 'Version 2.1.4'])
+  assert.deepEqual(row(null, {}, { builds: false, buildsHere: true }), ['review', 'Ready', 'Version 2.1.347'])
 })
 
 test('with no account at all, the computer says what to do next', () => {

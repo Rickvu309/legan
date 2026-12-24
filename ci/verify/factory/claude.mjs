@@ -58,7 +58,7 @@ function work(found, prompt) {
   } })
 }
 
-const OLD = '2.1.0'
+const OLD = '2.1.320'
 const VERSION = process.env.STAND_IN_CLAUDE_VERSION || '2.1.347'
 const stand = () => import('../../acceptance/agent.mjs')
 const logged = () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])

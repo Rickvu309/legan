@@ -21,7 +21,7 @@ if (args.includes('--version')) {
     const child = spawn(realClaude, ['--version'], { stdio: 'inherit' })
     child.on('close', code => process.exit(code ?? 1))
   } else {
-    console.log('2.1.0 (Claude Code)')
+    console.log('2.1.347 (Claude Code)')
   }
 } else {
   let prompt = ''
