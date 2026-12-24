@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test'
 import type { BotEntry } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
+import { inThisOrder } from './testing/holding.ts'
 import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const WORD = 'Quokkazar'
@@ -237,6 +238,50 @@ for (const end of ['open', 'yes', '/stop'] as const) {
   })
 }
 
+for (const first of ['yes', 'delete'] as const) {
+  test(`a message is deleted at the moment its question gets a yes, and both take place: the ${first} is first`, async t => {
+    const c = await deleting(t)
+    await strange(c)
+    await c.telegram({ text: `${WORD} needs a memo` })
+    const run = await c.claimed(true)
+    const { id } = await c.find(WORD)
+    await c.tool(run, 'read_work', { id: 'ISS-1' })
+    assert.match(await c.tool(run, 'start_work', { messages: [id] }), /^Noted/)
+    await c.report(run, { type: 'done', text: '', files: [] })
+    await c.settle()
+    assert.ok((await c.history()).some(entry => entry.kind === 'question'), 'it asks first')
+    const yes = async () => {
+      await c.telegram({ text: 'yes' })
+      return 'heard'
+    }
+    const remove = async () => (await c.call('DELETE', `/bot/entries/${id}`)).ok
+    const words = "select 1 from channels_inbound where account_id = $1 and payload::text like '%' || $2 || '%' for update"
+    const done = await inThisOrder(c.s.platform, tx => tx.query(words, [c.accountId, WORD]), first === 'yes' ? [yes, remove] : [remove, yes])
+    assert.deepEqual(done, first === 'yes' ? ['heard', true] : [true, 'heard'])
+    await c.settle()
+    assert.equal((await c.history()).some(entry => entry.kind === 'question' || entry.text?.includes(WORD)), false)
+    assert.deepEqual((await c.s.records.list(c.accountId, 'issues')).map(issue => issue.id), ['ISS-1'], 'nothing starts')
+  })
+}
+
+test('a question that is deleted alone starts no new answer to its message', async t => {
+  const c = await deleting(t)
+  await strange(c)
+  await c.telegram({ text: `${WORD} needs a memo` })
+  const run = await c.claimed(true)
+  await c.tool(run, 'read_work', { id: 'ISS-1' })
+  assert.match(await c.tool(run, 'start_work', { messages: [(await c.find(WORD)).id] }), /^Noted/)
+  await c.report(run, { type: 'done', text: '', files: [] })
+  await c.settle()
+  const question = (await c.history()).find(entry => entry.kind === 'question')
+  await c.remove(question?.id ?? '')
+  assert.deepEqual((await c.history()).map(entry => entry.text), [`${WORD} needs a memo`])
+  c.clock.advance(6000)
+  await c.computer.claim()
+  await c.s.conversation.look()
+  assert.deepEqual(await c.computer.claim(), [])
+})
+
 test('a question before work goes with a message of an earlier answer, and Legan looks at the other message again', async t => {
   const c = await deleting(t)
   await strange(c)
@@ -260,6 +305,30 @@ test('a question before work goes with a message of an earlier answer, and Legan
   assert.equal(again.prompt.includes(WORD), false)
   assert.match(await c.tool(again, 'start_work', { messages: [other] }), /^Noted/, 'the old step holds it no longer')
 })
+
+for (const pickedUp of [false, true]) {
+  test(`one of two messages goes before their work is made, and the other still becomes work: ${pickedUp ? 'the first try was cut off' : 'not picked up yet'}`, async t => {
+    const c = await deleting(t)
+    await c.telegram({ text: `${WORD} needs a memo` })
+    await c.telegram({ text: `${OTHER} goes in it too` })
+    const turn = await c.claimed(true)
+    const ids = [(await c.find(WORD)).id, (await c.find(OTHER)).id]
+    assert.match(await c.tool(turn, 'start_work', { messages: ids }), /^Noted/)
+    await c.report(turn, { type: 'done', text: '', files: [] })
+    await c.s.platform.outbox.drain()
+    c.clock.advance(5000)
+    if (pickedUp) {
+      assert.equal((await c.s.handle.claimNextInbound())?.album.length, 1)
+      c.clock.advance(60 * 60_000)
+    }
+    assert.ok((await c.call('DELETE', `/bot/entries/${ids[0]}`)).ok)
+    await c.settle()
+    await c.computer.claim()
+    const work = await c.claimed(false)
+    assert.match(work.prompt, new RegExp(OTHER))
+    assert.deepEqual(await c.holding(WORD), [])
+  })
+}
 
 test('a message that became work on Telegram leaves its words only in the item', async t => {
   const c = await deleting(t)

@@ -10,7 +10,7 @@ import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { answersWhen, readiness } from './computers.ts'
-import { APP, answer, byRef, card, hold, holdBack, join, place, readPage, record, sent, shownAt, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, place, readPage, record, sent, shownAt, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
@@ -101,6 +101,7 @@ export const bot: Module<BotHandle> = {
 
     return {
       erase: {
+        lock: ERASE_LOCK,
         keeps: { bot_notice_start: 'when this server began to tell notices, one time for all accounts' },
         async stop(accountId) {
           for (const turn of (await db.tx(tx => turns.close(tx, accountId))).turns) await parts.thinking?.stop(accountId, turn)
@@ -127,6 +128,7 @@ export const bot: Module<BotHandle> = {
         return readiness(await computers.list(accountId), config.windowsTries.has(accountId)).is === 'codex_only' ? 'needs_claude' : 'turn'
       },
       async hear(tx, accountId, key, route, writtenAt, pressed = null) {
+        await lockConversation(tx, accountId)
         const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null; origin: Origin; content: { files?: EntryFile[] } }>("select id, channel, at, text, origin, content from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
         const message = rows[0]
         if (!message) return
