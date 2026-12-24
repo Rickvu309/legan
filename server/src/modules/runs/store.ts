@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import type { Computer, ComputerAgent, MachineChange, MachineRef, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentRun, AgentSession, WorkAnswer, Computer as SharedComputer, PullRequest, QueuedCause, RunChoice, SourceAnswer, SourcePick, Stored, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Computer as SharedComputer, PlanLimit, PullRequest, QueuedCause, RunChoice, SourceAnswer, SourcePick, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { answerFor, choose, placeAgain, type Asked, type Choice, type Known } from './choose.ts'
 import { readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
@@ -51,6 +51,7 @@ export type RunView = {
   text: string | null
   error: string | null
   reason: string | null
+  limit: PlanLimit | null
   files: RunFile[]
   costUsd: number | null
   durationMs: number | null
@@ -134,6 +135,7 @@ type RunRow = {
   result_text: string | null
   error: string | null
   reason: string | null
+  plan_limit: PlanLimit | null
   result_files: RunFile[]
   cost_usd: number | null
   duration_ms: string | number | null
@@ -205,11 +207,20 @@ const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Code
 const AGENT_SESSION = /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/
 const REASON = /^[a-z][a-z0-9_]{0,31}$/
 
+const PLAN_LIMIT = 'plan_limit'
+const WINDOW = /^[a-z0-9_]{1,40}$/
+
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const newLease = () => 'lease_' + randomBytes(32).toString('base64url')
 const iso = (date: Date | null) => (date ? date.toISOString() : null)
 const str = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : null)
 const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+
+function soundLimit(value: unknown): PlanLimit {
+  const { window, resetsAt } = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const at = new Date(typeof resetsAt === 'string' ? resetsAt : NaN)
+  return { ...(typeof window === 'string' && WINDOW.test(window) && { window }), ...(Number.isFinite(at.getTime()) && { resetsAt: at.toISOString() }) }
+}
 
 const SHA256 = /^[0-9a-f]{64}$/
 
@@ -389,6 +400,7 @@ function view(row: RunRow): RunView {
     text: row.result_text,
     error: row.error,
     reason: row.reason,
+    limit: row.plan_limit,
     files: row.result_files,
     costUsd: row.cost_usd,
     durationMs: workedMs(row),
@@ -485,7 +497,7 @@ function recordData(row: RunRow): Stored<AgentRun> {
   }
 }
 
-type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true; unchecked?: true; continued?: true }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; limit?: PlanLimit; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true; unchecked?: true; continued?: true }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
@@ -502,6 +514,7 @@ function sessionRun(row: RunRow): SessionRun {
     ...(v.agentSessionId && { sessionId: v.agentSessionId }),
     ...(v.error && { error: v.error }),
     ...(v.reason && { reason: v.reason }),
+    ...(v.limit && { limit: v.limit }),
     ...(v.costUsd !== null && { costUsd: v.costUsd }),
     ...(v.durationMs !== null && { durationMs: v.durationMs }),
     ...(v.interrupted && { interrupted: true as const }),
@@ -515,14 +528,14 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request', 'continued', 'sign_in', 'source', 'source_label', 'computer_reason', 'bound',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request', 'continued', 'sign_in', 'source', 'source_label', 'computer_reason', 'bound',
 ] as const
 
-const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'pull_request', 'bound'])
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'pull_request', 'bound', 'plan_limit'])
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
   return { seq: row.seq, type: row.type, at: row.created_at.toISOString(), data: row.data }
@@ -641,7 +654,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
       return end('waiting_input')
     case 'failed': {
       const reason = str(event['reason'], 32)
-      Object.assign(row, { error: str(event['error'], 10_000) || 'The run failed.', reason: reason && REASON.test(reason) ? reason : null, cost_usd: num(event['costUsd']), ...unfinished() })
+      Object.assign(row, { error: str(event['error'], 10_000) || 'The run failed.', reason: reason && REASON.test(reason) ? reason : null, plan_limit: reason === PLAN_LIMIT ? soundLimit(event['limit']) : null, cost_usd: num(event['costUsd']), ...unfinished() })
       return end('failed')
     }
     case 'stopped':

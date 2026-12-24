@@ -1,4 +1,4 @@
-import type { AgentId, RunState } from './agents.ts'
+import type { AgentId, PlanLimit, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
 import type { IssueFile, IssueFilter } from './work.ts'
@@ -251,6 +251,7 @@ export type WorkAttempt = {
   summary: string | null
   error: string | null
   reason: WorkFailure | string | null
+  limit?: PlanLimit | null
   review: string | null
   startedAt: string
   endedAt: string | null

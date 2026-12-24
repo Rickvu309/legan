@@ -6,7 +6,7 @@ import { documentRole, documentTeam } from '../workspace/documents/documentState
 import { statusLabel } from '../../design-system/index.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'
-import { askedText } from './quote.ts'
+import { askedText } from './kit/quote.ts'
 import { matchedLine, norm, plainLine } from './snippet.ts'
 import { findRecords, folded, tokens, type Finding, type FoundRecord } from './records.ts'
 type Entry = {

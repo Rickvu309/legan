@@ -35,10 +35,10 @@ export function createAttemptReader(db: Queryable, records: WorkspaceHandle): At
   }
 }
 
-type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'summary' | 'error' | 'reason' | 'endedAt'>
+type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt'>
 
 const outcomeOf = (run: RunView): Outcome => ({
-  run: run.id, state: run.state, evidence: run.evidence, summary: run.text?.slice(0, MAX_SUMMARY) ?? null, error: run.error, reason: run.reason, endedAt: run.endedAt,
+  run: run.id, state: run.state, evidence: run.evidence, summary: run.text?.slice(0, MAX_SUMMARY) ?? null, error: run.error, reason: run.reason, limit: run.limit, endedAt: run.endedAt,
 })
 
 export function createAttempts({ requireAccount, platform, records, files, documents, machines, runs, store, orders, attempts, buildGate }: Factory): Lane {

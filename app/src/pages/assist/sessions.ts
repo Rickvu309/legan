@@ -27,7 +27,7 @@ import { saveDraft } from './drafts.ts'
 import { both, landAll, newTrip, readByRun, runAfter, saveAll } from './saveBeforeRun.ts'
 import type { SaveDocument, Trip } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
-import { promptTitle, splitQuote, withQuote } from './quote.ts'
+import { promptTitle, splitQuote, withQuote } from './kit/quote.ts'
 import { followUpInput } from './followUpInput.ts'
 import { available } from '../../lib/available.ts'
 
