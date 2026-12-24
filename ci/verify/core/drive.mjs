@@ -83,10 +83,11 @@ export async function driveSteps(target, steps, { dir, timeout, note, say = () =
         results.push(result)
         say(`ok   ${step.said}${out?.shot ? ` -> ${join(dir, out.shot)}` : ''}${out?.picked ? ` | ${out.picked}` : ''}${result.calls.length ? ` | ${result.calls.join(', ')}` : ''}${result.errors.length ? ` | errors: ${result.errors.join(' / ')}` : ''}`)
       } catch (error) {
+        const part = steps.slice(0, index).findLast(({ verb }) => verb === 'note')?.line
         const shot = await driver.shot(`failed-step-${index + 1}`).catch(() => null)
         const near = await driver.nearby(step.name ?? step.text ?? step.said.split(' ').slice(1).join(' ')).catch(() => [])
-        results.push({ step: step.said, ok: false, ms: Date.now() - started, error: error.message, near, shot, errors: unique(page.log.errors), failed: unique(page.log.failed) })
-        say(`FAIL ${step.said}\n     ${error.message}\n     on screen: ${near.join(' | ')}\n     picture: ${shot ? join(dir, shot) : 'none'}`)
+        results.push({ step: step.said, ok: false, ms: Date.now() - started, error: error.message, ...(part && { part }), near, shot, errors: unique(page.log.errors), failed: unique(page.log.failed) })
+        say(`FAIL ${step.said}\n${part ? `     part: ${part}\n` : ''}     ${error.message}\n     on screen: ${near.join(' | ')}\n     picture: ${shot ? join(dir, shot) : 'none'}`)
         break
       }
     }
