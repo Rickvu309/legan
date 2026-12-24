@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
+import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, NewestItem, Standard } from './channel.ts'
 import type { Queue, InboundClaim } from './queue.ts'
@@ -9,13 +9,10 @@ import { recentThreadsInChat, saveThread } from './store.ts'
 import { inputPaths, titleFrom } from './text.ts'
 
 export const NOTICE_TOPIC = 'channels.notice'
-export const SETTINGS_COLLECTION = 'settings'
-export const SETTINGS_ID = 'computer'
 const CLOSED = new Set(['done', 'canceled', 'duplicate'])
 const SETTLED = new Set(['done', 'failed', 'stopped', 'waiting_input'])
 const WORKING = new Set(['queued', 'running', 'stopping', 'waiting_input'])
 export const REPEAT_WINDOW_MS: number = 10 * 60_000
-const AGENTS: readonly Agent[] = ['claude', 'codex']
 
 export type Joined = 'reply' | 'newest'
 
@@ -130,15 +127,6 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     await records.linkActivity(claim.accountId, origin, { mutationId: `${claim.mutationId}:activity-run`, id: `act-${claim.id}`, session: run.sessionId, run: run.id })
   }
 
-  async function agentFor(accountId: AccountId): Promise<{ agent: Agent; model: string | null }> {
-    const settings = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data ?? null
-    const wanted = settings?.['agent']
-    const agent = AGENTS.find(a => a === wanted) ?? 'claude'
-    const models = settings?.['models'] as Record<string, unknown> | undefined
-    const model = typeof models?.[agent] === 'string' && /^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(models[agent]) ? models[agent] : null
-    return { agent, model }
-  }
-
   async function startWork(claim: InboundClaim, m: Message, itemId: string, created: boolean, title: string, attached: Attached[]): Promise<{ run: RunView | null; busy: boolean; blockedBy: string | null }> {
     const requestId = `channels:${claim.id}`
     const done = await db.query<{ run_id: string }>('select run_id from channels_runs where inbound_id = $1', [claim.id])
@@ -149,7 +137,6 @@ export function createProcessor({ platform, records, stored, work, queue, channe
       return { run, busy: false, blockedBy: null }
     }
     const latest = await work.latestForIssue(claim.accountId, itemId)
-    const { agent, model } = await agentFor(claim.accountId)
     let run: RunView | null = null
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
@@ -165,8 +152,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
         issueId: itemId,
         title,
         message: created ? '' : m.text || 'See the attached files.',
-        agent,
-        model,
+        kind: 'message',
         inputs: attached.map(a => ({ fileId: a.fileId as RunView['inputs'][number]['fileId'], path: a.path })),
       })
     } catch (error) {
