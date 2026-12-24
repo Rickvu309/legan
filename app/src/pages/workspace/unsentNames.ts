@@ -1,4 +1,3 @@
-import { productOf } from '../../lib/places/places.ts'
 import type { AppState } from '../../lib/store.ts'
 
 type Unsaved = NonNullable<AppState['leaving']>['left'][number]
@@ -16,7 +15,7 @@ function draftName(id: string, state: Known): string {
   if (first === 'comment') return part === 'tool' ? `Inputs for a tool on ${kind}` : `A comment on ${kind}`
   if (first === 'reply') return 'A reply to a comment'
   if (first === 'attempt') return 'An answer to Legan'
-  if (first !== 'factory') return ['work', 'bot', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : 'A review'
+  if (first !== 'factory') return ['work', 'bot', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : id.includes(':') ? 'Unsent text' : 'A review'
   if (kind === 'comment') return `A comment on ${keyIn(state, record)}`
   if (kind === 'reply') return 'A reply to a comment'
   if (kind === 'edit') return `An edit to ${keyIn(state, record)}`
@@ -24,12 +23,10 @@ function draftName(id: string, state: Known): string {
   return kind === 'review' ? 'A review' : 'A message to Legan'
 }
 
-const WHERE = { factory: ' in the Factory', task: ` in ${productOf('/workspace')!.name}` }
-
 export function unsentName(item: Unsaved, state: Known): string | null {
   const name = nameOf(item, state)
-  if (!name || !item.app) return name
-  return name.replace(/ (?:on|to) a Factory record$/, '') + WHERE[item.app]
+  if (!name || !item.where) return name
+  return name.replace(/ (?:on|to) a Factory record$/, '') + ` in ${item.where}`
 }
 
 function nameOf({ collection, id }: Unsaved, state: Known): string | null {

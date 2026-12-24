@@ -110,7 +110,7 @@ export const FactoryDraftsNotSent: Story = {
 
 export const DraftsInTheOtherApp: Story = {
   beforeEach: () => { update(FACTORY) },
-  render: () => <Page state="asking" unsaved={[{ collection: 'unsent', id: 'comment:ENG-204', stuck: true }, ...['factory:comment:requirement:r-1', 'factory:edit:workOrders:w-1', 'factory-chat:p'].map(id => ({ collection: 'unsent', id, stuck: true, app: 'factory' as const }))]} />,
+  render: () => <Page state="asking" unsaved={[{ collection: 'unsent', id: 'comment:ENG-204', stuck: true }, ...['factory:comment:requirement:r-1', 'factory:edit:workOrders:w-1', 'factory-chat:p'].map(id => ({ collection: 'unsent', id, stuck: true, app: 'factory', where: 'the Factory' }))]} />,
   play: async ({ canvasElement }) => {
     const dialog = await page(canvasElement).findByRole('alertdialog', { name: '4 drafts aren’t sent yet' })
     await waitFor(() => expect(within(dialog).getByText('A comment on REQ-1048 in the Factory')).toBeVisible())

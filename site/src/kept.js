@@ -317,7 +317,7 @@
     if (parent === window || event.source !== parent || !PARENTS.includes(event.origin)) return
     const ask = event.data
     if (!isData(ask) || !(Object.hasOwn(ANSWERS, ask.type) || Object.hasOwn(VISITS, ask.type)) || typeof ask.id !== 'string' || typeof ask.account !== 'string' || !/^[\w-]+$/.test(ask.account)) return
-    if (ask.app !== undefined && !(typeof ask.app === 'string' && /^[a-z]*$/.test(ask.app))) return
+    if (ask.app !== undefined && !(typeof ask.app === 'string' && /^[a-z-]*$/.test(ask.app))) return
     if ((ask.type === 'confirm' || ask.places !== undefined) && !(Array.isArray(ask.places) && ask.places.every(place => typeof place === 'string'))) return
     let answer = null
     try {

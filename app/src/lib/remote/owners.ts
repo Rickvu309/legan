@@ -1,5 +1,12 @@
 export const REST = 'task'
 
-export const OWNERS = [
+export const OWNERS: readonly (readonly [product: string, words: readonly string[]])[] = [
   ["factory",["factory","factory-chat","attempt"]],
-] as const
+]
+
+export const NAMES: Partial<Record<string, string>> = {
+  "task": "Task",
+  "factory": "the Factory",
+  "router": "Router",
+  "bot": "Bot"
+}

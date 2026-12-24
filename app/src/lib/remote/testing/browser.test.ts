@@ -19,6 +19,8 @@ export type Net = (path: string, method: string, page: Page) => { before?: numbe
 const ACCOUNT = 'acct_1'
 const HOME = 'https://legan.test'
 const KEPT = readFileSync(new URL('../../../../../site/src/kept.js', import.meta.url), 'utf8')
+export const owning: { owners: [string, string[]][] | null } = { owners: null }
+const owned = (code: string) => (owning.owners ? code.replace(/OWNERS(:.*)? = \[[^]*?\]\n(?=\n| )/, (_, type = '') => `OWNERS${type} = ${JSON.stringify(owning.owners)}\n`) : code)
 const pages = new Map<string, object>()
 const sharing = new Set<string>()
 const sources = new Map<string, LoadFnOutput>()
@@ -47,7 +49,7 @@ registerHooks({
     const file = sharing.has(page) ? url.split('?')[0]! : url
     const loaded = sources.get(file) ?? next(url, context)
     if (sharing.has(page)) sources.set(file, loaded)
-    return { ...loaded, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${String(loaded.source)}`, shortCircuit: true }
+    return { ...loaded, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${url.includes('/owners.ts') ? owned(String(loaded.source)) : String(loaded.source)}`, shortCircuit: true }
   },
 })
 Object.assign(globalThis, { self: globalThis })
@@ -163,6 +165,12 @@ export class Browser {
   typed: Typed[] = []
   allowed = new Set<string>()
   net: Net = () => null
+  keptPage: string | null = null
+  answerKept({ page = null, ...how }: { page?: string | null; before?: number; fail?: 'refused' | 'cut' }) {
+    this.keptPage = page
+    const { net } = this
+    this.net = (path, method, from) => (path === '/kept' ? how : net(path, method, from))
+  }
   clock = new Clock()
   code: string
   readonly readOnce: boolean
@@ -278,7 +286,7 @@ export class Page {
   kind: 'app' | 'login' | 'kept'
   origin: string
   readonly device: Device
-  private frames: Page[] = []
+  frames: Page[] = []
   id = `p${++nextPage}`
   closed = false
   openedAt: number
@@ -412,7 +420,7 @@ export class Page {
     const { origin } = new URL(String(frame['src']))
     if (this.browser.blocked) return
     const kept = new Page(this.browser, 'kept', origin)
-    kept.tags = { 'legan-places': this.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
+    kept.tags = { 'legan-places': this.browser.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
     this.frames.push(kept)
     const parent = { postMessage: (data: unknown) => { const copy = structuredClone(data); this.soon(() => this.fire('message', { source: frame['contentWindow'], origin, data: copy })) } }
     frame['contentWindow'] = { postMessage: (data: unknown) => { const copy = structuredClone(data); kept.soon(() => kept.fire('message', { source: parent, origin: this.origin, data: copy })) } }
@@ -420,7 +428,7 @@ export class Page {
     const { storage } = kept.device
     const names = ['document', 'location', 'navigator', 'indexedDB', 'setTimeout', 'clearTimeout', 'Date', 'BroadcastChannel', 'addEventListener']
     const localStorage = new Proxy(window['localStorage'] as object, { ownKeys: () => [...storage.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) })
-    vm.runInNewContext(`var window = globalThis;${KEPT}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
+    vm.runInNewContext(`var window = globalThis;${owned(KEPT)}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
   }
   private fetch(url: string, init: RequestInit): Promise<unknown> {
     const { browser } = this
@@ -432,13 +440,14 @@ export class Page {
       const session = browser.signedInAt
       const reply = (answer: Answer, ms: number) => this.soon(() => {
         if (answer === 'cut') return reject(new TypeError('Failed to fetch'))
-        resolve({ status: answer.status, ok: answer.status < 300, headers: new Headers(), json: async () => structuredClone(answer.body ?? {}) })
+        resolve({ status: answer.status, ok: answer.status < 300, headers: new Headers(), json: async () => structuredClone(answer.body ?? {}), text: async () => String(answer.body) })
       }, ms)
       const { before = 10, after = 10, fail } = how
       if (fail === 'cut') return void reply('cut', before)
       browser.clock.at(before, () => {
         if (init.signal?.aborted || (this.closed && !init.keepalive && !this.sentBeforeClose(before))) return
         if (fail === 'refused') return void reply({ status: 503, body: {} }, after)
+        if (path === '/kept') return void reply({ status: 200, body: browser.keptPage ?? Object.entries(browser.tags).map(([name, content]) => `<meta name="${name}" content="${content}">`).join('\n') }, after)
         const answer = session !== browser.signedInAt ? { status: path === '/auth/sign-out' ? 204 : 401, body: {} } : browser.answer(path, method, JSON.parse(String(init.body ?? '{}')) as Json, this)
         reply(fail === 'answer lost' ? 'cut' : answer, after)
       })
@@ -465,6 +474,8 @@ export class Page {
     void this.remote.startRemote().then(() => { this.started = true })
   }
   clear(key: string) { this.store.update(({ composerDrafts: { [key]: _sent, ...rest } = {} }) => ({ composerDrafts: rest })) }
+  set(key: string, text: string) { if (text) this.store.update(({ composerDrafts }) => ({ composerDrafts: { ...composerDrafts, [key]: text } })); else this.clear(key) }
+  draft(key: string): string | undefined { return this.store.getState().composerDrafts?.[key] }
   shows(token: string): boolean { return !this.closed && JSON.stringify(this.store.getState().composerDrafts).includes(token) }
   get leaving() { return this.closed ? null : this.store.getState().leaving ?? null }
   type(kind: Kind, token: string): boolean {
