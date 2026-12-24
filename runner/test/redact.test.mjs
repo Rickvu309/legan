@@ -33,6 +33,19 @@ test('a permission to lend an account is hidden, also right after another word',
   assert.equal(redact(`lgg_${mixed(10)}-_`), `lgg_${mixed(10)}-_`)
 })
 
+test('a key is hidden in every form of text', () => {
+  for (const key of KEYS.filter(key => /^(?:sk|rk|gh|github|glpat|npm|AKIA|ASIA|AIza|ya29|xoxb|lin|lgg)/.test(key))) for (const before of ['\\n', '\\r', '\\t', '\\\\n', '\x1b[32m', '\x1b[1;38;5;200m', '\\u001b[0m', '\\x1b[31m']) {
+    const text = `{"text":"see${before}${key}"}`
+    const whole = redact(text)
+    assert.equal(whole, `{"text":"see${before}${MARK}"}`)
+    for (let cut = 0; cut <= text.length; cut++) {
+      const hider = hiding({})
+      assert.equal(hider.push(text.slice(0, cut)) + hider.push(text.slice(cut)) + hider.end(), whole, `cut at ${cut}`)
+    }
+  }
+  for (const before of ['n', 'x\\nn', '[0m', 'team']) assert.equal(redact(`${before}sk-${mixed(6)}`), `${before}sk-${mixed(6)}`)
+})
+
 test('a signed token is hidden from its first letter, and what only looks like one stays', () => {
   for (const [said, shown] of [
     [`ab-${HEAD}-${signed()}`, `ab-${MARK}`],
