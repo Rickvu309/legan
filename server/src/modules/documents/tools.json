@@ -5,6 +5,7 @@
     "result": "Word",
     "kind": "document",
     "template": "consulting-memo",
+    "fits": ["thread"],
     "inputs": [
       { "id": "thread", "label": "Email thread", "example": "From: Mai, 12 Jan\nWe can deliver by 6 March.", "missing": "Paste the email thread or attach it.", "optional": false, "takes": ["text", "file"] },
       { "id": "reader", "label": "Reader", "example": "Finance director", "missing": "Name the reader.", "optional": false, "takes": ["text"] },
@@ -24,6 +25,7 @@
     "result": "Word",
     "kind": "document",
     "template": null,
+    "fits": ["file"],
     "inputs": [
       { "id": "source", "label": "Source file", "example": null, "missing": "Attach the source file.", "optional": false, "takes": ["file"] },
       { "id": "reader", "label": "Reader", "example": "Finance director", "missing": "Name the reader.", "optional": false, "takes": ["text"] },
@@ -43,6 +45,7 @@
     "result": "Word",
     "kind": "document",
     "template": null,
+    "fits": [],
     "inputs": [
       { "id": "template", "label": "Document template", "example": null, "missing": "Choose a document template.", "optional": false, "takes": ["template"] },
       { "id": "notes", "label": "Client notes", "example": "Two workshops for the regional teams", "missing": "Add the client notes.", "optional": false, "takes": ["text", "file"] },
@@ -63,6 +66,7 @@
     "result": "PowerPoint",
     "kind": "deck",
     "template": null,
+    "fits": ["file"],
     "inputs": [
       { "id": "report", "label": "Report", "example": null, "missing": "Attach the report or choose a Legan document.", "optional": false, "takes": ["document", "file"] },
       { "id": "slides", "label": "Number of slides", "example": "6", "missing": "Enter a whole number of slides from 1 to 30.", "optional": false, "takes": ["number"], "start": 6, "min": 1, "max": 30 },
