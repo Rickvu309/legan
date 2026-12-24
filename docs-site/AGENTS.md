@@ -68,7 +68,7 @@ Use for any task with two or more actions. Each `<Step>` has a short imperative 
 ```mdx
 <Steps>
 <Step title="Open Settings">
-Open **Settings**, then **Computers**.
+Open **Settings**, then **Router**.
 </Step>
 <Step title="Copy the install command">
 Select **Copy** next to the command and run it in a terminal.
@@ -171,7 +171,7 @@ export const config = {
 
 - Plain, short sentences. One idea per sentence. Second person ("you"), present tense.
 - Lead with what the reader can do, not with what the feature is called.
-- Name UI exactly as it appears, in **bold**: Open **Settings**, then **Computers**.
+- Name UI exactly as it appears, in **bold**: Open **Settings**, then **Router**.
 - Each page: frontmatter title and one-line description, one short intro paragraph, then `##` sections. Task pages use `<Steps>`. End with a `## See also` section of `<Cards>` (2 to 4 cards) when there are related pages.
 - Callouts: use one only when the reader would lose time or data without it. Never stack two in a row; if a callout grows past three sentences, make it a section.
 - File names and slugs: lowercase words joined by `-`, named after what the reader does (`connect-your-computer`) or the UI name (`labels-and-lists`). Add the slug to the folder's `meta.json`.
@@ -188,7 +188,7 @@ export const config = {
   ## Getting started
 
   <Steps>
-  <Step title="Open Settings">Open **Settings**, then **Computers**.</Step>
+  <Step title="Open Settings">Open **Settings**, then **Router**.</Step>
   <Step title="Run the install command">Copy the command and run it in a terminal.</Step>
   </Steps>
 

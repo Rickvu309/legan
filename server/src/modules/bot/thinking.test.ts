@@ -200,7 +200,7 @@ test('a turn waits for the computer the person chose, names it, and starts when 
   await c.write(WORDS)
   c.at(1000)
   await c.handle.look()
-  assert.deepEqual(await c.said(), ['I’ll answer when you choose your default computer in Settings, Computers.'])
+  assert.deepEqual(await c.said(), ['I’ll answer when you choose your default computer in Router.'])
   await chose(laptop.machineId)
   c.at(6000)
   await c.handle.look()
@@ -225,7 +225,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with on
     await c.handle.look()
     assert.deepEqual(await theirs.poll(), [])
   }
-  assert.deepEqual(await c.said(), ['I’ll answer when a computer with Claude Code is connected in Settings, Computers.'])
+  assert.deepEqual(await c.said(), ['I’ll answer when a computer with Claude Code is connected in Router.'])
 })
 
 for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with Claude Code disconnected on the only computer Legan says so once, and the turn is answered once it is connected again`, async t => {
@@ -239,7 +239,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with Cl
     await c.handle.look()
     assert.deepEqual(await mac.poll(), [])
   }
-  assert.deepEqual(await c.said(), ['I’ll answer when you connect Claude Code on Office Mac in Settings, Computers.'])
+  assert.deepEqual(await c.said(), ['I’ll answer when you connect Claude Code on Office Mac in Router.'])
   const account = (await c.records.snapshot(c.accountId)).records.find(record => record.collection === 'agentAccounts')?.data
   assert.ok(account)
   const { agent, method, label, person } = account

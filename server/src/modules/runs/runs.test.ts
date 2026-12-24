@@ -2651,7 +2651,7 @@ test('a paused computer finishes what it runs, takes nothing new even on a poll 
   await new Promise(resolve => setTimeout(resolve, 50))
   await s.machines.setPaused(accountId, machineId, true)
   const waiting = await s.start(accountId, { machineId })
-  assert.deepEqual([waiting.queuedCause, waiting.queuedReason], ['chosen_paused', '“Quan laptop” is paused. Resume it in Settings, Computers, and the work begins.'])
+  assert.deepEqual([waiting.queuedCause, waiting.queuedReason], ['chosen_paused', '“Quan laptop” is paused. Resume it in Router, and the work begins.'])
   const anywhere = await s.start(accountId)
   assert.equal(anywhere.queuedCause, 'chosen_paused')
   assert.deepEqual(await held, [])

@@ -56,7 +56,7 @@ const SOURCES = {
   telegram: { label: 'Telegram', icon: 'telegram', noun: 'a Telegram message', via: 'on Telegram' },
 } satisfies Descriptors
 
-const byKind: Descriptors = SOURCES
+const byKind: Descriptors = { ...SOURCES, app: { label: 'Legan', icon: 'chat', noun: 'a message to Legan', via: 'in Legan' } }
 
 export const KNOWN_SOURCES = Object.keys(SOURCES)
 

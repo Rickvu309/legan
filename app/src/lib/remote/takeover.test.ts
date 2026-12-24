@@ -597,7 +597,7 @@ function addresses() {
 }
 
 const OF_THE_FACTORY = { 'factory:edit:requirements:REQ-1': edit('Mine'), 'factory:new:work:p': '{"title":"New"}', 'factory:comment:requirement:REQ-1': 'A comment', 'factory:reply:c-1': 'A reply', 'factory:review:a-1': '{"text":"x"}', 'factory:result:run:case': '{"note":"x"}', 'attempt:a-1:answer': 'Yes', 'factory:p': 'Ask', 'factory:p:sources': 'd-1', 'factory:p:files:unsent': '[]', 'factory:p:extras:unsent': '{"quote":null}', 'factory-chat:p': 'To the agents' }
-const OF_TASK = { work: 'A message', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
+const OF_TASK = { work: 'A message', bot: 'Hi', 'bot:msg-1': '{"text":"x"}', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
 
 test('the frame and the app agree on which keys are the Factory’s', () => {
   assert.ok(page.includes(`['factory', ${OF_FACTORY}]`))
@@ -606,7 +606,7 @@ test('the frame and the app agree on which keys are the Factory’s', () => {
 })
 
 type First<K> = K extends `${infer P}:${string}` ? P : K
-const OWNERS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
+const OWNERS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', bot: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
 
 test('every draft key the type of saveDraft allows has an owner, and the app and the frame agree', () => {
   for (const [first, owner] of Object.entries(OWNERS)) assert.equal(OF_FACTORY.test(`${first}:x`) ? 'factory' : 'task', owner, first)
