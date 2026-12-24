@@ -31,7 +31,7 @@ const isFolder = path => {
   }
 }
 
-const isFile = path => {
+export const isFile = path => {
   try {
     return statSync(path).isFile()
   } catch {
@@ -39,7 +39,7 @@ const isFile = path => {
   }
 }
 
-function closure(root, start, seen = new Set()) {
+export function closure(root, start, seen = new Set()) {
   if (seen.has(start) || !isFile(join(root, start))) return seen
   seen.add(start)
   if (!/\.(mjs|js)$/.test(start)) return seen
