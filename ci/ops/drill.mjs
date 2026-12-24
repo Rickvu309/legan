@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { chmod, cp, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { chmod, cp, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { checkCopy, copyRoot, manifestPath, readManifest, sha256 } from './data/files.mjs'
+import { checkCopy, copyRoot, manifestPath, newestCopies, readManifest, sha256 } from './data/files.mjs'
 import { MINUTE, failure, railway, sshArgs } from './data/railway.mjs'
 import { UsageError, backupsFolder, guarded } from './data/report.mjs'
 
@@ -37,7 +37,7 @@ export async function run(argv, io) {
     const out = backupsFolder(io, values.out)
     const results = []
     if (values.only !== 'files') results.push(await drillDb(report, io.env, out, values))
-    if (values.only !== 'db') results.push(await drillFiles(report, values.files ? resolve(io.cwd, values.files) : await newestCopy(out)))
+    if (values.only !== 'db') results.push(await drillFiles(report, values.files ? resolve(io.cwd, values.files) : await newestFiles(out)))
     const failed = results.filter(r => !r.ok)
     const said = results.map(r => r.line).join('; ')
     return report.finish(failed.length ? 1 : 0, failed.length ? `drill failed: ${said}` : `drill ok: ${said}`)
@@ -98,10 +98,9 @@ async function drillDb(report, env, out, options) {
   return { ok: true, line: `database dump ${drill.name} restored with ${drill.tables.length} tables` }
 }
 
-async function newestCopy(out) {
-  const names = existsSync(out) ? await readdir(out) : []
-  const copies = names.filter(n => /^files-\d{8}T\d{6}Z$/.test(n) && names.includes(`${n}.manifest.json`)).sort()
-  return copies.length ? join(out, copies.at(-1)) : null
+async function newestFiles(out) {
+  const { files } = await newestCopies(out)
+  return files && join(out, files.name)
 }
 
 async function drillFiles(report, folder) {
