@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
 import { OTHER, REPO, SHARED, account, bench, type Paired } from './testing/router.ts'
@@ -10,6 +11,7 @@ const SECOND = `claude/mark/${OTHER}`
 const LIMIT = { type: 'failed', error: 'No more today.', reason: 'plan_limit', limit: { window: 'five_hour' } }
 
 const send = (s: Bench, id: string, source: string, requestId?: string) => s.post(`/api/runs/${id}/rerun`, { pick: { source }, ...(requestId && { requestId }) })
+const sendWaiting = (s: Bench, id: string, pick: string | { source: string; model?: string | null; machine?: string }, requestId: string = randomUUID()) => s.post(`/api/runs/${id}/rerun`, { pick: typeof pick === 'string' ? { source: pick } : pick, requestId, ifWaiting: true })
 const told = ({ status, body }: Sent) => [status, body.error?.code]
 const given = async (s: Bench, on: Paired) => (await s.claim(on)).map(run => run.id)
 const count = async (s: Bench) => Number((await s.platform.db.query<{ n: string }>('select count(*) as n from runs_runs')).rows[0]?.n)
@@ -238,6 +240,131 @@ test('a job whose lookup failed keeps its ten minutes when it moves, and does no
   assert.deepEqual(await given(s, laptop), [])
   const { state, reason } = await s.run(unread.id)
   assert.deepEqual([state, reason], ['failed', 'material_not_read'])
+})
+
+const blocked = async (s: Bench) => Number((await s.platform.db.query<{ n: string }>(`select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows[0]?.n)
+
+async function behind(s: Bench, id: string, ...steps: (() => Promise<unknown>)[]) {
+  const begun: Promise<unknown>[] = []
+  await s.platform.db.tx(async tx => {
+    await tx.query('select 1 from runs_runs where id = $1 for update', [id])
+    for (const step of steps) {
+      begun.push(step())
+      const until = Date.now() + 20_000
+      while ((await blocked(s)) < begun.length) {
+        assert.ok(Date.now() < until, 'the step waits for the job')
+        await new Promise(resolve => setTimeout(resolve, 5))
+      }
+    }
+  })
+  return Promise.all(begun)
+}
+
+const STOPPED = [409, 'already_stopped', 'This was stopped before it could move. To run it, send it to the account again.']
+const ENDED = [409, 'already_ended', 'This ended before it could move. To run it, send it to the account again.']
+const read = ({ status, body }: Sent) => [status, body.error?.code, body.error?.message]
+
+for (const waiting of [true, false]) test(`when Stop comes first while a job is being sent${waiting ? '' : ' from an earlier page'}, the person reads that it was stopped, and nothing runs`, async () => {
+  const { s, desk, laptop } = await two()
+  const run = await s.start()
+  const [, sent] = await behind(s, run.id, () => s.runs.stop(s.person.accountId, run.id), () => (waiting ? sendWaiting : send)(s, run.id, SECOND))
+  assert.deepEqual(read(sent as Sent), STOPPED)
+  assert.deepEqual([(await s.run(run.id)).state, await count(s), await given(s, desk), await given(s, laptop)], ['stopped', 1, [], []])
+})
+
+test('when the move comes first, Stop ends the moved job', async () => {
+  const { s, desk, laptop } = await two()
+  const run = await s.start()
+  const [sent] = await behind(s, run.id, () => sendWaiting(s, run.id, SECOND), () => s.runs.stop(s.person.accountId, run.id))
+  assert.equal((sent as Sent).status, 200)
+  const { state, choice } = await s.run(run.id)
+  assert.deepEqual([state, choice?.source, await count(s), await given(s, desk), await given(s, laptop)], ['stopped', SECOND, 1, [], []])
+})
+
+test('when Stop and the move are pressed together, one comes first and the job never runs', async () => {
+  const { s, desk, laptop } = await two()
+  for (let i = 0; i < 20; i++) {
+    const run = await s.start()
+    const stop = () => s.runs.stop(s.person.accountId, run.id)
+    const move = () => sendWaiting(s, run.id, SECOND)
+    const sent = i % 2 ? (await Promise.all([move(), stop()]))[0] : (await Promise.all([stop(), move()]))[1]
+    const { state, choice } = await s.run(run.id)
+    if (choice?.source === SECOND) assert.equal(sent.status, 200)
+    else assert.deepEqual(read(sent), STOPPED)
+    assert.deepEqual([state, await count(s), await given(s, desk), await given(s, laptop)], ['stopped', i + 1, [], []])
+  }
+})
+
+test('a job stopped before the move arrives stays stopped when the page saw it waiting, and runs again when the page saw it stopped', async () => {
+  const { s, desk, laptop } = await two()
+  const run = await s.start()
+  await s.runs.stop(s.person.accountId, run.id)
+  assert.deepEqual(read(await sendWaiting(s, run.id, SECOND)), STOPPED)
+  assert.deepEqual([(await s.run(run.id)).state, await count(s), await given(s, laptop)], ['stopped', 1, []])
+  const { status, body } = await send(s, run.id, SECOND)
+  assert.equal(status, 200)
+  assert.notEqual(body.run.id, run.id)
+  assert.deepEqual([await given(s, desk), await given(s, laptop)], [[], [body.run.id]])
+})
+
+test('a job that failed before the move starts nothing and says that it ended', async () => {
+  const { s, desk, laptop } = await two()
+  const run = await s.start()
+  const [spec] = await s.claim(desk)
+  await s.finish(desk, run.id, spec!.leaseToken, LIMIT)
+  assert.deepEqual(read(await sendWaiting(s, run.id, SECOND)), ENDED)
+  assert.deepEqual([(await s.run(run.id)).state, await count(s), await given(s, laptop)], ['failed', 1, []])
+})
+
+for (const state of ['running', 'stopping', 'waiting_input', 'done', 'lost']) test(`a job that is ${state} has started, and a page that saw it waiting starts nothing`, async () => {
+  const { s, desk, laptop } = await two()
+  const run = await s.start()
+  await s.claim(desk)
+  await s.platform.db.query('update runs_runs set state = $2 where id = $1', [run.id, state])
+  assert.deepEqual(told(await sendWaiting(s, run.id, SECOND)), [409, 'already_started'])
+  assert.deepEqual([(await s.run(run.id)).state, await count(s), await given(s, laptop)], [state, 1, []])
+})
+
+test('the same request sent twice answers what the first did, also after the moved job ran, and starts nothing', async () => {
+  const { s, laptop } = await two()
+  const run = await s.start()
+  const pick = { source: SECOND, model: 'sonnet', machine: laptop.machineId }
+  const again = async () => { const { status, body } = await sendWaiting(s, run.id, pick, 'once'); return [status, body.run.id, body.run.choice?.source, body.run.requestedModel] }
+  const first = await again()
+  assert.deepEqual(first, [200, run.id, SECOND, 'sonnet'])
+  assert.deepEqual(await again(), first)
+  const [spec] = await s.claim(laptop)
+  assert.deepEqual(await again(), first)
+  await s.finish(laptop, run.id, spec!.leaseToken, LIMIT)
+  assert.deepEqual(await again(), first)
+  assert.deepEqual([await count(s), await given(s, laptop)], [1, []])
+})
+
+test('a second move to the same account with another model or computer takes effect while the job waits, and not after it started', async () => {
+  const { s, laptop } = await two()
+  const studio = await s.computer('Studio', [account('claude', OTHER, { label: 'n•••@e•••.com' })])
+  const run = await s.start()
+  const now = async (model: string, machine: Paired) => {
+    const { status, body } = await sendWaiting(s, run.id, { source: SECOND, model, machine: machine.machineId })
+    return [status, body.run?.requestedModel, (await s.platform.db.query<{ machine_id: string }>('select machine_id from runs_runs where id = $1', [run.id])).rows[0]?.machine_id]
+  }
+  assert.deepEqual(await now('opus', laptop), [200, 'opus', laptop.machineId])
+  assert.deepEqual(await now('sonnet', laptop), [200, 'sonnet', laptop.machineId])
+  assert.deepEqual(await now('sonnet', studio), [200, 'sonnet', studio.machineId])
+  assert.equal(await count(s), 1)
+  const [spec] = await s.claim(studio)
+  assert.equal(spec?.id, run.id)
+  assert.deepEqual(told(await sendWaiting(s, run.id, { source: SECOND, model: 'opus' })), [409, 'already_started'])
+  assert.deepEqual(told(await sendWaiting(s, run.id, { source: SECOND, machine: laptop.machineId })), [409, 'already_started'])
+  assert.equal((await sendWaiting(s, run.id, SECOND)).status, 200)
+})
+
+test('a request that saw the job waiting must name an account', async () => {
+  const { s } = await two()
+  const run = await s.start()
+  await s.runs.stop(s.person.accountId, run.id)
+  assert.equal((await s.post(`/api/runs/${run.id}/rerun`, { ifWaiting: true })).status, 400)
+  assert.equal(await count(s), 1)
 })
 
 test('sent twice with the same request, a waiting job moves once and an ended one gives one new job', async () => {

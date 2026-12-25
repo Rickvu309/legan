@@ -2,12 +2,13 @@ import { buffer } from 'node:stream/consumers'
 import { pipeline, Readable, Transform } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { HttpError, newId, parseId, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
-import { EXTRACT_LIMITS, extract, needsBytes } from './extract.ts'
+import { extract, needsBytes } from './extract.ts'
 import { cleanName, detect, type FileKind, type TextLine, type TextStatus } from './text.ts'
 
 export const MAX_FILE_BYTES: number = 50 * 1024 * 1024
 const HEAD_BYTES = 4096
 const STALE_CLAIM_MS = 2 * 60_000
+const SETTLE_MS = 60_000
 
 export type FileSource = 'upload' | 'run' | 'channel' | 'export'
 
@@ -105,7 +106,7 @@ export function fileStore(platform: Platform): FileFunctions {
 
   async function settled(row: FileRow): Promise<FileRow> {
     if (row.text_status !== 'pending') return row
-    const deadline = Date.now() + EXTRACT_LIMITS.ms * 2
+    const deadline = Date.now() + SETTLE_MS
     for (let current: FileRow | null = row; current; current = await find(row.account_id, row.id)) {
       if (current.text_status !== 'pending') return current
       const now = clock.now()

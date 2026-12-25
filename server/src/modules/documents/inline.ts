@@ -14,8 +14,6 @@ export function markOfTag(tag: string): Mark | null {
   return TAG_MARK[tag] ?? null
 }
 
-export const nfc = (s: string) => s.normalize('NFC')
-
 const isControl = (code: number) => (code < 0x20 && code !== 0x09 && code !== 0x0a) || code === 0x7f
 
 export function withoutControls(s: string): string {
