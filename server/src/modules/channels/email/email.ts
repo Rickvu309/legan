@@ -160,7 +160,7 @@ export type ParsedEmail = {
 export const questionAddress = (address: string): string => address.replace(/^(task\+w-[a-z2-7]{16})@/, (_, work: string) => `${work}-${base32Token(QUESTION_BYTES)}@`)
 
 export const withoutQuestionPart = (text: string, domain: string): string =>
-  text.replace(/(task\+w-[a-z2-7]{16})-[a-z2-7]+@([a-z0-9.-]+)/gi, (whole, address: string, at: string) => (at.toLowerCase().startsWith(domain) ? `${address}@${at}` : whole))
+  text.replace(/(task\+w-[a-z2-7]{16})-[a-z2-7]+@([a-z0-9.-]+)/gi, (found, address: string, at: string) => (at.toLowerCase().startsWith(domain) ? `${address}@${at}` : found))
 
 export function namesRecipient(fields: readonly HeaderField[], address: string): boolean {
   return fields

@@ -123,6 +123,12 @@ test('a mail with more than one body, or whose one body is a file, has no answer
   assert.equal(await answerOf({ text: null, more: [alternatives(`Content-Type: multipart/mixed; boundary=d\n\n--d\n${text}\n--d\n${shown}\n--d--`)] }), '', 'a text and a page in one form')
 })
 
+test('a character that no mail can show changes no answer', async () => {
+  assert.equal(await answerOf({ text: `Drop\0 the an\0nex.\0${QUOTE}` }), 'Drop the annex.')
+  assert.equal(await answerOf({ text: `Drop the annex.\n\0\nOn Tue, Dec 15, 2026 at 1:40 PM Legan <task@in.legan.app> wrote:\n\0> Keep the logo.` }), 'Drop the annex.')
+  assert.equal(await answerOf({ text: 'Drop the annex.', html: '<p>Drop the\0 annex.</p>' }), '', 'such a page is not looked at')
+})
+
 test('signs without letters are compared with the page too', async () => {
   assert.equal(await answerOf({ text: '👍', html: '<p>👍</p>' }), '👍')
   for (const [text, shown] of [['👎', '👍'], ['Yes 👎', 'Yes 👍'], ['+', '-'], ['Take 1', 'Take 10']] as const) assert.equal(await answerOf({ text, html: `<p>${shown}</p>` }), '', text)

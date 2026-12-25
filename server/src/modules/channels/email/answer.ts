@@ -64,7 +64,7 @@ async function pageOf(raw: Uint8Array): Promise<{ html: string } | null> {
   const parser = new PostalMime({ attachmentEncoding: 'arraybuffer', maxPartCount: 500, maxNestingDepth: 50 })
   const { html = '' } = await parser.parse(raw)
   const { root } = parser as unknown as { root?: Part }
-  return root && isOneBody(bodiesIn(root)) && html.length <= MAX_PAGE_CHARS ? { html } : null
+  return root && isOneBody(bodiesIn(root)) && html.length <= MAX_PAGE_CHARS && !html.includes('\0') ? { html } : null
 }
 
 function sharedStart(text: string, own: string): number {
