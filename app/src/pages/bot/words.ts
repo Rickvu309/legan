@@ -50,6 +50,11 @@ export function dayOf(value: string, now: Date): string {
   return dateOf(value, now)
 }
 
+export function sinceDay(value: string, now: Date): string {
+  const day = dayOf(value, now)
+  return day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day
+}
+
 export function localDay(value: string): string {
   const at = new Date(value)
   return [String(at.getFullYear()).padStart(4, '0'), ...[at.getMonth() + 1, at.getDate()].map(part => String(part).padStart(2, '0'))].join('-')
@@ -70,8 +75,7 @@ export function recapOf(last: string, needs: readonly Pick<Need, 'reason' | 'sin
   const finished = needs.filter(need => need.reason === 'finished' && need.since > last).length
   const waiting = needs.filter(need => need.reason === 'waiting').length
   const parts = [finished > 0 && `${finished} finished`, waiting > 0 && `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`].filter(Boolean)
-  const day = dayOf(last, now)
-  return parts.length ? `Since ${day === 'Yesterday' ? 'yesterday' : day}: ${parts.join(', ')}.` : null
+  return parts.length ? `Since ${sinceDay(last, now)}: ${parts.join(', ')}.` : null
 }
 
 const ASKS = 'LEGAN_ASKS:'
