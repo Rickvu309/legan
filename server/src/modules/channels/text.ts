@@ -13,7 +13,7 @@ const REPLY_PREFIX = /^((re|fwd?|tr|aw|wg|rv|enc|sv|vs)\s*:\s*)+/i
 export const hasReplyPrefix = (subject: string): boolean => REPLY_PREFIX.test(subject.trim())
 
 export function stripQuoted(text: string): string {
-  const reply = new EmailReplyParser().parseReply(text.replace(/\r\n/g, '\n'))
+  const reply = new EmailReplyParser().parseReply(text.replace(/\r\n?/g, '\n'))
   const lines = reply.split('\n')
   while (lines.length && (!lines.at(-1)?.trim() || QUOTE_HEADER.test(lines.at(-1)?.trim() ?? ''))) lines.pop()
   const kept = lines.join('\n').trim()
