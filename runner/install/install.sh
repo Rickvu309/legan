@@ -444,7 +444,7 @@ legan_uninstall() {
     "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME/proxy.json" "$LEGAN_HOME/proxy-live.json" "$LEGAN_HOME/proxy-check" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json" "$LEGAN_HOME"/runner*.tmp
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ "$hub" = yes ]; then legan_say 'The hub on this computer is gone too, with every account and key in it. A key still works at its provider until you end it there.'; fi
-  if [ "$sources" = yes ]; then legan_say 'The AI sources on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi
+  if [ "$sources" = yes ]; then legan_say 'The AI addresses on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
     legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
   else

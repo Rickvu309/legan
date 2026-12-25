@@ -1,4 +1,4 @@
-export const LATEST_RUNNER_VERSION = '0.2.63'
+export const LATEST_RUNNER_VERSION = '0.2.66'
 
 const DEFAULT_SITE = 'https://legan.app'
 export const MARKS_FROM = '0.2.41'

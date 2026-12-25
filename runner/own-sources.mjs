@@ -5,14 +5,15 @@ import { parseArgs } from 'node:util'
 import { MODEL } from './agents.mjs'
 import { Revoked, Unreachable, createApi } from './api.mjs'
 import { usage } from './command.mjs'
-import { checkedSource, managedSettings, secretsOf } from './source.mjs'
+import { PROGRAMS, checkedSource, managedFor, secretsOf } from './source.mjs'
 
 const USAGE = `Usage:
-  legan source add [--name <name>] [--address <url>] [--model <model>]   asks for the rest, and for the key
+  legan source add [--name <name>] [--address <url>] [--model <model>] [--agent claude|codex]
+                                    asks for the rest, and for the key
   legan source list
   legan source remove <name>
 
-Adding a name that is already here changes its address, key and model.`
+Adding a name that is already here changes its address, key, model and program.`
 
 const LONGEST_NAME = 60
 const LIKE_A_KEY = /^sk-|[a-z0-9_-]{28,}/i
@@ -23,16 +24,16 @@ const idOf = name => `src-${createHash('sha256').update(name.toLowerCase()).dige
 const hostOf = address => new URL(address).host
 const kindOf = ({ address, key }) => !key && /^(localhost|127\.[\d.]+|\[::1\])(:\d+)?$/.test(hostOf(address)) ? 'local' : 'key'
 
-export function reportSources(home, { managed = managedSettings } = {}) {
+export function reportSources(home, { managed = managedFor } = {}) {
   if (process.platform === 'win32') return []
-  let known, problem
+  let known, problemOf
   try {
     known = Object.entries(home.readSources())
-    problem = known.length && managed() ? 'company_settings' : null
+    problemOf = Object.fromEntries(Object.keys(PROGRAMS).map(agent => [agent, known.some(([, own]) => own.agent === agent) && managed(agent) ? 'company_settings' : null]))
   } catch { return undefined }
   return known.flatMap(([id, { agent, name, address, key, model = null, rev = 1 }]) => {
     try { checkedSource({ address, key }) } catch { return [] }
-    return [{ id, agent, name, kind: kindOf({ address, key }), host: hostOf(address), model, rev, problem }]
+    return [{ id, agent, name, kind: kindOf({ address, key }), host: hostOf(address), model, rev, problem: problemOf[agent] }]
   })
 }
 
@@ -55,7 +56,7 @@ export function askOn(input = process.stdin, output = process.stdout) {
 
 function read(args) {
   try {
-    return parseArgs({ args, allowPositionals: true, options: { name: { type: 'string' }, address: { type: 'string' }, model: { type: 'string' } } })
+    return parseArgs({ args, allowPositionals: true, options: { name: { type: 'string' }, address: { type: 'string' }, model: { type: 'string' }, agent: { type: 'string' } } })
   } catch {
     return null
   }
@@ -88,12 +89,16 @@ async function add(home, values, { print, terminal, now, managed }) {
     const known = home.readSources()
     const id = idOf(name)
     const old = known[id]
-    home.writeSources({ ...known, [id]: { agent: 'claude', name, address, key, model: model || null, rev: Math.max((old?.rev ?? 0) + 1, Math.floor(now() / 1000)) } })
+    const usual = old?.agent ?? 'claude'
+    const agent = (values.agent?.trim() ?? await ask(`Use it with claude or codex (leave it empty for ${usual}): `)).toLowerCase() || usual
+    if (!Object.hasOwn(PROGRAMS, agent)) { print('Legan works with claude or codex.'); return 1 }
+    home.writeSources({ ...known, [id]: { agent, name, address, key, model: model || null, rev: Math.max((old?.rev ?? 0) + 1, Math.floor(now() / 1000)) } })
     print(`${old ? 'Changed' : 'Added'} “${name}”. The key stays in ${home.sources}, readable only by you.`)
     if (kindOf({ address, key }) === 'key') print('Work on it costs money per use, and Legan can’t show you how much. Legan uses it only when you choose it.')
     if (kindOf({ address, key }) === 'key') print('Whoever runs that address can read what the work sends to it.')
     if (address.startsWith('http:') && kindOf({ address, key: null }) === 'key') print('The address starts with http, so the key and the work are not encrypted on their way unless your network does it.')
-    if (managed()) print('Company settings on this computer decide which AI Claude Code uses, so Legan sends no work to it here.')
+    if (agent === 'codex') print('Codex needs an address that speaks OpenAI’s Responses API. One that only speaks Chat Completions doesn’t work.')
+    if (managed(agent)) print(`Company settings on this computer decide which AI ${PROGRAMS[agent]} uses, so Legan sends no work to it here.`)
     return 0
   } catch (error) {
     print(error.message)
@@ -103,10 +108,10 @@ async function add(home, values, { print, terminal, now, managed }) {
   }
 }
 
-export async function sourceCommand(home, args, { print, terminal = askOn, now = Date.now, managed = managedSettings, api } = {}) {
+export async function sourceCommand(home, args, { print, terminal = askOn, now = Date.now, managed = managedFor, api } = {}) {
   const { positionals: [action, name, ...more], values } = read(args) ?? { positionals: [], values: null }
   if (values === null || (action === 'add' && name)) { print(KEY_OUTSIDE); print(usage(USAGE)); return 64 }
-  if (process.platform === 'win32') { print('Legan uses an AI source with a key on Linux and macOS only.'); return 1 }
+  if (process.platform === 'win32') { print('Legan uses an AI address with a key on Linux and macOS only.'); return 1 }
   if (action === 'add') {
     const reason = await keptOut(home, api)
     if (reason) { print(reason); return 1 }
@@ -114,15 +119,15 @@ export async function sourceCommand(home, args, { print, terminal = askOn, now =
   }
   if (action === 'list' && !name) {
     const known = Object.values(home.readSources())
-    for (const { name: label, address, model } of known) print([label, hostOf(address), model].filter(Boolean).join('  '))
-    if (!known.length) print('No AI source is on this computer. To add one: legan source add')
+    for (const { name: label, address, model, agent } of known) print([label, hostOf(address), model, PROGRAMS[agent]].filter(Boolean).join('  '))
+    if (!known.length) print('No AI address is on this computer. To add one: legan source add')
     return 0
   }
   if (action === 'remove' && name) {
     const label = [name, ...more].join(' ')
     const known = home.readSources()
     const { [idOf(label)]: gone, ...left } = known
-    if (!gone) { print('No AI source here has that name. To see them: legan source list'); return 1 }
+    if (!gone) { print('No AI address here has that name. To see them: legan source list'); return 1 }
     home.writeSources(left)
     print(`Removed “${gone.name}” and its key from this computer. Work can’t use it until you add it again.`)
     return 0

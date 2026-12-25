@@ -334,7 +334,7 @@ async function main() {
       assert.match(result.output, /Legan is removed from this computer/)
       assert.match(result.output, /Your task folders are still in .*tasks/)
       assert.match(result.output, /The hub on this computer is gone too/)
-      assert.match(result.output, /The AI sources on this computer are gone too, with their keys/)
+      assert.match(result.output, /The AI addresses on this computer are gone too, with their keys/)
       assert.doesNotMatch(result.output, /The hub on this computer is gone, with/, 'the runner ended before the hub was deleted, so nothing was left for forget')
       assert.deepEqual(readdirSync(legan), ['tasks'])
       const elsewhere = join(work, 'elsewhere')
@@ -343,7 +343,7 @@ async function main() {
       symlinkSync(elsewhere, join(legan, 'sources'))
       const linked = await run('bash', [join(work, 'dist-2/install.sh'), '--uninstall'], { ...env, LEGAN_HOME: legan })
       assert.equal(linked.status, 0, linked.output)
-      assert.doesNotMatch(linked.output, /AI sources/)
+      assert.doesNotMatch(linked.output, /AI addresses/)
       assert.deepEqual([readdirSync(legan), readdirSync(elsewhere)], [['tasks'], ['list.json']], 'only the link is removed')
       assert.equal(serviceState(home, 'hub'), 'absent')
       assert.throws(() => process.kill(door, 0), { code: 'ESRCH' })
@@ -372,10 +372,10 @@ async function main() {
         console.log(escape.stdout + escape.stderr)
         assert.deepEqual([check.status, escape.status], [0, 0], 'a build could leave its folder, or could not work inside it')
       })
-      await step('the real Claude Code asks only the source it was given, with the source’s own key', async () => {
-        const check = spawnSync(process.execPath, ['--test', join(import.meta.dirname, '../test/source.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
+      await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
+        const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
-        assert.equal(check.status, 0, 'the real program asked somebody else, or sent another key')
+        assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
       })
     }
 
