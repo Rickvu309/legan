@@ -61,6 +61,7 @@ export const DeepDocument: Story = {
     await expect(await main.findByRole('link', { name: PARENTS[2] })).toBeVisible()
     await expect(main.getByText('…').closest('a, button, [tabindex="0"]'), 'the dots take the focus').not.toBeNull()
     const opener = main.getByRole('button', { name: `Show 2 documents above ${PARENTS[2]}` })
+    await expect(opener.closest('.crumb-item')!.getBoundingClientRect().right - opener.getBoundingClientRect().right, 'no gap after the dots').toBeLessThanOrEqual(8)
     opener.focus()
     await userEvent.keyboard('{Enter}')
     for (const name of PARENTS.slice(0, 2)) {
