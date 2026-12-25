@@ -11,6 +11,7 @@ import { folded, idsIn, safeTitle, whole } from './words.ts'
 const ROWS = 30
 const COMMENTS = 30
 const PART_CHARS = 12_000
+const SAMPLES = 'A sample is an example that came with Legan and stands last. It is not the person’s work: mean it only when the person asks for it.'
 
 export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?: string[] }
 
@@ -23,12 +24,14 @@ export type Reader = {
 
 export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
 
-type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean }
+type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean }
 type Named = { id: string; name: string }
 type Opened = { text: string; outside: boolean; files: Named[] }
 
 const filesOf = (given: readonly unknown[] | undefined): Named[] =>
   (given ?? []).flatMap(file => (typeof file === 'object' && file !== null && 'fileId' in file && typeof file.fileId === 'string' ? [{ id: file.fileId, name: 'name' in file ? safeTitle(String(file.name)) : '' }] : []))
+
+const kindOf = (doc: Doc): string => `${doc.sample ? 'sample ' : ''}${doc.kind ?? 'document'}`
 
 const fileLines = (files: readonly Named[]): string => files.map(file => `File ${file.id} | ${file.name}`).join('\n')
 
@@ -91,7 +94,7 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
     const [issue] = await issuesOf(accountId, { ids: [id] })
     if (issue) return openIssue(accountId, issue)
     const [found] = await ownDocuments(accountId, [id])
-    if (found) return { files: [], outside: found.outside, text: text([`${found.doc.id} | document\n${found.doc.title}`, await wordsOfDocument(found.doc)]) }
+    if (found) return { files: [], outside: found.outside, text: text([`${found.doc.id} | ${found.doc.sample ? 'sample document' : 'document'}\n${found.doc.title}`, await wordsOfDocument(found.doc)]) }
     const [project] = await own<Project>(accountId, 'projects', { ids: [id] })
     return project ? openProject(project, isOutside(project)) : null
   }
@@ -103,19 +106,19 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
       const wanted = folded(words).split(/\s+/).filter(Boolean)
       const [issues, docs, projects] = await Promise.all([
         issuesOf(accountId, { fields: ['title', 'status', 'dueDate', 'createdAt', 'source', 'outside'] }),
-        records.list(accountId, 'documents', { fields: [] }).then(all => ownDocuments(accountId, all.map(({ id }) => id), ['title', 'kind', 'createdAt', 'updatedAt', 'source', 'outside'])),
+        records.list(accountId, 'documents', { fields: [] }).then(all => ownDocuments(accountId, all.map(({ id }) => id), ['title', 'kind', 'createdAt', 'updatedAt', 'source', 'outside', 'sample'])),
         own<Project>(accountId, 'projects', { fields: ['name', 'status', 'start'] }),
       ])
       const rows: Row[] = [
-        ...issues.map(issue => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: isOutside(issue) })),
-        ...docs.map(({ doc, outside }) => ({ id: doc.id, what: doc.kind ?? 'document', state: '', title: doc.title, at: doc.createdAt ?? doc.updatedAt ?? '', outside })),
-        ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: false })),
+        ...issues.map(issue => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: isOutside(issue), sample: false })),
+        ...docs.map(({ doc, outside }) => ({ id: doc.id, what: kindOf(doc), state: '', title: doc.title, at: doc.createdAt ?? doc.updatedAt ?? '', outside, sample: doc.sample === true })),
+        ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: false, sample: false })),
       ]
-      const found = rows.filter(row => wanted.every(word => folded(`${row.id} ${row.title}`).includes(word))).toSorted((a, b) => b.at.localeCompare(a.at))
+      const found = rows.filter(row => wanted.every(word => folded(`${row.id} ${row.title}`).includes(word))).toSorted((a, b) => Number(a.sample) - Number(b.sample) || b.at.localeCompare(a.at))
       if (!found.length) return { text: 'Nothing has all these words in its title or id. Try fewer or other words.', outside: false }
       const shown = found.slice(0, ROWS)
       const lines = shown.map(row => [row.id, row.what, row.state, safeTitle(row.title ?? '')].filter(Boolean).join(' | '))
-      return { text: `${found.length > ROWS ? `${found.length} found. These are the newest ${ROWS}.` : `${found.length} found, newest first.`}\n${mark('the person’s work', lines.join('\n'))}`, outside: shown.some(row => row.outside), given: shown.map(row => row.id) }
+      return { text: `${found.length > ROWS ? `${found.length} found. These are the first ${ROWS}, newest first.` : `${found.length} found, newest first.`}${shown.some(row => row.sample) ? ` ${SAMPLES}` : ''}\n${mark('the person’s work', lines.join('\n'))}`, outside: shown.some(row => row.outside), given: shown.map(row => row.id) }
     },
 
     async read(accountId, id, { file, from }) {
