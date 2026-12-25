@@ -29,7 +29,7 @@ const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'serv
 const PARALLEL_LANES = new Set(['static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
-const INSTALL_PARTS = ['check', 'tests']
+const INSTALL_PARTS = ['service', 'programs', 'tests']
 
 function usage() {
   console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
@@ -354,7 +354,7 @@ const STEPS = {
   journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [
-    ...(only !== 'tests' ? [atRoot('install:check', 'node runner/install/check.mjs')] : []),
+    ...(only !== 'tests' ? [atRoot('install:check', `node runner/install/check.mjs${only ? ` --part ${only}` : ''}`)] : []),
     ...(only === 'tests' || (!only && process.platform === 'darwin') ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'keeper', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [

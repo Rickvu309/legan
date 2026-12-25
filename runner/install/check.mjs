@@ -94,10 +94,13 @@ export function baseEnv(home) {
   return env
 }
 
+const PARTS = ['service', 'programs']
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
-  const { values } = parseArgs({ options: { home: { type: 'string' }, keep: { type: 'boolean' } } })
+  const { values } = parseArgs({ options: { home: { type: 'string' }, keep: { type: 'boolean' }, part: { type: 'string' } } })
+  if (values.part !== undefined && !PARTS.includes(values.part)) throw new Error(`There is no part ${values.part}. The parts are ${PARTS.join(' and ')}.`)
+  if (values.part === 'programs' && process.env.LEGAN_CHECK_SUDO !== '1') throw new Error('The part programs has steps only with LEGAN_CHECK_SUDO=1.')
   const work = mkdtempSync(join(tmpdir(), 'legan-install-check-'))
   const home = values.home ?? process.env.LEGAN_CHECK_HOME ?? join(work, 'home')
   mkdirSync(home, { recursive: true })
@@ -115,7 +118,9 @@ async function main() {
   const backend = await fakeBackend({ holdMs: 1000, me: { hub: true } })
   const env = { ...baseEnv(home), LEGAN_SERVER: backend.url, LEGAN_DOWNLOADS: files.url }
   const results = []
+  let part = 'service'
   const step = async (name, body) => {
+    if (values.part && values.part !== part) return
     const started = Date.now()
     console.log(`\n▶ ${name}`)
     await body()
@@ -363,6 +368,7 @@ async function main() {
     }
 
     if (process.env.LEGAN_CHECK_SUDO === '1') {
+      part = 'programs'
       await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
         const tools = join(work, 'tools')
         const { fix = [] } = await sandboxState() ?? {}
