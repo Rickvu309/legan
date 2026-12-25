@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { an, history, onTelegram, settleAll } from './testing/chatting.ts'
 import { normalizeAddress } from './email/email.ts'
+import { LARGE_MAIL } from './email/large.ts'
 import { voiceOf } from './telegram/origin.ts'
 import { parseUpdate } from './telegram/telegram.ts'
 import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
@@ -157,6 +158,22 @@ test('a mail and a Telegram message with characters that can’t be stored becom
   await settleAll(s)
   const titles = (await s.records.list(accountId, 'issues')).map(one => one.data?.['title'])
   assert.deepEqual(titles.toSorted(), ['Oat milk', 'Read this', 'Rye bread \ufffd'])
+})
+
+test('a large mail is made whole too, with its files', async t => {
+  const { s, accountId, computer } = await world(t)
+  const text = `By\0 Friday. ${'The lease has many pages. '.repeat(60_000)}`
+  const sent = mail({ subject: `Oat\0 milk ${'😀'.repeat(600)}`, name: `x${'😀'.repeat(150)}`, text, file: 'pri\0ces.csv' })
+  assert.ok(sent.length > LARGE_MAIL.bytes)
+  assert.equal((await sendEmail(s, sent)).status, 202)
+  await settleAll(s)
+  const [run] = await computer.claim()
+  assert.deepEqual(run?.inputs.map(({ path }) => path), ['inputs/prices.csv'])
+  assert.ok(run.prompt.includes('By Friday.'))
+  const issues = await s.records.list(accountId, 'issues')
+  assert.equal(issues.length, 1)
+  assert.match(String(issues[0]?.data?.['title']), /^Oat milk/)
+  assert.doesNotMatch(JSON.stringify([issues, run.prompt, (await s.platform.db.query('select payload from channels_inbound')).rows]), /\\u(?:0000|d[89a-f])|\ufffd/i)
 })
 
 test('an address with a character that can’t be stored is nobody’s', () => {
