@@ -179,7 +179,8 @@ export function createBots(platform: Platform): Bots {
     const { account_id: accountId, bot_id: botId, hook_id: hookId } = row
     const lookAgain = (ms: number) => tx.query('update channels_telegram_bots set look_at = $2 where account_id = $1', [accountId, new Date(clock.now().getTime() + ms)])
     const isAsked = row.updates >= UPDATES
-    const isFine = () => tx.query('update channels_telegram_bots set old_secret_hash = null, look_at = null where account_id = $1', [accountId])
+    const isFine = () => tx.query('update channels_telegram_bots set look_at = null where account_id = $1', [accountId])
+    if (isAsked) await tx.query('update channels_telegram_bots set old_secret_hash = null where account_id = $1', [accountId])
     const token = tokenOf(k, row)
     if (!token) {
       if (isAsked) {
