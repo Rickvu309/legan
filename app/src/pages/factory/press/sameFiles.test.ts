@@ -24,6 +24,12 @@ test('addresses, folders and plain words with a slash are not files', () => {
   assert.deepEqual(filesNamed('Mail ops@example.com/a.b and/or the client/server in src/export, e.g./i.e. 1.0/2.0'), [])
 })
 
+test('a deep path with a long name is a file, and a full address is not', () => {
+  const path = 'docs-site/content/learn/tutorials/documents-and-decks/switch-between-reading-and-layout.mdx'
+  assert.deepEqual(filesNamed(`Change ${path}:42, then \`${path}\`.`), [path])
+  assert.deepEqual(filesNamed(`Open https://github.com/acme/app/blob/main/${path}?plain=1#L10-L12 or vscode://file/${path}`), [])
+})
+
 test('two work orders that name one file are found, whatever the case, with the first spelling', () => {
   assert.deepEqual(sameFiles([order(4, p('Change src/export.ts.')), order(7, p('Fix `SRC/Export.ts`')), order(9, p('Change src/other.ts'))]), ['WO-4 and WO-7 both name src/export.ts. Their pull requests may conflict.'])
   assert.deepEqual(sameFiles([order(4, p('src/a.ts and src/a.ts')), order(7, p('src/b.ts'))]), [])
