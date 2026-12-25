@@ -601,6 +601,16 @@ test('Telegram: what Legan wrote above its question arrives with it, once and wi
   assert.doesNotMatch(texts[0] ?? '', /LEGAN_QUESTION/)
 })
 
+test('a question that Legan also wrote as its last sentence arrives once, on Telegram and by email', async t => {
+  const above = `${PARTS}\n\n**Is that fine?**`
+  const [onTelegram = ''] = await asksOnTelegram(t, 'Is that fine?', above)
+  const s = await setup(t)
+  for (const text of [onTelegram, await asksByEmail(s, await signedIn(s), above, 'Is that fine?')]) {
+    assert.ok(text.includes(`:\n\n${PARTS}\n\nIs that fine?\n\n`), text)
+    assert.equal(text.split('Is that fine?').length, 2)
+  }
+})
+
 test('Telegram: a question about a private issue arrives as the fixed words, and the text above it is not read', async t => {
   assert.deepEqual(await asksOnTelegram(t, 'Is that fine?', PARTS, true), ['Work on one of your issues needs you. Open Legan to see it.'])
 })
