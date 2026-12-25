@@ -20,7 +20,11 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   const journals = runJournals(path('runner-runs'))
   const readConfig = () => readJson(path('runner.json'))
   const readSources = () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {}
-  const secrets = () => [() => readConfig()?.token, () => Object.values(readSources()).flatMap(secretsOf), () => hubSecrets({ home }), () => useSecrets({ home })].flatMap(read => { try { return read() ?? [] } catch { return [] } })
+  const seen = new Set()
+  const secrets = () => {
+    for (const read of [() => [readConfig()?.token].filter(Boolean), () => Object.values(readSources()).flatMap(secretsOf), () => hubSecrets({ home }), () => useSecrets({ home })]) try { for (const secret of read()) seen.add(secret) } catch {}
+    return [...seen]
+  }
 
   return {
     home,

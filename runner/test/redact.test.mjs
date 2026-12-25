@@ -282,6 +282,78 @@ test('a long text in small pieces takes a moment, and so does its end', () => {
   assert.deepEqual(late, [])
 })
 
+test('a value that is known stays hidden whole when a part of it is stored later', () => {
+  const known = 'made-up-lamp:4471-ZebraQuiet99'
+  for (const later of ['made-up-lamp', 'lamp:4471', 'ZebraQuiet99']) for (const text of [`see ${known}, now`, `see ${known}${known}, now`, `see ${known} and ${later}, now`]) {
+    const shown = redact(text, [known, later])
+    const last = text.endsWith(`${known}, now`) ? text.length : text.lastIndexOf(later)
+    for (let cut = 0; cut <= last; cut++) {
+      const [owner, kept] = [{}, {}]
+      const sent = hiding(owner, [known]).push(text.slice(0, cut)) + hiding(owner, [known, later]).push(text.slice(cut))
+      hiding(kept, [known]).tail(text.slice(0, cut), 500)
+      const tail = hiding(kept, [known, later]).tail(text.slice(cut), 500)
+      assert.deepEqual([sent + hiding(owner).end(), tail], [shown, shown], `${later}, cut at ${cut}`)
+    }
+  }
+})
+
+test('a longer value that is stored later is hidden before a shorter one that it holds', () => {
+  const [short, long] = ['lamp:4471', 'made-up-lamp:4471-ZebraQuiet99']
+  for (const text of [`see ${long}, now`, `${short} ${long}${long}`]) for (let cut = 0; cut <= text.indexOf(long); cut++) for (const size of [1, 5, 99]) {
+    const owner = {}
+    let sent = hiding(owner, [short]).push(text.slice(0, cut))
+    for (let at = cut; at < text.length; at += size) sent += hiding(owner, [short, long]).push(text.slice(at, at + size))
+    assert.equal(sent + hiding(owner).end(), redact(text, [short, long]))
+  }
+})
+
+test('a longer value that is stored while it comes in is hidden together with the shorter one that it holds', () => {
+  const [short, long] = ['lamp:4471', 'made-up-lamp:4471-ZebraQuiet99']
+  const seen = text => Array.from({ length: long.length - 3 }, (_, at) => long.slice(at, at + 4)).filter(part => text.includes(part))
+  for (const text of [`see ${long}, now`, `https://me:${long}, now`, `https://me:${short}${long}@host`, `Bearer ${long}${long}`]) for (let cut = 0; cut <= text.length; cut++) for (const size of [1, 5, 99]) {
+    const [owner, kept] = [{}, {}]
+    hiding(owner, [short]).push(text.slice(0, cut))
+    hiding(kept, [short]).tail(text.slice(0, cut), 500)
+    let [sent, tail] = ['', hiding(kept, [short, long]).tail('', 500)]
+    for (let at = cut; at < text.length; at += size) {
+      sent += hiding(owner, [short, long]).push(text.slice(at, at + size))
+      tail = hiding(kept, [short, long]).tail(text.slice(at, at + size), 500)
+    }
+    assert.deepEqual([seen(sent + hiding(owner, [short, long]).end()), seen(tail)], [[], []], `${text}, cut at ${cut}, in pieces of ${size}`)
+  }
+})
+
+test('values that are stored one after another and hold each other leave no part of a mark behind', () => {
+  const [inner, middle, outer] = ['ZebraQuiet99', 'lamp:4471-ZebraQuiet99', 'x-lamp:4471-ZebraQuiet99+']
+  for (const text of [`https://me:${outer}${outer}`, `https://me:${outer}, now`]) for (let first = 0; first <= text.length; first++) for (let next = first; next <= text.length; next++) {
+    const owner = {}
+    hiding(owner, []).push(text.slice(0, first))
+    const between = hiding(owner, [inner]).push(text.slice(first, next))
+    let sent = ''
+    for (const letter of text.slice(next)) sent += hiding(owner, [inner, middle, outer]).push(letter)
+    assert.match(between + sent + hiding(owner).end(), /^(?:[^\0[\]]|\[redacted\])*$/, `${text}, cut at ${first} and ${next}`)
+  }
+})
+
+test('a shorter value that is stored after a longer one that holds it leaves the longer one hidden whole', () => {
+  const [short, long] = ['lamp:4471', 'made-up-lamp:4471-ZebraQuiet99']
+  const owner = {}
+  for (const known of [[], [long], [long, short]]) hiding(owner, known).push('')
+  assert.equal(hiding(owner).push(`see ${long}, now`) + hiding(owner).end(), 'see [redacted], now')
+})
+
+test('a value that holds a short one many times is hidden together with all of them', () => {
+  const [short, long] = ['lamp4471', `made-up-${'lamp4471'.repeat(30)}`]
+  const text = `https://me:${long}, now`
+  for (let cut = 0; cut <= text.length; cut++) {
+    const owner = {}
+    hiding(owner, [short]).push(text.slice(0, cut))
+    let sent = ''
+    for (const letter of text.slice(cut)) sent += hiding(owner, [short, long]).push(letter)
+    assert.doesNotMatch(sent + hiding(owner).end(), /made|up-/, `cut at ${cut}`)
+  }
+})
+
 test('a stored value that begins with another one is hidden whole, in either order', () => {
   const [short, long] = ['made-up-value', 'made-up-value-and-more']
   const text = `${long}, ${short}, ${long}`

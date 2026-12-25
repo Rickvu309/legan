@@ -10,6 +10,8 @@ const PLACE = /^(?:[\d.]+|\[[\da-f:]+\]):\d{1,5}$/i
 const DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z)?$/
 const VERSION = /^\d+\.\d+\.\d+$/
 const LINE = /^\P{C}{1,200}$/u
+const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
+const isPattern = value => value.trim() !== '' && value.trim().length <= 200 && value.isWellFormed() && !UNREADABLE.test(value)
 const REPOSITORY = /^(?=.{1,200}$)[a-z0-9][a-z0-9.-]*(?::\d{1,5})?(?:\/[\w~-][\w.~-]*)+$/i
 
 const text = (max = Infinity) => (value, secrets) => typeof value === 'string' ? redact(value, secrets).slice(0, max) : undefined
@@ -37,7 +39,7 @@ const record = (needed, more = {}) => (value, secrets) => {
 }
 
 export const repository = record({ key: exact(REPOSITORY), name: text(100) }, {
-  defaultBranch: orNull(exact(/^\S{1,200}$/)), host: exact(WORD), install: text(500), env: list(variable), checks: list(record({ name: text(80), command: text(500) }, { online: flag })), tests: list(exact(LINE)), problem: text(300),
+  defaultBranch: orNull(exact(/^\S{1,200}$/)), host: exact(WORD), install: text(500), env: list(variable), checks: list(record({ name: text(80), command: text(500) }, { online: flag })), tests: list(exact({ test: isPattern })), problem: text(300),
 })
 
 export const pollReport = record({}, {

@@ -120,7 +120,7 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
     const parts = (await inWork(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', tree])).split('\0')
     const changed = parts.flatMap((entry, at) => at % 2 === 0 && entry ? [{ path: parts[at + 1], id: entry.split(' ')[3] }] : []).filter(({ id }) => !/^0+$/.test(id))
     if (!changed.length) return
-    if (changed.some(({ path }) => known.some(secret => path.includes(secret)))) throw holdsKey('The name of a file', 'Change the name')
+    if (changed.some(({ path }) => known.some(secret => path.includes(secret)))) throw holdsKey('The name of a file')
     const child = git([`--git-dir=${store}`, 'cat-file', '--batch'], { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], ...held })
     const done = ended(child, 'Couldn’t check what the agent changed', secrets)
     done.catch(() => {})
@@ -128,7 +128,7 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
     child.stdin.end(changed.map(({ id }) => `${id}\n`).join(''))
     try {
       const file = await fileHolding(child.stdout, changed, known.map(secret => Buffer.from(secret)), limits.tree)
-      if (file) throw holdsKey(file.path.length > 200 || redact(file.path, known) !== file.path ? 'A file' : `The file ${file.path}`, 'Take the key out of that file')
+      if (file) throw holdsKey(file.path.length > 200 || redact(file.path, known) !== file.path ? 'A file' : `The file ${file.path}`)
       await done
     } finally {
       child.kill()
@@ -177,7 +177,7 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
   }
 }
 
-const holdsKey = (what, how) => new ProxyFailure('change_holds_key', `${what} holds a key that is saved on the computer with the account, so nothing was sent back. ${how}, then build again.`)
+const holdsKey = what => new ProxyFailure('change_holds_key', `${what} holds a key that is saved on the computer with the account, so nothing was sent back. Say in the work order that this key must not be in any file or file name, then build again.`)
 
 async function dropNestedGit(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {

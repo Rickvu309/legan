@@ -899,7 +899,7 @@ export function createRunner({
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    return pollReport({ agents, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true, ...more }, home.secrets())
+    return pollReport({ agents, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets)
   }
 
   const newest = () => JSON.stringify([facts(), accounts.left()])

@@ -1,11 +1,12 @@
 import { StringDecoder } from 'node:string_decoder'
 import { hiding, redact } from './redact.mjs'
 
-const every = (value, hide) => {
-  if (typeof value === 'string') return hide(value)
-  if (Array.isArray(value)) return value.map(item => every(item, hide))
-  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [hide(key), every(item, hide)])) : value
+const every = (value, known, live = {}) => {
+  if (typeof value === 'string') return redact(value, known)
+  if (Array.isArray(value)) return value.map(item => every(item, known, live))
+  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key, known), value === live.holder && typeof item === 'string' && live.fields.includes(key) ? live.hide(key, item) : every(item, known, live)])) : value
 }
+const WRITTEN = ['text', 'aggregated_output']
 
 const escaped = text => JSON.stringify(text).slice(1, -1)
 
@@ -37,7 +38,8 @@ export function lineHider() {
       return Object.entries(parts).flatMap(([field, { owner, message }]) => {
         const text = hiding(owner, known).end()
         const { event } = message
-        return text ? [JSON.stringify({ ...message, event: { ...event, delta: { type: event.delta.type, [field]: text } } })] : []
+        const delta = { type: event.delta.type, [field]: text }
+        return text ? [JSON.stringify(every({ ...message, event: { ...event, delta } }, known, { holder: delta, fields: [field], hide: () => text }))] : []
       })
     })
   }
@@ -55,14 +57,15 @@ export function lineHider() {
     return open.has(key) && ['content_block_start', 'content_block_stop'].includes(event.type) ? [key] : []
   }
 
-  function streamed(message, known) {
+  function liveIn(message, known) {
+    if (message?.type === 'item.updated') return { holder: message.item, fields: WRITTEN, hide: (_, text) => hiding({}, known).push(text) }
+    if (message?.type !== 'stream_event') return undefined
     const { event, parent_tool_use_id: parent = null } = message
     const key = JSON.stringify([parent, event?.index])
     if (event?.type === 'content_block_start') open.set(key, { parent, kind: event.content_block?.type, id: event.content_block?.id, parts: {} })
-    if (event?.type !== 'content_block_delta' || !event.delta) return message
+    if (event?.type !== 'content_block_delta' || !event.delta) return undefined
     if (!open.has(key)) open.set(key, { parent, parts: {} })
-    const pieces = Object.entries(event.delta).map(([field, value]) => [field, field !== 'type' && typeof value === 'string' ? piece(open.get(key), message, field, value, known) : value])
-    return { ...message, event: { ...event, delta: Object.fromEntries(pieces) } }
+    return { holder: event.delta, fields: Object.keys(event.delta).filter(field => field !== 'type'), hide: (field, text) => piece(open.get(key), message, field, text, known) }
   }
 
   return {
@@ -71,8 +74,7 @@ export function lineHider() {
       let message
       try { message = JSON.parse(line) } catch { return redact(line, known) }
       const before = message && typeof message === 'object' ? close([...new Set(closedBy(message))], known) : []
-      const hide = message?.type === 'item.updated' ? text => hiding({}, known).push(text) : text => redact(text, known)
-      return [...before, JSON.stringify(every(message?.type === 'stream_event' ? streamed(message, known) : message, hide))].join('\n')
+      return [...before, JSON.stringify(every(message, known, liveIn(message, known)))].join('\n')
     },
     rest: secrets => close([...open.keys()], both(secrets)).join('\n'),
   }

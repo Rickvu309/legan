@@ -162,7 +162,7 @@ const secretStep = secret => (text, at, last) => {
   return null
 }
 
-function halfCome(raw, secret, half, under) {
+function halfCome(raw, secret, half, under, hide) {
   const whole = raw.endsWith(secret)
   let sizes = whole ? [] : Array.from({ length: Math.min(raw.length, secret.length) }, (_, at) => at + 1).filter(size => raw.endsWith(secret.slice(0, size))).toReversed()
   let size = whole ? secret.length : 0
@@ -177,8 +177,12 @@ function halfCome(raw, secret, half, under) {
   const start = (text, at, last) => {
     const mark = text.indexOf(half, at)
     if (mark < 0) return !last && (sizes.length || (size && under(half))) ? { hold: Math.max(at, text.length - secret.length - half.length) } : null
-    let length = Math.min(size, mark - at)
-    while (!secret.slice(0, size).endsWith(text.slice(mark - length, mark))) length--
+    const come = secret.slice(0, size)
+    const length = Math.max(...[come, hide(come)].map(form => {
+      let same = text[mark - 2] === '\0' ? 0 : Math.min(form.length, mark - at)
+      while (!form.endsWith(text.slice(mark - same, mark))) same--
+      return same
+    }))
     return { from: mark - length, to: mark + half.length, shown: whole && !length ? '' : MARK }
   }
   return { rest: { ...fresh(rest), text: whole ? half : '', once: true }, start: { ...fresh(start), once: true } }
@@ -242,13 +246,16 @@ export function hiding(owner, secrets = []) {
   }
   const { known, steps } = stream
   for (const secret of longestFirst(secrets)) if (!known.includes(secret)) {
-    const shown = pass(steps.filter(({ once }) => !once).map(({ step }) => fresh(step)), secret, true)
-    const front = stream.late.length + known.filter(({ length }) => length >= secret.length).length
+    const plain = steps.filter(({ once }) => !once).map(({ step }) => step)
+    const hide = text => pass(plain.map(fresh), text, true)
+    const shown = hide(secret)
+    const longer = ({ length }) => length >= secret.length
+    const front = known.filter(longer).length + stream.late.filter(longer).length
+    const waits = steps.slice(0, front).reduce((sum, { text, at }) => sum + text.slice(at).length, 0)
     known.push(secret)
     stream.late.push(secret)
-    const { rest, start } = halfCome(stream.raw, secret, `[redacted${'\0'.repeat(known.length)}]`, half => steps.slice(0, steps.indexOf(start)).some(({ text, at }) => text.includes(half, Math.max(0, at - half.length + 1))))
-    steps.splice(front, 0, fresh(secretStep(secret)))
-    steps.unshift(rest)
+    const { rest, start } = halfCome(stream.raw.slice(0, Math.max(0, stream.raw.length - waits)), secret, `[redacted${'\0'.repeat(known.length)}]`, half => steps.slice(0, steps.indexOf(start)).some(({ text, at }) => text.includes(half, Math.max(0, at - half.length + 1))), hide)
+    steps.splice(front, 0, rest, fresh(secretStep(secret)))
     steps.push(start, ...[...new Set([secret, shown])].filter(form => form !== MARK).map(form => fresh(secretStep(form))))
   }
   const push = piece => {
