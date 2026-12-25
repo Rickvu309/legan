@@ -31,6 +31,7 @@ test('the build renders every page as a full document', async () => {
     assert.ok(html.includes('<meta name="description"'), page.url)
     assert.ok(!/<script\b(?![^>]*\ssrc=)[^>]*>/i.test(html), `${page.url} has an inline script`)
     assert.ok(html.includes('href="/resources/support">Contact support'), page.url)
+    assert.match(html, /<header class="docs-header">[\s\S]*?<a href="https:\/\/legan\.app\/home"[^>]*>legan\.app<\/a>[\s\S]*?<\/header>/, page.url)
   }
   assert.ok(existsSync(join(dist, '404.html')))
   assert.ok(existsSync(join(dist, 'favicon.svg')))
