@@ -205,6 +205,10 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (isPage && state.flaky && ++state.flaky % 2) return send(res, 500, {})
     if (at === 'next' && isPage && state.nextSays) return send(res, state.nextSays, {})
     if (at === 'task' && path === '/kept' && state.keptGone) return send(res, 404, {})
+    if (at === 'task' && path === '/kept' && state.keptSays) {
+      res.writeHead(state.keptSays, state.keptSays === 302 ? { location: '/login' } : {})
+      return res.end()
+    }
     if (state.redirects.includes(path)) {
       res.writeHead(302, { location: main() + req.url })
       return res.end()

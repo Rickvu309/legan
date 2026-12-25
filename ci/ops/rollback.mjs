@@ -278,8 +278,13 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
 
   const reader = plans.backend?.target ?? server
   const newPlaces = plans.site?.target ? placesAfter.filter(place => !places.some(one => one.address === place.address)) : []
+  const sentTo = newPlaces.filter(({ app, isNext }) => !isNext && (app.main ? used : split))
+  if (plans.site?.target && !plans.backend?.target && !live.backend.commit && isServerKnown) {
+    const checked = [...new Set([...(opens && (await isStored()) !== false ? [opens] : []), ...sentTo.map(({ address }) => address)])]
+    if (checked.length) io.out(`note    the live backend did not say its commit, so whether it knows ${checked.map(hostOf).join(' and ')} was checked with ${short(server)}, which Railway deployed last`)
+  }
   if (!knowsCommit(root, reader)) {
-    const unread = newPlaces.filter(({ app, isNext }) => !isNext && (app.main ? used : split))
+    const unread = sentTo
     if (unread.length) io.out(`note    not checked: whether the live backend knows ${unread.map(({ address }) => hostOf(address)).join(' and ')}, because its commit ${reader ? `${reader.slice(0, 12)} is unknown to this checkout` : 'cannot be read'}. The site at ${short(plans.site.target)} sends people there: if that backend does not know the address, nobody could sign in or save there`)
   } else {
     for (const { address, app, isNext } of newPlaces.filter(place => !backendReads(root, reader, place).knows)) {

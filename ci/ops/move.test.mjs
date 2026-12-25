@@ -927,6 +927,12 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       const never = await look({ nextSays: 500 })
       assert.deepEqual([never.ok, never.note], [true, true], never.detail)
       assert.match(never.detail, /Nobody was ever sent there/)
+      for (const keptSays of [403, 404, 302]) {
+        const unread = await look({ nextSays: 500, keptSays })
+        assert.equal(unread.ok, false, `/kept answers ${keptSays}: ${unread.detail}`)
+        assert.doesNotMatch(unread.detail, /Nobody was ever sent there/)
+      }
+      platform.state.keptSays = null
       const back = await look({ switch: 'back', nextSays: 500 })
       assert.equal(back.ok, false, back.detail)
       for (const change of [{ switching: { to: 'on', answers: -1e6 } }, { taskUp: false }, { nextSays: 403 }]) assert.equal((await look(change)).ok, false, JSON.stringify(change))
@@ -1253,6 +1259,30 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         assert.match(unread.text, line)
         platform.state.move = 'on'
         assert.doesNotMatch((await back()).text, line)
+      })
+
+      test('a rollback of the site alone says that the commit came from Railway when the backend does not answer and that commit knows the address', async t => {
+        const line = host => new RegExp(`^note {4}the live backend did not say its commit, so whether it knows ${host} was checked with \\w{7}, which Railway deployed last$`, 'm')
+        const { platform, repo, call } = await setup(t)
+        const opens = repo.commit(listed(platform))
+        const closed = repo.commit(listed(platform, { open: ['task', 'factory'] }))
+        const room = new URL(platform.room).host
+        platform.seed([closed, opens])
+        Object.assign(platform.state, { site: { commit: closed, dirty: false }, backend: null, move: 'split' })
+        const back = () => call(rollbackRun, '--to', opens, '--site', '--dry-run', ...ROLLBACK)
+        const silent = await back()
+        assert.equal(silent.code, 0, silent.text)
+        assert.match(silent.text, line(room))
+        platform.state.backend = opens
+        assert.doesNotMatch((await back()).text, /which Railway deployed last/)
+        for (const [secrets, isNoted] of [[SET, true], [{}, false]]) {
+          const at = await stage(t, { secrets, site: { commit: 'f'.repeat(40), dirty: false } })
+          at.platform.seed([at.commit])
+          at.platform.state.backend = null
+          const { code, text } = await at.call(rollbackRun, '--to', at.commit, '--site', '--dry-run', ...ROLLBACK)
+          assert.equal(code, 0, text)
+          assert.equal(line(new URL(at.platform.next).host).test(text), isNoted, text)
+        }
       })
 
       test('on the first run of both parts one old answer, or one from the newer site, starts the 24 looks again', async t => {

@@ -210,7 +210,7 @@ export async function nextOnce({ address, next }, { timeout } = {}) {
   const isReached = home.status > 0
   if (leads) return { state: returns ? 'changing' : 'on', says, leads, isReached }
   const knowsNext = framersOf(kept).includes(next)
-  const mayHoldText = knowsNext || kept.status === 0 || kept.status >= 500
+  const mayHoldText = knowsNext || kept.status !== 200
   const isHome = isReached && home.status < 500 && !(isRedirect(home.status) && new URL(home.location, address).origin !== address)
   if (!isHome || [ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says, isHome, isReached, mayHoldText }
   if (ahead.status && !returns) return { state: 'changing', says, isHome, isReached, mayHoldText }
