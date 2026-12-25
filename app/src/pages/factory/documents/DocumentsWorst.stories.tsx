@@ -3,7 +3,7 @@ import { expect, userEvent, within } from 'storybook/test'
 import type { ProjectFile } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
-import { backToTop } from '../backToTop.ts'
+import { backToTop } from '../../../design-system/testing/backToTop.ts'
 
 const meta = { title: 'Pages/Factory documents, worst case', id: 'pages-factory-documents-worst', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
