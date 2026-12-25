@@ -1,11 +1,23 @@
+import { randomInt } from 'node:crypto'
 import { createServer, request } from 'node:http'
+import { createServer as tcp } from 'node:net'
 
 export const WITH_ME = `--import=data:text/javascript,${encodeURIComponent(`setInterval(() => { try { process.kill(${process.pid}, 0) } catch { process.exit() } }, 500).unref()`)}`
 
-export const listen = server => new Promise((ok, no) => {
+export const listen = (server, port = 0) => new Promise((ok, no) => {
   server.once('error', no)
-  server.listen(0, '127.0.0.1', () => ok(server.address().port))
+  server.listen(port, '127.0.0.1', () => ok(server.address().port))
 })
+
+export async function freePort() {
+  for (;;) {
+    const probe = tcp()
+    const port = await listen(probe, randomInt(20_000, 32_000)).catch(() => null)
+    if (!port) continue
+    await new Promise(ok => probe.close(ok))
+    return port
+  }
+}
 
 export async function bytesOf(stream) {
   const pieces = []

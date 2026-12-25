@@ -14,7 +14,7 @@ import { hubStore } from '../hub-store.mjs'
 import { readTotals } from '../hub-usage.mjs'
 import { tailnetOf } from '../tailscale.mjs'
 import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, freePort, standInProvider } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' }
 const LINUX = { skip: process.platform !== 'linux' }
@@ -49,13 +49,6 @@ function standInTailscale(dir) {
     device: (address, node) => put(`${address}.json`, node && { Node: node, UserProfile: { ID: node.User } }),
   }
 }
-
-const freePort = () => new Promise(ok => {
-  const server = tcp().listen(0, HERE, () => {
-    const { port } = server.address()
-    server.close(() => ok(port))
-  })
-})
 
 const caller = (id, name, node, key) => ({ id, name, hash: hashOf(key), device: { id: node.StableID, user: String(node.User) }, addedAt: '2026-12-24T00:00:00.000Z' })
 const account = (address, more = {}) => ({ id: 'a1', kind: 'key', label: 'Work key', form: 'anthropic', address, key: 'made-up-provider-key', models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z', ...more })
