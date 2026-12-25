@@ -13,8 +13,8 @@ const ANSWER_WITHIN_MS = 45_000
 const RESULTS = ['answers', 'name', 'connection', 'certificate', 'silent', 'missing'] as const
 export type CheckResult = (typeof RESULTS)[number]
 
-const checkId = z.string().regex(/^chk_[0-9a-f-]{36}$/)
-const answerBody = z.object({ check: checkId, result: z.enum(RESULTS) })
+const isCheck = (id: string): boolean => /^chk_[0-9a-f-]{36}$/.test(id)
+const answerBody = z.object({ check: z.string(), result: z.enum(RESULTS) })
 
 type Row = {
   id: string
@@ -93,7 +93,7 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
       const { rows } = await db.query<{ id: string; local_id: string }>(
         `select k.id, s.local_id from machines_address_checks k join machines_sources s on s.id = k.source_id and s.rev = k.rev
          where s.machine_id = $1 and s.gone_at is null and k.result is null and k.asked_at > $2 and k.id <> all($3) order by k.id`,
-        [machineId, new Date(clock.now().getTime() - SEND_WITHIN_MS), checking.filter(id => checkId.safeParse(id).success)],
+        [machineId, new Date(clock.now().getTime() - SEND_WITHIN_MS), checking.filter(isCheck)],
       )
       return rows.map(({ id, local_id }) => ({ type: 'check', check: id, source: local_id }))
     },
@@ -128,7 +128,7 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
         app.post('/runner/checks', async c => {
           const { machineId, accountId } = await requireMachine(c)
           const { check, result } = answerBody.parse(await c.req.json())
-          if (inUse(accountId)) await db.query(
+          if (isCheck(check) && inUse(accountId)) await db.query(
             `update machines_address_checks k set result = $3, checked_at = $4 from machines_sources s
              where s.id = k.source_id and s.machine_id = $1 and k.id = $2 and k.result is null`,
             [machineId, check, result, clock.now()],

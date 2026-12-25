@@ -21,7 +21,7 @@ const agentSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   name: text(80),
   version: text(40),
-  model: z.string().max(64).nullable().optional().transform(value => value ?? null),
+  model: modelName.nullable().catch(null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(modelName).max(50).optional().catch(undefined),

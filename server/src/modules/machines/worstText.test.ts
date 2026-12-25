@@ -185,11 +185,9 @@ async function setup(t: TestContext) {
 }
 
 const WAITS: Record<string, readonly Kind[]> = {
-  'poll agents.model': ['half a character', 'a NUL'],
   'poll repos.problem': ['emoji past every limit, one letter on'],
-  ...Object.fromEntries(['offer join', 'answer join', 'answer refused', 'choose hub', 'choose caller', 'stop caller', 'read usage'].map(path => [path, ['a NUL'] as const])),
 }
-const REFUSES_THE_REPORT = new Set(['agents.id', 'agents.name', 'agents.version', 'agents.model', 'agents.problem', 'running', 'version', 'checking'].map(field => `poll ${field}`))
+const REFUSES_THE_REPORT = new Set(['agents.id', 'agents.name', 'agents.version', 'agents.problem', 'running', 'version', 'checking'].map(field => `poll ${field}`))
 
 test('no text breaks a write path, is stored in pieces, is refused without a reason or takes long', async t => {
   const { paths, steady, stored, platform } = await setup(t)
@@ -211,6 +209,27 @@ test('no text breaks a write path, is stored in pieces, is refused without a rea
   assert.deepEqual(platform.logs.filter(line => line['event'] === 'machines.asks_failed'), [])
 })
 
+const ID_PATHS: Record<string, string> = {
+  'offer join': 'join', 'answer join': 'join', 'answer refused': 'join', 'choose hub': 'mach', 'choose caller': 'mach', 'stop caller': 'mach', 'read usage': 'mach', 'read others': 'mach',
+  'read addresses': 'mach', 'turn source': 'asrc', 'turn source machine': 'mach', 'check source': 'asrc', disconnect: 'agac', remove: 'mach', pause: 'mach',
+}
+
+test('an id that is not one gets the answer of an id nobody has', async t => {
+  const { paths, steady } = await setup(t)
+  await steady()
+  const answers = async (path: string, id: string) => {
+    const { status, code, message, body } = await paths[path]!(id)
+    return { status, code, message, body: status === 200 ? body : null }
+  }
+  for (const [path, prefix] of Object.entries(ID_PATHS)) {
+    const unknown = await answers(path, `${prefix}_${'0'.repeat(26)}`)
+    for (const kind of KINDS) assert.deepEqual(await answers(path, TEXTS[kind]), unknown, `${path}, ${kind}`)
+  }
+  const unknown = await answers('check answer', `chk_${randomUUID()}`)
+  for (const kind of KINDS) assert.deepEqual(await answers('check answer', TEXTS[kind]), unknown, `check answer, ${kind}`)
+  assert.equal(unknown.status, 204)
+})
+
 test('a name with joined emoji, either Vietnamese form or right-to-left marks is kept as it was sent', async t => {
   const { records, person, desk, send, pair } = await setup(t)
   for (const kind of ['joined emoji', 'Vietnamese in one form', 'Vietnamese in the other form', 'right-to-left marks'] as const) {
@@ -230,6 +249,7 @@ test('one odd text costs its own fact and leaves the rest of the report', async 
   const [half, zero] = [TEXTS['half a character'], TEXTS['the year zero']]
   const { status } = await send('POST', '/runner/poll', by(desk), {
     ...FINE,
+    agents: [{ ...FINE.agents[0], model: half }],
     repos: [{ ...REPO, install: half }, { ...REPO, key: 'github.com/kestrel/other', name: half }],
     accounts: [ACCOUNT],
     left: [{ ...WINDOW, resetsAt: zero }],
@@ -239,10 +259,10 @@ test('one odd text costs its own fact and leaves the rest of the report', async 
   const { rows: [kept] } = await platform.db.query(
     `select (select json_agg(window_name || ' ' || used || ' ' || coalesce(resets_at::text, 'none')) from machines_plan_windows) as left,
        (select json_agg(local_id) from machines_sources) as sources, (select count(*)::int from machines_accounts where detected is not null) as accounts,
-       (select repos from machines_computers where id = $1) as repos`,
+       (select agents->0->'model' from machines_computers where id = $1) as model, (select repos from machines_computers where id = $1) as repos`,
     [desk.machineId],
   )
-  assert.deepEqual({ ...kept, repos: (kept?.['repos'] as { name: string; install?: string }[] | undefined)?.map(({ name, install }) => ({ name, install })) }, { left: ['five_hour 1 none'], sources: ['src-one'], accounts: 1, repos: [{ name: 'catalogue', install: undefined }] })
+  assert.deepEqual({ ...kept, repos: (kept?.['repos'] as { name: string; install?: string }[] | undefined)?.map(({ name, install }) => ({ name, install })) }, { left: ['five_hour 1 none'], sources: ['src-one'], accounts: 1, model: null, repos: [{ name: 'catalogue', install: undefined }] })
 })
 
 test('a sign-in that ends in the year zero does not take the page of other computers down', async t => {
