@@ -485,7 +485,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const back = baseRev === undefined && undo.baseRev !== undefined
     const k = rk(change.collection, change.id)
     const before = change.op === 'delete' && !STRICT[change.collection] ? pendingView(k) : null
-    const cut = before && { data: before, rev: revOf(change.collection, change.id) }
+    const waits = pendingByRk.get(k)?.find(e => e.back)?.m
+    const cut = before && { data: before, rev: waits?.op === 'put' && waits.baseRev !== undefined ? waits.baseRev : revOf(change.collection, change.id) }
     const m: Mutation = { mutationId: mutationId(), ...change }
     const strict = STRICT[change.collection]
     const rebuild = baseRev === undefined && !!strict && change.op === 'put' && prior !== undefined

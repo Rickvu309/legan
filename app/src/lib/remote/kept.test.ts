@@ -1561,6 +1561,67 @@ for (const meanwhile of ['nobody touched it', 'others changed it', 'others delet
   assert.notEqual(await page.client.landing('issues', 'ISS-1'), false)
 })
 
+const THINGS = [['issues', 'ISS-1', 'title', 'status'], ['projects', 'p-1', 'name', 'status']] as const
+const takeAndUndo = (page: Page, key: 'issues' | 'projects', id: string) => {
+  const row = page.find(key, id) as Row
+  page.drop(key, id)
+  return () => page.add(key, row)
+}
+
+for (const [key, id, name, other] of THINGS) for (const reload of ['no reload', 'a reload after the Undo', 'a reload before the delete'] as const) for (const field of ['another field', 'the same field'] as const) for (const heard of [false, true]) test(`${key}: own words, a delete and an Undo, ${reload}, then others change ${field}${heard ? ' and the page hears of it' : ''}: ${field === 'the same field' ? 'the person is asked' : 'both are kept'}`, async () => {
+  for (const use of field === 'the same field' ? [true, false] : [true]) {
+    const server = seeded()
+    const browser = makeBrowser()
+    let page = await openPage(server, browser)
+    const again = async () => { page.close(); page = await openPage(server, browser, { hold: true }) }
+    page.net.hold = true
+    page.change('documents', 'd-1', { title: 'New doc' })
+    await turn(3)
+    page.change(key, id, { [name]: 'My words' })
+    await turn(3)
+    if (reload === 'a reload before the delete') await again()
+    const undo = takeAndUndo(page, key, id)
+    await turn(3)
+    undo()
+    await turn(3)
+    if (reload === 'a reload after the Undo') await again()
+    server.theirs(key, id, field === 'the same field' ? { [name]: 'Their words' } : { [other]: 'started' })
+    if (heard) page.hear(key, id)
+    await turn(3)
+    page.net.hold = false
+    await turn(40)
+    assert.deepEqual(page.questions().map(q => q.kind), field === 'the same field' ? ['changed'] : [])
+    if (page.questions()[0]) page.answer(page.questions()[0]!.id, use)
+    await turn(30)
+    const row = server.rows.get(`${key}/${id}`)
+    assert.deepEqual([row?.deleted, row?.data[name], row?.data[other], page.find(key, id)?.[name], page.client.pendingCount()], [false, use ? 'My words' : 'Their words', field === 'the same field' ? server.rows.get(`${key}/${id}`)?.data[other] : 'started', use ? 'My words' : 'Their words', 0])
+  }
+})
+
+for (const [key, id, name, other] of THINGS) for (const meanwhile of ['changed', 'deleted'] as const) for (const heard of [false, true]) test(`${key}: deleted and brought back twice before anything was sent, others ${meanwhile} it in between${heard ? ' and the page heard of it' : ''}: ${meanwhile === 'changed' ? 'their change stays' : 'it comes back'}`, async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  page.change('documents', 'd-1', { title: 'New doc' })
+  await turn(3)
+  const first = takeAndUndo(page, key, id)
+  await turn(3)
+  first()
+  await turn(3)
+  if (meanwhile === 'changed') server.theirs(key, id, { [other]: 'started' })
+  else server.mutate([{ mutationId: 'away', op: 'delete', collection: key, id }])
+  if (heard) page.hear(key, id)
+  await turn(3)
+  const second = takeAndUndo(page, key, id)
+  await turn(3)
+  second()
+  await turn(3)
+  page.net.hold = false
+  await turn(40)
+  const row = server.rows.get(`${key}/${id}`)
+  assert.deepEqual([row?.deleted, String(row?.data[name]).startsWith('Old'), row?.data[other] === 'started', page.questions(), page.client.pendingCount()], [false, true, meanwhile === 'changed', [], 0])
+})
+
 for (const which of ['new', 'saved'] as const) for (const sent of [false, true]) test(`work can start on a ${which} item right after its delete ${sent ? 'was saved and' : 'waited and'} was undone`, async () => {
   const server = seeded()
   const page = await openPage(server, makeBrowser())

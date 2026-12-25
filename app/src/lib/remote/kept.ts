@@ -354,9 +354,9 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return list
   }
 
-  function deletedAfter(entry: PendingEntry): boolean {
+  function deletedAfter(entry: PendingEntry, gone = true): boolean {
     const list = pendingByRk.get(entry.rk) ?? []
-    return list.slice(list.indexOf(entry) + 1).some(e => e.m.op === 'delete' || e.back)
+    return list.slice(list.indexOf(entry) + 1).some(e => e.m.op === 'delete' || (gone && e.back))
   }
 
   function takeRest(entry: PendingEntry): KeptChange[] {
@@ -437,7 +437,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     const live = copy && !copy.deleted ? copy.data : null
     if (outcome.status === 'refused') {
       const gone = GONE.includes(outcome.reason ?? '')
-      const deleted = deletedAfter(entry)
+      const deleted = deletedAfter(entry, gone)
       end()
       if (asked(item) && !deleted) ask(item, gone ? 'gone' : 'refused')
       return
@@ -452,7 +452,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       if (asked(item) && !deleted) ask({ ...item, ...(follow.length && { follow }) }, 'taken')
       return
     }
-    if (deletedAfter(entry)) return end()
+    if (deletedAfter(entry, !live)) return end()
     if (!live) {
       end()
       return ask(item, 'gone')
