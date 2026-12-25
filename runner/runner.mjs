@@ -393,7 +393,7 @@ export function createRunner({
   const modelOf = run => run.model ?? run.near?.model ?? null
 
   function agentEnded(run, error, source) {
-    if (run.hub) return error === null ? null : run.near?.end() ?? null
+    if (run.hub) return error === null ? null : run.near?.end(error) ?? null
     if (!source) return accounts.ended(run.agent, error)
     return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b|unexpected status 403\b/.test(error)) ? { error: 'The AI address refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }

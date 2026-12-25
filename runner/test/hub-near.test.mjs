@@ -575,3 +575,128 @@ test('another device at the hub’s address is not asked for a model, and neithe
   assert.equal(await model(left.door), null)
   assert.equal(asked, 0)
 })
+
+const WATCH = { askMs: 60, signMs: 40, lostMs: 240 }
+const LOST = 'The hub on Desktop doesn’t answer.'
+
+async function quietHub(t, { life = null, serve = () => {}, ...options } = {}) {
+  const asks = []
+  const hub = { life, asks }
+  const made = await standInHub(t, (req, res) => {
+    if (req.url !== '/legan/model') return serve(req, res)
+    asks.push(req.headers)
+    if (hub.life) res.writeHead(hub.life).end()
+  }, { limits: WATCH, ...options })
+  return Object.assign(hub, made)
+}
+
+const start = ({ port, headers }) => {
+  const { req, answered } = begin(port, { headers })
+  req.end('{}')
+  return answered
+}
+
+async function untilLost({ facts }, from) {
+  await eventually(() => facts.length, 'the hub to count as lost')
+  assert.deepEqual([facts[0]?.reason, facts[0]?.message], ['hub_off', LOST])
+  return performance.now() - from
+}
+
+test('a hub that takes a request and falls silent ends the job after the limit, also before the first byte', async t => {
+  for (const serve of [() => {}, (_, res) => { res.writeHead(200); res.write('one ') }]) {
+    const hub = await quietHub(t, { serve })
+    const from = performance.now()
+    const cut = assert.rejects(start(hub).then(bytesOf))
+    assert.ok(await untilLost(hub, from) >= WATCH.lostMs)
+    await cut
+    assert.ok(hub.asks.length >= 2)
+    assert.ok(hub.asks.every(headers => headers['x-api-key'] === HUB_KEY))
+  }
+})
+
+test('a hub that only takes connections is lost', async t => {
+  const server = tcp(socket => socket.on('error', () => {}).resume())
+  const sockets = new Set()
+  server.on('connection', socket => sockets.add(socket))
+  const at = await listen(server)
+  t.after(() => { server.close(); for (const socket of sockets) socket.destroy() })
+  const hub = await near(t, at, { limits: WATCH })
+  const from = performance.now()
+  await assert.rejects(start(hub))
+  await untilLost(hub, from)
+})
+
+for (const life of [200, 401, 404, 503]) test(`a slow answer from a hub that says ${life} when it is asked outlasts the limit`, async t => {
+  const hub = await quietHub(t, { life, serve: async (_, res) => { await sleep(3 * WATCH.lostMs); res.end('late') } })
+  assert.equal(String(await bytesOf(await start(hub))), 'late')
+  assert.ok(hub.asks.length >= 4)
+  assert.deepEqual(hub.facts, [])
+})
+
+test('each piece of an answer starts the limit again', async t => {
+  const hub = await quietHub(t, { serve: async (_, res) => { for (let i = 0; i < 6; i++) { res.write('x'); await sleep(WATCH.lostMs / 2) } } })
+  const from = performance.now()
+  await assert.rejects(start(hub).then(bytesOf))
+  assert.ok(await untilLost(hub, from) >= 2.5 * WATCH.lostMs + WATCH.lostMs)
+})
+
+test('a sign of life starts the limit again', async t => {
+  const hub = await quietHub(t, { life: 404 })
+  const cut = assert.rejects(start(hub))
+  await sleep(2 * WATCH.lostMs)
+  assert.deepEqual(hub.facts, [])
+  hub.life = null
+  const from = performance.now()
+  assert.ok(await untilLost(hub, from) >= WATCH.lostMs - WATCH.askMs - WATCH.signMs)
+  await cut
+})
+
+test('one watch looks after every open request, and a hub that is lost cuts them all', async t => {
+  let first
+  const hub = await quietHub(t, { serve: (_, res) => { first ??= res; if (first !== res) res.write('two ') } })
+  const both = [start(hub), start(hub)].map(one => assert.rejects(one.then(bytesOf)))
+  await eventually(() => first, 'the first request')
+  for (let i = 0; i < 4; i++) { await sleep(WATCH.lostMs / 2); assert.deepEqual(hub.facts, []); first.write('x') }
+  const from = performance.now()
+  await untilLost(hub, from)
+  await Promise.all(both)
+  assert.ok(hub.asks.length <= 1 + (2 * WATCH.lostMs + performance.now() - from) / WATCH.askMs)
+})
+
+test('the watch ends with the last request and with the job', async t => {
+  const answered = await quietHub(t, { life: 404, serve: (_, res) => res.end('{}') })
+  await bytesOf(await start(answered))
+  const closed = await quietHub(t)
+  const cut = assert.rejects(start(closed))
+  await eventually(() => closed.asks.length, 'the first question')
+  await closed.door.close()
+  await cut
+  const before = [answered.asks.length, closed.asks.length]
+  await sleep(2 * WATCH.lostMs)
+  assert.deepEqual([answered.asks.length, closed.asks.length], before)
+  assert.deepEqual([answered.facts, closed.facts], [[], [null]])
+})
+
+test('a computer that slept itself asks again before it gives the hub up', async t => {
+  const hub = await quietHub(t)
+  const cut = assert.rejects(start(hub))
+  await eventually(() => hub.asks.length, 'the first question')
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2 * WATCH.lostMs)
+  const awake = performance.now()
+  assert.ok(await untilLost(hub, awake) >= WATCH.lostMs)
+  await cut
+})
+
+test('another device at the hub’s address is no sign of life, and it is asked nothing', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  let id = 'nDESKTOP'
+  const hub = await quietHub(t, { life: 200, serve: () => { id = 'nOTHER'; t.mock.timers.tick(30_000) }, network: tailnet({ whois: async () => ({ ...DESKTOP, id }) }) })
+  await assert.rejects(start(hub))
+  assert.deepEqual([hub.facts[0]?.reason, hub.asks.length], ['hub_off', 0])
+})
+
+test('a session: a hub that falls silent is not asked and ends nothing', async t => {
+  const hub = await quietHub(t, { session: true, serve: async (_, res) => { await sleep(2 * WATCH.lostMs); res.end('late') } })
+  assert.equal(String(await bytesOf(await start(hub))), 'late')
+  assert.deepEqual([hub.asks.length, hub.facts], [0, []])
+})

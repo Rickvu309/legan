@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { urlToHttpOptions } from 'node:url'
 
-export const TIMES = { connectMs: 15_000, idleMs: 60_000, lingerMs: 2000, modelMs: 3000 }
+export const TIMES = { connectMs: 15_000, idleMs: 60_000, lingerMs: 2000, modelMs: 3000, askMs: 30_000, signMs: 10_000, lostMs: 180_000 }
 
 const QUIET_MS = 30_000
 const AGAIN_MS = 500
@@ -167,18 +167,23 @@ function ask({ req, body, route, search, account, connectMs }) {
   return { far, answered, connected: () => connected }
 }
 
-export async function askModel({ host, port, key, signal }) {
+async function askHub({ host, port, key, signal }, read) {
   const far = plainRequest({ host, port, path: MODEL_PATH, headers: { 'x-api-key': key }, agent: false, signal })
   const answered = new Promise((ok, no) => far.once('response', ok).on('error', no))
   far.end()
   try {
-    const answer = await answered
-    if (answer.statusCode === 503) throw new Error('The hub can’t answer now.')
-    return answer.statusCode === 200 ? await readBody(answer, MODEL_BYTES).then(JSON.parse).catch(() => null) : null
+    return await read(await answered)
   } finally {
     far.destroy()
   }
 }
+
+export const askModel = hub => askHub(hub, answer => {
+  if (answer.statusCode === 503) throw new Error('The hub can’t answer now.')
+  return answer.statusCode === 200 ? readBody(answer, MODEL_BYTES).then(JSON.parse).catch(() => null) : null
+})
+
+export const askLife = hub => askHub(hub, () => true)
 
 const without = key => async function* (pieces) {
   let held = ''
@@ -200,7 +205,7 @@ function ofProvider(answer, { label }) {
   return null
 }
 
-export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, judge = ofProvider, again = () => false, count = null }) {
+export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, judge = ofProvider, again = () => false, count = null, heard = null }) {
   const { label, key } = account
   const fail = async ({ status, outcome, message, headers = {} }) => {
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
@@ -240,6 +245,7 @@ export async function forward({ req, res, prompt, route, search = '', account, c
       return await fail(judge(null, account))
     }
     answer.once('error', () => { ended ??= 'cut' })
+    heard?.()
     const status = answer.statusCode
     const refused = judge(answer, account)
     if (refused) return await fail(refused)
@@ -252,6 +258,7 @@ export async function forward({ req, res, prompt, route, search = '', account, c
     try {
       const sending = pipeline(cleaned ? [answer, without(key), res] : [answer, res])
       if (status < 300) count?.begin(answer, prompt.body)
+      if (heard) answer.on('data', heard)
       prompt.body = null
       await sending
       return { status, outcome: 'done' }
