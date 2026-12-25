@@ -8,10 +8,10 @@ type Bench = Awaited<ReturnType<typeof setupBuilds>>
 type Runner = { version: string; repos: object[] }
 
 const runner = (version: string, online = true): Runner => ({ version, repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online }] }] })
-const NEW = runner('0.2.72')
-const OLD = runner('0.2.71')
-const OLD_TRY = runner('0.2.67')
-const OFFLINE_CHECKS = runner('0.2.71', false)
+const NEW = runner('0.2.88')
+const OLD = runner('0.2.87')
+const OLD_TRY = runner('0.2.85')
+const OFFLINE_CHECKS = runner('0.2.87', false)
 const waits: WorkCheck = { name: 'Links', command: 'npm run links', status: 'not_run', exitCode: null, durationMs: null, log: null, reason: 'It needs the internet, and this build changed the code.', online: true, waits: true }
 
 const only = ([run, ...more]: RunSpec[]): RunSpec => {
