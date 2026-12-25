@@ -2,7 +2,7 @@ import type { AccountId, Queryable, Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Kind } from './controls.ts'
+import { stillRecalled, type Kind } from './controls.ts'
 import { repliedTo, type Origin } from './entries.ts'
 import { factsOf, noteIn, SAID_NOW } from './facts.ts'
 import { closedParts, hiddenAmong, listOf } from './hidden.ts'
@@ -19,6 +19,12 @@ type Row = { id: string; author: 'person' | 'legan'; origin: Origin; item_id: st
 
 const COLUMNS = `id, author, origin, item_id, content->'items' as items, content->'behind' as behind, ${SAID_NOW} as text, at, own_only, case when kind = 'notice' and held_back is distinct from 'no_longer_true' then subkind end as notice`
 
+async function begunHere(tx: Tx, accountId: AccountId): Promise<(id: string) => boolean> {
+  const { rows } = await tx.query<{ id: string }>("select distinct item_id as id from bot_entries where account_id = $1 and author = 'person' and origin = 'own' and item_id is not null", [accountId])
+  const begun = new Set(rows.map(row => row.id))
+  return id => begun.has(id)
+}
+
 export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> {
   const { rows } = await db.query<{ id: string; at: Date; text: string }>(
     `select e.id, e.at, coalesce(${SAID_NOW}, '') as text from bot_turn_entries t join bot_entries e on e.id = t.entry_id where t.turn_id = $1 order by e.at, e.seq`,
@@ -30,18 +36,23 @@ export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> 
 export async function writePrompt(tx: Tx, { records, documents, work }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'unjudged'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; behind: string[] }> {
   const answering = new Set([...turn.answering.map(said => said.id), ...turn.carried])
   const { rows: open } = await tx.query<Own>(`select 'own' as is, id, at, ${SAID_NOW} as text from bot_entries e where account_id = $1 and id = any($2) order by at, seq`, [accountId, turn.carried])
-  const { rows } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart order by at desc, seq desc limit ${RECENT}`, [accountId])
+  const { rows: latest } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart and ${stillRecalled('e')} order by at desc, seq desc limit ${RECENT}`, [accountId])
   const { rows: replying } = await tx.query<{ id: string; to: string }>(`select id, "to" from (select id, ${repliedTo('e', 'belongs_to')} as "to" from bot_entries e where account_id = $1 and id = any($2)) r where "to" is not null`, [accountId, [...answering]])
   const targets = new Set(replying.map(reply => reply.to).filter(id => !answering.has(id)))
-  const { rows: older } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart and id = any($2)`, [accountId, [...targets].filter(id => !rows.some(row => row.id === id))])
-  const all = [...rows, ...older]
+  const { rows: older } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart and ${stillRecalled('e')} and id = any($2)`, [accountId, [...targets].filter(id => !latest.some(row => row.id === id))])
+  const stored = [...latest, ...older]
+  const isShown = turn.mayRead ? () => true : await begunHere(tx, accountId)
+  const all = stored.map(row => {
+    const named = [row.item_id ?? [], row.items ?? []].flat()
+    return { ...row, item_id: row.item_id !== null && isShown(row.item_id) ? row.item_id : null, items: row.items?.filter(isShown) ?? null, text: row.origin === 'legan' && !named.every(isShown) ? null : row.text }
+  })
   const cards = new Set<string>()
-  const listed = turn.now?.needs ?? []
+  const listed = (turn.now?.needs ?? []).filter(need => turn.mayRead || (need.issue && isShown(need.issue)))
   const inReply = new Map(all.filter(row => turn.mayRead && targets.has(row.id) && row.author === 'legan' && row.origin !== 'outside').map(row => [row, idsIn(row.text ?? '')]))
   const wanted = [...new Set([...[...inReply.values()].flat(), ...all.flatMap(row => (row.origin === 'own' ? [] : [row.item_id, ...(row.items ?? [])])), ...listed.map(need => need.issue)].filter(id => typeof id === 'string'))]
   const known = new Map<string, Card>()
   const theirs = new Set<string>()
-  const written = new Map(all.map(row => [row, { at: row.at, ids: [row.item_id ?? [], row.items ?? [], row.author === 'legan' ? [...listOf(records, row.behind), ...idsIn(row.text ?? '')] : []].flat() }]))
+  const written = new Map(stored.map((row, i) => [all[i]!, { at: row.at, ids: [row.item_id ?? [], row.items ?? [], row.author === 'legan' ? [...listOf(records, row.behind), ...idsIn(row.text ?? '')] : []].flat() }]))
   const isShut = await closedParts(records, accountId, [...written.values()], tx)
   const isClosed = (row: Row, id: string): boolean => {
     const one = written.get(row)

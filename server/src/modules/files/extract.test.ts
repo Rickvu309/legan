@@ -1,21 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Worker } from 'node:worker_threads'
 import JSZip from 'jszip'
 import { extract } from './extract.ts'
-import { TEXT_LIMITS } from './text.ts'
+import { TEXT_LIMITS, isExtracted } from './text.ts'
 
-test('a message Node posts from a new worker is not taken as the extracted text', async () => {
-  let posted = 0
-  process.once('worker', (worker: Worker) => {
-    worker.emit('message', { 'watch:import': ['file:///extract-worker.ts'] })
-    posted++
-  })
-  const first = await extract('txt', Buffer.from('first line\nsecond line'))
-  assert.equal(posted, 1)
-  assert.deepEqual(first, { status: 'ok', lines: [{ text: 'first line' }, { text: 'second line' }], truncated: false })
-  const reused = await extract('csv', Buffer.from('a,b'))
-  assert.deepEqual(reused, { status: 'ok', lines: [{ text: 'a,b', row: 1 }], truncated: false })
+test('a message Node posts from a new thread is not taken as the extracted text', () => {
+  assert.equal(isExtracted({ 'watch:import': ['file:///extract-worker.ts'] }), false)
+  assert.equal(isExtracted({ status: 'ok', lines: [{ text: 'a', row: 1 }], truncated: false }), true)
 })
 
 test('a long file is read up to the line limit', async () => {
@@ -29,4 +20,13 @@ test('a long file is read up to the line limit', async () => {
   }
   assert.deepEqual((await extract('txt', Buffer.from(`${'\n'.repeat(TEXT_LIMITS.lines * 3)}last`))).lines, [{ text: 'last' }])
   assert.deepEqual((await extract('csv', Buffer.from('a\r\n\nb\rc'))).lines, [{ text: 'a', row: 1 }, { text: 'b', row: 3 }, { text: 'c', row: 4 }])
+})
+
+test('a long spreadsheet says that it was cut', async () => {
+  const book = new JSZip()
+  book.file('xl/workbook.xml', '<workbook/>')
+  book.file('xl/worksheets/sheet1.xml', `<worksheet>${`<row><c t="str"><v>\t${'a'.repeat(99)}</v></c></row>`.repeat(TEXT_LIMITS.chars / 100 + 1)}</worksheet>`)
+  book.file('xl/worksheets/sheet2.xml', '<worksheet><row><c><v>1</v></c></row></worksheet>')
+  const { status, truncated } = await extract('xlsx', await book.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
+  assert.deepEqual([status, truncated], ['ok', true])
 })

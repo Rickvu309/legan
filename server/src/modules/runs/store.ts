@@ -285,6 +285,7 @@ const noTool = () => new HttpError(422, 'tool_unknown', 'Legan can’t start thi
 const superseded = () => new HttpError(409, 'run_superseded', 'A newer run has started here since. Answer or run that one instead.')
 const movedOn = () => new HttpError(409, 'work_moved_on', 'This work has moved on since, so it was not started again.')
 const arrivedBefore = () => new HttpError(409, 'start_arrived', 'Legan already has this message. This chat shows it in a moment.')
+const notWaiting = () => new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
 const busy = () => new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
 export const alreadyStarted = (): HttpError => new HttpError(409, 'already_started', 'This has already started, so it stays with its account.')
 const notMoved = ({ state }: Pick<RunRow, 'state'>): HttpError => {
@@ -961,6 +962,7 @@ export type QueueInput = {
   title: string | null
   message: string
   quoted: Array<[from: number, to: number]> | null
+  answer?: [from: number, to: number] | null
   ask: boolean
   kind: WorkKind
   pick: SourcePick | null
@@ -1042,7 +1044,7 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, without: readonly string[], clean: ReadonlySet<string> | null): Promise<{ earlier: PromptMessage[]; quoted: Activity['quoted'] }> {
+async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, without: readonly string[], clean: ReadonlySet<string> | null): Promise<{ earlier: PromptMessage[] } & Pick<Activity, 'quoted' | 'answer'>> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
@@ -1057,7 +1059,8 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, witho
     }
     return a.type === 'response' || a.type === 'elicitation' ? [{ from: 'legan', text: a.body }] : []
   })
-  return { earlier, quoted: input.quoted ?? activities[asked]?.quoted }
+  const { quoted, answer } = input.quoted ? { quoted: input.quoted, answer: input.answer ?? undefined } : (activities[asked] ?? {})
+  return { earlier, ...(quoted && { quoted }), ...(answer && { answer }) }
 }
 
 async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[]; without: readonly string[] }): Promise<RunFile[]> {
@@ -1408,14 +1411,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     logFor(row).info('runs.settled', { state: row.state, events: row.last_seq, files: row.result_files.length, ...(row.reason && { reason: row.reason }) })
   }
 
-  async function ensureSession(tx: Tx, row: RunRow, input: Pick<QueueInput, 'ask' | 'message' | 'quoted' | 'inputs' | 'title'>, live: boolean) {
+  async function ensureSession(tx: Tx, row: RunRow, input: Pick<QueueInput, 'ask' | 'message' | 'quoted' | 'answer' | 'inputs' | 'title'>, live: boolean) {
     await tx.query(
       `insert into runs_sessions (account_id, session_id, activities, runs, plan, agent_session_id) values ($1, $2, '[]', '[]', null, null) on conflict do nothing`,
       [row.account_id, row.session_id],
     )
     if (input.ask && input.message.trim()) {
       const files = input.inputs.map(f => f.path.split('/').at(-1) ?? f.path)
-      const prompt: Activity = { id: `${row.id}-ask`, runId: row.id, ...(row.request_id && { requestId: row.request_id }), at: row.created_at.toISOString(), type: 'prompt', body: input.message, ...(input.quoted?.length && { quoted: input.quoted }), ...(files.length > 0 && { files }) }
+      const prompt: Activity = { id: `${row.id}-ask`, runId: row.id, ...(row.request_id && { requestId: row.request_id }), at: row.created_at.toISOString(), type: 'prompt', body: input.message, ...(input.quoted?.length && { quoted: input.quoted }), ...(input.answer && { answer: input.answer }), ...(files.length > 0 && { files }) }
       await tx.query(
         `update runs_sessions set activities = activities || $3::jsonb where account_id = $1 and session_id = $2`,
         [row.account_id, row.session_id, JSON.stringify([prompt])],
@@ -1719,6 +1722,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
       if (input.previous && latest?.id !== input.previous) throw superseded()
+      if (input.previous && input.ask && latest?.state !== 'waiting_input') throw notWaiting()
       if (input.unlessMoved && latest) await stillToDo(tx, latest)
       if (latest && LIVE.includes(latest.state)) throw busy()
       if (latest?.id !== earlier.at(-1)?.id) return null
@@ -1756,7 +1760,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs, without })).map(f => f.path),
         message: input.message,
-        ...(held.mode === 'outside' && { quoted: said.quoted ?? [], outside: outsideIds }),
+        ...(held.mode === 'outside' && { quoted: said.quoted ?? [], answer: said.answer ?? null, outside: outsideIds }),
         resuming: session !== null,
         retry: input.retry,
         instructions,
@@ -1813,7 +1817,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const latest = await latestOf(tx, accountId, input.sessionId, true)
     if (latest && LIVE.includes(latest.state)) throw busy()
-    if (answers && (latest?.id !== answers || latest.state !== 'waiting_input')) throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
+    if (answers && (latest?.id !== answers || latest.state !== 'waiting_input')) throw notWaiting()
     if (latest?.state === 'lost') {
       await tx.query(`update runs_runs set lease_hash = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
       await rules.grants?.end(tx, latest.id)

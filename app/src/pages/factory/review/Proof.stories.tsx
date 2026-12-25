@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { SaidCriterion, SaidPlace, WorkAttempt, WorkCheck, WorkEvidence, WorkSaid } from '../../../../../shared/index.ts'
+import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
@@ -234,7 +235,7 @@ export const FoundWork: Story = {
     const first = within(await screen.findByRole('dialog', { name: 'New work order' }))
     await expect(first.getByRole('textbox', { name: 'Work order title' })).toHaveValue(SAID.alsoFound[0])
     await userEvent.type(first.getByRole('textbox', { name: 'Description' }), 'Hide them.')
-    await expect(Object.keys(getState().composerDrafts)).toContain('factory:order-from:wor-review:1:0')
+    await expect(Object.keys(getState().composerDrafts)).toContain('factory:new:workOrder-from:wor-review:1:0')
     await userEvent.click(first.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await userEvent.click(c.getByRole('button', { name: NEW_ORDER }))
@@ -248,6 +249,20 @@ export const FoundWork: Story = {
     })
     await expect(await c.findByRole('link', { name: made.key })).toHaveAttribute('href', expect.stringContaining(`/work-order/${made.key}`))
     await expect(c.queryByRole('button', { name: NEW_ORDER })).toBeNull()
+  },
+}
+
+export const FoundWorkFromBefore: Story = {
+  ...story(() => show()),
+  name: 'Words typed before the last release open again from the same finding',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await section(canvasElement)
+    saveDraft('factory:order-from:wor-review:1:0', JSON.stringify({ title: 'Hide void invoices', text: 'Typed before.', project: null, requestId: 'r-1', extra: {} }))
+    await userEvent.click(c.getByRole('button', { name: NEW_ORDER }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New work order' }))
+    await expect(dialog.getByRole('textbox', { name: 'Description' })).toHaveValue('Typed before.')
+    await expect(Object.keys(getState().composerDrafts)).not.toContain('factory:order-from:wor-review:1:0')
   },
 }
 
