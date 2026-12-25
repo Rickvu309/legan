@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
@@ -14,6 +14,7 @@ type Story = StoryObj<typeof meta>
 
 const now = atClock(STORY_NOW)
 const MANY = 200
+const PERSON = 'Aleksandra Wiśniewska-Kowalczyk'
 
 const itemOf = (key: string) => getState().feedback!.find(one => one.key === key)!
 const themeOf = (key: string) => getState().feedbackThemes!.find(one => one.key === key)!
@@ -49,5 +50,24 @@ export const ManyOrders: Story = {
     await userEvent.click(within(work).getByRole('button', { name: /^Show all \d+$/ }))
     await waitFor(() => expect(work.querySelectorAll('.fac-ref').length).toBeGreaterThan(before))
     await backToTop(work)
+  },
+}
+
+export const LongAssignee: Story = {
+  ...page('/theme/THM-2', { now, setup: () => update(s => ({ people: s.people.map(one => one.id === themeOf('THM-2').assignee ? { ...one, name: PERSON } : one) })) }),
+  name: 'A long assignee can be read whole',
+  play: async ({ canvasElement }) => {
+    const details = within(await within(canvasElement).findByRole('complementary', { name: 'Theme details' }))
+    const row = details.getByRole('button', { name: /^Assignee/ })
+    const value = row.querySelector('.proplist-value')!
+    await expect(value).toHaveTextContent(PERSON)
+    const face = row.querySelector('.avatar')!.getBoundingClientRect()
+    await expect([face.width, face.height]).toEqual([16, 16])
+    await expect(face.right).toBeLessThanOrEqual(value.getBoundingClientRect().left)
+    await expect(value.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right)
+    const words = document.createRange()
+    words.selectNodeContents(value)
+    await userEvent.hover(row)
+    await waitFor(() => expect(words.getBoundingClientRect().right <= value.getBoundingClientRect().right + 1 || screen.queryByRole('tooltip')?.textContent.includes(PERSON), 'the name fits, or a tooltip says it').toBe(true))
   },
 }
