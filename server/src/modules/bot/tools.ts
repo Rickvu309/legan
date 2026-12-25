@@ -99,7 +99,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
       input: z.strictObject({ words }),
       use: given => shown(turn, reader.find(turn.account_id, given.words)),
     }),
-    tool('read_work', 'Read one item with its comments, one document or deck, or one project. Give file as well to read a file named there. Long texts come in parts.', {
+    tool('read_work', 'Read one item with its comments and how its newest work ended, one document or deck, or one project. Give file as well to read a file named there. Long texts come in parts.', {
       reads: true,
       input: z.strictObject({ id: workId.describe('The id that find_work gave, for example ISS-1.'), file: workId.optional().describe('The id of a file that read_work named in this work.'), from: z.number().int().min(0).default(0).describe('Where to go on in a long text.') }),
       use: ({ id, file = null, from }) => shown(turn, reader.read(turn.account_id, id, { file, from }).then(read => {
