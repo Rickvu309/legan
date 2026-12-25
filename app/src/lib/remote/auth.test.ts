@@ -57,6 +57,16 @@ test('a logout without the code for the question names the account, so nobody el
   assert.deepEqual([answer.ok, answer.status, calls[0]!.url, calls[0]!.headers['x-legan-account']], [false, 409, '/api/auth/sign-out', 'acct_1'])
 })
 
+test('a logout without the code for the question gives up after ten seconds without an answer', async t => {
+  const limit = new AbortController()
+  const { mock } = t.mock.method(AbortSignal, 'timeout', () => limit.signal)
+  const fetch = (_url: string, { signal }: { signal?: AbortSignal }) => new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))
+  const answer = createAuthApi({ fetch }).signOut('acct_1')
+  assert.deepEqual(mock.calls.map(call => call.arguments), [[10_000]])
+  limit.abort()
+  assert.deepEqual(await answer, { ok: false, status: 0, code: 'network' })
+})
+
 test('that something may be left is said once, as a plain yes', () => {
   const stored = new Map<string, string>()
   const before = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')

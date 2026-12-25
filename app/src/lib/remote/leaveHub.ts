@@ -72,9 +72,11 @@ export function leaveHub({ account, show, known, leave, again, behind, failed }:
       return true
     }
     if (!sides.leads()) return outIfOver()
-    const [left] = await Promise.all([here.forget(), clearSnapshots().catch(nothing), ...doors.map(door => door.forget())])
+    const [left] = await Promise.all([here.forget().catch(() => true), clearSnapshots().catch(nothing), ...doors.map(door => door.forget())])
     markLeft(localStorage, account, false)
-    localStorage.removeItem(LAST_APP + account)
+    try {
+      localStorage.removeItem(LAST_APP + account)
+    } catch {}
     if (left || doors.some(door => door.leftBehind())) behind()
     leave(LOGGED_OUT)
     return true
