@@ -4,7 +4,7 @@ import { factoryApi } from '../api.ts'
 import { stageIs } from '../kit/stages.ts'
 import type { OrderRow } from '../work-orders/row.ts'
 import { useOrderRows } from '../work-orders/rows.ts'
-import { useSending } from './useSending.ts'
+import { useKept, useSending } from './useSending.ts'
 import { stoppedWords, stopWords } from './words.ts'
 import './press.css'
 
@@ -18,12 +18,10 @@ export function StopAll({ project, rows }: { project: string; rows: readonly Ord
 }
 
 function StopDialog({ project, onClose }: { project: string; onClose: () => void }) {
-  const { builds, waiting } = countsOf(useOrderRows(project))
   const keep = useRef<HTMLButtonElement>(null)
   const { state, error, send } = useSending('stop-all')
-  const asked = useRef({ builds, waiting })
-  if (state === 'idle') asked.current = { builds, waiting }
-  const { title, body } = stopWords(asked.current.builds, asked.current.waiting)
+  const { builds, waiting } = useKept(countsOf(useOrderRows(project)), state)
+  const { title, body } = stopWords(builds, waiting)
   const stop = () => void send(requestId => factoryApi().stopAll(project, { requestId }), answer => {
     toast(stoppedWords(answer))
     onClose()

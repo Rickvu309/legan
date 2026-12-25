@@ -6,6 +6,12 @@ import { sendUntilAnswered } from './sender.ts'
 
 export type SendState = 'idle' | 'sending' | 'lost'
 
+export function useKept<T>(now: T, state: SendState): T {
+  const kept = useRef(now)
+  if (state === 'idle') kept.current = now
+  return kept.current
+}
+
 export function useSending(prefix: string) {
   const [state, setState] = useState<SendState>('idle')
   const [error, setError] = useState('')

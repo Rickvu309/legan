@@ -23,7 +23,7 @@ import { useOrderRows } from '../work-orders/rows.ts'
 import { useOrdersView } from '../work-orders/view.ts'
 import { inReview, reviewLimitOf, waitOf } from './line.ts'
 import { sameFiles } from './sameFiles.ts'
-import { useSending } from './useSending.ts'
+import { useKept, useSending } from './useSending.ts'
 import { lineWords, pressedWords, sentence, whoCanStart } from './words.ts'
 import './press.css'
 
@@ -65,10 +65,13 @@ const shortened = (lines: readonly string[]): string[] => lines.length > MOST_LI
 const orders = (n: number): string => `${n} work ${n === 1 ? 'order' : 'orders'}`
 
 export function PressDialog({ project, orders: ids, now = false, onPressed, onClose }: PressProps & { onClose: () => void }) {
-  const all = useOrderRows(project)
-  const every = useStore(s => s.workOrders) ?? NONE
-  const deliveries = useStore(s => s.workDeliveries) ?? NONE
-  const limit = useStore(s => reviewLimitOf(s.projects.find(one => one.id === project)))
+  const { state, error, send, isOpen } = useSending('press')
+  const { all, every, deliveries, limit } = useKept({
+    all: useOrderRows(project),
+    every: useStore(s => s.workOrders) ?? NONE,
+    deliveries: useStore(s => s.workDeliveries) ?? NONE,
+    limit: useStore(s => reviewLimitOf(s.projects.find(one => one.id === project))),
+  }, state)
   const mayBuild = useMayBuild()
   const rows = useMemo(() => ids.flatMap(id => all.find(row => row.id === id) ?? []), [ids, all])
   const ready = useMemo(() => whoCanStart(rows).can, [rows])
@@ -83,7 +86,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const target = { ...own, act }
   const { choice, state: { computer, account, blocked } } = target
   const has = computer?.computer.repos
-  const split = whoCanStart(rows, other => other === repository || !has || has.some(one => one.key === other) ? null : `${computer.computer.name} doesn’t have ${repositoryName(other)} added`)
+  const split = useKept(whoCanStart(rows, other => other === repository || !has || has.some(one => one.key === other) ? null : `${computer.computer.name} doesn’t have ${repositoryName(other)} added`), state)
   const known = useMemo(() => byId(every), [every])
   const waits = split.can.flatMap(({ key, order }) => {
     const why = waitOf(order, known, deliveries)
@@ -91,7 +94,6 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   })
   const count = inReview(every, project)
   const coming = every.filter(one => one.project === project && stageIs(one.stage, 'beingBuilt')).length
-  const { state, error, send, isOpen } = useSending('press')
   const [asks, setAsks] = useState('')
   const [refused, setRefused] = useState<Pressed['refused']>([])
   const first = useRef<HTMLButtonElement>(null)
@@ -141,7 +143,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
 
   const review = () => {
     onClose()
-    const waiting = every.filter(one => one.project === project && one.stage === 'review' && !one.archivedAt)
+    const waiting = (getState().workOrders ?? NONE).filter(one => one.project === project && one.stage === 'review' && !one.archivedAt)
     if (waiting.length === 1) return navigate(reviewPath(waiting[0]!.key))
     set({ filters: [{ field: 'stage', values: ['review'] }], closed: [] })
     navigate(listPath('workOrder', project))
@@ -155,7 +157,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
     </Dialog>
   )
 
-  if (asks) {
+  if (asks && n) {
     const [, title = asks, body = ''] = /^(.+?)\.\s+(.+)$/s.exec(asks) ?? []
     return (
       <Dialog key="asks" title={title} width={440} onClose={onClose} className="press" footer={<>
