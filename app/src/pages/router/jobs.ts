@@ -12,10 +12,10 @@ function saysOf({ state, agent, work }: Run, computer: Pick<Computer, 'name' | '
   return work?.action === 'deliver' ? 'Opening the pull request.' : `Running with ${AGENTS[agent].label}.`
 }
 
-export const jobTitle = ({ choice, work }: Pick<AgentRun, 'choice' | 'work'>, session: string | undefined): string =>
-  choice?.kind === 'thread' ? 'Conversation with Legan' : session?.trim() || work?.key || 'Untitled job'
+export const jobTitle = ({ choice, work }: Pick<AgentRun, 'choice' | 'work'>, session: string | undefined, otherwise = 'Untitled job'): string =>
+  choice?.kind === 'thread' ? 'Conversation with Legan' : session?.trim() || work?.key || otherwise
 
-const triedIn = (work: Run['work']): string | null => work?.action === 'checks' ? `Checks of ${work.repository ?? 'a repository'}` : null
+const triedIn = (work: Run['work']): string | undefined => work?.action === 'checks' ? `Checks of ${work.repository ?? 'a repository'}` : undefined
 
 const isNow = ({ state }: Pick<AgentRun, 'state'>): boolean => state === 'running' || state === 'stopping'
 
@@ -25,7 +25,7 @@ export const runningNow = (computers: readonly Pick<Computer, 'id' | 'status'>[]
 export function jobsOn(computer: Pick<Computer, 'id' | 'name' | 'status'>, runs: readonly Run[], sessions: readonly Pick<AgentSession, 'id' | 'title'>[]): Job[] {
   return runs.filter(run => run.machine === computer.id && isNow(run)).map(run => ({
     run: run.id,
-    title: triedIn(run.work) ?? jobTitle(run, sessions.find(session => session.id === run.session)?.title),
+    title: jobTitle(run, sessions.find(session => session.id === run.session)?.title, triedIn(run.work)),
     says: saysOf(run, computer),
     stops: run.state === 'running' && run.work?.action !== 'deliver',
   }))

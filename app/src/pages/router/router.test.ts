@@ -108,6 +108,13 @@ test('a try of the checks says which repository it is for, that no agent runs, a
   assert.equal(jobsOn(LAPTOP, [{ ...run, state: 'stopping' }], [])[0]!.says, 'Stopping…')
 })
 
+test('a check of a work order is named by its session, or else by the order', () => {
+  const work = { action: 'checks', order: 'o', key: 'WO-1', attempt: 1, repository: 'github.com/kestrel/catalogue' } as const
+  const run = { id: 'check', session: 'check-1', state: 'running', agent: 'claude', machine: 'laptop', work } as AgentRun
+  assert.equal(jobsOn(LAPTOP, [run], [{ id: 'check-1', title: 'WO-1 Count the units' }])[0]!.title, 'WO-1 Count the units')
+  assert.equal(jobsOn(LAPTOP, [run], [])[0]!.title, 'WO-1')
+})
+
 test('the conversation with Legan has its name while it runs, and a title of only spaces is no title', () => {
   const run = (id: string, changes: Partial<AgentRun> = {}) => ({ id, session: id, state: 'running', agent: 'claude', machine: 'laptop', work: null, ...changes }) as AgentRun
   const choice: AgentRun['choice'] = { kind: 'thread', source: null, label: null, reason: 'default_agent', computer: 'your_default' }
