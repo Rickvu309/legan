@@ -36,10 +36,10 @@ const TURNED_OFF = `The proxy was turned off on the computer with the account. R
 const bad = message => new ProxyFailure('proxy_cut', message)
 
 export function createProxyHost({
-  home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {},
+  home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {}, hears = () => () => {},
   address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tmpdir(), sessionMs = SESSION_MS, gitMs,
 }) {
-  const log = line => write(plain(line, 2000))
+  const log = line => write(plain(line, 2000, home.secrets()))
   const turned = proxySwitch(home)
   const records = join(home.home, 'proxy-sessions')
   const sessions = new Map()
@@ -142,7 +142,7 @@ export function createProxyHost({
         dir = realpathSync(await mkdtemp(join(scratch, PREFIX)))
         mkdirSync(records, { recursive: true, mode: 0o700 })
         writeFileSync(record, JSON.stringify({ dir }), { mode: 0o600 })
-        received = await receiveTree(dir, { signal: over.signal, gitMs })
+        received = await receiveTree(dir, { signal: over.signal, gitMs, secrets: home.secrets() })
         const { code, signal, limit } = await Promise.race([take(), new Promise((_, no) => {
           if (over.signal.aborted) no(over.signal.reason)
           over.signal.addEventListener('abort', () => no(over.signal.reason), { once: true })
@@ -205,7 +205,7 @@ export function createProxyHost({
         })
         over.signal.addEventListener('abort', end, { once: true })
         if (over.signal.aborted) end()
-        const ending = createEnding()
+        const ending = createEnding(hears(agent))
         const sent = Promise.all([wire.putAll('out', watched(out, { agent, method: signIn?.method, cwd: received.work, ending, stop })), wire.putAll('err', err)])
         sent.catch(() => {})
         const ended = await exited

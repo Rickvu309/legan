@@ -368,6 +368,23 @@ export type MachineRepository = {
 
 export type MachineProxy = { address: string; name: string | null }
 
+export type NetworkFacts = {
+  tailscale: 'running' | 'missing' | 'stopped' | 'signed_out' | 'needs_approval' | 'unreadable'
+  keyExpiresAt: string | null
+  blocksIncoming: boolean | null
+  mark: string | null
+  sharing: boolean
+}
+
+export type OtherReason =
+  | 'not_open' | 'windows' | 'offline' | 'paused' | 'runner_outdated' | 'not_reported'
+  | 'tailscale_missing' | 'tailscale_stopped' | 'tailscale_key_expired' | 'tailscale_signed_out' | 'tailscale_needs_approval' | 'tailscale_unreadable'
+  | 'blocks_incoming' | 'sharing_off' | 'no_address' | 'no_account' | 'two_networks'
+
+export type OtherComputer = { id: string; name: string; seenAt: string | null; reason: OtherReason | null; on: 'this' | 'other' | 'both' | null; text: string; warning: string | null }
+
+export type OtherComputers = { others: OtherComputer[] }
+
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 
 export type AgentAccountState = 'ready' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'unknown'
@@ -400,6 +417,10 @@ export type AgentAccount = {
   checkedAt: string | null
   expiresAt: string | null
 }
+
+export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string }
+
+export type PlansLeft = { plans: { source: string; windows: PlanWindow[] }[] }
 
 export type FactoryRecordKind = SpecKind | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
 

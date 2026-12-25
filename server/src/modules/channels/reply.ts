@@ -211,8 +211,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function isPrivate(accountId: AccountId, workItemId: string): Promise<boolean> {
-    const issue = (await records.get(accountId, 'issues', workItemId))?.data
-    return !!issue && !records.leganMayRead(issue)
+    return (await records.closedIssues(accountId, [workItemId])).has(workItemId)
   }
 
   async function opener({ accountId, repliesByMessage }: { accountId: AccountId; repliesByMessage: boolean }, workItemId: string): Promise<string> {
@@ -241,10 +240,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (!rows[0] && isStep(run.requestId)) return
     const workItemId = rows[0]?.work_item_id ?? (run.factory ? null : run.issueId)
     if (!workItemId) return
-    const left = await steps.waiting(accountId, workItemId)
+    const { messages, starting } = await steps.waiting(accountId, workItemId)
     const starts = run.state !== 'waiting_input'
-    const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : left
-    if (left && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
+    const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : starting
+    if (messages && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const to = await threads(accountId, workItemId, asking)
     if (!to.length) return
@@ -264,10 +263,11 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const from = await db.query<{ channel: string; notes: string[] }>("select channel, coalesce(outcome->'notes', '[]') as notes from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
-    const key = noticeKey(n.inboundId, n.isPrivate)
+    const key = noticeKey(n.inboundId, n.isPrivate ? 'private' : n.late ? 'late' : null)
+    const asNew = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : ''
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
-      const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then write again to go on.`
+      const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
       await sender.send(key, t, { text: text + (await home(t)), files: [] }, 'legan')
       return
     }
@@ -277,8 +277,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const line = await waitingLine(n.accountId, run)
     const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
     const said = from.rows.flatMap(row => row.notes)
-    const notes = said.length ? `\n\n${said.join('\n')}` : ''
-    const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.'  : n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
+    const notes = said.length && !n.late ? `\n\n${said.join('\n')}` : ''
+    const instead = asNew || (n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : '')
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`

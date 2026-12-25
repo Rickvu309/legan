@@ -1,3 +1,5 @@
+import { redact } from './redact.mjs'
+
 export const PROXY_VERSION = 1
 export const PROTOCOL = 'legan-proxy'
 
@@ -30,10 +32,10 @@ const KNOWN = new Set([
   'machine_revoked', 'machine_offline', 'machine_paused', 'agent_missing', 'agent_outdated', 'agent_signed_out', 'sandbox_unavailable', 'tree_too_large', 'patch_refused', 'timed_out',
 ])
 
-export const plain = (text, length = 1000) => String(text ?? '').replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, length)
+export const plain = (text, length = 1000, secrets = []) => redact(String(text ?? ''), secrets).replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, length)
 
-export function told({ reason, message }, otherwise, words) {
-  return new ProxyFailure(KNOWN.has(reason) ? reason : otherwise, plain(message) || words)
+export function told({ reason, message }, otherwise, words, secrets) {
+  return new ProxyFailure(KNOWN.has(reason) ? reason : otherwise, plain(message, 1000, secrets) || words)
 }
 
 export const cut = (message = 'The connection between the two computers was lost during the run.') => new ProxyFailure('proxy_cut', message)

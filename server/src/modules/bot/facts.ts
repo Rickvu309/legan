@@ -28,7 +28,7 @@ type FactRow = { id: string; entry_id: string; text: string; saved_at: Date; clo
 
 type Message = { id: string; channel: string }
 
-type Written = Message & { text: string | null; origin: Origin; content: { files?: EntryFile[] } }
+type Written = Message & { belongsTo?: string | null; text: string | null; origin: Origin; content: { files?: EntryFile[] } }
 
 export type Facts = {
   isPlain(typed: string): boolean
@@ -88,10 +88,16 @@ const newest = async (tx: Queryable, accountId: AccountId, but: string | null): 
   `select said.id as line, f.entry_id from bot_facts f join bot_entries said on said.account_id = f.account_id and said.key = 'fact:' || f.entry_id
    where f.account_id = $1 and f.closed_at is null and not exists (
      select 1 from bot_entries later where later.account_id = f.account_id and later.kind not in ('card', 'notice') and later.id is distinct from $2
-       and (later.at, later.seq) > (said.at, said.seq) and not (later.author = 'legan' and coalesce(later.content->'replies' ? f.entry_id, false)))
+       and (later.at, later.seq) > (said.at, said.seq) and not (later.author = 'legan' and coalesce(later.content->'replies' ? f.entry_id, false))
+       and not exists (select 1 from bot_entries kept where kept.account_id = f.account_id and kept.key = 'unsaved:' || coalesce(substring(later.key from '^unsaved:(.*)$'), later.id) and kept.text = $3))
    order by said.at desc, said.seq desc limit 1`,
-  [accountId, but],
+  [accountId, but, NOTHING_BACK],
 )).rows[0] ?? null
+
+async function pointsTo(tx: Tx, accountId: AccountId, to: string, last: { line: string; entry_id: string }): Promise<boolean> {
+  if (to === last.line || to === last.entry_id) return true
+  return (await tx.query("select 1 from bot_entries where account_id = $1 and id = $2 and author = 'legan' and key like 'unsaved:%' and text = $3", [accountId, to, NOTHING_BACK])).rowCount === 1
+}
 
 async function takeBack(tx: Tx, accountId: AccountId, entryId: string): Promise<string> {
   await lockPerson(tx, accountId)
@@ -158,7 +164,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
       const text = message.text?.trim() ?? ''
       if (isUndo(text)) {
         const last = await newest(tx, accountId, message.id)
-        const taken = last !== null && (await couldBeSeen(tx, last.line, { channel: message.channel, writtenAt }))
+        const taken = last !== null && (!message.belongsTo || (await pointsTo(tx, accountId, message.belongsTo, last))) && (await couldBeSeen(tx, last.line, { channel: message.channel, writtenAt }))
         await say(tx, accountId, message, taken ? await takeBack(tx, accountId, last.entry_id) : NOTHING_BACK)
         return true
       }

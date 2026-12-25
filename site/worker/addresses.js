@@ -10,6 +10,12 @@ const staysOnSite = path => STAYS_ON_SITE.has(path.split('/')[2])
 
 const isRest = product => product.pages === '*'
 
+function inUse({ address, nextAddress, oldAddresses }, move) {
+  if (!nextAddress) return { origin: address, old: oldAddresses, ahead: [] }
+  if (move === 'on') return { origin: nextAddress, old: [address, ...oldAddresses], ahead: [] }
+  return move === 'back' ? { origin: address, old: [...oldAddresses, nextAddress], ahead: [] } : { origin: address, old: oldAddresses, ahead: [nextAddress] }
+}
+
 function addressesFrom(env) {
   if (!URL.canParse(env.SITE_ORIGIN)) return null
   const site = new URL(env.SITE_ORIGIN).origin
@@ -18,7 +24,10 @@ function addressesFrom(env) {
     origin.host = new URL(address).host.replace(new URL(SITE).host, origin.host)
     return origin.origin
   }
-  const apps = PRODUCTS.filter(product => product.open).map(({ key, pages, home, address, oldAddresses }) => ({ key, pages, home, origin: here(address), old: oldAddresses.map(here) }))
+  const apps = PRODUCTS.filter(product => product.open).map(product => {
+    const { origin, old, ahead } = inUse(product, env.NEXT_ADDRESS)
+    return { key: product.key, home: product.home, origin: here(origin), old: old.map(here), ahead: ahead.map(here), pages: product.pages }
+  })
   return { site, apps, main: apps.find(isRest) }
 }
 
@@ -30,9 +39,9 @@ export function addressOf(url, env) {
   if (!known) return { serves: 'site', other: null, others: [], linked: false, textAt: null, end: url.origin, ...alone }
   const { site, apps, main } = known
   const all = [site, ...apps.map(app => app.origin), ...apps.flatMap(app => app.old)]
-  const own = all.find(origin => url.host === new URL(origin).host)
+  const own = [...all, ...apps.flatMap(app => app.ahead)].find(origin => url.host === new URL(origin).host)
   const app = apps.find(one => one.origin === own)
-  const left = apps.find(one => one.old.includes(own))
+  const left = apps.find(one => one.old.includes(own) || one.ahead.includes(own))
   const isMain = own === main.origin
   const others = all.filter(origin => origin !== own)
   const at = { other: isMain ? site : main.origin, others }
@@ -48,8 +57,17 @@ export function addressOf(url, env) {
   return { serves: isMain ? 'app' : 'site', ...at, linked: false, textAt: null, end: url.origin, ...alone }
 }
 
+export const HANDOVER = '/api/auth/handover/'
 export const UNSENT = '/app/unsent'
 export const isUnsent = path => path === UNSENT || path === UNSENT + '/'
+
+export function signInAt(name, path, env) {
+  for (const app of addressesFrom(env)?.apps ?? []) {
+    const named = [app.origin, ...app.old, ...app.ahead].find(origin => new URL(origin).hostname.split('.')[0] === name)
+    if (named) return isUnsent(path) ? { origin: named, page: HANDOVER + 'begin' } : { origin: app.origin, page: '/login' }
+  }
+  return null
+}
 
 const inWorkspace = path => '/' + path.split('/').slice(2).join('/')
 

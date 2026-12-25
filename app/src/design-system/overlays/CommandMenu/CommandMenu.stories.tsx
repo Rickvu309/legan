@@ -191,6 +191,73 @@ export const DialogMode: Story = {
   },
 }
 
+function OpensLater(props: CommandMenuProps) {
+  const [open, setOpen] = useState(false)
+  return <>
+    <Button onClick={() => setTimeout(() => setOpen(true), 0)}>Open later</Button>
+    <CommandMenu {...props} open={open} onClose={() => setOpen(false)} />
+  </>
+}
+
+const LATER_ITEMS: CommandItem[] = [
+  { id: 'status', label: 'Change status…', children: [{ id: 'todo', label: 'Todo' }, { id: 'finished', label: 'Done' }] },
+  { id: 'id', label: 'Copy issue ID' },
+  { id: 'title', label: 'Copy title' },
+]
+
+const onFocus = (act: (field: HTMLInputElement) => void) => new Promise<void>(resolve => {
+  document.addEventListener('focusin', function hear({ target }) {
+    if (!(target instanceof HTMLInputElement)) return
+    document.removeEventListener('focusin', hear)
+    queueMicrotask(() => { act(target); resolve() })
+  })
+})
+
+const typeAtOnce = (text: string) => (field: HTMLInputElement) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
+  field.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }))
+}
+
+export const TypedAtOnce: Story = {
+  name: 'What is typed as soon as the field has focus stays',
+  args: { inline: false, open: false, onQueryChange: fn() },
+  render: ({ onSelect: _, ...args }) => <OpensLater {...args} items={LATER_ITEMS} />,
+  play: async ({ canvasElement, args }) => {
+    const opener = within(canvasElement).getByRole('button', { name: 'Open later' })
+    const openAnd = async (act: (field: HTMLInputElement) => void) => {
+      const acted = onFocus(act)
+      await userEvent.click(opener)
+      await acted
+      await new Promise(resolve => setTimeout(resolve, 50))
+      return within(screen.getByRole('dialog', { name: 'Command menu' }))
+    }
+    const leave = async () => {
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command menu' })).not.toBeInTheDocument())
+    }
+
+    let menu = await openAnd(typeAtOnce('copy'))
+    await expect(menu.getByRole('combobox')).toHaveValue('copy')
+    await expect(args.onQueryChange).toHaveBeenLastCalledWith('copy')
+    await expect(menu.getAllByRole('option').map(option => option.textContent)).toEqual(['Copy issue ID', 'Copy title'])
+    await leave()
+
+    menu = await openAnd(field => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+    await expect(menu.getByRole('combobox')).toHaveValue('')
+    await expect(menu.getByRole('option', { name: 'Copy issue ID' })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowUp}{Enter}{ArrowDown}')
+    await expect(menu.getByRole('option', { name: 'Done' })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(screen.getByRole('dialog', { name: 'Command menu' }).parentElement!)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command menu' })).not.toBeInTheDocument())
+
+    menu = await openAnd(() => {})
+    await expect(menu.getByRole('combobox')).toHaveValue('')
+    await expect(menu.queryByRole('option', { name: 'Done' })).not.toBeInTheDocument()
+    await expect(menu.getByRole('option', { name: 'Change status…' })).toHaveAttribute('aria-selected', 'true')
+    await leave()
+  },
+}
+
 export const RowsWithLines: Story = {
   render: ({ onSelect: _, ...args }) => <CommandMenu {...args} items={[
     { id: 'one', label: 'Copy link' },

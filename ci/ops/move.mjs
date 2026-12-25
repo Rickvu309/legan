@@ -1,29 +1,31 @@
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { smoke, smokeLine } from '../smoke.mjs'
-import { MOVE, VALUES, hostOf, isSettled, liveAddresses, moveLine, readApps, readMove, settleMove, siteCanMove, siteCanSplit, unknownLine } from './release/address.mjs'
+import { MOVE, VALUES, hostOf, isNextSettled, isSettled, knowsCommit, moveLine, nextLine, readApps, settleMove, siteCanMove, siteCanSplit, unknownLine } from './release/address.mjs'
+import { backendDeployments, withDeployed } from './release/history.mjs'
+import { NEXT_VALUES, moveNext } from './release/next.mjs'
 import { DEFAULT_SITE, MINUTE, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { SETTLE } from './release/settle.mjs'
 import { SINCE, serverKnowsFamily, serverKnowsRule, serverTime, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { gitIn, repositoryRoot } from './release/state.mjs'
 import { releaseSteps, smokeLive } from './release/steps.mjs'
 
-export const summary = 'Say what legan.app and the address of every app serve, or change it in seconds and wait until every answer agrees: on moves people to the address of the main app, split gives each app its own address, off goes back.'
-const USAGE = 'Usage: node ci/ops.mjs move [on|split|off] [--dry-run] [--site-url <origin>] [--wait <seconds>] [--settle-answers <n>] [--settle-gap <seconds>]'
+export const summary = 'Say what legan.app and the address of every app serve, or change it in seconds and wait until every answer agrees: on moves people to the address of the main app, split gives each app its own address, off goes back. next ready lets open pages know the next address of the main app, next on sends people there, next back undoes both.'
+const USAGE = 'Usage: node ci/ops.mjs move [on|split|off|next ready|next on|next back] [--dry-run] [--site-url <origin>] [--wait <seconds>] [--settle-answers <n>] [--settle-gap <seconds>]'
 const BACK = { on: ' Go back with node ci/ops.mjs move off', split: ' Go back with node ci/ops.mjs move on', off: '' }
 
 async function show({ io, root, siteUrl, config, live }) {
-  const { known, problem, apps } = liveAddresses(root, live)
+  const { known, problem, apps, listed, next, move } = await readApps({ root, site: siteUrl, live, samples: 10, gapMs: 300 })
   if (!known) io.out(unknownLine(problem))
   if (!apps.length) {
     io.out(known ? `the move was never on: the live site ${live.site.commit.slice(0, 7)} has no address for an app` : `the state of the move is unknown: ${problem}`)
     return known ? 0 : 1
   }
-  const move = await readMove(siteUrl, apps, { samples: 10, gapMs: 300 })
   io.out(moveLine(move))
-  const results = await smoke({ site: siteUrl, apps, backend: config.backend, version: live.backend.commit, siteVersion: live.site.commit })
+  if (next.state !== 'none') io.out(nextLine(next))
+  const results = await smoke({ site: siteUrl, apps: listed, backend: config.backend, version: live.backend.commit, siteVersion: live.site.commit })
   for (const result of results) io.out(smokeLine(result))
-  return known && isSettled(move.state) && results.every(result => result.ok) ? 0 : 1
+  return known && isSettled(move.state) && (next.state === 'none' || isNextSettled(next.state)) && results.every(result => result.ok) ? 0 : 1
 }
 
 export async function run(argv, io) {
@@ -41,11 +43,12 @@ export async function run(argv, io) {
     io.err(USAGE)
     return 2
   }
-  const [want, ...extra] = positionals
+  const isNext = positionals[0] === 'next'
+  const [want, ...extra] = isNext ? positionals.slice(1) : positionals
   const waitMs = Number(values.wait) * 1000
   const answers = Number(values['settle-answers'])
   const gapMs = Number(values['settle-gap']) * 1000
-  if (extra.length || (want !== undefined && !Object.hasOwn(VALUES, want)) || !(waitMs > 0) || !Number.isInteger(answers) || answers < 1 || !(gapMs >= 0)) {
+  if (extra.length || (isNext ? !Object.hasOwn(NEXT_VALUES, want) : want !== undefined && !Object.hasOwn(VALUES, want)) || !(waitMs > 0) || !Number.isInteger(answers) || answers < 1 || !(gapMs >= 0)) {
     io.err(USAGE)
     return 2
   }
@@ -61,10 +64,12 @@ export async function run(argv, io) {
   } catch {
     io.out('note    git fetch failed, so this uses the commits this checkout already has')
   }
-  const live = await readLive(siteUrl)
+  let live = await readLive(siteUrl)
+  if (![live.site.commit, live.backend.commit].some(commit => knowsCommit(root, commit))) live = withDeployed(live, await backendDeployments({ root, env: io.env }))
+  if (isNext) return moveNext({ io, root, siteUrl, config, live, want, dryRun: values['dry-run'] === true, waitMs, answers, gapMs })
   if (!want) return show({ io, root, siteUrl, config, live })
 
-  const { known, problem, apps, move: { state, detail } } = await readApps({ root, site: siteUrl, live })
+  const { known, problem, why, apps, move: { state, detail } } = await readApps({ root, site: siteUrl, live })
   if (!known) io.out(unknownLine(problem))
   if (apps.length) io.out(`note    ${moveLine({ state, detail })}`)
   const refusals = []
@@ -75,7 +80,7 @@ export async function run(argv, io) {
   if (begun === null) refusals.push(`Wrangler did not list the secrets, so whether a split has begun is unknown, and without that nothing shows that going back to on is safe`)
   if (begun) io.out(`note    a split has begun, so this goes back to on without checking the addresses first`)
   if (want === 'split' || (want === 'on' && !undoes && begun === false && !(unread && signed))) {
-    if (!known) refusals.push(problem)
+    if (!known) refusals.push(why)
     else if (!apps.length) refusals.push(`the live site ${live.site.commit.slice(0, 7)} has no address for an app: deploy the site first`)
     else if (!siteCanMove(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know ${MOVE}: deploy the site first`)
     else if (want === 'split' && !siteCanSplit(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know the split: deploy the site first`)

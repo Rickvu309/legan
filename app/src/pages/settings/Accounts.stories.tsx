@@ -290,6 +290,23 @@ export const AddressesSayWhatTheyCost: Story = {
   },
 }
 
+export const CodexOnAnAddressOrAProvider: Story = {
+  ...shown([{ ...CODEX, method: 'own_provider', plan: null, label: 'Own provider in Codex’s settings' }], {}, {}, [{ ...PAID, agent: 'codex', model: 'open-models/big-model:free' }]),
+  name: 'Codex with a provider of its own, and an address for Codex',
+  play: async ({ canvasElement }) => {
+    const own = rowOf(canvasElement, /^Codex/)
+    await expect(own.getByText('Connected')).toBeVisible()
+    await expect(own.getByText('Own provider in Codex’s settings')).toBeVisible()
+    await expect(own.queryByText('Token set on this computer')).toBeNull()
+    await expect(own.getByText(/To build with Codex, sign in to it/)).toBeVisible()
+    const address = rowOf(canvasElement, /^Team gateway/)
+    await expect(address.getByText('ai.example.net, open-models/big-model:free, works with Codex')).toBeVisible()
+    await expect(address.getByText(/^Costs money per use\./)).toBeVisible()
+    await expect(address.getByText(/Responses API/)).toBeVisible()
+    await stacked(canvasElement)
+  },
+}
+
 const turned = fn(async () => {})
 
 export const AddressesThatCannotWork: Story = {

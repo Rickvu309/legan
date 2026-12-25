@@ -218,6 +218,21 @@ test('a “no” that was written before “Still want these answered?” arrive
   await answers(true, 0)
 })
 
+test('a “no” that is a reply to another message leaves the old questions waiting', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  const first = await c.write('Old question')
+  c.at(25 * HOUR)
+  await mac.beat()
+  await c.handle.look()
+  assert.deepEqual((await c.said()).at(-1), 'Still want these answered?')
+  c.at(1000)
+  await c.write('no', { repliesTo: first })
+  c.at(1000)
+  await mac.beat()
+  assert.match((await c.next())?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*no/)
+})
+
 test('a queued turn whose computer comes back after a day is not started by it', async t => {
   const c = await chat(t)
   await c.computer('Office Mac')
@@ -509,4 +524,41 @@ test('“typing” shows from the message to the end of the answer, about every 
   c.at(1000)
   await c.next()
   assert.equal(await typed(), 0, 'not while the computer is off')
+})
+
+test('questions that ran out close for everyone, also when closing one of them fails, and keep what they were about', async t => {
+  const c = await chat(t)
+  const { accountId: other } = await testSignIn(c.app, c.platform, 'binh@khachhang.vn')
+  const accounts = { own: c.accountId, other }
+  for (const [who, accountId] of Object.entries(accounts)) {
+    const entry = await c.write('Summarise this', { account: accountId })
+    await c.db.query("insert into bot_turns (id, account_id, channel, state, first_at, look_at, ended_at) values ($1, $2, 'telegram', 'done', now(), now(), now())", [who, accountId])
+    await c.db.query("insert into bot_steps (id, account_id, turn_id, state) values ($1, $2, $1, 'asked')", [who, accountId])
+    await c.db.query('insert into bot_step_entries (entry_id, step_id, account_id) values ($1, $2, $3)', [entry, who, accountId])
+    await c.db.query("insert into bot_entries (id, account_id, key, kind, author, origin, channel, reason, expires_at, at, changed_at) values ($1, $2, $3, 'question', 'legan', 'legan', 'telegram', 'step', $4, now(), now())", [`question_${who}`, accountId, `turn:${who}:steps`, new Date(AT.getTime() + 24 * HOUR)])
+  }
+  const asked = async () => (await c.db.query<{ id: string }>("select id from bot_steps where state = 'asked' order by id")).rows.map(row => row.id)
+  let failing: string | null = null
+  const over: string[] = []
+  c.handle.connect({ over: async (_tx, accountId) => {
+    if (accountId === failing) throw new Error('The database was away.')
+    over.push(accountId)
+  } })
+  c.at(23 * HOUR)
+  await c.handle.look()
+  assert.deepEqual(await asked(), ['other', 'own'], 'the day is not over')
+  for (const [who, accountId] of Object.entries(accounts)) {
+    failing = accountId
+    await c.db.query("update bot_steps set state = 'asked'")
+    c.at(2 * HOUR)
+    await c.handle.look()
+    assert.deepEqual(await asked(), [who])
+  }
+  failing = null
+  over.length = 0
+  c.at(HOUR)
+  await c.handle.look()
+  assert.deepEqual(await asked(), [])
+  assert.deepEqual(over, [other])
+  assert.equal((await c.db.query('select 1 from bot_step_entries')).rowCount, 2)
 })

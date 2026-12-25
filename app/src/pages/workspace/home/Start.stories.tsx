@@ -298,3 +298,20 @@ export const SampleDuplicate: Story = {
     }
   },
 }
+
+export const CopyOfAnIssuesDocument: Story = {
+  ...start('/documents', { setup: () => update(s => ({ documents: s.documents.map(doc => (SAMPLES.some(({ id }) => id === doc.id) ? { ...doc, issue: 'ISS-1' } : doc)) })) }), name: 'A copy of an issue’s document names the issue and is not linked to it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const { title } of SAMPLES) {
+      const link = await c.findByRole('link', { name: title })
+      link.focus()
+      await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^Duplicate/ }))
+      await waitFor(() => {
+        const copy = getState().documents.find(doc => doc.title === `${title} copy`)
+        expect([copy?.issue, copy?.copiedFor]).toEqual([undefined, ['ISS-1']])
+      })
+    }
+  },
+}

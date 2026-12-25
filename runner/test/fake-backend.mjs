@@ -68,7 +68,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const earlier = machines.get(tokens.get(previousToken))
       if (earlier) { earlier.revoked = true; wake() }
       const machineId = id('mch')
-      const token = randomBytes(32).toString('base64url')
+      const token = `_${randomBytes(32).toString('base64url')}`
       tokens.set(token, machineId)
       machines.set(machineId, { id: machineId, name, os, revoked: false, polls: 0, agents: [] })
       return send(res, 200, { token, machineId, ...(sameAccount !== undefined && { sameAccount: earlier ? sameAccount : false }) })
@@ -120,9 +120,9 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, hub: hubNow, sources, sourcesHeld } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, hub: hubNow, sources, sourcesHeld } = json()
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
       if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()

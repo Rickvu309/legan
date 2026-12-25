@@ -4,11 +4,10 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
-import { alive } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { calls, fakeAgent, fakeOldClaude } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, gated, hasPid, pidIn, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
+import { alive, eventually, gated, hasPid, pidIn, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
@@ -180,7 +179,7 @@ const lookable = async (t, options) => {
   mkdirSync(settings, { recursive: true })
   s.commands.gh = fakeAgent(s.dir, 'gh', "require('node:fs').existsSync(__filename + '.in') ? process.stdout.write('gho_x') : (console.error('no oauth token found for github.com'), process.exitCode = 1)")
   const machine = () => machineOf(s.backend)
-  const lookedAt = () => machine()?.looked ? machine().seenAt - machine().looked.agoMs : 0
+  const lookedAt = () => machine()?.looked?.mark ?? 0
   const look = async () => {
     const asked = Date.now()
     const ask = () => s.backend.send({ type: 'look' })
@@ -212,6 +211,7 @@ test('asked to look, the runner checks agents, settings, sandbox, repositories a
 
 test('a model list that arrives after a newer look changes nothing', UNIX, async t => {
   fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'hang')
+  fakeEnv(t, 'CODEX_API_KEY', 'made-up-key')
   const modelListMs = 2000
   const { backend, settings, lookedAt, look, start } = await lookable(t, { modelListMs })
   start()

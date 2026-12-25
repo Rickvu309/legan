@@ -5,9 +5,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import test from 'node:test'
 import { capture } from '../checks.mjs'
 import { bootOf, endLeft, markOf, startOf } from '../family.mjs'
-import { alive } from '../home.mjs'
 import { drained, keep } from '../launch.mjs'
-import { SAY_PID, eventually, keepersLoad, likeMac, pidsIn } from './harness.mjs'
+import { SAY_PID, alive, eventually, keepersLoad, likeMac, pidsIn } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }
 const LAUNCH = new URL('../launch.mjs', import.meta.url).href
@@ -194,13 +193,12 @@ const macEnds = (mac, record) => new Promise((ok, no) => {
   const code = `import { endLeft } from ${JSON.stringify(FAMILY)}\nprocess.stdout.write(String(await endLeft(${JSON.stringify(record)}, 200)))`
   execFile(process.execPath, ['--import', mac.hook, '--input-type=module', '-e', code], (error, stdout) => error ? no(error) : ok(Number(stdout)))
 })
-const macStart = pid => spawnSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { TZ: 'UTC', LC_ALL: 'C' } }).stdout.trim()
 
 test('on a Mac what an earlier runner left counts by number only since the same start of the computer', LINUX, async t => {
   const mark = randomUUID()
-  const record = (pid, boot) => ({ pid: 2 ** 22 + 1, started: macStart(pid), boot, mark, child: { pid, started: macStart(pid) } })
-  const [same, unknown] = [other(t), other(t)]
   const mac = likeMac(t)
+  const record = (pid, boot) => ({ pid: 2 ** 22 + 1, started: mac.start(pid), boot, mark, child: { pid, started: mac.start(pid) } })
+  const [same, unknown] = [other(t), other(t)]
   assert.equal(await macEnds(mac, record(same.pid, 'A-1')), 0)
   await eventually(() => same.signalCode === 'SIGKILL', 'the old process to end')
   assert.equal(await macEnds(mac, record(unknown.pid)), 0)
@@ -208,22 +206,23 @@ test('on a Mac what an earlier runner left counts by number only since the same 
   assert.equal(await macEnds(mac, record(unknown.pid, 'A-1')), 0)
   assert.equal(alive(unknown.pid), true)
   const { child, stranger, ours } = await leaderless(t, mark)
-  assert.equal(await macEnds(mac, { ...record(unknown.pid), child: { ...child, started: macStart(stranger) } }), 0)
+  assert.equal(await macEnds(mac, { ...record(unknown.pid), child: { ...child, started: mac.start(stranger) } }), 0)
   assert.deepEqual([stranger, ours].map(alive), [true, false])
 })
 
 test('on a Mac a group that lost its first process counts only for processes with the mark of the run', LINUX, async t => {
   const mark = randomUUID()
   const { child, stranger, ours } = await leaderless(t, mark)
-  const started = macStart(stranger)
-  assert.equal(await macEnds(likeMac(t), { pid: 2 ** 22 + 1, started, boot: 'A-1', mark, child: { ...child, started } }), 0)
+  const mac = likeMac(t)
+  const started = mac.start(stranger)
+  assert.equal(await macEnds(mac, { pid: 2 ** 22 + 1, started, boot: 'A-1', mark, child: { ...child, started } }), 0)
   assert.deepEqual([stranger, ours].map(alive), [true, false])
 })
 
 test('on a Mac a runner that starts again goes on when the list of processes fails', LINUX, async t => {
   const left = other(t)
   const mac = likeMac(t, { fails: true })
-  const started = macStart(left.pid)
+  const started = mac.start(left.pid)
   assert.equal(await macEnds(mac, { pid: 2 ** 22 + 1, started, boot: 'A-1', mark: randomUUID(), child: { pid: left.pid, started } }), 1)
 })
 
@@ -249,4 +248,6 @@ test('a step of the runner ends at its limit or a stop with everything it starte
   const stopped = await step(holds, { signal: AbortSignal.timeout(1500) })
   assert.deepEqual([stopped.ok, stopped.timedOut, pidsIn(stopped.stdout).map(alive)], [false, false, [false]])
   assert.deepEqual(await step(`process.stderr.write('no'); process.stdout.write('é'.repeat(9)); process.exitCode = 3`), { ok: false, timedOut: false, stdout: 'é'.repeat(9), stderr: 'no' })
+  const long = await step(`setInterval(() => process.stderr.write('x'.repeat(1 << 20)), 1)`)
+  assert.deepEqual([long.ok, long.timedOut, long.stderr], [false, false, ''])
 })
