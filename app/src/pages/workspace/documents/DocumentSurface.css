@@ -65,7 +65,7 @@
 .ws-chip:hover { background: var(--hover-raised); color: var(--heading); }
 .ws-chip.noval { color: var(--caption); }
 .ws-chip > :not(.ws-chip-cut) { flex: none; }
-.ws-chip-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ws-chip-cut { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .ws-chip:has(> .ws-chip-cut) { max-width: min(320px, 100%); }
 .ws-tchip { color: var(--muted); }
 .ws-tip-standard { color: var(--muted); }

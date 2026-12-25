@@ -287,7 +287,7 @@
 .s-nav.is-search .s-group { display: none; }
 .s-nav.is-search .s-navgroup + .s-navgroup { margin-top: var(--space-2); }
 .s-item.s-hit { padding-left: var(--space-8); }
-.s-hit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.s-hit-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .s-item.s-hit:has(+ .s-item:not(.s-hit)) { margin-bottom: var(--space-2); }
 .setlist-card.s-statuses { padding: var(--space-4) 0 var(--space-1); }
 .s-strow { display: flex; align-items: center; gap: 10px; min-height: 56px; margin: 0 var(--space-4); }

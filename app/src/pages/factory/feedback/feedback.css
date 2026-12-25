@@ -6,7 +6,7 @@
 .fb-date, .fb-count { font-variant-numeric: tabular-nums; }
 .fb-date { color: var(--muted); }
 .fb-inline { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
-.fb-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-cut { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fb-cell-labels { display: flex; gap: var(--space-1); min-width: 0; overflow: hidden; }
 .fb-glyph { display: inline-flex; margin-right: var(--space-1-5); }
 .menu .fb-glyph, .popover .fb-glyph { margin-right: 0; }
@@ -37,7 +37,7 @@
 
 .fb-words { margin-top: var(--space-6); }
 .fb-who, .fb-quote-who { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-sm); font-size: var(--text-sm); }
-.fb-who-name, .fb-quote-name { min-width: 0; overflow: hidden; font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
+.fb-who-name, .fb-quote-name { min-width: 0; overflow: var(--shorten); font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
 .fb-who-meta { flex: none; font: var(--type-caption); color: var(--caption); }
 .fb-text { max-width: 68ch; margin-top: var(--space-2); font: var(--type-reading); color: var(--body); overflow-wrap: anywhere; }
 .fb-text p { margin: 0; }
@@ -80,7 +80,7 @@
 .fb-preview-list li { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
 .fb-preview-list li + li { border-top: 1px solid var(--separator); }
 .fb-preview-n { flex: none; min-width: var(--space-5); color: var(--caption); font-variant-numeric: tabular-nums; }
-.fb-preview-text { flex: 1; min-width: 0; overflow: hidden; color: var(--body); text-overflow: ellipsis; white-space: nowrap; }
+.fb-preview-text { flex: 1; min-width: 0; overflow: var(--shorten); color: var(--body); text-overflow: ellipsis; white-space: nowrap; }
 .fb-preview-from { flex: 0 1 auto; max-width: 34%; overflow: hidden; color: var(--caption); text-overflow: ellipsis; white-space: nowrap; }
 .fb-preview-list li[data-wrong] .fb-preview-text { color: var(--caption); }
 

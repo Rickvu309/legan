@@ -18,7 +18,7 @@
 .rv-row.cursor { background: var(--hover-row); }
 .rv-row[aria-current=page] { background: var(--current); }
 .rv-row .lead { color: var(--heading); display: inline-flex; }
-.rv-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-row .name { flex: 1; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .rv-row .trail { color: var(--muted); display: inline-flex; margin-right: 7px; }
 .rv-row .age { color: var(--muted); font-weight: var(--weight-normal); min-width: 28px; text-align: right; }
 

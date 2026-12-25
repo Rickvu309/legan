@@ -40,7 +40,7 @@ button.tline-bar.is-error:hover { background: color-mix(in srgb, var(--error) 22
 button.tline-bar.is-muted:is(:hover,[aria-expanded=true]) { background: var(--current); }
 .tline-bar.is-muted .tline-bar-fill { background: var(--press); }
 button.tline-bar:active { filter: brightness(.97); }
-.tline-bar-label { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tline-bar-label { position: relative; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tline-bar-pct { position: relative; margin-left: auto; font-size: var(--text-2xs); color: var(--heading); font-variant-numeric: tabular-nums; flex: none; }
 .tline-ms { position: absolute; top: calc(50% - 12px); z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; transform: translate(-50%, -50%); border-radius: var(--r-sm); color: var(--muted); }
 .tline-ms svg { fill: var(--raised); stroke: currentColor; transition: transform var(--duration-base) var(--ease-out); }

@@ -31,7 +31,7 @@
 .board-card-top .avatar { align-self: flex-start; }
 .board-card-id { flex: none; }
 .board-card-sep { flex: none; color: var(--status); }
-.board-card-parent { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-card-parent { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .board-card-title { display: flex; align-items: center; gap: var(--space-1-5); line-height: 16px; min-width: 0; font-weight: var(--weight-medium); color: var(--heading); }
 .board-card-title > :last-child { text-align: left; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .board-card-title > .ico { flex: none; }
@@ -54,7 +54,7 @@
 .board-hidden-chip:hover { background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
 .board-hidden-chip:active { background: var(--pressed); }
 .board-hidden-chip > .ico { flex: none; }
-.board-hidden-label { flex: 1; min-width: 0; font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-hidden-label { flex: 1; min-width: 0; font-weight: var(--weight-medium); overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .board-hidden-count { color: var(--caption); font-weight: var(--weight-normal); font-variant-numeric: tabular-nums; }
 [data-input=key] .board-hidden-caret { transition: none; }
 .board-card { content-visibility: auto; contain-intrinsic-block-size: auto 97px; }
