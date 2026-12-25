@@ -119,10 +119,15 @@ export function faultOf(file, closing, { args = [], env = process.env } = {}) {
   return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
 }
 
+const GROUPS = ['service', 'build', 'sources']
+const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], rest: ['service', 'sources'] }
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
-  const { values } = parseArgs({ options: { home: { type: 'string' }, keep: { type: 'boolean' } } })
+  const { values } = parseArgs({ options: { home: { type: 'string' }, keep: { type: 'boolean' }, part: { type: 'string' } } })
+  if (values.part !== undefined && !Object.hasOwn(PARTS, values.part)) throw new Error(`There is no part ${values.part}. The parts are ${Object.keys(PARTS).join(', ')}.`)
+  const groups = values.part ? PARTS[values.part] : GROUPS
+  if (!groups.includes('service') && process.env.LEGAN_CHECK_SUDO !== '1') throw new Error(`The part ${values.part} has steps only with LEGAN_CHECK_SUDO=1.`)
   const work = mkdtempSync(join(tmpdir(), 'legan-install-check-'))
   const home = values.home ?? process.env.LEGAN_CHECK_HOME ?? join(work, 'home')
   mkdirSync(home, { recursive: true })
@@ -140,7 +145,10 @@ async function main() {
   const backend = await fakeBackend({ holdMs: 1000, me: { hub: true } })
   const env = { ...baseEnv(home), LEGAN_SERVER: backend.url, LEGAN_DOWNLOADS: files.url }
   const results = []
+  let [group] = GROUPS
   const step = async (name, body) => {
+    if (!GROUPS.includes(group)) throw new Error(`The step "${name}" is in the group ${group}. The groups are ${GROUPS.join(', ')}.`)
+    if (!groups.includes(group)) return
     const started = Date.now()
     console.log(`\n▶ ${name}`)
     await body()
@@ -163,7 +171,7 @@ async function main() {
     await eventually(() => readFileSync(join(legan, 'hub.log'), 'utf8').includes(`The hub moves to Legan runner ${version}.`), `the hub to move to ${version}`, 45000)
     await eventually(() => hubPid() && hubPid() !== before, 'the new hub', 45000)
   }
-  const login = process.env.LEGAN_CHECK_LOGIN
+  const login = groups.includes('service') && process.env.LEGAN_CHECK_LOGIN
   const onlyMachine = () => [...backend.machines.values()].filter(m => !m.revoked)
   let machineId
 
@@ -432,11 +440,16 @@ async function main() {
     }
 
     if (process.env.LEGAN_CHECK_SUDO === '1') {
-      await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
-        const tools = join(work, 'tools')
+      group = 'build'
+      const tools = join(work, 'tools')
+      const installPrograms = async () => {
+        if (existsSync(tools)) return
         const { fix = [] } = await sandboxState() ?? {}
         const setup = spawnSync('bash', ['-ec', [...(fix.length ? ['sudo apt-get update -q', ...fix] : []), 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3'].join('\n'), '-', tools], { encoding: 'utf8' })
         assert.equal(setup.status, 0, setup.stdout + setup.stderr)
+      }
+      await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
+        await installPrograms()
         const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex') }
         const faults = [
           faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox'], env }),
@@ -444,7 +457,9 @@ async function main() {
         ]
         assert.deepEqual(faults.filter(Boolean), [], 'a build could leave its folder, or could not work inside it')
       })
+      group = 'sources'
       await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
+        await installPrograms()
         const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
