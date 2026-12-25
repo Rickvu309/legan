@@ -429,6 +429,22 @@ EOF
   mv "$LEGAN_TMP/runner" "$dir"
 }
 
+legan_launcher() {
+  printf '#!/usr/bin/env bash\nexport LEGAN_HOME=%s\n' "$(legan_quote "$LEGAN_HOME")"
+  cat <<'LAUNCHER'
+case "${1:-}" in
+  uninstall)
+    script=$("$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" uninstaller </dev/null 2>/dev/null) || script=''
+    case "$script" in '#!'*'legan_main "$@"') exec bash -c "$script" legan --uninstall ;; esac
+    printf 'Legan needs its runner to remove itself, and the runner in %s does not answer. Nothing was removed. Run the install command from Legan (Router) again, then run this command again.\n' "$LEGAN_HOME" >&2
+    exit 1
+    ;;
+  restart) exec bash "$LEGAN_HOME/bin/legan-setup" --restart ;;
+esac
+exec "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" "$@"
+LAUNCHER
+}
+
 legan_write_launcher() {
   mkdir -p "$LEGAN_HOME/bin"
   {
@@ -438,15 +454,7 @@ legan_write_launcher() {
     declare -f
     printf 'legan_main "$@"\n'
   } >"$LEGAN_TMP/legan-setup"
-  {
-    printf '#!/usr/bin/env bash\n'
-    printf 'export LEGAN_HOME=%s\n' "$(legan_quote "$LEGAN_HOME")"
-    printf 'case "${1:-}" in\n'
-    printf '  uninstall) exec bash "$LEGAN_HOME/bin/legan-setup" --uninstall ;;\n'
-    printf '  restart) exec bash "$LEGAN_HOME/bin/legan-setup" --restart ;;\n'
-    printf 'esac\n'
-    printf 'exec "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" "$@"\n'
-  } >"$LEGAN_TMP/legan"
+  legan_launcher >"$LEGAN_TMP/legan"
   chmod 700 "$LEGAN_TMP/legan-setup" "$LEGAN_TMP/legan"
   mv -f "$LEGAN_TMP/legan-setup" "$LEGAN_HOME/bin/legan-setup"
   mv -f "$LEGAN_TMP/legan" "$LEGAN_HOME/bin/legan"
@@ -457,7 +465,7 @@ legan_names() {
   case "$1" in
     .) printf '%s' "^(command|runner\.lock(\.started)?|runner(-errors)?\.log|runner\.log\.1|downloads|disconnected|background\.pid|linger|proxy(-live)?\.json|proxy-check|hub\.log(\.1)?|((runner|runner-state|repos|hub-use)\.json|accounts\.(json|(shared-)?key|signed-in))$number)\$" ;;
     ./hub) printf '%s' "^(hub\.log(\.1)?|hub-use\.json$number)\$" ;;
-    bin) printf '%s' '^legan(-setup)?$' ;;
+    bin) printf '%s' "^legan(-setup|$number)\$" ;;
     runtime) printf '%s' "^node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
     runner) printf '%s' "^$version(\.part)?\$" ;;
     runner/files) printf '%s' '^(failures|current\.[0-9]+\.tmp)$' ;;
@@ -572,17 +580,22 @@ legan_prune() {
 }
 
 legan_resolve() {
-  local path="$1" rest='' at
-  while [ ! -d "$path" ]; do
-    case "$path" in
-      /*/*|*/*) rest="/${path##*/}$rest"; path="${path%/*}"; if [ -z "$path" ]; then path=/; fi ;;
-      *) rest="/$path$rest"; path=. ;;
+  local rest="$1" at=/ part next
+  case "$rest" in /*) ;; *) at=$(pwd -P) ;; esac
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    case "$rest" in */*) rest="${rest#*/}" ;; *) rest='' ;; esac
+    case "$part" in
+      ''|.) ;;
+      ..) at="${at%/*}"; at="${at:-/}" ;;
+      *)
+        next="${at%/}/$part"
+        at=$(CDPATH='' cd -- "$next" 2>/dev/null && pwd -P) || at="$next"
+        ;;
     esac
   done
-  at=$(CDPATH='' cd -- "$path" 2>/dev/null && pwd -P) || at="$path"
-  at="${at%/}$rest"
   if [ "$LEGAN_OS" = darwin ]; then at=$(printf '%s' "$at" | tr '[:upper:]' '[:lower:]'); fi
-  printf '%s' "${at:-/}"
+  printf '%s' "$at"
 }
 
 legan_holds() {
@@ -652,6 +665,21 @@ legan_own_place() {
   fi
 }
 
+legan_forget() {
+  local node="$LEGAN_HOME/node/bin/node" cli="$LEGAN_HOME/runner/current/cli.mjs" said='' told=no
+  if [ ! -f "$LEGAN_HOME/runner.json" ]; then return 0; fi
+  if [ -x "$node" ] && [ -f "$cli" ] && LEGAN_TMP=$(mktemp -d "$LEGAN_HOME/.setup.XXXXXX" 2>/dev/null) && (umask 077; cat "$LEGAN_HOME/runner.json" >"$LEGAN_TMP/runner.json") 2>/dev/null; then
+    if said=$(LEGAN_HOME="$LEGAN_TMP" "$node" "$cli" forget </dev/null 2>/dev/null); then told=yes; fi
+  fi
+  legan_cleanup
+  LEGAN_TMP=''
+  if [ -n "$said" ]; then legan_say "$said"; fi
+  case "$told$said" in
+    yes*|*'forget this computer'*) ;;
+    *) legan_say "Couldn't tell Legan to forget this computer. Remove it in Legan (Router)." ;;
+  esac
+}
+
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
   local hub=no sources=no linger=no file
@@ -672,9 +700,7 @@ legan_uninstall() {
     rm -f "$LEGAN_UNIT_FILE"
     systemctl --user daemon-reload </dev/null >/dev/null 2>&1 || true
   fi
-  if [ -x "$LEGAN_HOME/node/bin/node" ] && [ -f "$LEGAN_HOME/runner/current/cli.mjs" ] && [ -f "$LEGAN_HOME/runner.json" ]; then
-    LEGAN_HOME="$LEGAN_HOME" "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true
-  fi
+  legan_forget
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   if legan_own_link "$LEGAN_HOME/node" node/link; then rm -f "$LEGAN_HOME/node"; fi
   for file in runtime runner runner-runs sources proxy-sessions hub-sessions hub bin; do legan_drop_own "$file"; done

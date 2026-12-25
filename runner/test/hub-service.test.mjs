@@ -11,6 +11,7 @@ import { startOfLiving } from '../family.mjs'
 import { legan } from '../home.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
 import { hubStore, removeFiles } from '../hub-store.mjs'
+import { installer, withoutItsStart } from './installer.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { WITH_ME } from './hub-provider.mjs'
@@ -171,15 +172,16 @@ test('removing the hub from a linked folder takes its files there and keeps the 
 for (const system of ['linux', 'darwin']) {
   const name = 'a $c 100% <d> & e'
   const uninstall = (here, { folder = here.home.home, answers = 0, stop = 'legan_stop_hub', before = false } = {}) => {
-    const now = readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8')
-    const older = now.replace('(shared-)?', '')
+    const now = installer()
+    const older = now.replace('(shared-)?', '').replace('\n  legan_forget\n', '\n  "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true\n')
     assert.doesNotMatch(older, /shared-/)
-    const source = (before ? older : now).replace('@@NODE_CASES@@', '').replace(/legan_main "\$@"\s*$/, '')
+    const source = withoutItsStart(before ? older : now)
     const tools = mkdtempSync(join(here.dir, 'managers-'))
     const calls = join(tools, 'calls')
     writeFileSync(calls, '')
     const shown = join(tools, 'shown')
     writeFileSync(shown, here.shown())
+    writeFileSync(join(tools, 'loginctl'), '#!/bin/bash\nexit 1\n', { mode: 0o755 })
     for (const tool of ['systemctl', 'launchctl']) writeFileSync(join(tools, tool), `#!/bin/bash\ncase "$*" in *show-environment*) exit ${answers} ;; print*|*' show '*) [ -s '${shown}' ] || exit 1; cat '${shown}'; exit 0 ;; *bootout*|*' stop '*) : > '${shown}' ;; esac\necho "$*" >> '${calls}'\n`, { mode: 0o755 })
     const { status, stderr, stdout } = spawnSync('bash', ['-c', `${source}\nLEGAN_OS=${system}\nlegan_paths\n${stop}`], { encoding: 'utf8', env: { PATH: `${tools}:/usr/bin:/bin`, HOME: join(here.dir, 'person'), LEGAN_HOME: folder } })
     return { status, stderr, stdout, calls: readFileSync(calls, 'utf8') }
