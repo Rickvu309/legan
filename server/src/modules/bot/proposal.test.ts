@@ -185,6 +185,35 @@ for (const [what, statement] of [
   assert.equal(await c.handed(keys), null)
 })
 
+for (const [how, replies] of [['said right after it', false], ['that replies to it after a notice', true]] as const) test(`a “yes” ${how} takes a proposal along only while what it was made from can be read`, async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', false)
+  let changes = 0
+  const change = (data: object) => c.records.mutate(c.accountId, 'browser', [{ mutationId: `change-${++changes}`, op: 'patch', collection: 'issues', id: 'ISS-1', data }])
+  const agree = async () => {
+    if (replies) await c.notice(`notice-${c.platform.clock.now().getTime()}`)
+    c.at(1000)
+    const question = (await c.history()).findLast(entry => entry.kind === 'question')?.id ?? ''
+    return c.turn('Yes, do that', replies ? { repliesTo: question } : {})
+  }
+  const read = (one: Awaited<ReturnType<typeof c.turn>>) => one.use('read_work', { id: 'ISS-1' })
+
+  await c.propose(read)
+  const open = await agree()
+  assert.match(await open.start(), /goes with it\./)
+  await open.reply('All right.')
+  const keys = c.taken.flat()
+  assert.match((await c.handed(keys)) ?? '', /I would cut/)
+  await change({ importedPrivate: true })
+  await assert.rejects(c.handed(keys), /can’t be read now/)
+
+  await change({ importedPrivate: false })
+  await c.propose(read)
+  await change({ importedPrivate: true })
+  assert.match(await (await agree()).start(), /^Noted, but/)
+  assert.deepEqual(c.kept(), ['closed'])
+})
+
 test('a proposal stays behind when words of someone else joined the message it answers, also when that names own work', async t => {
   const c = await proposing(t)
   await c.write('Cut the memo.')

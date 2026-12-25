@@ -166,7 +166,7 @@ export const bot: Module<BotHandle> = {
       lookAtNotices: notices.look,
       begin: turns.begin,
       ended: turns.ended,
-      proposed,
+      proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount, isOn)
