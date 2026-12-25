@@ -75,11 +75,14 @@ test('files that hold keys and passwords stay out, at the top and in a folder, a
     'credentials', 'credentials.json', 'db-credentials.yml', 'service-account.json', 'service_account_prod.json', 'client_secret_1234.json', 'secrets.yml', 'secrets.json', 'secrets.prod.yaml', 'app-secrets.toml', 'secrets.yml.old', 'passwords.txt', 'auth.json', 'auth.json~',
     '.htpasswd', '.dockercfg', '.dockerconfigjson', '_netrc', '.npmrc.bak', '.netrc.old', '.secrets/a',
     'terraform.tfstate', 'terraform.tfstate.backup', 'terraform.tfstate.1700000000.backup', 'prod.tfvars', 'prod.auto.tfvars', 'prod.tfvars.json', 'kubeconfig', 'kubeconfig.yaml', 'prod.kubeconfig', 'kubeconfig-prod', '.config/gh/hosts.yml', '.config/gcloud/a',
+    'serviceAccountKey.json', 'shop-firebase-adminsdk-x1y2z-0a1b2c3d4e.json', '.dev.vars', '.dev.vars.production', 'password.txt', 'dbPassword.txt', 'vault-password.txt', '.password', '.secret', '.vault_pass',
+    'clientSecret.json', 'awsCredentials.json', 'privatekey.json', 'privateKey.json', 'private-key.txt', 'rootkey.csv', 'an_accessKeys.csv', 'key.properties', 'secring.gpg', '.mylogin.cnf', 'pgpass.conf', '.envrc.local', 'serviceAccountKey.json.bak',
   ]
   const kept = [
     '.env.example', '.env.sample', '.env.template', '.env.dist', '.env.local.example', 'example.env', 'terraform.tfvars.example', 'secrets.example.yml', 'credentials.json.example',
     'Library/a.cs', '.config/a.json', '.cargo/config.toml', 'id_rsa.pub', 'id_ed25519_sk.pub', 'keys.js', 'monkey', 'monkey.txt', 'environment.md', 'env.d.ts',
     'docs/secrets.md', 'docs/credentials.mdx', 'auth.ts', 'auth.config.json', 'secrets.ts', 'secret-store.go', 'credentials.test.ts', 'kubeconfig.go', 'kubeconfig_test.go', 'reset-password.json', 'tokens.json', 'package.json', 'main.tf', 'notes.old', 'keystore/a.md', 'secrets/a.md',
+    'keyboard.json', 'keys.json', 'key.json', 'passwordless.md', 'password.ts', 'resetPassword.json', 'token.ts', 'pubring.gpg', 'my.properties', 'firebase.json', 'secretary.json', 'dev.vars.md', '.dev.vars.example', 'serviceAccount.example.json', 'clientSecretExample.json', 'accessKeys.ts',
   ]
   const both = names => [...names, ...names.map(name => `deep/er/${name}`)]
   b.push(Object.fromEntries([...both(secret), ...both(kept)].map(name => [name, 'x\n'])))
