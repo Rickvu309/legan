@@ -167,6 +167,22 @@ for (const router of [true, false]) {
   })
 }
 
+for (const router of [true, false]) test(`${router ? 'router on' : 'ROUTER=off'}: a build through a hub that needs a newer Legan for its online check says why it waits, and other work goes on`, async () => {
+  const s = await hubBench({ router, laptop: SIGNED_IN })
+  await s.join()
+  const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
+  const beat = async (version: string) => (await s.poll(s.laptop, SIGNED_IN.accounts, [], SIGNED_IN.agents, { version, repos, hub: { rev: null, state: null } })).flatMap(command => (command.type === 'run' ? [command.run.id] : []))
+  await beat(HUB_JOBS_FROM)
+  assert.equal((await s.request('PUT', `/api/machines/${s.laptop.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 1 } })).status, 200)
+  const build = await s.start({
+    sessionId: 'wo-1', prompt: 'Build it.', machineId: s.laptop.machineId, ...(router && { pick: { source: s.HUB, machine: s.laptop.machineId } }),
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: s.HUB, proxy: null } as WorkSpec,
+  })
+  const other = await s.start({ sessionId: 'other', machineId: s.laptop.machineId })
+  assert.deepEqual(await beat('0.2.67'), [other.id])
+  assert.deepEqual(await s.why(build.id), ['queued', 'chosen_not_ready', 'Legan on “Laptop” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.'])
+})
+
 for (const router of [true, false]) {
   const name = router ? 'router on' : 'ROUTER=off'
 
