@@ -2,7 +2,7 @@ import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
 import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
-import { ASKED, DERIVED, FOLDS, MIRRORS, STRICT, SYNCED } from './keys.ts'
+import { ASKED, DERIVED, FOLDS, MIRRORS, ORDER, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
@@ -1420,7 +1420,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return cursor
     },
     pendingCount: () => pending.length,
-    waiting: () => pending.filter(e => !e.quiet || e.again).flatMap(({ m, rk }) => waitingAs(m.collection, m.id, m.data, server.get(rk)?.data ?? null)),
+    waiting: () => pending.filter(e => !e.quiet || e.again).flatMap(e => {
+      const did = e.list && stillDone(e, e.list)
+      return did ? waitingAs(e.m.collection, e.m.id, { value: did.added }, { value: did.changed }, did.gone) : waitingAs(e.m.collection, e.m.id, e.m.data, server.get(e.rk)?.data ?? null)
+    }),
+    endsWithPage: (): boolean => pending.some(e => (!e.quiet || e.again) && e.m.collection !== ORDER) && !keeper?.keepsAll(),
     get unreachable() {
       return unreachable
     },

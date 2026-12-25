@@ -855,7 +855,8 @@ const WAITS: Record<string, [(list: Row[]) => Row[], Record<string, unknown>[]]>
   'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'activity' }]],
   'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'activity' }]],
   'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'activity' }]],
-  'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'activity' }]],
+  'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'deletedComments' }]],
+  'a saved comment deleted and a new one': [list => [...list.filter(row => row.id !== 'act-me1'), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'deletedComments' }]],
   'a new comment': [list => [...list, lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
   'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'activity' }]],
 }

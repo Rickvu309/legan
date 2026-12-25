@@ -2453,3 +2453,48 @@ test('undoing the delete of a comment that waits keeps it over a reload', async 
   await turn(40)
   assert.deepEqual([saidOn(server, 'ISS-1'), page.client.pendingCount()], [['one'], 0])
 })
+
+const mineSays = (page: Page, id: string, text: string) => page.store.update({ activity: { ...page.state().activity, 'ISS-1': [...(page.state().activity['ISS-1'] ?? []), { id, kind: 'comment', who: 'me', text }] } })
+
+test('what waits names a deleted comment, a written one, and only what is still to be done', async () => {
+  const server = seeded()
+  server.mutate([{ mutationId: 'zero', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: [{ id: 'zero', kind: 'comment', text: 'zero' }] } }])
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  const waits = () => page.client.waiting().map(({ collection, id }) => `${collection} ${id}`)
+  page.net.hold = true
+  write(page, unwritten)
+  await turn(3)
+  assert.deepEqual(waits(), ['deletedComments ISS-1'])
+  page.close()
+  page = await openPage(server, browser, { hold: true })
+  assert.deepEqual(waits(), ['deletedComments ISS-1'])
+  mineSays(page, 'c1', 'mine')
+  await turn(3)
+  assert.deepEqual(waits(), ['deletedComments ISS-1', 'comments ISS-1'])
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual(waits(), [])
+})
+
+for (const [what, make, ends] of [
+  ['a comment', p => mineSays(p, 'c1', 'mine'), false],
+  ['a deleted comment', p => write(p, unwritten), false],
+  ['a title', p => p.change('issues', 'ISS-1', { title: 'New' }), false],
+  ['a new item', p => p.add('issues', { id: 'ISS-2', title: 'Made', status: 'backlog' }), false],
+  ['an edit of a comment', p => write(p, onZero(one => ({ ...one, text: 'edited' }))), true],
+  ['a comment and an edit of another', p => { mineSays(p, 'c1', 'mine'); write(p, onZero(one => ({ ...one, text: 'edited' }))) }, true],
+  ['a deleted item', p => p.drop('projects', 'p-1'), true],
+  ['a comment on a device without room', (p, b) => { b.full.at = 10; mineSays(p, 'c1', 'mine') }, true],
+] as [string, (page: Page, browser: Browser) => void, boolean][]) test(`${what} that waits ${ends ? 'lasts only as long as its page' : 'is kept on the device'}, and the page knows it`, async () => {
+  const server = withZero()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  assert.equal(page.client.endsWithPage(), false)
+  page.net.hold = true
+  make(page, browser)
+  await turn(3)
+  const said = [page.client.pendingCount() > 0, page.client.endsWithPage()]
+  page.crash()
+  assert.deepEqual(said, [true, ends])
+})
