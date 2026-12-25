@@ -280,6 +280,59 @@ export const OutdatedTestCase: Story = story('A test case for a criterion that c
   await expect(await waiting.findByText('2 suggestions')).toBeVisible()
 })
 
+const LONG_BODY: Block[] = [
+  { id: 'where', type: 'h', level: 2, text: 'Where it goes' },
+  ...Array.from({ length: 10 }, (_, i) => para(`where-${i}`, `Step ${i + 1} reads the open invoices in src/reminders/job.ts, leaves out the ones that are paid, and writes one line for each client who still has to pay.`)),
+  { id: 'how', type: 'h', level: 2, text: 'How it is checked' },
+  ...Array.from({ length: 6 }, (_, i) => para(`how-${i}`, `Check ${i + 1} runs the job twice on the same day and finds one reminder for each invoice.`)),
+]
+const CRITERIA = Array.from({ length: 6 }, (_, i) => ({ id: `crt-long-${i}`, text: `Rule ${i + 1}: an invoice that is due in three days gets one reminder, also when the job runs again.` }))
+const HEADS = { blueprint: ['Files it names', 'Answers'], requirement: ['Acceptance criteria'], workOrder: ['Acceptance criteria', 'Out of scope', 'Cut from'] }
+const longRecord = (kind: FactorySuggestion['kind'], more: Partial<NonNullable<FactorySuggestion['record']>>) => (): FactorySuggestion[] => [suggestion('sug-long', {
+  kind, record: { title: 'Send the reminders', body: LONG_BODY, criteria: [], outOfScope: '', blockedBy: [], ...more },
+  ...(kind === 'blueprint' && { read: { repository: 'github.com/kestrel/portal', commit: '4f2c9a1'.padEnd(40, '0'), files: [{ path: 'src/reminders/job.ts', mark: 'there' }] } }),
+})]
+
+const readsInOrder = async (doc: Document, heads: string[]) => {
+  const body = await waitFor(() => {
+    const found = doc.querySelector<HTMLElement>('.fac-sug-new')
+    if (!found?.textContent.includes('Check 6 runs the job twice')) throw new Error('The new record is not open yet.')
+    return found
+  })
+  const parts = [...body.children]
+  await expect([...body.querySelectorAll(':scope > section > h3')].map(head => head.textContent)).toEqual(heads)
+  for (const [i, part] of parts.slice(1).entries()) {
+    await expect(wordsOf(parts[i]!).bottom, `“${part.textContent.slice(0, 20)}” starts below what comes before it`).toBeLessThanOrEqual(part.getBoundingClientRect().top)
+  }
+  await expect(body.scrollHeight, 'the text is longer than the dialog').toBeGreaterThan(body.clientHeight)
+  await expect(body.scrollWidth, 'nothing is cut').toBeLessThanOrEqual(body.clientWidth)
+  body.scrollTop = body.scrollHeight
+  await expect(wordsOf(parts.at(-1)!).bottom, 'the end can be read').toBeLessThanOrEqual(body.getBoundingClientRect().bottom)
+}
+
+const longStory = (name: string, kind: FactorySuggestion['kind'], more: Partial<NonNullable<FactorySuggestion['record']>>, heads: string[]): Story =>
+  story(name, { activities: [...WORKED, ended({ body: 'I suggested a new record.' })], suggestions: longRecord(kind, more) }, async () => {
+    await userEvent.click((await box()).getByRole('button', { name: /^Send the reminders New/ }))
+    await screen.findByRole('dialog', { name: /: Send the reminders$/ })
+    await readsInOrder(document, heads)
+  })
+
+export const LongBlueprint: Story = longStory('A new blueprint longer than the dialog scrolls, and no part covers another', 'blueprint', { requirements: ['rqm-1'] }, HEADS.blueprint)
+export const LongRequirement: Story = longStory('A new requirement longer than the dialog scrolls, and no part covers another', 'requirement', { criteria: CRITERIA }, HEADS.requirement)
+export const LongWorkOrder: Story = longStory('A new work order longer than the dialog scrolls, and no part covers another', 'workOrder', { criteria: CRITERIA, outOfScope: 'The email template.', blueprint: 'bpr-1' }, HEADS.workOrder)
+
+const longAt390 = (id: string, title: string, heads: string[]): Story => ({
+  ...inFrame(id, 390, `${title} at 390 px`),
+  name: `${title} longer than the dialog scrolls at 390 px`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, id, found => found.querySelector('.fac-sug-new'))
+    await readsInOrder(doc, heads)
+  },
+})
+export const LongBlueprintAt390: Story = longAt390('pages-factory-agent--long-blueprint', 'A new blueprint', HEADS.blueprint)
+export const LongRequirementAt390: Story = longAt390('pages-factory-agent--long-requirement', 'A new requirement', HEADS.requirement)
+export const LongWorkOrderAt390: Story = longAt390('pages-factory-agent--long-work-order', 'A new work order', HEADS.workOrder)
+
 export const ChangedWhileReading: Story = story('A new record that changed while you read it is not created', { activities: [...WORKED, ended({ body: 'I cut the blueprint into three work orders.' })], suggestions: orders }, async () => {
   const waiting = await box()
   const count = getState().workOrders!.length
