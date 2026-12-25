@@ -72,7 +72,7 @@ export function createPresses(factory: Factory): Lane {
     const press: CheckPress = { ...attempt.press, state, reason, error: reason === 'checks_changed' ? changedSince(attempt) : error, ...(unwanted && state === 'done' && { state: 'failed', ...TOO_LATE }) }
     const evidence = press.state === 'done' && attempt.evidence && run.checked ? withResults(attempt.evidence, run.checked, press.at) : attempt.evidence
     await orders.record(tx, accountId, { attempt: { ...attempt, press, evidence } })
-    return false
+    return unwanted && state === 'running'
   }
 
   return {

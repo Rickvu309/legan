@@ -7,7 +7,7 @@ import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
-import { checksBlock, hubTargetFor, targetFor, workTargets } from './availability.ts'
+import { checksBlock, holdsBuild, hubTargetFor, targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
@@ -25,7 +25,7 @@ import { accountsKey } from './sources.ts'
 import { CHECK, createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
-export { isHubKey, LATEST_RUNNER_VERSION, modelName }
+export { holdsBuild, isHubKey, LATEST_RUNNER_VERSION, modelName }
 
 export type RunSpec = {
   id: RunId
