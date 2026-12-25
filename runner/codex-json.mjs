@@ -1,11 +1,12 @@
-import { short, taskPaths } from './stream-json.mjs'
+import { redact } from './redact.mjs'
+import { taskPaths } from './stream-json.mjs'
 
 export const SANDBOX_ERROR = 'Codex couldn’t write files because its sandbox isn’t available on this computer.'
 export const SANDBOX_OUTPUT = /\bbwrap\b|bubblewrap|landlock|seccomp/i
 const ACTIONS = { add: 'Created', update: 'Edited', delete: 'Deleted' }
 
-export function createCodexParser({ cwd }) {
-  const { clean, file } = taskPaths(cwd)
+export function createCodexParser({ cwd, secrets = [] }) {
+  const { clean, file, short } = taskPaths(cwd, secrets)
   const writes = { ok: 0, failed: 0 }
   let blocked = false
   let reply = ''
@@ -19,7 +20,7 @@ export function createCodexParser({ cwd }) {
         return [`Changed ${changes.length} files`, changes.map(c => file(c.path)).join(', ')]
       }
       case 'web_search': {
-        const query = item.query || item.action?.query || ''
+        const query = redact(item.query || item.action?.query || '', secrets)
         const words = query.replace(/\bsite:\S+/g, '').replace(/\s+/g, ' ').trim()
         const sites = [...query.matchAll(/\bsite:(\S+)/g)].map(m => m[1]).join(', ')
         return [words ? `Searched the web for “${short(words)}”` : 'Searched the web', sites]

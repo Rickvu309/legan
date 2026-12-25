@@ -220,6 +220,7 @@ const UNREAD_GIVE_UP_MS = 10 * 60_000
 const MATERIAL_NOT_READ = { reason: 'material_not_read', error: 'Legan couldn’t read what you agreed to, so this did not start. Send it again.' }
 const CONFIRM_MS = 1000
 const RUNS_WHEN_SHORT = 20
+const STORED_BYTES = 900_000
 const REPAIR_FROM_BYTES = 20_000
 const UNHEARD_WAIT_MS = 1000
 const ORIGIN = 'server:runs'
@@ -646,7 +647,7 @@ async function readEvents(tx: Queryable, runId: RunId, after: number, limit = 10
 const OWN_DEFAULT = 'default'
 
 function sentModel(row: RunRow, agents: readonly ComputerAgent[]): string | null {
-  if (row.agent !== 'codex' || row.model === null) return row.model
+  if (row.agent !== 'codex' || row.model === null || usesOwn(row)) return row.model
   return agents.find(a => a.id === row.agent)?.models?.includes(row.model) ? row.model : null
 }
 
@@ -725,7 +726,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     case 'started': {
       const sessionId = str(event['sessionId'], 64)
       if (sessionId && AGENT_SESSION.test(sessionId)) row.agent_session_id = sessionId
-      row.agent_model = str(event['model'], 64) ?? row.agent_model
+      row.agent_model = str(event['model'], 100) ?? row.agent_model
       return { ended: false, significant: true }
     }
     case 'done': {
@@ -888,6 +889,7 @@ export type Store = {
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
+  givenTo(accountId: AccountId, runId: RunId): Promise<string[]>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -943,6 +945,17 @@ async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId
   }
   return [...found.values()].slice(0, MOVED_FILES)
 }
+
+type SessionRow = { activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }
+
+export async function storedSession(tx: Tx, accountId: AccountId, sessionId: string): Promise<Partial<AgentSession>> {
+  const { rows: [row] } = await tx.query<SessionRow>('select activities, runs, plan, agent_session_id from runs_sessions where account_id = $1 and session_id = $2', [accountId, sessionId])
+  if (!row) return {}
+  const whole = { activities: fitSession(row.activities), runs: row.runs, plan: row.plan }
+  return { ...(Buffer.byteLength(JSON.stringify(whole)) > STORED_BYTES ? inShort(row.activities, row.runs) : whole), sessionId: row.agent_session_id }
+}
+
+const inShort = (activities: readonly Activity[], runs: readonly SessionRun[]) => ({ activities: fitSession(activities, SESSION_BYTES / 10), runs: runs.slice(-RUNS_WHEN_SHORT), plan: null })
 
 async function sessionHadFiles(q: Queryable, accountId: AccountId, sessionId: string): Promise<boolean> {
   const { rowCount } = await q.query(
@@ -1127,7 +1140,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function showSession(tx: Tx, row: RunRow, rev: number) {
     const folded = shownFold(await foldedRun(tx, row), row.state, iso(row.ended_at), await lostContact(row))
-    const { rows } = await tx.query<{ activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }>(
+    const { rows } = await tx.query<SessionRow>(
       'select activities, runs, plan, agent_session_id from runs_sessions where account_id = $1 and session_id = $2 for update',
       [row.account_id, row.session_id],
     )
@@ -1151,7 +1164,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return result.reason
     }
     const refused = await write(`runs:${row.id}:s${rev}`, { activities: fitSession(activities), runs, plan })
-    if (refused === 'too_large') await write(`runs:${row.id}:s${rev}:short`, { activities: fitSession(activities, SESSION_BYTES / 10), runs: runs.slice(-RUNS_WHEN_SHORT), plan: null })
+    if (refused === 'too_large') await write(`runs:${row.id}:s${rev}:short`, inShort(activities, runs))
   }
 
   async function show(tx: Tx, row: RunRow, session: boolean) {
@@ -1367,6 +1380,20 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const project = projectId ? await records.get(accountId, 'projects', projectId) : null
     const { projectFiles } = readContext(project ? [project] : [], { issueId: null, documentId: null, projectId, sourceIds: [] })
     return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles, held })).outside
+  }
+
+  async function givenTo(accountId: AccountId, runId: RunId): Promise<string[]> {
+    const { rows } = await db.query<{ id: string }>(
+      `select distinct given.id from runs_runs as asked
+       join runs_runs as run on run.account_id = asked.account_id and run.session_id = asked.session_id and run.n <= asked.n
+       cross join lateral (
+         select run.issue_id as id union all select run.document_id union all select jsonb_array_elements_text(run.sources)
+         union all select input ->> 'document' from jsonb_array_elements(run.inputs) as input
+       ) as given
+       where asked.account_id = $1 and asked.id = $2 and given.id is not null`,
+      [accountId, runId],
+    )
+    return rows.map(({ id }) => id)
   }
 
   async function anyPrivate(accountId: AccountId, ids: readonly (string | null)[]): Promise<boolean> {
@@ -2444,6 +2471,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return row ? view(row) : null
     },
     wroteOutside,
+    givenTo,
     holdRunning,
     unfinished,
     stop,

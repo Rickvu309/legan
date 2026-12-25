@@ -211,8 +211,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function isPrivate(accountId: AccountId, workItemId: string): Promise<boolean> {
-    const issue = (await records.get(accountId, 'issues', workItemId))?.data
-    return !!issue && !records.leganMayRead(issue)
+    return (await records.closedIssues(accountId, [workItemId])).has(workItemId)
   }
 
   async function opener({ accountId, repliesByMessage }: { accountId: AccountId; repliesByMessage: boolean }, workItemId: string): Promise<string> {
@@ -241,10 +240,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (!rows[0] && isStep(run.requestId)) return
     const workItemId = rows[0]?.work_item_id ?? (run.factory ? null : run.issueId)
     if (!workItemId) return
-    const left = await steps.waiting(accountId, workItemId)
+    const { messages, starting } = await steps.waiting(accountId, workItemId)
     const starts = run.state !== 'waiting_input'
-    const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : left
-    if (left && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
+    const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : starting
+    if (messages && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const to = await threads(accountId, workItemId, asking)
     if (!to.length) return

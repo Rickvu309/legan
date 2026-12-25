@@ -1,14 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { buildSignInProblem } from './accounts.mjs'
-import { AGENTS, buildArgs, buildEnv, buildProblem, quiet } from './agents.mjs'
+import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 
-const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
 const PROFILE = [
   '-c', 'default_permissions="legan_proxy"',
   '-c', 'permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",":workspace_roots"={"."="write"}}',
@@ -17,13 +16,9 @@ const PROFILE = [
 
 export const validModel = model => model === null || (typeof model === 'string' && MODEL.test(model))
 
-const ARGS = {
-  claude: model => buildArgs({ agent: 'claude', model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)'] }),
-  codex: model => [
-    'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...PROFILE,
-    '-c', 'approval_policy="never"', '-c', 'shell_environment_policy.inherit="core"', '-c', 'model_reasoning_summary="detailed"', ...(model ? ['-m', model] : []), '-',
-  ],
-}
+export const lentArgs = ({ agent, model, folder }) => agent === 'codex'
+  ? codexBuild({ model, folder, profile: PROFILE, own: ['shell_environment_policy.inherit="core"'] })
+  : buildArgs({ agent, model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)'] })
 
 const unsafe = message => new ProxyFailure('sandbox_unavailable', message)
 
@@ -52,11 +47,12 @@ const HOLDS = { claude: claudeHolds, codex: codexHolds }
 
 export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, onKept }) {
   await HOLDS[agent](commands[agent], { home, work, signIn })
+  const folder = await realpath(work)
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)
   const found = resolveCommand(commands[agent])
   if (!found) throw missing()
-  const kept = keep({ file: found.file, args: [...found.prefix, ...ARGS[agent](model)], cwd: work, env: buildEnv(agent), stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
+  const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder })], cwd: work, env: buildEnv(agent), stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
   const { child, stop } = kept
   child.stdin.end(prompt)
   const exited = kept.ended.then(({ code, signal, error }) => {

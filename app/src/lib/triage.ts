@@ -38,6 +38,7 @@ type IntakeState = {
   session: Pick<Session, 'me'>
   people: readonly Pick<Person, 'id' | 'email'>[]
   retiredIssues?: readonly string[] | undefined
+  issueNumbers?: Readonly<Record<string, number>> | undefined
 }
 
 type Intake<M extends Message> = {

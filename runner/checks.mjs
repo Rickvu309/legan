@@ -1,5 +1,7 @@
 import { writeFileSync } from 'node:fs'
+import { StringDecoder } from 'node:string_decoder'
 import { drained, keep } from './launch.mjs'
+import { hiding } from './redact.mjs'
 
 const HEAD_BYTES = 256 * 1024
 const TAIL_BYTES = 768 * 1024
@@ -9,27 +11,34 @@ const SANDBOX_SAID = /^(?:bwrap|sandbox-exec): /m
 
 const CLOSED = 'A command this check needs was not found where a build can look. If an install puts it there, as npm ci does, add the repository again with --install "<command>". If it is installed on this computer, open its folder to builds with --tools <folder>.'
 
-function record() {
+function record(secrets) {
+  const letters = new StringDecoder('utf8')
   const head = []
   let tail = []
   let headBytes = 0
   let tailBytes = 0
   let cut = 0
+  const hider = hiding(letters, secrets)
+  const keep = text => {
+    const chunk = Buffer.from(text)
+    if (headBytes < HEAD_BYTES) {
+      head.push(chunk)
+      headBytes += chunk.length
+      return
+    }
+    tail.push(chunk)
+    tailBytes += chunk.length
+    while (tailBytes - tail[0].length >= TAIL_BYTES) {
+      tailBytes -= tail[0].length
+      cut += tail.shift().length
+    }
+  }
   return {
-    add(chunk) {
-      if (headBytes < HEAD_BYTES) {
-        head.push(chunk)
-        headBytes += chunk.length
-        return
-      }
-      tail.push(chunk)
-      tailBytes += chunk.length
-      while (tailBytes - tail[0].length >= TAIL_BYTES) {
-        tailBytes -= tail[0].length
-        cut += tail.shift().length
-      }
+    add: chunk => keep(hider.push(letters.write(chunk))),
+    text() {
+      keep(hider.push(letters.end()) + hider.end())
+      return [Buffer.concat(head), ...(cut ? [Buffer.from(`\n[${cut} bytes left out here]\n`)] : []), Buffer.concat(tail)].map(String).join('')
     },
-    text: () => [Buffer.concat(head), ...(cut ? [Buffer.from(`\n[${cut} bytes left out here]\n`)] : []), Buffer.concat(tail)].map(String).join(''),
   }
 }
 
@@ -57,11 +66,11 @@ export async function capture(command, limits) {
     })
   })
   const [stdout, stderr] = Object.values(said).map(chunks => String(Buffer.concat(chunks)))
-  return { ok: code === 0 && !left && !timedOut && size <= MOST_BYTES, timedOut, stdout, stderr: error ?? (left ? 'Something it started could not be ended.' : stderr) }
+  return { ok: code === 0 && !left && !timedOut && size <= MOST_BYTES, timedOut, stdout, stderr: error ?? (left ? 'Something it started could not be ended.' : size > MOST_BYTES ? '' : stderr) }
 }
 
-export async function runCheck(command, { log, timeout, signal, clean, onKept }) {
-  const output = record()
+export async function runCheck(command, { log, timeout, signal, clean, secrets = [], onKept }) {
+  const output = record(secrets)
   const { code, ms, left, error, timedOut } = await ran(command, { timeout, signal, onKept }, ({ child }) => {
     child.stdout.on('data', output.add)
     child.stderr.on('data', output.add)

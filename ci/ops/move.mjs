@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { smoke, smokeLine } from '../smoke.mjs'
-import { MOVE, VALUES, hostOf, isNextSettled, isSettled, moveLine, nextLine, readApps, settleMove, siteCanMove, siteCanSplit, unknownLine } from './release/address.mjs'
+import { MOVE, VALUES, hostOf, isNextSettled, isSettled, knowsCommit, moveLine, nextLine, readApps, settleMove, siteCanMove, siteCanSplit, unknownLine } from './release/address.mjs'
+import { backendDeployments, withDeployed } from './release/history.mjs'
 import { NEXT_VALUES, moveNext } from './release/next.mjs'
 import { DEFAULT_SITE, MINUTE, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { SETTLE } from './release/settle.mjs'
@@ -63,11 +64,12 @@ export async function run(argv, io) {
   } catch {
     io.out('note    git fetch failed, so this uses the commits this checkout already has')
   }
-  const live = await readLive(siteUrl)
+  let live = await readLive(siteUrl)
+  if (![live.site.commit, live.backend.commit].some(commit => knowsCommit(root, commit))) live = withDeployed(live, await backendDeployments({ root, env: io.env }))
   if (isNext) return moveNext({ io, root, siteUrl, config, live, want, dryRun: values['dry-run'] === true, waitMs, answers, gapMs })
   if (!want) return show({ io, root, siteUrl, config, live })
 
-  const { known, problem, apps, move: { state, detail } } = await readApps({ root, site: siteUrl, live })
+  const { known, problem, why, apps, move: { state, detail } } = await readApps({ root, site: siteUrl, live })
   if (!known) io.out(unknownLine(problem))
   if (apps.length) io.out(`note    ${moveLine({ state, detail })}`)
   const refusals = []
@@ -78,7 +80,7 @@ export async function run(argv, io) {
   if (begun === null) refusals.push(`Wrangler did not list the secrets, so whether a split has begun is unknown, and without that nothing shows that going back to on is safe`)
   if (begun) io.out(`note    a split has begun, so this goes back to on without checking the addresses first`)
   if (want === 'split' || (want === 'on' && !undoes && begun === false && !(unread && signed))) {
-    if (!known) refusals.push(problem)
+    if (!known) refusals.push(why)
     else if (!apps.length) refusals.push(`the live site ${live.site.commit.slice(0, 7)} has no address for an app: deploy the site first`)
     else if (!siteCanMove(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know ${MOVE}: deploy the site first`)
     else if (want === 'split' && !siteCanSplit(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know the split: deploy the site first`)

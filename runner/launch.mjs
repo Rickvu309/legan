@@ -64,6 +64,16 @@ export function launch(command, args, options = {}) {
   return { child, identity: resolved.identity }
 }
 
+export function endTree(child, graceMs, signal = 'SIGTERM') {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return
+  if (WINDOWS) {
+    killTree(child.pid)
+    return
+  }
+  child.kill(signal)
+  setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, graceMs).unref()
+}
+
 export function killTree(pid) {
   return new Promise(ok => {
     const taskkill = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })

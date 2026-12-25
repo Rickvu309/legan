@@ -167,7 +167,7 @@ test('Telegram: only plain typed text is the person’s own', () => {
   assert.equal(origin({ caption: 'Hello', document: file }), 'outside')
 })
 
-test('a message with no item goes out on both channels, and a reply to it is not lost', async t => {
+test('a message with no item goes out on both channels: a reply on Telegram starts work, one by mail only gets told how to', async t => {
   const { s, accountId, history } = await person(t)
   await onTelegram(s, accountId)
   const say = async (channel: string, address: unknown) => {
@@ -189,7 +189,9 @@ test('a message with no item goes out on both channels, and a reply to it is not
   const telegram = entries.find(e => e.text === 'A reply on Telegram')
   const mail = entries.find(e => e.author === 'person' && e.channel === 'email')
   assert.deepEqual([telegram?.belongsTo, telegram?.itemId], [id(e => e.text === 'Hello on telegram'), 'ISS-1'])
-  assert.deepEqual([mail?.belongsTo, mail?.itemId], [id(e => e.author === 'legan' && e.channel === 'email' && e.itemId === null), 'ISS-2'])
+  assert.deepEqual([mail?.belongsTo, mail?.itemId], [id(e => e.author === 'legan' && e.channel === 'email' && e.itemId === null), null])
+  assert.deepEqual((await s.records.list(accountId, 'issues')).map(issue => issue.id), ['ISS-1'])
+  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /so I started nothing\. To start work, send a new mail to task@in\.legan\.app/)
 })
 
 test('a message finished with no item is finished, once', async t => {

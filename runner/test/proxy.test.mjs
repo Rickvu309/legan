@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect as dial, createServer as tcp } from 'node:net'
 import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { windowsUsed } from '../limits.mjs'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { bootOf, startOf } from '../family.mjs'
 import { createProxyHost, proxiedAgent, proxyCommand } from '../proxy.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { isTree, packTree, patchInto } from '../proxy-tree.mjs'
+import { isTree, packTree, patchInto, receiveTree } from '../proxy-tree.mjs'
 import { LIMITS, TIMES, createWire } from '../proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailscale.mjs'
 import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow } from './fake-agents.mjs'
@@ -25,7 +26,10 @@ after(() => rmSync(settingsDir, { recursive: true, force: true }))
 const POSIX = { skip: process.platform === 'win32' }
 const GRANT = `lgg_${'a'.repeat(43)}`
 const PROOF = 'p'.repeat(43)
-const quick = { ...TIMES, pingMs: 60, idleMs: 600, beatMs: 40, unheardMs: 300, connectMs: 1500 }
+const STORED = 'QZ'.repeat(12)
+const POSITIONS = Array.from({ length: STORED.length + 1 }, (_, at) => at)
+const clear = text => assert.doesNotMatch(text, /[QZ]/)
+const quick = { ...TIMES, pingMs: 60, beatMs: 40, unheardMs: 300, connectMs: 1500 }
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
 
 const AGENT = `const fs = require('node:fs')
@@ -52,6 +56,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   if (prompt.includes('[flood]')) for (let i = 0; i < 4000; i++) out({ i, pad: 'x'.repeat(4000) })
   if (prompt.includes('[refused]')) return out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401' })
   if (prompt.includes('[good]')) return out({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' })
+  if (prompt.includes('[left]')) return out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4 } })
   if (prompt.includes('[same]')) return
   fs.writeFileSync('src/new.txt', 'made\\n')
   fs.appendFileSync('a.txt', 'more\\n')
@@ -155,6 +160,7 @@ test('the account computer chooses the command line, and only a model name comes
   const { args } = seen[0]
   assert.equal(args[args.indexOf('--tools') + 1].includes('Bash'), false)
   assert.equal(args.includes('--allowedTools'), false)
+  assert.equal(args[args.indexOf('--setting-sources') + 1], '')
   const { permissions } = JSON.parse(args[args.indexOf('--settings') + 1])
   assert.equal(permissions.blockReadsOutsideWorkingDirectories, true)
   assert.equal(permissions.blockWritesOutsideWorkingDirectories, true)
@@ -175,6 +181,13 @@ test('the account computer learns how its own sign-in fared', POSIX, async t => 
   await run('[good]')
   await run('[same]')
   assert.deepEqual(ended, [['claude', 'Failed to authenticate. API Error: 401'], ['claude', null]])
+})
+
+test('the account computer learns what is left of its plan from a build that borrowed it', POSIX, async t => {
+  const heard = []
+  const { run } = await setup(t, { host: { hears: agent => { heard.push([agent, 'begins']); return reading => heard.push([agent, windowsUsed(reading)]) } } })
+  await run('[left]')
+  assert.deepEqual(heard, [['claude', 'begins'], ['claude', [{ window: 'five_hour', used: 40, resetsAt: null }]]])
 })
 
 const CODEX = `const fs = require('node:fs')
@@ -280,7 +293,8 @@ test('stopping on the build computer ends the agent on the other one', POSIX, as
 
 test('a connection that goes silent, with no close, ends both sides', POSIX, async t => {
   let frozen = false
-  const { run, seen, host } = await setup(t)
+  const times = { ...quick, idleMs: 2000 }
+  const { run, seen, host } = await setup(t, { host: { times } })
   const target = splitAddress(host.reported().address)
   const relay = tcp(from => {
     const to = dial(target)
@@ -293,7 +307,7 @@ test('a connection that goes silent, with no close, ends both sides', POSIX, asy
   t.after(() => relay.close())
   const through = `127.0.0.1:${relay.address().port}`
   const { grants } = await setup(t)
-  const running = run('[wait]', {}, { api: { grants: { ...grants, open: async () => ({ proof: PROOF, address: through, computer: 'Mac mini' }) } } })
+  const running = run('[wait]', {}, { times, api: { grants: { ...grants, open: async () => ({ proof: PROOF, address: through, computer: 'Mac mini' }) } } })
   running.catch(() => {})
   await eventually(() => seen.length === 2, 'the agent to start')
   frozen = true
@@ -771,4 +785,79 @@ test('legan proxy on, off and status say what is true', POSIX, async t => {
   assert.equal(await cmd('status'), 0)
   assert.match(said.at(-1), /The proxy is off/)
   assert.equal(await cmd('nonsense'), 64)
+})
+
+test('the error output from the other computer is hidden', POSIX, async t => {
+  let at = 0
+  const other = await answering(t, async wire => {
+    for (const piece of [STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`]) if (piece) await wire.put('err', piece)
+    await wire.put('closed', closed)
+  })
+  for (at of POSITIONS) {
+    const { stderr } = await other.go({ secrets: [STORED] })
+    assert.match(stderr, /\.{1900}$/)
+    clear(stderr)
+  }
+})
+
+test('what the other computer says about a run is hidden', POSIX, async t => {
+  let message = ''
+  const failing = await answering(t, wire => wire.put('failed', { message }))
+  const page = createServer((_, res) => res.writeHead(426).end(JSON.stringify({ reason: 'proxy_version', message })))
+  await new Promise(ok => page.listen(0, '127.0.0.1', ok))
+  t.after(() => { page.closeAllConnections(); page.close() })
+  const refusing = await setup(t, { legan: { open: { proof: PROOF, address: `127.0.0.1:${page.address().port}`, computer: 'Mac mini' } } })
+  for (const at of POSITIONS) {
+    message = `${'x'.repeat(999 - at)} ${STORED} and more`
+    for (const go of [failing.go, options => refusing.run('go', options)]) await assert.rejects(go({ secrets: [STORED] }), ({ message: said }) => { assert.match(said, /^x{900}/); clear(said); return true })
+  }
+})
+
+test('the log of the computer with the account is hidden', POSIX, async t => {
+  let message = ''
+  const { home, lines, run } = await setup(t, { legan: { check: () => { throw new Error(message) } } })
+  home.writeConfig({ token: STORED })
+  for (const at of POSITIONS) {
+    message = `${'x'.repeat(2000 - 'proxy: refused a request (error): '.length - at - 1)} ${STORED} and more`
+    await assert.rejects(run('go'))
+  }
+  const said = lines.filter(line => line.includes('xxxx'))
+  assert.equal(said.length, POSITIONS.length)
+  clear(said.join('\n'))
+})
+
+test('what Git says while a repository crosses is hidden', POSIX, async t => {
+  const { dir, repo, base } = await setup(t)
+  const says = join(dir, 'says')
+  const tools = join(dir, 'tools')
+  mkdirSync(tools)
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(tools, 'git'), `#!/bin/sh
+case " $* " in
+  *" pack-objects "*|*" index-pack "*|*" --cached --binary --full-index "*|*" apply "*) cat '${says}-1' >&2; sleep 0.02; cat '${says}-2' >&2; exit 1;;
+  *" --work-tree="*|*" read-tree "*) exit 0;;
+  *) exec '${real}' "$@";;
+esac
+`)
+  chmodSync(join(tools, 'git'), 0o755)
+  const { PATH } = process.env
+  process.env.PATH = `${tools}:${PATH}`
+  t.after(() => { process.env.PATH = PATH })
+  const saying = (...pieces) => pieces.forEach((piece, at) => writeFileSync(`${says}-${at + 1}`, piece))
+  const read = async chunks => { for await (const _ of chunks); }
+  const hidden = ending => ({ message, cause }) => { const said = ending.test(message) ? message : cause.message; assert.match(said, ending); clear(said); return true }
+  const secrets = [STORED]
+  const tree = git(repo, 'rev-parse', `${base}^{tree}`).trim()
+  for (const at of POSITIONS) {
+    saying(STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`)
+    await assert.rejects(async () => read((await packTree(repo, base, LIMITS, secrets)).chunks), hidden(/\.{1900}$/))
+    const received = await receiveTree(mkdtempSync(join(dir, 'received-')), { secrets })
+    await received.write(Buffer.from('x'), 'sha1')
+    await assert.rejects(received.checkout(tree), hidden(/\.{1900}$/))
+    await assert.rejects(read(received.patch(tree)), hidden(/\.{1900}$/))
+    saying('', `${'x'.repeat(299 - at)} ${STORED} and more`)
+    const patch = await patchInto(repo, tree, LIMITS, secrets)
+    await assert.rejects(patch.apply(), hidden(/x{200}/))
+    await patch.drop()
+  }
 })

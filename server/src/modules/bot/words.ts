@@ -8,6 +8,8 @@ export const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Z
 
 export const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
 
+export const SUBJECT_CHARS = 150
+
 export const short = (text: string, chars: number): string => (text.length > chars ? `${whole(text.slice(0, chars - 1)).trimEnd()}…` : text)
 
 const withoutCommands = (text: string): string => text.replace(/(?<![\p{L}\p{N}_])\/(?=\w)/gu, '∕')

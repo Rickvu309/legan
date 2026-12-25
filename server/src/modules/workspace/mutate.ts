@@ -3,6 +3,7 @@ import type { AccountId, Clock, Db, Queryable, Tx } from '../../platform/index.t
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
 import { fingerprint } from './fingerprint.ts'
 import { LIMITS } from './limits.ts'
+import { readLastData } from './read.ts'
 import { SETTINGS_RECORD } from './work.ts'
 
 export const CHANNEL = 'workspace_changes'
@@ -161,12 +162,13 @@ async function lockAccount(q: Queryable, accountId: AccountId) {
   await q.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [accountId])
 }
 
-async function lastData(q: Queryable, accountId: AccountId, { collection, id }: Mutation): Promise<Data | null> {
-  const { rows } = await q.query<{ data: Data }>(
-    'select data from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null order by seq desc limit 1',
-    [accountId, collection, id],
-  )
-  return rows[0]?.data ?? null
+const without = (data: unknown, fields: readonly string[]) => (isData(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => !fields.includes(key))) : data)
+
+async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Policy | undefined): Promise<{ m: Mutation; erased: Data | null }> {
+  if (!policy?.marks && !policy?.undeleted) return { m, erased: null }
+  const last = (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
+  if (!policy.undeleted) return { m, erased: last }
+  return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id) } }
 }
 
 function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: ReadonlyMap<string, Policy>, writer: string | null) {
@@ -338,7 +340,8 @@ export async function applyBatch(
     const current = recordMap.get(key) ?? null
     const policy = rules.get(m.collection)
     const closed = origin === 'browser' && policy?.openWhile && !policy.openWhile(recordMap.get(SETTINGS_KEY)?.data?.['value'])
-    const decision = closed ? { outcome: refused('switched_off') } : decide(m, origin, current, policy, clock.now(), origin === 'browser' && m.op === 'put' && current?.deleted && policy?.marks ? await lastData(tx, accountId, m) : null)
+    const again = origin === 'browser' && m.op === 'put' && current?.deleted && !closed ? await madeAgain(tx, accountId, m, policy) : { m, erased: null }
+    const decision = closed ? { outcome: refused('switched_off') } : decide(again.m, origin, current, policy, clock.now(), again.erased)
     if ('outcome' in decision) {
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })
