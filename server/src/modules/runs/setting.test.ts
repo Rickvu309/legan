@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readPick } from './choose.ts'
 import { defaultComputer, settingFor } from './setting.ts'
 
 const SOURCE = 'codex/mark/one'
@@ -26,6 +27,17 @@ test('a record that is missing, old or wrong gives Claude Code with its own mode
   const settings = { agent: 'codex', models: {}, routes: { chat: { agent: 'gemini', source: SOURCE }, message: { agent: 'codex', source: SOURCE, model: ' -x' } } }
   assert.deepEqual(settingFor('chat', settings), { agent: 'codex', source: null, model: null })
   assert.deepEqual(settingFor('message', settings), { agent: 'codex', source: SOURCE, model: null })
+})
+
+test('a setting and a pick take the same model names, also with a slash, and never one that starts with a dash', () => {
+  for (const [model, good] of [['open-models/big-model:free', true], ['a'.repeat(100), true], ['--model', false], ['a/-b', false], ['../a', false], ['a'.repeat(101), false]] as const) {
+    const kept = good ? model : null
+    assert.deepEqual([settingFor('chat', { agent: 'codex', models: { codex: model } }).model, settingFor('chat', { routes: { chat: { agent: 'codex', source: SOURCE, model } } }).model], [kept, kept], model)
+    for (const pick of [{ source: SOURCE, model }, { agent: 'codex', model }]) {
+      if (good) assert.deepEqual(readPick(pick), pick)
+      else assert.throws(() => readPick(pick), model)
+    }
+  }
 })
 
 test('the default computer is read from the same record', () => {

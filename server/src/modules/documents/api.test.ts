@@ -644,6 +644,8 @@ test('the file handed to a reply channel leaves out the title of a document of a
   assert.match(await everyPart(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export')).arrayBuffer())), /Salary memo/)
   await s.sync(browser, [{ mutationId: 'i-2', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
   assert.match(await handed(), /Salary memo/)
+  await s.sync(browser, [{ mutationId: 'i-3', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: true } }, { mutationId: 'i-4', collection: 'issues', id: 'SHUT-1', op: 'delete' }])
+  assert.doesNotMatch(await handed(), /doc-9|Salary/)
 })
 
 test('a run is asked to check its report only when files are behind it, also when the only one is a companion document', async () => {
@@ -849,6 +851,23 @@ test('work on a document of a private issue starts without the issue, and says n
   assert.equal((await s.ask(browser, 'doc-1')).run.issueId, 'SHUT-1')
   assert.match((await runner.claim()).prompt, /Secret words/)
 })
+
+for (const [how, importedPrivate] of [['private', true], ['shared', false]] as const) {
+  test(`what a run writes after its ${how} issue was deleted ${importedPrivate ? 'stays a document of that issue' : 'belongs to no issue'}`, async () => {
+    const s = await setup()
+    const browser = await testSignIn(s.app, s.platform)
+    const runner = s.runner(await s.pair(browser.accountId))
+    await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Pay', team: 'mkt' } }])
+    const run = await s.runs.start(browser.accountId, { sessionId: 'ses-1', issueId: 'SHUT-1', agent: 'claude', message: 'Write a memo and slides' })
+    const spec = await runner.claim()
+    await s.sync(browser, [{ mutationId: 'i-2', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate } }, { mutationId: 'i-3', collection: 'issues', id: 'SHUT-1', op: 'delete' }])
+    await runner.finish(spec, { 'report.md': '# Memo\n\nText.\n' })
+    assert.equal((await s.doc(browser.accountId, `doc-${run.id}`)).data['issue'], importedPrivate ? 'SHUT-1' : null)
+    const next = (await s.ask(browser, `doc-${run.id}`, { message: 'Make slides of it' })).run
+    await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
+    assert.equal((await s.doc(browser.accountId, `deck-${next.id}`)).data['issue'], importedPrivate ? 'SHUT-1' : null, 'and so do slides made from it')
+  })
+}
 
 test('a templated document exports one Word file, the same from the page and for a channel reply, in its template’s format', async () => {
   const s = await setup()

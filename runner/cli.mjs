@@ -48,7 +48,7 @@ const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: p
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
-  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, ['service', 'background'].includes(argv[1]) ? { log: fileLog(home, join(home.home, 'hub.log')) } : {})
+  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, { claude: commands().claude, ...(['service', 'background'].includes(argv[1]) && { log: fileLog(home, join(home.home, 'hub.log')) }) })
   if (argv[0] === 'source') return sourceCommand(home, argv.slice(1), { print })
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
@@ -107,7 +107,7 @@ async function startEmpty(home) {
     hub && ['deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts', `${leganHere()} hub on`],
     existsSync(join(home.home, 'hub-use.json')) && ['deleted the key it used another hub with', '“Use the hub” in Legan (Router)'],
     hasRepos(home) && ['removed the repositories it may build in, with their checks', `${leganHere()} repo add`],
-    sources && ['removed its AI sources, with their keys', `${leganHere()} source add`],
+    sources && ['removed its AI addresses, with their keys', `${leganHere()} source add`],
     sharing.on() && ['turned off the sharing of its AI accounts', `${leganHere()} proxy on`],
   ].filter(Boolean)
   if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')

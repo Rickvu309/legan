@@ -647,7 +647,7 @@ async function readEvents(tx: Queryable, runId: RunId, after: number, limit = 10
 const OWN_DEFAULT = 'default'
 
 function sentModel(row: RunRow, agents: readonly ComputerAgent[]): string | null {
-  if (row.agent !== 'codex' || row.model === null) return row.model
+  if (row.agent !== 'codex' || row.model === null || usesOwn(row)) return row.model
   return agents.find(a => a.id === row.agent)?.models?.includes(row.model) ? row.model : null
 }
 
@@ -726,7 +726,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     case 'started': {
       const sessionId = str(event['sessionId'], 64)
       if (sessionId && AGENT_SESSION.test(sessionId)) row.agent_session_id = sessionId
-      row.agent_model = str(event['model'], 64) ?? row.agent_model
+      row.agent_model = str(event['model'], 100) ?? row.agent_model
       return { ended: false, significant: true }
     }
     case 'done': {

@@ -155,6 +155,7 @@ test('the account computer chooses the command line, and only a model name comes
   const { args } = seen[0]
   assert.equal(args[args.indexOf('--tools') + 1].includes('Bash'), false)
   assert.equal(args.includes('--allowedTools'), false)
+  assert.equal(args[args.indexOf('--setting-sources') + 1], '')
   const { permissions } = JSON.parse(args[args.indexOf('--settings') + 1])
   assert.equal(permissions.blockReadsOutsideWorkingDirectories, true)
   assert.equal(permissions.blockWritesOutsideWorkingDirectories, true)

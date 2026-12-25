@@ -1,5 +1,5 @@
 import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import type { MachineChange, MachineRef, MachinesHandle } from '../machines/index.ts'
+import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
@@ -118,8 +118,7 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
 
   async function whenHeld(accountId: AccountId): Promise<StartInput['whenHeld']> {
     const models = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data?.['models'] as Record<string, unknown> | undefined
-    const model = models?.['claude']
-    return { agent: 'claude', model: typeof model === 'string' && /^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(model) ? model : null }
+    return { agent: 'claude', model: modelName.nullable().catch(null).parse(models?.['claude'] ?? null) }
   }
 
   async function mayComeBack(accountId: AccountId, runId: string | null): Promise<boolean> {
