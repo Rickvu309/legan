@@ -9,7 +9,7 @@ import { createEnding, limitFields } from './limits.mjs'
 import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
 import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
-import { allowOnline, unsupported } from './repos.mjs'
+import { allowOnline, placeProblem, unsupported } from './repos.mjs'
 import { uncontained } from './sandbox.mjs'
 import { ANYWHERE } from './command.mjs'
 
@@ -285,9 +285,11 @@ async function talk({ agent, model, prompt, place, base, reads, names, packages,
   throw new WorkError(reason ?? atLimit, refused?.error ?? error, { ...cost, ...more })
 }
 
-function mayBuild(job, repo) {
+async function mayBuild(job, { repo, repos, codex, secrets }, withCodex = false) {
   if (!repo) throw new WorkError('repo_missing', `Legan may not build in ${job.repository} on this computer. To allow it, run this in its folder there: ${ANYWHERE} repo add .`)
   if (!existsSync(repo.path)) throw new WorkError('repo_missing', `The folder of ${repo.key} is gone from this computer. In its new folder there, run: ${ANYWHERE} repo add .`)
+  const misplaced = await placeProblem(repo, repos, { codex: withCodex ? codex : null, secrets })
+  if (misplaced) throw new WorkError('repo_unsupported', misplaced)
 }
 
 const passed = result => result.status === 'passed'
@@ -364,7 +366,7 @@ async function packagesFor(job, base, place, kept, context) {
 
 export async function build(job, context) {
   const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, emit, onAgent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
-  mayBuild(job, repo)
+  await mayBuild(job, context, agent === 'codex' && !job.proxy?.address)
   const wanted = branchOf(job)
   const { dir, kept, release } = await claimFolder(job, context)
   let saved = null
@@ -403,7 +405,7 @@ export async function build(job, context) {
 
 export async function checkAgain(built, context) {
   const { repo, blocked, signal, contained, log } = context
-  mayBuild(built.job, repo)
+  await mayBuild(built.job, context)
   if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, costOf(built))
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {

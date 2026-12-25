@@ -28,7 +28,7 @@ const PROOF = 'p'.repeat(43)
 const STORED = 'QZ'.repeat(12)
 const POSITIONS = Array.from({ length: STORED.length + 1 }, (_, at) => at)
 const clear = text => assert.doesNotMatch(text, /[QZ]/)
-const quick = { ...TIMES, pingMs: 60, idleMs: 600, beatMs: 40, unheardMs: 300, connectMs: 1500 }
+const quick = { ...TIMES, pingMs: 60, beatMs: 40, unheardMs: 300, connectMs: 1500 }
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
 
 const AGENT = `const fs = require('node:fs')
@@ -284,7 +284,8 @@ test('stopping on the build computer ends the agent on the other one', POSIX, as
 
 test('a connection that goes silent, with no close, ends both sides', POSIX, async t => {
   let frozen = false
-  const { run, seen, host } = await setup(t)
+  const times = { ...quick, idleMs: 2000 }
+  const { run, seen, host } = await setup(t, { host: { times } })
   const target = splitAddress(host.reported().address)
   const relay = tcp(from => {
     const to = dial(target)
@@ -297,7 +298,7 @@ test('a connection that goes silent, with no close, ends both sides', POSIX, asy
   t.after(() => relay.close())
   const through = `127.0.0.1:${relay.address().port}`
   const { grants } = await setup(t)
-  const running = run('[wait]', {}, { api: { grants: { ...grants, open: async () => ({ proof: PROOF, address: through, computer: 'Mac mini' }) } } })
+  const running = run('[wait]', {}, { times, api: { grants: { ...grants, open: async () => ({ proof: PROOF, address: through, computer: 'Mac mini' }) } } })
   running.catch(() => {})
   await eventually(() => seen.length === 2, 'the agent to start')
   frozen = true
