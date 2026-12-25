@@ -1,10 +1,10 @@
-import { Fragment, useRef, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { useRef, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import type { WorkTarget } from '../../../../../shared/index.ts'
 import { Button, Icon, Menu, ModelLogo, PropertySection, usePopover } from '../../../design-system/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
 import { beforePick } from '../../../lib/firstPick/firstPick.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
-import { CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
+import { CommandText, CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
 import { capital, isHubSource } from '../../../lib/hubs/hubs.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
@@ -22,13 +22,9 @@ const Two = ({ name, line, blocked }: { name: string; line: string; blocked: boo
   <span className="ft-two" data-blocked={blocked || undefined}><span>{name}</span><small>{line}</small></span>
 )
 
-const Command = ({ text }: { text: string }) => (
-  <code>{text.split(/ (?=--?[a-z])/i).map((part, i) => <Fragment key={i}>{i > 0 && ' '}<span>{part}</span></Fragment>)}</code>
-)
-
 const fixEntries = (target: Target, { fix: { text, command, action } }: Blocked, machine: string | null): Entries => [
   ...(text ? [{ header: text }] : []),
-  ...(command ? [{ id: 'copy', label: <Command text={command} />, ariaLabel: `Copy ${command}`, icon: 'copy', onSelect: () => copyCommand(command) }] : []),
+  ...(command ? [{ id: 'copy', label: <CommandText command={command} />, ariaLabel: `Copy ${command}`, icon: 'copy', onSelect: () => copyCommand(command) }] : []),
   ...(action ? [{ id: 'act', label: action.label, icon: 'arrowRight', onSelect: () => target.act(action.does, machine, action.at) }] : []),
 ]
 
