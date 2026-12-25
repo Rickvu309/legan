@@ -309,3 +309,19 @@ for (const how of ['fails', 'asks'] as const) {
 }
 
 type Desk = Awaited<ReturnType<typeof desk>>
+
+for (const [how, reads, route] of [
+  ['fails', true, 'question'], ['is stopped', true, 'question'], ['is lost', true, 'question'], ['asks', true, 'turn'], ['is done', true, 'turn'], ['fails', false, 'turn'],
+] as const) {
+  test(`a question in reply to a message about work that ${how}${reads ? '' : ', while Legan may not read the work,'} takes the way of a ${route}`, async t => {
+    const c = await desk(t)
+    await c.item('ISS-1', 'Client memo')
+    await c.ends(how)
+    c.at(1000)
+    await c.db.tx(tx => c.handle.record(tx, c.accountId, { key: 'told:1', kind: 'message', author: 'legan', origin: 'outside', channel: 'telegram', itemId: 'ISS-1', text: 'Client memo', content: { files: [] }, refs: ['telegram:1:1:7'], at: c.platform.clock.now() }))
+    if (!reads) await c.db.query('insert into bot_people (account_id, may_read) values ($1, false) on conflict (account_id) do update set may_read = false', [c.accountId])
+    await c.worker.poll()
+    assert.equal(await c.handle.route(c.accountId, 'Why?', ['telegram:1:1:7']), route)
+    assert.equal(await c.handle.route(c.accountId, 'Why?', ['telegram:1:1:8']), 'turn')
+  })
+}
