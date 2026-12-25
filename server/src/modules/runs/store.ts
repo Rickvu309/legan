@@ -2567,7 +2567,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
       }
       const read = list.slice(0, EVENTS_PAGE)
-      const page = row.turn && rules.turns?.cleaner ? cleanPage(read, after ? (await readEvents(db, runId, 0)).filter(event => event.seq <= after) : [], await rules.turns.cleaner(accountId, row.turn)) : read
+      const before = row.turn && after ? (await readEvents(db, runId, 0)).filter(event => event.seq <= after) : []
+      const clean = row.turn ? await rules.turns?.cleaner?.(accountId, row.turn) : undefined
+      if (clean === null) return { events: [], lastSeq: row.last_seq, more: false, live: row.state === 'queued' }
+      const page = clean ? cleanPage(read, before, clean) : read
       return { events: page.map(e => ({ ...e.data, seq: e.seq, type: e.type, at: e.at })), lastSeq: row.last_seq, more: list.length > EVENTS_PAGE, live: !isOver(row) }
     } finally {
       listener?.off()
