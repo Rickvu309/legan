@@ -1343,7 +1343,7 @@ export const SessionRequestedModel: Story = {
 }
 
 const DESK_MAC = fixture<Computer>({ id: 'm-desk', name: 'Bàn làm việc', os: 'mac', status: 'online' })
-const chosenRun = (id: string, state: RunState, choice: AgentRun['choice']) => fixture<AgentRun>({ id, session: 'story-theme', state, agent: 'claude', machine: DESK_MAC.id, ...(choice && { choice }) })
+const chosenRun = (id: string, state: RunState, choice: AgentRun['choice']) => fixture<AgentRun>({ id, session: 'story-theme', issue: null, document: null, state, agent: 'claude', machine: DESK_MAC.id, ...(choice && { choice }) })
 
 export const SessionSaysWhy: Story = {
   ...page('/workbench', {
@@ -1403,6 +1403,10 @@ export const SessionHubEnded: Story = {
       await expect(!!t.queryByText(/^It resets/)).toBe(reason === 'plan_limit')
     }
     await expect(t.getByText('Claude Code, through the hub on Desktop, on Bàn làm việc. You set this hub for issues, chats and tools. The computer uses this hub.')).toBeVisible()
+    hubEnded('hub_left')
+    await waitFor(() => expect(t.getByText('Connect it again in Router, then try again. Or choose another account in Router and start a new chat.')).toBeVisible())
+    update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, issue: 'ADV-84' } : x) }))
+    await waitFor(() => expect(t.getByText('Connect it again in Router, then try again.')).toBeVisible())
   },
 }
 

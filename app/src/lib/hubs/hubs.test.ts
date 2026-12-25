@@ -38,8 +38,8 @@ test('the price counts only the accounts Claude Code can use there', () => {
 test('each way a hub ends a job has its title and the way on', () => {
   assert.deepEqual(ended('hub_off'), { title: 'Lost contact with the hub on Desktop', text: 'Check that its computer is awake and the hub is on, then try again. Anything it had written is kept on Laptop.' })
   assert.deepEqual(ended('hub_refused'), { title: 'The hub on Desktop refused Laptop', text: 'Open the hub in Router and connect Laptop again, then try again. Anything it had written is kept on Laptop.' })
-  assert.deepEqual(ended('hub_left'), { title: 'Laptop stopped using the hub on Desktop', text: 'Connect it again in Router, then try again. Or choose another account in Router and start a new chat.' })
-  assert.deepEqual(ended('hub_no_account'), { title: 'The hub on Desktop has no account for this work or this model', text: 'On the hub’s computer, turn on or add an account for Claude Code that has this model, then try again. Or choose another model and send a new message.' })
+  assert.deepEqual(ended('hub_left'), { title: 'Laptop stopped using the hub on Desktop', text: 'Connect it again in Router, then try again.' })
+  assert.deepEqual(ended('hub_no_account'), { title: 'The hub on Desktop has no account for this work or this model', text: 'On the hub’s computer, turn on or add an account for Claude Code that has this model, then try again.' })
   assert.deepEqual(ended('hub_account_refused'), { title: 'The provider refused the account on the hub on Desktop', text: 'Check the key on the hub’s computer, then try again.' })
 })
 
@@ -49,7 +49,7 @@ test('a hub job that found another key names the hub and the settings to look in
 })
 
 test('the limit of a hub is not the limit of a plan, and any other end is not about a hub', () => {
-  assert.deepEqual(ended('plan_limit'), { title: 'Every account on the hub on Desktop is at its limit', text: 'Wait until one resets, or choose another account in Router and start a new chat. Anything it had written is kept on Laptop.' })
+  assert.deepEqual(ended('plan_limit'), { title: 'Every account on the hub on Desktop is at its limit', text: 'Wait until one resets, then try again. Anything it had written is kept on Laptop.' })
   assert.equal(ended('plan_limit', { hub: null }), null)
   assert.deepEqual([ended(null), ended('sandbox'), ended('constructor')], [null, null, null])
 })
@@ -64,21 +64,38 @@ test('what is kept is said only where something may have been written, and never
   assert.deepEqual([says('hub_off', { kind: 'factory_chat' }), says('hub_off', { computer: null })], [false, false])
 })
 
-test('each next step leads on: an open conversation keeps its hub, so another account needs a new chat, and a build takes the account of its work order', () => {
-  const ways = (reason: string, more = {}) => ['chat', 'document', 'message', 'factory_chat', 'build'].map(kind => ended(reason, { kind, computer: null, ...more })!.text)
-  const chat = 'choose another account in Router and start a new chat.'
-  const build = 'choose another account on the work order.'
-  const all = (talk: string, order: string) => [talk, talk, talk, talk, order]
-  assert.deepEqual(ways('hub_left'), all(`Connect it again in Router, then try again. Or ${chat}`, `Connect it again in Router, then build again. Or ${build}`))
-  assert.deepEqual(ways('plan_limit'), all(`Wait until one resets, or ${chat}`, `Wait until one resets, or ${build}`))
-  assert.deepEqual(ways('plan_limit', { limit: { resetsAt: new Date(Date.now() + 3_600_000).toISOString() } }), all(`Try again then, or ${chat}`, `Build again then, or ${build}`))
-  assert.deepEqual(ways('plan_limit', { limit: { resetsAt: '2020-01-05T10:00:00.000Z' } }), all(`You can try again now, or ${chat}`, `You can build again now, or ${build}`))
-  const add = (again: string) => `On the hub’s computer, turn on or add an account for Claude Code that has this model, then ${again} again.`
-  const model = `${add('try')} Or choose another model and send a new message.`
-  assert.deepEqual(ways('hub_no_account'), [model, model, model, `${add('try')} Or ${chat}`, `${add('build')} Or ${build}`])
-  for (const reason of ['hub_off', 'hub_refused', 'hub_account_refused', 'account_changed']) {
-    const said = ways(reason)
-    assert.ok(said.slice(0, 4).every(text => text.endsWith('then try again.')) && said[4]!.endsWith('then build again.'), reason)
-    assert.ok(said.every(text => !/another account/.test(text)), reason)
-  }
-})
+const CHAT = 'choose another account in Router and start a new chat.'
+const ORDER = 'choose another account on the work order.'
+const MODEL = 'choose another model and send a new message.'
+const LATER = { resetsAt: new Date(Date.now() + 3_600_000).toISOString() }
+const PAST = { resetsAt: '2020-01-05T10:00:00.000Z' }
+
+const PLACES: [string, Partial<Parameters<typeof hubEnding>[0]>, string | null, string | null][] = [
+  ['chat', { kind: 'chat', issue: null, document: null }, CHAT, MODEL],
+  ['chat or Build on an issue', { kind: 'chat', issue: 'LEG-1', document: null }, null, null],
+  ['mail or Telegram on an issue', { kind: 'message', issue: 'LEG-1', document: null }, null, null],
+  ['mail or Telegram without an issue', { kind: 'message', issue: null, document: null }, null, null],
+  ['the conversation with Legan', { kind: 'thread', issue: null, document: null }, null, null],
+  ['chat about a document', { kind: 'chat', issue: null, document: 'doc-1' }, null, MODEL],
+  ['document work', { kind: 'document', issue: null, document: 'doc-1' }, null, MODEL],
+  ['a chat whose issue and document are not known', { kind: 'chat' }, null, null],
+  ['Factory chat', { kind: 'factory_chat', issue: null, document: null }, CHAT, CHAT],
+  ['build', { kind: 'build' }, ORDER, ORDER],
+]
+
+for (const [place, facts, other, model] of PLACES) {
+  test(`each next step leads on: ${place}`, () => {
+    const says = (reason: string, limit?: { resetsAt: string }) => ended(reason, { ...facts, limit, computer: null })!.text
+    const again = facts.kind === 'build' ? 'build again' : 'try again'
+    const or = (way: string | null) => (way ? ` Or ${way}` : '')
+    const rest = other ? `, or ${other}` : '.'
+    assert.equal(says('hub_left'), `Connect it again in Router, then ${again}.${or(other)}`)
+    assert.equal(says('plan_limit', LATER), `${capital(again)} then${rest}`)
+    assert.equal(says('plan_limit', PAST), `You can ${again} now${rest}`)
+    assert.equal(says('plan_limit'), other ? `Wait until one resets, or ${other}` : `Wait until one resets, then ${again}.`)
+    assert.equal(says('hub_no_account'), `On the hub’s computer, turn on or add an account for Claude Code that has this model, then ${again}.${or(model)}`)
+    for (const reason of ['hub_off', 'hub_refused', 'hub_account_refused', 'account_changed']) {
+      assert.ok(says(reason).endsWith(`then ${again}.`) && !/another account/.test(says(reason)), reason)
+    }
+  })
+}

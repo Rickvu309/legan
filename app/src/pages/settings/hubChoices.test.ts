@@ -50,14 +50,15 @@ test('two hubs on computers with one name are told apart by a computer that uses
 })
 
 test('a chosen hub that can’t work says why, and what happens to the work', () => {
-  assert.equal(line({ on: false }), 'The hub on Desktop is off. New work waits for this hub.')
+  assert.equal(line({ on: false }), 'The hub on Desktop is off. New work waits for this hub. Charged per use.')
+  assert.equal(line({ on: false, accounts: [LOCAL] }), 'The hub on Desktop is off. New work waits for this hub.')
   assert.equal(line({ on: false }, ALL, BUILD), 'The hub on Desktop is off. Builds can’t start with this hub.')
-  assert.equal(line({}, [LAPTOP, { ...DESKTOP, status: 'offline' }]), 'The hub on Desktop is offline. New work waits for this hub.')
+  assert.equal(line({}, [LAPTOP, { ...DESKTOP, status: 'offline' }]), 'The hub on Desktop is offline. New work waits for this hub. Charged per use.')
   assert.equal(line({}, [{ ...LAPTOP, os: 'Windows 11' }, DESKTOP]), line({ callers: [] }))
   assert.equal(line({ callers: [] }), 'No Mac or Linux computer uses the hub on Desktop. New work waits for this hub.')
   assert.equal(line({ accounts: [{ ...KEY, form: 'responses' }] }), 'The hub on Desktop has no account for Claude Code. New work waits for this hub.')
   for (const more of [{ status: 'offline' }, { pausedAt: '2026-12-24T09:00:00.000Z' }, { agents: [] }] as Partial<Computer>[]) {
-    assert.equal(line({}, [{ ...LAPTOP, ...more }, DESKTOP]), 'No computer that uses the hub on Desktop is ready. New work waits for this hub.')
+    assert.equal(line({}, [{ ...LAPTOP, ...more }, DESKTOP]), 'No computer that uses the hub on Desktop is ready. New work waits for this hub. Charged per use.')
   }
 })
 
@@ -80,6 +81,6 @@ test('the price follows the accounts on the hub', () => {
 
 test('in the list a hub that can’t work says so in two or three words, and still what it will cost', () => {
   const said = (more: Partial<Hub>, computers = ALL) => optionsFor(CHAT, ROUTE, listOf(computers, [], [hub(more)]), 'claude')[1]!.description
-  assert.deepEqual([said({ on: false }), said({}, [LAPTOP, { ...DESKTOP, status: 'offline' }]), said({ callers: [] }), said({ accounts: [] }), said({}, [{ ...LAPTOP, agents: [] }, DESKTOP])], ['Hub is off. Charged per use', 'Hub is offline. Charged per use', 'Not used. Charged per use', 'No account', 'No computer ready. Charged per use'])
+  assert.deepEqual([said({ on: false }), said({}, [LAPTOP, { ...DESKTOP, status: 'offline' }]), said({ callers: [] }), said({ accounts: [] }), said({}, [{ ...LAPTOP, agents: [] }, DESKTOP])], ['Hub is off. Charged per use', 'Hub is offline. Charged per use', 'Not used', 'No account', 'No computer ready. Charged per use'])
   assert.equal(said({ on: false, accounts: [LOCAL] }), 'Hub is off')
 })

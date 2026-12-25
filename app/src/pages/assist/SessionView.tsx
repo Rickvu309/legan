@@ -384,10 +384,12 @@ function endLine(run: Run, last: Shown | undefined) {
 function useHubEnd(run: Run, a: Shown | null | undefined) {
   const facts = useStore(s => {
     const record = s.agentRuns?.find(r => r.id === run.id)
-    return JSON.stringify([record?.choice?.kind, isHubSource(record?.choice?.source) ? record?.choice?.label : null, computersOf(s).list.find(c => c.id === record?.machine)?.name])
+    const session = record && s.agentSessions.find(one => one.id === record.session)
+    const about = (field: 'issue' | 'document') => session?.[field] ?? record?.[field]
+    return JSON.stringify({ issue: about('issue'), document: about('document'), kind: record?.choice?.kind, hub: isHubSource(record?.choice?.source) ? record?.choice?.label ?? null : null, computer: computersOf(s).list.find(c => c.id === record?.machine)?.name })
   })
-  const [kind, hub, computer] = JSON.parse(facts) as (string | null)[]
-  const said = hubEnding({ reason: a?.reason ?? run.reason, hub: hub ?? null, agent: run.agent, computer, limit: run.limit, kind })
+  const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'hub' | 'computer'>
+  const said = hubEnding({ ...known, reason: a?.reason ?? run.reason, agent: run.agent, limit: run.limit })
   return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit) : null }
 }
 

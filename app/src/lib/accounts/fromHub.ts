@@ -30,7 +30,7 @@ export function fromHub(hub: Hub, computers: readonly Computer[]): Account {
     computer: users[0] ?? null,
     short, stops,
     cost: !keys ? null : keys === accounts.length ? 'Charged per use' : 'May be charged per use',
-    paid: keys > 0,
+    paid: keys > 0 && users.length > 0,
     price: hubPrice(hub.accounts, name),
   }
 }

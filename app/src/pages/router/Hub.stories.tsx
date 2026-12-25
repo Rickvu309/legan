@@ -424,7 +424,7 @@ export const WorkHubOff: Story = {
   name: 'What goes where, the hub is off',
   play: async ({ canvasElement }) => {
     const section = await work(canvasElement)
-    await expect(section.getByText('The hub on Desktop is off. New work waits for this hub.')).toBeVisible()
+    await expect(section.getByText('The hub on Desktop is off. New work waits for this hub. Charged per use.')).toBeVisible()
     await expect(section.getByText('The hub on Desktop is off. Builds can’t start with this hub.')).toBeVisible()
     await expect((await choices(canvasElement, /^Issues, chats and tools: /)).at(-1)).toHaveTextContent('Hub is off. Charged per use')
     await userEvent.keyboard('{Escape}')
@@ -447,7 +447,7 @@ export const WorkLongNames: Story = {
   ...goes([hubOn('desktop', [caller('laptop')])], { chat: THROUGH, build: THROUGH }, { computers: [LAPTOP, { ...DESKTOP, name: 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces', ...AWAY }] }),
   name: 'What goes where, a hub with a long name',
   play: async ({ canvasElement }) => {
-    const line = (await work(canvasElement)).getByText(/NoSpaces is offline\. New work waits for this hub\./)
+    const line = (await work(canvasElement)).getByText(/NoSpaces is offline\. New work waits for this hub\. Charged per use\./)
     await expect(line).toBeVisible()
     await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
     const body = canvasElement.querySelector('.s-panel')!
