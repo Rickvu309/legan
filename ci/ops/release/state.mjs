@@ -120,7 +120,7 @@ export function resolveCommit(root, commit) {
   return { sha }
 }
 
-export async function readState({ root, env, site, commit = null }) {
+export async function readState({ root, env, site, commit = null, look = {} }) {
   const git = gitIn(root)
   git('fetch', '--quiet', 'origin', 'main')
   const main = git('rev-parse', 'origin/main')
@@ -130,21 +130,22 @@ export async function readState({ root, env, site, commit = null }) {
   const [seen, ci, green, railway] = await Promise.all([readLive(site), ciState(root, env, target), newestGreen(root, env), backendDeployments({ root, env })])
   const live = withDeployed(seen, railway)
   const parts = partsAt(root, live, target)
-  const addresses = await readAddresses({ root, site, live })
+  const addresses = await readAddresses({ root, site, live, ...look })
   const history = { site: live.site.history ?? null, backend: railway.deployments ? servedCommits(railway.deployments) : null }
   for (const part of ['site', 'backend']) parts[part].rolledBackFrom = pastOf(root, live[part].commit, history[part]).rolledBackFrom
   return { main, target, ci, green, live, ...addresses, ...parts, railway: { deployments: railway.deployments ?? null, problem: railway.problem ?? null, missing: railway.missing === true } }
 }
 
-async function readAddresses({ root, site, live }) {
-  const { known, problem, apps, listed, next, move } = await readApps({ root, site, live })
+async function readAddresses({ root, site, live, open = true, ...looks }) {
+  const { known, problem, apps, listed, next, move } = await readApps({ root, site, live, ...looks })
   const line = apps.length ? moveLine(move) : null
   const nextIs = next.state === 'none' ? null : nextLine(next)
-  const at = { apps, listed, next, move, moveLine: line, nextLine: nextIs }
+  const at = { seen: { known, problem, apps, listed, next, move }, apps, listed, next, move, moveLine: line, nextLine: nextIs }
   const places = placesOf(apps)
   if (!known) return { ...at, wrong: false, addresses: places.map(({ name, address }) => ({ name, address, line: `${hostOf(address)} was not checked: ${problem}` })) }
-  const seen = await Promise.all(places.map(place => readPlace({ site, apps, place, state: move.state, version: live.backend.commit, siteVersion: live.site.commit })))
-  const addresses = seen.map(({ name, address, needed, nobody, problems, redirects, fine }) => {
+  if (!open) return { ...at, wrong: false, addresses: [] }
+  const looked = await Promise.all(places.map(place => readPlace({ site, apps, place, state: move.state, version: live.backend.commit, siteVersion: live.site.commit })))
+  const addresses = looked.map(({ name, address, needed, nobody, problems, redirects, fine }) => {
     const all = [...problems, redirects].filter(Boolean)
     return { name, address, wrong: Boolean(redirects) || (needed && all.length > 0), line: `${all.length ? `${hostOf(address)} is wrong: ${all.join('; ')}` : fine}${needed ? '' : `. ${nobody}`}` }
   })

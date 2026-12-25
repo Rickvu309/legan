@@ -13,7 +13,7 @@ import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import type { Behind } from './origins.ts'
 import { documentScope } from './visibility.ts'
-import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate } from './templates.ts'
+import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate, type KnownValues } from './templates.ts'
 import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
 import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
@@ -248,7 +248,7 @@ export type AgentWork = {
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
 }
 
-export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle, behindRun: Behind): AgentWork {
+export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle, behindRun: Behind, known: (accountId: AccountId) => Promise<KnownValues>): AgentWork {
   const { db, clock, log } = platform
 
   const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> =>
@@ -457,7 +457,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const opened = run.templateFile ? await stored.open(accountId, run.templateFile.fileId) : null
     const readable = opened !== null && opened.meta.size <= LIMITS.markdownBytes
     if (!readable) opened?.stream.destroy()
-    return chosenTemplate(records, accountId, readable ? new Uint8Array(await buffer(opened.stream)) : null, picked)
+    return chosenTemplate(records, accountId, readable ? new Uint8Array(await buffer(opened.stream)) : null, picked, await known(accountId))
   }
 
   const create = async (accountId: AccountId, run: RunView, issue: Issue | null, kind: DocumentKind | null, made: Made = { key: `run:${run.id}`, slot: 'first', base: true }): Promise<Outcome> => {
@@ -634,7 +634,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const slides = tool.kind === 'deck' && decks.on
     const sourced = run.hasSources || read.given.length > 0
     return {
-      instructions: [toolRules(tool), slides ? toolDeckRules(toolResultRules(tool.kind)) : toolResultRules(tool.kind), templateId && (await toolTemplateRules(records, accountId, templateId)), read.given.length > 0 && givenRules(read.given)].filter(Boolean).join('\n'),
+      instructions: [toolRules(tool), slides ? toolDeckRules(toolResultRules(tool.kind)) : toolResultRules(tool.kind), templateId && (await toolTemplateRules(records, accountId, templateId, await known(accountId))), read.given.length > 0 && givenRules(read.given)].filter(Boolean).join('\n'),
       check: sourced && tool.kind === 'document' ? checkRules('list') : null,
       slidesCheck: sourced && slides ? deckCheckRules('list') : null,
       inputs: read.inputs,
@@ -653,7 +653,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const tool = toolOf(run.tool)
     if (tool) return toolPrompt(accountId, run, tool, target)
     const slides = decks.on && wantsSlides(run, target)
-    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? checkRules() : null, slidesCheck: run.hasSources && slides ? deckCheckRules() : null }
+    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId, await known(accountId))].filter(Boolean).join('\n'), check: run.hasSources ? checkRules() : null, slidesCheck: run.hasSources && slides ? deckCheckRules() : null }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await textOf(doc)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })

@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { configuredMail, loadConfig, MailError, Secret, unconfiguredMail } from './index.ts'
+import { configuredMail, loadConfig, MailError, MAX_MAIL_ATTACHMENT_BYTES, Secret, unconfiguredMail } from './index.ts'
 import { resendMail } from './mail.ts'
 
 type Seen = { method: string; path: string; headers: IncomingHttpHeaders; body: Record<string, unknown> }
@@ -69,6 +69,18 @@ test('a Resend that does not answer in time fails the send', async t => {
   const { url } = await listener(t, () => {})
   const mail = resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url, timeoutMs: 200 })
   await assert.rejects(mail.send(message), (error: unknown) => error instanceof MailError && error.status === null && /200 ms/.test(error.message))
+})
+
+const definite = async (send: Promise<void>) => send.then(() => null, (error: unknown) => error instanceof MailError && error.definite)
+
+test('only an answer that says the mail was not taken is a definite refusal', async t => {
+  for (const [status, expected] of [[400, true], [403, true], [408, false], [409, false], [422, true], [429, true], [500, false], [503, false]] as const) {
+    const { url } = await listener(t, json(status, { name: 'x' }))
+    assert.equal(await definite(resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url }).send(message)), expected, String(status))
+  }
+  const unreachable = resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url: 'http://127.0.0.1:9/emails' })
+  assert.equal(await definite(unreachable.send(message)), false)
+  assert.equal(await definite(unreachable.send({ ...message, attachments: [{ filename: 'x', content: new Uint8Array(MAX_MAIL_ATTACHMENT_BYTES) }] })), true)
 })
 
 test('an unreachable Resend fails the send', async () => {
