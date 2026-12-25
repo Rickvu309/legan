@@ -7,6 +7,7 @@ import './Tooltip.css'
 
 export interface TooltipProps {
   tap?: boolean
+  active?: boolean
   label?: ReactNode | (() => ReactNode)
   keys?: string | string[]
   children?: ReactNode
@@ -44,11 +45,12 @@ const SLOP = 10
 const afterTouch = () => Date.now() - touchedAt < 1000
 const clamp = (v: number, max: number) => Math.max(8, Math.min(v, max - 8))
 
-export function Tooltip({ tap, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
+export function Tooltip({ tap, active, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
   const [tip, setTip] = useState<Tip | null>(null)
   const [pos, setPos] = useState<TipPosition | null>(null)
   const id = useId()
   const ref = useRef<HTMLDivElement>(null)
+  const around = useRef<HTMLSpanElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
   const press = useRef<Held | null>(null)
   const read = () => typeof label === 'function' ? label() : label
@@ -114,6 +116,11 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     }, instant ? 0 : 500)
   }
   useEffect(() => () => { clearTimeout(timer.current); clearTimeout(press.current?.timer) }, [])
+  useEffect(() => {
+    if (active === undefined) return
+    if (!active) hide()
+    else if (!afterTouch()) show(around.current?.firstElementChild ?? null, false)
+  }, [active])
   useLayoutEffect(() => {
     if (!tip || !ref.current) return
     const { rect } = tip
@@ -123,11 +130,11 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     let at: TipPosition['at'] = null
     const fitsRight = rect.right + 8 + w <= innerWidth - 8
     const fitsLeft = rect.left - w - 8 >= 8
-    if (side === 'right' || (tip.touch && rect.top < h + 16 && (fitsRight || fitsLeft))) {
+    if ((side === 'right' || (tip.touch && rect.top < h + 16)) && (fitsRight || fitsLeft)) {
       left = fitsRight ? rect.right + 8 : rect.left - w - 8
       top = rect.top + (rect.height - h) / 2
       at = left > rect.left ? 'tip-right' : 'tip-left'
-    } else if (((side === 'top' || tip.touch) && rect.top >= h + 16) || top + h > innerHeight - 8) {
+    } else if (((side !== 'bottom' || tip.touch) && rect.top >= h + 16) || top + h > innerHeight - 8) {
       top = rect.top - h - 8
       at = 'up'
     }
@@ -158,7 +165,7 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     ? cloneElement(children, { 'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' ') })
     : children
   return (
-    <span style={{ display: 'contents' }}
+    <span ref={around} style={{ display: 'contents' }}
       onMouseEnter={e => { if (!afterTouch()) show(e.currentTarget.firstElementChild, false) }}
       onFocus={e => { if (focusMovedByKey()) show(e.target, true) }}
       onMouseLeave={() => { if (!afterTouch()) hide() }} onMouseDown={() => { if (!afterTouch()) hide() }}
@@ -174,7 +181,7 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
       onContextMenu={e => { const menu = e.nativeEvent; setTimeout(() => { if (menu.defaultPrevented) cancelPress() }) }}>
       {child}
       {tip && createPortal(
-        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (pos?.at ? ' ' + pos.at : '')}
+        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (side === 'right' ? ' beside' : '') + (pos?.at ? ' ' + pos.at : '')}
           data-instant={tip.instant || undefined} style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}>
           {typeof label === 'function' ? tip.text : label}{keys && <Keys keys={keys} />}
         </div>, document.body)}
