@@ -23,6 +23,7 @@ import {
   RUNS_COLLECTION,
   SESSION_SERVER_FIELDS,
   SESSIONS_COLLECTION,
+  linkedSince,
   storedSession,
   type AccountEnded,
   type Agent,
@@ -40,6 +41,7 @@ import {
   type StartInput,
   type Handed,
   type NamedFiles,
+  type Written,
   type SlidesReady,
   type ToolCheck,
   type ToolsProvider,
@@ -93,6 +95,7 @@ export type RunsHandle = {
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
   handed(provider: Handed): void
+  written(provider: Written): void
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
   material(provider: Material): void
@@ -246,7 +249,11 @@ export const runs: Module<RunsHandle> = {
     const records = use(workspace)
     const stored = use(files)
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
-    records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: SESSION_SERVER_FIELDS, undeleted: storedSession })
+    const written: Written[] = []
+    records.policy(SESSIONS_COLLECTION, {
+      owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+    })
     const wake = createWake(platform.db, platform.log)
     const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
@@ -518,6 +525,9 @@ export const runs: Module<RunsHandle> = {
       },
       handed(provider) {
         rules.handed.push(provider)
+      },
+      written(provider) {
+        written.push(provider)
       },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')
