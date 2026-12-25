@@ -11,7 +11,7 @@ import { ComposerChip, NewRecord, openComposer, useNewRecord } from '../kit/NewR
 import { repositoryName } from '../kit/repository.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { phasesOf, phaseState } from '../phases/phases.ts'
-import { usualTarget } from '../target/target.ts'
+import { readTarget, usualChoice, usualTarget } from '../target/target.ts'
 import { useLastTarget, useTargetFacts } from '../target/useTarget.ts'
 import { ComposeMore, ComposePlan, type Plan } from './ComposePlan.tsx'
 import { fitting, planned } from './fitting.ts'
@@ -89,6 +89,7 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
   const last = useLastTarget(extra.repository, null)
   const usual = checking ? null : usualTarget(ready, extra.repository, last)
   const computer = extra.target && ready.computers.find(one => one.id === extra.target?.machine)
+  const price = usual && readTarget(ready, extra.repository, usualChoice(ready, extra.repository, last)).price
   const gone = !!extra.blueprint && !blueprint
   useLayoutEffect(() => {
     if (gone) setExtra({ blueprint: null })
@@ -108,7 +109,8 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
         items={repositoryItems(repositories, extra.repository, repository => setExtra({ repository, target: null }), here)} />
       <ComposeMore {...plan} orders={orders} />
       {usual && (
-        <ComposerChip icon="computer" label={computer ? computer.name : 'Computer'} on={!!computer} menuLabel="Builds on" width={260} items={[
+        <ComposerChip icon="computer" label={computer ? computer.name : 'Computer'} on={!!computer} menuLabel="Builds on" width={260} hint={(computer && price) || ''} items={[
+          ...(price ? [{ header: price }] : []),
           { id: 'usual', label: ready.computers.find(one => one.id === usual.machine)?.name, icon: 'computer', radio: true, checked: !!computer, onSelect: () => setExtra({ target: usual }) },
           { id: 'later', label: 'Choose later', radio: true, checked: !computer, onSelect: () => setExtra({ target: null }) },
         ]} />
