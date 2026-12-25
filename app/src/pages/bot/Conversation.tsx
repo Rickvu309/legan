@@ -10,15 +10,16 @@ import { Markdown } from '../assist/kit/Markdown.tsx'
 import { PromptBubble, Shimmer } from '../assist/kit/bubbles.tsx'
 import { LatestPill, useFollow } from '../assist/kit/follow.tsx'
 import type { Conversation as Loaded, ConversationStore, Source } from './conversation.ts'
+import { Left } from './Left.tsx'
 import { createOutbox, type Outbox, type Unsent } from './outbox.ts'
-import { removeMessage } from './removing.tsx'
+import { removeDay, removeMessage } from './removing.tsx'
 import { WorkHead } from './Work.tsx'
 import { cardPlaces, itemWork, type Work } from './work.ts'
 import { channelName, dayOf, heldWhy, noticeWhy, recapOf, sameDay, timeOf } from './words.ts'
 import { Write } from './Write.tsx'
 
 const PAUSE_MS = 60 * 60_000
-const NEAR_TOP = 400
+const NEAR_END = 400
 
 type Mail = { subject?: string | null; from?: { address: string; name: string | null }; to?: string | null; files?: string[] }
 type Choice = { id: string; label: string }
@@ -70,14 +71,14 @@ function Body({ entry, work, give }: { entry: BotEntry; work: Work | null; give:
   return work ? <SettingsCard flush className="bot-card"><WorkHead work={work} /><Stack className="bot-content" gap={3}>{said}</Stack></SettingsCard> : said
 }
 
-function Message({ entry, work, give, latest, shown, show, remove, less, settings }: { entry: BotEntry; work: Work | null; give: Give | null; latest: boolean; shown: boolean; show: () => void; remove: () => void; less: () => void; settings: () => void }) {
+function Message({ entry, work, give, latest, found, shown, show, remove, less, settings }: { entry: BotEntry; work: Work | null; give: Give | null; latest: boolean; found: boolean; shown: boolean; show: () => void; remove: () => void; less: () => void; settings: () => void }) {
   const tapped = useRef(false)
   const mine = entry.author === 'person' && entry.kind === 'message'
   const why = [heldWhy(entry), entry.kind === 'notice' && noticeWhy(entry)].filter(Boolean).join(' ')
   const time = timeOf(entry.at)
   const from = channelName(entry.channel)
   return (
-    <article className={`as-msg ${mine ? 'user' : 'agent'}`} aria-label={entry.author === 'person' ? 'You' : 'Legan'} data-shown={latest || shown || undefined}
+    <article className={`as-msg ${mine ? 'user' : 'agent'}`} aria-label={entry.author === 'person' ? 'You' : 'Legan'} data-entry={entry.id} data-found={found || undefined} tabIndex={found ? -1 : undefined} data-shown={latest || found || shown || undefined}
       onPointerDown={event => { tapped.current = event.pointerType === 'touch' }}
       onClick={event => { if (tapped.current && !(event.target as Element).closest('button, a')) show() }}>
       <Body entry={entry} work={work} give={give} />
@@ -119,11 +120,11 @@ function Answering({ run, source }: { run: string | null; source: Source }) {
   return <article className="as-msg agent" aria-label="Legan">{text && <Said text={text} />}<Shimmer className="shimmer-text">Writing…</Shimmer></article>
 }
 
-function Break({ entry, before, needs, now }: { entry: Pick<BotEntry, 'at'>; before: BotEntry | undefined; needs: readonly Need[] | null; now: Date }) {
+function Break({ entry, before, needs, now, remove }: { entry: Pick<BotEntry, 'at'>; before: BotEntry | undefined; needs: readonly Need[] | null; now: Date; remove?: () => void }) {
   if (before && sameDay(before.at, entry.at)) return Date.parse(entry.at) - Date.parse(before.at) >= PAUSE_MS && <div className="as-stamp">{timeOf(entry.at)}</div>
   const day = dayOf(entry.at, now)
   const recap = before && needs && day === 'Today' ? recapOf(before.at, needs, now) : null
-  return <><Divider tone="rule" label={day} />{recap && <div className="as-stamp">{recap}</div>}</>
+  return <>{remove ? <div className="bot-day"><Divider tone="rule" label={day} /><ActionMenu label={`Day actions, ${day}`} items={[{ id: 'delete', label: 'Delete this day…', icon: 'trash', danger: true, onSelect: remove }]} /></div> : <Divider tone="rule" label={day} />}{recap && <div className="as-stamp">{recap}</div>}</>
 }
 
 function Welcome() {
@@ -139,30 +140,49 @@ function Welcome() {
   )
 }
 
-export function Conversation({ loaded: { entries, more, older, state }, store, source, needs, now, settings }: { loaded: Loaded; store: ConversationStore; source: Source; needs: readonly Need[] | null; now: Date; settings: () => void }) {
+export function Conversation({ loaded: { entries, more, older, after, newer, found, state }, store, source, needs, now, settings }: { loaded: Loaded; store: ConversationStore; source: Source; needs: readonly Need[] | null; now: Date; settings: () => void }) {
   const [shown, setShown] = useState<string | null>(null)
   const issues = useStore(s => s.issues)
   const sessions = useStore(s => s.agentSessions)
   const places = useMemo(() => cardPlaces(entries), [entries])
-  const follow = useFollow([entries.at(-1)?.id])
+  const isLive = after === null
+  const follow = useFollow([isLive && entries.at(-1)?.id], isLive)
   const pane = useRef<HTMLElement | null>(null)
-  const { keepPlace } = follow
+  const { keepPlace, letGo } = follow
   const loadOlder = () => void store.loadOlder(keepPlace)
   useEffect(() => {
     if (more && older === 'idle' && pane.current && pane.current.scrollHeight <= pane.current.clientHeight) loadOlder()
   })
+  useLayoutEffect(() => {
+    if (!found) return
+    const node = pane.current?.querySelector<HTMLElement>('[data-found]')
+    letGo()
+    node?.scrollIntoView({ block: 'center' })
+    node?.focus({ preventScroll: true })
+  }, [found, letGo])
   const on = state?.on ?? false
   const last = entries.at(-1)
   const outbox = useMemo(() => createOutbox({ send: source.send, newId: () => `msg-${newRequestId()}`, onRepeat: () => void store.refresh() }), [source, store])
   const unsent = useSyncExternalStore(outbox.subscribe, outbox.get)
   const here = useMemo(() => new Set(entries.map(entry => entry.content['sent'])), [entries])
-  const waiting = on ? unsent.filter(message => !here.has(message.id)) : []
+  const waiting = on && isLive ? unsent.filter(message => !here.has(message.id)) : []
   const newest = waiting.at(-1)?.id
   const { toEnd } = follow
   useEffect(() => (on ? outbox.start() : undefined), [on, outbox])
   useEffect(() => outbox.arrived(here), [here, unsent, outbox])
   useLayoutEffect(() => { if (newest) toEnd() }, [newest, toEnd])
   const uploads = useKeptUploads('bot')
+  const seen = useRef(last?.id ?? null)
+  if (isLive) seen.current = last?.id ?? null
+  const latest = async () => {
+    await store.latest()
+    if (store.get().after === null) toEnd()
+    else toast('Couldn’t load the latest messages', { tone: 'error' })
+  }
+  const send: Outbox['send'] = (...message) => {
+    outbox.send(...message)
+    if (!isLive) void latest()
+  }
   const [over, setOver] = useState(false)
   const take = (event: { preventDefault(): void }, data: DataTransfer) => {
     if (!data.files.length) return
@@ -183,13 +203,13 @@ export function Conversation({ loaded: { entries, more, older, state }, store, s
       take(event, event.dataTransfer)
     },
   }
-  const answering: BotAnswering | null = state?.answering && (state.answering.run || (!state.until && last?.author === 'person')) ? state.answering : null
+  const answering: BotAnswering | null = isLive && state?.answering && (state.answering.run || (!state.until && last?.author === 'person')) ? state.answering : null
   const stop = () => {
     if (answering) source.stop(answering.turn).catch(() => toast('Couldn’t stop the answer', { tone: 'error' }))
   }
   const remove = async (entry: BotEntry) => { if (await removeMessage(entry, source, store)) pane.current?.focus({ preventScroll: true }) }
   const give: Give = (entry, choice) => {
-    outbox.send(choice.label, [], last?.id ?? null, { to: entry.id, is: choice.id })
+    send(choice.label, [], seen.current, { to: entry.id, is: choice.id })
     pane.current?.focus({ preventScroll: true })
   }
   const edit = ({ id, text, files }: Unsent) => {
@@ -202,10 +222,13 @@ export function Conversation({ loaded: { entries, more, older, state }, store, s
   const [opened] = useState(() => entries.at(-1)?.seq ?? 0)
   return (
     <div className="bot-talk" {...drops}>
-      <p className="sr-only" role="status">{last && last.seq > opened && last.author === 'legan' && last.text ? `Legan: ${last.text}` : ''}</p>
+      <p className="sr-only" role="status">{isLive && last && last.seq > opened && last.author === 'legan' && last.text ? `Legan: ${last.text}` : ''}</p>
       <section className="bot-scroll" aria-label={on ? 'Conversation' : 'Notices'} tabIndex={0}
         ref={node => { pane.current = node; follow.ref(node) }}
-        onScroll={event => { if (more && older === 'idle' && event.currentTarget.scrollTop < NEAR_TOP) loadOlder() }}>
+        onScroll={({ currentTarget: { scrollTop, scrollHeight, clientHeight } }) => {
+          if (more && older === 'idle' && scrollTop < NEAR_END) loadOlder()
+          if (!isLive && newer === 'idle' && scrollHeight - clientHeight - scrollTop < NEAR_END) void store.loadNewer()
+        }}>
         <div className="as-thread bot-column">
           {more && <div className="bot-older">
             {older === 'loading' && <Spinner label="Loading earlier messages" />}
@@ -214,10 +237,10 @@ export function Conversation({ loaded: { entries, more, older, state }, store, s
           {!entries.length && !waiting.length && (on ? <Welcome /> : <Text tone="muted" role="status">No messages yet.</Text>)}
           {entries.map((entry, i) => (
             <Fragment key={entry.id}>
-              {(i > 0 || !more) && <Break entry={entry} before={entries[i - 1]} needs={needs} now={now} />}
+              {(i > 0 || !more) && <Break entry={entry} before={entries[i - 1]} needs={needs} now={now} remove={() => void removeDay(entry.at, source, store, now)} />}
               <Message entry={entry} work={entry.itemId && places.get(entry.itemId) === entry.id ? itemWork(entry.itemId, issues, sessions) : null}
                 give={on && !waiting.some(message => message.answer?.to === entry.id) ? give : null}
-                latest={i === entries.length - 1 && !waiting.length && !answering} shown={shown === entry.id} show={() => setShown(shown === entry.id ? null : entry.id)} remove={() => void remove(entry)} settings={settings}
+                latest={isLive && i === entries.length - 1 && !waiting.length && !answering} found={found?.id === entry.id} shown={shown === entry.id} show={() => setShown(shown === entry.id ? null : entry.id)} remove={() => void remove(entry)} settings={settings}
                 less={() => { source.less(entry.id).then(store.refresh, () => toast('Couldn’t change these notices', { tone: 'error' })) }} />
             </Fragment>
           ))}
@@ -227,13 +250,19 @@ export function Conversation({ loaded: { entries, more, older, state }, store, s
               <Waiting message={message} outbox={outbox} edit={() => edit(message)} />
             </Fragment>
           ))}
+          {!isLive && <div className="bot-older">
+            {newer === 'loading' && <Spinner label="Loading later messages" />}
+            {newer === 'failed' && <><Text tone="muted">Couldn’t load later messages.</Text><Button size="sm" onClick={() => void store.loadNewer()}>Try again</Button></>}
+          </div>}
+          {!on && isLive && <Left uploads={uploads} here={here} />}
           {answering && <Answering key={answering.run ?? answering.turn} run={answering.run} source={source} />}
         </div>
       </section>
       <footer className="bot-column bot-foot">
-        <LatestPill follow={follow} />
+        <LatestPill follow={isLive ? follow : { away: true, fresh: false, toEnd: () => void latest() }} />
+        {!on && <Inline role="status" gap={2} className="bot-offline"><Text>The conversation is off for this account. Notices still arrive here.</Text></Inline>}
         {state?.until && <Inline role="status" gap={2} className="bot-offline"><Icon name="server" /><Text>I’ll answer when {state.until}.</Text></Inline>}
-        {on && <Write outbox={outbox} uploads={uploads} seen={last?.id ?? null} stop={answering && stop} />}
+        {on && <Write send={send} uploads={uploads} seen={seen.current} stop={answering && stop} />}
       </footer>
     </div>
   )

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AgentSession, Computer, SourceRoutes } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AgentSession, AiSource, Computer, SourceRoutes } from '../../../../shared/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
@@ -386,6 +386,38 @@ export const WhatGoesWhereStuck: Story = {
   },
 }
 
+const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'laptop', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
+const SMALL: AiSource = { ...GATEWAY, id: 'asrc_small', machine: 'desktop', agent: 'codex', name: 'Small model', kind: 'local', host: '127.0.0.1:11434', model: 'small-model', source: 'asrc_small/1' }
+
+export const WhatGoesWhereAddress: Story = {
+  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop'), codex('desktop')] }, {}, { aiSources: [GATEWAY, SMALL] }),
+  name: 'What goes where, an address with a key is chosen',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await goes(canvasElement)).getByRole('button', { name: 'Mail and Telegram: Default (Claude Code)' }))
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: /^Codex, Small model.*Runs on Desktop/ })).toBeVisible())
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /^Claude Code, Team gateway.*Charged per use/ }))
+    await expect(getState().computer.routes).toEqual({ message: { agent: 'claude', source: 'asrc_gateway/1', model: null } })
+    const section = await goes(canvasElement)
+    await expect(section.getByRole('button', { name: 'Mail and Telegram: Claude Code, Team gateway' })).toBeVisible()
+    await expect(section.getByText('Your provider charges per use.')).toBeVisible()
+    await expect(section.queryByRole('button', { name: /^Model for/ })).toBeNull()
+  },
+}
+
+export const WhatGoesWhereAddressOff: Story = {
+  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop')] }, { chat: { agent: 'claude', source: 'asrc_gateway/1', model: null }, document: { agent: 'codex', source: 'asrc_gone/1', model: null } }, { aiSources: [{ ...GATEWAY, state: 'off' }, SMALL] }),
+  name: 'What goes where, an address that is off and one that is gone',
+  play: async ({ canvasElement }) => {
+    const section = await goes(canvasElement)
+    await expect(section.getByText('Off. New work waits for this address.')).toBeVisible()
+    await expect(section.getByText('This address is no longer on your computers. New work waits until you choose another.')).toBeVisible()
+    await expect(section.getByRole('button', { name: 'Documents and decks: Address not found' })).toBeVisible()
+    await userEvent.click(section.getByRole('button', { name: 'Mail and Telegram: Default (Claude Code)' }))
+    await expect(await screen.findByRole('menuitemradio', { name: /^Claude Code, Team gateway.*Off/ })).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
 export const WhatGoesWhereFactoryOff: Story = {
   ...page('/router', { setup: () => { update({ computers: [LAPTOP], agentAccounts: [signIn('laptop'), codex('laptop')], agentRuns: [] }); FACTORY_OFF() } }),
   name: 'What goes where, one computer with both programs and the Factory off',
@@ -422,6 +454,14 @@ export const WhatGoesWhereLongNames: Story = {
     await expect((await goes(canvasElement)).getByRole('button', { name: `Issues, chats and tools: Custom address ${HOST}` })).toBeVisible()
     const body = canvasElement.querySelector('.s-panel')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+  },
+}
+
+export const TryingTheChecks: Story = {
+  ...shows({ ...FLEET, jobs: [[runOn('laptop', 'run-checks', { work: { action: 'checks', order: null, key: null, attempt: null, repository: 'github.com/kestrel/client-portal' } }), '']] }),
+  name: 'A computer that tries the checks of a repository',
+  play: async ({ canvasElement }) => {
+    await expect((await rows(canvasElement, 'My computers')).split('\n')[1]).toBe('Checks of github.com/kestrel/client-portalRunning the checks, with no agent.Stop')
   },
 }
 
@@ -568,6 +608,9 @@ const phone = (id: string, title: string, ready: string): Story => ({
   },
 })
 export const SeveralOnAPhone: Story = phone('pages-router--several', 'Router on a phone', 'One job is running')
+export const NoComputerOnAPhone: Story = phone('pages-router--no-computer', 'Router without a computer on a phone', 'Add your first computer')
+export const OneComputerOnAPhone: Story = phone('pages-router--one-computer', 'Router with one computer on a phone', 'Ready for work')
+export const AllOfflineOnAPhone: Story = phone('pages-router--all-offline', 'Router with every computer offline on a phone', 'All computers are offline')
 export const LongNamesOnAPhone: Story = phone('pages-router--long-names', 'Router with long names on a phone', 'Check your new sign-in')
 export const WithoutSignInOnAPhone: Story = phone('pages-router--without-sign-in', 'Router without a sign-in on a phone', 'Sign in on Laptop')
 export const CustomAddressOnAPhone: Story = phone('pages-router--custom-address', 'Router with a custom address on a phone', 'Ready for work')
@@ -575,3 +618,5 @@ export const WhatGoesWhereOnAPhone: Story = phone('pages-router--what-goes-where
 export const WhatGoesWhereLongNamesOnAPhone: Story = phone('pages-router--what-goes-where-long-names', 'What goes where with long names on a phone', 'Ready for work')
 export const WhatHappenedOnAPhone: Story = phone('pages-router--what-happened', 'What happened on a phone', 'One job is running')
 export const WhatHappenedLongNamesOnAPhone: Story = phone('pages-router--what-happened-long-names', 'What happened with long names on a phone', 'Ready for work')
+export const WhatGoesWhereAddressOnAPhone: Story = phone('pages-router--what-goes-where-address', 'What goes where with an address on a phone', 'Ready for work')
+export const WhatGoesWhereAddressOffOnAPhone: Story = phone('pages-router--what-goes-where-address-off', 'What goes where with an address that is off on a phone', 'Ready for work')

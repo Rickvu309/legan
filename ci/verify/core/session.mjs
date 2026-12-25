@@ -77,7 +77,7 @@ export function localRun(run) {
 export async function signInLocal(state, { workspace, email, builder = false } = {}) {
   const address = email ?? `verify-${randomBytes(4).toString('hex')}@verify-legan.test`
   if (builder) {
-    const listed = await fetch(`${state.control}/builder`, { method: 'POST', body: JSON.stringify({ email: address }), signal: AbortSignal.timeout(30_000) }).then(r => r.json())
+    const listed = await fetch(`${state.control}/listed`, { method: 'POST', body: JSON.stringify({ email: address, list: 'builder' }), signal: AbortSignal.timeout(30_000) }).then(r => r.json())
     if (listed.error) throw new Error(listed.error)
   }
   const api = client(state.site)

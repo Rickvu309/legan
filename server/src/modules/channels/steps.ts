@@ -1,9 +1,10 @@
-import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type FileId, type Platform, type Tx } from '../../platform/index.ts'
+import type { FilesHandle } from '../files/index.ts'
 import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
-import { lookAtQuiet } from './late.ts'
+import { keepForwardsAlone, lookAtQuiet, standsAlone } from './late.ts'
 import { inputPaths } from './text.ts'
 
 export const NEXT_TOPIC = 'channels.next'
@@ -15,6 +16,15 @@ const SENT_TOGETHER_S = 2
 const ENDED = new Set(['canceled', 'duplicate'])
 const KEY = 'channels:'
 const ORIGIN = 'server:channels'
+const REASONS: ReadonlyMap<string, string> = new Map([
+  ['template_gone', 'The document template you chose was deleted. Choose another one.'],
+  ['tool_unknown', 'This tool is no longer in Legan. Choose another one.'],
+  ['file_not_found', 'One of the files is gone. Send your message again with the file.'],
+])
+
+const whyNot = (reason: string, messages: number): string =>
+  messages === 1 ? `${reason} Your message is kept in the issue.` : `Files in ${messages} of your messages are gone. Send those messages again with their files. They are kept in the issue.`
+
 const FILES_ONLY = 'See the attached files.'
 
 export const isWorking = (state: string | null | undefined): boolean => WORKING.has(String(state))
@@ -25,7 +35,7 @@ export const isStep = (requestId: string | null): boolean => requestId?.startsWi
 
 export type Attached = { fileId: string; name: string; path: string }
 
-export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean }
+export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean; alone?: boolean }
 
 export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
@@ -35,9 +45,13 @@ type Waiting = { id: string; wordless: boolean; step: string | null }
 
 type Member = { id: string; wordless: boolean; comment: boolean; text: string; outside: boolean; files: Attached[] }
 
-type Step = { key: string; members: Member[]; last: string }
+type Step = { key: string; members: Member[]; last: string; resumed: boolean }
 
-type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
+type Begun = Started & { refused?: string; causes?: string[] }
+
+type Refused = { accountId: AccountId; workItemId: string; inboundId: string }
+
+type Deps = { platform: Platform; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
 
 export type Steps = ReturnType<typeof createSteps>
 
@@ -55,7 +69,7 @@ async function sentWith(tx: Tx, inboundId: string): Promise<ReadonlySet<string>>
   return new Set(rows.map(row => row.id))
 }
 
-export function createSteps({ platform, records, work, kinds, computers, onSettledLate }: Deps) {
+export function createSteps({ platform, records, stored, work, kinds, computers, onSettledLate, onRefused }: Deps) {
   const { db, clock, log, outbox } = platform
 
   computers.onChange(async (tx: Tx, { accountId, machineId }: MachineRef, change: MachineChange) => {
@@ -65,12 +79,15 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
   })
 
   async function wait(inboundId: string, workItemId: string, wordless: boolean): Promise<void> {
-    await db.query('update channels_inbound set waits_for = $2, wordless = $3 where id = $1 and run_id is null', [inboundId, workItemId, wordless])
+    await db.query("update channels_inbound set waits_for = $2, wordless = $3, outcome = outcome - 'why' where id = $1 and run_id is null", [inboundId, workItemId, wordless])
   }
 
-  async function waiting(accountId: AccountId, workItemId: string): Promise<number> {
-    const { rows } = await db.query<{ n: number }>("select count(*)::int as n from channels_inbound where account_id = $1 and waits_for = $2 and not wordless and status <> 'failed'", [accountId, workItemId])
-    return rows[0]?.n ?? 0
+  async function waiting(accountId: AccountId, workItemId: string): Promise<{ messages: number; starting: number }> {
+    const { rows } = await db.query<{ messages: number; starting: number }>(
+      `select count(*)::int as messages, count(*) filter (where not (${standsAlone('f')}))::int as starting from channels_inbound f where f.account_id = $1 and f.waits_for = $2 and not f.wordless and f.status <> 'failed'`,
+      [accountId, workItemId],
+    )
+    return rows[0] ?? { messages: 0, starting: 0 }
   }
 
   async function isAskedAbout(accountId: AccountId, workItemId: string, inboundId: string): Promise<boolean> {
@@ -93,16 +110,17 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
   async function take(accountId: AccountId, workItemId: string): Promise<Step | null> {
     return db.tx(async tx => {
       const { rows } = await tx.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for update", [accountId, workItemId])
-      const open = rows.find(row => row.step)?.step ?? null
-      const members: Member[] = []
-      for (const row of open ? rows.filter(r => r.step === open) : rows) {
+      const found: { row: Waiting; member: Member }[] = []
+      for (const row of rows) {
         const member = await memberOf(tx, accountId, row)
-        if (member) members.push(member)
-        else {
-          await drop(tx, [row.id])
-          await lookAtQuiet(platform, tx, accountId)
-        }
+        if (member) found.push({ row, member })
+        else await drop(tx, [row.id])
       }
+      const alone = await keepForwardsAlone(tx, accountId, workItemId)
+      if (alone.size || found.length < rows.length) await lookAtQuiet(platform, tx, accountId)
+      const waits = found.map(({ row, member }) => (alone.has(row.id) ? { step: null, member: { ...member, wordless: true } } : { step: row.step, member }))
+      const open = waits.find(one => one.step)?.step ?? null
+      const members = waits.flatMap(({ step, member }) => (open && step !== open ? [] : [member]))
       const lastWorded = members.findLastIndex(member => !member.wordless)
       const last = members[lastWorded]?.id
       if (!last) return null
@@ -112,7 +130,7 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
       }
       const key = open ?? `${KEY}${last}`
       await tx.query('update channels_inbound set step = $2 where id = any($1)', [members.map(m => m.id), key])
-      return { key, members, last }
+      return { key, members, last, resumed: open !== null }
     })
   }
 
@@ -131,7 +149,20 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
     return rows[0] && kinds.of(rows[0].channel).descriptor.fromAddress ? rows[0].sender : null
   }
 
-  async function begin(accountId: AccountId, workItemId: string, { key, members, last }: Step): Promise<Started> {
+  async function isPrivate(accountId: AccountId, workItemId: string): Promise<boolean> {
+    return (await records.closedIssues(accountId, [workItemId])).has(workItemId)
+  }
+
+  async function withoutFile(accountId: AccountId, members: Member[]): Promise<string[]> {
+    const gone: string[] = []
+    for (const { id, files } of members) {
+      const found = await Promise.all(files.map(file => stored.meta(accountId, file.fileId as FileId)))
+      if (found.includes(null)) gone.push(id)
+    }
+    return gone
+  }
+
+  async function begin(accountId: AccountId, workItemId: string, { key, members, last }: Step): Promise<Begun> {
     const latest = await work.latestForIssue(accountId, workItemId)
     const files = members.flatMap(m => m.files)
     const paths = inputPaths(files.map(f => f.name))
@@ -167,9 +198,15 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
         inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
       })
     } catch (error) {
-      if (error instanceof HttpError && error.code === 'issue_private') {
+      const refused = error instanceof HttpError ? REASONS.get(error.code) : undefined
+      if ((error instanceof HttpError && error.code === 'issue_private') || (refused && (await isPrivate(accountId, workItemId)))) {
         await db.query('update channels_inbound set step = null, wordless = true where id = any($1) and step = $2 and run_id is null', [members.map(m => m.id), key])
         return { ...NOT_STARTED, isPrivate: true }
+      }
+      if (refused) {
+        if (!(error instanceof HttpError) || error.code !== 'file_not_found') return { ...NOT_STARTED, refused }
+        const causes = await withoutFile(accountId, members)
+        if (causes.length) return { ...NOT_STARTED, refused, causes }
       }
       if (!(error instanceof HttpError) || error.code !== 'session_busy') throw error
       await db.query('update channels_inbound set step = null where id = any($1) and step = $2 and run_id is null', [members.map(m => m.id), key])
@@ -185,23 +222,62 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
         [runId, accountId, workItemId, last, clock.now()],
       )
       await tx.query('update channels_inbound set run_id = $2, waits_for = null, step = null where id = any($1)', [members.map(m => m.id), runId])
+      const { rowCount: unasked } = await tx.query("select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless and outcome->>'quiet' = 'true' limit 1", [accountId, workItemId])
+      if (unasked) await lookAtQuiet(platform, tx, accountId)
     })
     if (SETTLED.has(run.state)) await onSettledLate(accountId, run.id)
     return { run, busy: false, blockedBy: null }
   }
 
+  async function letDown(accountId: AccountId, workItemId: string, { key, members }: Step, reason: string, causes: string[]): Promise<void> {
+    const ids = members.map(m => m.id)
+    await db.tx(async tx => {
+      const { rows } = await tx.query<{ id: string; channel: string; deleted: boolean; finished: boolean }>("select id, channel, text_deleted_at is not null as deleted, coalesce(outcome ? 'workItemId', false) as finished from channels_inbound where id = any($1) and step = $2 and run_id is null order by seq for update", [ids, key])
+      await tx.query('update channels_inbound set step = null where id = any($1)', [rows.map(row => row.id)])
+      const refused = rows.filter(row => causes.includes(row.id))
+      await drop(tx, refused.map(row => row.id))
+      for (const channel of new Set(refused.map(row => row.channel))) {
+        const together = refused.flatMap(row => (row.channel === channel && !row.deleted ? [row.id] : []))
+        const inboundId = together.at(-1)
+        if (!inboundId) continue
+        await tx.query("update channels_inbound set outcome = coalesce(outcome, '{}') || jsonb_build_object('why', case when id = $2 then $3 else '' end) where id = any($1)", [together, inboundId, whyNot(reason, together.length)])
+        if (refused.some(row => row.id === inboundId && row.finished)) await onRefused(tx, { accountId, workItemId, inboundId })
+      }
+      await lookAtQuiet(platform, tx, accountId)
+    })
+    log.info('channels.step_refused', { workItemId, refused: causes.length, messages: ids.length, accountId })
+  }
+
+  async function leftOut(inboundId: string): Promise<Started> {
+    const { rowCount } = await db.query('select 1 from channels_inbound where id = $1 and wordless', [inboundId])
+    return rowCount ? { ...NOT_STARTED, alone: true } : NOT_STARTED
+  }
+
   async function startWith(accountId: AccountId, workItemId: string, inboundId: string): Promise<Started> {
-    const { rows } = await db.query<{ run_id: string | null }>('select run_id from channels_inbound where id = $1', [inboundId])
+    const { rows } = await db.query<{ run_id: string | null; waits: boolean }>('select run_id, waits_for is not null as waits from channels_inbound where id = $1', [inboundId])
     const known = rows[0]?.run_id
     if (known) {
       const run = await work.get(accountId, known as RunView['id'])
       if (run && SETTLED.has(run.state)) await onSettledLate(accountId, run.id)
       return { run, busy: false, blockedBy: null }
     }
+    if (!rows[0]?.waits) return NOT_STARTED
     const step = await take(accountId, workItemId)
-    if (!step) return NOT_STARTED
+    if (!step) return leftOut(inboundId)
     const started = await begin(accountId, workItemId, step)
-    return step.members.some(m => m.id === inboundId) ? started : { run: null, busy: true, blockedBy: started.run?.id ?? started.blockedBy }
+    const own = step.members.some(m => m.id === inboundId)
+    if (started.refused) {
+      const causes = started.causes ?? (own ? [inboundId] : step.resumed ? [step.last] : [])
+      await letDown(accountId, workItemId, step, started.refused, causes)
+      return causes.length ? startWith(accountId, workItemId, inboundId) : leftOut(inboundId)
+    }
+    return own ? started : { run: null, busy: true, blockedBy: started.run?.id ?? started.blockedBy }
+  }
+
+  async function isOwnStep(accountId: AccountId, workItemId: string, runId: string | null): Promise<boolean> {
+    const run = runId ? await work.get(accountId, runId as RunView['id']) : null
+    if (!isStep(run?.requestId ?? null)) return false
+    return (await db.query('select 1 from channels_inbound where account_id = $1 and waits_for = $2 and step = $3 limit 1', [accountId, workItemId, run!.requestId])).rowCount > 0
   }
 
   async function startNext({ accountId, workItemId }: NextStep): Promise<string | null> {
@@ -213,12 +289,17 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
       return null
     }
     const latest = await work.latestForIssue(accountId, workItemId)
-    if (isWorking(latest?.state) || (latest?.state === 'lost' && (await mayComeBack(accountId, latest.runId)))) return null
+    const isBusy = isWorking(latest?.state) || (latest?.state === 'lost' && (await mayComeBack(accountId, latest.runId)))
+    if (latest && isBusy && !(await isOwnStep(accountId, workItemId, latest.runId))) return null
     const step = await take(accountId, workItemId)
     if (!step) return null
-    const { run, isPrivate } = await begin(accountId, workItemId, step)
+    const { run, isPrivate: hidden, refused, causes = [step.last] } = await begin(accountId, workItemId, step)
+    if (refused) {
+      await letDown(accountId, workItemId, step, refused, causes)
+      return startNext({ accountId, workItemId })
+    }
     log.info('channels.next_started', { workItemId, messages: step.members.length, runId: run?.id ?? null, accountId })
-    return isPrivate ? step.last : null
+    return hidden ? step.last : null
   }
 
   async function letGo(accountId: AccountId, { items, channels }: { items: string[]; channels: string[] }): Promise<string[]> {
@@ -233,5 +314,5 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
     return rows.map(row => row.work_item_id)
   }
 
-  return { wait, waiting, isAskedAbout, startWith, startNext, letGo }
+  return { isPrivate, wait, waiting, isAskedAbout, startWith, startNext, letGo }
 }

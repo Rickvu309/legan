@@ -55,7 +55,7 @@ test('a file Claude Code is still writing shows up as a step while the agent wor
   const run = backend.queueRun({ prompt: '[stream] write the report', folder: 'stream-1', streams: ['textDelta', 'writeDelta'] })
   await backend.until(() => backend.events(run.id).some(e => e.type === 'step'), WIDE, 'the step')
   await backend.until(() => backend.events(run.id).some(e => e.type === 'writeDelta'), WIDE, 'the first written text')
-  assert.deepEqual(backend.events(run.id).map(({ type, label, text }) => label ? [type, label] : text ? [type, text] : [type]), [['started'], ['step', 'Writing report.md'], ['writeDelta', '# Re']])
+  assert.deepEqual(backend.events(run.id).map(({ type, label, text }) => label ? [type, label] : text ? [type, text] : [type]), [['started'], ['step', 'Writing report.md'], ['writeDelta', '# Rep']])
   assert.equal(run.status, 'running')
   backend.askStop(run.id)
   await backend.settled(run.id)
@@ -179,7 +179,7 @@ const lookable = async (t, options) => {
   mkdirSync(settings, { recursive: true })
   s.commands.gh = fakeAgent(s.dir, 'gh', "require('node:fs').existsSync(__filename + '.in') ? process.stdout.write('gho_x') : (console.error('no oauth token found for github.com'), process.exitCode = 1)")
   const machine = () => machineOf(s.backend)
-  const lookedAt = () => machine()?.looked ? machine().seenAt - machine().looked.agoMs : 0
+  const lookedAt = () => machine()?.looked?.mark ?? 0
   const look = async () => {
     const asked = Date.now()
     const ask = () => s.backend.send({ type: 'look' })
@@ -211,6 +211,7 @@ test('asked to look, the runner checks agents, settings, sandbox, repositories a
 
 test('a model list that arrives after a newer look changes nothing', UNIX, async t => {
   fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'hang')
+  fakeEnv(t, 'CODEX_API_KEY', 'made-up-key')
   const modelListMs = 2000
   const { backend, settings, lookedAt, look, start } = await lookable(t, { modelListMs })
   start()

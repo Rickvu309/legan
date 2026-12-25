@@ -11,6 +11,7 @@ import { linkProblem } from './work-orders/relations.ts'
 import { fixTestResult } from './tests/standIn.ts'
 import { addFeedback, addTheme, linkWork, workTextOf } from './feedback/standIn.ts'
 import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
+import { tryChecks } from './target/standIn.ts'
 import { decideSuggestions, undoSuggestions } from './suggest/standIn.ts'
 import { nowISO } from './kit/clock.ts'
 
@@ -164,6 +165,7 @@ const standIns = {
   decideGuidance: (id, decision, { requestId }) => once(requestId, () => decideGuidance(id, decision)),
   pullRequestText: id => once(uid('read'), () => pullRequestText(id)),
   deliverAttempt: (id, { requestId }) => once(requestId, () => deliver(id)),
+  tryChecks: ({ requestId, machine, repository }) => once(requestId, () => tryChecks(machine, repository)),
   refreshDelivery: (id, { requestId }) => once(requestId, () => refresh(id)),
 } satisfies Partial<FactoryApi>
 

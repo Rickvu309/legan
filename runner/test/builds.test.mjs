@@ -377,7 +377,7 @@ test('a log that can not be written still ends the check, and the build says so'
   const { type, evidence } = await b.last(b.order(FIX))
   assert.equal(type, 'done')
   assert.deepEqual(evidence.checks.map(({ status, exitCode, log, reason }) => [status, exitCode, !!log, reason]), [
-    ['failed', 3, false, "This check's log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
+    ['failed', 3, false, "Its log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
   ])
   const c = await builder(t, { install: 'mkdir ../out/install.log && exit 3' })
   const failed = await c.last(c.order(FIX))
@@ -639,7 +639,7 @@ test('commands and checks see the variables on Legan’s list and the ones the o
   const places = []
   const b = await builder(t, { install: 'true', checks: ['true'], sandbox: { ...plainly, contained: (command, place) => { places.push(place); return plainly.contained(command, place) } } })
   b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, env: ['SHOP_HOST'] })))
-  const task = b.order(`fs.writeFileSync(${JSON.stringify(join(b.dir, 'args.json'))}, JSON.stringify(process.argv)); fs.writeFileSync(${JSON.stringify(join(b.dir, 'env.json'))}, JSON.stringify(process.env)); ${FIX}`)
+  const task = b.order(`fs.writeFileSync(${JSON.stringify(join(b.dir, 'args.json'))}, JSON.stringify(process.argv)); fs.writeFileSync(${JSON.stringify(join(b.dir, 'env.json'))}, JSON.stringify(Object.keys(process.env))); ${FIX}`)
   const done = await b.last(task)
   assert.equal(done.type, 'done', done.error)
   assert.deepEqual(places.filter(({ online }) => online !== undefined).map(({ names, online }) => [names, online]), [[['SHOP_HOST'], true], [['SHOP_HOST'], false]])
@@ -651,8 +651,8 @@ test('commands and checks see the variables on Legan’s list and the ones the o
   const args = kept('args.json')
   const hidden = JSON.parse(args[args.indexOf('--settings') + 1]).sandbox.credentials.envVars.map(({ name }) => name)
   assert.deepEqual(['JAVA_HOME', 'LC_ALL', 'SHOP_HOST', 'SHOP_REGION', 'SHOP_TOKEN', 'PATH', 'HOME'].filter(name => hidden.includes(name)), ['SHOP_REGION', 'SHOP_TOKEN'])
-  assert.deepEqual(Object.keys(kept('env.json')).filter(name => name.startsWith('CLAUDE_') && !hidden.includes(name)), [], 'what Legan adds for the agent is not for its commands')
-  assert.ok(!hidden.some(name => name.includes('%')) && !('BASH_FUNC_x%%' in kept('env.json')))
+  assert.deepEqual(kept('env.json').filter(name => name.startsWith('CLAUDE_') && !hidden.includes(name)), [], 'what Legan adds for the agent is not for its commands')
+  assert.ok(!hidden.some(name => name.includes('%')) && !kept('env.json').includes('BASH_FUNC_x%%'))
 
   const codex = buildArgs({ agent: 'codex', model: null, commands: true, names: ['SHOP_HOST'] })
   const only = JSON.parse(codex.find(arg => arg.startsWith('shell_environment_policy.include_only=')).split('=')[1])
@@ -735,10 +735,9 @@ test('an update waits until the agent of a lost build has really ended', UNIX, a
 
 test('the agent of a build gets the same Claude Code settings in its environment as a document run', UNIX, async t => {
   const b = await builder(t)
-  const task = b.order(`fs.writeFileSync('../env.json', JSON.stringify(process.env)); ${FIX}`)
+  const task = b.order(`fs.writeFileSync('../env.json', JSON.stringify([process.env.CLAUDE_CODE_SAFE_MODE, process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING])); ${FIX}`)
   await b.last(task)
-  const env = JSON.parse(readFileSync(join(b.home.work, task.id, 'env.json'), 'utf8'))
-  assert.deepEqual([env.CLAUDE_CODE_SAFE_MODE, env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING], ['1', '1'])
+  assert.deepEqual(JSON.parse(readFileSync(join(b.home.work, task.id, 'env.json'), 'utf8')), ['1', '1'])
 })
 
 test('the first start after an update polls within seconds, though it does not know yet what a build can do here', async t => {

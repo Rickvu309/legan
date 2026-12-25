@@ -327,6 +327,8 @@ async function main() {
       for (const name of ['background.pid', 'runner.lock']) writeFileSync(join(legan, name), String(late.pid))
       mkdirSync(join(legan, 'sources/run-left'), { recursive: true })
       for (const name of ['list.json', 'run-left/key']) writeFileSync(join(legan, 'sources', name), 'made-up')
+      mkdirSync(join(legan, 'hub-sessions/1-left'), { recursive: true })
+      for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp']) writeFileSync(join(legan, name), 'made-up')
       const result = await run('bash', [join(legan, 'bin/legan-setup'), '--uninstall'], { ...env, LEGAN_HOME: `${legan}/` })
       assert.deepEqual(await ended, [0, null], 'a runner that ends late wrote its hub files')
       assert.equal(result.status, 0, result.output)
@@ -376,6 +378,15 @@ async function main() {
         const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
+      })
+      await step('a build’s commands don’t see the hub’s door', async () => {
+        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
+        if (check.status !== 0) console.log(check.stdout + check.stderr)
+        assert.equal(check.status, 0, 'the test failed')
+        assert.match(check.stdout, /^ok \d+ - a build’s commands don’t see the hub’s door$/m, 'the test ran and was not skipped')
+        const [told] = /^Tested with the sandbox on, the hub’s door: .+$/m.exec(check.stdout.replaceAll(/^ *# /gm, '')) ?? []
+        assert.ok(told, 'the test says how many commands ran')
+        console.log(told)
       })
     }
 

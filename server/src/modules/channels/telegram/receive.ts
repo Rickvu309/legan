@@ -40,7 +40,7 @@ async function decide(tx: Tx, platform: Platform, conversation: BotHandle, hook:
   if (!m.from || m.from.is_bot) return { decision: held('not_private', message.kind) }
   const accountId = hook.accountId
   const say = (what: Say['what'], key: string, replyTo: number | null = null): Effect => async t => {
-    await platform.outbox.add(t, SAY_TOPIC, `${hook.botId}:${hook.connectedAt.getTime()}:${key}`, { accountId, botId: hook.botId, chatId: m.chat.id, what, replyTo } satisfies Say)
+    await platform.outbox.add(t, SAY_TOPIC, `${hook.botId}:${hook.connectedAt.getTime()}:${key}`, { accountId, botId: hook.botId, chatId: m.chat.id, what, replyTo, ...(what === 'linked' && conversation.isOn(accountId) && { conversation: true }) } satisfies Say)
     return true
   }
   if (!isOwner(hook, m)) {

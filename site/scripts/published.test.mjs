@@ -67,6 +67,11 @@ test('Privacy says what the log of a hub names and when it goes', () => {
   for (const fact of [/ log on that computer[^.]*computer[^.]*account[^.]*result/, /no limit in days/, /goes when you remove Legan/]) assert.match(source, fact)
 })
 
+test('Privacy says what is stored when a job stops because of a hub', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  assert.match(source, /<span data-when="hub"> If a job stops because of a hub, we store why, and when/)
+})
+
 test('Privacy says how to delete a message once notices open, and the rest once the conversation opens', () => {
   const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
   const shownWith = open => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, ...open }, { draft: true })[0].html
@@ -84,10 +89,23 @@ test('Privacy names notices by mail only once they open, and its sentence on mai
   const [held, open] = [false, true].map(shownWith)
   assert.ok(held.includes('which is sign-in codes, replies with their files, and answers to senders we did not accept. It keeps'))
   assert.ok(open.includes('which is sign-in codes, replies with their files, and answers to senders we did not accept, and also notices, if you choose to get them by mail. It keeps'))
-  for (const fact of [/mark of its unsubscribe link/, /copies of mailed replies and notices/]) {
+  for (const fact of [/mark of its unsubscribe link, what the link turns off, and the time\. We keep that until your account is deleted/, /copies of mailed replies and notices/]) {
     assert.doesNotMatch(held, fact)
     assert.match(open, fact)
   }
+})
+
+test('Privacy says nothing about an AI address you add until that is open to everyone', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const says = sources => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, sources }, { draft: true })[0].html.split('an AI address').length - 1
+  assert.deepEqual([says(false), says(true)], [0, 2])
+})
+
+test('Privacy names what the daily note stores only once it opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const [held, open] = [false, true].map(dailyNote => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, dailyNote }, { draft: true })[0].html)
+  assert.doesNotMatch(held, /daily note/)
+  assert.match(open, /If you turn on the daily note, we store the time you chose, the day it was last due, and when we last wrote you one\./)
 })
 
 test('only the sign-in page is told that Privacy and Terms are open, and only while they are', () => {
@@ -95,6 +113,15 @@ test('only the sign-in page is told that Privacy and Terms are open, and only wh
   assert.equal(withLegalTag('login.html', html, { legal: true }), '<head>\n  <title>Legan</title>\n  <meta name="legan-legal" content="on">\n</head>')
   assert.equal(withLegalTag('login.html', html, { legal: false }), html)
   for (const page of ['index.html', 'choose.html']) assert.equal(withLegalTag(page, html, { legal: true }), html)
+})
+
+test('Privacy names the link that tries failed work again, and what it stores, only once it opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const shownWith = mailTryAgain => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, mailTryAgain }, { draft: true })[0].html
+  for (const fact of [/scrambled mark of that link\. We delete the mark when you delete the notice/, /started it again with the link in a mail, we store the email address of your account\./]) {
+    assert.doesNotMatch(shownWith(false), fact)
+    assert.match(shownWith(true), fact)
+  }
 })
 
 test('the check build opens everything, and no Worker ships it', () => {

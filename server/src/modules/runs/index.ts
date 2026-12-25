@@ -37,6 +37,8 @@ import {
   type ResolveAsk,
   type RunView,
   type StartInput,
+  type Handed,
+  type NamedFiles,
   type SlidesReady,
   type ToolCheck,
   type ToolsProvider,
@@ -58,7 +60,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
 export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
-export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null }
+export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
@@ -67,14 +69,20 @@ export type RunsHandle = {
   answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
+  going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
+  textAbove(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<string | null>
   workGrants(grants: WorkGrants): void
   buildGate(gate: BuildGate): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
+  givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
+  issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
+  closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
@@ -82,9 +90,11 @@ export type RunsHandle = {
   tools(provider: ToolsProvider): void
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
+  handed(provider: Handed): void
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
   material(provider: Material): void
+  namedFiles(names: NamedFiles): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
@@ -194,6 +204,7 @@ const startBody = z.object({
 })
 const answerBody = z.object({ requestId, pick, text: z.string().trim().min(1).max(100_000) })
 const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish() })
+const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
   events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES) })).max(200),
@@ -233,7 +244,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: SESSION_SERVER_FIELDS, undeleted: storedSession })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -358,7 +369,7 @@ export const runs: Module<RunsHandle> = {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
-      if (run.state === 'queued' || run.state === 'running' || run.state === 'stopping') {
+      if (!input.unlessMoved && (run.state === 'queued' || run.state === 'running' || run.state === 'stopping')) {
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
       }
       const sameAgent = !input.agent || input.agent === run.agent
@@ -379,15 +390,16 @@ export const runs: Module<RunsHandle> = {
         whenHeld: null,
         machineId: run.requestedMachineId,
         sources: run.sources,
-        inputs: run.inputs,
+        inputs: await store.ownFiles(accountId, run.id),
         retry: run.state !== 'done',
         previous: run.id,
         repeats: run.id,
+        ...(input.unlessMoved && { unlessMoved: true }),
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
         startedBy: accountId,
-        startedFrom: null,
+        startedFrom: input.startedFrom ?? null,
       })
     }
 
@@ -414,7 +426,10 @@ export const runs: Module<RunsHandle> = {
     }
 
     const latestForIssue = async (accountId: AccountId, issueId: string): Promise<LatestRun | null> => {
-      const sessions = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const named = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })))
+      const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
+      const sessions = named.filter(s => !before.has(s.id))
       let best: (LatestRun & { at: string }) | null = null
       for (const s of sessions) {
         const runList = Array.isArray(s.data?.['runs']) ? (s.data['runs'] as Array<{ id?: string; state?: string; startedAt?: string }>) : []
@@ -432,6 +447,8 @@ export const runs: Module<RunsHandle> = {
       answer,
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
+      stopTogether: store.stopTogether,
+      going: store.going,
       get: (accountId, runId) => store.find(accountId, runId),
       erase: {
         async stop(accountId, waitMs) {
@@ -445,10 +462,14 @@ export const runs: Module<RunsHandle> = {
         },
       },
       wroteOutside: store.wroteOutside,
+      givenTo: store.givenTo,
+      issueOf: store.issueOf,
+      closedRuns: store.closedRuns,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
       answersOf: (tx, accountId, order) => store.answersOf(tx, accountId, order),
+      textAbove: (accountId, runId, { tx } = {}) => store.textAbove(tx ?? platform.db, accountId, runId),
       workGrants(grants) {
         rules.grants = grants
       },
@@ -484,6 +505,9 @@ export const runs: Module<RunsHandle> = {
         rules.toolCheck = check
         rules.toolFile = file ?? null
       },
+      handed(provider) {
+        rules.handed.push(provider)
+      },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')
         rules.slidesReady = listener
@@ -496,6 +520,9 @@ export const runs: Module<RunsHandle> = {
         if (rules.turns) throw new Error('runs already has a keeper of chat turns')
         rules.turns = keeper
         return { questionPrefix: TURN_QUESTION, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, run: store.turnRun }
+      },
+      namedFiles(names) {
+        rules.namedFiles = names
       },
     }
 
@@ -585,6 +612,11 @@ export const runs: Module<RunsHandle> = {
             if (typeof leaseToken !== 'string' || !target.success) throw invalidArtifact()
             return store.artifact(machine, runId, leaseToken, target.data, body, fields.get('sha256') ?? null, fields.get('draft') === '1')
           }))
+        })
+        app.post('/runner/runs/:id/names', async c => {
+          const machine = await computers.requireMachine(c)
+          const { leaseToken } = namesBody.parse(await c.req.json())
+          return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
         })
         app.post('/runner/runs/:id/events', async c => {
           const machine = await computers.requireMachine(c)

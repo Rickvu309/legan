@@ -1,10 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { inflateRawSync } from 'node:zlib'
+import { claudeArgs } from '../../runner/agents.mjs'
+import { createStreamParser } from '../../runner/stream-json.mjs'
 import { NOTES_MD, SALES_CSV, TARGETS } from '../acceptance/samples.mjs'
 import { runnerEnv, runnerUp, standInShim } from './core/runners.mjs'
 
@@ -61,6 +65,29 @@ test('a tagged prompt still goes to the stand-in when a real Claude Code is ther
   assert.match(out.stdout, /Wrote deck\.json/)
   assert.match(readFileSync(join(dir, 'deck.json'), 'utf8'), /Q1 in numbers/)
   assert.throws(() => readFileSync(join(dir, 'args')))
+})
+
+test('in a chat, the agent that works until told shows half an answer first, and the rest without a file once told', async t => {
+  const { dir } = scratch(t)
+  const folder = join(dir, 'task')
+  mkdirSync(folder)
+  const child = spawn(process.execPath, [agent, ...claudeArgs({ chat: true, grants: { added: [], unheld: null } })], { cwd: folder, env: { PATH: process.env.PATH, ACCEPTANCE_AGENT_CALLS: join(dir, 'calls.jsonl') } })
+  t.after(() => child.kill('SIGKILL'))
+  const parse = createStreamParser({ cwd: folder, streams: ['textDelta'] })
+  const events = []
+  child.stdin.end('[stand-in:until-told] When does it come?')
+  for await (const line of createInterface({ input: child.stdout })) {
+    const before = events.length
+    events.push(...parse(line))
+    if (events.length > before && events.at(-1).type === 'textDelta' && events.filter(e => e.type === 'textDelta').length === 1) {
+      assert.equal(events.at(-1).text, 'This is the first half of the answer.')
+      writeFileSync(join(dir, 'agent-finish'), '')
+    }
+  }
+  if (child.exitCode === null) await once(child, 'exit')
+  const whole = 'This is the first half of the answer. This is the second half.'
+  assert.deepEqual(events.map(e => [e.type, e.text]).slice(1), [['textDelta', whole.slice(0, 37)], ['textDelta', whole.slice(37)], ['text', whole], ['done', whole]])
+  assert.deepEqual(readdirSync(folder), [])
 })
 
 test('a resumed run whose prompt dropped the tag keeps the task folder\'s stand-in, the way a resumed session keeps its task', t => {

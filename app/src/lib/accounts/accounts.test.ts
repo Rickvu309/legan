@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AgentAccount, AiSource, Computer, WorkKind } from '../../../../shared/index.ts'
+import { accountsOf, choicesFor } from './accounts.ts'
+
+const LAPTOP: Computer = {
+  id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T10:00:00.000Z', runnerVersion: '0.2.58', updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
+}
+const DESKTOP: Computer = { ...LAPTOP, id: 'desktop', name: 'Desktop' }
+const claude: AgentAccount = {
+  id: 'one', machine: 'laptop', agent: 'claude', method: 'claude.ai', plan: 'max', label: 't•••@k•••.com', person: 'p1', source: 'claude/mark/one', state: 'ready',
+  connectedAt: '2026-12-01T09:00:00.000Z', checkedAt: '2026-12-24T10:00:00.000Z', expiresAt: null,
+}
+const gateway: AiSource = { id: 'asrc_one', machine: 'laptop', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_one/1', state: 'ready' }
+const listOf = (aiSources: AiSource[], computers = [LAPTOP, DESKTOP]) => accountsOf({ computers, agentAccounts: [claude], aiSources })
+const choice = (changes: Partial<AiSource>, on: Partial<Computer> = {}, kept: string | null = null) => {
+  const { label, description, disabled } = choicesFor('chat', listOf([{ ...gateway, ...changes }], [{ ...LAPTOP, ...on }]), kept)[1]!
+  return [label, description, disabled]
+}
+
+test('an address stands after the sign-ins by its own name, and says who pays', () => {
+  assert.deepEqual(choicesFor('chat', listOf([gateway])).map(one => one.value), ['claude/mark/one', 'asrc_one/1'])
+  assert.deepEqual(choice({}), ['Claude Code, Team gateway', 'Charged per use', false])
+  assert.deepEqual(choice({ kind: 'local', agent: 'codex', name: 'Small model' }), ['Codex, Small model', 'Runs on Laptop', false])
+})
+
+test('an address that is off or blocked shows it and can’t be picked, unless it is the one that is chosen now', () => {
+  assert.deepEqual(choice({ state: 'off' }).slice(1), ['Off', true])
+  assert.deepEqual(choice({ state: 'off' }, {}, gateway.source).slice(1), ['Off', false])
+  assert.deepEqual(choice({ state: 'company_settings' }).slice(1), ['Blocked by company settings', true])
+  assert.deepEqual(choice({ state: 'key_refused' }).slice(1), ['Key refused. Charged per use', false])
+})
+
+test('an address follows its computer, and needs the program there but not its sign-in', () => {
+  const without = (problem: string) => ({ agents: LAPTOP.agents.map(agent => ({ ...agent, problem })) })
+  assert.deepEqual(choice({}, { status: 'offline' }).slice(1), ['Computer is offline. Charged per use', false])
+  assert.deepEqual(choice({}, { pausedAt: '2026-12-24T09:00:00.000Z' }).slice(1), ['Its computer is paused. Charged per use', false])
+  assert.deepEqual(choice({}, { agents: [] }).slice(1), ['Not installed. Charged per use', false])
+  assert.deepEqual(choice({}, without('outdated')).slice(1), ['Needs an update. Charged per use', false])
+  assert.deepEqual(choice({ kind: 'local' }, { status: 'offline' }).slice(1), ['Computer is offline', false])
+  assert.deepEqual(choice({}, without('signed_out')).slice(1), ['Charged per use', false])
+})
+
+test('two addresses with one name are told apart by their computer, and one on Windows or on a computer that left is not listed', () => {
+  const second = { ...gateway, id: 'asrc_two', machine: 'desktop', source: 'asrc_two/1' }
+  const labels = (computers: Computer[]) => choicesFor('chat', listOf([gateway, second], computers)).map(one => one.label)
+  assert.deepEqual(labels([LAPTOP, DESKTOP]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway on Laptop', 'Claude Code, Team gateway on Desktop'])
+  assert.deepEqual(labels([LAPTOP]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway'])
+  assert.deepEqual(labels([LAPTOP, { ...DESKTOP, os: 'Windows 11' }]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway'])
+})
+
+test('each kind of work lists only what it can use', () => {
+  const listed = (kind: WorkKind) => choicesFor(kind, listOf([gateway, { ...gateway, id: 'asrc_two', agent: 'codex', source: 'asrc_two/1' }])).map(one => one.value)
+  assert.deepEqual(listed('message'), ['claude/mark/one', 'asrc_one/1', 'asrc_two/1'])
+  assert.deepEqual(listed('build'), listed('message'))
+  assert.deepEqual(listed('factory_chat'), ['claude/mark/one', 'asrc_one/1'])
+  assert.deepEqual(listed('thread'), ['claude/mark/one', 'asrc_one/1'])
+})

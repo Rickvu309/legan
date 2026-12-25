@@ -14,6 +14,7 @@ import { computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
 import { limitTitle, resetLine } from './planLimit.ts'
+import { readLine } from './readWords.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
@@ -35,6 +36,7 @@ import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
+import { hubEnding, isHubSource } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { useReveal } from './useReveal.ts'
 import { writingTail } from './writingTail.ts'
@@ -234,6 +236,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             {whyOpen && <RunWhy run={run} />}
+            {!running && readLine(run) && <p className="ses-rerun">{readLine(run)}</p>}
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
@@ -380,6 +383,18 @@ function endLine(run: Run, last: Shown | undefined) {
   return 'Legan finished.'
 }
 
+function useHubEnd(run: Run, a: Shown | null | undefined) {
+  const facts = useStore(s => {
+    const record = s.agentRuns?.find(r => r.id === run.id)
+    const session = record && s.agentSessions.find(one => one.id === record.session)
+    const about = (field: 'issue' | 'document') => session?.[field] ?? record?.[field]
+    return JSON.stringify({ issue: about('issue'), document: about('document'), kind: record?.choice?.kind, hub: isHubSource(record?.choice?.source) ? record?.choice?.label ?? null : null, computer: computersOf(s).list.find(c => c.id === record?.machine)?.name })
+  })
+  const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'hub' | 'computer'>
+  const said = hubEnding({ ...known, reason: a?.reason ?? run.reason, agent: run.agent, limit: run.limit })
+  return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit) : null }
+}
+
 function atLimit(run: Run, a: Shown | null | undefined) {
   if ((a?.reason ?? run.reason) !== 'plan_limit') return null
   return { title: limitTitle(run.limit), resets: resetLine(run.limit) }
@@ -401,6 +416,7 @@ function keepFocus(button: HTMLElement) {
 }
 
 function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; className?: string }) {
+  const hubEnd = useHubEnd(run, a)
   return (
     <div className={'ses-end ' + className} data-end={kind}>
       {kind === 'lost' ? (
@@ -409,7 +425,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
           {a?.body && <p className="ses-note">{a.body}</p>}
         </div>
       ) : kind === 'failed' ? (
-        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a) }} />
+        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
       ) : (
         <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
       )}

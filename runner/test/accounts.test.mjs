@@ -9,7 +9,7 @@ import test, { after } from 'node:test'
 import { claudeAddress, follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
 import { ANYWHERE } from '../command.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { CACHED, setup, withEnv } from './harness.mjs'
+import { CACHED, NO_TAILSCALE, setup, withEnv } from './harness.mjs'
 
 const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
 process.env.CLAUDE_CONFIG_DIR = settingsDir
@@ -31,7 +31,7 @@ const machine = ctx => ctx.backend.machines.get(ctx.config.machineId)
 const reported = (ctx, agent) => machine(ctx).accounts?.find(a => a.agent === agent)
 
 async function cli(ctx, args, env = {}) {
-  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', d => { output += d })
   child.stderr.on('data', d => { output += d })
@@ -296,12 +296,58 @@ test('a sign-in that worked is not called failed when Codex does not say which a
   assert.deepEqual([failed.code, /did not finish/.test(failed.output)], [1, true])
 })
 
+test('a refusal after a remembered sign-out stays until a run succeeds', async t => {
+  const ctx = await setup(t)
+  writeFileSync(join(ctx.dir, 'codex.signed-out'), '')
+  says(ctx, 'Not logged in')
+  const { accounts, codex: shown } = await watched(ctx)
+  rmSync(join(ctx.dir, 'codex.signed-out'))
+  says(ctx, 'Logged in using ChatGPT')
+  await accounts.check()
+  accounts.ended('codex', '401 Unauthorized')
+  await accounts.check()
+  assert.equal(shown().refused, true)
+  accounts.ended('codex', null)
+  assert.equal(shown().refused, false)
+  assert.equal((await accounts.problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) })).reason, 'account_changed', 'still no name since the sign-out')
+})
+
 test('the regular check asks once when there is no account to lose', async t => {
   const ctx = await setup(t)
   writeFileSync(join(ctx.dir, 'codex.silences'), '5')
   const { accounts } = await watched(ctx)
   await accounts.check()
   assert.equal(readFileSync(join(ctx.dir, 'codex.silences'), 'utf8'), '3')
+})
+
+test('a sign-out is remembered until the next account is named, and nothing of it shows', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'codex', codex())
+  const { accounts, first, codex: shown } = await watched(ctx)
+  says(ctx, 'Not logged in')
+  writeFileSync(join(ctx.dir, 'codex.signed-out'), '')
+  await accounts.check()
+  assert.equal(shown(), undefined)
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_signed_out')
+  rmSync(join(ctx.dir, 'codex.signed-out'))
+  silent(ctx)
+  const refused = async watching => assert.equal((await watching.problem('codex', sentOf(first)))?.reason, 'account_changed')
+  for (const text of [UNNAMED, 'Logged in using ChatGPT']) {
+    says(ctx, text)
+    await refused(accounts)
+    await accounts.check()
+    await refused(accounts)
+    const restarted = watchAccounts({ commands: ctx.commands, home: ctx.home, me: async () => ({ accountsKey: KEY }) })
+    await refused(restarted)
+    await restarted.check()
+    await refused(restarted)
+  }
+  assert.equal(shown().label, 'ChatGPT account')
+  plant(ctx, 'codex', codex())
+  await accounts.check()
+  assert.deepEqual(shown(), first)
+  silent(ctx)
+  assert.equal(await accounts.problem('codex', sentOf(first)), null)
 })
 
 test('the first check after an update asks a silent Codex again, so a known account stays', async t => {
@@ -369,7 +415,7 @@ test('a refused sign-in stays expired until the CLI shows a new one', () => {
   const longer = { ...account, expiresAt: new Date(Date.parse(later) + HOUR).toISOString() }
   assert.deepEqual(follow(refused, { state: 'in', account: longer }, 0), { account: longer })
   assert.deepEqual(follow(refused, { state: 'in', account: { ...account, fingerprint: 'b' } }, 0), { account: { ...account, fingerprint: 'b' } })
-  assert.equal(follow(fresh, { state: 'out' }, 0), null)
+  assert.deepEqual(follow(fresh, { state: 'out' }, 0), { forgot: true })
 })
 
 test('the runner reports an account, its expiry after a refused run, a new sign-in, and a sign-out', async t => {

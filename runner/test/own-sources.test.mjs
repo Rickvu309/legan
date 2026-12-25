@@ -192,3 +192,15 @@ test('an address can be for Codex, keeps that when its key changes, and has its 
   const blocked = reportSources(home, { managed: agent => agent === 'codex' ? '/etc/codex/requirements.toml' : null })
   assert.deepEqual(blocked.map(({ agent, problem }) => [agent, problem]), [['codex', 'company_settings'], ['claude', null]])
 })
+
+test('the key of an added address is known as a stored value, also to a runner that already works', UNIX, async t => {
+  const { home, config, start } = await bench(t, { managed })
+  const { runner } = start()
+  await eventually(() => runner.secrets.includes(config.token), 'the runner to start')
+  const own = readFileSync(join(home.home, 'accounts.key'), 'utf8')
+  assert.deepEqual(home.secrets(), [config.token, own])
+  const answers = ['My gateway', ADDRESS, KEY]
+  assert.equal(await sourceCommand(home, ['add'], { print() {}, api: { me: async () => ({ sources: true }) }, managed, terminal: () => ({ ask: async () => answers.shift() ?? '', close() {} }) }), 0)
+  assert.deepEqual(home.secrets(), [config.token, own, KEY])
+  await eventually(() => runner.secrets.includes(KEY), 'the runner to know the key')
+})

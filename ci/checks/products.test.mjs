@@ -1,13 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { COPIES, LIST, problemsIn, readList, stepsIn } from '../products.mjs'
+import { COPIES, LIST, PARTS, problemsIn, readList, stepsIn } from '../products.mjs'
 import { check } from './products.mjs'
 
-const list = () => readList(resolve(import.meta.dirname, '../..'))
+const REPO = resolve(import.meta.dirname, '../..')
+const KEPT = 'site/src/kept.js'
+const kept = readFileSync(join(REPO, KEPT), 'utf8')
+const list = () => readList(REPO)
 const product = (from, key) => from.products.find(one => one.key === key)
 
 function setup(t) {
@@ -21,9 +24,10 @@ function setup(t) {
   const publish = now => {
     write(LIST, JSON.stringify(now))
     for (const [file, render] of Object.entries(COPIES)) write(file, render(now))
+    for (const [file, render] of Object.entries(PARTS)) write(file, render(now, readFileSync(join(REPO, file), 'utf8')))
   }
   publish(list())
-  return { write, publish, problems: () => check({ root }) }
+  return { write, remove: file => rmSync(join(root, file)), publish, problems: () => check({ root }) }
 }
 
 test('a changed stage is one edit, and a copy left behind is named', t => {
@@ -81,7 +85,30 @@ test('a list that is not whole says what is wrong', () => {
   assert.match(wrong(now => (product(now, 'task').nextAddress = '')), /not an address like/)
   assert.match(wrong(now => (product(now, 'factory').nextAddress = 'https://plant.legan.app')), /only the main product/)
   assert.match(wrong(now => (product(now, 'bot').open = true)), /needs its icon/)
+  for (const { key } of list().products) assert.match(wrong(now => delete product(now, key).drafts), new RegExp(`${key}: .*unsent text`))
+  for (const drafts of ['bot', '*', null, {}]) assert.match(wrong(now => (product(now, 'bot').drafts = drafts)), /bot: drafts does not say/)
+  assert.match(wrong(now => (product(now, 'task').drafts = ['work'])), /task: .*takes the unsent text too/)
+  assert.match(wrong(now => (product(now, 'bot').drafts = ['attempt'])), /two products own the unsent text under attempt/)
+  for (const word of ['attempt:', 'Bot', '', 1, 'a|b']) assert.match(wrong(now => (product(now, 'bot').drafts = [word])), /not the first word of a draft key/)
   assert.match(wrong(now => delete now.onForEveryone.BOT_THREAD), /not in onForEveryone/)
+})
+
+test('whose unsent text is whose comes from the list, and one place left behind is named', t => {
+  const { write, remove, publish, problems } = setup(t)
+  const now = list()
+  product(now, 'router').drafts = ['router', 'router-rule']
+  for (const [file, render] of Object.entries(PARTS)) assert.equal(render(now, kept), kept, `${file}: until it opens, its text is the main app’s`)
+  Object.assign(product(now, 'router'), { open: true, icon: 'project' })
+  write(LIST, JSON.stringify(now))
+  assert.deepEqual(problems().filter(problem => /remote|kept/.test(problem)), ['app/src/lib/remote/owners.ts', KEPT].map(file => `${file} is not what ${LIST} says.`))
+  publish(now)
+  assert.deepEqual(problems(), [])
+  write(KEPT, kept.replace(/^  const OWNERS = .*\n/m, ''))
+  assert.match(problems().join(), /has lost its two lines/)
+  write(KEPT, `${PARTS[KEPT](now, kept)}const at = 'https://bot.legan.app'\n`)
+  assert.deepEqual(problems(), [`${KEPT} names bot.legan.app, which is not open.`])
+  remove(KEPT)
+  assert.match(problems().join(), /has lost its two lines/)
 })
 
 test('the site copy gives the full line only when its setting is on for everyone, and no link to an address that is not open', async () => {
@@ -99,7 +126,7 @@ test('the site copy gives the full line only when its setting is on for everyone
 
 test('a new open product is on the choose page with its own words, from the list alone', () => {
   const now = list()
-  now.products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: 'https://crm.legan.app', open: true, pages: ['customers'], home: '/customers', oldAddresses: [], stage: 'Beta' })
+  now.products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: 'https://crm.legan.app', open: true, pages: ['customers'], home: '/customers', drafts: ['customer'], oldAddresses: [], stage: 'Beta' })
   assert.deepEqual(problemsIn(now), [])
   const choose = COPIES['app/src/choose/products.ts'](now)
   assert.ok(choose.includes('{"key":"crm","name":"CRM","icon":"project","line":"Keep customers.","home":"/customers","stage":"Beta","minor":false}'))

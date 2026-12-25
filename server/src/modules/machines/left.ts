@@ -1,0 +1,85 @@
+import { z } from 'zod'
+import type { DetectedAccount, PlansLeft } from '../../../../shared/index.ts'
+import type { AccountId } from '../../platform/index.ts'
+import type { Part, PartContext } from './parts.ts'
+import { sourceKey } from './sources.ts'
+
+const SAVE_AGAIN_MS = 5 * 60_000
+const OLDEST_MS = 30 * 86_400_000
+const LISTED_MS = 14 * 86_400_000
+const MAX_WINDOWS = 20
+
+const windowSchema = z.object({
+  agent: z.enum(['claude', 'codex']),
+  window: z.string().regex(/^[a-z0-9_]{1,40}$/),
+  used: z.int().min(0).max(100),
+  resetsAt: z.iso.datetime().nullable().catch(null),
+  agoMs: z.int().min(0).max(OLDEST_MS),
+})
+type Reported = z.output<typeof windowSchema>
+
+export function readableLeft(value: unknown): Reported[] {
+  if (!Array.isArray(value)) return []
+  const found = new Map<string, Reported>()
+  for (const item of value.slice(0, MAX_WINDOWS)) {
+    const read = windowSchema.safeParse(item)
+    if (read.success) found.set(`${read.data.agent}/${read.data.window}`, read.data)
+  }
+  return [...found.values()]
+}
+
+type Facts = Pick<DetectedAccount, 'method' | 'mark'>
+type SignIn = { id: string; version: number; agent: 'claude' | 'codex'; facts: Facts }
+type Row = SignIn & { source: string; window_name: string; used: number; resets_at: Date | null; reported_at: Date }
+
+const ON_A_PLAN = new Set(['claude.ai', 'chatgpt'])
+const keyOf = ({ facts, ...signIn }: SignIn) => sourceKey({ ...signIn, mark: facts.mark })
+
+export function createLeft({ platform, requireAccount }: PartContext): Part {
+  const { db, clock } = platform
+
+  async function list(accountId: AccountId): Promise<PlansLeft> {
+    const { rows } = await db.query<Row>(
+      `select a.id, a.version, a.agent, coalesce(a.detected, a.connected) as facts, w.source, w.window_name, w.used, w.resets_at, w.reported_at
+       from machines_plan_windows w join machines_accounts a on a.id = w.sign_in_id join machines_computers c on c.id = a.machine_id
+       where w.account_id = $1 and coalesce(c.owner_id, c.account_id) = $1 and c.revoked_at is null and a.choice <> 'off' and w.reported_at > $2
+       order by w.reported_at desc, a.id`,
+      [accountId, new Date(clock.now().getTime() - LISTED_MS)],
+    )
+    const plans = new Map<string, PlansLeft['plans'][number]>()
+    for (const row of rows) {
+      if (row.source !== keyOf(row)) continue
+      const plan = plans.get(row.source) ?? { source: row.source, windows: [] }
+      plans.set(row.source, plan)
+      if (plan.windows.some(({ window }) => window === row.window_name)) continue
+      plan.windows.push({ window: row.window_name, used: row.used, resetsAt: row.resets_at?.toISOString() ?? null, reportedAt: row.reported_at.toISOString() })
+    }
+    return { plans: [...plans.values()] }
+  }
+
+  return {
+    async reported(tx, { machineId, accountId }, { left }) {
+      if (!left.length) return
+      const { rows } = await tx.query<SignIn>("select id, version, agent, detected as facts from machines_accounts where machine_id = $1 and choice <> 'off' and detected is not null", [machineId])
+      const now = clock.now().getTime()
+      const windows = left.flatMap(({ agent, window, used, resetsAt, agoMs }) => {
+        const signIn = rows.find(row => row.agent === agent && ON_A_PLAN.has(row.facts.method) && row.facts.mark)
+        return signIn ? [{ sign_in_id: signIn.id, source: keyOf(signIn), window_name: window, used, resets_at: resetsAt, reported_at: new Date(now - agoMs) }] : []
+      })
+      if (!windows.length) return
+      await tx.query(
+        `insert into machines_plan_windows as kept (sign_in_id, account_id, window_name, source, used, resets_at, reported_at)
+         select sign_in_id, $3, window_name, source, used, resets_at, reported_at
+         from jsonb_to_recordset($1) sent (sign_in_id text, window_name text, source text, used smallint, resets_at timestamptz, reported_at timestamptz)
+         on conflict (sign_in_id, window_name) do update set source = excluded.source, used = excluded.used, resets_at = excluded.resets_at, reported_at = excluded.reported_at
+         where kept.source <> excluded.source
+           or (excluded.reported_at > kept.reported_at and (kept.used, kept.resets_at) is distinct from (excluded.used, excluded.resets_at))
+           or excluded.reported_at >= kept.reported_at + $2 * interval '1 millisecond'`,
+        [JSON.stringify(windows), SAVE_AGAIN_MS, accountId],
+      )
+    },
+    routes(app) {
+      app.get('/machines/left', async c => c.json(await list(await requireAccount(c))))
+    },
+  }
+}

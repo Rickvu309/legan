@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { BlockList, isIP } from 'node:net'
+import { SHORTEST_KEY } from './source.mjs'
 import { onTailnet } from './tailscale.mjs'
 
 export const FORMS = {
@@ -54,6 +55,7 @@ export function readKey(text) {
   const key = text.trim()
   if (!key) throw new Error('Paste the key.')
   if (key.length > 4096 || /[^\x21-\x7e]/.test(key)) throw new Error('That is not a key: it holds a space or a character that no key has. Copy it again.')
+  if (key.length < SHORTEST_KEY) throw new Error(`That key is too short: Legan needs at least ${SHORTEST_KEY} characters to keep it out of what it shows. Copy it again.`)
   return key
 }
 

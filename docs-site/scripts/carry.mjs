@@ -1,26 +1,16 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, posix, relative, sep } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isPagefindIndex } from '../worker/index.js'
 
 export const KEEP_MS = 24 * 60 * 60 * 1000
 export const HISTORY = 20
-export const PAGES = ['/', '/get-started/quickstart', '/learn', '/use-cases', '/previous-release.missing']
-const MAX_FILES = 400
-const MAX_BYTES = 60 * 1024 * 1024
+const MAX_FILES = 3000
+const ANSWER_MS = 30_000
+const COMMIT = /^[0-9a-f]{40}$/
 const HASHED = /[.-][\w-]{8,}\.(js|css|woff2|webp|png|svg)$/
-const REFERENCE = /(?:["'`(<]|^)((?:\.{0,2}\/)?[\w./-]*?[\w-]+[.-][\w-]{8,}\.(?:js|css|woff2|webp|png|svg))(?=["'`)>]|$)/gm
-
 export const isHashed = path => (HASHED.test(path) || isPagefindIndex(path)) && !path.includes('..')
-
-export function references(text, from) {
-  const found = new Set()
-  for (const [, token] of text.matchAll(REFERENCE)) {
-    const path = token.startsWith('/') ? token : token.startsWith('assets/') ? '/' + token : posix.join(posix.dirname(from), token)
-    if (isHashed(path) && path.startsWith('/')) found.add(posix.normalize(path))
-  }
-  return [...found]
-}
 
 export function hashedFiles(dist) {
   const out = []
@@ -38,85 +28,146 @@ export function hashedFiles(dist) {
   return out.sort()
 }
 
-export async function carry({ from, dist, pages = PAGES, now = Date.now(), fetch = globalThis.fetch, say = () => {} }) {
-  const own = new Set(hashedFiles(dist))
-  const get = path => fetch(new URL(path, from), { redirect: 'manual' })
+export const storeOf = env => join(env.LEGAN_RELEASES || join(env.HOME || homedir(), 'legan-releases'), 'docs')
 
-  let previous = {}
-  let commit = null
-  let history = []
+const at = (folder, path) => join(folder, ...path.split('/').filter(Boolean))
+
+function readJson(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function put(file, write) {
+  mkdirSync(dirname(file), { recursive: true })
+  const half = `${file}.${process.pid}.half`
+  write(half)
+  renameSync(half, file)
+}
+
+const releaseIn = (store, commit) => join(store, 'releases', `${commit}.json`)
+
+function keepFiles({ dist, store, paths }) {
+  for (const path of paths) {
+    const kept = at(join(store, 'files'), path)
+    if (!existsSync(kept)) put(kept, half => copyFileSync(at(dist, path), half))
+  }
+}
+
+function lastKept(store) {
+  const folder = join(store, 'releases')
+  const [newest] = existsSync(folder) ? readdirSync(folder).filter(name => name.endsWith('.json')).map(name => join(folder, name)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs) : []
+  return newest ? readJson(newest) : null
+}
+
+function forget({ store, record, commits }) {
+  const files = join(store, 'files')
+  for (const path of existsSync(files) ? hashedFiles(files) : []) if (!Object.hasOwn(record, path)) rmSync(at(files, path), { force: true })
+  const releases = join(store, 'releases')
+  for (const name of readdirSync(releases)) if (!commits.includes(name.slice(0, -'.json'.length))) rmSync(join(releases, name), { force: true })
+}
+
+export class NotCarried extends Error {
+  constructor(from, why, asked) {
+    super(`Not carried from ${from}: ${why}`)
+    Object.assign(this, { why, asked })
+  }
+}
+
+export async function carry({ from, dist, store, now = Date.now(), fetch = globalThis.fetch, say = () => {} }) {
+  const own = hashedFiles(dist)
+  let asked = 0
+  const get = async path => {
+    asked++
+    let res
+    try {
+      res = await fetch(new URL(path, from), { redirect: 'manual', signal: AbortSignal.timeout(ANSWER_MS) })
+      if (res.status !== 429 && res.status < 500) return { status: res.status, ok: res.ok && !/text\/html/.test(res.headers.get('content-type') || ''), body: new Uint8Array(await res.arrayBuffer()) }
+    } catch (error) {
+      throw new NotCarried(from, `${path} did not answer (${error.cause?.code ?? error.message})`, asked)
+    }
+    const text = await res.text().catch(() => '')
+    throw new NotCarried(from, `${path} answered ${res.status}${res.status === 429 && /\b1027\b/.test(text) ? ", Cloudflare's Error 1027: the daily limit is used up" : ''}`, asked)
+  }
+
+  let live = null
   const version = await get('/version.json')
   if (version.ok) {
-    const body = await version.json()
-    commit = body.commit ?? null
-    if (body.files && typeof body.files === 'object') previous = body.files
-    if (Array.isArray(body.history)) history = body.history.filter(entry => typeof entry?.commit === 'string')
-  }
+    try {
+      live = JSON.parse(new TextDecoder().decode(version.body))
+    } catch {
+      throw new NotCarried(from, '/version.json is not JSON', asked)
+    }
+  } else if (lastKept(store)) throw new NotCarried(from, `/version.json answered ${version.status === 200 ? 'a page' : version.status}, although a release from this computer is live`, asked)
+  const previous = live?.files && typeof live.files === 'object' ? live.files : {}
+  const commit = live?.commit ?? null
+  const history = Array.isArray(live?.history) ? live.history.filter(entry => typeof entry?.commit === 'string') : []
 
-  const wanted = new Map()
-  for (const [path, since] of Object.entries(previous)) {
-    if (isHashed(path) && now - Date.parse(since) < KEEP_MS) wanted.set(path, since)
-  }
-  const stamp = new Date(now).toISOString()
-  const queue = []
-  for (const page of pages) {
-    const res = await get(page)
-    if (!/text\/html/.test(res.headers.get('content-type') || '')) continue
-    for (const path of references((await res.text()) + '\n' + (res.headers.get('link') || ''), page)) queue.push(path)
-  }
+  const its = COMMIT.test(commit ?? '') ? readJson(releaseIn(store, commit))?.own : null
+  const isOwn = its ? path => its.includes(path) : () => true
+  const listed = Object.entries(previous).filter(([path]) => isHashed(path))
+  const wanted = [
+    ...listed.filter(([path]) => isOwn(path)),
+    ...listed.filter(([path, since]) => !isOwn(path) && now - Date.parse(since) < KEEP_MS).sort(([, a], [, b]) => Date.parse(b) - Date.parse(a)),
+  ].filter(([path]) => !own.includes(path))
+  const taken = wanted.slice(0, MAX_FILES)
 
-  const seen = new Set()
-  const bodies = new Map()
-  while (queue.length) {
-    const path = queue.shift()
-    if (seen.has(path)) continue
-    seen.add(path)
-    if (!wanted.has(path)) wanted.set(path, previous[path] ?? stamp)
-    if (!/\.(js|css)$/.test(path)) continue
-    const res = await get(path)
-    if (!res.ok) continue
-    const bytes = new Uint8Array(await res.arrayBuffer())
-    bodies.set(path, bytes)
-    queue.push(...references(new TextDecoder().decode(bytes), path))
-  }
-
-  let files = 0
   let bytes = 0
-  for (const path of [...wanted.keys()].sort()) {
-    if (own.has(path) || files >= MAX_FILES || bytes >= MAX_BYTES) continue
-    let body = bodies.get(path)
-    if (!body) {
-      const res = await get(path)
-      if (!res.ok || /text\/html/.test(res.headers.get('content-type') || '')) {
-        wanted.delete(path)
+  let fetched = 0
+  let gone = 0
+  for (const [path] of taken) {
+    const kept = at(join(store, 'files'), path)
+    if (!existsSync(kept)) {
+      const { ok, body } = await get(path)
+      if (!ok) {
+        gone++
         continue
       }
-      body = new Uint8Array(await res.arrayBuffer())
+      put(kept, half => writeFileSync(half, body))
+      fetched++
     }
-    const file = join(dist, ...path.split('/').filter(Boolean))
-    if (!file.startsWith(dist + sep)) continue
+    const file = at(dist, path)
     mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, body)
-    files++
-    bytes += body.length
+    copyFileSync(kept, file)
+    bytes += statSync(file).size
   }
 
+  const stamp = new Date(now).toISOString()
   const record = {}
-  for (const path of hashedFiles(dist)) record[path] = wanted.get(path) ?? previous[path] ?? stamp
+  for (const path of hashedFiles(dist)) record[path] = previous[path] ?? stamp
   const versionFile = join(dist, 'version.json')
-  const current = existsSync(versionFile) ? JSON.parse(readFileSync(versionFile, 'utf8')) : {}
-  const past = commit && commit !== current.commit ? [{ commit, replaced: stamp }, ...history] : history
-  writeFileSync(versionFile, JSON.stringify({ ...current, files: record, history: past.slice(0, HISTORY) }) + '\n')
-  say(`Carried ${files} files (${Math.round(bytes / 1024)} KB) from ${commit ? commit.slice(0, 7) : 'the live release'}; ${Object.keys(record).length} hashed files in this release`)
-  return { files, bytes, commit, record, history: past.slice(0, HISTORY) }
+  const current = readJson(versionFile) ?? {}
+  const past = (commit && commit !== current.commit ? [{ commit, replaced: stamp }, ...history] : history).slice(0, HISTORY)
+  writeFileSync(versionFile, JSON.stringify({ ...current, files: record, history: past }) + '\n')
+
+  keepFiles({ dist, store, paths: Object.keys(record) })
+  mkdirSync(join(store, 'releases'), { recursive: true })
+  if (COMMIT.test(current.commit ?? '')) put(releaseIn(store, current.commit), half => writeFileSync(half, JSON.stringify({ commit: current.commit, own, files: record, history: past })))
+  forget({ store, record, commits: [commit, current.commit] })
+
+  const files = taken.length - gone
+  const notes = [
+    ...(fetched ? [`${fetched} fetched from ${from} because this computer had no copy`] : []),
+    ...(gone ? [`${gone} the live release no longer has`] : []),
+    ...(wanted.length > taken.length ? [`${wanted.length - taken.length} of the oldest left out, over the ${MAX_FILES} a release carries`] : []),
+  ]
+  say(`Carried ${files} files (${Math.round(bytes / 1024)} KB) from ${commit ? commit.slice(0, 7) : 'the live release'}${notes.length ? `, ${notes.join(', ')}` : ''}; ${Object.keys(record).length} hashed files in this release`)
+  return { files, bytes, commit, record, history: past, asked }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const docs = join(dirname(fileURLToPath(import.meta.url)), '..')
   const from = process.argv[2] ?? 'https://docs.legan.app'
+  let asked = 0
   try {
-    await carry({ from, dist: join(docs, 'dist'), say: line => console.log(line) })
+    ({ asked } = await carry({ from, dist: join(dirname(fileURLToPath(import.meta.url)), '..', 'dist'), store: storeOf(process.env), say: line => console.log(line) }))
+    console.log(`Kept for the next deploy in ${storeOf(process.env)}, the docs part of the folder LEGAN_RELEASES names`)
   } catch (error) {
-    console.log(`Could not read the live release from ${from} (${error.message}). Deploying without its files: pages open during the deploy reload instead.`)
+    if (!(error instanceof NotCarried)) throw error
+    asked = error.asked
+    console.log(`${error.message}. Nothing was uploaded`)
+    process.exitCode = 1
   }
+  console.log(`Asked ${from} ${asked} times`)
 }

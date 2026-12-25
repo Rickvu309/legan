@@ -5,11 +5,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const LOCAL_KEY = 'local'
-const SHORTEST_KEY = 8
+export const SHORTEST_KEY = 8
 const REFUSALS = new Set([401, 403])
 const KEY = /^[\x21\x23-\x5b\x5d-\x7e]+$/
 export const OUTRANKS_A_KEY = [
-  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_PROFILE', 'ANTHROPIC_UNIX_SOCKET', 'CLAUDE_CODE_OAUTH_TOKEN',
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_PROFILE', 'ANTHROPIC_UNIX_SOCKET', 'CLAUDE_CODE_HOST_AUTH_ENV_VAR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST', 'CLAUDE_CODE_REMOTE',
   'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_GATEWAY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX',
 ]
 export const NAMES_OF_A_SOURCE = ['ANTHROPIC_BASE_URL', ...OUTRANKS_A_KEY]
@@ -18,13 +18,13 @@ export const secretsOf = ({ key } = {}) => typeof key === 'string' && key.length
 
 const refused = (message, reason = 'source_incomplete') => Object.assign(new Error(message), { reason })
 
-const loopback = host => host === 'localhost' || host === '[::1]' || (isIPv4(host) && host.startsWith('127.'))
+export const loopback = host => host === 'localhost' || host === '[::1]' || (isIPv4(host) && host.startsWith('127.'))
 
 const PRIVATE = new BlockList()
 for (const [net, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['100.64.0.0', 10]]) PRIVATE.addSubnet(net, bits)
 PRIVATE.addSubnet('fc00::', 7, 'ipv6')
 
-function nearby(host) {
+export function nearby(host) {
   const bare = host.replace(/^\[|\]$/g, '')
   const kind = isIP(bare)
   return kind ? PRIVATE.check(bare, `ipv${kind}`) : !bare.includes('.') || /\.(?:local|ts\.net)$/.test(bare)
@@ -88,7 +88,7 @@ function statusOf(event) {
   return Number(status)
 }
 
-export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent) }) {
+export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [] }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
   const { address, key } = checkedSource(source)
   if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${managed}), so Legan sends no work to another source here.`, 'source_managed')
@@ -96,6 +96,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
   const folder = mkdtempSync(join(sources, 'run-'))
   const [keyFile, settingsFile] = ['key', 'settings.json'].map(name => join(folder, name))
   writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
+  const past = pastProxies(address, loads)
   let refusal = false
   return {
     secrets: secretsOf({ key }),
@@ -109,8 +110,8 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
     },
     usedBy(pid) { try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
     settings(own) {
-      const env = { ...own.env, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
-      writeFileSync(settingsFile, JSON.stringify({ ...own, apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
+      const env = { ...own.env, ...past, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
+      writeFileSync(settingsFile, JSON.stringify({ ...own, customHeadersHelper: '', apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
     codex() {
@@ -118,9 +119,30 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
       const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
       return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
     },
-    env: own => agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name))),
+    env: own => ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...past }),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
+}
+
+export const settingsOfPerson = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json')
+
+function envIn(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')).env ?? {}
+  } catch {
+    return {}
+  }
+}
+
+function pastProxies(address, files) {
+  const host = new URL(address).hostname
+  if (!loopback(host)) return {}
+  const set = Object.assign({}, process.env, ...files.map(envIn))
+  const except = list => {
+    const own = String(list ?? '').trim()
+    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), host, host.replace(/^\[|\]$/g, '')])].join(',')
+  }
+  return { NO_PROXY: except(set.NO_PROXY ?? set.no_proxy), no_proxy: except(set.no_proxy ?? set.NO_PROXY) }
 }
 
 export async function forgetSources(sources, endAgent) {

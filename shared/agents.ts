@@ -144,6 +144,7 @@ export type SessionRun = {
   unchecked?: true
   continued?: true
   startedFrom?: string
+  read?: RunRead
   tokens?: unknown
 }
 
@@ -172,6 +173,10 @@ export type AgentSession = {
   markedUnread?: boolean
   archivedAt?: string | null
 }
+
+export type NotReadHere = 'no_computer' | 'signed_out' | 'offline' | 'paused' | 'computer_not_ready' | 'elsewhere'
+
+export type RunRead = { repository: string; commit?: string; leftOut?: number; reason?: NotReadHere | 'old_runner' | 'too_large' | 'not_ready' | 'failed'; computer?: string }
 
 export type AgentRun = {
   id: string
@@ -211,7 +216,8 @@ export type AgentRun = {
   saving: boolean
   notKept: boolean
   unchecked?: boolean
-  work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'>
+  work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'> & { repository?: string }
+  read?: RunRead
 }
 
 export type LocalAgentCheck = {
@@ -219,6 +225,7 @@ export type LocalAgentCheck = {
   state: string
   model?: string | null
   models?: string[]
+  only?: string | null
 }
 
 export type ThisComputer = {

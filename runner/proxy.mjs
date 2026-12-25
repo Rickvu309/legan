@@ -6,7 +6,8 @@ import { soundLimit } from './limits.mjs'
 import { askLegan, keepAsking } from './proxy-grant.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { packTree, patchInto } from './proxy-tree.mjs'
-import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, readJson, told } from './proxy-wire.mjs'
+import { hiding } from './redact.mjs'
+import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, lineTooLong, readJson, told } from './proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from './tailscale.mjs'
 import { ANYWHERE, leganHere } from './command.mjs'
 
@@ -19,7 +20,7 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
   return async options => {
     const { signal } = options
     const local = proxy.address === null
-    const packed = local ? null : await packTree(options.cwd, options.base)
+    const packed = local ? null : await packTree(options.cwd, options.base, LIMITS, options.secrets)
     const own = local ? null : await address()
     if (!local && !own) throw new ProxyFailure('proxy_unreachable', 'Tailscale isn’t running on the build computer, so it can’t reach the computer with the account. Start Tailscale there, then run it again.')
     const opened = await askLegan(() => api.grants.open({ grant: proxy.grant, address: own }), signal)
@@ -43,15 +44,15 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
     }
   }
 
-  async function across({ model, prompt, cwd, signal, onLine, onStderr }, packed, own, { proof, address: target, computer }) {
+  async function across({ model, prompt, cwd, signal, secrets = [], onLine, onStderr }, packed, own, { proof, address: target, computer }) {
     const at = splitAddress(target)
     if (!at || !allowed(at.host)) throw new ProxyFailure('proxy_unreachable', `Legan has no Tailscale address for ${computer}.`)
-    const { socket, head } = await connect({ at, own, proof, computer, grant: proxy.grant, signal, connectMs: times.connectMs })
+    const { socket, head } = await connect({ at, own, proof, computer, grant: proxy.grant, signal, secrets, connectMs: times.connectMs })
     const wire = createWire(socket, times)
     const quit = () => wire.destroy()
     signal?.addEventListener('abort', quit, { once: true })
     if (signal?.aborted) quit()
-    const patch = await patchInto(cwd, packed.tree)
+    const patch = await patchInto(cwd, packed.tree, LIMITS, secrets)
     let stderr = ''
     let sending = null
     try {
@@ -99,10 +100,10 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
             line = [next]
             length = next.length
           }
-          if (length > LIMITS.line) throw new ProxyFailure('proxy_cut', 'The agent on the other computer wrote a line that is too long to read, so the run was ended.')
+          if (length > LIMITS.line) throw lineTooLong()
         } else if (type === 'err') {
           const chunk = payload.toString('utf8')
-          stderr = (stderr + chunk).slice(-2000)
+          stderr = hiding(wire, secrets).tail(chunk, 2000)
           onStderr?.(chunk)
         } else if (type === 'patch') await patch.write(payload)
         else if (type === 'closed') {
@@ -111,7 +112,7 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
           const { code, signal: by, limit } = readJson(payload)
           return { code: Number.isInteger(code) ? code : null, signal: typeof by === 'string' ? by : null, limit: soundLimit(limit) }
         } else if (type === 'failed') {
-          throw told(readJson(payload), 'proxy_cut', 'The run ended on the computer with the account.')
+          throw told(readJson(payload), 'proxy_cut', 'The run ended on the computer with the account.', secrets)
         } else throw cut('The computer with the account sent something out of order.')
       }
       throw cut()
@@ -124,7 +125,7 @@ const same = (a, b) => {
   return x.length > 0 && x.length === y.length && timingSafeEqual(x, y)
 }
 
-function connect({ at, own, proof, computer, grant, signal, connectMs }) {
+function connect({ at, own, proof, computer, grant, signal, secrets, connectMs }) {
   return new Promise((ok, no) => {
     const unreachable = () => new ProxyFailure('proxy_unreachable', `${computer} didn’t answer over Tailscale. Check that it is on and that Tailscale is running there, then run it again.`)
     const req = request({
@@ -151,7 +152,7 @@ function connect({ at, own, proof, computer, grant, signal, connectMs }) {
       try {
         for await (const chunk of res) if ((body += chunk).length > 10_000) break
       } catch {}
-      no(told(readJson(Buffer.from(body)), 'proxy_version', `Something other than Legan’s proxy answered on ${computer}. Update the runner there.`))
+      no(told(readJson(Buffer.from(body)), 'proxy_version', `Something other than Legan’s proxy answered on ${computer}. Update the runner there.`, secrets))
     }))
     req.once('upgrade', done((res, socket, head) => {
       if (same(res.headers['x-legan-proof'], proof)) return ok({ socket, head })

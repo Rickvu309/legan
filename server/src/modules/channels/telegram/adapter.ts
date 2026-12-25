@@ -1,13 +1,15 @@
 import { HttpError, type AccountId, type FileId } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
-import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Descriptor, type SendResult } from '../channel.ts'
+import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
-import { chunks, TELEGRAM_CAPTION_LIMIT, titleFrom } from '../text.ts'
+import { chunks, TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT, titleFrom, withLink } from '../text.ts'
 import { telegramMessageIn, telegramRef } from '../refs.ts'
 import { pagesOf, type Page } from './drawing.ts'
 import { telegramHeard } from './heard.ts'
+import { takePress } from './press.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
-import { TELEGRAM_UPLOAD_LIMIT, TelegramError } from './telegram-api.ts'
+import type { OwnBot } from './bots.ts'
+import { TELEGRAM_UPLOAD_LIMIT, TelegramError, type MessageButton } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
 import { sentTogether } from './together.ts'
 
@@ -17,12 +19,30 @@ export type TelegramAddress = { chatId: number | null; personMessageId: number |
 
 const wordsOf = (p: TelegramPayload): string => (p.message && 'text' in p.message ? p.message.text : '')
 
+const repliedIn = ({ message }: TelegramPayload): number[] => (message && 'repliedMessageId' in message && message.repliedMessageId !== null ? [message.repliedMessageId] : [])
+
+const canOpen = (address: string): boolean => address.startsWith('https://')
+
+const buttonsOf = async (bot: OwnBot, { open, buttons }: Pick<Outgoing, 'open' | 'buttons'>): Promise<MessageButton[]> => [
+  ...(open && canOpen(open) ? [{ label: 'Open', url: open }] : []),
+  ...((bot.takesPresses && (await buttons?.())) || []),
+]
+
 type TelegramPart = { kind: 'text'; text: string } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }
 
 export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   descriptor: TELEGRAM,
   adapter({ id, platform, bots, kit, stored, newestInChat, conversation }: ChannelDeps) {
     const { db, log } = platform
+
+    async function workOfOwn({ accountId, payload }: Claim<TelegramPayload>, messageIds: readonly number[]): Promise<string | null> {
+      const { rows } = await db.query<{ item: string | null }>(
+        `select coalesce(work_item_id, waits_for) as item from channels_inbound
+         where account_id = $1 and channel = $2 and payload->>'botId' = $3 and payload->>'chatId' = $4 and payload->>'messageId' = any($5) order by seq desc limit 1`,
+        [accountId, id, String(payload.botId), String(payload.chatId), messageIds.map(String)],
+      )
+      return rows[0]?.item ?? null
+    }
 
     async function chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<TelegramAddress | null> {
       const bot = await bots.own(accountId)
@@ -40,6 +60,19 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
       async typing(accountId) {
         const bot = await bots.own(accountId)
         if (bot?.chatId) await bot.api.sendTyping(bot.chatId)
+      },
+
+      async showChoice(accountId, { refs, text, choice, ...more }) {
+        const bot = await bots.own(accountId)
+        const messageId = bot?.chatId ? telegramMessageIn(refs.toReversed(), bot.botId, bot.chatId) : null
+        if (!bot?.chatId || messageId === null) return
+        const chosen = `${chunks(text).at(-1)}\n\nYour answer: ${choice}`
+        try {
+          await bot.api.editMessage(bot.chatId, messageId, choice === null || chosen.length > TELEGRAM_TEXT_LIMIT ? null : chosen, await buttonsOf(bot, more))
+        } catch (error) {
+          if (!(error instanceof TelegramError) || error.status === null || error.status === 429 || error.status >= 500) throw error
+          log.warn('channels.telegram_choice_not_shown', { accountId, status: error.status, why: error.why })
+        }
       },
 
       repeats: 'files',
@@ -95,9 +128,14 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         }
       },
 
-      continues: async (claim, message) =>
-        (await sentTogether(db, conversation, claim, Boolean(message.bare))) ??
-        (claim.kind === 'new' || claim.kind === 'step' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId), Boolean(message.text && !message.bare && !claim.payload.viaBot))),
+      async continues(claim, message) {
+        const together = await sentTogether(db, conversation, claim, Boolean(message.bare))
+        if (together || claim.kind === 'new' || claim.kind === 'step') return together ?? NEW_REQUEST
+        const newest = await newestInChat(claim.accountId, id, message.thread.chatId)
+        const repliedTo = [claim.payload, ...claim.album].flatMap(repliedIn)
+        if (repliedTo.length) return { continues: await workOfOwn(claim, repliedTo), instead: newest?.id ?? null }
+        return placeByNewest(newest, Boolean(message.text && !message.bare && !claim.payload.viaBot))
+      },
 
       columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
       address: row => ({ chatId: row.chatId, personMessageId: row.personMessageId }),
@@ -129,19 +167,20 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, TELEGRAM_UPLOAD_LIMIT, true)
         const pages = outgoing.drawn && !left.length ? pagesOf(outgoing.drawn, outgoing.text) : null
         const parts: TelegramPart[] = [
-          ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks(outgoing.text + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text }))),
+          ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks((outgoing.open && !canOpen(outgoing.open) ? withLink(outgoing.text, outgoing.open) : outgoing.text) + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text }))),
           ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: file.name.slice(0, TELEGRAM_CAPTION_LIMIT) })),
         ]
 
-        const post = async (part: TelegramPart): Promise<number | null> => {
-          if (part.kind === 'text') return bot.api.sendMessage(chatId, part.text, thread.address.personMessageId)
-          if (part.kind === 'blocks') return bot.api.sendBlocks(chatId, part.blocks, thread.address.personMessageId)
+        const post = async (part: TelegramPart, under: readonly MessageButton[]): Promise<number | null> => {
+          if (part.kind === 'text') return bot.api.sendMessage(chatId, part.text, thread.address.personMessageId, under)
+          if (part.kind === 'blocks') return bot.api.sendBlocks(chatId, part.blocks, thread.address.personMessageId, under)
           const opened = await stored.open(thread.accountId, part.fileId)
           return opened && bot.api.sendDocument(chatId, { name: part.name, bytes: await kit.bytesOf(opened.stream) }, part.caption, thread.address.personMessageId)
         }
 
-        const deliver = async (partKey: string, part: TelegramPart): Promise<SendResult> => {
+        const deliver = async (partKey: string, part: TelegramPart, last: boolean): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
+          const under = last && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
           const { status } = await kit.intent(key, partKey, thread, part)
           if (status === 'sent' || status === 'deleted') return status
           if (status === 'sending') {
@@ -149,7 +188,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             return 'unknown'
           }
           try {
-            const messageId = await post(part)
+            const messageId = await post(part, under)
             if (messageId !== null) await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, botId: bot.botId, chatId, telegramMessageId: messageId })
             await kit.sent(partKey)
             return 'sent'
@@ -165,11 +204,12 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           }
         }
 
-        const deliverAll = async (all: ReadonlyArray<[string, TelegramPart]>): Promise<SendResult> => {
+        const deliverAll = async (all: ReadonlyArray<[string, TelegramPart]>, ends = true): Promise<SendResult> => {
           let result: SendResult = 'sent'
-          for (const [partKey, part] of all) {
-            let sent = await deliver(partKey, part)
-            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(chunks(part.text).map((text, n) => [`${partKey}:${n}`, { kind: 'text', text }]))
+          for (const [index, [partKey, part]] of all.entries()) {
+            const last = ends && index === all.length - 1
+            let sent = await deliver(partKey, part, last)
+            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(chunks(part.text).map((text, n) => [`${partKey}:${n}`, { kind: 'text', text }]), last)
             if (sent === 'refused' || sent === 'deleted') return sent
             if (sent === 'unknown') result = 'unknown'
           }
@@ -186,7 +226,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         app.post(`/channels/${id}/hook/:hookId`, async ctx => {
           const hook = await bots.byHook(ctx.req.param('hookId'))
           if (!hook) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          if (!matchesHash(ctx.req.header('x-telegram-bot-api-secret-token'), hook.secretHash)) {
+          if (!hook.secretHashes.some(hash => matchesHash(ctx.req.header('x-telegram-bot-api-secret-token'), hash))) {
             ctx.get('log').warn('channels.telegram_refused', { botId: hook.botId })
             throw new HttpError(401, 'secret_refused', 'The webhook secret does not match.')
           }
@@ -200,6 +240,10 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           const update = parseUpdate(json)
           if (!update) {
             ctx.get('log').warn('channels.telegram_unreadable', { botId: hook.botId, bytes: body?.byteLength ?? null })
+            return ctx.json({ ok: true })
+          }
+          if (update.press) {
+            await takePress(platform, bots, conversation, hook, update.press)
             return ctx.json({ ok: true })
           }
           const result = await receiveTelegram(platform, conversation, hook, update)

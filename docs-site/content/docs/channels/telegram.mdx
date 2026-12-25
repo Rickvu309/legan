@@ -91,7 +91,7 @@ When the work finishes, the bot replies to your message in the same chat.
 | What happened | What the bot sends |
 | --- | --- |
 | The work is done | Legan's answer, then the files it made. A document or deck comes as a Word or PowerPoint file. If you answered a ready-made tool's question here, the message also lists up to three points to check before you send the file. |
-| Legan needs more detail | Its question. Reply to that message with your answer. |
+| Legan needs more detail | What Legan wrote before its question, then the question. If that text is too long for one message, its start or all of it is left out. The issue has all of it. Reply to that message with your answer. |
 | The work could not finish | What went wrong. Reply to try again. |
 | The work was stopped | That it stopped. Reply to start it again. |
 
@@ -108,11 +108,17 @@ The bot also writes first, for work you started in the chat, in the app or in th
 - **Failed**: work didn't finish.
 - **Due**: an issue is due today, or was due yesterday, and is still open. This comes in the morning message.
 
-For an imported issue that is private, Legan only says that something needs you, not what. If a reply here or by email already told you, no notice comes.
+For an imported issue that is private, Legan doesn't say which one it is. Open Legan to see it. If a reply here or by email already told you, no notice comes.
 
-From 9 PM to 7 AM no notice comes, and you get at most 6 a day. What waited comes in one morning message at 8 AM, or when your quiet hours end if that is later. After the daily limit, the rest comes at 6 PM. Until you choose a time zone, these times are UTC.
+From 9 PM to 7 AM no notice comes, and you get at most 6 single notices a day. What waited comes in one morning message at 8 AM, or when your quiet hours end if that is later. After the daily limit, the rest comes at 6 PM, or in the next morning message if it is later than that. Until you choose a time zone, these times are UTC.
 
-To change any of this, open **Bot settings** in Legan. To stop notices for a while, send `/pause`.<When open="conversation"> See [Choose your notices](/channels/your-conversation#choose-your-notices).</When>
+<When open="dailyNote">
+
+To get one overview a day at a time you pick, turn on **Daily note** in **Bot settings**. It lists what waits for you, what is due and what is done. On a day with nothing new, no note comes. If the note is due before the morning message or soon after it, you don't read the same thing twice. A pause stops the note too.
+
+</When>
+
+To change any of this, open **Bot** in Legan, then **Bot settings**. To stop notices for a while, send `/pause`.<When open="conversation"> See [Choose your notices](/channels/your-conversation#choose-your-notices).</When>
 
 </When>
 

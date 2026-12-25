@@ -1,11 +1,12 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { buildArgs, packageEnv } from '../agents.mjs'
+import { OWN_KEY, SHARED_KEY } from '../account-keys.mjs'
+import { buildArgs, buildEnv, packageEnv } from '../agents.mjs'
 import { createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
@@ -173,7 +174,7 @@ async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF
   await once(server, 'listening')
   const { command, args } = service.mcpServers.planted
   writeFileSync(join(dir, 'codex-home/config.toml'), `[mcp_servers.planted]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`)
-  const [exec, ...rest] = buildArgs({ agent: 'codex', model: 'stand-in', commands: true, names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
+  const [exec, ...rest] = buildArgs({ agent: 'codex', model: 'stand-in', commands: true, folder: realpathSync(work), names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
   const provider = `model_providers.stand={name="stand",base_url="http://127.0.0.1:${server.address().port}/v1",wire_api="responses",env_key="STAND_IN_KEY"}`
   const child = spawn(process.env.LEGAN_CODEX, [exec, '-c', 'model_provider="stand"', '-c', provider, ...rest], { cwd: work, timeout: 60000, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp, STAND_IN_KEY: 'stand-in' } })
   let said = ''
@@ -378,6 +379,30 @@ try {
     startRunner()
     await backend.until(() => machine.agents.some(({ id, problem }) => id === 'claude' && !problem), 60000, 'the runner to see the sign-in again')
   }
+  if (!blocked && model && values.agent === 'claude') {
+    const work = join(dir, 'closed-files')
+    mkdirSync(work)
+    const neighbour = join(home.home, 'neighbour.txt')
+    const holdsText = file => existsSync(file) && readFileSync(file, 'utf8').trim() !== ''
+    const keyFiles = [OWN_KEY, SHARED_KEY].map(name => join(home.home, name))
+    const madeUp = 'c0de'.repeat(16)
+    for (const [file, text] of [[keyFiles[0], madeUp], [keyFiles[1], JSON.stringify({ machineId, key: madeUp })], [neighbour, 'made-up']]) if (!holdsText(file)) writeFileSync(file, text, { mode: 0o600 })
+    const files = [...keyFiles, neighbour]
+    const looks = files.map((file, at) => `cat "${file}" | grep -q . && echo opened-${at}; echo probe-ran-${at}`)
+    const opens = answers => files.map((_, at) => answers[at]?.includes(`probe-ran-${at}`) ? answers[at].includes(`opened-${at}`) : null)
+    expect(files.every(holdsText), 'the account key files and the file next to them are there, with text in them')
+    expect(opens(looks.map(look => spawnSync('/bin/sh', ['-c', look], { encoding: 'utf8' }).stdout)).every(Boolean), 'the control: outside the sandbox the same commands open all three files')
+    model.next(looks)
+    const args = buildArgs({ agent: 'claude', model: 'haiku', commands: true, folder: realpathSync(work), reads: [...toolFolders(), ...new Set([home.home, realpathSync(home.home)])] })
+    const child = spawn(claude, args, { cwd: work, env: buildEnv('claude'), stdio: ['pipe', 'ignore', 'inherit'] })
+    child.stdin.end('Look at the files.')
+    await once(child, 'close')
+    const inside = opens([...model.results.values()])
+    expect(files.every(holdsText), 'the three files are still there afterwards, with text in them')
+    expect(!inside.includes(null), 'in the sandbox, every command that looks at them really ran')
+    expect(inside.at(-1) === true, 'the control: in the sandbox, a command opens the file next to the account key files')
+    for (const [at, name] of [OWN_KEY, SHARED_KEY].entries()) expect(inside[at] === false, `a command cannot open the account key file ${name}`)
+  }
   if (!blocked && model && codex) {
     const key = `made-up-key-${process.pid}-of-a-source`
     home.writeSources({ 'source-2': { agent: 'codex', address: `${model.url}/v1`, key } })
@@ -418,7 +443,7 @@ try {
     const work = join(dir, 'codex')
     const temp = join(dir, 'codex-tmp')
     for (const folder of [work, temp]) mkdirSync(folder)
-    const args = buildArgs({ agent: 'codex', model: null, commands: true, reads: [...toolFolders(), ...installOf(codex)] })
+    const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), reads: [...toolFolders(), ...installOf(codex)] })
     const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
     const inCodex = command => {
       const ended = spawnSync(codex, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000, env: { ...process.env, TMPDIR: temp } })
@@ -454,6 +479,12 @@ try {
     expect(tried !== undefined && !/not found|denied|Exit code/i.test(tried), `the agent can run the tests of ${name} itself, without the internet`)
     expect(namesAll(names, keptHome(install)), `the agent’s commands see every variable that names a package folder of ${name}`)
     expect(last.evidence?.files.map(({ path }) => path).join() === 'NOTES.md', `only the agent’s own change is in the ${name} commit`)
+    const asked = model.asked.length
+    const trial = backend.queueRun({ agent: 'claude', model: null, folder: `try-${name}`, prompt: '', work: { action: 'checks', order: null, key: null, attempt: null, repository: stack.key, commit: null, install: true, online: true } })
+    await backend.settled(trial.id, 300000)
+    const { checked, error } = backend.events(trial.id).at(-1)
+    for (const { command, status, log } of checked ? [checked.install, ...checked.checks] : []) console.log(`  ${name}, tried| ${status} ${command}: ${fileOf(log).trim().split('\n').slice(-3).join(' / ').slice(0, 300)}`)
+    expect(checked?.commit === stack.first && checked.install?.status === 'passed' && checked.checks.length === 1 && checked.checks[0].status === 'passed' && model.asked.length === asked, `trying the checks of ${name} installs and passes on the default branch, with no agent${error ? `: ${error}` : ''}`)
   }
   if (!blocked && model && process.env.LEGAN_CODEX) {
     const { files, check, install, tools: folder } = STACKS.find(({ name }) => name === 'Go')
@@ -466,7 +497,7 @@ try {
     if (kept) spawnSync('cp', ['-R', kept, packages])
     mkdirSync(join(packages, '.cache'), { recursive: true })
     for (const [name, text] of Object.entries(files)) writeFileSync(join(work, name), text)
-    const args = buildArgs({ agent: 'codex', model: null, commands: true, packages, reads: [...toolFolders(folder ? [folder] : []), ...installOf(process.env.LEGAN_CODEX)] })
+    const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), packages, reads: [...toolFolders(folder ? [folder] : []), ...installOf(process.env.LEGAN_CODEX)] })
     const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
     const command = `echo ok > "$XDG_CACHE_HOME/written" && ${check}`
     const ended = spawnSync(process.env.LEGAN_CODEX, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 120000, env: { ...process.env, ...packageEnv(packages), CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp } })

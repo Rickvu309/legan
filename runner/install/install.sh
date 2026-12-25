@@ -141,14 +141,21 @@ legan_paths() {
   LEGAN_DOMAIN="gui/$(id -u)"
 }
 
-legan_hub_pid() {
-  local pid said
-  pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$LEGAN_HOME/hub/$1.json" 2>/dev/null || true)
-  if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then return 0; fi
-  if [ -r "/proc/$pid/cmdline" ]; then said=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)
-  else said=$(ps -ww -o command= -p "$pid" 2>/dev/null || true)
+legan_is_hub() {
+  local said
+  kill -0 "$1" 2>/dev/null || return 1
+  if [ -r "/proc/$1/cmdline" ]; then said=$(tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null || true)
+  else said=$(ps -ww -o command= -p "$1" 2>/dev/null || true)
   fi
-  case "$said" in *"$LEGAN_HOME/"*'cli.mjs hub service'*|*"$LEGAN_HOME/"*'cli.mjs hub background'*) printf '%s' "$pid" ;; esac
+  case "$said" in *"$LEGAN_HOME/"*'cli.mjs hub service'*|*"$LEGAN_HOME/"*'cli.mjs hub background'*) return 0 ;; esac
+  return 1
+}
+
+legan_hub_pids() {
+  local pid
+  for pid in $(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$LEGAN_HOME/hub/$1.json" 2>/dev/null || true); do
+    if legan_is_hub "$pid"; then printf '%s\n' "$pid"; fi
+  done
 }
 
 legan_hub_owner() {
@@ -187,13 +194,18 @@ If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try ag
     fi
   fi
   for name in background live; do
-    pid=$(legan_hub_pid "$name")
-    [ -n "$pid" ] || continue
-    kill "$pid" 2>/dev/null || true
-    i=0
-    while [ -n "$(legan_hub_pid "$name")" ] && [ "$i" -lt 70 ]; do sleep 0.5; i=$((i + 1)); done
-    pid=$(legan_hub_pid "$name")
-    if [ -n "$pid" ]; then kill -9 "$pid" 2>/dev/null || true; fi
+    for pid in $(legan_hub_pids "$name"); do
+      legan_is_hub "$pid" || continue
+      kill "$pid" 2>/dev/null || true
+      i=0
+      while legan_is_hub "$pid" && [ "$i" -lt 70 ]; do sleep 0.5; i=$((i + 1)); done
+      if legan_is_hub "$pid"; then kill -9 "$pid" 2>/dev/null || true; fi
+      i=0
+      while legan_is_hub "$pid" && [ "$i" -lt 10 ]; do sleep 0.5; i=$((i + 1)); done
+      if legan_is_hub "$pid"; then
+        legan_fail "The hub on this computer can't be ended (process $pid), so Legan was not removed. Restart this computer, then run the command again."
+      fi
+    done
   done
 }
 
@@ -423,7 +435,7 @@ legan_prune() {
 
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
-  local hub=no sources=no
+  local hub=no sources=no file
   if [ -d "$LEGAN_HOME/hub" ]; then hub=yes; fi
   if [ -f "$LEGAN_HOME/sources/list.json" ] && [ ! -L "$LEGAN_HOME/sources" ]; then sources=yes; fi
   legan_stop_hub
@@ -439,9 +451,12 @@ legan_uninstall() {
     LEGAN_HOME="$LEGAN_HOME" "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true
   fi
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
-  rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/sources" "$LEGAN_HOME/proxy-sessions" "$LEGAN_HOME/hub" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
-  rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.lock.started" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
+  rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/sources" "$LEGAN_HOME/proxy-sessions" "$LEGAN_HOME/hub-sessions" "$LEGAN_HOME/hub" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
+  rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.shared-key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.lock.started" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
     "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME/proxy.json" "$LEGAN_HOME/proxy-live.json" "$LEGAN_HOME/proxy-check" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json" "$LEGAN_HOME"/runner*.tmp
+  for file in "$LEGAN_HOME"/accounts.*.tmp; do
+    if [[ "${file##*/}" =~ ^accounts\.(shared-)?key\.[0-9]+\.tmp$ ]]; then rm -f "$file"; fi
+  done
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ "$hub" = yes ]; then legan_say 'The hub on this computer is gone too, with every account and key in it. A key still works at its provider until you end it there.'; fi
   if [ "$sources" = yes ]; then legan_say 'The AI addresses on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi

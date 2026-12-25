@@ -21,27 +21,25 @@ async function projectName(accountId: AccountId, records: WorkspaceHandle, id: u
 }
 
 async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody, sharedOnly: boolean): Promise<{ body: DocumentBody; outside: boolean }> {
-  const refs = new Map<string, { collection: string; ref: string }>()
+  const refs = new Map<string, { collection: typeof ISSUES | typeof DOCUMENTS_COLLECTION; ref: string }>()
   for (const block of body) {
     if (block.type === 'issue') refs.set(`${ISSUES}\n${block.ref}`, { collection: ISSUES, ref: block.ref })
     else if (block.type === 'doc') refs.set(`${DOCUMENTS_COLLECTION}\n${block.ref}`, { collection: DOCUMENTS_COLLECTION, ref: block.ref })
   }
   const titles = new Map<string, string>()
-  const hidden = new Set<string>()
   let outside = false
-  await Promise.all(
-    [...refs.entries()].map(async ([key, { collection, ref }]) => {
-      const record = await records.get(accountId, collection, ref)
-      const about = !sharedOnly ? null : collection === ISSUES ? record : typeof record?.data?.['issue'] === 'string' ? await records.get(accountId, ISSUES, record.data['issue']) : null
-      if (about?.data && !records.leganMayRead(about.data)) {
-        hidden.add(key)
-        return
-      }
-      const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
-      titles.set(key, title)
-      if (title && record?.data && records.isOutside(record.data)) outside = true
-    }),
+  const linked = await Promise.all(
+    [...refs.entries()].map(async ([key, { collection, ref }]) => ({ key, collection, ref, record: await records.get(accountId, collection, ref) })),
   )
+  const refsTo = (wanted: string) => linked.filter(({ collection }) => collection === wanted).map(({ ref }) => ref)
+  const closed = { [ISSUES]: sharedOnly ? await records.closedIssues(accountId, refsTo(ISSUES), { onlyKnown: true }) : null, [DOCUMENTS_COLLECTION]: sharedOnly ? await records.closedDocuments(accountId, refsTo(DOCUMENTS_COLLECTION)) : null }
+  const hidden = new Set(linked.filter(({ collection, ref }) => closed[collection]?.has(ref)).map(({ key }) => key))
+  for (const { key, record } of linked) {
+    if (hidden.has(key)) continue
+    const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
+    titles.set(key, title)
+    if (title && record?.data && records.isOutside(record.data)) outside = true
+  }
   const titled = body.map((block): Block => {
     if (block.type === 'issue') {
       if (hidden.has(`${ISSUES}\n${block.ref}`)) return { type: 'p', id: block.id, text: PRIVATE_ISSUE }

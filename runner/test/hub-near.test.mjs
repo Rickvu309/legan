@@ -10,7 +10,7 @@ import { legan } from '../home.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { openNear } from '../hub-near.mjs'
 import { createDoor } from '../hub.mjs'
-import { ask, begin, bytesOf, listen, standInProvider } from './hub-provider.mjs'
+import { ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
@@ -33,7 +33,7 @@ async function near(t, port, options = {}) {
   })
   const facts = []
   door.ended.then(fact => facts.push(fact))
-  return { dir, use, door, facts, port: Number(new URL(door.address).port), headers: { 'x-api-key': door.key } }
+  return { dir, home, use, door, facts, port: Number(new URL(door.address).port), headers: { 'x-api-key': door.key } }
 }
 
 async function chain(t, { answer, accounts, ...options } = {}) {
@@ -153,11 +153,11 @@ test('a join that is gone, or another one, ends the access of the job from the n
     const saved = use.read()
     change(use)
     const refused = await ask(port, { headers, body: '{}' })
-    assert.equal(refused.status, 403)
+    assert.equal(refused.status, 402)
     const fact = await door.ended
     assert.deepEqual([fact.reason, fact.message], ['hub_left', said(refused)])
     use.save(saved)
-    assert.equal((await ask(port, { headers, body: '{}' })).status, 403, 'the job stays without access')
+    assert.equal((await ask(port, { headers, body: '{}' })).status, 402, 'the job stays without access')
     assert.equal(hubSaw.length, 1)
   }
 })
@@ -171,10 +171,7 @@ test('a new address of the same join is used from the next request', async t => 
 })
 
 test('a hub that can’t be reached is off, once and for the whole job', async t => {
-  const closed = tcp()
-  const nobody = await listen(closed)
-  closed.close()
-  const { port, headers, door } = await near(t, nobody, { limits: { connectMs: 1200 } })
+  const { port, headers, door } = await near(t, await freePort(), { limits: { connectMs: 1200 } })
   const asked = Date.now()
   const refused = await ask(port, { headers, body: '{}' })
   assert.ok(Date.now() - asked > 600, 'it tried again before it gave up')
@@ -182,13 +179,11 @@ test('a hub that can’t be reached is off, once and for the whole job', async t
   assert.doesNotMatch(said(refused), /127\.0\.0\.1|lgh_/)
   assert.equal((await door.ended).reason, 'hub_off')
   const again = await ask(port, { headers, body: '{}' })
-  assert.deepEqual([again.status, again.headers['x-should-retry']], [403, 'false'])
+  assert.deepEqual([again.status, again.headers['x-should-retry']], [402, 'false'])
 })
 
 async function hubToCome(t, options) {
-  const closed = tcp()
-  const at = await listen(closed)
-  await new Promise(ok => closed.close(ok))
+  const at = await freePort()
   const arrived = []
   const server = createServer(async (req, res) => {
     arrived.push(String(await bytesOf(req)))
@@ -197,7 +192,7 @@ async function hubToCome(t, options) {
   const connected = []
   server.on('connection', socket => connected.push(socket))
   t.after(() => { server.close(); server.closeAllConnections() })
-  return { arrived, connected, come: () => new Promise((ok, no) => server.once('error', no).listen(at, '127.0.0.1', ok)), ...await near(t, at, options) }
+  return { arrived, connected, come: () => listen(server, at), ...await near(t, at, options) }
 }
 
 test('a prompt waits for a hub that starts again, and arrives once', async t => {
@@ -225,8 +220,8 @@ for (const [what, network, quick = true] of [
   const refused = await ask(port, { headers, body: '{}' })
   assert.equal(Date.now() - asked < 400, quick)
   const fact = await door.ended
-  assert.deepEqual([refused.status, fact.reason, fact.message], [403, 'hub_off', said(refused)])
-  assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  assert.deepEqual([refused.status, fact.reason, fact.message], [402, 'hub_off', said(refused)])
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 402)
   assert.deepEqual([arrived, connected.length], [[], 0])
 })
 
@@ -245,7 +240,7 @@ test('the device is looked up again after 30 seconds, and a change between two r
   who = { ...DESKTOP, id: 'nOTHER' }
   t.mock.timers.tick(30_000)
   statuses.push([(await ask(port, { headers, body: '{}' })).status, looked])
-  assert.deepEqual(statuses, [[200, 1], [200, 1], [200, 2], [403, 3]])
+  assert.deepEqual(statuses, [[200, 1], [200, 1], [200, 2], [402, 3]])
   assert.deepEqual([(await door.ended).reason, arrived.length, connected.length], ['hub_off', 3, 3])
 })
 
@@ -253,7 +248,7 @@ test('a new device in the saved join counts at once', async t => {
   const { port, headers, door, use, hubSaw, at } = await chain(t)
   assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
   use.save(joined(at, { device: { id: 'nOTHER', user: '1' } }))
-  assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 402)
   assert.deepEqual([(await door.ended).reason, hubSaw.length], ['hub_off', 1])
 })
 
@@ -274,7 +269,7 @@ test('a prompt that waits for its hub doesn’t go to a device that took the add
   who = { ...DESKTOP, id: 'nOTHER' }
   t.mock.timers.tick(30_000)
   await come()
-  assert.equal((await refused).status, 403)
+  assert.equal((await refused).status, 402)
   assert.deepEqual([(await door.ended).reason, connected.length], ['hub_off', 0])
 })
 
@@ -322,7 +317,7 @@ test('a prompt that went out is never sent again', async t => {
   const { port, headers, door } = await near(t, await listen(server))
   t.after(() => server.close())
   const asked = Date.now()
-  assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 402)
   assert.ok(Date.now() - asked < 400)
   assert.equal((await door.ended).reason, 'hub_off')
   await sleep(700)
@@ -346,7 +341,7 @@ test('the waiting ends when the program leaves, when the job ends, and when the 
   await sleep(200)
   use.clear()
   await come()
-  assert.equal((await refused).status, 403)
+  assert.equal((await refused).status, 402)
   assert.deepEqual([(await door.ended).reason, connected.length], ['hub_left', 0])
 })
 
@@ -370,13 +365,14 @@ test('a hub that turns this computer away ends the job', async t => {
   const { port, headers, door, use } = await chain(t)
   use.save(joined(use.read().address.split(':')[1], { key: `lgh_${'x'.repeat(43)}` }))
   const refused = await ask(port, { headers, body: '{}' })
-  assert.equal(refused.status, 403)
+  assert.equal(refused.status, 402)
   assert.deepEqual([(await door.ended).reason, (await door.ended).message], ['hub_refused', said(refused)])
 })
 
 test('no account for a model is told, but does not end a job that can go on with another model', async t => {
   const { port, headers, door, facts, provider } = await chain(t, { accounts: [{ id: 'a', label: 'Work key', form: 'anthropic', address: 'http://127.0.0.1:9', key: PROVIDER_KEY, models: ['small'], on: true }] })
-  assert.equal((await ask(port, { headers, body: '{"model":"large"}' })).status, 403)
+  const refused = await ask(port, { headers, body: '{"model":"large"}' })
+  assert.equal(refused.status, 402, 'Claude Code asks again after a 403 when its key comes from a helper')
   await sleep(50)
   assert.deepEqual([facts, provider.requests.length], [[], 0])
   await door.close()
@@ -385,7 +381,8 @@ test('no account for a model is told, but does not end a job that can go on with
 
 test('an account that its provider refused is told apart from no account', async t => {
   const { port, headers, door } = await chain(t, { answer: (_, res) => res.writeHead(401).end() })
-  assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  const refused = await ask(port, { headers, body: '{}' })
+  assert.equal(refused.status, 402, 'Claude Code asks again after a 403 when its key comes from a helper')
   await door.close()
   assert.equal((await door.ended).reason, 'hub_account_refused')
 })
@@ -399,7 +396,7 @@ test('when every account rests, the job ends with the time, and only the hub can
   const fact = await limited.door.ended
   assert.deepEqual({ ...fact, message: null }, { reason: 'plan_limit', message: null, until: until.toISOString(), account: 'Gói của tôi' })
   assert.match(fact.message, /^Every account on the hub that you may use rests until (.+ )?\d\d:05\.$/)
-  assert.deepEqual([refused.status, said(refused)], [403, fact.message])
+  assert.deepEqual([refused.status, said(refused)], [402, fact.message])
 
   const forged = await chain(t, { answer: (_, res) => res.writeHead(429, { ...rest, 'retry-after': '1' }).end('{"error":"slow down"}') })
   const passed = await ask(forged.port, { headers: forged.headers, body: '{}' })
@@ -423,4 +420,86 @@ test('the hub key is in nothing the job can see', async t => {
   assert.ok(!seen.includes(HUB_KEY.slice(4)))
   const holds = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(file => file.isFile() && readFileSync(join(file.parentPath, file.name), 'utf8').includes(HUB_KEY))
   assert.deepEqual(holds.map(({ name }) => name), ['hub-use.json'])
+})
+
+const session = { session: true, kind: null, limits: { connectMs: 300, silentMs: 300 } }
+
+test('a session: a hub that is off is said for each request, and the next one is answered when it is back', async t => {
+  const provider = await standInProvider(t)
+  const server = createServer((_, res) => res.end('{}'))
+  const at = await listen(server, await freePort())
+  const { port, headers, facts } = await near(t, at, session)
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  server.closeAllConnections()
+  await new Promise(ok => server.close(ok))
+  for (let turn = 0; turn < 2; turn++) {
+    const off = await ask(port, { headers, body: '{}' })
+    assert.deepEqual([off.status, off.headers['x-should-retry'], said(off)], [503, 'false', 'The hub on Desktop doesn’t answer.'])
+  }
+  const back = createServer((_, res) => res.end('{"back":1}'))
+  await listen(back, at)
+  t.after(() => back.close())
+  assert.equal(String((await ask(port, { headers, body: '{}' })).body), '{"back":1}')
+  assert.deepEqual([facts, provider.requests.length], [[], 0])
+})
+
+test('a session: Tailscale that doesn’t know the hub for a while ends nothing', async t => {
+  let known = false
+  const { port, headers, facts, hubSaw } = await chain(t, { ...session, network: tailnet({ whois: async () => (known ? DESKTOP : null) }) })
+  assert.deepEqual([(await ask(port, { headers, body: '{}' })).status, hubSaw.length], [503, 0])
+  known = true
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual(facts, [])
+})
+
+test('a session: accounts that rest are said once per request, and work again after it', async t => {
+  let rests = true
+  const { port, headers, facts } = await standInHub(t, (_, res) => rests ? res.writeHead(429, { 'x-legan-hub': 'all_rest' }).end('{}') : res.end('{}'), session)
+  const rest = await ask(port, { headers, body: '{}' })
+  assert.deepEqual([rest.status, said(rest)], [503, 'Every account on the hub that you may use rests.'])
+  rests = false
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual(facts, [])
+})
+
+test('a session: a request that no account fits is told, and the next one that an account fits is answered', async t => {
+  const provider = await standInProvider(t)
+  const { port, headers, facts } = await chain(t, { ...session, accounts: [{ id: 'a', label: 'Work key', form: 'anthropic', address: provider.address, key: PROVIDER_KEY, models: ['small'], on: true }] })
+  const refused = await ask(port, { headers, body: '{"model":"large"}' })
+  assert.deepEqual([refused.status, refused.headers['x-should-retry'], said(refused)], [402, 'false', 'No account on the hub on Desktop answers this kind of request or this model.'])
+  assert.equal((await ask(port, { headers, body: '{"model":"small"}' })).status, 200)
+  assert.deepEqual([facts, provider.requests.length], [[], 1])
+})
+
+test('a session: an answer that is cut ends nothing', async t => {
+  let cut = true
+  const { port, headers, facts } = await standInHub(t, (_, res) => { if (!cut) return res.end('{}'); res.write('one '); setTimeout(() => res.destroy(), 20) }, session)
+  await assert.rejects(ask(port, { headers, body: '{}' }))
+  cut = false
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual(facts, [])
+})
+
+test('a session ends when the hub turns this computer away, or this computer uses it no more', async t => {
+  const away = await standInHub(t, (_, res) => res.writeHead(401).end(), session)
+  const left = await standInHub(t, (_, res) => res.end('{}'), session)
+  left.use.clear()
+  for (const [{ port, headers, door }, reason] of [[away, 'hub_refused'], [left, 'hub_left']]) {
+    assert.equal((await ask(port, { headers, body: '{}' })).status, 402)
+    assert.equal((await door.ended).reason, reason)
+    assert.equal((await ask(port, { headers, body: '{}' })).status, 402)
+  }
+})
+
+test('the name of an account from the hub is hidden', async t => {
+  const stored = 'QZ'.repeat(12)
+  await Promise.all(Array.from({ length: stored.length + 1 }, async (_, at) => {
+    const label = `${'x'.repeat(99 - at)} ${stored} and more`
+    const { home, port, headers, door } = await standInHub(t, (_, res) => res.writeHead(429, { 'x-legan-hub': 'all_rest', 'x-legan-account': encodeURIComponent(label) }).end('{}'))
+    home.writeConfig({ token: stored })
+    await ask(port, { headers, body: '{}' })
+    const { account } = await door.ended
+    assert.match(account, /^x{70}/)
+    assert.doesNotMatch(account, /[QZ]/)
+  }))
 })

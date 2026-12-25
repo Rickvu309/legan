@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -87,14 +88,24 @@ test('pieces after the first wait 250 ms or 4 KB, and the end of a block sends t
     sent.push(...stream(event).flatMap(parse).filter(e => e.type === 'textDelta').map(e => [at, e.text]))
   }
   feed(start(0, { type: 'text', text: '' }), 0)
-  feed(said(0, 'Hel'), 0)
-  feed(said(0, 'lo'), 100)
+  feed(said(0, 'Hen'), 0)
+  feed(said(0, 'ce'), 100)
   feed(said(0, ', wor'), 249)
   feed(said(0, 'ld'), 250)
   feed(said(0, 'x'.repeat(4096)), 260)
   feed(said(0, '!'), 270)
   feed({ type: 'content_block_stop', index: 0 }, 280)
   assert.deepEqual(sent.map(([at, text]) => [at, text.length]), [[0, 3], [250, 9], [260, 4096], [280, 1]])
+})
+
+test('a piece that ends in “l” holds back that letter, which can begin a key of a hub, until the next piece or the end of the block', () => {
+  let clock = 0
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => clock })
+  const sent = [start(0, { type: 'text', text: '' }), said(0, 'Hel'), said(0, 'lo to all'), { type: 'content_block_stop', index: 0 }].map(event => {
+    clock += 250
+    return stream(event).flatMap(parse).filter(e => e.type === 'textDelta').map(e => e.text).join('')
+  })
+  assert.deepEqual(sent, ['', 'He', 'llo to al', 'l'])
 })
 
 test('the task folder is taken out of a reply even when its path is split across chunks', () => {

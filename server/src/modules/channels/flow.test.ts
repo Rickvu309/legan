@@ -344,7 +344,8 @@ test('Telegram: a question and its answer, and a file sent in the chat reaches t
   await drain(s)
   const asked = s.telegramCalls.at(-1)
   assert.match(String(asked?.body['text']), /Bản tóm tắt dài bao nhiêu\?/)
-  await postUpdate(s, privateMessage(an, { text: 'Một trang', reply_to_message: { message_id: 9002 } }, 602))
+  const { rows } = await s.platform.db.query<{ id: string }>('select max(telegram_message_id) as id from channels_outbound')
+  await postUpdate(s, privateMessage(an, { text: 'Một trang', reply_to_message: { message_id: Number(rows[0]?.id) } }, 602))
   await s.handle.processNext()
   const [answer] = await computer.claim()
   const answered = await run(s, accountId, answer?.id ?? '')
@@ -537,4 +538,103 @@ test('Telegram: a run that edits the report and makes a deck sends the text, the
   assert.equal(s.telegramCalls[0]?.body['text'], 'Đã thêm và làm slide.\n\nAttached: Báo cáo tháng 12.docx, Tháng 12.pptx.')
   assert.match(s.telegramCalls[1]?.raw.toString('utf8') ?? '', /filename="[^"]*\.docx"/)
   assert.match(s.telegramCalls[2]?.raw.toString('utf8') ?? '', /filename="[^"]*\.pptx"/)
+})
+
+const PARTS = 'I would cut these three parts:\n\n1. The history\n2. The price list\n3. The annex'
+
+async function makePrivate(s: Setup, accountId: AccountId) {
+  const [item] = await s.records.list(accountId, 'issues')
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: item?.id ?? '', data: { importedPrivate: true } }])
+  s.runs.textAbove = async () => assert.fail('The text above the question was read.')
+}
+
+async function asksByEmail(s: Setup, accountId: AccountId, above: string, question: string, hidden = false) {
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  const [spec] = await computer.claim()
+  if (hidden) await makePrivate(s, accountId)
+  await computer.ask(spec!, question, above)
+  await drain(s)
+  return s.platform.mail.sent.at(-1)?.text ?? ''
+}
+
+test('email: what Legan wrote above its question arrives with it, in full, once and without the marker', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const long = `${PARTS}\n\n${'More about the parts. '.repeat(400).trim()}`
+  const text = await asksByEmail(s, accountId, long, 'Is that fine?')
+  assert.ok(text.includes(`:\n\n${long}\n\nIs that fine?\n\nReply to this message`), text.slice(0, 400))
+  assert.equal(text.split('Is that fine?').length, 2)
+  assert.doesNotMatch(text, /LEGAN_QUESTION/)
+})
+
+test('email: a question about a private issue arrives as the fixed words, and the text above it is not read', async t => {
+  const s = await setup(t)
+  const text = await asksByEmail(s, await signedIn(s), PARTS, 'Is that fine?', true)
+  assert.match(text, /^Work on one of your issues needs you\. Open Legan to see it\./)
+  assert.doesNotMatch(text, /The price list|Is that fine/)
+})
+
+async function asksOnTelegram(t: Parameters<typeof setup>[0], question: string, above?: string, hidden = false) {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Shorten the report' }, 651))
+  await s.handle.processNext()
+  await drain(s)
+  const [spec] = await computer.claim()
+  if (hidden) await makePrivate(s, accountId)
+  s.telegramCalls.length = 0
+  await computer.ask(spec!, question, above)
+  await drain(s)
+  return s.telegramCalls.filter(call => call.method === 'sendMessage').map(call => String(call.body['text']))
+}
+
+test('Telegram: what Legan wrote above its question arrives with it, once and without the marker', async t => {
+  const texts = await asksOnTelegram(t, 'Is that fine?', PARTS)
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0]?.includes(`:\n\n${PARTS}\n\nIs that fine?\n\nSend a message here`) || texts[0]?.includes(`:\n\n${PARTS}\n\nIs that fine?\n\nReply to this message`), texts[0])
+  assert.doesNotMatch(texts[0] ?? '', /LEGAN_QUESTION/)
+})
+
+test('Telegram: a question about a private issue arrives as the fixed words, and the text above it is not read', async t => {
+  assert.deepEqual(await asksOnTelegram(t, 'Is that fine?', PARTS, true), ['Work on one of your issues needs you. Open Legan to see it.'])
+})
+
+test('Telegram: a long text above a question is shortened to one message, and the question arrives whole', async t => {
+  const question = `Is that fine${', or not'.repeat(100)}?`
+  const texts = await asksOnTelegram(t, question, `The first words. ${'More about the parts. '.repeat(400)}The last words.`)
+  assert.equal(texts.length, 1)
+  const [text = ''] = texts
+  assert.ok(text.length <= 4096 && text.length > 3900, String(text.length))
+  assert.ok(text.includes(`The last words.\n\n${question}`))
+  assert.match(text, /Legan wrote more above this question\. Open ISS-1 \(Shorten the report\) in Legan to read it\.\n\n…/)
+  assert.doesNotMatch(text, /The first words/)
+})
+
+test('Telegram: a question that fills a message by itself still arrives whole', async t => {
+  const question = `Is that fine${', or not'.repeat(600)}?`
+  const texts = await asksOnTelegram(t, question, PARTS)
+  assert.ok(texts.join(' ').replace(/\s+/g, ' ').includes(question))
+  assert.doesNotMatch(texts.join(' '), /The price list/)
+})
+
+test('Telegram: a note says Legan wrote more when no text fits above the question', async t => {
+  const question = `Is that fine${', or not'.repeat(500)}`.slice(0, 3_750) + '?'
+  const texts = await asksOnTelegram(t, question, 'More about the parts. '.repeat(50))
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0]?.includes(`Legan wrote more above this question. Open ISS-1 (Shorten the report) in Legan to read it.\n\n${question}`), texts[0]?.slice(0, 300))
+  assert.doesNotMatch(texts[0] ?? '', /More about the parts/)
+})
+
+test('Telegram: a question that only just fits in one message is not split by a note about the text above it', async t => {
+  const question = `Is that fine${', or not'.repeat(500)}`.slice(0, 3_949) + '?'
+  const texts = await asksOnTelegram(t, question, PARTS)
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0]?.includes(question))
+  assert.doesNotMatch(texts[0] ?? '', /wrote more above|The price list/)
 })

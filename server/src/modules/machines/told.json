@@ -19,12 +19,14 @@
       "commands": "whether the computer can run commands in a sandbox",
       "closes": "whether the runner can do a job that may only read",
       "accounts": "The details of your accounts",
+      "left": "about the limits of your Claude or ChatGPT plan",
       "github": "Whether GitHub's command line tool is installed",
       "hub": "Your hub is on",
       "proxy": "You share this computer's accounts",
       "sources": "An AI address of your own is saved",
       "sourcesHeld": "Only that there is one",
-      "network": "Whether Tailscale works on the computer"
+      "network": "Whether Tailscale works on the computer",
+      "checking": "that it is still running"
     }
   },
   "network.ts networkSchema": {
@@ -34,7 +36,15 @@
       "keyExpiresAt": "when its Tailscale key expires",
       "blocksIncoming": "whether it blocks incoming connections",
       "mark": "a scrambled mark of your Tailscale network",
-      "sharing": "whether it shares its accounts"
+      "sharing": "whether it shares its accounts",
+      "addresses": "whether it is on that computer or on another of your devices"
+    }
+  },
+  "addresses.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "check": "what the check found",
+      "result": "what the check found"
     }
   },
   "poll.ts agentSchema": {
@@ -96,6 +106,16 @@
       "model": "also its name, its host and model",
       "rev": "when you last changed it",
       "problem": "whether company settings block it"
+    }
+  },
+  "left.ts windowSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "agent": "the tool's name",
+      "window": "the name of each limit",
+      "used": "how much of it is used",
+      "resetsAt": "when it resets",
+      "agoMs": "when the tool said so"
     }
   },
   "accounts.ts accountSchema": {
@@ -242,6 +262,14 @@
       "beforeNote": "each check with its command, result and log"
     }
   },
+  "../runs/work.ts checked": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "commit": "The commit they ran on",
+      "install": "For the install command, its result and, if it failed, the end of what it printed",
+      "checks": "each check with its command, result and log"
+    }
+  },
   "../runs/work.ts pullRequest": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -269,6 +297,28 @@
       "failed": "what went wrong",
       "stopped": "The work ends",
       "question": "the question for you"
+    }
+  },
+  "../runs/index.ts namesBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "leaseToken": "the key of that job"
+    }
+  },
+  "../runs/read.ts readBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "commit": "The commit it could read",
+      "leftOut": "how many files were left out",
+      "reason": "why it had no code",
+      "files": "each file that a suggested blueprint names"
+    }
+  },
+  "../runs/read.ts fileMark": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "path": "each file that a suggested blueprint names",
+      "mark": "whether it is in that commit, new or not found"
     }
   }
 }

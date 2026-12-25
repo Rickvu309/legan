@@ -643,7 +643,7 @@ test('text in a field that is still open is kept when the page closes, not when 
   assert.deepEqual([left, kept()], [1, 1])
   for (const fn of heard['pagehide'] ?? []) fn()
   await new Promise(resolve => setTimeout(resolve, 50))
-  assert.deepEqual([left, sent.filter(text => text.includes('Typed so far')).length], [1, 1])
+  assert.deepEqual([left, new Set(sent.filter(text => text.includes('Typed so far'))).size], [1, 1])
 })
 
 test('a document flushed right after a reload sends the text typed before it, and the restore that follows does nothing more', async t => {

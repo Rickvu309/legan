@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
+import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
 import { computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
@@ -16,6 +17,7 @@ import { sourceCommand } from './own-sources.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { errorLine } from './redact.mjs'
+import { pairing, unnamed } from './report.mjs'
 import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
@@ -48,7 +50,7 @@ const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: p
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
-  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, ['service', 'background'].includes(argv[1]) ? { log: fileLog(home, join(home.home, 'hub.log')) } : {})
+  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, { claude: commands().claude, ...(['service', 'background'].includes(argv[1]) && { log: fileLog(home, join(home.home, 'hub.log')) }) })
   if (argv[0] === 'source') return sourceCommand(home, argv.slice(1), { print })
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
@@ -73,8 +75,9 @@ async function pair(home, code, { server, name }) {
     const api = createApi({ server })
     const previous = home.readConfig()
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
-    name ||= await computerName()
-    const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
+    const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets(), unnamed(line => fileLog(home)(line)))
+    name = said.name
+    const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), ...said, previousToken })
     let cleared = null
     try {
       if (sameAccount !== true) cleared = await startEmpty(home)
@@ -203,7 +206,7 @@ async function service(home) {
   const broken = Promise.withResolvers()
   const held = {}
   let ending = false
-  const tell = error => log(`The runner stopped on an error and will start again: ${errorLine(error, { secrets: [held.token, ...held.runner?.secrets ?? []], home: home.home })}`)
+  const tell = error => log(`The runner stopped on an error and will start again: ${errorLine(error, { secrets: [held.token, ...home.secrets(), ...held.runner?.secrets ?? []], home: home.home })}`)
   process.stderr.on('error', () => {})
   process.on('uncaughtException', error => {
     if (ending) tell(error)
@@ -229,10 +232,8 @@ async function serve(home, log, held) {
   const working = work(home, config, log, held)
   if (held.runner) restarts(home).forgetOnce(held.runner)
   const reason = await working
-  if (held.updater?.switched()) {
-    await leave(held.runner)
-    return UPDATE_EXIT
-  }
+  await leave(held.runner)
+  if (held.updater?.switched()) return UPDATE_EXIT
   if (reason !== 'revoked') return 0
   writeFileSync(home.disconnected, `${new Date().toISOString()}\n`, { mode: 0o600 })
   log(DISCONNECTED)
@@ -246,7 +247,7 @@ async function comeBack(home, log, { runner, updater }) {
   if (waitMs) log(`It stopped ${count} times without working well in between, so it waits ${waitMs / 1000} seconds before it starts again.`)
   const waited = sleep(waitMs)
   if (count > 1 && updater) {
-    const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { home: home.home })}`))
+    const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`))
     if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) return UPDATE_EXIT
   }
   await waited
@@ -258,7 +259,7 @@ async function background(home) {
   try {
     writeFileSync(home.background, String(process.pid), { mode: 0o600 })
   } catch (error) {
-    log(`Couldn't save the number of this process: ${errorLine(error, { home: home.home })}`)
+    log(`Couldn't save the number of this process: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`)
   }
   let child = null
   const quit = () => {
@@ -332,18 +333,19 @@ async function forget(home) {
     return 1
   }
   const config = home.readConfig()
-  if (!config?.token) return 0
-  try {
+  if (config?.token) try {
     await createApi(config).forget()
     print('Legan no longer lists this computer.')
   } catch (error) {
     if (!(error instanceof Revoked)) print(`Couldn't tell Legan to forget this computer (${error.message}). Remove it in Legan (Router).`)
   }
+  const keys = existsSync(home.home) ? readdirSync(home.home).filter(name => name !== OWN_KEY && holdsAccountKey(name)) : []
+  for (const name of keys) try { rmSync(join(home.home, name)) } catch (error) { print(`Couldn't remove ${name} (${error.code}). Delete it yourself: ${join(home.home, name)}`) }
   return 0
 }
 
 if (import.meta.main) {
   const running = main(process.argv.slice(2))
-  if (process.argv[2] === 'service') process.exit(await running.catch(error => { process.stderr.write(`${errorLine(error)}\n`); return 1 }))
+  if (process.argv[2] === 'service') process.exit(await running.catch(error => { process.stderr.write(`${errorLine(error, { secrets: legan().secrets() })}\n`); return 1 }))
   process.exitCode = await running
 }
