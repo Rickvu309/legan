@@ -21,6 +21,7 @@ export const app = defineChannel<AppPayload, null>({
     noticeAddress: async () => null,
     chatAddress: async () => null,
     typing: async () => {},
+    showChoice: async () => {},
     heard: appHeard,
     said: (_address, { text, files }) => ({ kind: 'message', text, content: { files }, refs: [], repliesTo: [] }),
     saidBefore: () => null,

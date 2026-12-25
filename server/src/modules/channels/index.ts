@@ -27,7 +27,7 @@ import { startDeleting } from './retention.ts'
 import { createSendKit, createSender } from './send.ts'
 import { INBOUND_NOTIFY, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
 import { createSteps, NEXT_TOPIC, type NextStep } from './steps.ts'
-import { createBots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
+import { createBots, type Bots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
 import { answerInChat } from './telegram/say.ts'
 import { tellPeople } from './tell.ts'
 
@@ -49,6 +49,7 @@ export type ChannelsHandle = {
 }
 
 const POLL_MS = 5000
+const RENEW_MS = 5000
 const COPY_MS = 60_000
 
 const senderBody = z.object({ address: z.string().max(320) })
@@ -108,6 +109,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     }
     if (c.worker) {
       startWorker(platform, processNext)
+      if (c.telegramButtons) startRenewing(platform, bots)
       startDeleting(platform, startCopy(platform, createCopy(platform, conversation, kinds)))
     }
 
@@ -182,6 +184,19 @@ function startCopy(platform: Platform, copy: () => Promise<void>): Promise<void>
   }
   platform.every(COPY_MS, run)
   return new Promise(ended => setImmediate(() => void run().then(ended)))
+}
+
+function startRenewing(platform: Platform, bots: Pick<Bots, 'renewNext'>): void {
+  let running = false
+  platform.every(RENEW_MS, async () => {
+    if (running) return
+    running = true
+    try {
+      await bots.renewNext()
+    } finally {
+      running = false
+    }
+  })
 }
 
 function startWorker(platform: Platform, processNext: () => Promise<boolean>) {

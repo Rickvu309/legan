@@ -17,7 +17,9 @@ export type Stops = {
   routes(app: Hono<Env>): void
 }
 
-type Words = { ask: string; effect: string; press: string; done: string; back: string }
+type Words = { ask: string; effect: string; press: string; said: string; answer: string }
+
+const RECEIVED = 'Request received'
 
 const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex')
 
@@ -25,9 +27,11 @@ function wordsFor(token: string): Words {
   const kind = KINDS.find(one => token.startsWith(`${one}.`))
   if (kind) {
     const name = KIND_WORDS[kind]
-    return { ask: `Turn off ${name}?`, effect: 'Legan stops sending them, by email and everywhere else.', press: 'Turn off', done: `${name} are off.`, back: 'You can turn them on again in the Bot settings in Legan.' }
+    return { ask: `Turn off ${name}?`, effect: 'Legan stops sending them, by email and everywhere else.', press: 'Turn off', said: `${name} are off. You can turn them on again in the Bot settings in Legan.`, answer: `If you opened the whole link, ${name} are off now. If they still arrive, turn them off in the Bot settings in Legan.` }
   }
-  return { ask: 'Stop notices by email?', effect: 'What is waiting still shows in Legan.', press: 'Stop emails', done: 'Notices no longer come by email.', back: 'What is waiting still shows in Legan. You can choose where notices go in the Bot settings there.' }
+  const byMail = { ask: 'Stop notices by email?', effect: 'What is waiting still shows in Legan.', press: 'Stop emails', said: 'Notices no longer come by email. What is waiting still shows in Legan. You can choose where notices go in the Bot settings there.' }
+  if (token.startsWith(`${ALL}.`)) return { ...byMail, answer: 'If you opened the whole link, notices no longer come by email. If they still do, choose another place for them in the Bot settings in Legan.' }
+  return { ...byMail, ask: 'Turn off these notices?', press: 'Turn off', answer: 'If you opened the whole link, these notices are off now. If they still arrive, turn them off in the Bot settings in Legan.' }
 }
 
 const STYLE = 'body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;color:#1b1b1f;background:#fbfbfc}main{max-width:26rem;padding:2rem}h1{font-size:1.25rem;line-height:1.3;margin:0 0 .5rem}p{margin:0 0 1.25rem;color:#5c5c66}button{font:inherit;font-weight:500;min-height:44px;padding:0 1.25rem;border:0;border-radius:8px;color:#fff;background:#1b1b1f}button:focus-visible{outline:2px solid #5b6ee1;outline-offset:2px}@media(prefers-color-scheme:dark){body{color:#f0f0f3;background:#141416}p{color:#a5a5b0}button{color:#141416;background:#f0f0f3}}'
@@ -61,8 +65,7 @@ export function createStops({ db, clock, config }: Pick<Platform, 'db' | 'clock'
         const used = destinationOf(person, reach)
         await tx.query('update bot_notice_people set destination = $2, chosen_at = $3 where account_id = $1', [accountId, used === channel ? APP : used, now])
       }
-      const { done, back } = wordsFor(token)
-      await voice.say(tx, accountId, { key: `unsubscribe:${hashOf(token)}:${now.getTime()}`, channel: APP, text: `${done} ${back}`, ownOnly: true })
+      await voice.say(tx, accountId, { key: `unsubscribe:${hashOf(token)}:${now.getTime()}`, channel: APP, text: wordsFor(token).said, ownOnly: true })
     })
   }
 
@@ -81,8 +84,7 @@ export function createStops({ db, clock, config }: Pick<Platform, 'db' | 'clock'
       app.post(PATH, bodyLimit({ maxSize: MAX_BODY_BYTES, onError: ctx => show(ctx as Context<Env>, page('This request is too large.', 'Nothing was changed.'), 413) }), async ctx => {
         const token = ctx.req.query('t') ?? ''
         await stop(token)
-        const { done, back } = wordsFor(token)
-        return show(ctx, page(done, back))
+        return show(ctx, page(RECEIVED, wordsFor(token).answer))
       })
     },
   }
