@@ -11,7 +11,16 @@ async function readPreview({ id, type, timeout, settle }) {
     if (error) return { error: [error.title, error.description].filter(Boolean).join(' ') || 'Story errored' }
     if (play) return { play: String(play.message || play) }
   }
-  while (last(event) !== id) {
+  let drawn = false
+  let heard = null
+  const listen = () => {
+    const channel = window.__STORYBOOK_ADDONS_CHANNEL__
+    if (!channel || channel === heard) return
+    heard = channel
+    drawn ||= last(event) === id
+    channel.on(event, function (name) { drawn ||= name === id && this.from === channel.sender })
+  }
+  for (listen(); !drawn; listen()) {
     const failed = failure()
     if (failed) return failed
     if (Date.now() > deadline) return { timeout: true }

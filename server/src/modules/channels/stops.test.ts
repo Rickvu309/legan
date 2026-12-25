@@ -87,3 +87,42 @@ for (const then of what === 'a message that waited for earlier work' ? ['has not
     assert.equal((await s.records.list(accountId, 'agentRuns')).length, what === 'the first message' ? 1 : then === 'has a question' ? 3 : 2)
     assert.equal((await s.platform.db.query('select 1 from channels_inbound where waits_for is not null')).rowCount, 0)
   })
+
+test('the server stops twice, and the message it was starting is gone when it is back: the next message waits and answers nothing', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await onTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  const say = async (text: string) => {
+    await postUpdate(s, privateMessage(an, { text }))
+    await settleAll(s)
+  }
+  await say('Write a report')
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await say('Write a memo')
+  const { start } = s.runs
+  const stopOnce = (work: typeof start | null) => {
+    s.runs.start = async (...args) => {
+      s.runs.start = start
+      await work?.(...args)
+      throw new Error('the server stops')
+    }
+  }
+  stopOnce(start)
+  await computer.finish(first, 'The report.')
+  await settleAll(s)
+  const [memo] = await computer.claim()
+  assert.ok(memo)
+  stopOnce(null)
+  await say('Then make the title shorter')
+  await computer.ask(memo, 'For whom?')
+  const { rows } = await s.platform.db.query<{ id: string; step: string | null }>('select id, step from channels_inbound where waits_for is not null order by seq')
+  assert.deepEqual(rows.map(row => row.step !== null), [true, false])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'gone', op: 'delete', collection: 'activity', id: `act-${rows[0]?.id}` }])
+  s.platform.clock.advance(5000)
+  await s.platform.outbox.drain()
+  assert.equal((await s.records.list(accountId, 'agentRuns')).length, 2)
+  assert.deepEqual((await s.platform.db.query('select id, step from channels_inbound where waits_for is not null')).rows, [{ id: rows[1]?.id, step: null }])
+})

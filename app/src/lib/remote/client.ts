@@ -2,7 +2,7 @@ import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
 import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
-import { ASKED, DERIVED, MIRRORS, STRICT, SYNCED } from './keys.ts'
+import { ASKED, DERIVED, FOLDS, MIRRORS, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
@@ -77,7 +77,7 @@ export type HeldCopy = { hold: number; fields: Data; baseRev: number; data: Data
 
 type Intent = Record<string, { from: unknown; to: unknown }>
 
-export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number }; apart?: Record<string, string>; cut?: { data: Data; rev: number }; back?: boolean }
+export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number }; apart?: Record<string, string>; cut?: { data: Data; rev: number }; back?: boolean; gone?: string[] }
 
 type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean; returned?: boolean; asked?: PendingEntry | undefined }
 
@@ -95,7 +95,7 @@ type DerivedInput = Parameters<Derived['value']>[0]
 
 type Ended = MutationAnswer | typeof STOPPED | typeof SIGNED_OUT
 
-export type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined }
+export type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined; gone?: string[] | undefined }
 
 const BATCH = 100
 const CLOSING_BYTES = 30_000
@@ -478,7 +478,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return !rev || pending.some(e => isNewIssue(e) && names.has(e.m.id)) ? null : { change, baseRev: rev }
   }
 
-  function enqueue(key: SyncedKey, wanted: Change, { quiet = false, baseRev, prior }: EnqueueOptions = {}) {
+  function enqueue(key: SyncedKey, wanted: Change, { quiet = false, baseRev, prior, gone }: EnqueueOptions = {}) {
     const undo = baseRev === undefined ? putBack(key, wanted) : { change: wanted, baseRev }
     if (!undo) return
     const { change } = undo
@@ -496,7 +496,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     else if (!rebuild && guarded) m.baseRev = expectedRev(k)
     else if (!quiet && !rebuild) Object.assign(m, madeOver(change))
     remember(m.mutationId)
-    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(cut && { cut }), ...(back && { back }), ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
+    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(cut && { cut }), ...(back && { back }), ...(gone && { gone }), ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
     index(key, k)
   }
 
@@ -703,6 +703,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (any) queueMicrotask(() => void flush())
   }
 
+  function removed(before: unknown, after: unknown): string[] {
+    const idsIn = (list: unknown) => (Array.isArray(list) ? list.map(item => String((item as Data | null)?.['id'])) : [])
+    const left = new Set(idsIn(after))
+    return idsIn(before).filter(id => !left.has(id))
+  }
+
   function onStoreChange() {
     if (stopped) return
     scheduleDerived()
@@ -721,7 +727,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (before && !keeper && change?.op === 'patch') edits.push({ k: rk(change.collection, change.id), data: change.data, at: now() })
         if (change) {
           const prior = change.op === 'put' && STRICT[change.collection] ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
-          for (const part of parts(change)) enqueue(key, part, { prior })
+          const gone = FOLDS[key] && change.op === 'put' ? removed((shadow[key] as Data | undefined)?.[change.id], (state[key] as Data | undefined)?.[change.id]) : undefined
+          for (const part of parts(change)) enqueue(key, part, { prior, gone })
           queued = true
         }
       }
@@ -1321,7 +1328,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   return {
     start,
     keep(make: (queue: Queue) => Keeper): Keeper {
-      const made = keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })
+      const made = keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, pendingView, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })
       for (const [entry, outcome] of turnedAway) {
         entry.parked = false
         if (pending.includes(entry)) made.turnedAway(entry, outcome)

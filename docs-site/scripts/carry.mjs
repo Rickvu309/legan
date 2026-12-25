@@ -100,6 +100,7 @@ export async function carry({ from, dist, store, now = Date.now(), fetch = globa
     } catch {
       throw new NotCarried(from, '/version.json is not JSON', asked)
     }
+    if ((!live?.files || typeof live.files !== 'object') && lastKept(store)) throw new NotCarried(from, '/version.json names no files, although a release from this computer is live', asked)
   } else if (lastKept(store)) throw new NotCarried(from, `/version.json answered ${version.status === 200 ? 'a page' : version.status}, although a release from this computer is live`, asked)
   const previous = live?.files && typeof live.files === 'object' ? live.files : {}
   const commit = live?.commit ?? null

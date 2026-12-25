@@ -34,6 +34,10 @@ async function main() {
     return finish(0)
   }
   if (name === 'npx') {
+    if (args.includes('auth')) {
+      process.stdout.write(config.token ? JSON.stringify({ type: 'oauth', token: config.token }) : 'You are not authenticated.\n')
+      return finish(config.token ? 0 : 1)
+    }
     if (args.includes('secret') && args.includes('list')) {
       if (config.secretListFails) return finish(1)
       process.stdout.write(await (await control('/secrets')).text())
@@ -56,6 +60,7 @@ async function main() {
   }
   if (name === 'npm' || name === 'bun') {
     if (name === 'bun' && args[0] === '--version') return finish(0)
+    if (config.serverInstallFails && args.join(' ') === 'install --frozen-lockfile --cwd server') return finish(1)
     if (args.join(' ') === '--prefix site run build' || args.join(' ') === 'run --cwd site build') {
       if (config.siteBuildFails) return finish(1)
       const { mkdirSync, writeFileSync } = require('node:fs')
@@ -66,9 +71,13 @@ async function main() {
     }
     if (args.join(' ') === '--prefix site run deploy' || args.join(' ') === 'run --cwd site deploy') {
       if (config.siteDeployFails) return finish(1)
+      if (config.carryStops) {
+        process.stdout.write('Not carried from ' + config.site + ': /version.json answered ' + config.carryStops + '. Nothing was uploaded\nAsked ' + config.site + ' 1 times\n')
+        return finish(1)
+      }
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
       const runner = config.staleManifest ? '0.0.0' : JSON.parse(readFileSync('runner/package.json', 'utf8')).version
-      process.stdout.write('Carried 3 files (12 KB) from 0123456; 40 hashed files in this release\n')
+      process.stdout.write('Carried 3 files (12 KB) from 0123456; 40 hashed files in this release\nAsked ' + config.site + ' 1 times\n')
       const head = git('rev-parse', 'HEAD')
       const stamp = new Date().toISOString()
       const files = { '/assets/app/Old-0123abcd.js': '2026-12-17T08:00:00.000Z', ['/assets/app/App-' + head.slice(0, 8) + '.js']: stamp, ['/assets/app/App-' + head.slice(8, 16) + '.css']: stamp }
@@ -134,7 +143,7 @@ const PLACES = ['site', 'task', 'factory', 'room', 'before', 'next']
 const OTHERS = ['factory', 'room']
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, onceAsked: null, withoutSwitch: null, lapseAt: 0, staleAt: 0, nextSays: null, keptGone: false, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], asked: 0, careless: null, limitAfter: Infinity, used: 1200, counted: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, onceAsked: null, withoutSwitch: null, lapseAt: 0, staleAt: 0, nextSays: null, keptGone: false, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -187,6 +196,10 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     const isBefore = place === 'before'
     const { pathname: path, searchParams: asked } = new URL(req.url, 'http://site')
     if (!state[`${at}Up`] && !path.startsWith('/__control/')) return req.socket.destroy()
+    if (!path.startsWith('/__control/') && ++state.asked > state.limitAfter) {
+      res.writeHead(429, { 'content-type': 'text/plain' })
+      return res.end('error code: 1027')
+    }
     const isPage = !/^\/(api|install|runner|assets|__control)/.test(path)
     if (isPage && (state.broken === 'everything' || (state.broken && state.broken === state.site?.commit && path !== '/version.json'))) return send(res, 500, {})
     if (isPage && state.flaky && ++state.flaky % 2) return send(res, 500, {})
@@ -258,6 +271,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
     if (path === '/api/edge-probe') {
       if (Date.now() < state.downUntil) return send(res, 503, { error: { code: 'unavailable' } })
+      if (state.careless === at) return send(res, 404, { error: { code: 'not_found' } })
       const accepted = state.accepts ?? Object.values(origins)
       return accepted.includes(req.headers.origin) ? send(res, 404, { error: { code: 'not_found' } }) : send(res, 403, { error: { code: 'origin_refused' } })
     }
@@ -300,9 +314,17 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path === '/api/health') return health(res)
     send(res, 404, { error: { code: 'not_found' } })
   })
-  return { state, seed, ...origins, backend: backendServer.origin, close: () => {
+  const cloudflare = await listen(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer stand-in-token') return send(res, 403, { errors: [{ message: 'no' }] })
+    if (req.url === '/accounts') return send(res, 200, { result: [{ id: 'one' }] })
+    const { variables } = await body(req)
+    state.counted.push(variables)
+    if (state.used === null) return send(res, 200, { data: null, errors: [{ message: 'no analytics' }] })
+    send(res, 200, { data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ dimensions: { scriptName: 'legan-web' }, sum: { requests: state.used - 200 } }, { dimensions: { scriptName: 'another-project' }, sum: { requests: 200 } }] }] } } })
+  })
+  return { state, seed, ...origins, backend: backendServer.origin, cloudflare: cloudflare.origin, close: () => {
     for (const timer of timers) clearTimeout(timer)
-    return Promise.all([...servers, backendServer].map(server => server.close()))
+    return Promise.all([...servers, backendServer, cloudflare].map(server => server.close()))
   } }
 }
 
@@ -377,7 +399,7 @@ export function fakeTools(platform, { ci = 'success', railway = true, wrangler =
   const bin = mkdtempSync(join(tmpdir(), 'legan-ops-bin-'))
   const log = join(bin, 'calls.jsonl')
   writeFileSync(log, '')
-  writeFileSync(join(bin, 'fake.json'), JSON.stringify({ log, control: platform.site + '/__control', ci, railway, wrangler, ...rest }))
+  writeFileSync(join(bin, 'fake.json'), JSON.stringify({ log, control: platform.site + '/__control', site: platform.site, ci, railway, wrangler, ...rest }))
   for (const name of ['railway', 'npx', 'npm', ...(bun ? ['bun'] : []), 'gh']) {
     writeFileSync(join(bin, name), FAKE)
     chmodSync(join(bin, name), 0o755)

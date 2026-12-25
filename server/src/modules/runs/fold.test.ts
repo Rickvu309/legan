@@ -57,6 +57,8 @@ test('the text above a question is shown once as Legan’s words, then the quest
   }
   const alone = stored({ type: 'started' }, { type: 'text', text: 'Reading.' }, { type: 'text', text: 'LEGAN_QUESTION: Is that fine?' }, { type: 'question', text: 'Is that fine?' })
   assert.deepEqual(words(alone, 'waiting_input'), [['thought', 'Reading.'], ['elicitation', 'Is that fine?']])
+  const twice = stored({ type: 'started' }, { type: 'text', text: ASKS.replace('LEGAN', 'Is that fine?\n\nLEGAN') }, { type: 'question', text: 'Is that fine?' })
+  assert.deepEqual(words(twice, 'waiting_input'), [['response', ABOVE], ['elicitation', 'Is that fine?']])
   const choices = stored({ type: 'started' }, { type: 'text', text: `${ASKS} || Yes || No` }, { type: 'question', text: 'Is that fine?', choices: ['Yes', 'No'] })
   assert.deepEqual(words(choices, 'waiting_input'), [['response', ABOVE], ['elicitation', 'Is that fine?']])
 })

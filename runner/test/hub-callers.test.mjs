@@ -573,3 +573,18 @@ test('wrong keys are counted for a minute, whatever the clock does', async t => 
     clock.pass(61)
   }
 })
+
+test('the model of the hub is told to a computer that may use it, to nobody else, and counts as no request', POSIX, async t => {
+  const { hub, home, store, provider, keys } = await setup(t)
+  store.saveAccounts([account(provider.address, { models: ['qwen3:30b'] })])
+  const its = { method: 'GET', path: '/legan/model', body: '' }
+  const told = await ask(hub.address(), { ...its, key: keys.laptop })
+  assert.deepEqual([told.status, JSON.parse(told.body)], [200, { model: 'qwen3:30b' }])
+  for (const [what, more] of Object.entries({ 'no key': {}, 'a wrong key': { key: newKey().key }, 'the key of another device': { key: keys.mini }, 'a web page': { key: keys.laptop, headers: { origin: 'https://example.com' } } })) {
+    const { status, body } = await ask(hub.address(), { ...its, ...more })
+    assert.deepEqual([status, body.includes('qwen3')], [401, false], what)
+  }
+  assert.equal(provider.requests.length, 0)
+  await hub.close({ waitMs: 0 })
+  assert.equal(await readTotals(home), null)
+})

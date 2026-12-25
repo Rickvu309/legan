@@ -8,6 +8,7 @@ import { canInvite, availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
 import './members.css'
 
@@ -216,9 +217,10 @@ export function Person({ params }: { params: { id: string } }) {
   const me = useMe()
 
   useEffect(() => { if (params.id === 'legan') navigate('/agent', { replace: true }) }, [params.id])
+  const wait = useWait(params.id, !!p)
   if (params.id === 'legan') return null
   if (!p) {
-    return (
+    return wait ?? (
       <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Not found' }]} />}>
         <EmptyState title="Person not found" text="They may have left the workspace."
           action={<Button kind="primary" onClick={() => navigate('/members')}>Back to Members</Button>} />

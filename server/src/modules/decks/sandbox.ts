@@ -1,3 +1,4 @@
+import { fork, type ChildProcess } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -8,8 +9,9 @@ const PACKAGE = realpathSync(resolve(dirname(fileURLToPath(import.meta.resolve('
 const MODULES = PACKAGE.slice(0, PACKAGE.lastIndexOf(`${sep}node_modules${sep}`) + `${sep}node_modules`.length)
 const READABLE = [HERE, PACKAGE, join(MODULES, '@napi-rs'), join(dirname(MODULES), 'package.json')]
 const V8_THREADS = 2
+const IO_THREADS = 2
 
-export const sandboxFlags = (heapMb: number): string[] => [
+const sandboxFlags = (heapMb: number): string[] => [
   `--max-old-space-size=${heapMb}`,
   `--v8-pool-size=${V8_THREADS}`,
   '--permission',
@@ -18,6 +20,9 @@ export const sandboxFlags = (heapMb: number): string[] => [
   '--allow-worker',
   '--allow-addons',
 ]
+
+export const startConfined = (file: string, args: readonly string[], heapMb: number): ChildProcess =>
+  fork(file, args, { cwd: HERE, detached: true, env: { UV_THREADPOOL_SIZE: String(IO_THREADS) }, execArgv: sandboxFlags(heapMb), serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
 
 const childrenOf = async (pid: number): Promise<number[]> => {
   const listed = await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(() => '')

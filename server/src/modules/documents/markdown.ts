@@ -5,7 +5,8 @@ import { gfmTaskListItemFromMarkdown } from 'mdast-util-gfm-task-list-item'
 import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
 import { gfmTable } from 'micromark-extension-gfm-table'
 import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
-import { blockRuns, hrefOfAttrs, inlineFields, markOfTag, MARK_ORDER, nfc, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
+import { nfc } from '../../platform/whole.ts'
+import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
 import { LIMITS, problem, problemsOf, type Block, type DocumentBody, type Result } from './model.ts'
 import { DocumentBodySchema } from './schemas.ts'
 
@@ -35,11 +36,15 @@ function parseTree(markdown: string): Root {
 
 const CONTAINER = /^[ \t]*(?:>|[-+*][ \t]|\d{1,9}[.)][ \t])/
 
+const HTML_ENDS = /<!--|<\?|<!\[CDATA\[|<!(?=[a-zA-Z])|(?:--!?|\?|\]\])?>/g
+const OPENED_BY: Record<string, string> = { '-->': '<!--', '?>': '<?', ']]>': '<![CDATA[' }
+const emptyCount = () => ({ depth: 0, brackets: 0, delimiters: 0, html: new Map<string, number>() })
+
 function guard(markdown: string): string | null {
   if (Buffer.byteLength(markdown, 'utf8') > LIMITS.markdownBytes) return `is larger than ${LIMITS.markdownBytes / 1_000_000} MB`
   const lines = markdown.split('\n')
   let fence: string | null = null
-  let block = { depth: 0, brackets: 0, delimiters: 0 }
+  let block = emptyCount()
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n] as string
     const where = `line ${n + 1}`
@@ -57,8 +62,18 @@ function guard(markdown: string): string | null {
       continue
     }
     if (marker) { fence = marker; continue }
-    if (!line.trim()) { block = { depth: 0, brackets: 0, delimiters: 0 }; continue }
-    const count = /^\s*\|/.test(rest) ? { depth: 0, brackets: 0, delimiters: 0 } : block
+    if (!line.trim()) { block = emptyCount(); continue }
+    const count = /^\s*\|/.test(rest) ? emptyCount() : block
+    for (const [end] of line.matchAll(HTML_ENDS)) {
+      if (end.endsWith('>')) {
+        count.html.delete('<!')
+        count.html.delete(OPENED_BY[end] ?? '')
+        continue
+      }
+      const opened = (count.html.get(end) ?? 0) + 1
+      if (opened > LIMITS.markdownOpenHtmlPerParagraph) return `${where} opens more than ${LIMITS.markdownOpenHtmlPerParagraph} HTML comments or instructions in a paragraph without closing them`
+      count.html.set(end, opened)
+    }
     for (let i = 0; i < line.length; i++) {
       const c = line[i]
       if (c === '\\') i++
@@ -76,23 +91,15 @@ function guard(markdown: string): string | null {
 }
 
 type Walk = { src: string; defs: Map<string, string>; out: Draft[] }
-type HtmlFrame = { tag: string; mark: Mark | null; href?: string }
 
 function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
   const runs: Run[] = []
-  const html: HtmlFrame[] = []
+  const html = openMarks()
   const visit = (node: PhrasingContent, marks: Omit<Run, 'text'>) => {
-    const withHtml = (): Omit<Run, 'text'> => {
-      const m = { ...marks }
-      for (const f of html) {
-        if (f.mark === 'href') { if (f.href) m.href = f.href }
-        else if (f.mark) m[f.mark] = 1
-      }
-      return m
-    }
+    const withHtml = (): Omit<Run, 'text'> => ({ ...marks, ...html.marks() })
     switch (node.type) {
       case 'text': {
-        const text = node.value.replace(/[ \t]*\n[ \t]*/g, ' ')
+        const text = node.value.replace(/(?:(?<![ \t])[ \t]+)?\n[ \t]*/g, ' ')
         pushRun(runs, runs.at(-1)?.text.endsWith('\n') ? text.trimStart() : text, withHtml())
         return
       }
@@ -113,21 +120,14 @@ function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
       }
       case 'image': case 'imageReference': pushRun(runs, node.alt ?? '', withHtml()); return
       case 'html': {
-        const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>$/.exec(node.value.trim())
+        const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?![a-zA-Z0-9])([^>]*)>$/.exec(node.value.trim())
         if (!m) return
         const [, close, rawTag, attrs] = m
         const tag = (rawTag as string).toLowerCase()
         if (tag === 'br') { if (!close) pushRun(runs, '\n', withHtml()); return }
-        if (close) {
-          const at = html.findLastIndex(f => f.tag === tag)
-          if (at >= 0) html.length = at
-          return
-        }
-        if (/\/\s*$/.test(attrs ?? '')) return
-        const mark = markOfTag(tag)
-        if (!mark) return
-        const href = mark === 'href' ? hrefOfAttrs(attrs ?? '') : null
-        html.push(href ? { tag, mark, href } : { tag, mark: mark === 'href' ? null : mark })
+        if (close) { html.close(tag); return }
+        if (/\/\s*$/.test(attrs ?? '') || !markOfTag(tag)) return
+        html.open(tag, attrs ?? '')
         return
       }
       default: return
@@ -180,7 +180,9 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
     }
     case 'html': {
       if (/^<br\s*\/?>$/i.test(node.value.trim())) { push({ type: as?.type ?? 'p', text: '' }); return }
-      const runs = phrasing([{ type: 'text', value: node.value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() }], walk)
+      const tagsEnd = node.value.lastIndexOf('>') + 1
+      const words = node.value.slice(0, tagsEnd).replace(/<[^>]*>/g, ' ') + node.value.slice(tagsEnd)
+      const runs = phrasing([{ type: 'text', value: words.replace(/\s+/g, ' ').trim() }], walk)
       if (textOf(runs)) push({ type: as?.type ?? 'p', ...inlineFields(runs) })
       return
     }
@@ -221,7 +223,8 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
         for (const child of tail) {
           if (child.type === 'paragraph' && !extra.length) {
             const more = phrasing(child.children, walk)
-            lead = textOf(lead) ? [...lead, { text: '\n' }, ...more].reduce<Run[]>((acc, r) => { pushRun(acc, r.text, r); return acc }, []) : more
+            if (lead.length) for (const run of [{ text: '\n' }, ...more]) pushRun(lead, run.text, run)
+            else lead = more
           } else extra.push(child)
         }
         const fields = inlineFields(lead)

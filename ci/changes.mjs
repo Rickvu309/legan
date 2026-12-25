@@ -6,6 +6,7 @@ const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
+export const SERVER_PARTS = 6
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }
@@ -16,6 +17,8 @@ const nothing = { lanes: [], stories: null }
 
 const REGISTRY = join(import.meta.dirname, 'nx/projects.json')
 const NEW_PACKAGE = /^(apps|packages|services)\/[^/]+$/
+const NX = join(import.meta.dirname, '../nx.json')
+export const appTestReads = existsSync(NX) ? JSON.parse(readFileSync(NX, 'utf8')).namedInputs.appTestReads.map(p => p.replace('{workspaceRoot}/', '')) : []
 export const staticRoots = projects => projects.filter(p => NEW_PACKAGE.test(p.root) && (p.tags ?? []).includes('lane:static')).map(p => p.root)
 const STATIC_ROOTS = staticRoots(existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')).projects : [])
 
@@ -150,6 +153,7 @@ export function changes(paths) {
     if (!row) reason ??= `${path} matches no row`
     else if (row.selects === everything) reason ??= `${path} matches the ${row.name} row`
     else picked.push(row.selects)
+    if (appTestReads.includes(path)) picked.push({ lanes: ['static'], stories: null })
   }
   if (reason) return { lanes: [...LANES, ...OPT_IN_LANES.filter(lane => picked.some(s => s.lanes.includes(lane)))], stories: 'all', reason }
   return {

@@ -34,3 +34,19 @@ test('in doubt it stays one sentence, so that no part of it can say the opposite
     'Do not:\n- Send without asking\n- Delete',
   ]) assert.deepEqual(cut(text), [text])
 })
+
+test('quotes and brackets keep a sentence whole until they are closed', () => {
+  for (const [text, parts] of [
+    ['Never write "stop. Go" there. Thanks', ['Never write "stop. Go" there.', 'Thanks']],
+    ['Never write “stop. Go” there. Thanks', ['Never write “stop. Go” there.', 'Thanks']],
+    ['Never write «stop. Go» there. Thanks', ['Never write «stop. Go» there.', 'Thanks']],
+    ['Never write [stop. Go] there. Thanks', ['Never write [stop. Go] there.', 'Thanks']],
+    ['Never write ‘stop. Go’ there. Thanks', ['Never write ‘stop. Go’ there.', 'Thanks']],
+    ["Never write 'stop! Go' there. Thanks", ["Never write 'stop! Go' there.", 'Thanks']],
+    ["'先给我看'。不要直接发送。", ["'先给我看'。", '不要直接发送。']],
+    ["Don't send it there. Thanks", ["Don't send it there.", 'Thanks']],
+    ['Stop there) now. Thanks', ['Stop there) now.', 'Thanks']],
+    ['Send it. “Today” is fine. Thanks', ['Send it.', '“Today” is fine.', 'Thanks']],
+    ['Go! (Now) it starts there. Thanks', ['Go!', '(Now) it starts there.', 'Thanks']],
+  ] as const) assert.deepEqual(cut(text), parts, text)
+})

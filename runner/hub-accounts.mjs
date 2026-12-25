@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { BlockList, isIP } from 'node:net'
+import { MODEL } from './agents.mjs'
 import { SHORTEST_KEY } from './source.mjs'
 import { onTailnet } from './tailscale.mjs'
 
@@ -49,6 +50,13 @@ export function readModels(text) {
   const models = [...new Set(text.split(',').map(name => name.trim()).filter(Boolean))]
   if (models.some(name => name.length > 200 || /[^\x21-\x7e]/.test(name))) throw new Error('Type the names of the models as the provider writes them, with a comma between two names.')
   return models.length ? models : null
+}
+
+export function readNamedModels(text) {
+  const models = readModels(text)
+  if (!models) throw new Error('Type the name of the model as the program that runs it writes it, such as qwen3:30b.')
+  if (!models.every(name => MODEL.test(name))) throw new Error('That isn’t a model name that Legan can use.')
+  return models
 }
 
 export function readKey(text) {
