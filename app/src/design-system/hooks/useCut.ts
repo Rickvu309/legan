@@ -30,6 +30,7 @@ export function isCut(el: HTMLElement) {
   const style = getComputedStyle(el)
   const scale = scaleOf(el, style)
   return textWidth(el, scale) - room(el, style, scale) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
+    || style.webkitLineClamp !== 'none' && el.scrollHeight - el.clientHeight > 1
 }
 
 const watched = new Map<Element, () => void>()

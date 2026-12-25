@@ -1,20 +1,29 @@
 import type { AccountId, Queryable, Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Origin } from './entries.ts'
-import { factsOf, SAID_NOW } from './facts.ts'
-import { hiddenAmong } from './hidden.ts'
+import { stillRecalled, type Kind } from './controls.ts'
+import { repliedTo, type Origin } from './entries.ts'
+import { factsOf, noteIn, SAID_NOW } from './facts.ts'
+import { closedParts, hiddenAmong, listOf } from './hidden.ts'
+import { documentsOf, issueOf, LINK_FIELDS, readableDocuments } from './links.ts'
 import { mark } from './marks.ts'
-import type { Need } from './needs.ts'
-import { buildTurnPrompt, type Card, type Own, type Past } from './prompt.ts'
+import { behindNeed, closedAmong, type Need } from './needs.ts'
+import { buildTurnPrompt, type Card, type Own, type Past, type RepliedTo } from './prompt.ts'
 import { idsIn } from './words.ts'
 
 const RECENT = 100
 const CARDS = 20
 
-type Row = { id: string; author: 'person' | 'legan'; origin: Origin; item_id: string | null; items: string[] | null; given: string[] | null; text: string | null; at: Date; own_only: boolean | null }
+type Row = { id: string; author: 'person' | 'legan'; origin: Origin; item_id: string | null; items: string[] | null; behind: string[] | null; text: string | null; at: Date; own_only: boolean | null; notice: Kind | null }
 
-const COLUMNS = `id, author, origin, item_id, content->'items' as items, content->'given' as given, ${SAID_NOW} as text, at, own_only`
+const COLUMNS = `id, author, origin, item_id, content->'items' as items, content->'behind' as behind, ${SAID_NOW} as text, at, own_only, case when kind = 'notice' and held_back is distinct from 'no_longer_true' then subkind end as notice`
+
+async function begunHere(tx: Tx, accountId: AccountId): Promise<(id: string) => boolean> {
+  const { rows } = await tx.query<{ id: string }>("select distinct item_id as id from bot_entries where account_id = $1 and author = 'person' and origin = 'own' and item_id is not null", [accountId])
+  const begun = new Set(rows.map(row => row.id))
+  return id => begun.has(id)
+}
 
 export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> {
   const { rows } = await db.query<{ id: string; at: Date; text: string }>(
@@ -24,17 +33,32 @@ export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> 
   return rows.map(row => ({ is: 'own', ...row }))
 }
 
-export async function writePrompt(tx: Tx, { records, documents }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments'>; documents: Pick<DocumentsHandle, 'unjudged'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; given: string[] }> {
+export async function writePrompt(tx: Tx, { records, documents, work }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'unjudged'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; behind: string[] }> {
   const answering = new Set([...turn.answering.map(said => said.id), ...turn.carried])
   const { rows: open } = await tx.query<Own>(`select 'own' as is, id, at, ${SAID_NOW} as text from bot_entries e where account_id = $1 and id = any($2) order by at, seq`, [accountId, turn.carried])
-  const { rows } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart order by at desc, seq desc limit ${RECENT}`, [accountId])
+  const { rows: latest } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart and ${stillRecalled('e')} order by at desc, seq desc limit ${RECENT}`, [accountId])
+  const { rows: replying } = await tx.query<{ id: string; to: string }>(`select id, "to" from (select id, ${repliedTo('e', 'belongs_to')} as "to" from bot_entries e where account_id = $1 and id = any($2)) r where "to" is not null`, [accountId, [...answering]])
+  const targets = new Set(replying.map(reply => reply.to).filter(id => !answering.has(id)))
+  const { rows: older } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart and ${stillRecalled('e')} and id = any($2)`, [accountId, [...targets].filter(id => !latest.some(row => row.id === id))])
+  const stored = [...latest, ...older]
+  const isShown = turn.mayRead ? () => true : await begunHere(tx, accountId)
+  const all = stored.map(row => {
+    const named = [row.item_id ?? [], row.items ?? []].flat()
+    return { ...row, item_id: row.item_id !== null && isShown(row.item_id) ? row.item_id : null, items: row.items?.filter(isShown) ?? null, text: row.origin === 'legan' && !named.every(isShown) ? null : row.text }
+  })
   const cards = new Set<string>()
-  const listed = turn.now?.needs ?? []
-  const wanted = [...new Set([...rows.flatMap(row => (row.origin === 'own' ? [] : [row.item_id, ...(row.items ?? [])])), ...listed.map(need => need.issue)].filter(id => typeof id === 'string'))]
+  const listed = (turn.now?.needs ?? []).filter(need => turn.mayRead || (need.issue && isShown(need.issue)))
+  const inReply = new Map(all.filter(row => turn.mayRead && targets.has(row.id) && row.author === 'legan' && row.origin !== 'outside').map(row => [row, idsIn(row.text ?? '')]))
+  const wanted = [...new Set([...[...inReply.values()].flat(), ...all.flatMap(row => (row.origin === 'own' ? [] : [row.item_id, ...(row.items ?? [])])), ...listed.map(need => need.issue)].filter(id => typeof id === 'string'))]
   const known = new Map<string, Card>()
   const theirs = new Set<string>()
-  const about = new Map(rows.filter(row => row.author === 'legan' && row.text).map(row => [row, [...(row.given ?? []), ...idsIn(row.text ?? '')]]))
-  const hidden = await hiddenAmong(records, accountId, [...wanted, ...[...about.values()].flat()], tx)
+  const written = new Map(stored.map((row, i) => [all[i]!, { at: row.at, ids: [row.item_id ?? [], row.items ?? [], row.author === 'legan' ? [...listOf(records, row.behind), ...idsIn(row.text ?? '')] : []].flat() }]))
+  const isShut = await closedParts(records, accountId, [...written.values()], tx)
+  const isClosed = (row: Row, id: string): boolean => {
+    const one = written.get(row)
+    return !one || isShut(one, id)
+  }
+  const hidden = await hiddenAmong(records, accountId, wanted, tx)
   const unjudged = new Set(wanted.length ? await documents.unjudged(tx, accountId, wanted) : [])
   for (const collection of wanted.length ? ['issues', 'documents', 'projects'] : []) {
     for (const { id, data } of await records.list(accountId, collection, { ids: wanted, fields: ['title', 'name', 'status', 'source', 'outside'], tx })) {
@@ -43,37 +67,78 @@ export async function writePrompt(tx: Tx, { records, documents }: { records: Pic
       if (!records.isOutside(data) && !(collection === 'documents' && unjudged.has(id))) theirs.add(id)
     }
   }
-  const namesHidden = (row: Row) => [row.item_id, ...(row.items ?? []), ...(about.get(row) ?? [])].some(id => id !== null && hidden.has(id))
-  const needs = listed.map(need => (typeof need.issue === 'string' && !known.has(need.issue) ? { ...need, title: '', key: null, step: '', issue: null, hidden: true as const } : need))
-  const recent: Past[] = []
-  let allOwn = true
-  const put = (past: Past, own: boolean) => {
-    recent.push(past)
-    allOwn &&= own
+  const issues = turn.mayRead && known.size ? (await records.list(accountId, 'issues', { fields: ['document', 'importedPrivate', 'project'], tx })).flatMap(({ id, data }) => (data && records.leganMayRead(data) ? [{ id, document: data['document'] as string | undefined }] : [])) : []
+  const shownIssues = issues.filter(({ id }) => known.has(id))
+  const pointed = new Set(shownIssues.map(issue => issue.document))
+  const linked = issues.length ? (await records.list(accountId, 'documents', { fields: ['issue'], tx })).filter(({ id, data }) => known.has(id) || pointed.has(id) || known.has(String(data?.['issue']))).map(({ id }) => id) : []
+  const readable = await readableDocuments({ records, documents }, tx, accountId, linked, { fields: LINK_FIELDS, tx })
+  const alsoTold = new Map<string, string[]>()
+  const strangeDocuments = new Set<string>()
+  for (const issue of shownIssues) {
+    const has = documentsOf(readable, issue)
+    known.set(issue.id, { ...known.get(issue.id)!, documents: has.documents })
+    alsoTold.set(issue.id, has.given)
+    if (has.outside) strangeDocuments.add(issue.id)
   }
-  const isTheirs = (id: string) => theirs.has(id) || !known.has(id)
-  for (const row of rows) {
-    if (answering.has(row.id)) continue
+  for (const { doc } of readable) {
+    const issue = known.has(doc.id) && issueOf(doc, issues)
+    if (!issue) continue
+    known.set(doc.id, { ...known.get(doc.id)!, issue })
+    alsoTold.set(doc.id, [issue])
+  }
+  const notices = turn.mayRead ? all.flatMap(row => (row.notice && row.item_id ? [row.item_id] : [])) : []
+  const later = notices.length ? await work.latest(accountId) : []
+  const isOver = (row: Row): boolean => later.some(run => run.issueId === row.item_id && new Date(run.createdAt) > row.at)
+  const madeAgain = await records.madeAgainAt(accountId, notices, { tx })
+  const mayShow = (row: Row) => !written.get(row)?.ids.some(id => isClosed(row, id))
+  const isNeedClosed = await closedAmong(records, work, accountId, listed.filter(need => !need.hidden).map(behindNeed), tx)
+  const needs = listed.map(need => (need.hidden || isNeedClosed(behindNeed(need)) || (typeof need.issue === 'string' && !known.has(need.issue)) ? { ...need, title: '', key: null, step: '', issue: null, hidden: true as const } : need))
+  const isTheirs = (id: string) => (theirs.has(id) && !strangeDocuments.has(id)) || !known.has(id)
+  const judged = (row: Row): { past: Past | null; own: boolean } => {
     if (row.origin !== 'outside') {
-      if (row.text && !(row.author === 'legan' && namesHidden(row))) put({ is: row.author === 'person' ? 'own' : 'legan', id: row.id, at: row.at, text: row.text }, row.origin === 'own' || (row.own_only ?? (row.item_id !== null && theirs.has(row.item_id))))
-      continue
+      if (!row.text || (row.author === 'legan' && !mayShow(row))) return { past: null, own: true }
+      if (row.author === 'person') return { past: { is: 'own', id: row.id, at: row.at, text: row.text }, own: row.origin === 'own' || (row.own_only ?? (row.item_id !== null && theirs.has(row.item_id))) }
+      const spokenOf = [...new Set(inReply.has(row) ? [row.item_id, ...inReply.get(row)!] : [])].flatMap(id => (id === null ? [] : known.get(id) ?? []))
+      return { past: { is: 'legan', at: row.at, text: row.text, work: spokenOf }, own: (row.origin === 'own' || (row.own_only ?? (row.item_id !== null && theirs.has(row.item_id)))) && spokenOf.every(card => isTheirs(card.item)) }
     }
-    if (row.items) {
-      put({ is: 'named', at: row.at, work: row.items.filter(id => !hidden.has(id)).map(id => known.get(id) ?? { item: id, gone: true }) }, row.items.every(isTheirs))
-      continue
-    }
-    if (!row.item_id && row.author === 'person') allOwn = false
-    if (!row.item_id || cards.has(row.item_id) || cards.size === CARDS) continue
-    cards.add(row.item_id)
-    const card = known.get(row.item_id)
-    if (card) put({ is: 'card', at: row.at, ...card }, isTheirs(row.item_id))
+    if (row.items) return { past: { is: 'named', at: row.at, work: row.items.filter(id => !isClosed(row, id)).map(id => known.get(id) ?? { item: id, gone: true }) }, own: row.items.every(isTheirs) }
+    if (!row.item_id) return { past: null, own: row.author !== 'person' }
+    const card = isClosed(row, row.item_id) ? undefined : known.get(row.item_id)
+    const isNotice = turn.mayRead && row.notice && !((madeAgain.get(row.item_id) ?? row.at) > row.at) && (row.notice === 'due' || !isOver(row))
+    return card ? { past: { is: 'card', at: row.at, ...card, ...(isNotice && { notice: row.notice! }) }, own: isTheirs(row.item_id) } : { past: null, own: true }
   }
+  const shownNeeds = needs.filter(need => !need.hidden).map(behindNeed)
+  const behind = new Set([...shownNeeds.flatMap(need => [...need.issues, ...need.documents]), ...(await work.givenTo(accountId, shownNeeds.flatMap(({ runs = [] }) => runs), { tx }))])
+  const madeOf = (row: Row, past: RepliedTo): string[] => {
+    const items = past.is === 'named' ? past.work.map(one => one.item) : past.is === 'card' ? [past.item] : past.is === 'legan' ? (past.work ?? []).map(card => card.item) : []
+    return [...(past.is === 'legan' ? listOf(records, row.behind) : []), ...items.filter(id => known.has(id)).flatMap(id => [id, ...(alsoTold.get(id) ?? [])])]
+  }
+  const recent: Past[] = []
+  const rowOf = new Map<RepliedTo, Row>()
+  const shown = new Map<string, Past>()
+  let allOwn = true
+  for (const row of all) {
+    if (answering.has(row.id)) continue
+    const isRepliedTo = targets.has(row.id)
+    if (!isRepliedTo && row.origin === 'outside' && !row.items && row.item_id) {
+      if (cards.has(row.item_id) || cards.size === CARDS) continue
+      cards.add(row.item_id)
+    }
+    const { past, own } = judged(row)
+    allOwn &&= own
+    if (!past) continue
+    rowOf.set(past, row)
+    if (isRepliedTo) shown.set(row.id, past)
+    else recent.push(past)
+  }
+  const replies = new Map(replying.map(({ id, to }): [string, RepliedTo] => [id, answering.has(to) ? { is: 'message', id: to } : shown.get(to) ?? { is: 'left out' }]))
   const { rowCount: strangeFacts } = await tx.query("select 1 from bot_facts f join bot_entries e on e.id = f.entry_id where f.account_id = $1 and (e.author <> 'person' or e.origin <> 'own') limit 1", [accountId])
   const { rowCount: ownWords } = await tx.query("select 1 from bot_entries where account_id = $1 and id = any($2) and author = 'person' and origin = 'own'", [accountId, [...answering]])
-  const told = recent.flatMap(past => (past.is === 'named' ? past.work.map(work => work.item) : past.is === 'card' ? [past.item] : []))
+  const { prompt, shown: seen } = buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, replies, recent: recent.toReversed(), found: [], facts: (await factsOf(tx, accountId)).map(fact => noteIn(fact.text)) }, mark)
+  for (const past of seen) for (const id of madeOf(rowOf.get(past)!, past)) behind.add(id)
   return {
-    given: [...new Set([...told, ...needs.flatMap(need => need.issue ?? [])])].filter(id => known.has(id)),
-    prompt: buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, recent: recent.toReversed(), found: [], facts: (await factsOf(tx, accountId)).map(fact => fact.text) }, mark),
+    behind: await records.withOrigins(accountId, [...behind], { tx }),
+    prompt,
     ownOnly: answering.size > 0 && ownWords === answering.size && allOwn && needs.every(need => need.hidden || typeof need.issue === 'string' && theirs.has(need.issue)) && !strangeFacts,
   }
 }

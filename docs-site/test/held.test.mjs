@@ -82,9 +82,36 @@ test('the Telegram page names notices and /pause only once notices are on', () =
 test('the Email page names notices by email only once they are on', () => {
   const page = readFileSync(join(import.meta.dirname, '../content/docs/channels/email.mdx'), 'utf8')
   assert.doesNotMatch(mdxToMarkdown(page, { open: { mailNotices: false } }), /notice|unsubscribe/i)
-  assert.match(mdxToMarkdown(page, { open: { mailNotices: true } }), /## Get notices by email[\s\S]*unsubscribe/)
+  assert.match(mdxToMarkdown(page, { open: { mailNotices: true, mailTryAgain: false } }), /## Get notices by email[\s\S]*unsubscribe/)
+})
+
+test('the Email page names the link that tries failed work again only once it is open', () => {
+  const page = readFileSync(join(import.meta.dirname, '../content/docs/channels/email.mdx'), 'utf8')
+  const shown = mailTryAgain => mdxToMarkdown(page, { open: { mailNotices: true, mailTryAgain } })
+  assert.doesNotMatch(shown(false), /Try (it )?again\*\*|7 days\. After/)
+  assert.match(shown(true), /\*\*Try it again\*\*[\s\S]*The link works for 7 days\./)
+})
+
+test('the Telegram page names buttons only once they are on, and those of the conversation only once that is open too', () => {
+  const page = readFileSync(join(import.meta.dirname, '../content/docs/channels/telegram.mdx'), 'utf8')
+  const shown = (telegramButtons, conversation) => mdxToMarkdown(page, { open: { notices: true, conversation, telegramButtons } })
+  for (const conversation of [false, true]) {
+    assert.doesNotMatch(shown(false, conversation), /button|Try again|Less of this|Not this/)
+    assert.match(shown(true, conversation), /has buttons:[\s\S]*\*\*Try again\*\*[\s\S]*\*\*Less of this\*\*/)
+    assert.equal(/\*\*Not this\*\*/.test(shown(true, conversation)), conversation)
+  }
 })
 
 test('the docs do not name the conversation in the product list while its page still waits', () => {
   assert.ok(OPEN.conversation || !ON_FOR_EVERYONE.BOT_THREAD, 'BOT_THREAD is on for everyone: set conversation to true in docs-site/src/held.mjs too')
+})
+
+test('the daily note is on no page until its own switch is on, also when the conversation and the notices are', () => {
+  const page = (name, open) => mdxToMarkdown(readFileSync(join(import.meta.dirname, '../content/docs/channels', name + '.mdx'), 'utf8'), { open })
+  for (const name of ['telegram', 'email', 'your-conversation']) {
+    const [before, after] = [false, true].map(dailyNote => page(name, { conversation: true, notices: true, mailNotices: true, dailyNote }))
+    assert.doesNotMatch(before, /daily note|for a single issue|Where, when and how many/i, name)
+    assert.match(after, /\*\*Daily note\*\*/, name)
+  }
+  assert.match(page('your-conversation', { conversation: true, notices: true, mailNotices: true, dailyNote: false }), /Legan sets no reminders at a time you choose/)
 })

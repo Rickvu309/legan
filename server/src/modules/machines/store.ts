@@ -57,6 +57,7 @@ export type Store = {
 
 export const REVOKED_CHANNEL: string = 'machines_revoked'
 export const LOOK: string = 'look:'
+export const CHECK: string = 'check:'
 
 export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>): Store {
   const { db, clock } = platform

@@ -3,29 +3,34 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { buildSignInProblem, keyDiffers, limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
+import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
+import { hubProblem, openHub } from './hub-job.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, killTree, startKept } from './launch.mjs'
+import { closeCodex, openCodex } from './codex-app.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, hiding, redact, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
-import { forgetSources, managedFor, openSource } from './source.mjs'
+import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { watchNetwork } from './network.mjs'
+import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { isHiddenPiece } from './stream-json.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
-import { build, canCheckAgain, checkAgain, forgetOld, invalidJob } from './work.mjs'
+import { hiddenNames, spentAt } from './tokens.mjs'
+import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -39,6 +44,7 @@ const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
+const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
 const GAP_STATUSES = new Set([502, 503, 504])
@@ -51,9 +57,9 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
-  killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
+  killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedFor,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -64,15 +70,17 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, onChange: () => refreshPoll() })
+  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys() })
   const gathering = { open: false, turn: 0 }
+  const copies = new Map()
+  const fetched = new Map()
   const signedIn = async () => {
     const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
-  const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
+  const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), hears: accounts.hears, ...network })
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
-  const around = watchNetwork({ home, network, everyMs: networkMs })
+  const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
   let gitHub = null
   let probing = null
   let lookedAt = null
@@ -153,6 +161,7 @@ export function createRunner({
       else if (effect.send) queue(run, effect.send)
     }
     if (run.state === 'ended') Object.assign(known(run.folder), run.sent)
+    if (run.copying && !READS_COPY.has(run.state)) removeCopy(run)
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
@@ -163,6 +172,11 @@ export function createRunner({
     snapshot()
     send(run)
     return true
+  }
+
+  function heardStop(run) {
+    run.told = true
+    dispatch(run, { type: 'stop', working: jobs.has(run) })
   }
 
   function removeChatFolder(run) {
@@ -188,7 +202,8 @@ export function createRunner({
 
   function queue(run, event) {
     run.seq += 1
-    run.pending.push({ seq: run.seq, ...redactAll(event, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(ENDS.has(event.type) && run.spent) })
+    const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent) }
+    run.pending.push(withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) }))
   }
 
   function emit(run, event) {
@@ -230,7 +245,7 @@ export function createRunner({
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
-        if (answer?.stop) dispatch(run, { type: 'stop', working: jobs.has(run) })
+        if (answer?.stop) heardStop(run)
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
       }
     } finally {
@@ -279,18 +294,19 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, closed: spec.closed === true, signIn: spec.source ? null : spec.signIn ?? null, ...rightsOf(spec),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
     }
     runs.set(run.id, run)
-    log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
+    log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key ?? run.job.repository}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
     watch(run)
     void flush(run, true)
     if (!validFolder(run.folder)) return dispatch(run, { type: 'fail', error: 'The run names a folder the runner cannot use.' })
     run.cwd = join(home.tasks, run.folder)
-    const problem = run.job ? jobProblem(run) : invalidRun(run, secrets)
+    const problem = hubProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
     if (problem) return dispatch(run, { type: 'fail', error: problem })
+    if (run.hub && run.agent !== 'claude') return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code, then start it again.`, reason: 'source_unsupported' })
     const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     if (probing && needsAgentHere(run)) void Promise.race([probing, pause(probeWaitMs)]).then(() => { probing = null; return prepare(run) })
@@ -301,6 +317,7 @@ export function createRunner({
 
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
+    if (run.job.action === 'checks') return invalidJob(run.job)
     if (run.job.action !== 'build') return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? invalidJob(run.job)
   }
@@ -310,8 +327,12 @@ export function createRunner({
     if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
-    if (!run.source && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
-    if (run.job && !run.source && agents.some(a => a.id === run.agent && a.ownProvider)) return dispatch(run, { type: 'fail', error: 'Codex on this computer uses a provider of its own, and Legan uses that for documents only. To build with Codex, sign in to it there.', reason: 'agent_signed_out' })
+    if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
+    if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
+      void probeNow()
+      return dispatch(run, { type: 'fail', error: unasked(AGENTS[run.agent].name) })
+    }
+    if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider)) return dispatch(run, { type: 'fail', error: 'Codex on this computer uses a provider of its own, and Legan uses that for documents only. To build with Codex, sign in to it there.', reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })
   }
 
@@ -361,37 +382,43 @@ export function createRunner({
     save(run, true)
   }
 
-  function sourceOf(run) {
-    if (!run.source) return null
+  async function sourceOf(run) {
+    if (!run.source && !run.hub) return null
     if (run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
+    const loads = run.job || run.agent === 'codex' ? [] : [settingsOfPerson()]
+    if (run.hub) return run.near = await openHub(run, { home, network, limits: hubLimits, loads, log: line => log(`run ${run.id}: ${line}`) })
     const known = home.readSources()
     if (!Object.hasOwn(known, run.source)) throw Object.assign(new Error('This AI address is no longer on this computer. Choose another one, or add it again there.'), { reason: 'source_missing' })
     if ((known[run.source].agent ?? 'claude') !== run.agent) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent })
+    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent, loads })
     hide(source.secrets)
     return source
   }
 
+  const modelOf = run => run.model ?? run.near?.model ?? null
+
   function agentEnded(run, error, source) {
+    if (run.hub) return error === null ? null : run.near?.end(error) ?? null
     if (!source) return accounts.ended(run.agent, error)
     return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b|unexpected status 403\b/.test(error)) ? { error: 'The AI address refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }
 
-  async function signInProblem({ agent, signIn, source }) {
-    return await accounts.problem(agent, signIn) ?? (agent === 'claude' && !source ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
+  async function signInProblem({ agent, signIn, source, hub, work }) {
+    return await accounts.problem(agent, signIn, work.signal) ?? (agent === 'claude' && !source && !hub ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
   }
 
   function agentFor(run, source) {
     const { agent, job } = run
-    const start = localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: line => keyDiffers(agent, run.signIn?.method, line), onKept: keptBy(run) })
+    const start = options => localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
     const runLocal = async options => {
       const problem = await signInProblem(run)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
       return start(options)
     }
-    const limited = ended => needsAgentHere(run) && !source ? limitNow(agent, { command: commands[agent], home }) : ended.limit
-    if (!job.proxy) return { runAgent: runLocal, limited, agentEnded: error => agentEnded(run, error, source) }
+    const limited = ended => needsAgentHere(run) && !source ? limitNow(agent, { command: commands[agent], home, signal: run.work.signal }) : ended.limit
+    if (!job.proxy) return { runAgent: run.near?.during(runLocal) ?? runLocal, limited, onLimits: source ? undefined : accounts.hears(agent), agentEnded: error => agentEnded(run, error, source) }
     return {
+      onLimits: needsAgentHere(run) ? accounts.hears(agent) : undefined,
       runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, ...network }),
       limited,
       agentEnded: needsAgentHere(run) ? error => accounts.ended(agent, error) : error => signInRefused(agent, error)
@@ -403,13 +430,18 @@ export function createRunner({
   async function work(run) {
     if (run.job.action === 'deliver') return deliverJob(run)
     blocked = await sandbox.problem()
-    const { agent, model, prompt, job } = run
+    if (run.job.action === 'checks') {
+      dispatch(run, { type: 'spawned' })
+      return (run.job.order ? checkAttempt : tryChecks)(run.job, buildContext(run))
+    }
+    const { agent, prompt, job } = run
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
-    const source = sourceOf(run)
+    const source = await sourceOf(run)
     return build(job, {
-      ...buildContext(run), agent, model, prompt, limitMs: buildMs, ...agentFor(run, source),
+      ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
+      onSpent: event => { run.spent = spentAt(event) },
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
   }
@@ -417,7 +449,7 @@ export function createRunner({
   function buildContext(run) {
     const repos = home.readRepos()
     return {
-      id: run.id, home, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
+      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
       repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
       onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
@@ -426,6 +458,7 @@ export function createRunner({
   }
 
   async function finishBuilt(run, left = 0) {
+    run.spent = spentAt({ ...run.built, type: 'done' })
     blocked = await sandbox.problem()
     return checkAgain(run.built, { ...buildContext(run), left })
   }
@@ -452,7 +485,7 @@ export function createRunner({
     try {
       await run.after
       if (run.state !== 'preparing') return
-      run.checked = accounts.problem(run.agent, run.signIn)
+      run.checked = accounts.problem(run.agent, run.signIn, run.work.signal)
       run.checked.catch(() => {})
       await mkdir(run.cwd, { recursive: true })
       if (run.chat && run.state !== 'preparing') return removeChatFolder(run)
@@ -482,17 +515,53 @@ export function createRunner({
       if (run.state === 'preparing') dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
       return
     }
+    if (run.closed) await readRepository(run)
+    if (run.state !== 'preparing') return
     await forgetCheck(run.cwd).catch(error => log(`run ${run.id}: ${error.message}`))
     if (run.state === 'preparing') await spawnAgent(run)
   }
 
+  function markCopy(folder, copy) {
+    known(folder)
+    if (copy) state.folders[folder].copy = true
+    else delete state.folders[folder].copy
+    snapshot()
+  }
+
+  function removeCopy(run) {
+    const { folder, cwd, copying } = run
+    run.copying = null
+    const removed = Promise.resolve(copying).catch(() => {}).then(() => dropCopy(cwd)).then(() => markCopy(folder, false)).catch(error => log(`${folder}: couldn't remove its copy of the repository: ${error.message}`))
+      .finally(() => { if (copies.get(folder) === removed) copies.delete(folder) })
+    copies.set(folder, removed)
+  }
+
+  async function readRepository(run) {
+    await copies.get(run.folder)
+    if (run.state !== 'preparing') return
+    const repo = run.read && home.readRepos().find(({ key }) => key === run.read)
+    try {
+      await dropCopy(run.cwd)
+      if (!run.read) return
+      if (!repo) return void (run.seen = { repository: run.read, reason: 'not_ready' })
+      if (run.state !== 'preparing') return
+      markCopy(run.folder, true)
+      run.copying = copyRepository(repo, run.cwd, { signal: run.work.signal, log, fetched })
+      run.seen = { repository: run.read, ...await run.copying }
+    } catch (error) {
+      if (run.state !== 'preparing') return
+      log(`run ${run.id}: no copy of ${run.read ?? 'a repository'}: ${error.message}`)
+      if (run.read) run.seen = { repository: run.read, reason: error.reason ?? 'failed' }
+    }
+  }
+
   async function spawnAgent(run) {
     const { name, args, parser, defaultModel, stopSignal, envOf, reachOf } = AGENTS[run.agent]
-    const model = run.model ?? defaultModel
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
       const problem = await run.checked
+      if (lifetime.signal.aborted) return
       if (problem) return run.state === 'preparing' && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
     } catch (error) {
@@ -511,11 +580,13 @@ export function createRunner({
       return dispatch(run, { type: 'fail', error: refusal })
     }
     try {
-      source = sourceOf(run)
+      source = await sourceOf(run)
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
+    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    const model = modelOf(run) ?? defaultModel
     const tools = toolsOf(run, api.origin)
     let launched
     try {
@@ -529,22 +600,23 @@ export function createRunner({
     const { child, identity: command, stop } = launched
     Object.assign(run, { child, stop, over: launched.closed, ...(command && { pid: child.pid, command }) })
     dispatch(run, { type: 'spawned' })
-    const parse = parser({ cwd: run.cwd, streams: run.streams, secrets })
+    const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets })
     run.rest = parse.rest
-    const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
-    const ending = createEnding()
+    const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }) } : event
+    const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
     let differs = null
+    const differsIn = keyCheck(run)
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
       if (differs) return
-      differs = keyDiffers(run.agent, run.signIn?.method, line)
+      differs = differsIn(line)
       if (differs) return kill(run)
       if (source?.refuses(line)) kill(run)
       for (const event of parse(line)) {
         if (ending.take(event)) {
           const { outcome } = ending
-          if (event === outcome && event.costUsd !== undefined) run.spent = { costUsd: event.costUsd, ...(event.type === 'done' && { finished: true }) }
+          if (event === outcome) run.spent = spentAt(event)
           if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
           if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
         }
@@ -555,9 +627,11 @@ export function createRunner({
       }
     })
     child.stderr.on('data', chunk => { stderr = hiding(child, secrets).tail(chunk, 2000) })
-    child.stdin.end(run.prompt)
-    void launched.closed.then(({ code, error, left }) => {
+    child.stdin.end(run.prompt + copyNote(run.seen))
+    run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
+    void launched.closed.then(async ({ code, error, left }) => {
       void drop()
+      if (run.near) await run.near.close()
       if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
       if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${error}` })
       if (differs && run.state === 'running') return dispatch(run, { type: 'fail', ...differs })
@@ -582,16 +656,17 @@ export function createRunner({
       if (outcome?.type === 'done' && !run.overdue) {
         agentEnded(run, null, source)
         const question = questionOf(outcome.text)
-        if (question) return dispatch(run, { type: 'ended', event: { type: 'question', text: question } })
-        run.outcome = outcome
+        const asked = { type: 'question', text: question }
+        if (question && !run.seen?.commit) return dispatch(run, { type: 'ended', event: asked })
+        run.outcome = question ? asked : outcome
         return dispatch(run, { type: 'finished' })
       }
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
       const refused = agentEnded(run, error, source)
-      if (run.draft) return deliverDraft(run, outcome?.costUsd)
+      if (run.draft) return deliverDraft(run)
       run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
       const known = run.gone || run.overdue || refused || outcome?.reason
-      if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home })))
+      if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home, signal: (run.asking = new AbortController()).signal })))
       dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
@@ -674,14 +749,14 @@ export function createRunner({
     }
   }
 
-  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
+  const deliverDraft = run => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
 
   const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
 
   async function uploadEarly(run) {
     const sent = new Map()
     try {
-      const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder))
+      const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       await inOrder(changed, transfers, async file => {
         const { fileId, sha256 } = await sendFile(run, file)
         sent.set(file.path, { sha: sha256 ?? file.sha, fileId })
@@ -692,12 +767,28 @@ export function createRunner({
     return sent
   }
 
+  async function filesNamed(run) {
+    const { commit, repository } = run.seen ?? {}
+    const repo = commit && home.readRepos().find(({ key }) => key === repository)
+    if (!repo) return null
+    try {
+      const { files } = await api.names(run.id, run.leaseToken, run.work.signal)
+      return files.length ? { read: { files: await lookUp(repo, commit, files, { signal: run.work.signal }) } } : null
+    } catch (error) {
+      log(`run ${run.id}: the files that it named were not looked up: ${error.message}`)
+      return null
+    }
+  }
+
   async function upload(run) {
     if (run.job) return
     try {
       const early = await run.early
       if (run.state !== 'uploading') return
-      const { changed, skipped, cache } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder))
+      const read = await filesNamed(run)
+      if (run.state !== 'uploading') return
+      if (run.outcome.type === 'question') return dispatch(run, { type: 'uploaded', event: { ...run.outcome, ...read } })
+      const { changed, skipped, cache } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       state.folders[run.folder].stat = cache
       let reused = 0
       const files = await inOrder(changed, transfers, async file => {
@@ -715,7 +806,7 @@ export function createRunner({
       for (const file of changed) log(`run ${run.id}: sent ${file.path} (${file.size} bytes)`)
       for (const path of skipped) log(`run ${run.id}: ${path} is over 50 MB, so it stays on this computer.`)
       if (reused) log(`run ${run.id}: ${reused} of ${changed.length} files went up before the agent had closed.`)
-      dispatch(run, { type: 'uploaded', event: { ...run.outcome, files } })
+      dispatch(run, { type: 'uploaded', event: { ...run.outcome, files, ...read } })
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
       if (run.state === 'uploading' && !lifetime.signal.aborted) dispatch(run, { type: 'fail', error: `Couldn't send the result files: ${error.message}` })
@@ -724,6 +815,7 @@ export function createRunner({
 
   function kill(run) {
     if (run.job) return run.work.abort()
+    run.asking?.abort()
     run.stop?.()
   }
 
@@ -778,6 +870,7 @@ export function createRunner({
       log(`run ${run.id}: it was working when the runner stopped, so it is reported as failed (runner_restarted).`)
       dispatch(run, { type: 'restarted' })
     }
+    for (const [folder, { copy }] of Object.entries(state.folders)) if (copy && validFolder(folder)) removeCopy({ folder, cwd: join(home.tasks, folder) })
   }
 
   function revoke() {
@@ -842,7 +935,7 @@ export function createRunner({
   }
 
   function refreshPoll() {
-    if (polling && !gathering.open && JSON.stringify(facts()) !== polling.sent) polling.cut.abort()
+    if (polling && !gathering.open && newest() !== polling.sent) polling.cut.abort()
   }
 
   async function learnRepos() {
@@ -878,11 +971,14 @@ export function createRunner({
     setInterval(() => { seen = null }, probeEveryMs).unref()
   }
 
-  function facts() {
+  function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    return { agents: agents.map(({ windowsSandbox: _sandbox, noSandbox: _none, ownProvider: _own, ...agent }) => agent), accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
+    const shown = agents?.map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, ...agent }) => agent)
+    return pollReport({ agents: shown, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
+
+  const newest = () => JSON.stringify([facts(), accounts.left()])
 
   let looking = null
 
@@ -936,9 +1032,10 @@ export function createRunner({
   function obey(command) {
     if (command?.type === 'run') claim(command)
     else if (command?.type === 'look') void lookNow({ answer: true })
+    else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
-      if (run) dispatch(run, { type: 'stop', working: jobs.has(run) })
+      if (run) heardStop(run)
     } else log(`Ignored a command the runner doesn't know: ${command?.type}`)
   }
 
@@ -966,10 +1063,11 @@ export function createRunner({
       const began = Date.now()
       const cut = new AbortController()
       try {
-        const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        const news = facts()
-        polling = { sent: JSON.stringify(news), cut }
-        answer = await api.poll({ ...news, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
+        const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
+        polling = { sent: newest(), cut }
+        const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
+        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, stopping, ...(seeing && answering && { looking: true }), version }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
@@ -1002,6 +1100,7 @@ export function createRunner({
     async run() {
       const holder = home.lock()
       if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
+      openCodex(commands.codex)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()
       const began = clock()
@@ -1034,7 +1133,7 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run) }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), host.close()])
+      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
       if (saveTimer) saveAll()
       journals.closeAll()
     },

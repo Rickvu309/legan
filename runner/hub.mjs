@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createCount } from './hub-count.mjs'
-import { TIMES, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
+import { MODEL_PATH, TIMES, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { plain } from './proxy-wire.mjs'
 
 export const LIMITS = { body: 50 * 1024 * 1024, each: 32, all: 64, ...TIMES }
@@ -19,6 +19,8 @@ function accountFor(accounts, { form, path }, body) {
   const allows = ({ models }) => !models || path === '/v1/models' || models.includes(named())
   return accounts.find(account => account.on && account.form === form && allows(account))
 }
+
+const modelForAll = accounts => accounts.find(({ on, form }) => on && form === 'anthropic')?.models?.[0] ?? null
 
 export function createDoor({ admit, accounts, limits, usage = null, log = () => {} }) {
   if (typeof admit !== 'function') throw new TypeError('A hub needs a check of who may call.')
@@ -60,6 +62,10 @@ export function createDoor({ admit, accounts, limits, usage = null, log = () => 
     }
     if (closing) return no(503, 'The hub is stopping. Try again in a minute.')
     if (running.size >= all) return no(503, 'The hub is answering as many requests as it can. Try again when one has finished.')
+    if (req.method === 'GET' && req.url === MODEL_PATH) {
+      const body = JSON.stringify({ model: modelForAll(accounts()) })
+      return void res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }).end(body)
+    }
     if (!route) return no(404, 'The hub doesn’t answer this address.')
     const prompt = await readPrompt(req, res, maxBody, idleMs)
     if (prompt.status === 499) return say('no account', { status: 499, outcome: 'left' })

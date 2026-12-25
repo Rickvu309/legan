@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { RECORDED } from './recorded.mjs'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
@@ -75,13 +76,14 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     }
     init(); say('Working on it.'); setInterval(() => {}, 1000); return
   }
+  const cut = last => process.on('SIGINT', () => {
+    if (last) result(last)
+    else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: { haiku: { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 11, cacheCreationInputTokens: 13 } } })
+    setTimeout(() => process.exit(0), 300)
+  })
   if (prompt.includes('[interrupt')) {
     fs.writeFileSync('half.md', '# Half\\n')
-    process.on('SIGINT', () => {
-      if (prompt.includes('[interrupt-done]')) result('Wrote half.md.')
-      else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02 })
-      setTimeout(() => process.exit(0), 300)
-    })
+    cut(prompt.includes('[interrupt-done]') && 'Wrote half.md.')
     init(); say('Working.'); setInterval(() => {}, 1000); return
   }
   if (prompt.includes('[ask-linger]')) {
@@ -93,7 +95,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     const event = e => out({ type: 'stream_event', event: e })
     event({ type: 'message_start', message: { model: 'claude-haiku-5-5', role: 'assistant', content: [] } })
     event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_stream', name: 'Write', input: {} } })
-    for (const partial_json of ['{"file_', 'path": ' + JSON.stringify(require('node:path').join(process.cwd(), 'report.md')), ', "content": "# Re']) event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
+    for (const partial_json of ['{"file_', 'path": ' + JSON.stringify(require('node:path').join(process.cwd(), 'report.md')), ', "content": "# Rep']) event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
     setInterval(() => {}, 1000); return
   }
   if (prompt.includes('[streamed]')) {
@@ -133,10 +135,11 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
       out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
     }
     fs.writeFileSync('notes.md', 'mine\\n')
+    if (prompt.includes('[cut')) cut(prompt.includes('[cut-done]') && 'Here is the report.')
     init(); stream({ type: 'message_start', message: {} })
     const begin = (id, name, index) => {
       stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name: 'Write', input: {} } })
-      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: process.cwd() + '/' + name, content: 'The re' }).slice(0, -2) } })
+      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: process.cwd() + '/' + name, content: 'The rep' }).slice(0, -2) } })
     }
     if (prompt.includes('[both-at-once]')) {
       fs.writeFileSync('report.md', '# Dr'); begin('w1', 'report.md', 0); begin('c1', '.legan-check.md', 1)
@@ -245,7 +248,7 @@ require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 }
 
 export function fakeCodex(dir, programs = dir) {
-  return fakeAgent(programs, 'codex', `${GATE}const fs = require('node:fs')
+  return fakeAgent(programs, 'codex', `${GATE}${RECORDED}const fs = require('node:fs')
 if (process.argv.includes('--version')) gate('codex-version')
 else if (process.argv[2] === 'login') gate('codex-sign-in')
 else if (process.argv.includes('sandbox')) gate('codex-sandbox')
@@ -305,7 +308,7 @@ if (process.argv.includes('sandbox')) {
   fs.writeFileSync(target, 'legan')
   process.exit(0)
 }
-fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? ''), env: process.env }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? ''), ...recorded(process.env, ['NO_PROXY', 'no_proxy']) }) + '\\n')
 let prompt = ''
 const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
 const given = key => { const found = process.argv.find(arg => arg.startsWith(key + '=')); return found && JSON.parse(found.slice(key.length + 1)) }

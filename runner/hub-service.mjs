@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { quiet } from './agents.mjs'
 import { leganHere } from './command.mjs'
+import { signalTo, startOfLiving } from './family.mjs'
 import { alive } from './home.mjs'
 import { openEnv } from './reach.mjs'
 import { hubStore } from './hub-store.mjs'
@@ -18,13 +19,15 @@ const CLI = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const FOLDERS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 const STOP_SECONDS = 45
 const STOP_MS = 35_000
+const KILL_MS = 5000
 const AGAIN_MS = 5000
 const CLOCK_SLIP = 2
 const TICKS = 100
+const PS_MS = 2000
 const LINKED = join('runner', 'current', 'cli.mjs')
 
 const ps = pid => new Promise(ok => {
-  execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }, (error, stdout) => ok(error ? '' : stdout.trim()))
+  execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, timeout: PS_MS }, (error, stdout) => ok(error ? '' : stdout.trim()))
 })
 
 function bornOnLinux(pid) {
@@ -43,19 +46,45 @@ export async function bornAt(pid) {
   return Number.isNaN(at) ? null : at / 1000
 }
 
-export async function isStill({ pid, started } = {}) {
-  if (!Number.isInteger(pid) || pid <= 1 || !Number.isFinite(started) || !alive(pid)) return false
-  const born = await bornAt(pid)
-  return born !== null && Math.abs(born - started) <= CLOCK_SLIP
+export const recordOf = async pid => ({ pid, started: await bornAt(pid), start: startOfLiving(pid) })
+
+export async function foundAgain({ pid, started, start, ...rest } = {}) {
+  if (!Number.isInteger(pid) || pid <= 1 || !alive(pid)) return null
+  if (!start && !Number.isFinite(started)) return null
+  const now = startOfLiving(pid)
+  if (now === null) return null
+  if (now === undefined) return { ...rest, pid, started, start, sure: false }
+  const born = start ? null : await bornAt(pid)
+  if (!start && born === null) return process.platform === 'linux' ? null : { ...rest, pid, started, sure: false }
+  const same = start ? start === now : Math.abs(born - started) <= CLOCK_SLIP
+  return same ? { ...rest, pid, started, start: now, sure: true } : null
 }
 
-export async function endLeft(left, waitMs = STOP_MS) {
-  for (const one of left) {
-    if (one.pid === process.pid || !await isStill(one)) continue
-    try { process.kill(one.pid, 'SIGTERM') } catch {}
-    for (const end = Date.now() + waitMs; alive(one.pid) && Date.now() < end;) await sleep(50)
-    if (await isStill(one)) try { process.kill(one.pid, 'SIGKILL') } catch {}
+export const isStill = async one => !!await foundAgain(one)
+
+async function leftOf(one, signal, ms) {
+  let sent = false
+  for (const end = performance.now() + ms; ; await sleep(50)) {
+    const now = await foundAgain(one)
+    if (!now) return null
+    one = now
+    if (one.sure && !sent) {
+      signalTo(one.pid, signal)
+      sent = true
+    }
+    if (performance.now() >= end) return one
   }
+}
+
+export async function endLeft(left, waitMs = STOP_MS, killMs = KILL_MS) {
+  let stuck = null
+  for (const one of left) {
+    if (one.pid === process.pid) continue
+    const old = await leftOf(one, 'SIGTERM', waitMs)
+    const held = old && await leftOf(old, 'SIGKILL', killMs)
+    stuck ??= held
+  }
+  return stuck
 }
 
 const xml = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -143,7 +172,7 @@ function userName() {
 
 const linksOf = home => ({ node: join(home.home, 'node', 'bin', 'node'), linked: join(home.home, LINKED) })
 
-export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000 } = {}) {
+export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000, endMs, killMs } = {}) {
   const { node, linked } = linksOf(home)
   const wanted = { command: [node, linked, 'hub', 'service'], env: serviceEnv(home, env), home: home.home }
   const uid = process.getuid?.()
@@ -160,7 +189,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     runs: () => launchctl('print', target),
     async stop() {
       await launchctl('bootout', target)
-      for (const end = Date.now() + (STOP_SECONDS + 5) * 1000; await this.runs() && Date.now() < end;) await sleep(tryMs / 2)
+      for (const end = performance.now() + (STOP_SECONDS + 5) * 1000; await this.runs() && performance.now() < end;) await sleep(tryMs / 2)
     },
     async forget() { rmSync(this.file, { force: true }) },
     async start() {
@@ -226,7 +255,8 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
       await manager.stop()
       if (!keep) await manager.forget()
     }
-    await endLeft([store.loop(), ...store.leftBehind()].filter(Boolean))
+    const stuck = await endLeft([store.loop(), ...store.leftBehind()].filter(Boolean), endMs, killMs)
+    if (stuck) throw new Error(`The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`)
   }
 
   return {
@@ -277,9 +307,7 @@ export async function removeHub(home, options) {
   return had
 }
 
-export async function hubLoop({ home, store, log, againMs = AGAIN_MS }) {
-  await endLeft([store.loop()].filter(Boolean))
-  store.setLoop({ pid: process.pid, started: await bornAt(process.pid) })
+export async function hubLoop({ home, store, log, againMs = AGAIN_MS, endMs, killMs }) {
   const ending = new AbortController()
   let child = null
   const end = () => {
@@ -301,6 +329,11 @@ export async function hubLoop({ home, store, log, againMs = AGAIN_MS }) {
     }
   }
   try {
+    for (let stuck; !ending.signal.aborted && (stuck = await endLeft([store.loop()].filter(Boolean), endMs, killMs));) {
+      log(`An earlier hub can’t be ended (process ${stuck.pid}). Legan tries again in ${againMs / 1000} seconds.`)
+      await sleep(againMs, null, { signal: ending.signal }).catch(() => {})
+    }
+    if (!ending.signal.aborted) store.setLoop(await recordOf(process.pid))
     while (!ending.signal.aborted) {
       const why = await one()
       if (why === 0 || ending.signal.aborted) break

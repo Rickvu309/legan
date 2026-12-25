@@ -52,6 +52,7 @@ type AgentPanel = {
 type IssueDraft = {
   team: string
   outside?: true
+  importedPrivate?: true
   status: string
   priority: string
   assignee: string | null
@@ -107,6 +108,7 @@ type AreaState = {
 
 type LaterState = {
   retiredIssues?: string[]
+  issueNumbers?: Record<string, number>
   keptEdits?: Record<string, number>
   askedChanges?: AskedChange[]
   leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; left: { collection: string; id: string; stuck: boolean; app?: 'factory' | 'task' }[] } | null
@@ -227,7 +229,7 @@ export function useStore<T>(select: (s: AppState) => T = s => s as T): T {
 const ID_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
 export const uid = (prefix = 'id'): string => `${prefix}-${Array.from(crypto.getRandomValues(new Uint8Array(14)), b => ID_ALPHABET[b % 36]).join('')}`
 
-type AskedChange = { id: string; collection: string; record: string; kind: 'changed' | 'taken' | 'gone' | 'refused' | 'old'; mine: Record<string, unknown>; theirs: Record<string, unknown> | null }
+type AskedChange = { id: string; collection: string; record: string; kind: 'changed' | 'taken' | 'gone' | 'refused' | 'old'; mine: Record<string, unknown>; theirs: Record<string, unknown> | null; stays?: { issues: string[]; documents: number } }
 
 type Lists = { [K in keyof AppState as NonNullable<AppState[K]> extends readonly { id: string }[] ? K : never]-?: NonNullable<AppState[K]> }
 

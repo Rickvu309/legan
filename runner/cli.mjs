@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
+import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
 import { computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
@@ -16,6 +17,7 @@ import { sourceCommand } from './own-sources.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { errorLine } from './redact.mjs'
+import { pairing, unnamed } from './report.mjs'
 import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
@@ -73,8 +75,9 @@ async function pair(home, code, { server, name }) {
     const api = createApi({ server })
     const previous = home.readConfig()
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
-    name ||= await computerName()
-    const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
+    const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets(), unnamed(line => fileLog(home)(line)))
+    name = said.name
+    const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), ...said, previousToken })
     let cleared = null
     try {
       if (sameAccount !== true) cleared = await startEmpty(home)
@@ -229,10 +232,8 @@ async function serve(home, log, held) {
   const working = work(home, config, log, held)
   if (held.runner) restarts(home).forgetOnce(held.runner)
   const reason = await working
-  if (held.updater?.switched()) {
-    await leave(held.runner)
-    return UPDATE_EXIT
-  }
+  await leave(held.runner)
+  if (held.updater?.switched()) return UPDATE_EXIT
   if (reason !== 'revoked') return 0
   writeFileSync(home.disconnected, `${new Date().toISOString()}\n`, { mode: 0o600 })
   log(DISCONNECTED)
@@ -332,13 +333,14 @@ async function forget(home) {
     return 1
   }
   const config = home.readConfig()
-  if (!config?.token) return 0
-  try {
+  if (config?.token) try {
     await createApi(config).forget()
     print('Legan no longer lists this computer.')
   } catch (error) {
     if (!(error instanceof Revoked)) print(`Couldn't tell Legan to forget this computer (${error.message}). Remove it in Legan (Router).`)
   }
+  const left = existsSync(home.home) ? readdirSync(home.home).filter(name => (name !== OWN_KEY && holdsAccountKey(name)) || /^hub-use\.json\.\d+\.tmp$/.test(name)) : []
+  for (const name of left) try { rmSync(join(home.home, name)) } catch (error) { print(`Couldn't remove ${name} (${error.code}). Delete it yourself: ${join(home.home, name)}`) }
   return 0
 }
 

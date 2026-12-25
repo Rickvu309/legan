@@ -1,13 +1,14 @@
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { appsIn, answerOf, asSwitched, hostOf, isNeeded, isNextSettled, isSettled, isUsed, keptProblem, moveLine, nextLine, placesOf, readMove, readNext, readPlace, readSaves, redirectProblem, refusedLine } from './ops/release/address.mjs'
+import { DailyLimit, leaveOut, withinBudget } from './ops/release/budget.mjs'
 import { answerWithin, ask } from './ops/release/platform.mjs'
 import { readList } from './products.mjs'
 
 const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--app <product key>=<address>[,<earlier address>...]]... [--next <next address of the main app>] [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
 const PROBE_ORIGIN = 'https://smoke.invalid'
 
-export async function smoke({ site, origin = site, apps: listed = [], move = null, needAt = null, backend, version, siteVersion, timeout = answerWithin.ms }) {
+export async function smoke({ site, origin = site, apps: listed = [], move = null, needAt = null, backend, version, siteVersion, timeout = answerWithin.ms, looks = 5, once = new Map() }) {
   const results = []
   const next = await readNext(listed, { timeout })
   const apps = asSwitched(listed, next)
@@ -15,23 +16,14 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
     try {
       results.push({ name, ok: true, detail: await run() })
     } catch (error) {
+      if (error instanceof DailyLimit) throw error
       results.push({ name, ok: false, detail: error instanceof Error ? error.message : String(error) })
     }
   }
   const request = async (base, path, init = {}) => {
-    const url = new URL(path, base)
-    let response
-    try {
-      response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout), ...init })
-    } catch (error) {
-      throw new Error(`${init.method ?? 'GET'} ${url} did not answer: ${error.cause?.code ?? error.cause?.errors?.[0]?.code ?? error.cause?.message ?? error.message}`)
-    }
-    const text = await response.text()
-    let json = null
-    try {
-      json = JSON.parse(text)
-    } catch {}
-    return { status: response.status, type: response.headers.get('content-type') ?? '', json, text }
+    const res = await ask(base, path, { timeout, init, once })
+    if (!res.status) throw new Error(`${init.method ?? 'GET'} ${new URL(path, base)} did not answer: ${res.failure}`)
+    return res
   }
   const describe = res => (res.json?.error?.code ? `${res.status} ${res.json.error.code}` : String(res.status))
   const probe = { method: 'POST', headers: { origin: PROBE_ORIGIN, 'content-type': 'application/json' }, body: '{}' }
@@ -43,13 +35,13 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
     return `the Worker serves commit ${res.json.commit}`
   }
   const saves = async (base, from) => {
-    const found = await readSaves(base, { origin: from, timeout })
+    const found = await readSaves(base, { origin: from, timeout, once })
     if (found.saves === 'refused') throw new Error(refusedLine(base))
     if (found.saves === 'unknown') throw new Error(`whether ${hostOf(base)} can save is unknown: ${found.detail}`)
     return `the backend accepts changes from ${hostOf(from)}`
   }
   const stays = async base => {
-    const problem = await redirectProblem(base, { timeout })
+    const problem = await redirectProblem(base, { timeout, once })
     if (problem) throw new Error(problem)
     return '/api, the installers and the runner answer without a redirect'
   }
@@ -86,7 +78,7 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
     })
   }
   if (apps.length) {
-    const found = await readMove(site, apps, { timeout })
+    const found = await readMove(site, apps, { timeout, samples: looks, once })
     const { state } = found
     await check('move', async () => {
       if (!isSettled(state) || (move && state !== move)) throw new Error(`${moveLine(found)}${move && state !== move ? `, expected ${move}` : ''}`)
@@ -94,7 +86,7 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
       return `${moveLine(found)}: ${links}`
     })
     const places = placesOf(apps)
-    for (const seen of await Promise.all(places.map(place => readPlace({ site, apps, place, state, version, siteVersion, timeout })))) {
+    for (const seen of await Promise.all(places.map(place => readPlace({ site, apps, place, state, version, siteVersion, timeout, once })))) {
       const wanted = seen.needed || (needAt && places.some(place => place.address === seen.address && isNeeded(place, needAt)))
       const wrong = [...seen.problems, seen.redirects].filter(Boolean).join('; ')
       const isNote = !wanted && !seen.redirects && seen.problems.length > 0
@@ -104,7 +96,7 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
       const used = isUsed(state)
       const all = [site, ...places.map(place => place.address)]
       for (const base of state === 'split' ? all.filter(one => next.state === 'back' || one !== apps[0].next) : [site, apps[0].address]) {
-        const res = await ask(base, '/kept', { timeout })
+        const res = await ask(base, '/kept', { timeout, once })
         const problem = used ? keptProblem(res, all.filter(one => one !== base)) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
         if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
       }
@@ -138,10 +130,10 @@ function appsNamed(named, list, next) {
   return apps.every(Boolean) && apps.filter(app => app.main).length === 1 ? apps.sort((a, b) => b.main - a.main) : null
 }
 
-async function main() {
+async function main(argv, io) {
   let parsed
   try {
-    parsed = parseArgs({ options: { app: { type: 'string', multiple: true }, next: { type: 'string' }, move: { type: 'string' }, backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
+    parsed = parseArgs({ args: argv, options: { app: { type: 'string', multiple: true }, next: { type: 'string' }, move: { type: 'string' }, backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
   } catch {
     parsed = null
   }
@@ -152,14 +144,15 @@ async function main() {
   const list = readList(join(import.meta.dirname, '..'))
   const apps = values.app ? appsNamed(values.app, list, values.next) : site === list.site ? appsIn(list) : []
   if (!site || !apps || (values.next && (!values.app || !URL.canParse(values.next))) || (move && (!apps.length || !isSettled(move))) || (values.backend && !URL.canParse(values.backend)) || !(timeout > 0)) {
-    console.error(USAGE)
-    process.exit(2)
+    io.err(USAGE)
+    return 2
   }
+  if (values.backend) leaveOut(values.backend)
   const results = await smoke({ site, apps, move, needAt: ['on', 'split'].includes(move) ? move : null, backend: values.backend, version: values.version, siteVersion: values['site-version'], timeout })
-  for (const result of results) console.log(smokeLine(result))
+  for (const result of results) io.out(smokeLine(result))
   const failed = results.filter(result => !result.ok).length
-  console.log(failed ? `${failed} of ${results.length} checks failed.` : `All ${results.length} checks passed.`)
-  process.exit(failed ? 1 : 0)
+  io.out(failed ? `${failed} of ${results.length} checks failed.` : `All ${results.length} checks passed.`)
+  return failed ? 1 : 0
 }
 
-if (import.meta.main) await main()
+if (import.meta.main) process.exit(await withinBudget(main)(process.argv.slice(2), { out: line => console.log(line), err: line => console.error(line) }))

@@ -1,7 +1,8 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { HttpError, newId, ToolRefused, type AccountId, type Env, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, ToolRefused, whole, type AccountId, type Env, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import { lockReading } from './controls.ts'
 import { APP, couldBeSeen, lockConversation, record, type EntryFile, type Origin } from './entries.ts'
 import { CAPS, factLine } from './prompt.ts'
 import { sentencesOf } from './sentences.ts'
@@ -17,7 +18,7 @@ const NOTHING_BACK = 'I took nothing back. Send “undo” again if you mean wha
 
 const PAUSED = 'remembering is paused. I don’t save new things, but I still use what I remembered before. You can turn it on again in the Bot settings.'
 
-const correctBody = z.strictObject({ id: z.string().regex(/^[\w-]{8,64}$/), text: z.string().max(20_000).refine(text => !text.includes('\0'), 'This has a character that can’t be saved.') })
+const correctBody = z.strictObject({ id: z.string().regex(/^[\w-]{8,64}$/), text: z.string().max(20_000).refine(text => !text.includes('\0'), 'This has a character that can’t be saved.').transform(whole) })
 const pauseBody = z.strictObject({ on: z.boolean() })
 
 export type Fact = { id: string; text: string; savedAt: string }
@@ -28,7 +29,7 @@ type FactRow = { id: string; entry_id: string; text: string; saved_at: Date; clo
 
 type Message = { id: string; channel: string }
 
-type Written = Message & { text: string | null; origin: Origin; content: { files?: EntryFile[] } }
+type Written = Message & { belongsTo?: string | null; text: string | null; origin: Origin; content: { files?: EntryFile[] } }
 
 export type Facts = {
   isPlain(typed: string): boolean
@@ -42,6 +43,11 @@ export type Facts = {
 function plainIn(text: string | null): { is: 'fact' | 'unclear'; rest: string } | null {
   const [, word, rest] = /^\s*(remember|ghi\s+nhớ|nhớ|ghi\s+nho|nho)\s*[:：]([\s\S]*)$/iu.exec((text ?? '').normalize('NFC')) ?? []
   return word && rest !== undefined ? { is: word.toLowerCase() === 'nho' ? 'unclear' : 'fact', rest: rest.trim() } : null
+}
+
+export const noteIn = (text: string): string => {
+  const plain = plainIn(text)
+  return plain?.is === 'fact' && plain.rest ? plain.rest : text
 }
 
 const isUndo = (text: string): boolean => /^\s*\/?(?:undo|hoàn\s+tác)[\s.!]*$/iu.test(text.normalize('NFC'))
@@ -67,19 +73,14 @@ async function pausedSince(db: Queryable, accountId: AccountId): Promise<string 
   return rows[0]?.at?.toISOString() ?? null
 }
 
-async function lockPerson(tx: Tx, accountId: AccountId): Promise<{ paused: boolean }> {
-  await tx.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [accountId])
-  const { rows } = await tx.query<{ paused: boolean }>('select remembering_paused_at is not null as paused from bot_people where account_id = $1 for update', [accountId])
-  return { paused: rows[0]?.paused ?? false }
-}
-
 async function hasRoom(tx: Tx, accountId: AccountId, text: string, without: string | null): Promise<boolean> {
   const lines = [...(await factsOf(tx, accountId)).filter(fact => fact.id !== without).map(fact => fact.text), text].map(factLine)
   return lines.reduce((sum, line) => sum + tokens(line) + 1, 0) <= CAPS.facts
 }
 
 async function whyNot(tx: Tx, accountId: AccountId, text: string, without: string | null = null): Promise<string | null> {
-  if ((await lockPerson(tx, accountId)).paused) return PAUSED
+  await lockReading(tx, accountId)
+  if (await pausedSince(tx, accountId)) return PAUSED
   if (text.length > MOST_CHARS) return `it is longer than ${MOST_CHARS} characters. Send a shorter one.`
   return (await hasRoom(tx, accountId, text, without)) ? null : 'I have no room left for more. Delete something I remember first.'
 }
@@ -88,13 +89,19 @@ const newest = async (tx: Queryable, accountId: AccountId, but: string | null): 
   `select said.id as line, f.entry_id from bot_facts f join bot_entries said on said.account_id = f.account_id and said.key = 'fact:' || f.entry_id
    where f.account_id = $1 and f.closed_at is null and not exists (
      select 1 from bot_entries later where later.account_id = f.account_id and later.kind not in ('card', 'notice') and later.id is distinct from $2
-       and (later.at, later.seq) > (said.at, said.seq) and not (later.author = 'legan' and coalesce(later.content->'replies' ? f.entry_id, false)))
+       and (later.at, later.seq) > (said.at, said.seq) and not (later.author = 'legan' and coalesce(later.content->'replies' ? f.entry_id, false))
+       and not exists (select 1 from bot_entries kept where kept.account_id = f.account_id and kept.key = 'unsaved:' || coalesce(substring(later.key from '^unsaved:(.*)$'), later.id) and kept.text = $3))
    order by said.at desc, said.seq desc limit 1`,
-  [accountId, but],
+  [accountId, but, NOTHING_BACK],
 )).rows[0] ?? null
 
+async function pointsTo(tx: Tx, accountId: AccountId, to: string, last: { line: string; entry_id: string }): Promise<boolean> {
+  if (to === last.line || to === last.entry_id) return true
+  return (await tx.query("select 1 from bot_entries where account_id = $1 and id = $2 and author = 'legan' and key like 'unsaved:%' and text = $3", [accountId, to, NOTHING_BACK])).rowCount === 1
+}
+
 async function takeBack(tx: Tx, accountId: AccountId, entryId: string): Promise<string> {
-  await lockPerson(tx, accountId)
+  await lockReading(tx, accountId)
   const { rows } = await tx.query<{ now: string; id: string | null; entry_id: string; text: string; key: string; said: string | null }>(
     `select f.id as now, o.id, o.entry_id, o.text, e.key, e.text as said from bot_facts f left join bot_facts o on o.replaced_by = f.id left join bot_entries e on e.id = o.entry_id
      where f.account_id = $1 and f.entry_id = $2 and f.closed_at is null`,
@@ -125,7 +132,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
     const text = typed.trim()
     const key = `${CORRECT}${id}`
     await lockConversation(tx, accountId)
-    await lockPerson(tx, accountId)
+    await lockReading(tx, accountId)
     const { rows: made } = await tx.query<{ id: string }>('select id from bot_entries where account_id = $1 and key = $2', [accountId, key])
     const { rows } = await tx.query<FactRow>('select id, entry_id, text, saved_at, closed_at, replaced_by from bot_facts where account_id = $1 and (id = $2 or entry_id = $3)', [accountId, factId, made[0]?.id ?? null])
     const old = rows.find(row => row.id === factId)
@@ -158,7 +165,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
       const text = message.text?.trim() ?? ''
       if (isUndo(text)) {
         const last = await newest(tx, accountId, message.id)
-        const taken = last !== null && (await couldBeSeen(tx, last.line, { channel: message.channel, writtenAt }))
+        const taken = last !== null && (!message.belongsTo || (await pointsTo(tx, accountId, message.belongsTo, last))) && (await couldBeSeen(tx, last.line, { channel: message.channel, writtenAt }))
         await say(tx, accountId, message, taken ? await takeBack(tx, accountId, last.entry_id) : NOTHING_BACK)
         return true
       }
@@ -225,7 +232,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
         const accountId = await requireAccount(c)
         const { on } = pauseBody.parse(await c.req.json())
         const paused = await db.tx(async tx => {
-          await lockPerson(tx, accountId)
+          await lockReading(tx, accountId)
           await tx.query('update bot_people set remembering_paused_at = case when $2 then coalesce(remembering_paused_at, $3) end where account_id = $1', [accountId, on, clock.now()])
           return pausedSince(tx, accountId)
         })

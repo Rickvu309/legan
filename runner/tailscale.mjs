@@ -30,7 +30,7 @@ export function tailnetOf(server, standIn = STAND_IN) {
   const allowed = address => onTailnet(address) || (local && loopback.check(plainAddress(address)))
   const held = local ? () => true : heldHere
   const command = standIn ? { command: standIn } : {}
-  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), state: () => tailscaleState(command) }
+  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), funnel: () => funnel(command), state: () => tailscaleState(command) }
 }
 
 const installed = () => (process.platform === 'darwin' && existsSync(APP) ? APP : 'tailscale')
@@ -122,10 +122,28 @@ export async function devices({ command = installed() } = {}) {
     id: String(device.ID),
     user: String(device.UserID),
     name: String(device.DNSName ?? '').split('.')[0] || String(device.HostName ?? ''),
+    dns: String(device.DNSName ?? '').replace(/\.$/, '').toLowerCase(),
     addresses: list(device.TailscaleIPs),
     tagged: list(device.Tags).length > 0,
     self: device === status.Self,
   }))
+}
+
+const portAt = place => Number(/:(\d+)(?:\/|$)/.exec(place)?.[1]) || (place.startsWith('http:') ? 80 : 443)
+
+export async function funnel({ command = installed() } = {}) {
+  const status = await ask(command, ['funnel', 'status', '--json'])
+  const ports = new Set()
+  const behind = new Set()
+  for (const { AllowFunnel = {}, Web = {}, TCP = {} } of [status ?? {}, ...Object.values(status?.Foreground ?? {})]) {
+    for (const place of Object.keys(AllowFunnel ?? {}).filter(key => AllowFunnel[key] === true)) {
+      const port = portAt(place)
+      ports.add(port)
+      const targets = [...Object.values(Web?.[place]?.Handlers ?? {}).map(handler => handler?.Proxy), TCP?.[port]?.TCPForward]
+      for (const target of targets) if (target) behind.add(portAt(String(target)))
+    }
+  }
+  return { ports, behind }
 }
 
 export const withPort = (address, port) => `${isIP(address) === 6 ? `[${address}]` : address}:${port}`

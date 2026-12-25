@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer, Hub, HubAccount, HubCaller, HubRefusal, HubUsageWeek } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AiSource, Computer, Hub, HubAccount, HubCaller, HubRefusal, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
-import { getState, update } from '../../lib/store.ts'
+import { getState, update, type AppState } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { hubCalls } from './hubCalls.ts'
 
@@ -25,6 +25,7 @@ const LAPTOP = computer('laptop', 'Laptop')
 const STUDIO = computer('studio', 'Studio')
 const TRAVEL = computer('travel', 'Travel', { os: 'Windows 11' })
 const FLEET = [DESKTOP, LAPTOP, STUDIO, TRAVEL]
+const SPARE = computer('travel', 'Travel')
 const AWAY = { status: 'offline', lastSeenAt: ago(62) } as const
 
 const SIGNED_IN: AgentAccount = { id: 'laptop-claude', machine: 'laptop', agent: 'claude', method: 'claude.ai', plan: 'max', label: 't•••@k•••.com', person: 'p1', source: 'claude/mark/one', state: 'ready', connectedAt: ago(9000), checkedAt: ago(0), expiresAt: null }
@@ -106,9 +107,9 @@ export const Full: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Hub on Desktop')
     await expect(await rows(canvasElement, 'Computers')).toEqual([
-      'LaptopLast used 2 hours ago.Uses this hubStop using', 'StudioLast used 21 hours ago.Uses this hubStop using', 'TravelDoesn’t use this hub.Use the hub on Desktop',
+      'LaptopLast used 2 hours ago.Uses this hubStop using', 'StudioLast used 21 hours ago.Uses this hubStop using', 'TravelRuns Windows. Legan can’t send its work through a hub yet.',
     ])
-    await expect(await rows(canvasElement, 'Accounts')).toEqual(['Studio keyAPI key for Claude CodeOn', 'Qwen 3Local model for CodexOn', 'Old keyAPI key for CodexOff'])
+    await expect(await rows(canvasElement, 'Accounts')).toEqual(['Studio keyAPI key for Claude CodeOn', 'Qwen 3Local model for Codex in your own terminalOn', 'Old keyAPI key for Codex in your own terminalOff'])
     await expect(within(canvasElement).queryByText(/Not reported|Disconnect|\$/)).toBeNull()
   },
 }
@@ -123,21 +124,23 @@ const group = async (canvasElement: HTMLElement, by: string) => {
   await userEvent.click(await screen.findByRole('menuitemradio', { name: by }))
   await within(canvasElement).findByRole('table', { name: `Tokens ${by.toLowerCase()}, Dec 14–20` })
 }
-const NOTHING = ['–Not counted', '–Not counted', '–Not counted', '–Not counted'].join(' | ')
-const WEEK = 'Week | 128,056 | 1,891,160 | 126,000 | 81,534'
+const NOTHING = Array(5).fill('–Not counted').join(' | ')
+const WEEK = 'Week | 2,226,750 | 128,056 | 1,891,160 | 126,000 | 81,534'
 
 export const TokensByDay: Story = {
   ...shows([FULL]),
   name: 'Tokens by day, with one day that was not counted',
   play: async ({ canvasElement }) => {
     await expect(await table(canvasElement)).toEqual([
-      'Mon, Dec 14 | 14,486 | 176,860 | 34,200 | 14,264', 'Tue, Dec 15 | 4,510 | 127,400 | 24,800 | 3,090', 'Wed, Dec 162 requests not counted | 93,200 | 1,201,200 | 0 | 39,100',
-      'Thu, Dec 17 | 15,860 | 385,700 | 67,000 | 25,080', `Fri, Dec 181 request not counted | ${NOTHING}`, WEEK,
+      'Mon, Dec 14 | 239,810 | 14,486 | 176,860 | 34,200 | 14,264', 'Tue, Dec 15 | 159,800 | 4,510 | 127,400 | 24,800 | 3,090', 'Wed, Dec 162 requests not counted | 1,333,500 | 93,200 | 1,201,200 | 0 | 39,100',
+      'Thu, Dec 17 | 493,640 | 15,860 | 385,700 | 67,000 | 25,080', `Fri, Dec 181 request not counted | ${NOTHING}`, WEEK,
     ])
     const c = within(canvasElement)
     await expect(c.getByText('3 requests not counted')).toBeVisible()
+    await expect(c.getByText('No token count arrived with these answers, so the totals leave them out.')).toBeVisible()
     await expect(c.getByText('Includes 4 requests from your own tools.')).toBeVisible()
-    await expect(c.getByText('Every request through this hub is counted, also those from your own tools.')).toBeVisible()
+    await expect(c.getByText('This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ.')).toBeVisible()
+    await expect((await c.findAllByRole('columnheader')).map(head => head.textContent)).toEqual(['Day', 'Total', 'New input', 'Cached input', 'Saved to cache', 'Output'])
   },
 }
 
@@ -178,7 +181,7 @@ export const TokensByTool: Story = {
     await table(canvasElement)
     await group(canvasElement, 'By tool')
     await expect(await table(canvasElement)).toEqual([
-      'Legan’s jobs2 requests not counted | 121,826 | 1,882,700 | 126,000 | 80,074', 'Your own tools1 request not counted | 6,230 | 8,460 | 0 | 1,460', WEEK,
+      'Legan’s jobs2 requests not counted | 2,210,600 | 121,826 | 1,882,700 | 126,000 | 80,074', 'Your own tools1 request not counted | 16,150 | 6,230 | 8,460 | 0 | 1,460', WEEK,
     ])
   },
 }
@@ -192,7 +195,7 @@ export const EmptyWeek: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Week: Dec 14–20' }))
     await expect((await screen.findAllByRole('menuitemradio')).map(item => item.textContent)).toEqual(['Dec 14–20This week', 'Dec 7–13', 'Nov 30 – Dec 6'])
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Dec 7–13' }))
-    await expect(await c.findByText('No requests in this week')).toBeVisible()
+    await expect(await c.findByText('No requests in the week of Dec 7')).toBeVisible()
     await expect(c.getByText(/87 requests this week\./)).toBeVisible()
   },
 }
@@ -331,13 +334,23 @@ export const RemoveComputer: Story = {
 }
 
 export const Off: Story = {
-  ...shows([{ ...FULL, on: false }]),
+  ...shows([{ ...FULL, on: false }], { computers: [DESKTOP, LAPTOP, STUDIO, SPARE] }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('No computer can use its accounts until it’s on again.')).toBeVisible()
     await expect(c.getByText('~/.legan/bin/legan hub on')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Use the hub on Desktop: Travel' })).toHaveAttribute('aria-disabled', 'true')
     await expect(c.getByRole('button', { name: 'Stop using: Laptop' })).toBeEnabled()
+  },
+}
+
+export const OnlyForYourTerminal: Story = {
+  ...shows([hubOn('desktop', [caller('travel')], { accounts: [{ ...KEY, label: 'OpenAI key', form: 'responses' }] })], { computers: [DESKTOP, TRAVEL], calls: { usage: neverUsed } }),
+  name: 'A hub with only an OpenAI key, and a joined Windows computer',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Computers')).toEqual(['TravelRuns Windows. Legan can’t send its work through a hub yet.Stop using'])
+    await expect(await rows(canvasElement, 'Accounts')).toEqual(['OpenAI keyAPI key for Codex in your own terminalOn', 'No account for Claude CodeLegan can’t send work through this hub until you turn one on or add one.'])
+    await expect(within(canvasElement).getByText('1 account. No computer uses it yet.')).toBeVisible()
   },
 }
 
@@ -367,11 +380,195 @@ export const Gone: Story = {
   },
 }
 
+const THROUGH: SourceSetting = { agent: 'claude', source: 'claude/hub/desktop', model: null }
+const LOCAL: HubAccount = { id: 'gemma', label: 'Gemma 4', kind: 'local', form: 'anthropic', on: true }
+const goes = (hubs: Hub[], routes: SourceRoutes = {}, more: Partial<AppState> = {}) => page('/router', {
+  setup: () => update(s => ({ computers: [LAPTOP, DESKTOP, STUDIO], hubs, agentAccounts: [SIGNED_IN], agentRuns: [], computer: { ...s.computer, agent: 'claude', routes }, ...more })),
+})
+const work = async (canvasElement: HTMLElement) => {
+  const section = await within(canvasElement).findByRole('region', { name: 'What goes where' })
+  section.scrollIntoView({ block: 'start' })
+  return within(section)
+}
+const choices = async (canvasElement: HTMLElement, control: RegExp) => {
+  await userEvent.click((await work(canvasElement)).getByRole('button', { name: control }))
+  return screen.findAllByRole('menuitemradio')
+}
+
+const signedOut = (one: Computer): Computer => ({ ...one, agents: one.agents.map(agent => ({ ...agent, problem: 'signed_out' })) })
+const NOBODY: Partial<AppState> = { computers: [LAPTOP, STUDIO].map(signedOut), agentAccounts: undefined }
+const STUDIO_HUB = hubOn('studio', [caller('laptop')])
+const THROUGH_STUDIO: SourceSetting = { ...THROUGH, source: 'claude/hub/studio' }
+const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'laptop', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
+const DOCUMENTS = /^Documents and decks: /
+
+export const OnlyAHub: Story = {
+  ...goes([STUDIO_HUB], {}, NOBODY),
+  name: 'Ready through a hub, with nobody signed in and nothing saved',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Ready for work')).toBeVisible()
+    await expect(within(canvasElement).getByText('2 of 2 computers are online. The hub on Studio is ready.')).toBeVisible()
+    const [laptop, studio] = await rows(canvasElement, 'My computers')
+    await expect([laptop, studio].every(row => row!.endsWith('Online'))).toBe(true)
+    await expect(canvasElement.querySelector('[data-part="computer:laptop"] .badge-dot')).toHaveClass('tone-review')
+    await expect(canvasElement.querySelector('[data-part="computer:studio"] .badge-dot')).toHaveClass('tone-neutral')
+    await expect(within(canvasElement).queryByRole('button', { name: DOCUMENTS })).toBeNull()
+  },
+}
+
+export const SignInCommandsFolded: Story = {
+  ...goes([STUDIO_HUB], {}, NOBODY),
+  name: 'My AI, the sign-in commands are folded while a hub is ready',
+  play: async ({ canvasElement }) => {
+    const ai = within(await within(canvasElement).findByRole('region', { name: 'My AI' }))
+    await expect(ai.getByText('No account found')).toBeVisible()
+    await expect(ai.getByText('Legan can still work through a hub or an AI address that is ready.')).toBeVisible()
+    await expect(ai.queryByText(/account login/)).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getAllByText(/account login claude/)).toHaveLength(2)
+    await expect(ai.queryByText('No account found')).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.getByText('No account found')).toBeVisible()
+    update({ hubs: [{ ...STUDIO_HUB, on: false }] })
+    await waitFor(() => expect(ai.getAllByText(/account login claude/)).toHaveLength(2))
+    await expect(ai.queryByRole('button', { name: 'Sign-in commands' })).toBeNull()
+    update({ hubs: [STUDIO_HUB] })
+    await waitFor(() => expect(ai.getByText('No account found')).toBeVisible())
+  },
+}
+
+export const OnlyAHubSaved: Story = {
+  ...goes([STUDIO_HUB], { document: THROUGH_STUDIO }, NOBODY),
+  name: 'What goes where, a saved hub with nobody signed in can be set back',
+  play: async ({ canvasElement }) => {
+    const items = await choices(canvasElement, DOCUMENTS)
+    await expect(items.map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, through the hub on StudioCharged per use'])
+    await expect((await work(canvasElement)).getByText('The hub on Studio uses an API key, so your provider charges per use.')).toBeVisible()
+    await userEvent.click(items[0]!)
+    await expect(getState().computer.routes).toEqual({})
+  },
+}
+
+export const SavedHubGone: Story = {
+  ...goes([], { document: THROUGH_STUDIO }, NOBODY),
+  name: 'What goes where, a saved hub that is gone with nobody signed in',
+  play: async ({ canvasElement }) => {
+    const section = await work(canvasElement)
+    await expect(section.getByRole('button', { name: 'Documents and decks: Account not found' })).toBeVisible()
+    await expect(section.getByText('This account is no longer on your computers. New work waits until you choose another.')).toBeVisible()
+  },
+}
+
+export const HubAndAddress: Story = {
+  ...goes([STUDIO_HUB], {}, { ...NOBODY, aiSources: [GATEWAY] }),
+  name: 'What goes where, a hub and an address with nobody signed in',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('2 of 2 computers are online. Team gateway and the hub on Studio are ready.')).toBeVisible()
+    await expect((await choices(canvasElement, DOCUMENTS)).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, Team gatewayCharged per use', 'Claude Code, through the hub on StudioCharged per use'])
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const TwoHubsOnly: Story = {
+  ...goes([STUDIO_HUB, hubOn('desktop', [caller('studio')])], {}, { ...NOBODY, computers: [LAPTOP, DESKTOP, STUDIO].map(signedOut) }),
+  name: 'What goes where, two hubs with nobody signed in',
+  play: async ({ canvasElement }) => {
+    await expect(await choices(canvasElement, DOCUMENTS)).toHaveLength(3)
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const BeforeTheLists: Story = {
+  ...goes([], { document: THROUGH_STUDIO }, { ...NOBODY, computers: undefined, hubs: undefined }),
+  name: 'What goes where shows nothing until the lists are there',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('h1')).not.toBeNull())
+    const seen: string[] = []
+    const watch = new MutationObserver(() => seen.push(canvasElement.textContent))
+    watch.observe(canvasElement, { childList: true, subtree: true, characterData: true })
+    await expect(within(canvasElement).queryByRole('region', { name: 'What goes where' })).toBeNull()
+    update({ ...NOBODY, hubs: [STUDIO_HUB] })
+    await expect((await work(canvasElement)).getByRole('button', { name: 'Documents and decks: Claude Code, through the hub on Studio' })).toBeVisible()
+    watch.disconnect()
+    await expect(seen.filter(text => /not found|no longer on your computers/.test(text))).toEqual([])
+  },
+}
+
+export const WorkOneSignIn: Story = {
+  ...goes([hubOn('desktop', [caller('laptop'), caller('studio')])]),
+  name: 'What goes where, one sign-in and one hub',
+  play: async ({ canvasElement }) => {
+    const [, , hub, ...others] = await choices(canvasElement, /^Documents and decks: /)
+    await expect(others).toEqual([])
+    await expect(hub).toHaveTextContent('Claude Code, through the hub on DesktopCharged per use')
+    await userEvent.click(hub!)
+    await expect(getState().computer.routes).toEqual({ document: THROUGH })
+    const section = await work(canvasElement)
+    await expect(await section.findByRole('button', { name: 'Documents and decks: Claude Code, through the hub on Desktop' })).toBeVisible()
+    await expect(section.getByText('The hub on Desktop uses an API key, so your provider charges per use.')).toBeVisible()
+    await expect(section.queryByRole('button', { name: /^Model for/ })).toBeNull()
+  },
+}
+
+export const WorkTwoHubs: Story = {
+  ...goes([hubOn('desktop', [caller('laptop')]), hubOn('studio', [caller('desktop')], { accounts: [LOCAL] })], { chat: THROUGH, message: { ...THROUGH, source: 'claude/hub/studio' } }),
+  name: 'What goes where, two hubs',
+  play: async ({ canvasElement }) => {
+    const names = (await choices(canvasElement, /^Mail and Telegram: /)).map(item => item.textContent)
+    await expect(names).toEqual(['Default (Claude Code)', 'Claude Code, t•••@k•••.com', 'Claude Code, through the hub on DesktopCharged per use', 'Claude Code, through the hub on Studio'])
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const WorkHubOff: Story = {
+  ...goes([hubOn('desktop', [caller('laptop')], { on: false })], { chat: THROUGH, build: THROUGH }),
+  name: 'What goes where, the hub is off',
+  play: async ({ canvasElement }) => {
+    const section = await work(canvasElement)
+    await expect(section.getByText('The hub on Desktop is off. New work waits for this hub. Charged per use.')).toBeVisible()
+    await expect(section.getByText('The hub on Desktop is off. Builds can’t start with this hub.')).toBeVisible()
+    await expect((await choices(canvasElement, /^Issues, chats and tools: /)).at(-1)).toHaveTextContent('Hub is off. Charged per use')
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const WorkHubUnused: Story = {
+  ...goes([hubOn('desktop')], { chat: THROUGH }),
+  name: 'What goes where, no computer uses the chosen hub any more',
+  play: async ({ canvasElement }) => {
+    await expect((await work(canvasElement)).getByText('No Mac or Linux computer uses the hub on Desktop. New work waits for this hub.')).toBeVisible()
+    await expect((await choices(canvasElement, /^Issues, chats and tools: /)).at(-1)).toHaveTextContent('Claude Code, through the hub on Desktop')
+    await userEvent.keyboard('{Escape}')
+    await expect(await choices(canvasElement, /^Mail and Telegram: /)).toHaveLength(2)
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const WorkLongNames: Story = {
+  ...goes([hubOn('desktop', [caller('laptop')])], { chat: THROUGH, build: THROUGH }, { computers: [LAPTOP, { ...DESKTOP, name: 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces', ...AWAY }] }),
+  name: 'What goes where, a hub with a long name',
+  play: async ({ canvasElement }) => {
+    const line = (await work(canvasElement)).getByText(/NoSpaces is offline\. New work waits for this hub\. Charged per use\./)
+    await expect(line).toBeVisible()
+    await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
+    const body = canvasElement.querySelector('.s-panel')!
+    await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+  },
+}
+
+export const UsedForWork: Story = {
+  ...page('/router/hub/desktop', { setup: () => update(s => ({ computers: FLEET, hubs: [FULL], agentAccounts: [SIGNED_IN], agentRuns: [], computer: { ...s.computer, routes: { document: THROUGH, message: THROUGH } } })) }),
+  name: 'A hub says which kinds of work are set to use it',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Set to use this hub: Documents and decks; Mail and Telegram.')).toBeVisible()
+  },
+}
+
 const LONG = 'CatalogueProofreadingAndMultilingualDescriptionsForWholesaleCustomers'
 const longWeek: Calls['usage'] = async (_hub, from) => weekOf(from, COUNTS.map(row => row.account === 'key' ? { ...row, model: `${LONG}/instruct-2026-12`, cached: row.cached * 100_000 } : row), { accounts: [{ id: 'key', name: LONG }] })
 export const LongNames: Story = {
   ...shows([hubOn('desktop', [caller('laptop'), refused('studio', 'hub', 'other_user')], { accounts: [{ ...KEY, label: LONG }, ...ACCOUNTS.slice(1)] })], { calls: { usage: longWeek }, computers: [
-    { ...DESKTOP, name: 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces' }, { ...LAPTOP, name: 'Design team laptop for the winter catalogue and the spring collection' }, STUDIO, TRAVEL,
+    { ...DESKTOP, name: 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces' }, { ...LAPTOP, name: 'Design team laptop for the winter catalogue and the spring collection' }, STUDIO, SPARE,
   ] }),
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: 'Use this hub: Travel' })).toBeVisible()
@@ -390,10 +587,91 @@ const phone = (id: string, title: string, ready: RegExp): Story => ({
     const body = doc.querySelector('.s-panel')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
     for (const box of doc.querySelectorAll('.s-page :is(.setlist-control, .setlist-text, .cblock)')) await expect(box.getBoundingClientRect().right, box.textContent).toBeLessThanOrEqual(320)
+    for (const cell of doc.querySelectorAll('.dtable-td.right')) await expect(cell.getBoundingClientRect().height, `${cell.textContent} on one line`).toBeLessThan(30)
   },
 })
 export const FullOnAPhone: Story = phone('pages-router-hub--full', 'The hub on a phone', /Uses this hub/)
+export const OnlyForYourTerminalOnAPhone: Story = phone('pages-router-hub--only-for-your-terminal', 'A hub with only an OpenAI key on a phone', /No account for Claude Code/)
 export const TokensOnAPhone: Story = phone('pages-router-hub--tokens-by-account', 'Tokens on a phone', /Last year’s key/)
 export const RefusedOnAPhone: Story = phone('pages-router-hub--refused', 'Refused computers on a phone', /Refused/)
-export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /Use this hub/)
+export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /Use this hub.*What the numbers mean/s)
+export const WorkOffOnAPhone: Story = phone('pages-router-hub--work-hub-off', 'What goes where with a hub that is off on a phone', /The hub on Desktop is off/)
+export const WorkLongNamesOnAPhone: Story = phone('pages-router-hub--work-long-names', 'What goes where with a long hub name on a phone', /is offline\. New work/)
 export const OffOnAPhone: Story = phone('pages-router-hub--off', 'A hub that is off on a phone', /Turn the hub back on/)
+
+const cut = (doc: ParentNode) => [...doc.querySelectorAll('.s-page :is(.setlist-text, .setlist-label, .setlist-note, .setlist-page-desc, .setlist-page-title, .btn)')].filter(box => box.scrollWidth > box.clientWidth + 1).map(box => box.textContent)
+const whole = async (canvasElement: HTMLElement, name: RegExp) => {
+  await within(canvasElement).findByRole('heading', { level: 1, name })
+  await waitFor(() => expect(cut(canvasElement)).toEqual([]))
+}
+const UNBROKEN = 'WAREHOUSE_WORKSTATION_CATALOGUE.PRODUCTION.northwind_industries_holdings.example.test'
+const HOLDER = { ...DESKTOP, name: UNBROKEN }
+const jobOn = (id: string, more: Partial<AgentRun>): AgentRun => ({ id, session: `session-${id}`, machine: 'laptop', agent: 'claude', state: 'done', createdAt: ago(30), choice: { kind: 'document', source: 'claude/hub/desktop', label: `the hub on ${UNBROKEN}`, reason: 'your_setting', computer: 'same_source' }, ...more } as AgentRun)
+
+export const WorstOff: Story = {
+  ...shows([{ ...FULL, on: false }], { computers: [HOLDER, LAPTOP] }),
+  name: 'Worst case, a hub that is off on a computer with an unbroken name',
+  play: ({ canvasElement }) => whole(canvasElement, /^Hub on WAREHOUSE/),
+}
+
+export const WorstOffline: Story = {
+  ...shows([FULL], { computers: [{ ...HOLDER, ...AWAY }, LAPTOP, { ...STUDIO, name: 'J' }] }),
+  name: 'Worst case, an offline hub with an unbroken name and a computer with one letter',
+  play: ({ canvasElement }) => whole(canvasElement, /^Hub on WAREHOUSE/),
+}
+
+export const WorstHappened: Story = {
+  ...page('/router', { setup: () => update({ computers: [HOLDER, LAPTOP], hubs: [FULL], agentAccounts: [SIGNED_IN], agentRuns: [
+    jobOn('saved', {}), jobOn('stood', { choice: { kind: 'document', source: 'claude/hub/desktop', label: `the hub on ${UNBROKEN}`, reason: 'default_agent', computer: 'same_source', hubBecause: 'no_sign_in' } }),
+    jobOn('waits', { state: 'queued', queuedReason: `Waiting until ${UNBROKEN} is online.` }),
+  ] as AgentRun[] }) }),
+  name: 'Worst case, What happened through a hub with an unbroken name',
+  play: async ({ canvasElement }) => {
+    const section = await within(canvasElement).findByRole('region', { name: 'What happened' })
+    section.scrollIntoView({ block: 'start' })
+    await whole(canvasElement, /./)
+  },
+}
+
+export const WorstHeadline: Story = {
+  ...goes([hubOn('desktop', [caller('laptop')])], {}, { ...NOBODY, computers: [LAPTOP, HOLDER].map(signedOut) }),
+  name: 'Worst case, the ready line names a hub with an unbroken name',
+  play: ({ canvasElement }) => whole(canvasElement, /^Ready for work$/),
+}
+
+const ADDRESSES = ['Team gateway', 'Qwen on the workstation', 'Máy chủ mô hình của Đặng Thị Ngọc Hân', '👩🏽‍💻 Priya', 'J', 'Backup key', 'Office key'].map((name, i): AiSource => ({ ...GATEWAY, id: `asrc_${i}`, name, source: `asrc_${i}/1` }))
+export const WorstManySources: Story = {
+  ...goes([STUDIO_HUB], {}, { ...NOBODY, aiSources: ADDRESSES }),
+  name: 'Worst case, many AI addresses are ready',
+  play: async ({ canvasElement }) => {
+    await whole(canvasElement, /^Ready for work$/)
+    await expect(within(canvasElement).getByText('2 of 2 computers are online. Team gateway, Qwen on the workstation, Máy chủ mô hình của Đặng Thị Ngọc Hân, and 5 more are ready.')).toBeVisible()
+  },
+}
+
+const NAMES = ['J', 'Máy tính xách tay của Nguyễn Thị Thuỳ Dương ở Đà Nẵng', '🦊 Fox', '👩🏽‍💻 Priya’s MacBook', 'نور الهدى', '王秀英的电脑', 'iMac', 'MacBook Pro', 'MacBook Pro', '<b>Lab</b> &amp; **shop**']
+const CROWD = [...NAMES, ...Array.from({ length: 40 }, (_, i) => `build-agent-${String(i + 1).padStart(3, '0')}`)].map((name, i) => computer(`c${i}`, name, i % 7 === 6 ? AWAY : {}))
+const MANY_ACCOUNTS = [...NAMES, UNBROKEN.slice(0, 60)].map((label, i): HubAccount => ({ id: `a${i}`, label, kind: i % 3 ? 'key' : 'local', form: i % 4 ? 'anthropic' : 'responses', on: i % 5 !== 4 }))
+const huge: Calls['usage'] = async (_hub, from) => weekOf(from, CROWD.slice(0, 30).map((one, i) => count(14 + i % 5, one.id, 'a1', 'claude-sonnet-5', 'build', [987_654_321, 9_876_543_210, 123_456_789, 98_765_432], 48_211)), { callers: CROWD.map(({ id, name }) => ({ id, machine: id, name })), accounts: MANY_ACCOUNTS.map(({ id, label }) => ({ id, name: label })) })
+const SHORT_WIDE = { ...DESKTOP, name: 'WORKSTATION-WAREHOUSE-01' }
+export const WorstCrowd: Story = {
+  ...shows([hubOn('desktop', CROWD.map((one, i) => i < 9 ? refused(one.id, i % 2 ? 'hub' : 'caller', REFUSED[i]![2]) : caller(one.id, i === 9 ? { state: 'asked' } : i % 3 ? { lastUsedAt: ago(i * 400) } : {})), { accounts: MANY_ACCOUNTS })], { computers: [SHORT_WIDE, ...CROWD, SPARE], calls: { usage: huge } }),
+  name: 'Worst case, fifty computers, every kind of name and huge counts',
+  play: ({ canvasElement }) => whole(canvasElement, /^Hub on WORKSTATION-WAREHOUSE-01$/),
+}
+
+const worstAt = (width: number, id: string, title: string, ready: RegExp): Story => ({
+  ...inFrame(`pages-router-hub--${id}`, width, title),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `pages-router-hub--${id}`, found => ready.test(found.querySelector('.s-page')?.textContent ?? ''))
+    await waitFor(() => expect(cut(doc)).toEqual([]))
+    const body = doc.querySelector('.s-panel')!
+    await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+  },
+})
+export const WorstOffOnAPhone: Story = worstAt(320, 'worst-off', 'Worst case, a hub that is off on a phone', /Turn the hub back on/)
+export const WorstHappenedOnAPhone: Story = worstAt(320, 'worst-happened', 'Worst case, What happened on a phone', /through the hub/)
+export const WorstHeadlineOnAPhone: Story = worstAt(320, 'worst-headline', 'Worst case, the ready line on a phone', /Ready for work/)
+export const WorstCrowdOnAPhone: Story = worstAt(320, 'worst-crowd', 'Worst case, fifty computers on a phone', /build-agent-040/)
+export const WorstOffOnATablet: Story = worstAt(600, 'worst-off', 'Worst case, a hub that is off on a tablet', /Turn the hub back on/)
+export const WorstHappenedOnATablet: Story = worstAt(600, 'worst-happened', 'Worst case, What happened on a tablet', /through the hub/)

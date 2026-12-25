@@ -434,7 +434,7 @@ export const ComputersList: Story = {
     await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Codex only')
     await expect(rowOf(may, 'Change your own working folder')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Read files outside the repository during a build')).toHaveTextContent('Blocked')
-    await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only checks you allowed on that computer')
+    await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only your install command can. Checks you allowed to use it wait for your yes after the build.')
     await expect(rowOf(may, 'Open files outside the issue’s folder')).toHaveTextContent(`A document or chat you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`)
     await expect(c.queryByText('Not allowed in the beta')).toBeNull()
     await expect(c.getByRole('link', { name: /^Studio Mac/ })).toHaveAttribute('href', expect.stringMatching(/\/router\/computer\/mach_studio$/))
@@ -487,10 +487,13 @@ const mayDo = (builds: boolean, reach: string): Story => ({
     await expect(row).toHaveTextContent(reach)
     await expect(row).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Claude Code can’t. Codex can, inside the issue’s folder and with no network.')
+    if (builds) await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only your install command can. Checks you allowed to use it wait for your yes after the build.')
   },
 })
 
 export const WhatLeganMayDo: Story = { ...mayDo(true, `A document or chat you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`), name: 'What Legan may do' }
+
+export const WhatLeganMayDoOnAPhone: Story = { ...inFrame('pages--what-legan-may-do', 390, 'What Legan may do on a phone'), name: 'What Legan may do, 390 px' }
 
 export const WhatLeganMayDoWithoutFactory: Story = { ...mayDo(false, `Work you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`), name: 'What Legan may do, the software factory is off' }
 

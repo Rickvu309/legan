@@ -6,17 +6,18 @@ import './thread.css'
 
 type Scroll = { follow: () => void; show: () => void; fitRoom: () => void; offsetOf: (node: HTMLElement) => number; gap: () => number }
 
-type FollowModel = { stick: boolean; mode: 'end' | 'top'; anchor: HTMLElement | null; room: number; base: number; gliding: boolean; scroll: Scroll | null }
+type FollowModel = { live: boolean; stick: boolean; mode: 'end' | 'top'; anchor: HTMLElement | null; room: number; base: number; gliding: boolean; scroll: Scroll | null }
 
 const AT_END = 4
 const ANCHOR_GAP = 12
 const UP_KEYS = new Set(['PageUp', 'Home', 'ArrowUp'])
 const parentOf = (node: HTMLElement) => node.offsetParent as HTMLElement | null
 
-export function useFollow(arrivals: readonly unknown[] = []) {
+export function useFollow(arrivals: readonly unknown[] = [], live = true) {
   const [el, setEl] = useState<HTMLElement | null>(null)
   const ref = useCallback((node: HTMLElement | null) => setEl(node), [])
-  const model = useRef<FollowModel>({ stick: true, mode: 'end', anchor: null, room: 0, base: 0, gliding: false, scroll: null })
+  const model = useRef<FollowModel>({ live, stick: true, mode: 'end', anchor: null, room: 0, base: 0, gliding: false, scroll: null })
+  model.current.live = live
   const [pill, setPill] = useState({ away: false, fresh: false })
   const mounted = useRef(false)
 
@@ -59,7 +60,7 @@ export function useFollow(arrivals: readonly unknown[] = []) {
     }
     const follow = () => {
       fitRoom()
-      if (!m.gliding && !m.stick && gap() <= AT_END) m.stick = true
+      if (m.live && !m.gliding && !m.stick && gap() <= AT_END) m.stick = true
       if (m.stick && !m.gliding) {
         if (m.mode === 'top' && m.anchor) {
           const target = Math.min(el.scrollHeight - el.clientHeight, topTarget())
@@ -78,7 +79,7 @@ export function useFollow(arrivals: readonly unknown[] = []) {
     const onKey = (e: KeyboardEvent) => { if (UP_KEYS.has(e.key)) letGo() }
     const onPointer = (e: PointerEvent) => { if (e.target === el && e.offsetX >= el.clientWidth) letGo() }
     const onScroll = () => {
-      if (!m.gliding && !m.stick && gap() <= AT_END) m.stick = true
+      if (m.live && !m.gliding && !m.stick && gap() <= AT_END) m.stick = true
       show()
     }
     m.scroll = { follow, show, fitRoom, offsetOf, gap }
@@ -151,6 +152,11 @@ export function useFollow(arrivals: readonly unknown[] = []) {
     m.scroll.show()
   }, [el])
 
+  const letGo = useCallback(() => {
+    model.current.stick = false
+    model.current.gliding = false
+  }, [])
+
   const keepPlace = useCallback((change: () => void) => {
     const top = el?.getBoundingClientRect().top ?? 0
     const line = [...(el?.firstElementChild?.children ?? [])].find(node => node.matches('.as-msg') && node.getBoundingClientRect().bottom > top)
@@ -159,7 +165,7 @@ export function useFollow(arrivals: readonly unknown[] = []) {
     if (el && line?.isConnected && before !== undefined) el.scrollTop += line.getBoundingClientRect().top - before
   }, [el])
 
-  return { ref, away: pill.away, fresh: pill.fresh, toEnd, anchor, keepPlace }
+  return { ref, away: pill.away, fresh: pill.fresh, toEnd, anchor, letGo, keepPlace }
 }
 
 export function LatestPill({ follow, label = 'Latest' }: { follow: Pick<ReturnType<typeof useFollow>, 'away' | 'fresh' | 'toEnd'>; label?: string }) {

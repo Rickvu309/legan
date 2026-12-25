@@ -18,7 +18,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   identity: ['/auth'],
   workspace: ['/issues', '/sync'],
   files: ['/files'],
-  machines: ['/machines', '/runner/accounts', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
+  machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
   decks: ['/decks'],
   documents: ['/documents'],
@@ -38,6 +38,7 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/modules/channels/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/factory/proxied-build.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/machines.test.ts': 'runner/package.json',
+  'server/src/modules/runs/tokens.test.ts': 'runner/fixtures/events.json',
 }
 
 const sources = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
@@ -105,6 +106,12 @@ test('a file URL stays inside its own pack, so no module reads another one\'s fi
     })
   })
   assert.deepEqual(found, [], 'Read another pack\'s files through its public interface, not by path.')
+})
+
+test('every test that starts the runner gives it a home folder of its own', () => {
+  const starts = Object.entries(FILE_URLS_OUTSIDE_PACK).filter(([, target]) => target === 'runner/cli.mjs').map(([file]) => file)
+  const without = starts.filter(file => !/\bHOME: [a-z]/.test(readFileSync(join(ROOT, file), 'utf8')))
+  assert.deepEqual(without, [], 'Add HOME, set to a folder this test made, to the variables the runner starts with.')
 })
 
 const platform = await testPlatform()

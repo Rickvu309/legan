@@ -13,9 +13,10 @@ import { endLeft } from './family.mjs'
 import { createEnding } from './limits.mjs'
 import { startAgent, validModel } from './proxy-agent.mjs'
 import { askLegan, failureOf, keepAsking } from './proxy-grant.mjs'
+import { hiddenText, lineHider } from './proxy-hide.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { isTree, receiveTree } from './proxy-tree.mjs'
-import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, plain, readJson } from './proxy-wire.mjs'
+import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, lineTooLong, plain, readJson } from './proxy-wire.mjs'
 import { onTailnet, plainAddress, tailscaleAddress, withPort } from './tailscale.mjs'
 import { ANYWHERE } from './command.mjs'
 
@@ -36,7 +37,7 @@ const TURNED_OFF = `The proxy was turned off on the computer with the account. R
 const bad = message => new ProxyFailure('proxy_cut', message)
 
 export function createProxyHost({
-  home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {},
+  home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {}, hears = () => () => {},
   address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tmpdir(), sessionMs = SESSION_MS, gitMs,
 }) {
   const log = line => write(plain(line, 2000, home.secrets()))
@@ -198,21 +199,21 @@ export function createProxyHost({
       async function answer({ model = null, tree }, prompt) {
         await received.checkout(tree)
         over.signal.throwIfAborted()
-        await wire.put('ready', { dir: received.work })
+        await wire.put('ready', home.secrets().some(secret => received.work.includes(secret)) ? {} : { dir: received.work })
         const { stop: end, exited, out, err } = await startAgent({
           agent, model, prompt, work: received.work, home, commands, signIn, signal: over.signal, stallMs: killGraceMs, graceMs: killGraceMs,
           onKept: kept => writeFileSync(record, JSON.stringify({ dir, ...kept }), { mode: 0o600 }),
         })
         over.signal.addEventListener('abort', end, { once: true })
         if (over.signal.aborted) end()
-        const ending = createEnding()
-        const sent = Promise.all([wire.putAll('out', watched(out, { agent, method: signIn?.method, cwd: received.work, ending, stop })), wire.putAll('err', err)])
-        sent.catch(() => {})
+        const ending = createEnding(hears(agent))
+        const sent = Promise.all([wire.putAll('out', watched(out, { agent, method: signIn?.method, cwd: received.work, ending, stop })), wire.putAll('err', hiddenText(err, home.secrets))])
+        sent.catch(stop)
         const ended = await exited
         await sent
         over.signal.throwIfAborted()
         let bytes = 0
-        for await (const chunk of received.patch(tree)) {
+        for await (const chunk of received.patch(tree, home.secrets())) {
           bytes += chunk.length
           if (bytes > LIMITS.patch) throw new ProxyFailure('patch_refused', 'The changes are too large to send back to the build computer.')
           await wire.putAll('patch', [chunk])
@@ -244,17 +245,23 @@ export function createProxyHost({
   async function* watched(output, { agent, method, cwd, ending, stop }) {
     const parse = AGENTS[agent].parser({ cwd, streams: [] })
     const text = new StringDecoder('utf8')
+    const hider = lineHider()
     let rest = ''
     for await (const chunk of output) {
-      yield chunk
+      const known = home.secrets()
       const lines = (rest + text.write(chunk)).split('\n')
       rest = lines.pop()
+      if ([...lines, rest].some(line => line.length > LIMITS.line)) return stop(lineTooLong())
       for (const line of lines) {
         const differs = keyDiffers(agent, method, line)
         if (differs) return stop(new ProxyFailure(differs.reason, differs.error))
       }
+      if (lines.length) yield `${lines.map(line => hider.line(line, known)).join('\n')}\n`
       for (const line of lines) parse(line).forEach(ending.take)
     }
+    rest += text.end()
+    const last = [hider.rest(home.secrets()), rest && hider.line(rest, home.secrets())].filter(Boolean).join('\n')
+    if (last) yield last
     const { outcome } = ending
     if (outcome) onEnded(agent, outcome.type === 'failed' ? outcome.error : null)
   }

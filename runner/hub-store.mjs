@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { writePrivate } from './home.mjs'
+import { secretsOf } from './source.mjs'
 
 export const FORMS = ['anthropic', 'responses']
 const SEEN_MS = 30_000
@@ -48,6 +49,8 @@ function lastGood(file, key, known, log) {
     return good
   }
 }
+
+export const hubSecrets = home => hubStore(home).accounts().flatMap(account => secretsOf(account ?? {}))
 
 export function hubStore(home) {
   const folder = join(home.home, 'hub')
@@ -101,11 +104,14 @@ export function hubStore(home) {
       }
     },
     live,
-    setLive: ({ pid, started, address }) => write('live.json', { pid, started, address }),
+    setLive: ({ pid, started, start, address, stuck, before }) => write('live.json', { pid, started, start, address, stuck, before: before?.map(one => ({ pid: one.pid, started: one.started, start: one.start, stuck: one.stuck })) }),
     clearLive: () => live()?.pid === process.pid && rmSync(path('live.json'), { force: true }),
-    leftBehind: () => [live()].filter(Boolean),
+    leftBehind() {
+      const now = live()
+      return now ? [now, ...(now.before ?? [])] : []
+    },
     loop,
-    setLoop: ({ pid, started }) => write('background.json', { pid, started }),
+    setLoop: ({ pid, started, start }) => write('background.json', { pid, started, start }),
     clearLoop: () => loop()?.pid === process.pid && rmSync(path('background.json'), { force: true }),
     seen,
     keepSeen({ callers, everyMs = SEEN_MS, log }) {

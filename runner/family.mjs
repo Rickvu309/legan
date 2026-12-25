@@ -50,6 +50,12 @@ export function startOf(pid) {
   return spawnSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000, env: ENV }).stdout?.trim() || null
 }
 
+export function startOfLiving(pid) {
+  if (!LINUX) return startOf(pid) ?? undefined
+  const one = linuxProcess(pid)
+  return one && !one.dead ? one.start : null
+}
+
 export function bootOf() {
   if (LINUX) return boot || null
   return spawnSync('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { encoding: 'utf8', timeout: 2000, env: ENV }).stdout?.trim() || null

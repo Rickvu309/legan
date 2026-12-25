@@ -1,8 +1,7 @@
 import type { BotEntry, BotFact } from '../../../../shared/index.ts'
 import { confirmDialog, toast } from '../../design-system/index.ts'
-import type { ConversationStore, Source } from './conversation.ts'
-
-const gone = (error: unknown): boolean => (error as { status?: number }).status === 404
+import { isGone, type ConversationStore, type Source } from './conversation.ts'
+import { dateOf, localDay } from './words.ts'
 
 const COPIES = 'Copies in Telegram or a mailbox stay too.'
 
@@ -13,12 +12,50 @@ export const removeMessage = ({ id, author, itemId }: Pick<BotEntry, 'id' | 'aut
   danger: true,
   onConfirm: async () => {
     const deleted = await source.remove(id).catch(error => {
-      if (gone(error)) return []
+      if (isGone(error)) return []
       throw error
     })
     store.forget([id, ...deleted])
   },
 })
+
+const isChanged = (error: unknown): boolean => (error as { code?: string } | null)?.code === 'day_changed'
+
+export async function removeDay(at: string, source: Pick<Source, 'day' | 'removeDay'>, store: Pick<ConversationStore, 'refresh'>, now: Date = new Date()): Promise<boolean> {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const name = dateOf(at, now)
+  for (let changed = false; ;) {
+    const shown = await source.day(localDay(at), zone).catch(() => null)
+    if (!shown) {
+      toast('Couldn’t load this day', { tone: 'error' })
+      return false
+    }
+    if (!shown.messages) {
+      toast('Nothing to delete on this day')
+      await store.refresh()
+      return false
+    }
+    const again = changed
+    changed = false
+    const sure = await confirmDialog({
+      title: `Delete ${name}?`,
+      body: `${again ? 'This day has changed, so nothing was deleted. ' : ''}You can’t recover these messages. ${shown.said}`,
+      confirm: 'Delete day',
+      danger: true,
+      onConfirm: async () => {
+        await source.removeDay(shown).catch(error => {
+          if (!isChanged(error)) throw error
+          changed = true
+        })
+        if (!changed) await store.refresh()
+      },
+    })
+    if (!sure) return false
+    if (changed) continue
+    toast('Day deleted')
+    return true
+  }
+}
 
 export const removeFact = ({ id, text }: BotFact, source: Pick<Source, 'forgetFact'>, done: () => void): Promise<boolean> => confirmDialog({
   title: 'Delete what I remember?',
@@ -26,7 +63,7 @@ export const removeFact = ({ id, text }: BotFact, source: Pick<Source, 'forgetFa
   confirm: 'Delete',
   danger: true,
   onConfirm: async () => {
-    await source.forgetFact(id).catch(error => { if (!gone(error)) throw error })
+    await source.forgetFact(id).catch(error => { if (!isGone(error)) throw error })
     done()
   },
 })

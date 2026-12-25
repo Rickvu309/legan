@@ -3,7 +3,7 @@ import { pastedInto, readTool, stopped, valueOf, type ToolDraft } from './office
 
 type Drafts = AppState['issueDrafts']
 export type Draft = Omit<Drafts[string], 'tool'> & { tool?: ToolDraft | null }
-type Opened = Partial<Omit<Draft, 'tool' | 'outside'>> & { team: string; outside?: boolean | undefined }
+type Opened = Partial<Omit<Draft, 'tool' | 'outside' | 'importedPrivate'>> & { team: string; outside?: boolean | undefined; importedPrivate?: boolean | undefined }
 
 const freeSlot = (drafts: Drafts, team: string): string => {
   for (let n = 1; ; n++) {
@@ -17,7 +17,7 @@ export function startForm(drafts: Drafts | undefined, opts: Opened, chosen: obje
   const blank: Draft = {
     team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
     project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: opts.title || '', description: opts.description || '',
-    delegate: false, links: [], subs: [], ...(opts.outside && { outside: true }),
+    delegate: false, links: [], subs: [], ...(opts.outside && { outside: true }), ...(opts.importedPrivate && { importedPrivate: true }),
   }
   const slot = (blank.title || blank.description ? freeSlot : savedSlot)(drafts ?? {}, opts.team)
   const saved = drafts?.[slot]

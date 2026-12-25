@@ -1,5 +1,5 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
-import type { RunChoice, SourceRoutes } from './router.ts'
+import type { RunChoice, SourceRoutes, WorkKind } from './router.ts'
 import type { ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
@@ -144,6 +144,7 @@ export type SessionRun = {
   unchecked?: true
   continued?: true
   startedFrom?: string
+  read?: RunRead
   tokens?: unknown
 }
 
@@ -173,6 +174,20 @@ export type AgentSession = {
   archivedAt?: string | null
 }
 
+export type NotReadHere = 'no_computer' | 'signed_out' | 'offline' | 'paused' | 'computer_not_ready' | 'elsewhere'
+
+export type RunRead = { repository: string; commit?: string; leftOut?: number; reason?: NotReadHere | 'old_runner' | 'too_large' | 'not_ready' | 'failed'; computer?: string }
+
+export type TokenCounts = { fresh: number; cached: number; written: number; output: number }
+
+export type JobTokens = TokenCounts & { model: string }
+
+export type TokenWeek = {
+  from: string
+  first: string | null
+  rows: (TokenCounts & { day: string; machine: string; agent: AgentId; kind: WorkKind; source: string | null; label: string | null; model: string | null; notCounted: number })[]
+}
+
 export type AgentRun = {
   id: string
   session: string
@@ -200,6 +215,7 @@ export type AgentRun = {
   reason: string | null
   files: RunFile[]
   costUsd: number | null
+  tokens?: JobTokens[]
   durationMs: number | null
   agentDurationMs: number | null
   events: number
@@ -211,7 +227,8 @@ export type AgentRun = {
   saving: boolean
   notKept: boolean
   unchecked?: boolean
-  work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'>
+  work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'> & { repository?: string }
+  read?: RunRead
 }
 
 export type LocalAgentCheck = {
@@ -219,6 +236,7 @@ export type LocalAgentCheck = {
   state: string
   model?: string | null
   models?: string[]
+  only?: string | null
 }
 
 export type ThisComputer = {

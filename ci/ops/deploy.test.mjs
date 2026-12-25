@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { isGuarded, walkNpm } from '../../app/scripts/npm-walk.mjs'
 import { run } from './deploy.mjs'
-import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
+import { collect, fakeTools, listed, makeRepo, startPlatform } from './release/harness.mjs'
 
-const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami' && c.args[0] !== 'deployment') || (c.name === 'bun' && c.args[0] !== '--version') || c.name === 'npm' || (c.name === 'npx' && c.args.at(-1) !== 'whoami')
+const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami' && c.args[0] !== 'deployment') || (c.name === 'bun' && c.args[0] !== '--version') || c.name === 'npm' || (c.name === 'npx' && c.args.at(-1) !== 'whoami' && !c.args.includes('auth'))
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
 const settleClock = () => {
   let at = 0
@@ -18,12 +18,12 @@ async function setup(t, { tools = {}, platform: platformOptions = {} } = {}) {
   const repo = makeRepo({ backendOrigin: platform.backend })
   platform.state.site = { commit: repo.first, dirty: false }
   platform.state.backend = repo.first
-  const fakes = fakeTools(platform, tools)
+  const fakes = fakeTools(platform, { token: 'stand-in-token', ...tools })
   t.after(async () => { await platform.close(); repo.remove(); fakes.remove() })
   const deploy = async (...args) => {
     repo.git('pull', '--quiet', '--ff-only', 'origin', 'main')
     const out = collect(repo.work, fakes.env)
-    const code = await run(['--site-url', platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW, settleClock })
+    const code = await run(['--site-url', platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW, settleClock, cloudflare: platform.cloudflare })
     return { code, text: out.text() }
   }
   return { platform, repo, fakes, deploy }
@@ -37,13 +37,13 @@ test('a dry run prints the plan, Worker first when the runner changed, and chang
   assert.match(text, /^Plan: site, then backend \(the runner changed, so the Worker goes first\)\.$/m)
   const plan = text.split('\n').filter(line => /^ {2}(site|backend|smoke)/.test(line)).map(line => line.trim().split(/\s+/).slice(0, 3).join(' '))
   assert.deepEqual(plan, [
-    'site bun install', 'site bun install', 'site bun run', 'site wait until', 'site wait until',
+    'site bun install', 'site bun install', 'site bun install', 'site bun run', 'site wait until', 'site wait until',
     'backend railway variable', 'backend railway up', 'backend wait until',
     'smoke node ci/smoke.mjs',
   ])
   assert.match(text, /^Dry run: nothing was changed\.$/m)
   assert.deepEqual(fakes.calls().filter(MUTATING), [])
-  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.at(-1)}`).sort(), ['bun --version', 'gh headSha,status,conclusion', 'gh status,conclusion', 'npx whoami', 'railway --json', 'railway whoami'])
+  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.at(-1)}`).sort(), ['bun --version', 'gh headSha,status,conclusion', 'gh status,conclusion', 'npx --json', 'npx whoami', 'railway --json', 'railway whoami'])
   assert.deepEqual(platform.state.controls, [])
   assert.deepEqual(platform.state.writes, [])
   assert.equal(platform.state.backend, repo.first)
@@ -58,11 +58,12 @@ test('a deploy puts both parts live in order, smoke-checks both commits, and a s
   assert.deepEqual(fakes.calls().filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
     `railway variable set LEGAN_VERSION=${sha} --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --skip-deploys`,
     `railway up server --path-as-root --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --detach --message ${sha}`,
-    'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun run --cwd site deploy',
+    'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun install --frozen-lockfile --cwd server', 'bun run --cwd site deploy',
   ])
   assert.match(text, new RegExp(`^ok {6}the backend answers ${sha.slice(0, 7)} after \\d+s$`, 'm'))
-  assert.match(text, new RegExp(`^ok {6}the site settled on ${sha.slice(0, 7)} after \\d+s: 3 answers in a row over \\d+s, 2 new hashed files answered 200 each time; first new answer after \\d+s; saw 0 old answers, 0 after the first new one, 0 missing file answers$`, 'm'))
-  assert.deepEqual([...new Set(platform.state.fileRequests)].sort(), [`/assets/app/App-${sha.slice(0, 8)}.js`, `/assets/app/App-${sha.slice(8, 16)}.css`].sort())
+  assert.match(text, new RegExp(`^ok {6}the site settled on ${sha.slice(0, 7)} after \\d+s: 3 answers in a row over \\d+s, 1 of them from 1 new hashed file; first new answer after \\d+s; saw 0 old answers, 0 after the first new one, 0 missing file answers$`, 'm'))
+  assert.equal(platform.state.fileRequests.length, 1)
+  assert.ok([`/assets/app/App-${sha.slice(0, 8)}.js`, `/assets/app/App-${sha.slice(8, 16)}.css`].includes(platform.state.fileRequests[0]), 'the file is one only the new release has')
   assert.match(text, /^All 8 checks passed\.$/m)
   assert.match(text, new RegExp(`^Deployed backend and site at ${sha.slice(0, 7)}\\.$`, 'm'))
   assert.deepEqual(platform.state.site, { commit: sha, dirty: false })
@@ -106,7 +107,7 @@ test('only the part with changes is deployed, and the smoke check uses the commi
   const sha = repo.commit({ 'server/src/main.ts': 'export const s = 3\n' })
   const { code, text } = await deploy()
   assert.equal(code, 0, text)
-  assert.equal(fakes.calls().some(c => c.name === 'bun' || c.name === 'npm' || c.name === 'npx'), false)
+  assert.equal(fakes.calls().some(c => c.name === 'bun' || c.name === 'npm' || (c.name === 'npx' && !c.args.includes('auth'))), false)
   assert.equal(platform.state.backend, sha)
   assert.deepEqual(platform.state.site, { commit: repo.first, dirty: false })
   assert.match(text, /^All 8 checks passed\.$/m)
@@ -117,7 +118,7 @@ test('--site and --backend limit what is deployed', async t => {
   repo.commit({ 'app/src/App.jsx': 'export const a = 4\n', 'server/src/main.ts': 'export const s = 4\n' })
   const { code, text } = await deploy('--site')
   assert.equal(code, 0, text)
-  assert.deepEqual(fakes.calls().filter(MUTATING).map(c => c.name), ['bun', 'bun', 'bun'])
+  assert.deepEqual(fakes.calls().filter(MUTATING).map(c => c.name), ['bun', 'bun', 'bun', 'bun'])
   assert.match(text, /^Deployed site at/m)
 })
 
@@ -210,7 +211,7 @@ async function greenBehindTip(t, { green: greenState = 'success' } = {}) {
   const at = async (sha, ...args) => {
     world.repo.git('switch', '--quiet', '--detach', sha)
     const out = collect(world.repo.work, world.fakes.env)
-    const code = await run(['--site-url', world.platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW, settleClock })
+    const code = await run(['--site-url', world.platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW, settleClock, cloudflare: world.platform.cloudflare })
     return { code, text: out.text() }
   }
   return { ...world, green, tip, at }
@@ -343,10 +344,117 @@ test('a site that keeps answering the old commit now and then fails the deploy w
   const sha = repo.commit({ 'app/src/App.jsx': 'export const a = 50\n' })
   const { code, text } = await deploy('--wait', '0.5', '--settle-gap', '0.05')
   assert.equal(code, 1, text)
-  assert.match(text, new RegExp(`^failed {2}the site did not settle on ${sha.slice(0, 7)} within 1s: longest run 1 of 3 answers$`, 'm'))
+  assert.match(text, new RegExp(`^failed {2}the site did not settle on ${sha.slice(0, 7)} within 1s: longest run 2 of 3 answers$`, 'm'))
   assert.match(text, new RegExp(`^ {2}old answers {5}${repo.first.slice(0, 7)} x\\d+, \\d+ after the first new one at 0s$`, 'm'))
   assert.match(text, /^Deploy failed at the site\./m)
   assert.doesNotMatch(text, /checks (passed|failed)/)
+})
+
+async function twoApps(t, options) {
+  const world = await setup(t, options)
+  const { platform, repo } = world
+  const first = repo.commit(listed(platform, { open: ['task', 'factory'], before: false }))
+  Object.assign(platform.state, { site: { commit: first, dirty: false }, backend: first, move: 'split', runner: '0.2.2' })
+  const sha = repo.commit({ 'app/src/App.jsx': 'export const a = 60\n', 'server/src/main.ts': 'export const s = 60\n' })
+  return { ...world, sha }
+}
+
+test('a whole deploy with three addresses sends under 75 requests, says how many, and counts what the carry sent', async t => {
+  const { platform, deploy } = await twoApps(t)
+  const { code, text } = await deploy('--settle-answers', '6')
+  assert.equal(code, 0, text)
+  assert.ok(platform.state.asked < 75, `${platform.state.asked} requests`)
+  const [, all] = text.match(/^sent {4}(\d+) requests to public addresses: 127\.0\.0\.1:\d+ \d+, 127\.0\.0\.1:\d+ \d+, 127\.0\.0\.1:\d+ \d+$/m)
+  assert.equal(Number(all), platform.state.asked + 1, 'the request the carry sent is counted too')
+  assert.match(text, /^All 12 checks passed\.$/m)
+  assert.match(text, /^kept {4}0 files, 0\.0 MB, in .*legan-releases for the next deploy$/m)
+})
+
+test('LEGAN_RELEASES moves the folder with the kept files, and the help names it', async t => {
+  const { platform, repo, fakes, deploy } = await setup(t)
+  repo.commit({ 'app/src/App.jsx': 'export const a = 66\n' })
+  platform.state.used = 99_500
+  fakes.env.LEGAN_RELEASES = join(fakes.env.HOME, 'big-disk')
+  const { code, text } = await deploy('--past-budget')
+  assert.equal(code, 0, text)
+  assert.match(text, /^kept {4}.* in .*big-disk for the next deploy$/m)
+  assert.ok(existsSync(join(fakes.env.HOME, 'big-disk/past-budget.jsonl')))
+  assert.equal(existsSync(join(fakes.env.HOME, 'legan-releases')), false)
+  assert.match((await deploy('--nonsense')).text, /^LEGAN_RELEASES names the folder/m)
+})
+
+test('the daily limit stops a deploy at once, wherever it is reached, in one line and with nothing asked again', async t => {
+  for (const [name, limitAfter, at] of [
+    ['before anything changed', 0, null], ['while the backend is checked', 10, 'backend'], ['while the site settles', 25, 'site'], ['in the smoke check', 50, null],
+  ]) await t.test(name, async t => {
+    const { platform, fakes, deploy } = await twoApps(t)
+    platform.state.limitAfter = limitAfter
+    const { code, text } = await deploy('--settle-answers', '6')
+    assert.equal(code, 1, text)
+    assert.equal(text.match(/Error 1027/g).length, 1, text)
+    assert.match(text, /^stopped 127\.0\.0\.1:\d+ answered 429 with Cloudflare's Error 1027: the daily limit of 100,000 requests is used up\. Nothing is asked again\. It starts over at 00:00 UTC/m)
+    if (at) assert.match(text, new RegExp(`The deploy stopped at the ${at}`))
+    if (!limitAfter) assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    assert.ok(platform.state.asked - limitAfter <= 24, `${platform.state.asked - limitAfter} answers were refused: only those already under way`)
+  })
+})
+
+test('a carry that stops fails the deploy before the upload and says why, and the daily limit there ends it without another request', async t => {
+  await t.test('an answer 503', async t => {
+    const { platform, repo, deploy } = await setup(t, { tools: { carryStops: '503' } })
+    repo.commit({ 'app/src/App.jsx': 'export const a = 61\n' })
+    const { code, text } = await deploy()
+    assert.equal(code, 1)
+    assert.match(text, /^failed {2}Not carried from .*: \/version\.json answered 503\. Nothing was uploaded$/m)
+    assert.equal(platform.state.site.commit, repo.first)
+  })
+  await t.test('the daily limit', async t => {
+    const { platform, repo, deploy } = await setup(t, { tools: { carryStops: "429, Cloudflare's Error 1027: the daily limit is used up" } })
+    repo.commit({ 'app/src/App.jsx': 'export const a = 62\n' })
+    const { code, text } = await deploy()
+    assert.equal(code, 1)
+    assert.match(text, /^stopped .*Error 1027.*The deploy stopped at the site/m)
+    assert.equal(platform.state.asked, 2, 'the look before the deploy, and nothing after the carry stopped')
+  })
+})
+
+test("a deploy refuses when the day's count leaves too little for it and its way back, and prints no token", async t => {
+  const { platform, repo, fakes, deploy } = await setup(t)
+  const sha = repo.commit({ 'app/src/App.jsx': 'export const a = 63\n' })
+  platform.state.used = 99_500
+  const log = join(fakes.env.HOME, 'legan-releases/past-budget.jsonl')
+  const refused = await deploy()
+  assert.equal(refused.code, 1)
+  assert.match(refused.text, /^requests {5}99,500 of 100,000 used today, 200 of them by other projects; a deploy with its way back can need 1,000$/m)
+  assert.match(refused.text, /^refuse {2}Cloudflare counts 99,500 requests today, 200 of them by other projects of the account, and a deploy with its way back can need 1,000: together more than the 100,000 a day\..* pass --past-budget, which is logged$/m)
+  assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  assert.deepEqual(platform.state.counted, [{ account: 'one', day: '2026-12-18' }])
+  assert.equal((await deploy('--dry-run', '--past-budget')).code, 0)
+  assert.equal(existsSync(log), false, 'a dry run spends nothing and logs nothing')
+  const anyway = await deploy('--past-budget')
+  assert.equal(anyway.code, 0, anyway.text)
+  assert.equal(platform.state.site.commit, sha)
+  assert.match(anyway.text, /^note {4}this goes on past the day's budget because of --past-budget, logged in /m)
+  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)), [{ at: '2026-12-18T12:00:00.000Z', commit: sha, used: 99_500, others: 200, need: 1000 }])
+  for (const { text } of [refused, anyway]) assert.doesNotMatch(text, /stand-in-token/)
+})
+
+test("a deploy goes on when the day's count leaves exactly what it can need", async t => {
+  const { platform, repo, deploy } = await setup(t)
+  repo.commit({ 'app/src/App.jsx': 'export const a = 65\n' })
+  platform.state.used = 99_000
+  assert.equal((await deploy('--dry-run')).code, 0)
+  platform.state.used = 99_001
+  assert.equal((await deploy('--dry-run')).code, 1)
+})
+
+test('a count that cannot be read is said and does not stop a deploy', async t => {
+  const { platform, repo, deploy } = await setup(t)
+  repo.commit({ 'app/src/App.jsx': 'export const a = 64\n' })
+  platform.state.used = null
+  const { code, text } = await deploy('--dry-run')
+  assert.equal(code, 0, text)
+  assert.match(text, /^requests {5}the day's count is unknown, so this goes on without it: Cloudflare's analytics did not answer$/m)
 })
 
 test('every guarded entry point a deploy plans starts under the guard with the reason the release states, and waits for a slot', async t => {
@@ -377,4 +485,45 @@ test('every guarded entry point a deploy plans starts under the guard with the r
   assert.equal(rollbackBuild.status, 0, rollbackBuild.output)
   assert.ok(rollbackBuild.steps.some(step => step.args?.[0] === 'scripts/build.mjs'), 'the rollback ended well without building the site')
   assert.deepEqual(rollbackBuild.guarded, [])
+})
+
+test('the site deploy installs app, site and server before the upload, and a failed server install stops before it', async t => {
+  const { repo, fakes, deploy } = await setup(t, { tools: { serverInstallFails: true } })
+  repo.commit({ 'app/src/App.jsx': 'export const a = 40\n' })
+  const { code, text } = await deploy()
+  assert.equal(code, 1, text)
+  const bun = fakes.calls().filter(c => c.name === 'bun' && c.args[0] !== '--version')
+  assert.deepEqual(bun.map(c => c.args.join(' ')), [
+    'install --frozen-lockfile --cwd app',
+    'install --frozen-lockfile --cwd site',
+    'install --frozen-lockfile --cwd server',
+  ])
+  assert.match(text, /^failed {2}bun install exited 1, its output is in .*server-install\.log$/m)
+  assert.match(text, /^Deploy failed at the site\./m)
+})
+
+test('the folders ci installs for the site job are the ones the deploy installs for the site', () => {
+  const root = resolve(import.meta.dirname, '../..')
+  const deployMjs = readFileSync(join(root, 'ci/ops/deploy.mjs'), 'utf8')
+  const siteBlock = deployMjs.slice(deployMjs.indexOf('site: async () =>'))
+  const deployFolders = [...siteBlock.matchAll(/step\('[\w-]+-install', 'bun', \['install'[^\]]*'--cwd', '(\w+)'/g)].map(m => m[1])
+
+  const action = readFileSync(join(root, '.github/actions/setup-app/action.yml'), 'utf8')
+  const setupFolders = scope => action.split(/\n {4}- /).flatMap(stepText => {
+    const cwd = stepText.match(/bun install --frozen-lockfile --cwd (\w+)/)
+    if (!cwd) return []
+    const guard = stepText.match(/\bif:\s*(.+)/)
+    if (!guard) return [cwd[1]]
+    return [...guard[1].matchAll(/'([\w-]+)'/g)].map(m => m[1]).includes(scope) ? [cwd[1]] : []
+  })
+
+  const ciYml = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
+  const rest = ciYml.slice(ciYml.indexOf('\n  site:\n') + 1)
+  const next = rest.search(/\n {2}[\w-]+:\n/)
+  const siteJob = next === -1 ? rest : rest.slice(0, next)
+  const scope = siteJob.match(/cache-scope:\s*([\w-]+)/)[1]
+  const explicit = [...siteJob.matchAll(/bun install --frozen-lockfile --cwd (\w+)/g)].map(m => m[1])
+  const ciFolders = [...new Set([...setupFolders(scope), ...explicit])]
+
+  assert.deepEqual([...new Set(deployFolders)].sort(), ciFolders.sort())
 })

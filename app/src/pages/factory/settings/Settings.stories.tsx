@@ -172,6 +172,23 @@ export const General: Story = {
   },
 }
 
+export const RepositoryForChats: Story = {
+  ...page(GENERAL, { setup: fill }),
+  name: 'The repository that chats read is chosen, and Undo takes it back',
+  play: async ({ canvasElement }) => {
+    const key = getState().computers!.flatMap(one => one.repos ?? [])[0]!.key
+    const pick = await main(canvasElement).findByRole('button', { name: /^Read in chats/ })
+    await expect(pick).toHaveTextContent('No repository')
+    await userEvent.click(pick)
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: key.replace('github.com/', '') }))
+    await waitFor(() => expect(project()?.repository).toBe(key))
+    await waitFor(() => expect(main(canvasElement).getByRole('button', { name: /^Read in chats/ })).toHaveTextContent(key.replace('github.com/', '')))
+    await waitFor(() => expect(screen.getByText('Chats read this repository')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(project()?.repository).toBe(null))
+  },
+}
+
 export const GeneralDark: Story = { ...page(GENERAL, { setup: fill }), globals: { theme: 'dark' } }
 
 export const Labels: Story = {

@@ -82,7 +82,7 @@ let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   const { lines = [], stderr = '', wait = false } = JSON.parse(prompt)
   console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' }))
-  for (const line of lines) console.log(JSON.stringify(line))
+  process.stdout.write(lines.map(line => JSON.stringify(line) + '\\n').join(''))
   process.stderr.write(stderr)
   if (wait) setInterval(() => {}, 1000)
   else process.exitCode = stderr ? 1 : 0
@@ -148,6 +148,21 @@ test('a check’s log is hidden the same way as its full output', UNIX, async t 
   const pairs = [...CUTS.map(halves), thirds]
   const script = `(async () => { for (const pieces of ${JSON.stringify(pairs)}) { for (const piece of pieces) { process.stdout.write(piece); await new Promise(ok => setTimeout(ok, 3)) } console.log() } })()`
   assert.equal(await logged(t, script), `${redact(FULL, ['take it'])}\n`.repeat(pairs.length))
+})
+
+test('a key is hidden in every form of a check’s log', UNIX, async t => {
+  const said = ['\\n', '\\t', '\x1b[32m'].map(before => `{"text":"see${before}${KEY}"}`)
+  assert.equal(await logged(t, `process.stdout.write(${JSON.stringify(said.join('\n'))})`), said.join('\n').replaceAll(KEY, MARK))
+})
+
+test('a key is hidden in every form of a file that an agent writes', () => {
+  const content = JSON.stringify({ deep: JSON.stringify({ text: `one\n${KEY}\t${KEY}` }) })
+  const written = JSON.stringify(content).slice(1, -1)
+  for (let at = 0; at <= written.length; at++) {
+    const parse = createStreamParser({ cwd: '/srv/task', streams: STREAMS })
+    const events = closed(fileBlock(0, [written.slice(0, at), `${written.slice(at)}"}`]), 0).flatMap(line => parse(JSON.stringify(line)))
+    assert.deepEqual(joined(events), [content.replaceAll(KEY, MARK)], `cut at ${at}`)
+  }
 })
 
 test('a long log of a check is hidden', UNIX, async t => {

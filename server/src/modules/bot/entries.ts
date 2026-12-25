@@ -9,18 +9,18 @@ export type Origin = 'own' | 'outside' | 'legan'
 
 export type EntryFile = { name: string; fileId?: string }
 
-export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; given?: string[] }
+export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[]; undo?: true }
 
 export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 
-export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[]; given?: string[] }
+export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[] }
 
 type Said =
   | { kind: 'message'; text: string | null; content: Words }
   | { kind: 'card'; subkind: 'mail'; content: MailCard }
-  | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory' } }
+  | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory'; retry?: string; about?: { issues: readonly string[]; documents: readonly string[] } } }
   | { kind: 'question'; text: string; reason: string; content: Asked; expiresAt: Date }
 
 type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null }
@@ -68,6 +68,8 @@ export const UNKNOWN_PLACE = 'That place in the conversation is not known.'
 
 const CURSOR = /^(\d{1,15})-(\d{1,18})$/
 
+const shownIn = ({ behind: _behind, given: _given, ...content }: Record<string, unknown>): Record<string, unknown> => content
+
 export const entryOf = (row: EntryRow): Entry => ({
   id: row.id,
   seq: Number(row.seq),
@@ -78,7 +80,7 @@ export const entryOf = (row: EntryRow): Entry => ({
   channel: row.channel,
   itemId: row.item_id,
   text: row.text,
-  content: row.content,
+  content: shownIn(row.content),
   reason: row.reason,
   heldBack: row.held_back,
   belongsTo: row.belongs_to,
@@ -158,8 +160,16 @@ export async function byRef(db: Queryable, accountId: AccountId, refs: readonly 
   return rows[0] ?? null
 }
 
+export const idOf = async (tx: Queryable, accountId: AccountId, key: string): Promise<string | null> =>
+  (await tx.query<{ id: string }>('select id from bot_entries where account_id = $1 and key = $2', [accountId, key])).rows[0]?.id ?? null
+
+const TO_UNKNOWN = 'toUnknown'
+
+export const repliedTo = (entry: string, to: string): string => `coalesce(${to}, case when ${entry}.content ? '${TO_UNKNOWN}' then 'unknown' end)`
+
 export async function record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string> {
   const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
+  const content = { ...('content' in entry && entry.content), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
   const made = await tx.query<{ id: string }>(
     `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18)
@@ -175,7 +185,7 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
       entry.channel,
       entry.itemId ?? null,
       'text' in entry ? entry.text : null,
-      JSON.stringify('content' in entry ? entry.content : {}),
+      JSON.stringify(content),
       'reason' in entry ? entry.reason : null,
       entry.heldBack ?? null,
       belongsTo,
@@ -185,9 +195,9 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
       entry.ownOnly ?? null,
     ],
   )
-  const row = made.rows[0] ?? (await tx.query<{ id: string }>('select id from bot_entries where account_id = $1 and key = $2', [accountId, entry.key])).rows[0]
-  if (!row) throw new Error(`The entry ${entry.key} vanished while it was being written.`)
-  return row.id
+  const id = made.rows[0]?.id ?? await idOf(tx, accountId, entry.key)
+  if (!id) throw new Error(`The entry ${entry.key} vanished while it was being written.`)
+  return id
 }
 
 export async function join(tx: Queryable, accountId: AccountId, key: string, more: { text: string | null; files: EntryFile[]; refs: string[]; origin: 'own' | 'outside'; at: Date }): Promise<void> {
@@ -220,17 +230,18 @@ export async function card(tx: Queryable, accountId: AccountId, entry: NewCard):
   return row
 }
 
-export async function isOpen(db: Queryable, accountId: AccountId, keys: readonly string[]): Promise<boolean> {
-  const { rowCount } = await db.query(
-    `select 1 from bot_entries e where e.account_id = $1 and e.key = any($2) and (
+export async function openAmong(db: Queryable, accountId: AccountId, keys: readonly string[]): Promise<ReadonlySet<string>> {
+  if (!keys.length) return new Set()
+  const { rows } = await db.query<{ key: string }>(
+    `select e.key from bot_entries e where e.account_id = $1 and e.key = any($2) and (
        exists (select 1 from bot_turns t where t.account_id = $1 and t.state in ('waiting', 'running') and (e.id = any(t.carried) or exists (select 1 from bot_turn_entries m where m.turn_id = t.id and m.entry_id = e.id)))
-       or exists (select 1 from bot_step_entries b join bot_steps s on s.id = b.step_id where b.entry_id = e.id and s.state in ('proposed', 'asked'))) limit 1`,
+       or exists (select 1 from bot_step_entries b join bot_steps s on s.id = b.step_id where b.entry_id = e.id and s.state in ('proposed', 'asked')))`,
     [accountId, keys],
   )
-  return rowCount > 0
+  return new Set(rows.map(row => row.key))
 }
 
-export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void> {
+export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void> {
   await tx.query('update bot_entries set item_id = $3 where account_id = $1 and key = any($2)', [accountId, keys, itemId])
 }
 
@@ -255,6 +266,16 @@ export async function hold(tx: Tx, accountId: AccountId, key: string): Promise<b
 
 export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void> {
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
+}
+
+export async function withoutFiles(tx: Queryable, accountId: AccountId, key: string, at: Date, but: readonly string[] = []): Promise<void> {
+  await tx.query(
+    `update bot_entries e set content = jsonb_set(content, '{files}', stay.files), version = version + 1, changed_at = $3
+     from (select id, coalesce((select jsonb_agg(file order by n) from jsonb_array_elements(content->'files') with ordinality of(file, n) where file->>'fileId' = any($4)), '[]') as files
+       from bot_entries where account_id = $1 and key = $2) stay
+     where e.id = stay.id and e.content->'files' <> stay.files`,
+    [accountId, key, at, but],
+  )
 }
 
 export async function keepInApp(tx: Queryable, accountId: AccountId, key: string, at: Date): Promise<void> {

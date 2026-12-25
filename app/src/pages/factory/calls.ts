@@ -1,5 +1,5 @@
 import type {
-  Blueprint, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
+  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
 } from '../../../../shared/index.ts'
 import type { Choice } from './target/target.ts'
 import type { api } from '../../lib/remote/index.ts'
@@ -17,6 +17,7 @@ export type ReviewRequest = WithRequestId & {
   decision: WorkReview['decision']
   acceptUnproved: boolean
   changesShown: boolean
+  checkedAt?: string | null
   note: string
   criteria: CriterionVerdict[]
   change?: Pick<SpecProposal, 'kind' | 'of' | 'title' | 'body' | 'criteria' | 'why'>
@@ -44,7 +45,8 @@ export const createCalls = (request: Request) => ({
   linkWorkOrder: async (id: string, input: WithRequestId & { parent?: string | null, blockedBy?: readonly string[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/links`, { json: kept(input) })).workOrder,
   createTestCase: async (input: WithRequestId) => (await request<{ testCase: TestCase }>('POST', '/factory/test-cases', { json: kept(input) })).testCase,
   createTestRun: async (input: WithRequestId) => (await request<{ testRun: TestRun }>('POST', '/factory/test-runs', { json: kept(input) })).testRun,
-  fixTestResult: async (id: string, input: WithRequestId & { repository?: string | null, workOrder?: string }) => request<{ workOrder: WorkOrder; testResult: TestResult }>('POST', `/factory/test-results/${at(id)}/fix`, { json: kept(input) }),
+  recordTestResult: async (result: TestResult) => (await request<{ testResult: TestResult }>('POST', '/factory/test-results', { json: result })).testResult,
+  fixTestResult: async (id: string, input: WithRequestId & { repository?: string | null, workOrder?: string, steps?: boolean }) => request<{ workOrder: WorkOrder; testResult: TestResult }>('POST', `/factory/test-results/${at(id)}/fix`, { json: kept(input) }),
   createFeedback: async (input: WithRequestId) => (await request<{ feedback: Feedback }>('POST', '/factory/feedback', { json: kept(input) })).feedback,
   addManyFeedback: async (input: WithRequestId) => (await request<{ feedback: { id: string; key: string }[] }>('POST', '/factory/feedback/many', { json: kept(input) })).feedback,
   workFromFeedback: async (input: FeedbackWork) => {
@@ -65,7 +67,9 @@ export const createCalls = (request: Request) => ({
   usualTarget: async (repository: string | null, sessionId: string | null = null): Promise<Choice | null> => {
     const { chosen, refused } = await request<SourceAnswer>('POST', '/runs/resolve', { json: { kind: 'build', repository, sessionId } })
     const at = chosen ?? refused
-    return at && { machine: at.machine, account: at.account, model: chosen?.model ?? null }
+    return at && { machine: at.machine, account: at.account, model: chosen?.model ?? null, ...(chosen?.hubBecause && { hubBecause: chosen.hubBecause }) }
   },
+  tryChecks: async (input: WithRequestId & { machine: string; repository: string }) => (await request<{ tried: CheckTry }>('POST', '/factory/checks', { json: kept(input) })).tried,
+  checkAttempt: async (id: string, input: WithRequestId & { install: string | null }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/checks`, { json: kept(input) })).attempt,
   targets: (repository: string | null, options?: ReadOptions) => request<WorkTargets>('GET', `/machines/targets${repository ? `?repository=${encodeURIComponent(repository)}` : ''}`, options),
 })

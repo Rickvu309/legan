@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import {
   INERT, MAX_SHARDS, PRODUCT_ALIASES, RUNS_EVERY_STORY, PER_SHARD, STORY_GLOBS, buildGraph, estimate, globRegExp, plan, scan, sameIds, selectStories, shardsFor, storyIds,
 } from './stories.mjs'
+import { A11Y_LEFT_OUT, A11Y_WIDTH, A11Y_WIDTHS, FACTORY_PARTS, readsA11y } from '../app/scripts/a11y-width.mjs'
 
 const repo = resolve(import.meta.dirname, '..')
 
@@ -253,13 +254,74 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
   assert.equal(shardsFor('stories', 10_000), MAX_SHARDS.stories)
   assert.equal(shardsFor('parity', 10_000), MAX_SHARDS.parity)
   withTree({}, root => {
-    assert.deepEqual(estimate(root, ['app/src/design-system/Button.stories.tsx'], false), { stories: 3, a11y: 1, parity: 0 })
+    assert.deepEqual(estimate(root, ['app/src/design-system/Button.stories.tsx'], false, 'playground'), { stories: 3, a11y: 1, parity: 0 })
     assert.deepEqual(estimate(root, ['app/src/pages/Page.stories.tsx'], false), { stories: 3, a11y: 2, parity: 2 })
     assert.deepEqual(plan({ all: true }, root), MAX_SHARDS)
     assert.deepEqual(plan({ all: false, files: ['./src/design-system/Chip.stories.tsx'], docs: false }, root), { stories: 1, parity: 0 })
     assert.deepEqual(plan({ all: false, files: [], docs: false }, root), { stories: 0, parity: 0 })
     assert.deepEqual(plan({ all: false, files: [], docs: true }, root), { stories: 1, parity: 0 })
   })
+})
+
+test('the a11y count follows how wide the check reads', () => {
+  const tag = 'app/src/design-system/Tag.stories.tsx', button = 'app/src/design-system/Button.stories.tsx', page = 'app/src/pages/Page.stories.tsx'
+  withTree({ [tag]: "const ROW = { title: 'Send the reminder' }\nexport default { title: 'Atoms/Data display/Tag' }\nexport const Playground = {}\nexport const Tones = {}\nexport const Dark = {}" }, root => {
+    const count = width => [tag, button, page].map(file => estimate(root, [file], false, width).a11y)
+    assert.deepEqual(count('playground'), [1, 1, 2])
+    assert.deepEqual(count('factory'), [3, 1, 2])
+    assert.deepEqual(count('parts'), [3, 2, 2])
+    assert.deepEqual(count(undefined), count(A11Y_WIDTH))
+  })
+  assert.ok(Object.hasOwn(A11Y_WIDTHS, A11Y_WIDTH))
+  for (const width of Object.keys(A11Y_WIDTHS)) {
+    assert.equal(readsA11y({ title: 'Pages/Workflows', playground: false }, width), false, width)
+    assert.equal(readsA11y({ title: 'Checks/Access', playground: false }, width), false, width)
+    assert.equal(readsA11y({ title: 'Foundations/Color', playground: false }, width), true, width)
+  }
+})
+
+test('a story file is counted under its own title, not under a title in its sample data', () => {
+  const page = "const ISSUE = { title: 'Remind clients' }\nexport default { title: 'Pages/Workspace' }\nexport const Home = {}\nexport const Inbox = {}"
+  withTree({ 'app/src/pages/Page.stories.tsx': page }, root => {
+    assert.deepEqual(estimate(root, ['app/src/pages/Page.stories.tsx'], false), { stories: 3, a11y: 2, parity: 2 })
+  })
+  assert.equal(sameIds(page, page.replace('Pages/Workspace', 'Pages/Home'), 'a.stories.tsx'), false)
+  assert.equal(sameIds(page, page.replace('Remind clients', 'Remind a client'), 'a.stories.tsx'), true)
+  const entry = page.replace('Pages/Workspace', 'App/Unavailable')
+  withTree({ 'app/src/Unavailable.stories.tsx': entry }, root => {
+    assert.deepEqual(estimate(root, ['app/src/Unavailable.stories.tsx'], false), { stories: 3, a11y: 0, parity: 0 })
+  })
+  assert.equal(sameIds(entry, entry.replace('App/Unavailable', 'App/Offline'), 'a.stories.tsx'), false)
+})
+
+test('the real tree: every story file has a title of its own that the count can read', () => {
+  const files = buildGraph(repo).stories.filter(path => !path.endsWith('.mdx'))
+  assert.deepEqual(files.filter(path => !/^[A-Z][^/]*\/./.test(storyIds(readFileSync(join(repo, path), 'utf8'), path).meta)), [])
+})
+
+test('the real tree: every story of the seven Factory parts is read for accessibility', () => {
+  const files = buildGraph(repo).stories.filter(path => path.endsWith('.tsx')).map(path => [path, readFileSync(join(repo, path), 'utf8')])
+  for (const title of FACTORY_PARTS) {
+    const found = files.filter(([, text]) => text.includes(`title: '${title}'`))
+    assert.equal(found.length, 1, title)
+    const [[path, text]] = found
+    const stories = storyIds(text, path).exports
+    assert.ok(stories.includes('Dark'), `${title} has a story in dark`)
+    assert.equal(estimate(repo, [path], false, 'factory').a11y, stories.length, title)
+  }
+})
+
+test('the real tree: every entry left out of the accessibility check is a story, and the count leaves it out', () => {
+  const files = buildGraph(repo).stories.filter(path => path.endsWith('.tsx')).map(path => [path, readFileSync(join(repo, path), 'utf8')])
+  for (const id of A11Y_LEFT_OUT) {
+    const [part, story] = id.split('--')
+    const found = files.filter(([, text]) => text.includes(`\n  id: '${part}',`))
+    assert.equal(found.length, 1, id)
+    const [[path, text]] = found
+    const stories = storyIds(text, path).exports
+    assert.equal(stories.filter(name => name.toLowerCase() === story.replaceAll('-', '')).length, 1, id)
+    assert.equal(estimate(repo, [path], false, 'parts').a11y, stories.length - A11Y_LEFT_OUT.filter(other => other.startsWith(part + '--')).length, id)
+  }
 })
 
 test('an untitled story file counts toward every lane, so a lane is never dropped by a guess', () => {
@@ -315,6 +377,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     mkdirSync(join(root, 'app/scripts'), { recursive: true })
     cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(root, 'app/scripts/heavy-slot.mjs'))
     cpSync(join(import.meta.dirname, '../app/scripts/retry-once.mjs'), join(root, 'app/scripts/retry-once.mjs'))
+    cpSync(join(import.meta.dirname, '../app/scripts/a11y-width.mjs'), join(root, 'app/scripts/a11y-width.mjs'))
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'base')

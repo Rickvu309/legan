@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Criterion, WorkOrder } from '../../../../../shared/index.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Criterion, OrderSource, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { getState, useStore } from '../../../lib/store.ts'
@@ -11,10 +11,11 @@ import { ComposerChip, NewRecord, openComposer, useNewRecord } from '../kit/NewR
 import { repositoryName } from '../kit/repository.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { phasesOf, phaseState } from '../phases/phases.ts'
-import { usualTarget } from '../target/target.ts'
+import { readTarget, usualChoice, usualTarget } from '../target/target.ts'
 import { useLastTarget, useTargetFacts } from '../target/useTarget.ts'
 import { ComposeMore, ComposePlan, type Plan } from './ComposePlan.tsx'
 import { fitting, planned } from './fitting.ts'
+import { foundKey, takeOldDraft } from './foundKey.ts'
 import { blueprintItems } from './menus.tsx'
 import { offersOf, withOffers } from './offers.ts'
 import { useRepositories } from './repositories.ts'
@@ -24,16 +25,25 @@ import './work-orders.css'
 
 type Extra = Plan & { blueprint: string | null; criteria: Criterion[]; repository: string | null; target: WorkOrder['target'] }
 
-type Links = Omit<ComposeLinks, 'project' | 'requirements' | 'blueprint'>
+type Links = Omit<ComposeLinks, 'project' | 'requirements' | 'blueprint' | 'found'>
 
-export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, priority, labels, type }: ComposeLinks = {}): void {
+const TITLE = 120
+
+function worded(words: string): { title: string; text: string } {
+  if (words.length <= TITLE) return { title: words, text: '' }
+  const cut = words.slice(0, TITLE)
+  return { title: `${cut.slice(0, cut.lastIndexOf(' ') > 40 ? cut.lastIndexOf(' ') : TITLE).toWellFormed()}…`, text: words }
+}
+
+export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, priority, labels, type, found }: ComposeLinks = {}): void {
   if (!getState().projects.length) {
     toast('A work order belongs to a project. Create a project first.', { action: 'New project', onAction: () => actions.newProject?.() })
     return
   }
   const from = blueprint && getState().blueprints?.find(one => one.id === blueprint)
   const where = project ?? (from ? from.project : projectHere())
-  openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} links={{ phase, assignee, parent, priority, labels, type }} close={close} />)
+  if (found) takeOldDraft(found.from)
+  openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} links={{ phase, assignee, parent, priority, labels, type }} found={found ?? null} close={close} />)
 }
 
 const NONE: never[] = []
@@ -45,14 +55,15 @@ function currentPhase(project: string | null): string | null {
 
 const given = (links: Links): Partial<Extra> => Object.fromEntries(Object.entries(links).filter(([, value]) => value !== undefined))
 
-function NewWorkOrder({ project, blueprint: linked, links, close }: { project: string | null; blueprint: string | null; links: Links; close: () => void }) {
+function NewWorkOrder({ project, blueprint: linked, links, found, close }: { project: string | null; blueprint: string | null; links: Links; found: { words: string; from: OrderSource } | null; close: () => void }) {
   const me = useStore(s => s.session.me)
-  const [carried] = useState(() => getState().blueprints?.find(one => one.id === linked)?.title ?? '')
+  const [carried] = useState(() => found ? worded(found.words) : { title: getState().blueprints?.find(one => one.id === linked)?.title ?? '', text: '' })
   const form = useNewRecord<Extra>({
-    kind: 'workOrder', project, carried, close,
+    kind: 'workOrder', project, carried: carried.title, carriedText: carried.text, close,
+    ...(found && { keptAt: foundKey(found.from) }),
     extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
     chosen: given(links),
-    send: (input, { blueprint, criteria, repository, target, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), criteria, repository, ...(target && { target }) }),
+    send: (input, { blueprint, criteria, repository, target, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), ...(found && { from: found.from }), criteria, repository, ...(target && { target }) }),
   })
   const { draft: { project: here, extra }, setExtra, preset } = form
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
@@ -89,6 +100,7 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
   const last = useLastTarget(extra.repository, null)
   const usual = checking ? null : usualTarget(ready, extra.repository, last)
   const computer = extra.target && ready.computers.find(one => one.id === extra.target?.machine)
+  const price = usual && readTarget(ready, extra.repository, usualChoice(ready, extra.repository, last)).price
   const gone = !!extra.blueprint && !blueprint
   useLayoutEffect(() => {
     if (gone) setExtra({ blueprint: null })
@@ -108,7 +120,8 @@ function NewWorkOrder({ project, blueprint: linked, links, close }: { project: s
         items={repositoryItems(repositories, extra.repository, repository => setExtra({ repository, target: null }), here)} />
       <ComposeMore {...plan} orders={orders} />
       {usual && (
-        <ComposerChip icon="computer" label={computer ? computer.name : 'Computer'} on={!!computer} menuLabel="Builds on" width={260} items={[
+        <ComposerChip icon="computer" label={computer ? computer.name : 'Computer'} on={!!computer} menuLabel="Builds on" width={260} hint={(computer && price) || ''} items={[
+          ...(price ? [{ header: price }] : []),
           { id: 'usual', label: ready.computers.find(one => one.id === usual.machine)?.name, icon: 'computer', radio: true, checked: !!computer, onSelect: () => setExtra({ target: usual }) },
           { id: 'later', label: 'Choose later', radio: true, checked: !computer, onSelect: () => setExtra({ target: null }) },
         ]} />

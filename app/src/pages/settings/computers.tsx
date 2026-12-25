@@ -1,5 +1,6 @@
 import { Fragment, use, type ComponentProps } from 'react'
 import type { AgentId, Computer as ComputerRecord, ThisComputer } from '../../../../shared/index.ts'
+import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system/index.ts'
@@ -31,7 +32,7 @@ export function ComputerRows() {
 
 function SeenRow({ computer, to }: { computer: ComputerRecord; to: string }) {
   const d = useDates()
-  const { tone, label } = computerMark(computer)
+  const { tone, label } = computerMark(computer, useAccounts())
   const seen = computer.lastSeenAt ? `Last seen ${recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}.` : 'Not connected yet.'
   return (
     <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={to} label={computer.name} description={`${seen}${computer.pausedAt ? ' Paused for new work.' : isWindows(computer) ? ` ${ON_WINDOWS}.` : ''}`}>
@@ -44,7 +45,7 @@ function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRec
   const d = useDates()
   const accounts = useStore(s => s.agentAccounts)
   const at = use(ComputersPlace)
-  const mark = computerMark(computer)
+  const mark = computerMark(computer, useAccounts())
   const seen = recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)
   return (
     <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={at.one(computer.id)} icon={<Icon name="computer" size={16} />}

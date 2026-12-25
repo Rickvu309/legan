@@ -4,7 +4,8 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git, gitSaid } from './git.mjs'
 import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
-import { redact, redactAll } from './redact.mjs'
+import { redact } from './redact.mjs'
+import { repository, unnamed } from './report.mjs'
 import { sandboxLines } from './sandbox.mjs'
 import { ANYWHERE, checkName, leganHere, usage } from './command.mjs'
 import { MAX_REPO_NAME } from './home.mjs'
@@ -24,8 +25,10 @@ const REMOTE_MS = 20000
 const USAGE = `Usage:
   legan repo add <folder> [options]     let Legan build work in this repository
       --install "<command>"             run this before the agent starts, with the internet
-      --check "<command>"               run this after each build, without the internet
-      --online-check "<command>"        run this after each build, with the internet
+      --check "<command>"               run this after each build, without the internet. One that you
+                                        list after an online check waits until that check runs
+      --online-check "<command>"        run this with the internet. After a build it waits until you
+                                        select "Run the online checks" in the review
       --tests "<pattern>"               files that hold tests, such as "checks/**", beside the usual names
       --tools <folder>                  let builds read this folder, for a tool they need
       --env <NAME>                      let builds see this variable of the runner
@@ -182,17 +185,15 @@ async function problemOf(repo, repos, secrets) {
 }
 
 const shownRepo = ({ key, name, defaultBranch, host, install, env, checks, tests }) => ({
-  key, name, defaultBranch, host, ...(install && { install: redact(install) }), ...(env?.length && { env }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })), ...(tests?.length && { tests }),
+  key, name, defaultBranch, host, ...(install && { install }), ...(env?.length && { env }), checks: checks.map(({ name: label, command, online }) => ({ name: label, command, online: online === true })), ...(tests?.length && { tests }),
 })
 
-function toShow(home, log = () => {}) {
+function toShow(home, log) {
   const secrets = home.secrets()
-  const holds = text => holdsSecret(text, secrets)
-  const passes = name => !holds(name) && redact(name, secrets) === name
   const repos = home.readRepos()
-  const kept = repos.filter(({ key }) => !holds(key))
-  if (kept.length < repos.length) log('A repository is not shown in Legan, because its address holds a key that is saved on this computer.')
-  return kept.map(repo => ({ repo, shown: shownRepo({ ...repo, ...redactAll({ name: repo.name, install: repo.install, checks: repo.checks }, secrets), defaultBranch: holds(repo.defaultBranch) ? null : repo.defaultBranch, env: repo.env?.filter(passes), tests: repo.tests?.filter(pattern => !holds(pattern)) }) }))
+  const kept = repos.map(repo => ({ repo, shown: repository(shownRepo(repo), secrets, unnamed(log)) })).filter(({ shown }) => shown)
+  if (kept.length < repos.length) log?.('A repository is not shown in Legan, because its address holds a key that is saved on this computer.')
+  return kept
 }
 
 export const savedRepos = home => toShow(home).map(({ shown }) => shown)
@@ -209,7 +210,10 @@ export async function reportRepos(home, log) {
 const SAVED = ['name', 'install', 'checks', 'tests', 'tools', 'env']
 
 const checkOf = ({ command, online }, secrets) => ({ name: checkName(command, secrets), command, online })
-const checkLines = checks => checks.map(({ command, online }) => `  ${command}${online ? '  (with the internet)' : ''}`)
+function checkLines(checks) {
+  const first = checks.findIndex(({ online }) => online)
+  return checks.map(({ command, online }, at) => `  ${command}${online ? '  (with the internet, waits until you select "Run the online checks")' : first >= 0 && at > first ? '  (waits for the check before it)' : ''}`)
+}
 const inShell = text => /["$`\\!]/.test(text) ? `'${text.replaceAll("'", `'\\''`)}'` : `"${text}"`
 
 export const allowOnline = (repo, command) => [`${ANYWHERE} repo add`, repo.key, ...repo.checks.map(check => `${check.online || check.command === command ? '--online-check' : '--check'} ${inShell(check.command)}`)].join(' ')

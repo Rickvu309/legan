@@ -1,10 +1,14 @@
-import { HttpError, type AccountId, type Platform } from '../../../platform/index.ts'
-import { randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from '../crypto.ts'
+import { HttpError, type AccountId, type Platform, type Tx } from '../../../platform/index.ts'
+import { hookSecret, randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from '../crypto.ts'
 import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 
 export const TOKEN_SHAPE: RegExp = /^\d{3,20}:[A-Za-z0-9_-]{20,100}$/
 export const HOOK_PATTERN: RegExp = /^[A-Za-z0-9_-]{32}$/
 const CONNECT_TIMEOUT_MS = 10_000
+const UPDATES = 2
+const HOUR_MS = 60 * 60_000
+const DAY_MS = 24 * HOUR_MS
+const DUE = `(look_at <= $1 or (look_at is null and updates < ${UPDATES}))`
 export const COMMANDS: ReadonlyArray<{ command: string; description: string }> = [
   { command: 'new', description: 'Start a new task' },
   { command: 'now', description: 'See what is going on' },
@@ -21,9 +25,9 @@ export type TelegramBot = {
 
 export type TelegramState = { available: false } | { available: true; bot: TelegramBot | null }
 
-export type Hook = { accountId: AccountId; botId: number; username: string; chatId: number | null; startCode: string | null; secretHash: string; connectedAt: Date }
+export type Hook = { accountId: AccountId; botId: number; username: string; chatId: number | null; userId: number | null; startCode: string | null; secretHashes: string[]; connectedAt: Date }
 
-export type OwnBot = { api: TelegramApi; botId: number; chatId: number | null }
+export type OwnBot = { api: TelegramApi; botId: number; chatId: number | null; takesPresses: boolean }
 
 type BotRow = {
   account_id: AccountId
@@ -39,6 +43,8 @@ type BotRow = {
   new_armed_at: Date | null
   linked_at: Date | null
   connected_at: Date
+  updates: number
+  old_secret_hash: string | null
 }
 
 export type Bots = {
@@ -47,6 +53,7 @@ export type Bots = {
   disconnect(accountId: AccountId): Promise<'told' | 'not_told' | null>
   byHook(hookId: string): Promise<Hook | null>
   own(accountId: AccountId): Promise<OwnBot | null>
+  renewNext(): Promise<boolean>
 }
 
 const context = (accountId: AccountId) => `channels.telegram.token:${accountId}`
@@ -86,6 +93,8 @@ function view(k: Uint8Array, row: BotRow): TelegramBot {
   }
 }
 
+const hookPath = (hookId: string) => `/api/channels/telegram/hook/${hookId}`
+
 const lockAccount = (accountId: AccountId) => `channels.telegram.account.${accountId}`
 
 export function createBots(platform: Platform): Bots {
@@ -93,7 +102,7 @@ export function createBots(platform: Platform): Bots {
   const c = platform.config.channels
   const key = () => c.tokenKey?.reveal() ?? null
   const api = (token: string, timeoutMs?: number) => telegramApi(c.telegramApiUrl, token, timeoutMs)
-  const hookUrl = (hookId: string) => `${platform.config.siteOrigin}/api/channels/telegram/hook/${hookId}`
+  const hookUrl = (hookId: string) => `${platform.config.siteOrigin}${hookPath(hookId)}`
 
   async function retire(k: Uint8Array, row: BotRow, why: string): Promise<boolean> {
     const token = tokenOf(k, row)
@@ -108,6 +117,48 @@ export function createBots(platform: Platform): Bots {
       log.warn('channels.telegram_retire_failed', { botId: row.bot_id, why, status: error instanceof TelegramError ? error.status : null })
       return false
     }
+  }
+
+  async function showCommands(bot: TelegramApi, botId: number): Promise<void> {
+    try {
+      await bot.setMyCommands(COMMANDS)
+    } catch (error) {
+      log.warn('channels.telegram_commands_failed', { botId, status: error instanceof TelegramError ? error.status : null })
+    }
+  }
+
+  async function renew(tx: Tx, k: Uint8Array, row: BotRow): Promise<TelegramApi | null> {
+    const { account_id: accountId, bot_id: botId, hook_id: hookId } = row
+    const lookAgain = (ms: number) => tx.query('update channels_telegram_bots set look_at = $2 where account_id = $1', [accountId, new Date(clock.now().getTime() + ms)])
+    if (row.updates >= UPDATES) {
+      await tx.query('update channels_telegram_bots set old_secret_hash = null, look_at = null where account_id = $1', [accountId])
+      return null
+    }
+    const token = tokenOf(k, row)
+    if (!token) {
+      log.warn('channels.telegram_renew_skipped', { accountId, botId, reason: 'token_unreadable' })
+      await lookAgain(DAY_MS)
+      return null
+    }
+    const bot = api(token, CONNECT_TIMEOUT_MS)
+    const secret = hookSecret(k, hookId)
+    try {
+      if (!(await bot.webhookUrl()).endsWith(hookPath(hookId))) {
+        log.warn('channels.telegram_renew_skipped', { accountId, botId, reason: 'points_elsewhere' })
+        await lookAgain(DAY_MS)
+        return null
+      }
+      await bot.setWebhook(hookUrl(hookId), secret, 'keep')
+    } catch (error) {
+      if (!(error instanceof TelegramError)) throw error
+      log.warn('channels.telegram_renew_failed', { accountId, botId, status: error.status })
+      await lookAgain(error.definite && error.status !== null && error.status !== 429 ? DAY_MS : HOUR_MS)
+      return null
+    }
+    await tx.query('update channels_telegram_bots set updates = $2, old_secret_hash = secret_hash, secret_hash = $3 where account_id = $1', [accountId, UPDATES, sha256(secret)])
+    await lookAgain(DAY_MS)
+    log.info('channels.telegram_renewed', { accountId, botId })
+    return bot
   }
 
   return {
@@ -138,17 +189,17 @@ export function createBots(platform: Platform): Bots {
           previous = (await tx.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])).rows[0]
           const same = previous !== undefined && Number(previous.bot_id) === me.id
           const hookId = randomSecret(24)
-          const secret = randomSecret(32)
-          await asking(() => bot.setWebhook(hookUrl(hookId), secret))
+          const secret = hookSecret(k, hookId)
+          await asking(() => bot.setWebhook(hookUrl(hookId), secret, 'drop'))
           pointed = true
           const { rows } = await tx.query<BotRow>(
-            `insert into channels_telegram_bots (account_id, bot_id, username, hook_id, secret_hash, token_sealed, token_key_version, chat_id, telegram_user_id, chat_username, linked_at, connected_at)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            `insert into channels_telegram_bots (account_id, bot_id, username, hook_id, secret_hash, token_sealed, token_key_version, chat_id, telegram_user_id, chat_username, linked_at, connected_at, updates)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
              on conflict (account_id) do update set
                bot_id = excluded.bot_id, username = excluded.username, hook_id = excluded.hook_id, secret_hash = excluded.secret_hash,
                token_sealed = excluded.token_sealed, token_key_version = excluded.token_key_version, chat_id = excluded.chat_id,
                telegram_user_id = excluded.telegram_user_id, chat_username = excluded.chat_username, linked_at = excluded.linked_at,
-               connected_at = excluded.connected_at, new_armed_at = null
+               connected_at = excluded.connected_at, new_armed_at = null, updates = excluded.updates, old_secret_hash = null, look_at = null
              returning *`,
             [
               accountId, me.id, me.username, hookId, sha256(secret), seal(k, token, context(accountId)), TOKEN_KEY_VERSION,
@@ -157,6 +208,7 @@ export function createBots(platform: Platform): Bots {
               same ? previous?.chat_username : null,
               same ? previous?.linked_at : null,
               clock.now(),
+              UPDATES,
             ],
           )
           const row = rows[0]
@@ -170,11 +222,7 @@ export function createBots(platform: Platform): Bots {
         throw error
       }
       if (previous && Number(previous.bot_id) !== me.id) await retire(k, previous, 'replaced')
-      try {
-        await bot.setMyCommands(COMMANDS)
-      } catch (error) {
-        log.warn('channels.telegram_commands_failed', { botId: me.id, status: error instanceof TelegramError ? error.status : null })
-      }
+      await showCommands(bot, me.id)
       log.info('channels.telegram_connected', { accountId, botId: me.id, replaced: previous ? Number(previous.bot_id) !== me.id : false })
       return view(k, saved)
     },
@@ -203,8 +251,9 @@ export function createBots(platform: Platform): Bots {
         botId: Number(row.bot_id),
         username: row.username,
         chatId: row.chat_id === null ? null : Number(row.chat_id),
+        userId: row.telegram_user_id === null ? null : Number(row.telegram_user_id),
         startCode: row.chat_id === null ? startCode(k, row.hook_id) : null,
-        secretHash: row.secret_hash,
+        secretHashes: [row.secret_hash, sha256(hookSecret(k, row.hook_id)), ...(row.old_secret_hash ? [row.old_secret_hash] : [])],
         connectedAt: row.connected_at,
       }
     },
@@ -219,7 +268,24 @@ export function createBots(platform: Platform): Bots {
         log.warn('channels.telegram_token_unreadable', { accountId, botId: row.bot_id })
         return null
       }
-      return { api: api(token), botId: Number(row.bot_id), chatId: row.chat_id === null ? null : Number(row.chat_id) }
+      const isAsked = row.updates >= UPDATES && row.secret_hash === sha256(hookSecret(k, row.hook_id))
+      if (row.updates >= UPDATES && !isAsked) await db.query('update channels_telegram_bots set updates = 1, look_at = null where account_id = $1 and secret_hash = $2', [accountId, row.secret_hash])
+      return { api: api(token), botId: Number(row.bot_id), chatId: row.chat_id === null ? null : Number(row.chat_id), takesPresses: c.telegramButtons && isAsked }
+    },
+
+    async renewNext() {
+      const k = key()
+      if (!k) return false
+      const next = (await db.query<{ account_id: AccountId }>(`select account_id from channels_telegram_bots where ${DUE} order by look_at nulls first, account_id limit 1`, [clock.now()])).rows[0]
+      if (!next) return false
+      const renewed = await db.tx(async tx => {
+        await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(next.account_id)])
+        const row = (await tx.query<BotRow>(`select * from channels_telegram_bots where ${DUE} and account_id = $2`, [clock.now(), next.account_id])).rows[0]
+        const bot = row && (await renew(tx, k, row))
+        return bot ? { bot, botId: Number(row.bot_id) } : null
+      })
+      if (renewed) await showCommands(renewed.bot, renewed.botId)
+      return true
     },
   }
 }

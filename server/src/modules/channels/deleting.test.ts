@@ -3,11 +3,13 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { BotEntry } from '../../../../shared/index.ts'
+import { HttpError } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { deleteOldText } from './retention.ts'
-import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
+import { RAW_FILE_TOPIC, RAW_MAIL_FOLDER } from './store.ts'
+import { an, buttonsOn, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { inThisOrder } from './testing/holding.ts'
-import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
+import { fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const WORD = 'Quokkazar'
 const OTHER = 'Pangolinia'
@@ -90,7 +92,8 @@ async function deleting(t: TestContext) {
     await settle()
   }
   const sends = async () => (await db.query<{ n: number }>("select count(*)::int as n from channels_sends where payload <> '{}'")).rows[0]?.n
-  return { s, db, clock, accountId, headers, computer, call, history, settle, telegram, page, claimed, tool, report, answer, holding, next, planted, find, remove, sends }
+  const mails = () => readdirSync(join(config.filesDir, RAW_MAIL_FOLDER))
+  return { s, db, clock, mails, accountId, headers, computer, call, history, settle, telegram, page, claimed, tool, report, answer, holding, next, planted, find, remove, sends }
 }
 
 for (const where of ['page', 'telegram'] as const) {
@@ -310,6 +313,31 @@ test('a question that is deleted alone starts no new answer to its message', asy
   assert.deepEqual(await c.computer.claim(), [])
 })
 
+for (const first of ['day', 'press'] as const) {
+  test(`a day is deleted at the moment its question is answered, and both take place: the ${first} is first`, async t => {
+    const c = await deleting(t)
+    await strange(c)
+    await c.telegram({ text: `${WORD} needs a memo` })
+    const run = await c.claimed(true)
+    await c.tool(run, 'read_work', { id: 'ISS-1' })
+    assert.match(await c.tool(run, 'start_work', { messages: [(await c.find(WORD)).id] }), /^Noted/)
+    await c.report(run, { type: 'done', text: '', files: [] })
+    await c.settle()
+    const data = c.s.telegramCalls.flatMap(buttonsOn).find(button => button.text === 'Do it')?.callback_data ?? ''
+    const { rows } = await c.db.query<{ key: string; on: string }>("select regexp_replace(key, '(:[0-9]+)+$', '') as key, (select max(telegram_message_id) from channels_outbound) as on from channels_sends where key like 'turn:%:steps%'")
+    assert.equal(rows.length, 1)
+    const press = async () => {
+      await postUpdate(c.s, { update_id: 9001, callback_query: { id: 'press', from: { id: an.id, is_bot: false }, message: { message_id: Number(rows[0]?.on), chat: { id: an.id, type: 'private' }, date: 0 }, data } })
+      return c.s.telegramCalls.find(call => call.method === 'answerCallbackQuery')?.body['text']
+    }
+    const day = async () => (await c.call('DELETE', `/bot/days/${c.clock.now().toISOString().slice(0, 10)}?zone=UTC`)).status
+    const done = await inThisOrder(c.s.platform, tx => c.s.conversation.place(tx, c.accountId, rows.map(row => row.key), 'ISS-1'), first === 'day' ? [day, press] : [press, day])
+    assert.deepEqual(done, first === 'day' ? [200, 'This question is closed already, so nothing has changed.'] : ['All right.', 200])
+    await c.settle()
+    assert.equal((await c.history()).some(entry => entry.kind === 'question' || entry.text?.includes(WORD)), false)
+  })
+}
+
 test('a question before work goes with a message of an earlier answer, and Legan looks at the other message again', async t => {
   const c = await deleting(t)
   await strange(c)
@@ -433,6 +461,34 @@ test('a message that became work on Telegram leaves its words only in the item',
   assert.deepEqual((await c.history()).map(entry => [entry.subkind, entry.itemId]), [['deleted', 'ISS-1']])
 })
 
+test('a reply that says why work could not start goes with its message', async t => {
+  const c = await deleting(t)
+  t.mock.method(c.s.runs, 'start', async () => { throw new HttpError(422, 'template_gone', 'internal words') })
+  await c.telegram({ text: `/new ${WORD}` })
+  await c.settle()
+  assert.deepEqual((await c.history()).map(entry => entry.text?.split('\n')[0]), [WORD, 'The document template you chose was deleted. Choose another one. Your message is kept in the issue.'])
+  await c.remove((await c.find(WORD)).id)
+  assert.deepEqual((await c.history()).map(entry => [entry.subkind, entry.itemId]), [['deleted', 'ISS-1']])
+  assert.deepEqual(await c.holding('you chose was deleted'), [])
+})
+
+test('a message that waited and could not start leaves no reason behind once it is deleted', async t => {
+  const c = await deleting(t)
+  await c.telegram({ text: '/new Write a memo' })
+  await c.settle()
+  await c.telegram({ text: `/new ${WORD}` })
+  await c.settle()
+  await c.s.platform.db.query("update channels_inbound set run_id = null, waits_for = 'ISS-2' where work_item_id = 'ISS-2'")
+  t.mock.method(c.s.runs, 'start', async () => { throw new HttpError(422, 'template_gone', 'internal words') })
+  t.mock.method(c.s.runs, 'latestForIssue', async () => null)
+  await c.s.platform.db.tx(tx => c.s.platform.outbox.add(tx, 'channels.next', 'again', { workItemId: 'ISS-2', accountId: c.accountId }))
+  await c.settle()
+  assert.ok((await c.history()).some(entry => entry.text?.startsWith('The document template you chose was deleted. Choose another one. Your message is kept in the issue.')))
+  assert.notDeepEqual(await c.holding('you chose was deleted'), [])
+  await c.remove((await c.find(WORD)).id)
+  assert.deepEqual(await c.holding('you chose was deleted'), [])
+})
+
 test('an album with files leaves its words and file names only in the item', async t => {
   const c = await deleting(t)
   const document = (name: string) => ({ file_id: name, file_unique_id: name, file_name: name, file_size: name.startsWith(OTHER) ? 30 * 1024 * 1024 : 19 })
@@ -498,6 +554,45 @@ test('a mail leaves its words only in the item, and its subject with the item’
   await c.remove((await c.find(OTHER)).id)
   assert.deepEqual((await c.holding(WORD)).filter(name => OURS.test(name) || name === 'a stored file'), [])
   assert.deepEqual((await c.holding(OTHER)).filter(name => OURS.test(name)), ['channels_threads'])
+})
+
+test('a mail that arrives after the look keeps its file when the day is refused, and still becomes work with its attachment', async t => {
+  const c = await deleting(t)
+  await c.telegram({ text: `${WORD} is my code word` })
+  const day = c.clock.now().toISOString().slice(0, 10)
+  const { seen } = (await (await c.call('GET', `/bot/days/${day}?zone=UTC`)).json()) as { seen: string }
+  assert.equal((await sendEmail(c.s, fixture('1-new-request.eml'))).status, 202)
+  const refused = await c.call('DELETE', `/bot/days/${day}?${new URLSearchParams({ zone: 'UTC', seen })}`)
+  assert.equal(refused.status, 409)
+  assert.equal(c.mails().length, 1)
+  await c.settle()
+  const run = await c.claimed(false)
+  assert.equal(run.inputs.filter(input => input.path.endsWith('.docx')).length, 1)
+})
+
+test('the file of a mail goes only once its deletion is final, and is tried again until it is gone', async t => {
+  const c = await deleting(t)
+  assert.equal((await sendEmail(c.s, fixture('1-new-request.eml'))).status, 202)
+  await c.settle()
+  const { id } = await c.find('.docx')
+  await c.db.query("create function refuse() returns trigger language plpgsql as $$ begin raise exception 'cut off'; end $$")
+  await c.db.query('create constraint trigger refuse after update on channels_inbound deferrable initially deferred for each row execute function refuse()')
+  assert.equal((await c.call('DELETE', `/bot/entries/${id}`)).status, 500)
+  await c.settle()
+  assert.equal(c.mails().length, 1)
+  assert.equal((await c.s.platform.outbox.waiting([RAW_FILE_TOPIC])).length, 0)
+  await c.db.query('drop trigger refuse on channels_inbound')
+
+  const { files } = c.s.platform
+  const { remove } = files
+  t.after(() => Object.assign(files, { remove }))
+  Object.assign(files, { remove: async () => { throw new Error('the disk is away') } })
+  await c.remove(id)
+  assert.equal(c.mails().length, 1)
+  Object.assign(files, { remove })
+  c.clock.advance(60_000)
+  await c.settle()
+  assert.deepEqual(c.mails(), [])
 })
 
 test('deleting the whole conversation leaves the words of no message and no answer', async t => {

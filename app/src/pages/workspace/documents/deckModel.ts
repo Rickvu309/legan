@@ -70,7 +70,11 @@ export function createDeck({ title, template, place = {}, at = nowIso() }: { tit
   return deck.id
 }
 
-export const issuesBehind = ({ issue, copiedFor = [] }: Pick<Doc, 'issue' | 'copiedFor'>): Pick<Doc, 'copiedFor'> => (issue || copiedFor.length ? { copiedFor: [...new Set([...(issue ? [issue] : []), ...copiedFor])] } : {})
+export function issuesBehind({ id, issue, project, copiedFor = [] }: Pick<Doc, 'id' | 'issue' | 'project' | 'copiedFor'>): Pick<Doc, 'copiedFor'> {
+  const holders = issue || project ? [] : getState().issues.filter(one => one.document === id).map(one => one.id)
+  const behind = [...new Set([...(issue ? [issue] : []), ...copiedFor, ...holders])]
+  return behind.length ? { copiedFor: behind } : {}
+}
 
 export function duplicateDeck(deck: Doc, { id, title, place = {} }: { id: string; title: string; place?: Partial<Doc> }) {
   const me = getState().session.me
