@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CLEAR_EVERY, checkInTabs } from './story-tabs.mjs'
+import { CLEAR_EVERY, checkInTabs, keepBuilt, tabsFor } from './story-tabs.mjs'
 
 async function run(count, tabs = ['a', 'b']) {
   const log = Object.fromEntries(tabs.map(tab => [tab, []]))
@@ -31,4 +31,13 @@ test('a short list clears nothing and says nothing', async () => {
   const { log, said } = await run(CLEAR_EVERY * 2 - 2)
   assert.ok(Object.values(log).flat().every(one => typeof one === 'number'))
   assert.equal(said, '')
+})
+
+test('a processor stays free of tabs, with at least one tab and at most four', () => {
+  assert.deepEqual([1, 2, 4, 6, 64].map(tabsFor), [1, 1, 3, 4, 4])
+})
+
+test('the browser keeps the built files, whose names change with their content, and nothing else', () => {
+  assert.match(keepBuilt('/assets/StoryPage-abc.css')['cache-control'], /immutable/)
+  for (const path of ['/iframe.html', '/index.json', '/fonts/inter.css']) assert.deepEqual(keepBuilt(path), {})
 })
