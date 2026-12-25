@@ -1,5 +1,6 @@
 import type { AccountId, RunId, Tx } from '../../platform/index.ts'
 import type { Computer } from '../machines/index.ts'
+import type { StoredEvent } from './fold.ts'
 import type { WaitsFor } from './rule.ts'
 import type { RunState } from './states.ts'
 
@@ -8,6 +9,7 @@ export type TurnOutcome = { state: 'done' | 'asked'; text: string } | { state: '
 export type TurnKeeper = {
   begin(tx: Tx, accountId: AccountId, turn: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turn: string, outcome: TurnOutcome): Promise<boolean>
+  cleaner?(accountId: AccountId, turn: string): Promise<Clean | null>
 }
 
 export type TurnWait = Pick<WaitsFor, 'state' | 'computer'>
@@ -20,6 +22,30 @@ export type ChatTurns = {
   queue(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stop(accountId: AccountId, turn: string): Promise<void>
   run(accountId: AccountId, turn: string): Promise<RunId | null>
+}
+
+export type Clean = (text: string, isOpen: boolean) => string
+
+const cleanIn = (value: unknown, clean: Clean): unknown =>
+  typeof value === 'string' ? clean(value, false)
+    : Array.isArray(value) ? value.map(one => cleanIn(one, clean))
+      : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, cleanIn(one, clean)])) : value
+
+const isWritten = ({ type, data }: StoredEvent): boolean => (type === 'text' || type === 'textDelta') && typeof data['text'] === 'string'
+
+export function cleanPage(page: readonly StoredEvent[], before: readonly StoredEvent[], clean: Clean | null): StoredEvent[] {
+  if (!clean) return []
+  const last = page.findLast(isWritten)
+  let text = ''
+  let id: unknown = null
+  for (const { type, data } of [...before, ...page].filter(isWritten)) {
+    text = type === 'textDelta' && data['id'] === id ? text + String(data['text']) : String(data['text'])
+    id = data['id']
+  }
+  return page.flatMap((event): StoredEvent[] => {
+    if (!isWritten(event)) return [{ ...event, data: cleanIn(event.data, clean) as StoredEvent['data'] }]
+    return event === last ? [{ ...event, type: 'text', data: { ...event.data, text: clean(text, event.type === 'textDelta') } }] : []
+  })
 }
 
 type Ended = { state: RunState; stop_requested_at: Date | null; result_text: string | null; question: string | null; error: string | null }

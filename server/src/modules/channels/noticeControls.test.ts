@@ -712,7 +712,7 @@ for (const [what, about, change] of [
   s.platform.clock.advance(1000)
   await s.conversation.look()
   const turn = await claimed()
-  assert.match(turn.prompt, /Done lately\n- Before: Check the result\n2 more in Legan/)
+  assert.match(turn.prompt, /Done lately\n- a chat, no id, “Before”: finished\n2 more in Legan/)
   for (const text of [turn.prompt, ...texts(s)]) isSilent(text)
 })
 

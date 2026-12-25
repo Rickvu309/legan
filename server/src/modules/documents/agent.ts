@@ -200,7 +200,7 @@ const LEFT_OUT = /^Legan left out (?:a private document|\d+ private documents)\.
 export const toldOutside = (text: string): string => text.split('\n\n').filter(part => !LEFT_OUT.test(part)).join('\n\n')
 
 function referencePath(title: string, kind: DocumentKind, taken: Set<string>): string {
-  const stem = title.normalize('NFC').replace(/[\p{Cc}\\/<>:"|?*]/gu, '').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80).trim() || 'Untitled'
+  const stem = title.normalize('NFC').replace(/[\p{Cc}\\/<>:"|?*]/gu, '').replace(/^[.\s]+|(?<![.\s])[.\s]+$/g, '').slice(0, 80).replace(/[\uD800-\uDBFF]$/, '').trim() || 'Untitled'
   for (let n = 1; ; n++) {
     const path = `${REFERENCE_FOLDER}/${n === 1 ? stem : `${stem} (${n})`}${EXTENSION[kind]}`
     if (!taken.has(path.toLocaleLowerCase())) {
@@ -387,10 +387,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     await runs.linkDocument(accountId, run.sessionId, documentId, { tx, behind: run.unchecked || newer, live: async id => (await liveDoc(accountId, id, { tx })) !== null })
   }
 
-  const toExisting = async (accountId: AccountId, run: RunView, documentId: string, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
+  const toExisting = async (accountId: AccountId, run: RunView, documentId: string, was: DocumentKind, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
     const before = await store.read(accountId, documentId)
-    const kind: DocumentKind = before?.kind ?? (rootFile(run, FILE_FOR.deck) ? 'deck' : 'document')
-    if (before && 'design' in before.content && documentId !== `deck-${run.id}` && (await decks.draft(accountId, run.id))?.beganEmpty) return makeOnce(accountId, run, 'deck', { key, slot, base: false })
+    const kind = before?.kind ?? was
+    if (kind === 'deck' && documentId !== `deck-${run.id}` && (await decks.draft(accountId, run.id))?.beganEmpty) return makeOnce(accountId, run, 'deck', { key, slot, base: false })
     const found = await resultFor(accountId, run, kind, before)
     if (!found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
@@ -405,7 +405,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       let result: Outcome
       if (!read.ok) result = await invalid(tx, accountId, run, kind, doc?.title ?? null, documentId, read.problems, slot)
       else if (!doc) {
-        await activity(tx, accountId, run, `Legan finished, but the ${noun(kind)} was deleted while it worked, so its changes were not applied. The file is attached.`, { attach: attachOf(run, FILE_FOR[kind]) }, slot)
+        const attach = fileId ? attachOf(run, FILE_FOR[kind]) : []
+        await activity(tx, accountId, run, `Legan finished, but the ${noun(kind)} was deleted while it worked, so its changes were not applied.${attach.length ? ' The file is attached.' : ''}`, { attach }, slot)
         result = { outcome: 'ignored', why: 'deleted' }
       } else {
         const baseRev = base ? Number(base.base_rev) : null
@@ -579,14 +580,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const own = [`doc-${run.id}`, `deck-${run.id}`]
     const written = rootFile(run, FILE_FOR.document)
     if (handed && !own.includes(handed.document_id)) {
-      const edited = await toExisting(accountId, run, handed.document_id)
+      const edited = await toExisting(accountId, run, handed.document_id, handed.kind)
       report(edited)
       if (!handed.creates) return
       const alone = edited.outcome === 'ignored' && edited.why === 'no_file'
       report(await makeOnce(accountId, run, handed.creates, { key: second, slot: alone ? 'first' : 'second', base: false }))
       return
     }
-    if (run.documentId && !run.tool && !run.unchecked) return report(await toExisting(accountId, run, run.documentId))
+    if (run.documentId && !run.tool && !run.unchecked) return report(await toExisting(accountId, run, run.documentId, rootFile(run, FILE_FOR.deck) ? 'deck' : 'document'))
     const kind: DocumentKind | null = written ? 'document' : rootFile(run, FILE_FOR.deck) || drafted ? 'deck' : run.unchecked ? 'document' : null
     report(await makeOnce(accountId, run, kind, { key: `run:${run.id}`, slot: 'first', base: !handed }))
     if (written && drafted) report(await makeOnce(accountId, run, 'deck', { key: second, slot: 'second', base: false }))
@@ -594,7 +595,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const makeOnce = async (accountId: AccountId, run: RunView, kind: DocumentKind | null, made: Made): Promise<Outcome> => {
     const [id, kept] = kind === 'deck' ? [`deck-${run.id}`, `run:${run.id}:draft-deck`] : [`doc-${run.id}`, `run:${run.id}:draft`]
-    if (kind && (await store.remembered(db, accountId, kept))) return toExisting(accountId, run, id, made.key, made.slot)
+    if (kind && (await store.remembered(db, accountId, kept))) return toExisting(accountId, run, id, kind, made.key, made.slot)
     return create(accountId, run, await liveIssue(accountId, run.issueId), kind, made)
   }
 
@@ -605,9 +606,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!run.draft && !slides) return
     const handed = await handedTo(accountId, runId)
     const kept = async (kind: DocumentKind, view: RunView, made: Made) => {
-      const target = handed && handed.document_id !== `doc-${runId}` ? await store.read(accountId, handed.document_id) : null
-      const result = target?.kind === kind
-        ? await toExisting(accountId, view, target.id, made.key, made.slot)
+      const result = handed?.kind === kind && handed.document_id !== `doc-${runId}`
+        ? await toExisting(accountId, view, handed.document_id, kind, made.key, made.slot)
         : await makeOnce(accountId, view, kind, made)
       log.info('documents.draft_kept', { runId, kind, outcome: result.outcome })
     }

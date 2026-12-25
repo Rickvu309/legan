@@ -6,7 +6,7 @@ import { answerTools, HttpError, tool, ToolRefused, type AccountId, type Env, ty
 import type { RunsHandle } from '../runs/index.ts'
 import { SAID_NOW, type Facts } from './facts.ts'
 import { listOf } from './hidden.ts'
-import { mark } from './marks.ts'
+import { mark, marksIn } from './marks.ts'
 import type { Reader, Shown } from './reading.ts'
 import { partAround, wantedIn } from './searching.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -60,7 +60,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
     const { text, outside, ownOnly = !outside, given = [] } = await reading
     const behind = await records.withOrigins(turn.account_id, given)
     await db.tx(async (tx: Tx) => {
-      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind])
+      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end, marks = marks || $7::text[] where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind, marksIn(text)])
       if (!rowCount) throw closed()
       await tx.query('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at', [turn.account_id, clock.now()])
     })
@@ -99,7 +99,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
       input: z.strictObject({ words }),
       use: given => shown(turn, reader.find(turn.account_id, given.words)),
     }),
-    tool('read_work', 'Read one item with its comments, one document or deck, or one project. Give file as well to read a file named there. Long texts come in parts.', {
+    tool('read_work', 'Read one item with its comments and how its newest work ended, one document or deck, or one project. Give file as well to read a file named there. Long texts come in parts.', {
       reads: true,
       input: z.strictObject({ id: workId.describe('The id that find_work gave, for example ISS-1.'), file: workId.optional().describe('The id of a file that read_work named in this work.'), from: z.number().int().min(0).default(0).describe('Where to go on in a long text.') }),
       use: ({ id, file = null, from }) => shown(turn, reader.read(turn.account_id, id, { file, from }).then(read => {

@@ -208,3 +208,73 @@ export const HomeTodayNarrow: Story = {
     }
   },
 }
+
+const LONGEST = 'Soạn công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp, kèm biên bản họp Hội đồng thành viên và phương án điều chỉnh vốn điều lệ cho cả ba chi nhánh ở Đà Nẵng, Cần Thơ, Huế'
+const NO_BREAK = 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKyVaDongDauGuiKhachHang20261224v12.docx'
+const LONG_PROJECT = 'Cải tạo văn phòng và chuyển toàn bộ hồ sơ khách hàng sang hệ thống lưu trữ mới, giai đoạn 2'
+const WORST = [
+  need('waiting', 'w1', back(-2), LONGEST, 'Get the agent ready on a computer', about('ADV-84', 'worst')),
+  need('waiting', 'w2', back(24 * 365 * 4), NO_BREAK, 'Sign in to its AI account again', about('ADVISORY-104233', 'worst')),
+  need('waiting', 'w3', back(24 * 45), '👩🏽‍💻 Ữ', 'Answer Legan'),
+  need('waiting', 'w4', back(5), '9999 test cases are ready to test again', 'Test again', built('/factory/onboarding/tests/runs', { count: 9999 })),
+  due('ADV-84', 400, LONGEST, 'worst'),
+  due('J-1', 9000, 'J'),
+]
+const THOUSANDS = Array.from({ length: 9999 }, (_, i) => need('finished', `many-${i}`, back(1 + i), i % 3 ? `Kết quả ${i + 1}` : `${LONGEST} ${i + 1}`, 'Check the result', { session: `many-${i}` }))
+const longProject = () => update(s => ({ projects: [{ ...s.projects[0]!, id: 'worst', name: LONG_PROJECT }, ...s.projects] }))
+
+const rows = (section: HTMLElement) => [...section.querySelectorAll<HTMLElement>('.home-needs a, .home-need-head')]
+const staysInside = async (section: HTMLElement) => {
+  await expect(rows(section).length).toBeGreaterThan(3)
+  for (const row of rows(section)) for (const el of row.querySelectorAll<HTMLElement>('*')) {
+    const box = el.getBoundingClientRect(), edge = row.getBoundingClientRect()
+    if (box.width) await expect(box.right, el.textContent).toBeLessThanOrEqual(edge.right + 0.5)
+  }
+}
+
+export const HomeTodayWorst: Story = {
+  ...home(gives(WORST), longProject), name: 'Home, today with the longest and shortest names',
+  play: async ({ canvasElement }) => {
+    const { section, t } = await today(canvasElement)
+    await t.findByRole('group', { name: /^Waiting for you/ })
+    await staysInside(section)
+    const [long] = t.getAllByRole('link', { name: new RegExp(LONGEST.slice(0, 40)) })
+    t.getByRole('button', { name: 'Today' }).focus()
+    await userEvent.tab()
+    await expect(long).toHaveFocus()
+    t.getByRole('link', { name: /Answer Legan/ }).focus()
+    await new Promise(resolve => setTimeout(resolve, 100))
+    await expect(screen.queryByRole('tooltip'), 'a title shown whole has no tooltip').toBeNull()
+    t.getByRole('button', { name: 'Today' }).focus()
+    await userEvent.tab()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONGEST)
+    await expect(t.getByRole('group', { name: 'Waiting for you 10,002' })).toBeVisible()
+  },
+}
+export const HomeTodayThousands: Story = {
+  ...home(gives(THOUSANDS), () => update(s => ({ agentSessions: [...THOUSANDS.map(chatOf), ...s.agentSessions] }))), name: 'Home, today with 9,999 results',
+  play: async ({ canvasElement }) => {
+    const { t } = await today(canvasElement)
+    const g = within(await t.findByRole('group', { name: 'To check 9,999' }))
+    await expect(g.getByRole('button', { name: 'Show 20 more of 9,996' })).toBeVisible()
+    await userEvent.click(g.getByRole('button', { name: 'Mark all as checked' }))
+    await waitFor(() => expect(t.queryByRole('group', { name: /To check/ })).toBeNull())
+    await screen.findByText('9,999 marked as checked')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await t.findByRole('group', { name: 'To check 9,999' })
+  },
+}
+export const HomeTodayWorstNarrow: Story = {
+  ...inFrame('pages--home-today-worst', 320, 'Worst home at 320px'), name: 'Home, today with the longest names at 320px',
+  play: async ({ canvasElement }) => {
+    const frame = await within(canvasElement).findByTitle<HTMLIFrameElement>('Worst home at 320px')
+    const doc = await waitFor(() => {
+      const found = frame.contentDocument!
+      expect(found.querySelectorAll('.home-needs a').length).toBeGreaterThan(3)
+      return found
+    }, { timeout: 20_000 })
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+    await staysInside(doc.body)
+    await expect(doc.querySelector('.home-need-count')).toHaveTextContent('10,002')
+  },
+}

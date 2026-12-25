@@ -838,13 +838,13 @@ test('after a rerun of failed jobs, the earlier attempt\'s failed ci check reads
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
-const ciAfter = seconds => [
+const ciAfter = (seconds, { from, to }) => [
   ...FAST,
   ...Array.from({ length: 44 }, (_, i) => seconds * 1000 >= (i + 1) * 13000 ? job(`lane ${i}`, 'COMPLETED', 'SUCCESS') : job(`lane ${i}`, 'IN_PROGRESS', null)),
-  ...(seconds < 580 ? [] : [job('ci', ...(seconds < 600 ? ['IN_PROGRESS', null] : ['COMPLETED', 'SUCCESS']), 'ci', '2026-12-19T15:52:22Z')]),
+  ...(seconds < from ? [] : [job('ci', ...(seconds < to ? ['IN_PROGRESS', null] : ['COMPLETED', 'SUCCESS']), 'ci', '2026-12-19T15:52:22Z')]),
 ]
 
-function tenMinutesOfCi(s) {
+function tenMinutesOfCi(s, verdict = { from: 580, to: 600 }) {
   const rollup = join(s.dir, 'rollup-now.json')
   const [list, view, ...rest] = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
   writeFileSync(s.rulesFile, JSON.stringify([list, { ...view, run: `${view.run} '' ${rollup}` }, ...rest]))
@@ -852,7 +852,7 @@ function tenMinutesOfCi(s) {
   const show = () => {
     const head = s.remoteHead('feat/land')
     if (head !== at.head) Object.assign(at, { head, began: at.now })
-    const shape = ciAfter((at.now - at.began) / 1000)
+    const shape = ciAfter((at.now - at.began) / 1000, verdict)
     writeFileSync(rollup, JSON.stringify(shape))
     if (existsSync(`${s.rulesFile}.seen`)) writeFileSync(`${s.rulesFile}.seen`, JSON.stringify({ head, rollup: shape }))
   }
@@ -879,6 +879,16 @@ test('a landing whose ci takes ten minutes stays within 40 requests to GitHub, m
     assert.ok(sent <= most, `${sent} requests, ${counted} counted`)
     assert.ok(at.now - at.began <= 660000, `${at.now - at.began} ms`)
   }
+})
+
+test('when land looks while the ci job itself runs, it still merges within a minute of that job\'s end', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  const { at, pace } = tenMinutesOfCi(s, { from: 600, to: 630 })
+  const r = await s.land(['--follow'], { LEGAN_LAND_POLL_MS: '' }, { follow: true, pace })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(at.now - at.began >= 630000, `${at.now - at.began} ms`)
+  assert.ok(at.now - at.began <= 690000, `${at.now - at.began} ms`)
 })
 
 const LIMITED = (args, seconds, extra = {}) => ({

@@ -25,6 +25,10 @@ Select **Create test case**. It gets a key, such as `TC-1`.
 </Step>
 </Steps>
 
+**Proof** says what shows the result: a command, a picture or a person. A test case can also check a second criterion, to see that two things work together. Open the test case and choose it beside **Together with**. A pass counts for that criterion only while its words stay the same.
+
+Legan can write test cases for you. Open an approved blueprint, select **Agent**, then **Suggest test cases**. You accept or reject each one. See [Work with the agent](/software-factory/work-with-the-agent#what-it-can-suggest).
+
 **Test cases** lists them under their requirement, with the last result of each.
 
 ## Run the tests
@@ -50,11 +54,15 @@ Select a result, or press its number. **Passed** is saved at once and the next t
 | **Blocked** | <Kbd>3</Kbd> | Something stopped you from testing |
 | **Skipped** | <Kbd>4</Kbd> | You left it out on purpose |
 
-Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** removes a result.
+Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** makes the test case untested again. **Undo** takes the last result back, so the one before it counts again. The activity of the test case keeps every result with its reason and the names of its files, also after **Undo**. They can't be removed later.
 
 When you are done, select **End run**. Results can't change after that, but you can reopen the run from its **⋯** menu. The same menu has **Export as CSV**. **Test the rest again** starts a new run with the test cases that didn't pass.
 
+Without a connection you can still record results. The run says how many aren't sent yet, and Legan sends them when it can be reached. Files can't be added until then, and the run can't be ended. If somebody else ended the run in the meantime, the test case says **Not recorded** and keeps what you wrote. Select **Reopen run** to record it, or **Discard**.
+
 A result keeps the text that was tested. If the test case was edited since, the result says so and lets you read both.
+
+A pass counts only for the text it was tested with. When the steps or the criterion change, or the test case is linked to a criterion with other words, it reads **Text changed** and counts as untested until somebody tests it again. Other results stay as they are. An archived run keeps its results, but they no longer count for the test case or its criterion.
 
 ## From a failure to a fix
 

@@ -333,6 +333,37 @@ legan_start_service() {
   fi
 }
 
+legan_linger() {
+  loginctl show-user "$(id -u)" --property=Linger </dev/null 2>/dev/null | sed -n 's/^Linger=//p' || true
+}
+
+legan_stay_on() {
+  if [ "$LEGAN_SERVICE" != systemd ] || [ "$(legan_linger)" != no ]; then return 0; fi
+  if [ ! -f "$LEGAN_HOME/linger" ]; then loginctl --no-ask-password enable-linger "$(id -un)" </dev/null >/dev/null 2>&1 || true; fi
+  if [ "$(legan_linger)" = yes ]; then
+    LEGAN_LINGER=on
+    : >"$LEGAN_HOME/linger"
+  else
+    LEGAN_LINGER=off
+  fi
+}
+
+legan_root() {
+  local why='Legan runs as you, not as the administrator, so it only reaches your own files and your own Claude Code or Codex.'
+  if [ "$(uname -s)" != Linux ] || [ "${SUDO_USER:-root}" != root ]; then
+    legan_fail "$why Run the command again without sudo, in your own terminal."
+  fi
+  legan_fail "$why You are logged in as root. If this computer has no other user yet, make one first. On Ubuntu or Debian, run:
+
+  adduser legan
+  adduser legan sudo
+  install -d -m 700 -o legan -g legan /home/legan/.ssh
+  install -m 600 -o legan -g legan ~/.ssh/authorized_keys /home/legan/.ssh/
+
+The last two let the new user log in with your SSH key. Skip them if you log in with a password.
+Then log out, log in as the new user (ssh legan@ and this computer's address), and run the command from Legan there. Don't switch to it with su: su starts no systemd session, so Legan could not run as a service."
+}
+
 legan_service_path() {
   printf '%s' "${PATH:-/usr/bin:/bin}:$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 }
@@ -435,9 +466,12 @@ legan_prune() {
 
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
-  local hub=no sources=no file
+  local hub=no sources=no linger=no file
   if [ -d "$LEGAN_HOME/hub" ]; then hub=yes; fi
   if [ -f "$LEGAN_HOME/sources/list.json" ] && [ ! -L "$LEGAN_HOME/sources" ]; then sources=yes; fi
+  if [ "$(legan_linger)" = yes ]; then
+    if [ -f "$LEGAN_HOME/linger" ]; then linger=ours; else linger=theirs; fi
+  fi
   legan_stop_hub
   legan_stop_service
   rm -rf "$LEGAN_HOME/hub" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json"
@@ -453,13 +487,17 @@ legan_uninstall() {
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/sources" "$LEGAN_HOME/proxy-sessions" "$LEGAN_HOME/hub-sessions" "$LEGAN_HOME/hub" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
   rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.shared-key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.lock.started" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
-    "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME/proxy.json" "$LEGAN_HOME/proxy-live.json" "$LEGAN_HOME/proxy-check" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json" "$LEGAN_HOME"/runner*.tmp
-  for file in "$LEGAN_HOME"/accounts.*.tmp; do
-    if [[ "${file##*/}" =~ ^accounts\.(shared-)?key\.[0-9]+\.tmp$ ]]; then rm -f "$file"; fi
+    "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME/linger" "$LEGAN_HOME/proxy.json" "$LEGAN_HOME/proxy-live.json" "$LEGAN_HOME/proxy-check" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json" "$LEGAN_HOME"/runner*.tmp
+  for file in "$LEGAN_HOME"/accounts.*.tmp "$LEGAN_HOME"/hub-use.json.*.tmp; do
+    if [[ "${file##*/}" =~ ^(accounts\.(shared-)?key|hub-use\.json)\.[0-9]+\.tmp$ ]]; then rm -f "$file"; fi
   done
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ "$hub" = yes ]; then legan_say 'The hub on this computer is gone too, with every account and key in it. A key still works at its provider until you end it there.'; fi
   if [ "$sources" = yes ]; then legan_say 'The AI addresses on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi
+  case "$linger" in
+    ours) legan_say "The services of your user account still run while you are logged out. Legan turned that on and leaves it, because other programs may need it. To turn it off, run: loginctl disable-linger $(legan_quote "$(id -un)")" ;;
+    theirs) legan_say "The services of your user account still run while you are logged out. That setting stays on, because other programs may need it. To turn it off, run: sudo loginctl disable-linger $(legan_quote "$(id -un)")" ;;
+  esac
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
     legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
   else
@@ -486,7 +524,7 @@ legan_main() {
   umask 077
 
   if [ "$(id -u)" = 0 ]; then
-    legan_fail 'Legan runs as you, not as the administrator, so it only reaches your own files and your own Claude Code or Codex. Run the command again without sudo, in your own terminal.'
+    legan_root
   fi
   if [ -z "${HOME:-}" ] || [ ! -d "$HOME" ]; then
     legan_fail 'Your home folder could not be found, so Legan has nowhere to install. Open a normal terminal window and run the command again.'
@@ -566,6 +604,8 @@ legan_main() {
   LEGAN_STEP='checking the connection'
   local running=yes
   legan_wait_running || running=no
+  LEGAN_LINGER=''
+  if [ "$running" = yes ]; then legan_stay_on; fi
 
   legan_say ''
   if [ "$running" = yes ]; then
@@ -573,6 +613,7 @@ legan_main() {
       launchd|systemd) legan_say "Legan runner $LEGAN_RUNNER_VERSION is running in the background. It starts by itself when you log in, and again if it ever stops by accident." ;;
       *) legan_say "Legan runner $LEGAN_RUNNER_VERSION is running in the background. This Linux has no user service manager (systemd --user), so after a restart, start it again with: $LEGAN_HOME/bin/legan restart" ;;
     esac
+    if [ "$LEGAN_LINGER" = on ]; then legan_say "It also keeps running after you log out, and starts again after a restart of this computer. Legan turned that on for your user account, so all its services keep running, not only Legan. To turn it off, run: loginctl disable-linger $(legan_quote "$(id -un)")"; fi
   elif [ -f "$LEGAN_HOME/disconnected" ]; then
     legan_say "Legan runner $LEGAN_RUNNER_VERSION is installed, but this computer was disconnected in Legan, so it stays off."
   else
@@ -582,6 +623,10 @@ legan_main() {
   legan_say ''
   local status=0
   PATH="$path" LEGAN_SETUP=1 LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" status </dev/null || status=$?
+  if [ "$LEGAN_LINGER" = off ]; then
+    legan_say ''
+    legan_say "When you log out of this computer, Legan stops and this computer goes offline. To keep it online, run: sudo loginctl enable-linger $(legan_quote "$(id -un)")"
+  fi
   LEGAN_STEP='done'
   if [ "$running" != yes ] || [ "$status" = 2 ]; then exit 1; fi
 }

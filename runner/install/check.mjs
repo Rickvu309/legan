@@ -94,6 +94,24 @@ export function baseEnv(home) {
   return env
 }
 
+const NO_LINGER = '/etc/polkit-1/rules.d/00-legan-check.rules'
+
+function asRoot(script) {
+  const { status, stdout, stderr } = spawnSync('sudo', ['-n', 'bash', '-ec', script], { encoding: 'utf8' })
+  assert.equal(status, 0, stdout + stderr)
+}
+
+const refuseLinger = () => asRoot(`echo 'polkit.addRule(function (action) { if (action.id === "org.freedesktop.login1.set-self-linger") return polkit.Result.NO })' > ${NO_LINGER}; chmod 644 ${NO_LINGER}; systemctl restart polkit`)
+const allowLinger = () => asRoot(`rm -f ${NO_LINGER}; systemctl restart polkit`)
+const userState = property => execFileSync('loginctl', ['show-user', String(process.getuid()), `--property=${property}`, '--value'], { encoding: 'utf8' }).trim()
+
+function showLogins() {
+  for (const args of [['show-user', String(process.getuid())], ['list-sessions']]) {
+    const { stdout, stderr, error } = spawnSync('loginctl', ['--no-pager', ...args], { encoding: 'utf8' })
+    console.log(`\n--- loginctl ${args.join(' ')}\n${error?.message ?? (stdout + stderr).trim()}`)
+  }
+}
+
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
@@ -138,10 +156,16 @@ async function main() {
     await eventually(() => readFileSync(join(legan, 'hub.log'), 'utf8').includes(`The hub moves to Legan runner ${version}.`), `the hub to move to ${version}`, 45000)
     await eventually(() => hubPid() && hubPid() !== before, 'the new hub', 45000)
   }
+  const login = process.env.LEGAN_CHECK_LOGIN
   const onlyMachine = () => [...backend.machines.values()].filter(m => !m.revoked)
   let machineId
 
   try {
+    if (login) {
+      assert.equal(userState('Linger'), 'no', 'the computer starts like a rented one')
+      refuseLinger()
+    }
+
     await step('a download cut off halfway runs nothing', async () => {
       const { status } = await installer(env, { files, code: backend.pairingCode(), path: 'truncated/install.sh' })
       assert.notEqual(status, 0)
@@ -178,6 +202,31 @@ async function main() {
       assert.ok(!log.includes(config.token) && !log.includes(code), 'the log holds no code or token')
       console.log(`    service: ${serviceState(home)}, ~/.legan is ${execFileSync('du', ['-sh', legan], { encoding: 'utf8' }).split('\t')[0]}`)
     })
+
+    if (login) {
+      await step('where the computer refuses it, the install still succeeds and its last line says how to stay on after logout', async () => {
+        const { status, output } = await installer(env, { files })
+        assert.equal(status, 0, output)
+        assert.match(output, /When you log out of this computer, Legan stops and this computer goes offline\. To keep it online, run: sudo loginctl enable-linger \S+\n$/)
+        assert.equal(userState('Linger'), 'no')
+      })
+
+      await step('where the computer allows it, the install keeps Legan on after the last session ends', async () => {
+        allowLinger()
+        const { status, output } = await installer(env, { files })
+        assert.equal(status, 0, output)
+        assert.match(output, /It also keeps running after you log out/)
+        assert.equal(userState('Linger'), 'yes')
+        const pid = runnerPid(legan)
+        asRoot(`systemctl stop ${login}`)
+        await eventually(() => userState('State') === 'lingering', 'the last session to end')
+        await sleep(20000)
+        assert.equal(runnerPid(legan), pid, 'the runner did not stop at logout')
+        const polls = backend.machines.get(machineId).polls
+        await backend.until(() => backend.machines.get(machineId).polls > polls, 30000, 'polls after logout')
+        console.log('Tested with a login session that ended: the runner went on, and Legan heard from it again.')
+      })
+    }
 
     await step('legan works in a terminal by the name the installer printed', async () => {
       const link = join(bin, 'legan')
@@ -328,7 +377,7 @@ async function main() {
       mkdirSync(join(legan, 'sources/run-left'), { recursive: true })
       for (const name of ['list.json', 'run-left/key']) writeFileSync(join(legan, 'sources', name), 'made-up')
       mkdirSync(join(legan, 'hub-sessions/1-left'), { recursive: true })
-      for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp']) writeFileSync(join(legan, name), 'made-up')
+      for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(legan, name), 'made-up')
       const result = await run('bash', [join(legan, 'bin/legan-setup'), '--uninstall'], { ...env, LEGAN_HOME: `${legan}/` })
       assert.deepEqual(await ended, [0, null], 'a runner that ends late wrote its hub files')
       assert.equal(result.status, 0, result.output)
@@ -337,6 +386,10 @@ async function main() {
       assert.match(result.output, /Your task folders are still in .*tasks/)
       assert.match(result.output, /The hub on this computer is gone too/)
       assert.match(result.output, /The AI addresses on this computer are gone too, with their keys/)
+      if (login) {
+        assert.match(result.output, /Legan turned that on and leaves it.*run: loginctl disable-linger/)
+        assert.equal(userState('Linger'), 'yes')
+      }
       assert.doesNotMatch(result.output, /The hub on this computer is gone, with/, 'the runner ended before the hub was deleted, so nothing was left for forget')
       assert.deepEqual(readdirSync(legan), ['tasks'])
       const elsewhere = join(work, 'elsewhere')
@@ -358,7 +411,11 @@ async function main() {
       await step('run as root, it refuses and says why', async () => {
         const result = spawnSync('sudo', ['-n', 'env', `HOME=${home}`, `PATH=${env.PATH}`, 'bash', join(work, 'dist-2/install.sh')], { encoding: 'utf8' })
         assert.equal(result.status, 1, result.stdout + result.stderr)
-        assert.match(result.stderr, /Legan runs as you, not as the administrator/)
+        assert.match(result.stderr, /Legan runs as you, not as the administrator.*without sudo/)
+        if (process.platform !== 'linux') return
+        const root = spawnSync('sudo', ['-n', 'env', '-u', 'SUDO_USER', `HOME=${home}`, `PATH=${env.PATH}`, 'bash', join(work, 'dist-2/install.sh')], { encoding: 'utf8' })
+        assert.equal(root.status, 1, root.stdout + root.stderr)
+        assert.match(root.stderr, /adduser legan\n/)
       })
     }
 
@@ -392,12 +449,18 @@ async function main() {
 
     console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)
   } catch (error) {
+    if (login) showLogins()
     for (const name of ['runner.log', 'runner-errors.log', 'hub.log', 'hub/errors.log']) {
       const file = join(legan, name)
       if (existsSync(file)) console.log(`\n--- last lines of ${file}\n${readFileSync(file, 'utf8').trim().split('\n').slice(-40).join('\n')}`)
     }
     throw error
   } finally {
+    try {
+      if (login) allowLinger()
+    } catch (error) {
+      console.log(`The rule that refuses linger could not be removed: ${error.message}`)
+    }
     if (existsSync(join(legan, 'hub'))) await hub('off')
     if (existsSync(join(legan, 'bin/legan'))) await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
     await backend.close()

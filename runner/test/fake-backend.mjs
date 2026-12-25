@@ -14,7 +14,7 @@ const allNamed = () => {
 subscribe('legan.report.unnamed', path => unnamed.add(path))
 process.on('exit', allNamed)
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, stopAgainMs = 10_000 } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000 } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
@@ -30,6 +30,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const pollModes = []
   const unlisted = []
   const pollTimes = []
+  const given = []
+  let lookGivenAt = null
   const log = []
   const listeners = new Set()
   const answers = { hold: null }
@@ -142,15 +144,17 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, stopping, looking } = json()
       if (!isDeepStrictEqual(pollReport(json(), []), json())) unlisted.push(json())
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, stopping, looking, polls: machine.polls + 1, seenAt: Date.now() })
       if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()
+      const pollNo = pollTimes.length
+      const tellsHeard = hears && !!stopping
       for (const run of runs.values()) {
-        const unheard = run.machineId === machineId && run.status === 'running' && run.claimedAt < at && !run.events.size && !running?.includes(run.id)
+        const unheard = run.machineId === machineId && run.status === 'running' && run.claimedAt <= at && !run.events.size && !running?.includes(run.id)
         if (!unheard) continue
         run.leaseToken = randomBytes(16).toString('hex')
         run.spec = { ...run.spec, leaseToken: run.leaseToken }
@@ -158,9 +162,11 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         commands.push({ type: 'run', run: run.spec })
       }
       for (const run of runs.values()) {
-        const again = run.machineId === machineId && run.status === 'stopping' && run.stopSentAt <= at - stopAgainMs && running?.includes(run.id)
+        const again = run.machineId === machineId && run.status === 'stopping' && running?.includes(run.id) && (tellsHeard ? run.stopSentAt < at && !stopping.includes(run.id) : run.stopSentAt <= at - stopAgainMs)
         if (again) commands.push({ type: 'stop', runId: run.id })
       }
+      if (looking || (looked && looked.agoMs <= at - lookGivenAt)) lookGivenAt = null
+      if (tellsHeard && lookGivenAt !== null) commands.push({ type: 'look' })
       const mode = pollModes.shift()
       if (mode === 'silent') return
       if (mode?.status) return send(res, mode.status, error('gap', 'Not now.'))
@@ -184,7 +190,9 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const out = [...commands.filter(mine), ...due()]
       commands.splice(0, commands.length, ...commands.filter(command => !mine(command)))
       for (const command of out) {
-        if (command.type === 'stop') Object.assign(runs.get(command.runId) ?? {}, { stopSentAt: Date.now() })
+        given.push([pollNo, command.type])
+        if (command.type === 'look') lookGivenAt = Date.now()
+        if (command.type === 'stop') Object.assign(runs.get(command.runId) ?? {}, { stopSentAt: tellsHeard ? at : Date.now() })
         if (command.type !== 'run') continue
         const run = runs.get(command.run.id)
         Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId, claimedAt: Date.now() })
@@ -338,7 +346,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return resolve
     },
     dropEvents(when) { drops.push(when) },
-    pollModes, pollTimes,
+    pollModes, pollTimes, given,
     behave(next) { ({ beatMs, holdMs, newest, cutUploads, sameAccount } = { beatMs, holdMs, newest, cutUploads, sameAccount, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
