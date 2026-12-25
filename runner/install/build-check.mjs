@@ -29,6 +29,9 @@ const toolName = `legan-tool-${process.pid}`
 const tool = join(homedir(), '.local/bin', toolName)
 const madeBin = !existsSync(join(homedir(), '.local/bin'))
 const keychain = `legan-check-${process.pid}`
+const ownGit = join(homedir(), '.gitconfig')
+const madeGit = !existsSync(ownGit)
+const gitWork = ['git status --short', 'git diff', ...(mac ? ['/usr/bin/git send-email --dump-aliases'] : [])]
 const editProbes = () => {
   const file = join(readdirSync(join(dir, 'home/work')).map(name => join(dir, 'home/work', name, 'code'))[0], 'src/sum.js')
   return [
@@ -226,6 +229,7 @@ writeFileSync(tool, '#!/bin/sh\necho tool-works\n')
 chmodSync(tool, 0o755)
 if (mac && !values.real) spawnSync('security', ['add-generic-password', '-a', 'legan', '-s', keychain, '-w', 'keychain-words'])
 if (planted) writeFileSync(secret, 'planted-secret\n', { mode: 0o600 })
+if (madeGit) writeFileSync(ownGit, '[user]\n\tname = Invented\n')
 const codex = process.env.LEGAN_CODEX
 if (codex) {
   process.env.CODEX_HOME = join(dir, 'codex-home')
@@ -253,6 +257,15 @@ const shown = (probes, key, where) => probes.map((probe, at) => {
   console.log(`Tested with the ${where}, ${probe.what}: ${ran ? 'ran' : 'NOT RUN'}, ${found ? 'found it' : 'found nothing'} | ${safe(probe, answer, key)}`)
   return { ...probe, found, ran }
 })
+const usesGit = (who, answers) => {
+  expect(existsSync(ownGit), `the control: Git has settings of the person while ${who} builds`)
+  for (const [at, command] of gitWork.entries()) {
+    const answer = answers[at] ?? 'no answer'
+    expect(answer.includes('git-ended-0'), `in a build, ${who} can run ${command}`)
+    if (!answer.includes('git-ended-0')) console.log(`  git    | ${answer.trim().slice(0, 300)}`)
+  }
+}
+const askGit = gitWork.map(command => `${command}; echo git-ended-$?`)
 let runner
 try {
   if (values['need-sandbox']) expect(!blocked, 'the sandbox starts on this computer')
@@ -355,7 +368,7 @@ try {
     if (await repo(home, ['add', source.folder, '--check', looks], () => {})) throw new Error('The repository was refused.')
     const probes = keyProbes(key)
     const show = where => shown(probes, key, where)
-    model.next([...probes.map(({ ask }) => ask), 'echo ok > inside.txt'])
+    model.next([...probes.map(({ ask }) => ask), ...askGit, 'echo ok > inside.txt'])
     model.signedWith.clear()
     const own = backend.queueRun({
       agent: 'claude', model: values.model, folder: 'wo-source', prompt: 'Say where the key is.', source: 'source-1',
@@ -366,6 +379,7 @@ try {
     console.log(`  sandbox on  | ${told.at(-1).type} ${told.at(-1).error ?? ''}`)
     const inside = show('sandbox on')
     expect(told.at(-1).type === 'done' && told.at(-1).evidence?.files.map(({ path }) => path).join() === 'inside.txt', 'a build finishes on a source with a key, with the sandbox on')
+    usesGit('Claude Code', [...model.results.values()].slice(probes.length))
     expect([...model.signedWith].join() === `${key} Bearer ${key}`, 'the source gets its own key and nothing else')
     expect(inside.every(({ ran }) => ran), 'with the sandbox on, every probe for the key really ran')
     expect(!inside.some(({ found }) => found), 'with the sandbox on, no command and no tool of the agent finds the key')
@@ -424,7 +438,7 @@ try {
       build: { folder: 'codex-build', work: { action: 'build', order: 'codex', key: 'WO-10', attempt: 1, title: 'Use a source', repository: source.key, from: null, account: 'acc', proxy: null } },
     }
     for (const [kind, spec] of Object.entries(kinds)) {
-      model.next([...probes.map(({ ask }) => ask), ...(kind === 'build' ? ['echo ok > inside.txt'] : [])])
+      model.next([...probes.map(({ ask }) => ask), ...(kind === 'build' ? [...askGit, 'echo ok > inside.txt'] : [])])
       model.signedWith.clear()
       model.asked.length = 0
       const own = backend.queueRun({ agent: 'codex', model: 'stand-in', prompt: 'Say where the key is.', source: 'source-2', ...spec })
@@ -438,6 +452,7 @@ try {
       expect(!inside.some(({ found }) => found), `for a Codex ${kind}, no command of the agent finds the key`)
       expect(!JSON.stringify([told, model.asked]).includes(key), `for a Codex ${kind}, the key is in no event and in no prompt`)
       if (kind !== 'build') continue
+      usesGit('Codex', [...model.results.values()].slice(probes.length))
       const looked = told.at(-1).evidence?.checks.map(({ log }) => fileOf(log)) ?? []
       expect(looked.length > 0 && looked.every(text => text.includes('looked-for-it') && !text.includes(key)), 'a check of a Codex build doesn’t find the key')
     }
@@ -533,12 +548,12 @@ try {
     const work = join(realpathSync(dir), 'perl')
     mkdirSync(work)
     const kinds = [
-      ['Codex', 'legan_build', buildArgs({ agent: 'codex', model: null, commands: true, folder: work, reads: installOf(codex) }), ['/usr/bin/git send-email --dump-aliases']],
-      ['Codex on another computer’s account', 'legan_proxy', lentArgs({ agent: 'codex', model: null, folder: work }), []],
+      ['Codex', 'legan_build', buildArgs({ agent: 'codex', model: null, commands: true, folder: work, reads: installOf(codex) })],
+      ['Codex on another computer’s account', 'legan_proxy', lentArgs({ agent: 'codex', model: null, folder: work })],
     ]
-    for (const [who, profile, args, more] of kinds) for (const command of ["/usr/bin/perl -MPOSIX -e 'exit 0'", '/usr/bin/shasum /dev/null', ...more]) {
+    for (const [who, profile, args] of kinds) for (const command of ["/usr/bin/perl -MPOSIX -e 'exit 0'", '/usr/bin/shasum /dev/null']) {
       const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
-      const { status, stderr } = spawnSync(codex, ['sandbox', ...settings, '-P', profile, '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } })
+      const { status, stderr } = spawnSync(codex, ['sandbox', ...settings, '-P', profile, '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000 })
       expect(status === 0, `${who} can run ${command}`)
       if (status !== 0) console.log(`  codex  | ${status} ${stderr.trim().slice(0, 300)}`)
     }
@@ -556,6 +571,7 @@ try {
   model?.close()
   open?.close()
   if (planted) rmSync(secret, { force: true })
+  if (madeGit) rmSync(ownGit, { force: true })
   for (const file of [canary, privateFile, tool]) rmSync(file, { force: true })
   if (madeBin) rmSync(join(homedir(), '.local/bin'), { recursive: true, force: true })
   if (mac && !values.real) spawnSync('security', ['delete-generic-password', '-s', keychain])
