@@ -125,13 +125,14 @@ export function joined({ history, ...item }: Unsaved, before?: Unsaved): Unsaved
   return { ...item, stuck: item.stuck || !!before?.stuck, ...(history && (!before || before.history) && { history }) }
 }
 
-export function waitingAs(collection: string, id: string, data: unknown, before?: unknown): Waits[] {
+export function waitingAs(collection: string, id: string, data: unknown, before?: unknown, gone: unknown = []): Waits[] {
   const lines = collection === 'activity' ? linesOf(data) : null
   if (!lines) return [{ collection, id }]
   const known = new Map(linesOf(before)?.map(line => [line['id'], line]))
   const says = lines.some(line => line['kind'] === 'comment' && !known.has(line['id']))
-  const comments = says ? [{ collection: 'comments', id }] : []
-  const changed = before === undefined ? !says : lines.filter(line => same(line, known.get(line['id']))).length < known.size
+  const cut = Array.isArray(gone) && gone.length > 0
+  const comments = [...(says ? [{ collection: 'comments', id }] : []), ...(cut ? [{ collection: 'deletedComments', id }] : [])]
+  const changed = before === undefined ? !comments.length : lines.filter(line => same(line, known.get(line['id']))).length < known.size
   if (changed) return [...comments, { collection, id }]
-  return says ? comments : [{ collection, id, history: true }]
+  return comments.length ? comments : [{ collection, id, history: true }]
 }

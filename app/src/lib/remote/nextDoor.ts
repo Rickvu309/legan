@@ -42,7 +42,7 @@ export function labelled(item: Unsaved, app: string, here?: string): Unsaved {
 export function itemsOf(named: NextDoorOptions['named'], parts: readonly string[], value: unknown): Unsaved[] {
   const [store, a = '', b = ''] = parts
   if (store === 'documents') return [{ collection: 'documents', id: a.split('\n')[0]!, stuck: true }]
-  if (store === 'changes') return isData(value) ? waitingAs(String(value['collection']), String(value['record']), value['data']).map(item => ({ ...item, stuck: true })) : [{ collection: 'tabs', id: 'other', stuck: true }]
+  if (store === 'changes') return isData(value) ? waitingAs(String(value['collection']), String(value['record']), value['data'], undefined, value['gone']).map(item => ({ ...item, stuck: true })) : [{ collection: 'tabs', id: 'other', stuck: true }]
   if (a === 'issueDrafts' || b.startsWith('factory:new:')) return [{ collection: 'started', id: b, stuck: true }]
   const composerDrafts = { [b]: String(value) }
   return named({ composerDrafts })

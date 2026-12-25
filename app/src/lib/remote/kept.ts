@@ -2,8 +2,8 @@ import type { SyncedKey } from '../../../../shared/index.ts'
 import type { AppState } from '../store.ts'
 import type { EnqueueOptions, Mutation, Outcome, PendingEntry } from './client.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
-import { ASKED } from './keys.ts'
-import { changedList, entriesOf, listChange } from './lists.ts'
+import { ASKED, ORDER } from './keys.ts'
+import { changedList, doesNothing, entriesOf, listChange, withoutGone } from './lists.ts'
 import { belongsTo, groupOf, isKeptIssue, isNewIssue, namedIn, renumbered, staying, withoutIssue } from './newIssues.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { FORMAT, KEPT_PREFIX, isData, isKept } from './stored.ts'
@@ -239,6 +239,13 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     if (stopped) return false
     const changes = [...asks, ...waiting()]
     return write(changes) || write(changes.filter(item => asked(item))) || write(changes.filter(item => asked(item) && !hasLong(item.data)))
+  }
+
+  const keepsWhole = (entry: PendingEntry): boolean => over.has(entry) || (entry.list ? !entry.list.did.changed.length || doesNothing(withoutGone(entry.list.did, goneAfter(entry))) : !!itemOf(entry))
+
+  function keepsAll(): boolean {
+    const changes = pending.filter(e => (!e.quiet || e.again) && e.m.collection !== ORDER)
+    return changes.every(keepsWhole) && save() && read(mine).length === [...asks, ...waiting()].length
   }
 
   function note() {
@@ -547,6 +554,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     taken,
     elsewhere,
     save,
+    keepsAll,
     waits,
     ready: readyAgain,
     settle: settleAgain,
