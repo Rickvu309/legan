@@ -1,5 +1,6 @@
 import { useMemo, type KeyboardEvent } from 'react'
 import { EmptyState, IconButton, Input, SidebarItem, Tabs } from '../../../../design-system/index.ts'
+import { byText } from '../../kit/byText.ts'
 import { useRecords } from '../../kit/useEdits.ts'
 import { recordPath } from '../../kit/kinds.ts'
 import type { DocKind } from '../../kit/spec.ts'
@@ -54,7 +55,7 @@ export function FoundSpecs({ kind, project, current, view, onClear }: { kind: Do
   const found = useMemo(() => {
     const kept = records.filter(one => !view.title.trim() || matches(view.title, one.title, one.key))
     if (view.order === 'recent') return kept.toSorted((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
-    return kept.toSorted((a, b) => a.title.localeCompare(b.title))
+    return kept.toSorted((a, b) => byText(a.title, b.title))
   }, [records, view])
   const { shown, more } = useShortList(found, { first: DRAWN })
   return (
