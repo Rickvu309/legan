@@ -79,16 +79,19 @@ click button Log out and lose them
 url {site}/login
 find textbox Email address
 signed-out site
-signed-out task
-signed-out factory
 unsent factory has no Ask the owner how many cups are enough
 unsent task has no Ask the roaster on Monday
 workspace-copy task has no Count the beans
 workspace-copy factory has no Show what to reorder
-note The same from inside an app, after a new sign-in
+note Task and the Factory both ask for a new sign-in
+address task
+go /issues
+url {site}/login?app=task
 address factory
 go /requirement/REQ-1
 url {site}/login?app=factory
+note The same from inside an app, after a new sign-in
+mail-later
 sign-in-here ann@verify-legan.test
 url /requirement/REQ-1
 drawn

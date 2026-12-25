@@ -297,7 +297,8 @@ test('an app page may ask a product that opens while it is open, and nothing els
   for (const state of STATES.filter(state => state !== 'split')) for (const page of [TASK + '/acme/issues', SITE + '/acme/issues']) for (const address of CLOSED) {
     assert.equal(JSON.stringify([...(await ask(page, { cookie: 'site-token', env: settings(state) })).headers]).includes(address), false, `${page}, ${state}`)
   }
-  assert.ok(!(await ask(TASK + '/acme/issues', { cookie: 'site-token', env: settings('split') })).headers.get('content-security-policy').includes(OFFICE), 'office. is asked only from ready on')
+  const today = (await ask(TASK + '/acme/issues', { cookie: 'site-token', env: settings('split') })).headers.get('content-security-policy').split(/[; ]+/)
+  assert.deepEqual(today.filter(source => source === OFFICE), [], 'office. is asked only from ready on')
 })
 
 test('split: every app page and the page that offers the apps say where each app lives, each names the addresses its text may be at, and no other state says it', async () => {
@@ -462,7 +463,7 @@ test('the page that offers the apps may ask every address that can hold unsent t
     assert.deepEqual(named.split(' ').sort(), [...others].sort(), value)
     for (const origin of others) {
       const parents = (await ask(origin + '/kept', { env })).headers.get('content-security-policy').split('; ').find(part => part.startsWith('frame-ancestors '))
-      assert.ok(parents.split(' ').includes(SITE), `${origin}/kept lets legan.app ask, ${value}`)
+      assert.ok(parents.split(' ').some(source => source === SITE), `${origin}/kept lets legan.app ask, ${value}`)
     }
   }
 })
