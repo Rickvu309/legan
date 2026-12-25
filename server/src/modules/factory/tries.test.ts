@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { CheckTry, WorkCheck } from '../../../../shared/index.ts'
+import type { TestSignIn } from '../identity/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { REPO, setupBuilds } from './testing/builds.ts'
+
+const COMMIT = 'c'.repeat(40)
+const RUNNER = { version: '9.0.0' }
+const passed: WorkCheck = { name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 9, log: null }
+const failed: WorkCheck = { ...passed, name: 'Lint', status: 'failed', exitCode: 1 }
+const checked = (more = {}) => ({ commit: COMMIT, install: null, checks: [passed, failed], ...more })
+const done = (more = {}) => [{ seq: 1, type: 'done', text: '', checked: checked(more) }]
+
+type Pressed = { tried?: CheckTry; error?: { code: string } }
+
+async function setup() {
+  const s = await setupBuilds()
+  await s.desk.claim([], RUNNER)
+  const tries = async (who: TestSignIn = s.person) => (await s.records.snapshot(who.accountId)).records.filter(r => r.collection === 'checkTries' && r.data).map(r => ({ id: r.id, ...r.data }) as unknown as CheckTry)
+  const ask = async (requestId: string, more: Record<string, unknown> = {}, who: TestSignIn = s.person) => {
+    const answer = await s.settle(s.call<Pressed>(who, 'POST', '/factory/checks', { requestId, machine: s.desk.machineId, repository: REPO, ...more }))
+    return { status: answer.status, code: answer.body.error?.code, tried: answer.body.tried }
+  }
+  const refused = async (requestId: string, more: Record<string, unknown> = {}, who?: TestSignIn) => {
+    const { status, code } = await ask(requestId, more, who)
+    assert.deepEqual([await s.desk.claim([], RUNNER), await tries(who)], [[], []], 'nothing started')
+    return [status, code]
+  }
+  const claimed = async (): Promise<RunSpec> => {
+    const [run, ...more] = await s.desk.claim([], RUNNER)
+    assert.ok(run && !more.length)
+    return run
+  }
+  const only = async (): Promise<CheckTry> => {
+    const [tried, ...more] = await tries()
+    assert.ok(tried && !more.length)
+    return tried
+  }
+  return { ...s, tries, ask, refused, claimed, only }
+}
+
+test('a press starts one try on that computer, and its result is kept for the computer and the repository', async () => {
+  const t = await setup()
+  const { status, tried } = await t.ask('t1')
+  assert.deepEqual([status, tried?.state, tried?.machine, tried?.repository, tried?.commit], [200, 'running', t.desk.machineId, REPO, null])
+  const run = await t.claimed()
+  assert.deepEqual(run.work, { action: 'checks', order: null, key: null, attempt: null, repository: REPO, commit: null, install: true, online: true })
+  const install: WorkCheck = { ...passed, name: 'Install', command: 'npm ci', log: await t.desk.upload(run, 'install.log', 'added 3 packages') }
+  await t.desk.report(run, done({ install }))
+  const { at, ...result } = await t.only()
+  assert.deepEqual(result, { id: tried?.id, run: run.id, machine: t.desk.machineId, repository: REPO, state: 'done', reason: null, error: null, commit: COMMIT, install, checks: [passed, failed] })
+  assert.ok(at)
+  await t.ask('t2')
+  const again = await t.only()
+  assert.deepEqual([again.id, again.state, again.commit, again.checks], [tried?.id, 'running', null, []])
+})
+
+test('a try is a run that can be stopped, with no session, no notice and no place among the latest of the sessions', async () => {
+  const t = await setup()
+  const kept = async (collection: string) => (await t.records.snapshot(t.person.accountId)).records.filter(r => r.collection === collection && r.data)
+  const [sessions, inbox] = [await kept('agentSessions'), await kept('inbox')]
+  const { tried } = await t.ask('t1')
+  assert.ok(tried)
+  const run = await t.claimed()
+  await t.desk.report(run, [{ seq: 1, type: 'step', tool: 'Legan', label: 'Running Tests', detail: '' }])
+  const shown = (await kept('agentRuns')).find(r => r.id === tried.run)
+  assert.deepEqual([shown?.data?.['state'], shown?.data?.['work']], ['running', { action: 'checks', order: null, key: null, attempt: null, repository: REPO }])
+  await t.settle(t.call(t.person, 'POST', `/runs/${tried.run}/stop`, {}))
+  assert.equal((await t.only()).state, 'running')
+  await t.desk.report(run, [{ seq: 2, type: 'stopped' }])
+  assert.deepEqual([(await t.only()).state, (await t.only()).reason], ['failed', 'stopped'])
+  const ended = (await kept('agentRuns')).find(r => r.id === tried.run)?.data
+  assert.deepEqual([ended?.['work'], ended?.['machine'], ended?.['state']], [{ action: 'checks', order: null, key: null, attempt: null, repository: REPO }, t.desk.machineId, 'stopped'])
+  for (const time of ['createdAt', 'claimedAt', 'endedAt']) assert.ok(Date.parse(String(ended?.[time])), time)
+  assert.deepEqual([await kept('agentSessions'), await kept('inbox')], [sessions, inbox])
+  assert.equal((await t.ask('t2')).tried?.state, 'running', 'it may be pressed again at once')
+})
+
+test('pressing twice starts one try, and another repository or person has its own', async () => {
+  const t = await setup()
+  const [one, two, three] = [await t.ask('t1'), await t.ask('t1'), await t.ask('t2')]
+  assert.deepEqual([two.tried?.run, three.tried?.run], [one.tried?.run, one.tried?.run])
+  await t.claimed()
+  assert.deepEqual(await t.tries(await t.someone('binh@example.com', 'site')), [])
+})
+
+test('a try that fails keeps the reason of the computer, and a restart can be pressed again at once', async () => {
+  const t = await setup()
+  for (const [i, [reason, why]] of [['fetch_failed', 'Why it failed.'], ['runner_restarted', '“Desk” restarted while Legan was working, so this did not finish.']].entries()) {
+    assert.equal((await t.ask(`t${i}`)).tried?.state, 'running')
+    await t.desk.report(await t.claimed(), [{ seq: 1, type: 'failed', error: 'Why it failed.', reason }])
+    const { state, reason: said, error, commit } = await t.only()
+    assert.deepEqual([state, said, error, commit], ['failed', reason, why, null])
+  }
+})
+
+test('a computer that is lost fails the try, its late answer still counts, and never after a newer press', async () => {
+  const t = await setup()
+  await t.ask('t1')
+  const first = await t.claimed()
+  await t.desk.report(first, [{ seq: 1, type: 'step', tool: 'Legan', label: 'Running Tests', detail: '' }])
+  await t.lose()
+  assert.deepEqual([(await t.only()).state, (await t.only()).reason], ['failed', 'machine_offline'])
+  await t.desk.report(first, [{ ...done()[0], seq: 2 }])
+  assert.equal((await t.only()).state, 'done')
+
+  await t.desk.claim([], RUNNER)
+  await t.ask('t2')
+  const second = await t.claimed()
+  await t.desk.report(second, [{ seq: 1, type: 'step', tool: 'Legan', label: 'Running Tests', detail: '' }])
+  await t.lose()
+  await t.desk.claim([], RUNNER)
+  const newer = (await t.ask('t3')).tried
+  await t.desk.report(second, [{ ...done()[0], seq: 2 }])
+  assert.deepEqual([(await t.only()).run, (await t.only()).state], [newer?.run, 'running'])
+})
+
+test('a result that names a file this run did not send, or no commit, does not count', async () => {
+  const t = await setup()
+  for (const [i, wrong] of [{ checks: [{ ...passed, log: 'fil_other' }] }, { install: { ...passed, log: 'fil_other' } }, { commit: 'main' }].entries()) {
+    await t.ask(`t${i}`)
+    await t.desk.report(await t.claimed(), done(wrong))
+    assert.deepEqual([(await t.only()).state, (await t.only()).reason], ['failed', 'report_unreadable'])
+  }
+})
+
+test('an account that may not build is refused at the press, and again when a computer takes the work', async () => {
+  const t = await setup()
+  t.mayBuild(t.person, false)
+  assert.deepEqual(await t.refused('t1'), [403, 'build_not_open'])
+  t.mayBuild(t.person, true)
+  await t.ask('t2')
+  t.mayBuild(t.person, false)
+  assert.deepEqual(await t.settle(t.desk.claim([], RUNNER)), [])
+  assert.deepEqual([(await t.only()).state, (await t.only()).reason], ['failed', 'build_not_open'])
+})
+
+test('a try is refused while the factory is off', async () => {
+  const t = await setup()
+  await t.turn(t.person, false)
+  assert.deepEqual(await t.refused('t1'), [403, 'factory_off'])
+})
+
+test('a try is refused on a computer that is paused', async () => {
+  const t = await setup()
+  await t.machines.setPaused(t.person.accountId, t.desk.machineId, true)
+  assert.deepEqual(await t.refused('t1'), [409, 'machine_paused'])
+})
+
+test('a try is refused on a computer that is offline, and does not wait for it', async () => {
+  const t = await setup()
+  t.platform.clock.advance(10 * 60_000)
+  assert.equal((await t.ask('t1')).code, 'machine_offline')
+  assert.deepEqual([await t.tries(), await t.desk.claim([], RUNNER)], [[], []])
+})
+
+test('a try is refused on a computer that was removed, or that is another person’s', async () => {
+  const t = await setup()
+  assert.deepEqual(await t.refused('t1', {}, await t.someone('binh@example.com', 'site')), [409, 'machine_revoked'])
+  await t.machines.revoke(t.person.accountId, t.desk.machineId)
+  assert.equal((await t.ask('t2')).code, 'machine_revoked')
+  assert.deepEqual(await t.tries(), [])
+})
+
+test('a try is refused for a repository the computer does not have, can not use, or has no checks for', async () => {
+  const t = await setup()
+  assert.deepEqual(await t.refused('t1', { repository: 'github.com/kestrel/other' }), [409, 'repo_missing'])
+  const held = { key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test' }] }
+  await t.desk.claim([], { ...RUNNER, repos: [{ ...held, problem: 'The folder is gone from this computer.' }] })
+  assert.equal((await t.ask('t2')).code, 'repo_missing')
+  await t.desk.claim([], { ...RUNNER, repos: [{ ...held, checks: [] }] })
+  assert.equal((await t.ask('t3')).code, 'no_checks')
+  assert.deepEqual(await t.tries(), [])
+})
+
+test('an older runner is refused at the press, and is never given a try that waits', async () => {
+  const t = await setup()
+  await t.ask('t1')
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.65' }), [])
+  assert.equal((await t.claimed()).work?.action, 'checks')
+  const s = await setup()
+  await s.desk.claim([], { version: '0.2.65' })
+  assert.equal((await s.ask('t1')).code, 'runner_outdated')
+  assert.deepEqual(await s.tries(), [])
+})
+
+test('a browser can not write, change or remove a result', async () => {
+  const t = await setup()
+  await t.ask('t1')
+  const before = await t.only()
+  for (const [i, change] of [{ id: before.id, op: 'patch', data: { state: 'done' } }, { id: 'try-mine', op: 'put', data: { ...before, state: 'done' } }, { id: before.id, op: 'delete' }].entries()) {
+    const { body } = await t.call<{ results?: { status: string }[] }>(t.person, 'POST', '/sync/mutations', { mutations: [{ mutationId: `m${i}`, collection: 'checkTries', baseRev: 1, ...change }] })
+    assert.equal(body.results?.[0]?.status, 'refused')
+  }
+  assert.deepEqual(await t.tries(), [before])
+})

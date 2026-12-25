@@ -11,6 +11,7 @@ import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, unsupported } from './repos.mjs'
 import { uncontained } from './sandbox.mjs'
+import { keepTried, triedOn } from './tried.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -37,6 +38,7 @@ export class WorkError extends Error {
 }
 
 export function invalidJob(job) {
+  if (job.action === 'checks') return typeof job.repository === 'string' && !job.order && !job.commit && job.install === true && job.online === true ? null : 'This computer’s Legan runner can only try the checks on the default branch. It updates itself when it is idle, so try again later.'
   if (job.action !== 'build') return null
   const sound = KEY.test(job.key) && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && (job.from == null || HASH.test(job.from))
   return sound ? null : 'The work order names something the runner cannot use.'
@@ -311,6 +313,8 @@ function cleaner({ dir, code }, secrets) {
 
 const sandboxOf = ({ code, temp, ownHome, reads }, { home, repo }, online) => ({ folder: code, temp, ownHome, reads, hidden: [home.home], names: repo.env, online })
 
+const notSaved = code => `Its log could not be saved on the computer (${code}).`
+
 const shownEnd = text => text.length <= MAX_SHOWN ? text : `…${text.slice(-MAX_SHOWN).replace(/^[^\n]*\n/, '\n').replace(/^[\uDC00-\uDFFF]/, '')}`
 
 function stillRuns(left, place, { log }) {
@@ -326,19 +330,27 @@ async function commandRun(command, log, place, online, context, timeout = contex
   return ended
 }
 
-async function install(commit, place, kept, context) {
-  const { repo, signal, checkMs, secrets = [] } = context
+async function installed(commit, place, kept, context) {
+  const { repo, signal } = context
   const log = join(place.dir, 'out/install.log')
-  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => commandRun(repo.install, log, place, true, context), passed)
+  const { needs: _needs, noSandbox: _noSandbox, unsaved, ...outcome } = await step(context, 'install', 'Installing the packages', () => commandRun(repo.install, log, place, true, context), passed)
   signal.throwIfAborted()
-  if (status !== 'passed') {
-    const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
-    throw new WorkError('install_failed', `The install command ${how}, so no agent started. The command: ${redact(repo.install, secrets)}\n\n${unsaved ? `Its log could not be saved on the computer (${unsaved}).` : shownEnd(readFileSync(log, 'utf8').trim()) || 'It printed nothing.'}`)
-  }
+  const answer = { name: 'Install', command: repo.install, ...outcome, log: unsaved ? null : log, ...(unsaved && { reason: notSaved(unsaved) }) }
+  if (outcome.status !== 'passed') return answer
   await place.putBack(commit, { ignored: false })
   await step(context, 'keep', 'Keeping a copy of the packages', () => keepPackages(place, kept, { commit, install: repo.install }))
   await place.showCommit(commit)
   await removeTree(place.setAside([place.temp, place.ownHome]))
+  return answer
+}
+
+async function install(commit, place, kept, context) {
+  const { repo, checkMs, secrets = [] } = context
+  const { status, exitCode, log, reason } = await installed(commit, place, kept, context)
+  if (status !== 'passed') {
+    const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
+    throw new WorkError('install_failed', `The install command ${how}, so no agent started. The command: ${redact(repo.install, secrets)}\n\n${log ? shownEnd(readFileSync(log, 'utf8').trim()) || 'It printed nothing.' : reason}`)
+  }
 }
 
 async function packagesFor(job, base, place, kept, context) {
@@ -418,7 +430,7 @@ function whyNoChecks(blocked, restarts) {
   return restarts > MAX_RESTARTS ? `Legan stopped or the computer restarted ${restarts} times before the checks were done, so Legan did not start them again.` : null
 }
 
-const STILL_RUNS = 'Something this build started is still running on this computer and could not be ended, so no check runs beside it. Restart the computer, then build again.'
+const STILL_RUNS = 'Something Legan started for this work is still running on this computer and could not be ended, so no check runs beside it. Restart the computer, then start this again.'
 const TOO_LONG = 'The checks took too long to run once more.'
 const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. Legan installs them only when a build starts from the default branch.'
 
@@ -459,10 +471,48 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
     timeLeft -= outcome.durationMs ?? 0
     if (needs && !online) outcome.reason = onlineNote(repo, command)
     if (repo.install && !packages && outcome.status === 'failed') outcome.reason = NO_PACKAGES
-    if (unsaved) outcome.reason = [outcome.reason, `This check's log could not be saved on the computer (${unsaved}).`].filter(Boolean).join(' ')
+    if (unsaved) outcome.reason = [outcome.reason, notSaved(unsaved)].filter(Boolean).join(' ')
     checks.push({ name, command, ...outcome, log: unsaved ? null : log })
   }
   return checks
+}
+
+const noneRan = (repo, reason) => repo.checks.map(check => notRun(check, reason))
+
+async function withLogs(checks, send) {
+  const sent = []
+  for (const { log, reason, ...check } of checks) sent.push({ ...check, log: log && (await send(basename(log), log)).fileId, ...(reason && { reason: shortened(reason) }) })
+  return sent
+}
+
+export async function tryChecks(job, context) {
+  const { repo, blocked, signal, contained, log, send } = context
+  mayBuild(job, repo)
+  const { dir, kept, release } = await claimFolder(job, context)
+  try {
+    log(`tries the checks of ${repo.key} in ${dir}`)
+    const { commit, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
+      const { base } = await startingPoint(repo, null, signal, log)
+      const problem = await unsupported(repo.path, base)
+      if (problem) throw new WorkError('repo_unsupported', problem)
+      return { commit: base, place: blocked ? null : await checkout(repo, dir, { base, start: base }, repo.defaultBranch, { signal, contain: contained, reads: toolFolders(repo.tools) }) }
+    })
+    const install = place && kept ? await installed(commit, place, kept, context) : null
+    const ready = place && (!install || install.status === 'passed')
+    if (install) place.used = true
+    const checks = ready ? await runChecks(commit, place, install && kept, context) : noneRan(repo, blocked ? whyNoChecks(blocked, 0) : 'The install failed, so this check did not run.')
+    if (ready) keepTried(context, commit, checks)
+    const [sentInstall = null] = await withLogs(install ? [install] : [], send)
+    return { type: 'done', text: '', files: [], checked: { commit, install: sentInstall, checks: await withLogs(checks, send) } }
+  } finally {
+    await emptied(dir, kept).catch(error => log(`couldn't remove ${dir}: ${error.message}`))
+    await release(true)
+  }
+}
+
+async function emptied(dir, kept) {
+  if (kept) await removeTree(kept)
+  for (const name of readdirSync(dir)) await removeTree(join(dir, name))
 }
 
 const RESTARTED = 'Legan restarted during the checks, so it didn’t run them once more.'
@@ -480,13 +530,14 @@ async function attempted(context, work) {
 }
 
 async function addBefore(checks, base, place, packages, context) {
-  const last = checks.findLastIndex(didNotPass)
-  const { ran, note } = await attempted(context, async () => ({ ran: await runChecks(base, place, packages, context, { log: 'before', labelOf: name => `Running ${name} on the code from before`, once: true, count: last + 1 }) }))
+  const tried = context.repo.install && !packages ? [] : triedOn(context, base)
+  const last = checks.findLastIndex((check, index) => didNotPass(check) && !tried[index])
+  const { ran, note } = last < 0 ? {} : await attempted(context, async () => ({ ran: await runChecks(base, place, packages, context, { log: 'before', labelOf: name => `Running ${name} on the code from before`, once: true, count: last + 1 }) }))
   for (const [index, check] of checks.entries()) {
     if (!didNotPass(check)) continue
-    const earlier = ran?.[index]
-    if (earlier && earlier.status !== 'not_run') check.before = earlier.status === 'passed' ? 'passed' : 'failed'
-    else Object.assign(check, { before: 'not_run', beforeNote: note ?? earlier?.reason ?? 'The check could not start.' })
+    const earlier = tried[index] ?? ran?.[index]?.status ?? 'not_run'
+    if (earlier !== 'not_run') check.before = earlier === 'passed' ? 'passed' : 'failed'
+    else Object.assign(check, { before: 'not_run', beforeNote: note ?? ran?.[index]?.reason ?? 'The check could not start.' })
   }
 }
 
@@ -528,20 +579,15 @@ async function factsOf(files, checks, { base, head }, place, packages, context) 
 async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
-  const checks = skipped
-    ? repo.checks.map(({ name, command }) => notRun({ name, command }, skipped))
-    : await runChecks(saved.head, place, packages, context)
+  const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
   const { files, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
   for (const check of checks) {
     const own = changedBy(check.command, files)
     if (own.length && !check.reason) check.reason = `The agent changed ${own.join(', ')}, which this check runs.`
-    if (check.reason) check.reason = shortened(check.reason)
   }
   const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
-  const sent = async path => path && (await send(basename(path), path)).fileId
-  const evidence = { repository: repo.key, ...saved, files, patch: await sent(patch), patchTruncated, redacted, checks: [], touched, ...(without && { without: { ...without, log: await sent(without.log) } }), ...(changed.length && { packages: { changed } }) }
-  for (const check of checks) evidence.checks.push({ ...check, log: await sent(check.log) })
+  const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, send), touched, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
   return { type: 'done', text, files: [], evidence, ...costOf({ costUsd }) }
 }
 

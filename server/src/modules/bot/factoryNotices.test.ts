@@ -69,8 +69,8 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
   const { code } = await computers.createPairingCode(accountId)
   const { token, machineId } = (await send('/runner/pair', { code, name: 'Desk', os: 'Ubuntu 24.04' })) as { token: string; machineId: MachineId }
   const asRunner = { authorization: `Bearer ${token}` }
-  const claim = async (): Promise<RunSpec> => {
-    const { commands } = (await send('/runner/poll', POLL, 'POST', asRunner)) as { commands: Array<{ type: string; run?: RunSpec }> }
+  const claim = async (more: Partial<typeof POLL> = {}): Promise<RunSpec> => {
+    const { commands } = (await send('/runner/poll', { ...POLL, ...more }, 'POST', asRunner)) as { commands: Array<{ type: string; run?: RunSpec }> }
     const [run] = commands.flatMap(one => (one.type === 'run' && one.run ? [one.run] : []))
     assert.ok(run)
     return run
@@ -122,7 +122,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
     const res = await app.request('/api/bot/history', { headers })
     return ((await res.json()) as { entries: Entry[] }).entries.filter(one => one.kind === 'notice').toReversed()
   }
-  return { app, headers, platform, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
+  return { app, headers, platform, records, asRunner, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
 }
 
 test('a build that asks, fails and waits for its review tells the person once each, with the Factory’s own address', async t => {
@@ -266,4 +266,33 @@ for (const [what, path] of [['it', (id: string) => `/api/bot/entries/${id}`], ['
   await s.settle()
   assert.deepEqual(await s.notices(), [])
   assert.equal(s.said.length, 1)
+})
+
+test('trying the checks tells nothing, whether they ran or could not, and a build that fails after it is told', async t => {
+  const s = await atFactory(t)
+  const [repo] = POLL.repos
+  assert.ok(repo)
+  const withChecks = { version: '9.0.0', repos: [{ ...repo, checks: [{ name: 'Tests', command: 'npm test' }] }] } as unknown as Partial<typeof POLL>
+  const { rows: [before] } = await s.platform.db.query<{ n: number }>('select count(*)::int as n from bot_entries where account_id = $1', [s.accountId])
+  const tried = { name: 'Tests', command: 'npm test', status: 'failed', exitCode: 1, durationMs: 9, log: null }
+  for (const [n, event, state] of [[1, { type: 'failed', error: 'The disk is full.' }, 'failed'], [2, { type: 'done', text: '', checked: { commit: HEAD, install: null, checks: [tried] } }, 'done']] as const) {
+    await s.send('/runner/poll', { ...POLL, ...withChecks }, 'POST', s.asRunner)
+    await s.send('/factory/checks', { requestId: `try-${n}`, machine: s.machineId, repository: REPO })
+    const spec = await s.claim(withChecks)
+    assert.equal(spec.work?.action, 'checks')
+    await s.report(spec, event)
+    await s.settle()
+    const { records: kept } = await s.records.snapshot(s.accountId)
+    assert.deepEqual(kept.filter(one => one.collection === 'checkTries').map(one => one.data?.['state']), [state])
+  }
+  await s.settle()
+  const { rows: [after] } = await s.platform.db.query<{ n: number }>('select count(*)::int as n from bot_entries where account_id = $1', [s.accountId])
+  assert.deepEqual([after, s.said, await s.notices()], [before, [], []])
+
+  await s.send('/runner/poll', POLL, 'POST', s.asRunner)
+  const failing = await s.builds()
+  await s.report(failing.spec, { type: 'failed', error: 'The disk is full.' })
+  await s.settle()
+  assert.deepEqual(s.said, [`Legan: WO-1 Add the reminder job did not finish: The disk is full.${LINK}`])
+  assert.deepEqual((await s.notices()).map(one => one.subkind), ['failed'])
 })
