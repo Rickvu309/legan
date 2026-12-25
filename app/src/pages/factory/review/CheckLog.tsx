@@ -2,13 +2,16 @@ import type { WorkCheck } from '../../../../../shared/index.ts'
 import { Button, CodeBlock, Spinner } from '../../../design-system/index.ts'
 import { api, remote } from '../../../lib/remote/index.ts'
 import { shownLog } from './log.ts'
-import { useStoredText } from './storedText.ts'
+import { useStoredText, type StoredText } from './storedText.ts'
 import './review.css'
 
-const LOG_BYTES = 4_000_000
+export const LOG_BYTES = 4_000_000
 
 export function CheckLog({ check, open }: { check: WorkCheck; open: boolean }) {
-  const log = useStoredText(check.log, LOG_BYTES, open)
+  return <LogText check={check} log={useStoredText(check.log, LOG_BYTES, open)} />
+}
+
+export function LogText({ check, log }: { check: Pick<WorkCheck, 'name' | 'status' | 'log'>; log: StoredText }) {
   if (log.state === 'missing') return <p className="fac-rv-nolog">{check.status === 'not_run' ? 'This check didn’t run, so there is no log and it says nothing about this attempt.' : 'The computer kept no log for this check.'}</p>
   if (log.state === 'loading') return <Spinner size="sm" delayed label={`Loading the log of ${check.name}`} />
   if (log.state === 'failed') return <p className="fac-rv-nolog" role="alert">This log didn’t load. <Button kind="ghost" size="sm" onClick={log.retry}>Try again</Button></p>

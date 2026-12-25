@@ -146,7 +146,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     if (!work) toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
     update(s => ({ issueDrafts: keptForm(s.issueDrafts, slot, null).drafts }))
-    uploads.clear()
+    uploads.clear(ready)
     onCreated()
   }
 

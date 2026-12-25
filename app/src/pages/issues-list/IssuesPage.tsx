@@ -8,6 +8,7 @@ import { useStore, update, getState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { stamped } from '../../lib/when.ts'
 import './icons.ts'
 import './issues-list.css'
@@ -459,8 +460,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     )
   }
 
+  const wait = useWait(teamId, mode !== 'team' || !!team)
   if (mode === 'team' && !team) {
-    return <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
+    return wait ?? <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
   }
 
   const tools = (

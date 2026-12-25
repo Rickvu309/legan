@@ -224,6 +224,35 @@ test('a key and a local model are added, listed, switched off and removed, and e
   assert.match((await here.run(['remove', 'Paid'])).said, /no account named “Paid”. It has: Home model/)
 })
 
+test('a local model is added only with its name, for both forms, and a key may still serve every model', POSIX, async t => {
+  const here = await desk(t)
+  for (const form of ['1', '2']) {
+    const unnamed = await here.run(['add', 'local'], answers('Home', form, 'http://localhost:1', ' , '))
+    assert.equal(unnamed.code, 1)
+    assert.match(unnamed.said, /Type the name of the model/)
+    assert.equal((await here.run(['add', 'local'], answers(`Home ${form}`, form, 'http://localhost:1', 'org/qwen3:30b, small'))).code, 0)
+  }
+  const unknown = await here.run(['add', 'local'], answers('Home', '1', 'http://localhost:1', '@cf/x'))
+  assert.deepEqual([unknown.code, unknown.said.includes('That isn’t a model name that Legan can use.')], [1, true])
+  assert.equal((await here.run(['add', 'key'], answers('Paid', '1', '', '', KEY))).code, 0)
+  assert.deepEqual(here.store.accounts().map(one => one.models), [['org/qwen3:30b', 'small'], ['org/qwen3:30b', 'small'], null])
+})
+
+test('in a terminal the name of a local model is asked for until there is one', POSIX, async t => {
+  const here = await desk(t)
+  const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} })
+  const output = new PassThrough()
+  let shown = ''
+  output.on('data', chunk => { shown += chunk })
+  const adding = hubCommand(here.home, ['add', 'local'], line => { shown += `${line}\n` }, { input, output, network: here.network })
+  for (const [question, typed] of [['Name for this account:', 'Home'], ['1 or 2:', '1'], ['11434:', 'http://localhost:1'], ['Name of the model', ''], ['writes it', 'qwen3:30b']]) {
+    await eventually(() => shown.includes(question), question)
+    input.write(`${typed}\r`)
+  }
+  assert.equal(await adding, 0, shown)
+  assert.deepEqual(here.store.accounts().map(one => one.models), [['qwen3:30b']])
+})
+
 test('a key never comes from the command or the environment, and a wrong answer adds nothing', POSIX, async t => {
   const here = await desk(t)
   const typed = await here.cli(['add', 'key', KEY])
@@ -233,13 +262,13 @@ test('a key never comes from the command or the environment, and a wrong answer 
   const kept = await here.cli(['add', 'key'], { ...answers('Paid', '1', '', ''), extra: { ANTHROPIC_API_KEY: KEY, OPENAI_API_KEY: KEY, LEGAN_HUB_KEY: KEY } })
   assert.equal(kept.code, 1)
   assert.match(kept.said, /Nothing was changed/)
-  const wrong = await here.run(['add', 'local'], answers('Far', '1', 'http://api.example.com', ''))
+  const wrong = await here.run(['add', 'local'], answers('Far', '1', 'http://api.example.com', 'any'))
   assert.equal(wrong.code, 1)
   assert.match(wrong.said, /not encrypted/)
   assert.deepEqual(here.store.accounts(), [])
   here.store.saveAccounts([])
   writeFileSync(join(here.store.folder, 'accounts.json'), `{"accounts":[{"key":"${KEY}"`)
-  const broken = await here.run(['add', 'local'], answers('Near', '1', 'http://localhost:1', ''))
+  const broken = await here.run(['add', 'local'], answers('Near', '1', 'http://localhost:1', 'any'))
   assert.equal(broken.code, 1)
   assert.ok(!broken.said.includes('sk-'), broken.said)
   assert.match(readFileSync(join(here.store.folder, 'accounts.json'), 'utf8'), /sk-planted/)
@@ -318,7 +347,7 @@ test('pairing with another account stops a running hub first, lets an open answe
   const here = await desk(t)
   const held = Promise.withResolvers()
   const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
-  await here.run(['add', 'local'], answers('Home', '1', provider.address, ''))
+  await here.run(['add', 'local'], answers('Home', '1', provider.address, 'any'))
   assert.equal((await here.run(['on'])).code, 0)
   const key = keyOf((await here.run(['allow', 'desk'])).said)
   const { pid } = here.store.live()
@@ -464,7 +493,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
     here.env.NODE_OPTIONS += ` ${clockIn(clock)}`
     const held = Promise.withResolvers()
     const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
-    await here.run(['add', 'local'], answers('Home', '1', provider.address, ''))
+    await here.run(['add', 'local'], answers('Home', '1', provider.address, 'any'))
     assert.equal((await here.cli(['on'])).code, 0)
     const key = keyOf((await here.cli(['allow', 'desk'])).said)
     const left = here.store.live()
@@ -498,7 +527,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
     const here = await desk(t)
     const setClock = ownClock(t)
     const provider = await standInProvider(t, async (_, res) => { await sleep(1500); res.end('{"done":true}') })
-    await here.run(['add', 'local'], answers('Home', '1', provider.address, ''))
+    await here.run(['add', 'local'], answers('Home', '1', provider.address, 'any'))
     assert.equal((await here.run(['on'])).code, 0)
     const key = keyOf((await here.run(['allow', 'desk'])).said)
     const open = ask(here.port(), message(key))
@@ -602,7 +631,7 @@ test('off lets an open answer finish, and takes no new request', POSIX, async t 
     res.end('last')
   })
   await here.run(['on'])
-  await here.run(['add', 'local'], answers('Slow', '1', provider.address, ''))
+  await here.run(['add', 'local'], answers('Slow', '1', provider.address, 'any'))
   const key = keyOf((await here.run(['allow', 'desk'])).said)
   const { pid } = here.store.live()
   const { path, headers, body } = message(key)
@@ -642,7 +671,7 @@ async function updating(t, times) {
     res.end('last')
   })
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
-  await here.run(['add', 'local'], answers('Slow', '1', provider.address, ''))
+  await here.run(['add', 'local'], answers('Slow', '1', provider.address, 'any'))
   const { key, hash } = newKey()
   here.store.saveCallers([{ id: 'c1', name: 'desk', hash, device: { id: 'n1', user: '1' }, addedAt: '' }])
   const lines = []

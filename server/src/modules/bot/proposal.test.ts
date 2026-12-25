@@ -584,3 +584,25 @@ test('a whole request as a reply stays behind only when the message was a questi
     assert.match(await next.start(), was === 'a question' ? /^Noted, but/ : /^Noted\. /)
   }
 })
+
+const turnOff = async (c: Setup) => assert.equal((await c.app.request('/api/bot/notices', { method: 'PATCH', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ mayRead: false }) })).status, 200)
+
+test('what Legan proposed before reading was turned off goes with no work that is asked for later, and stays with work asked for before', async t => {
+  const later = await proposing(t)
+  await later.propose()
+  await turnOff(later)
+  const yes = await later.turn('Yes')
+  assert.doesNotMatch(yes.run.prompt, /The history|Is that fine/)
+  assert.match(await yes.start(), /what you proposed can’t go with it/)
+  await yes.reply('All right.')
+  assert.deepEqual(later.kept(), ['not_recalled'])
+  assert.equal(await later.handed(later.taken[0] ?? []), null)
+
+  const before = await proposing(t)
+  await before.propose()
+  const agreed = await before.turn('Yes')
+  await agreed.start()
+  await agreed.reply('All right.')
+  await turnOff(before)
+  assert.match(await before.handed(before.taken[0] ?? []) ?? '', /The history/)
+})

@@ -58,11 +58,13 @@ async function search(db: Queryable, accountId: AccountId, wanted: readonly stri
   }
 }
 
+const refused = (status: 400 | 413) => new HttpError(status, 'invalid_search', 'Search for at most 200 characters.')
+
 export function searchRoute(app: Hono<Env>, db: Queryable, requireAccount: IdentityHandle['requireAccount']): void {
-  app.post('/bot/search', bodyLimit({ maxSize: 4096 }), async ctx => {
+  app.post('/bot/search', bodyLimit({ maxSize: 4096, onError: () => { throw refused(413) } }), async ctx => {
     const accountId = await requireAccount(ctx)
     const given = body.safeParse(await ctx.req.json().catch(() => null))
-    if (!given.success) throw new HttpError(400, 'invalid_search', 'Search for at most 200 characters.')
+    if (!given.success) throw refused(400)
     const wanted = wantedIn(given.data.words.replaceAll('\0', ' '))
     if (!wanted.length) throw new HttpError(400, 'no_words', 'Write what to search for.')
     const before = given.data.before === null ? null : placeOf(given.data.before)

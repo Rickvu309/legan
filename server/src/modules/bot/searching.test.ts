@@ -124,6 +124,8 @@ test('only the signed-in person searches their conversation, and a wrong request
   assert.equal((await c.page(`around=${id}`, other.headers)).status, 404)
   assert.equal((await c.find('private', null, {})).status, 401)
   for (const [words, code] of [[' ', 'no_words'], ['\0', 'no_words'], ['a'.repeat(201), 'invalid_search'], [7, 'invalid_search']] as const) assert.deepEqual([(await c.find(words)).status, (await c.find(words)).code], [400, code])
+  const long = await c.find('a'.repeat(5000))
+  assert.deepEqual([long.status, long.code], [413, 'invalid_search'])
   assert.equal((await c.find('private', 'nowhere')).code, 'invalid_cursor')
   for (const query of ['after=nowhere', `around=${id}&before=1-1`]) assert.equal((await c.page(query)).status, 400, query)
 })

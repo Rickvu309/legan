@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { newId } from '../../platform/index.ts'
+import { outboxMessages } from '../../platform/testing/index.ts'
 import type { RunnerCommand, RunSpec } from '../machines/index.ts'
 import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
 import { chat, CLAUDE, CODEX } from './testing/chat.ts'
@@ -60,7 +61,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: a turn 
   assert.deepEqual([await c.runs.get(c.accountId, run.id), await c.runs.latest(c.accountId), await c.runs.stop(c.accountId, run.id)], [null, [], null])
   for (const [method, path] of [['GET', ''], ['POST', '/stop']]) assert.equal((await c.app.request(`/api/runs/${run.id}${path}`, { method, headers: c.headers })).status, 404)
   const events = async () => (await (await c.app.request(`/api/runs/${run.id}/events`, { headers: c.headers })).json()) as { events: { type: string }[]; live: boolean }
-  assert.deepEqual((await events()).events.map(event => event.type), ['started', 'textDelta'])
+  assert.deepEqual((await events()).events.map(event => event.type), ['started', 'text'])
   const done = [{ seq: 3, type: 'done', text: REPLY, files: [], costUsd: 0.02 }]
   assert.equal(await c.computer.report(run, done), 200)
   assert.equal(await c.computer.report(run, done), 200, 'the same report sent twice is one answer')
@@ -241,6 +242,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with Cl
     assert.deepEqual(await mac.poll(), [])
   }
   assert.deepEqual(await c.said(), ['I’ll answer when you connect Claude Code on Office Mac in Router.'])
+  assert.ok(!(await outboxMessages(c.platform)).some(({ key }) => key.includes('Office')))
   const account = (await c.records.snapshot(c.accountId)).records.find(record => record.collection === 'agentAccounts')?.data
   assert.ok(account)
   const { agent, method, label, person } = account

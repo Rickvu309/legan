@@ -16,7 +16,7 @@ const PAGES = {
     ['Start', ['/', '/get-started/quickstart', ...under('/how-it-works', ['what-legan-is', 'how-the-products-fit', 'how-it-fits-together', 'stages'])]],
     [APP, under('/product', ['work', 'agent', 'documents-and-decks', 'files', 'templates', 'labels-and-lists', 'search'])],
     [FACTORY, ['/software-factory', ...under('/software-factory', ['find-your-way', 'write-a-requirement', 'write-a-blueprint', 'work-with-the-agent', 'make-a-work-order', 'get-a-computer-ready', 'build-a-work-order', 'review-and-accept', 'deliver-a-pull-request', 'test-the-work', 'collect-feedback', 'what-a-build-can-do', 'when-a-build-fails'])]],
-    [ROUTER, ['/get-started/connect-your-computer', ...under('/your-computer', ['install', 'claude-code-and-codex', 'hub', 'what-runs-where']), '/software-factory/use-an-account-on-another-computer', '/your-computer/troubleshooting']],
+    [ROUTER, ['/get-started/connect-your-computer', ...under('/your-computer', ['install', 'rented-machine', 'claude-code-and-codex', 'hub', 'what-runs-where']), '/software-factory/use-an-account-on-another-computer', '/your-computer/troubleshooting']],
     [BOT, under('/channels', [...(OPEN.conversation ? ['your-conversation'] : []), 'email', 'telegram'])],
     ['Admin and access', under('/admin', ['workspace', 'people', 'importing'])],
     ['Resources', under('/resources', ['new-address', 'changelog', 'keyboard-shortcuts', 'support'])],
@@ -36,7 +36,7 @@ const PAGES = {
   ],
 }
 
-const ADDED = ['/how-it-works/how-the-products-fit', '/how-it-works/stages', '/your-computer/hub', '/channels/your-conversation']
+const ADDED = ['/how-it-works/how-the-products-fit', '/how-it-works/stages', '/your-computer/hub', '/your-computer/rented-machine', '/channels/your-conversation']
 const published = Object.values(PAGES).flat().flatMap(([, urls]) => urls).filter(url => !ADDED.includes(url))
 
 const groupsOf = (nodes, title = null) => {

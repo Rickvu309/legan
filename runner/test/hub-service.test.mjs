@@ -449,6 +449,7 @@ test('the wait is over as soon as the process has ended', { skip: process.platfo
   t.after(() => parent.kill('SIGKILL'))
   const [said] = await once(parent.stdout, 'data')
   const pid = Number(said)
+  await eventually(() => readFileSync(`/proc/${parent.pid}/comm`, 'utf8') === 'sleep\n', 'the parent that never looks after its child')
   const from = performance.now()
   assert.equal(await endLeft([await recordOf(pid)], 20_000), null)
   assert.ok(performance.now() - from < 10_000)

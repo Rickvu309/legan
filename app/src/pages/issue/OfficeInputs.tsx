@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { ActionMenu, Button, Field, Icon, IconButton, Inline, Input, ProgressRing, Stack, Text, Textarea } from '../../design-system/index.ts'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { Button, Field, Icon, IconButton, Inline, Input, Menu, ProgressRing, Stack, Text, Textarea, usePopover } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { useUploads } from '../../lib/uploads/uploads.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { Doc } from '../../../../shared/index.ts'
-import { chosenName, isGone, openTool, pointsToIssue, problems, sendingFiles, takes, toolOf, toolStart, valueOf, type Choices, type ToolDraft, type ToolFile } from './office.ts'
+import { chosenName, chosenTitle, openTool, pointsToIssue, problems, sendingFiles, showsAtOnce, takes, toolOf, toolStart, valueOf, withoutGone, type Choices, type ToolDraft, type ToolFile } from './office.ts'
 import { OFFICE_TOOLS, type OfficeToolInput } from './officeTools.ts'
 
 export type ChipData = { key: string; label: string; icon: string; state?: string; progress?: number; error?: string | undefined; rm: () => void }
@@ -17,7 +17,7 @@ const sending = sendingFiles()
 
 export function useOffice(draft: ToolDraft | null, keep: (change: (draft: ToolDraft | null) => ToolDraft | null) => void, documents: readonly Doc[]) {
   const templates = useStore(s => s.documentTemplates)
-  const choices: Choices = { templates, documents: documents.map(doc => ({ id: doc.id, name: doc.title })) }
+  const choices: Choices = { templates, documents: documents.map(doc => ({ id: doc.id, name: chosenTitle(doc) })) }
   const [asked, setAsked] = useState(false)
   const root = useRef<HTMLElement>(null)
   const files = sending.now(draft?.files ?? [])
@@ -26,7 +26,7 @@ export function useOffice(draft: ToolDraft | null, keep: (change: (draft: ToolDr
     keep(now => now && { ...now, files: sending.change(now.files, fn) })
   }
   const uploads = useUploads({ kept: { files, change: changeFiles } })
-  const current = draft && { ...draft, files }
+  const current = draft && withoutGone({ ...draft, files }, choices)
   const found = current ? problems(current, choices) : {}
   const focus = (id: string | undefined) => root.current?.querySelector<HTMLElement>(`[data-field="${id}"]`)?.focus()
   const id = draft?.id
@@ -46,7 +46,7 @@ export function useOffice(draft: ToolDraft | null, keep: (change: (draft: ToolDr
     close: () => { setAsked(false); keep(() => null) },
     dropIssueText: () => keep(now => { const { issueText: _dropped, ...rest } = now ?? {}; return now && (rest as ToolDraft) }),
     set: (key: string, value: string) => keep(now => now && { ...now, values: { ...now.values, [key]: value } }),
-    problem: (key: string) => (asked || isGone(found[key]) ? found[key] : undefined),
+    problem: (key: string) => (asked || showsAtOnce(found[key]) ? found[key] : undefined),
     check: () => {
       setAsked(true)
       focus(Object.keys(found)[0])
@@ -100,7 +100,7 @@ function OfficeInput({ office, input, onAttach }: { office: Office; input: Offic
   }
   const template = takes(input, 'template')
   const name = chosenName(draft, input, choices)
-  const items = template ? choices.templates.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate' })) : documents.map(doc => ({ id: doc.id, label: doc.title || 'Untitled', icon: documentMark(doc) }))
+  const items = template ? choices.templates.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate' })) : documents.map(doc => ({ id: doc.id, label: chosenTitle(doc), icon: documentMark(doc) }))
   const attaches = takes(input, 'file') && !name
   const message = `${input.id}-problem`
   const said = { 'aria-describedby': error ? message : undefined }
@@ -109,17 +109,27 @@ function OfficeInput({ office, input, onAttach }: { office: Office; input: Offic
       <Text size="xs" weight="medium" tone="heading">{label}</Text>
       <Inline wrap gap={1.5}>
         {attaches && <Button {...said} data-field={input.id} size="sm" icon="attach" onClick={onAttach}>Attach file</Button>}
-        {(template || (takes(input, 'document') && !uploads.files.length)) && (
-          <ActionMenu label={label} align="start" width={306} search placeholder={template ? 'Search templates…' : 'Search documents…'}
+        {(template || (takes(input, 'document') && (name || !uploads.files.length))) && (
+          <Picker {...said} label={label} field={attaches ? undefined : input.id} icon={template ? 'isNwTemplate' : 'docRow'} placeholder={template ? 'Search templates…' : 'Search documents…'}
             items={items.length ? items.map(item => ({ ...item, radio: true, checked: item.id === value, onSelect: () => set(input.id, item.id) })) : [{ id: 'none', label: template ? 'No templates yet' : 'No documents yet', disabled: true }]}>
-            <Button {...said} data-field={attaches ? undefined : input.id} size="sm" icon={template ? 'isNwTemplate' : 'docRow'}>{name ?? (template ? 'Choose template' : 'Choose Legan document')}<Icon name="chevronDown" /></Button>
-          </ActionMenu>
+            {name ?? (template ? 'Choose template' : 'Choose Legan document')}
+          </Picker>
         )}
         {!template && name && <IconButton size="sm" icon="close" label={`Remove ${name}`} onClick={() => set(input.id, '')} />}
         {attaches && <SourceFiles uploads={uploads} />}
       </Inline>
       {error && <Text as="p" id={message} role="alert" size="xs" tone="error">{error}</Text>}
     </Stack>
+  )
+}
+
+function Picker({ label, field, icon, placeholder, items, children, ...said }: { label: string; field: string | undefined; icon: string; placeholder: string; items: ComponentProps<typeof Menu>['items']; children: string; 'aria-describedby': string | undefined }) {
+  const menu = usePopover<HTMLButtonElement>()
+  return (
+    <>
+      <Button {...said} ref={menu.ref} data-field={field} size="sm" icon={icon} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{children}<Icon name="chevronDown" /></Button>
+      {menu.open && <Menu className="office-menu" anchor={menu.anchor} onClose={menu.close} align="start" width={306} label={label} search placeholder={placeholder} items={items} />}
+    </>
   )
 }
 

@@ -5,6 +5,7 @@ import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
 import { LATEST_RUNNER_VERSION, setPollHold, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
+import { saidBy } from './work.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
 
 const REPO = 'github.com/acme/app'
@@ -542,7 +543,40 @@ test('a build takes no text from someone else with an answer, and the question s
   const run = await s.start(work(s.laptop.machineId))
   const spec = only(await s.claim(s.laptop.token))
   await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
-  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [[0, 7]] }), { code: 'build_takes_no_quotes' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [[0, 7]], answer: [0, 7] }), { code: 'build_takes_no_quotes' })
   assert.equal(await s.state(run), 'waiting_input')
   assert.equal((await s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [] })).message, 'In UTC.')
+})
+
+const read = (said: unknown) => saidBy(build(), { said })
+
+test('the agent’s list is read apart from the evidence, with a limit on every part, and a bad line is dropped alone', () => {
+  const nothing = { criteria: [], decisions: [], differs: [], notRun: [], missing: [], alsoFound: [] }
+  const long = 'ế'.repeat(5000)
+  const place = { path: 'src/a.ts', found: true, words: 'src/a.ts: sums' }
+  const list = read({
+    criteria: [{ n: 1, claim: 'done', places: [place, { path: 'x' }, { path: '', found: true }, ...Array.from({ length: 30 }, () => place)], more: 'x' }, { n: 1, claim: 'not_done', places: [] }, { n: 2, claim: 'met', places: [] }, { n: 0, claim: 'done', places: [] }],
+    decisions: [...Array.from({ length: 9 }, () => ({ chose: long, instead: 7, why: 'So.', path: 'src/a.ts' })), { why: 'no choice' }],
+    differs: Array.from({ length: 50 }, () => 'A\u0000 line\n'), notRun: 'none', alsoFound: ['', null, 'Half \ud83d'],
+  })
+  assert.deepEqual(list?.criteria.map(({ n, claim, places }) => [n, claim, places.length]), [[1, 'done', 20]])
+  assert.deepEqual(list?.criteria[0]?.places[0], place)
+  assert.deepEqual([list?.decisions.length, list?.decisions[0]?.chose.length, list?.decisions[0]?.instead, list?.decisions[0]?.path], [6, 600, '', null])
+  assert.deepEqual([list?.differs.length, list?.differs[0], list?.notRun, list?.missing, list?.alsoFound], [20, 'A line', [], [], ['Half \ufffd']])
+  assert.deepEqual(read({}), nothing)
+  for (const bad of [undefined, null, 'done', [], 7, { differs: Array.from({ length: 20 }, () => long), alsoFound: Array.from({ length: 20 }, () => long) }]) assert.equal(read(bad), null)
+  assert.equal(saidBy(deliver, { said: nothing }), null)
+})
+
+test('a run keeps the agent’s list beside its evidence, and a list it can’t read leaves both the run and the evidence', async () => {
+  const s = await bench()
+  const said = { criteria: [{ n: 1, claim: 'not_sure', places: [] }], decisions: [], differs: [], notRun: ['Trình duyệt'], missing: [], alsoFound: [] }
+  for (const [i, sent] of [said, 'nothing'].entries()) {
+    const run = await s.start(work(s.desk.machineId, i + 1))
+    const spec = only(await s.claim(s.desk.token))
+    const facts = evidence({ branch: branchOf(i + 1) })
+    await s.report(s.desk.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Done.', files: [], evidence: facts, said: sent }])
+    const kept = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([kept?.state, kept?.evidence, kept?.said], ['done', facts, i ? null : said])
+  }
 })

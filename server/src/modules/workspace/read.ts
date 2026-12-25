@@ -143,7 +143,9 @@ export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: 
   return new Set((onlyGone ? gone : asked).filter(id => (id === UNKNOWN_ORIGIN ? mayBePrivate : isClosed(id))))
 }
 
-async function readGivenAgain(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<{ id: string; seq: number; at: Date }[]> {
+type MadeAgain = { id: string; seq: number; at: Date; last: Record<string, unknown> | null }
+
+export async function readMadeAgain(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<MadeAgain[]> {
   const { rows } = await q.query<{ id: string; seq: string; at: Date; last: Record<string, unknown> | null }>(
     `select gone.id, next.seq, next.created_at as at, before.data as last from workspace_changes as gone
      left join lateral (
@@ -156,8 +158,11 @@ async function readGivenAgain(q: Queryable, accountId: AccountId, ids: readonly 
        and before.data - 'outside' is distinct from next.data - 'outside'`,
     [accountId, ISSUES_COLLECTION, ids],
   )
-  return rows.filter(({ last }) => !last || !leganMayRead(last)).map(({ id, seq, at }) => ({ id, seq: Number(seq), at }))
+  return rows.map(row => ({ ...row, seq: Number(row.seq) }))
 }
+
+const readGivenAgain = async (q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<MadeAgain[]> =>
+  (await readMadeAgain(q, accountId, ids)).filter(({ last }) => !last || !leganMayRead(last))
 
 export type Link = { id: string; issue: string }
 

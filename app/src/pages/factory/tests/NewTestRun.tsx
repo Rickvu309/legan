@@ -4,33 +4,41 @@ import { Button, Dialog, openDialog, toast } from '../../../design-system/index.
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
-import { getState } from '../../../lib/store.ts'
+import { getState, useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { factoryApi } from '../api.ts'
 import { projectHere } from '../kit/compose.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { NewRecord, openComposer, useNewRecord } from '../kit/NewRecord.tsx'
+import { ComposerChip, NewRecord, openComposer, useNewRecord } from '../kit/NewRecord.tsx'
 import { editRecord } from '../kit/useEdits.ts'
+import { attemptName, testableIn } from './attempts.ts'
 import { PickCases } from './PickCases.tsx'
+import { attemptItems } from './pickers.tsx'
 import './tests.css'
 
-type From = { project?: string | null; cases?: readonly string[] }
+const NONE: never[] = []
 
-export function openNewTestRun({ project = projectHere(), cases }: From = {}): void {
+type From = { project?: string | null; cases?: readonly string[]; attempt?: string | null }
+
+export function openNewTestRun({ project = projectHere(), cases, attempt }: From = {}): void {
   if (!getState().projects.length) {
     toast('A test run belongs to a project. Create a project first.', { action: 'New project', onAction: () => actions.newProject?.() })
     return
   }
-  openComposer(close => <NewTestRun project={project} cases={cases} close={close} />)
+  openComposer(close => <NewTestRun project={project} chosen={{ ...(cases && { cases: [...cases] }), ...(attempt !== undefined && { attempt }) }} close={close} />)
 }
 
-function NewTestRun({ project, cases, close }: { project: string | null; cases: readonly string[] | undefined; close: () => void }) {
+type Extra = { cases: string[]; attempt: string | null }
+
+function NewTestRun({ project, chosen, close }: { project: string | null; chosen: Partial<Extra>; close: () => void }) {
   const made = useRef<string | null>(null)
-  const form = useNewRecord<{ cases: string[] }>({
-    kind: 'testRun', project, extra: { cases: [] }, ...(cases && { chosen: { cases: [...cases] } }),
+  const form = useNewRecord<Extra>({
+    kind: 'testRun', project, extra: { cases: [], attempt: null }, chosen,
     send: async (input, extra) => {
       if (!extra.cases.length) throw new ApiError({ code: 'cases_required', message: 'Choose at least one test case.', status: 422 })
-      const run = await factoryApi().createTestRun({ ...input, cases: extra.cases })
+      const { workAttempts = NONE, workOrders = NONE } = getState()
+      const tested = testableIn(input.project, workAttempts, workOrders).find(one => one.id === extra.attempt)
+      const run = await factoryApi().createTestRun({ ...input, cases: extra.cases, ...(tested && { attempt: tested.id, workOrder: tested.order }) })
       made.current = run.key
       return run
     },
@@ -40,8 +48,14 @@ function NewTestRun({ project, cases, close }: { project: string | null; cases: 
     },
   })
   const { draft: { project: here, extra }, setExtra } = form
+  const attempts = useStore(s => s.workAttempts) ?? NONE
+  const orders = useStore(s => s.workOrders) ?? NONE
+  const testable = testableIn(here, attempts, orders)
+  const tested = testable.find(one => one.id === extra.attempt)
   return (
-    <NewRecord form={form} placeholder="What is being tested, such as a release or a build">
+    <NewRecord form={form} placeholder="What is being tested, such as a release or a build" chips={testable.length > 0 && (
+      <ComposerChip icon="facWorkOrders" label={tested ? attemptName(tested) : 'Attempt'} on={!!tested} menuLabel="Attempt" search width={380} items={attemptItems(testable, tested?.id ?? null, attempt => setExtra({ attempt }))} />
+    )}>
       <PickCases key={here} project={here ?? ''} value={extra.cases} onChange={next => setExtra({ cases: next })} />
     </NewRecord>
   )
