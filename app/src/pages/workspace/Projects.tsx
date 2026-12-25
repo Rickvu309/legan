@@ -91,8 +91,8 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   return (
     <Dialog onClose={close} width={920} top={54} label="New project" className="ws-dlg ws-newproj">
       <div className="ws-np-head">
-        <PickButton className="ws-np-team" width={220} label="Team" items={teams.map(t => ({ id: t.id, label: t.name, icon: teamIcon(t), checked: f.team === t.id, onSelect: () => set({ team: t.id }) }))}>
-          <Icon name={teamIcon(team) || 'teamClient'} />{team?.name || 'Team'}
+        <PickButton className="ws-np-team" width={220} label="Team" text={team?.name || 'Team'} items={teams.map(t => ({ id: t.id, label: t.name, icon: teamIcon(t), checked: f.team === t.id, onSelect: () => set({ team: t.id }) }))}>
+          <Icon name={teamIcon(team) || 'teamClient'} />
         </PickButton>
         <span className="ws-np-sep" aria-hidden="true">›</span>
         <span className="ws-np-title">New project</span>
@@ -112,24 +112,24 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
           <PickButton className={'ws-pchip' + (f.priority === 'none' ? ' noval' : '')} items={PRIORITIES.map(({ id: p, label, icon }, i) => ({ id: p, label, icon, shortcut: String(i), checked: f.priority === p, onSelect: () => set({ priority: p }) }))} {...PRIORITY_MENU} hotkey={undefined} label="Priority">
             <Icon name={PRIORITY_ICON[f.priority]} />{PRIORITY_LABEL[f.priority]}
           </PickButton>
-          <PickButton className={'ws-pchip' + (lead ? '' : ' noval')} width={240} search placeholder="Set project lead…" label="Lead"
+          <PickButton className={'ws-pchip' + (lead ? '' : ' noval')} width={240} search placeholder="Set project lead…" label="Lead" text={lead?.name || 'Lead'}
             items={[{ id: 'nolead', label: 'No lead', icon: 'person', checked: !f.lead, onSelect: () => set({ lead: null }) }, ...personItems(people, f.lead, id => set({ lead: id, members: [...new Set([id, ...f.members])] }))]}>
-            {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}{lead?.name || 'Lead'}
+            {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}
           </PickButton>
           {available('members') && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
+            text={members.length > 1 ? `${members.length} members` : people.find(p => p.id === members[0])?.name || 'Members'}
             items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: members.includes(p.id), keepOpen: true, disabled: p.id === f.lead, onSelect: () => set({ members: toggle(f.members, p.id) }) }))}>
-            {members.length ? <AvatarStack ids={members.slice(0, 3)} size={14} /> : <Icon name="members" />}{members.length ? (members.length === 1 ? people.find(p => p.id === members[0])?.name : `${members.length} members`) : 'Members'}
+            {members.length ? <AvatarStack ids={members.slice(0, 3)} size={14} /> : <Icon name="members" />}
           </PickButton>}
           <DateButton label="Start date" className={'ws-pchip' + (f.start ? '' : ' noval')} value={f.start} onChange={v => set({ start: v })}><Icon name="wsDateAdd" />{f.start || 'Start'}</DateButton>
           <DateButton label="Target date" className={'ws-pchip' + (f.target ? '' : ' noval')} value={f.target} onChange={v => set({ target: v })}><Icon name="calendar" />{f.target || 'Target'}</DateButton>
-          <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative"
+          <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative" text={ini?.name || 'Initiatives'}
             items={[{ id: 'none', label: 'No initiative', icon: 'initiatives', checked: !f.initiative, onSelect: () => set({ initiative: null }) }, ...initiatives.map(i => ({ id: i.id, label: i.name, icon: 'initiative14', checked: f.initiative === i.id, onSelect: () => set({ initiative: i.id }) }))]}>
-            <Icon name="initiatives" />{ini?.name || 'Initiatives'}
+            <Icon name="initiatives" />
           </PickButton>
-          <PickButton className={'ws-pchip' + (flabels.length ? '' : ' noval')} width={240} search placeholder="Add labels…" label="Labels"
+          <PickButton className={'ws-pchip' + (flabels.length ? '' : ' noval')} width={240} search placeholder="Add labels…" label="Labels" text={flabels.length > 1 ? `${flabels.length} labels` : flabels[0]?.name || 'Labels'}
             items={labels.map(l => ({ id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: f.labels.includes(l.id), keepOpen: true, onSelect: () => set({ labels: toggle(f.labels, l.id) }) }))}>
             {flabels.length ? <span className="ws-pill-dots">{flabels.slice(0, 3).map(l => <i key={l.id} className="ws-ldot" style={{ background: l.color }} />)}</span> : <Icon name="tag" />}
-            {flabels.length ? (flabels.length === 1 ? flabels[0]!.name : `${flabels.length} labels`) : 'Labels'}
           </PickButton>
           <PickButton className={'ws-pchip' + (f.resources.length ? '' : ' noval')} width={280} search placeholder="Add a document…" label="Sources"
             items={documents.filter(d => !d.sample && documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
