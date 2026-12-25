@@ -66,7 +66,7 @@ if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   process.exit(2)
 }
 if (json && (only !== undefined || extra.length)) usage()
-if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
+if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity' || mode === 'windows') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
 if (full && mode !== 'changed') usage()
 if (since !== undefined && mode !== 'all') usage()
@@ -357,8 +357,8 @@ const STEPS = {
     ...(process.platform === 'darwin' ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'keeper', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [
-    atRoot('runner:test', 'bun run --cwd runner test'),
-    atRoot('windows:check', 'node runner/install/check-windows.mjs'),
+    atRoot('runner:test', shard ? `node ci/runner-tests.mjs ${shard}` : 'bun run --cwd runner test'),
+    ...(k === n ? [atRoot('windows:check', 'node runner/install/check-windows.mjs')] : []),
   ],
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
   stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow --with-a11y${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
@@ -507,6 +507,7 @@ for (const name of order) {
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
     if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2})/.test(l))) console.log('      ' + line)
+    if (name === 'windows') for (const r of results) for (const line of r.output.split('\n').filter(l => /^Part \d+\/\d+ runs |^ℹ (tests|skipped) /.test(l))) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
   }
