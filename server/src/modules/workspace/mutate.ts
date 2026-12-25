@@ -169,6 +169,15 @@ async function lastData(q: Queryable, accountId: AccountId, { collection, id }: 
   return rows[0]?.data ?? null
 }
 
+const without = (data: unknown, fields: readonly string[]) => (isData(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => !fields.includes(key))) : data)
+
+async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Policy | undefined): Promise<{ m: Mutation; erased: Data | null }> {
+  if (!policy?.marks && !policy?.undeleted) return { m, erased: null }
+  const last = await lastData(tx, accountId, m)
+  if (!policy.undeleted) return { m, erased: last }
+  return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id) } }
+}
+
 function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: ReadonlyMap<string, Policy>, writer: string | null) {
   if (typeof origin !== 'string' || !ORIGIN.test(origin)) throw new WorkspaceError('invalid_origin', 'The origin must be browser or server:<module>.')
   if (!Array.isArray(mutations)) throw new WorkspaceError('invalid_mutations', 'Send a list of mutations.')
@@ -338,7 +347,8 @@ export async function applyBatch(
     const current = recordMap.get(key) ?? null
     const policy = rules.get(m.collection)
     const closed = origin === 'browser' && policy?.openWhile && !policy.openWhile(recordMap.get(SETTINGS_KEY)?.data?.['value'])
-    const decision = closed ? { outcome: refused('switched_off') } : decide(m, origin, current, policy, clock.now(), origin === 'browser' && m.op === 'put' && current?.deleted && policy?.marks ? await lastData(tx, accountId, m) : null)
+    const again = origin === 'browser' && m.op === 'put' && current?.deleted && !closed ? await madeAgain(tx, accountId, m, policy) : { m, erased: null }
+    const decision = closed ? { outcome: refused('switched_off') } : decide(again.m, origin, current, policy, clock.now(), again.erased)
     if ('outcome' in decision) {
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })
