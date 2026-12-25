@@ -80,11 +80,16 @@ export const DeckTitle: Story = {
     update(s => ({ documents: s.documents.map(d => d.id === 'deck-run-1' ? { ...d, id: 'deck-long-title', title: DECK_TITLE } : d) }))
   } }),
   name: 'Deck with a title of several lines',
+}
+export const DeckTitleNarrower: Story = {
+  ...inFrame('pages-chat-worst--deck-title', 1300, 'Deck at 1300px'),
+  name: 'Deck with a title of several lines at 1300px',
   play: async ({ canvasElement }) => {
-    const title = await within(canvasElement).findByRole<HTMLTextAreaElement>('textbox', { name: 'Title' })
-    await document.fonts.ready
+    const { doc } = await frameReady(canvasElement, 'pages-chat-worst--deck-title', d => d.querySelector('.dk-title'))
+    await doc.fonts.ready
+    const title = doc.querySelector<HTMLTextAreaElement>('.dk-title')!
     const same = title.cloneNode(true) as HTMLTextAreaElement
-    same.style.height = '0'
+    same.style.height = same.style.minHeight = '0'
     same.style.overflow = 'hidden'
     title.after(same)
     const text = same.scrollHeight
@@ -107,7 +112,9 @@ export const ThousandsOfSteps: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: /Worked for/ }))
-    await expect(await c.findByRole('button', { name: 'Show 2,350 more' })).toBeInTheDocument()
+    const more = await c.findByRole('button', { name: /^Show 2,?350 more$/ })
+    more.scrollIntoView({ block: 'nearest' })
+    await expect(more).toHaveTextContent('Show 2,350 more')
   },
 }
 
