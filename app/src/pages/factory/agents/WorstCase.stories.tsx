@@ -1,12 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentSession } from '../../../../../shared/index.ts'
+import type { AgentSession, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { page, pageParameters, frameReady, inFrame } from '../../StoryPage.tsx'
 import { backToTop } from '../../../design-system/testing/backToTop.ts'
 import { data } from '../demo.ts'
 import { smallProject } from '../home/storyRecords.ts'
 
+const ID = 'pages-factory-agents-worst-case'
 const meta = { title: 'Pages/Factory agents, worst case', id: 'pages-factory-agents-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
@@ -16,6 +17,7 @@ type Story = StoryObj<typeof meta>
 const PATH = '/factory/invoices/agents'
 const MANY = 200
 const CHANGED = 60
+const LONG_TITLE = 'Gửi một lời nhắc duy nhất cho từng khách hàng ba ngày trước khi hóa đơn đến hạn, bằng đúng ngôn ngữ mà khách hàng đã chọn trong hồ sơ'
 
 const chat = (n: number): AgentSession => {
   const id = `chat-${n}`, at = new Date(Date.UTC(2027, 0, 12, 3) - n * 3_600_000).toISOString()
@@ -24,6 +26,20 @@ const chat = (n: number): AgentSession => {
     runs: [{ id: `${id}-run`, state: 'done', startedAt: at, agent: 'claude' }],
     activities: [{ id: `${id}-end`, runId: `${id}-run`, at, type: 'response', body: 'Three clients pay late.' }],
   }
+}
+
+type Change = { order?: Partial<WorkOrder>; attempt?: (attempt: WorkAttempt) => WorkAttempt }
+
+const show = (changes: Record<string, Change>) => () => {
+  smallProject()
+  const { workOrders, workAttempts, workDeliveries, agentRuns } = data()
+  const orders = workOrders.filter(one => Object.hasOwn(changes, one.key))
+  const change = new Map(orders.map(one => [one.id, changes[one.key]!]))
+  update({
+    workOrders: orders.map(one => ({ ...one, ...change.get(one.id)!.order })),
+    workAttempts: workAttempts.flatMap(one => change.has(one.order) ? [change.get(one.order)!.attempt?.(one) ?? one] : []),
+    workDeliveries: workDeliveries.filter(one => change.has(one.order)), agentRuns: agentRuns.filter(one => change.has(one.work!.order!)),
+  })
 }
 
 const manyPulls = () => {
@@ -96,5 +112,29 @@ export const ManyChangedFiles: Story = {
     await waitFor(() => expect(files.getAllByRole('link')).toHaveLength(CHANGED))
     await expect(files.getByRole('button', { name: 'Show fewer' })).toHaveFocus()
     await backToTop(files.getAllByRole('link')[0]!)
+  },
+}
+
+export const LongBuildTitle: Story = {
+  ...page(`${PATH}/wo-wor-9`, { setup: show({ 'WO-9': { order: { title: LONG_TITLE } }, 'WO-10': {} }) }),
+  name: 'A build with a long title',
+  play: async ({ canvasElement }) => { await waitFor(() => expect(canvasElement.querySelector('.panel-head [aria-current=page]')).toHaveTextContent(LONG_TITLE)) },
+}
+
+export const LongBuildTitleAt320: Story = {
+  ...inFrame(`${ID}--long-build-title`, 320, 'A build at 320 px'),
+  name: 'A build with a long title, 320 px: the title leaves room to read which build it is',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `${ID}--long-build-title`, (found: Document) => found.querySelector('.panel-head [aria-current=page]'))
+    const title = doc.querySelector('.panel-head [aria-current=page]')!
+    await expect(title).toHaveTextContent(LONG_TITLE)
+    await expect(title.getBoundingClientRect().width).toBeGreaterThanOrEqual(80)
+    const head = within(doc.querySelector<HTMLElement>('.panel-head')!), body = within(doc.body)
+    for (const [button, label] of [[head.getByRole('link', { name: 'Open WO-9' }), 'Open WO-9'], [head.getByRole('button', { name: 'Workspace' }), 'Workspace']] as const) {
+      await userEvent.hover(button)
+      await waitFor(() => expect(body.getByRole('tooltip')).toHaveTextContent(label), { timeout: 3000 })
+      await userEvent.unhover(button)
+      await waitFor(() => expect(body.queryByRole('tooltip')).toBeNull())
+    }
   },
 }

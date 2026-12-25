@@ -40,6 +40,10 @@
   .fac-pane, .fac-work { flex: 1; border: 0; }
   .fac-panes:not([data-workspace]) > .fac-work, .fac-panes[data-workspace] > .fac-pane { display: none; }
 }
+@container fac-studio (max-width: 480px) {
+  .fac-agents > .panel-head .fac-studio-act { width: var(--control-md); padding: 0; }
+  .fac-studio-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .fac-chats { margin-top: var(--space-2); }
 .fac-chats h3 { padding: var(--space-1-5) var(--space-2); font: var(--type-caption); color: var(--caption); }
 .fac-chats .fac-mark { flex: none; }
