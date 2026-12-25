@@ -10,6 +10,7 @@ import { withoutSkills } from './skills.mjs'
 const ANSWER_MS = 20_000
 const GRACE_MS = 2000
 const PREFIX = 'lent-check-'
+const LEFT = new RegExp(`^${PREFIX}[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 const NOWHERE = 'http://127.0.0.1:9'
 const DONE = [{ type: 'response.created', response: { id: 'r1' } }, { type: 'response.completed', response: { id: 'r1', usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } }]
   .map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
@@ -76,6 +77,6 @@ export async function keepsToTheRequest(command, args, { home, signal, answerMs 
 }
 
 export async function dropLeftChecks(home) {
-  const names = await readdir(home.home).catch(() => [])
-  for (const name of names) if (name.startsWith(PREFIX)) await rm(join(home.home, name), { recursive: true, force: true })
+  const entries = await readdir(home.home, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) if (entry.isDirectory() && LEFT.test(entry.name)) await rm(join(home.home, entry.name), { recursive: true, force: true })
 }

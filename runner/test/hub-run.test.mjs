@@ -225,7 +225,7 @@ test('a start of the runner leaves the files of a session alone, and Legan’s j
   const w = await laptop(t)
   mkdirSync(join(w.home.sources, 'run-left00'), { recursive: true })
   const own = claimSessions(w.home)
-  await forgetSources(w.home.sources, () => assert.fail('no program is ended'))
+  await forgetSources(w.home.sources, () => assert.fail('no program is ended'), assert.fail)
   assert.deepEqual([existsSync(own), readdirSync(w.home.sources)], [true, []])
   assert.ok(secretFiles().some(file => file.endsWith('/hub-sessions')))
 })

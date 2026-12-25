@@ -1182,7 +1182,7 @@ export function createRunner({
       firstLook().catch(() => {})
       await Promise.race([Promise.all([learned, hub.start()]), pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
       await recover()
-      await forgetSources(home.sources, endAgent)
+      await forgetSources(home.sources, endAgent, log).catch(error => log(`Couldn't look for folders of ended runs (${error.code ?? error.name}).`))
       watchForWake()
       void sendHubUsage({ home, api, log, signal: lifetime.signal })
       loop().catch(failed)

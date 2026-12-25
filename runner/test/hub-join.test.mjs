@@ -327,11 +327,13 @@ test('a computer that ended after any write finishes the join when it starts aga
   const row = w.press()
   hubUse(w.laptop.home).save({ join: row.id, name: 'Desktop', address: w.address, device: { id: 'nDESK', user: '7' }, key: `lgh_${'k'.repeat(43)}` })
   writeFileSync(join(w.laptop.home.home, 'hub-use.json.1.tmp'), 'half')
+  const others = ['hub-use.json.a1.tmp', 'hub-use.json.old']
+  for (const name of others) writeFileSync(join(w.laptop.home.home, name), 'mine')
   w.desk.stop()
   Object.assign(w.laptop, { stopped: false })
   w.laptop.start()
   await w.state(row, 'offered')
-  assert.deepEqual(readdirSync(w.laptop.home.home).filter(name => name.startsWith('hub-use')), ['hub-use.json'])
+  assert.deepEqual(readdirSync(w.laptop.home.home).filter(name => name.startsWith('hub-use')).sort(), ['hub-use.json', ...others])
   assert.equal(row.hash, hashOf(`lgh_${'k'.repeat(43)}`))
   w.desk.store.saveJoined([{ id: row.id, name: 'Laptop', hash: row.hash, device: { id: 'nLAPTOP', user: '7' }, addedAt: '2026-12-24T00:00:00.000Z' }])
   w.desk.stopped = false
@@ -339,7 +341,7 @@ test('a computer that ended after any write finishes the join when it starts aga
   await w.state(row, 'joined')
 
   hubUse(w.laptop.home).clear()
-  assert.deepEqual(readdirSync(w.laptop.home.home).filter(name => name.startsWith('hub-use')), [])
+  assert.deepEqual(readdirSync(w.laptop.home.home).filter(name => name.startsWith('hub-use')).sort(), others)
   w.laptop.start()
   await eventually(() => w.laptop.use() && row.state === 'joined' && row.hash === hashOf(w.laptop.use().key), 'a new key to be let in', 5000)
   assert.equal((await calling(w)).status, 200)
