@@ -1,7 +1,7 @@
 name: scratch-mac-hub
 on:
   push:
-    branches: [remote/scratch/leg-352-mac/round-1]
+    branches: [remote/scratch/leg-352-mac/round-2]
 permissions:
   contents: read
 jobs:

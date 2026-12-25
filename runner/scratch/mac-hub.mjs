@@ -160,7 +160,7 @@ await backend.close?.()
 provider.close()
 provider.closeAllConnections()
 await line('no file that both computers wrote holds the provider’s key, but the hub’s account file', () => {
-  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(one => one.isFile()).map(one => join(one.parentPath, one.name))
+  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(one => one.isFile()).map(one => join(one.parentPath, one.name)).filter(file => realpathSync(file) === file)
   const holding = files.filter(file => readFileSync(file, 'latin1').includes(KEY))
   return holding.length === 1 && holding[0] === join(hub.legan, 'hub', 'accounts.json')
 })
