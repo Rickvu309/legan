@@ -15,9 +15,20 @@ const inside = (value: unknown, key: string): unknown => (typeof value === 'obje
 
 export const factoryOn = (settings: unknown): boolean => ['features', 'factory', 'enabled'].reduce(inside, settings) === true
 
-async function isOn(records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> {
+export async function switchedOnAt(records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<number | null> {
   const found = await records.get(accountId, 'storeValues', 'settings', options)
-  return Boolean(found && !found.deleted && factoryOn(inside(found.data, 'value')))
+  return found && !found.deleted && factoryOn(inside(found.data, 'value')) ? found.rev : null
+}
+
+const isOn = async (records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> => (await switchedOnAt(records, accountId, options)) !== null
+
+export async function onEverSince(records: WorkspaceHandle, tx: Tx, accountId: AccountId, since: number | null): Promise<number | null> {
+  if (since === null) return null
+  const now = await switchedOnAt(records, accountId, { tx })
+  if (now === null || now === since) return now
+  const upTo = (rev: number) => records.past(accountId, 'storeValues', 'settings', ['value'], { tx, upTo: rev })
+  const later = (await upTo(now)).slice((await upTo(since)).length)
+  return later.length === now - since && later.every(one => factoryOn(one['value'])) ? now : null
 }
 
 export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (tx, accountId) => ((await isOn(records, accountId, { tx })) ? null : OFF)

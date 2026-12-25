@@ -317,7 +317,7 @@ test('a raised review limit frees an order in line within a minute', async () =>
   assert.equal(await s.stage(id), 'queued')
 })
 
-test('every later start asks again who may build, the switch, the text and the computer', async () => {
+test('every later start asks again who may build, the text and the computer', async () => {
   const s = await setupPresses()
   const id = await s.add([s.id])
   await s.pressAll([id])
@@ -332,9 +332,6 @@ test('every later start asks again who may build, the switch, the text and the c
   }
   assert.equal(await reason(), 'build_not_open')
   s.mayBuild(s.person, true)
-  await s.turn(s.person, false)
-  assert.equal(await reason(), 'factory_off')
-  await s.turn(s.person, true)
   const criteria = (await s.orderOf(id)).data.criteria
   await s.sync(s.person, { mutationId: 'empty', collection: 'workOrders', id, op: 'patch', data: { criteria: [] } })
   assert.equal(await reason(), 'criteria_required')
@@ -467,4 +464,137 @@ test('an account that is being erased starts nothing from its line, and none of 
   await s.look()
   assert.equal(tries, 0)
   assert.equal((await countAccount(own, handles, accountId)).rows['factory_presses'], undefined)
+})
+
+const TURNED_OFF = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }
+
+const freedNotStarted = async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  const delivery = await s.open()
+  await s.crashAt('insert into factory_attempts', () => s.see(delivery, 'merged'))
+  assert.equal(await s.stage(id), 'ready')
+  return { s, id }
+}
+
+const weekLater = async (s: Bench) => {
+  s.platform.clock.advance(7 * 24 * 60 * 60_000)
+  await s.desk.claim()
+}
+
+const ended = async (s: Bench) => (await s.pressRows()).map(row => !!row.ended_at)
+
+const whenItStarts = async (s: Bench, id: string, meanwhile: () => Promise<unknown>, work: () => Promise<unknown>) => {
+  const { db } = s.platform
+  const { query } = db
+  let met = false
+  db.query = (async (sql: string, params?: unknown[]) => {
+    if (!met && sql.includes('factory_requests') && String(params?.[1]).startsWith('line:') && String(params?.[1]).endsWith(id)) {
+      met = true
+      await meanwhile()
+    }
+    return query.call(db, sql, params)
+  }) as typeof db.query
+  try {
+    await work()
+  } finally {
+    db.query = query
+  }
+  assert.ok(met)
+}
+
+test('a press ends when the Factory is off, says so on its orders, and starts nothing when it is on again', async () => {
+  const { s, id } = await freedNotStarted()
+  await s.turn(s.person, false)
+  await s.look()
+  assert.deepEqual([await s.why(id), await ended(s)], [TURNED_OFF, [true]])
+  await weekLater(s)
+  await s.turn(s.person, true)
+  await s.look()
+  await s.minuteLater()
+  await s.look()
+  assert.deepEqual([await s.stage(id), await s.why(id), await s.desk.claim()], ['ready', TURNED_OFF, []])
+  assert.deepEqual((await s.pressAll([id])).body.press.started, [id])
+  assert.equal((await s.orderOf(id)).data.line, null)
+})
+
+test('a press ends when the Factory was off and on again between two looks, a week or a moment apart', async () => {
+  for (const wait of [weekLater, async () => {}]) {
+    const { s, id } = await freedNotStarted()
+    await s.turn(s.person, false)
+    await wait(s)
+    await s.turn(s.person, true)
+    await s.look()
+    assert.deepEqual([await s.stage(id), await s.why(id), await ended(s), await s.desk.claim()], ['ready', TURNED_OFF, [true], []])
+  }
+})
+
+const saveTheme = (s: Bench, theme: string) => s.sync(s.person, { mutationId: `theme-${theme}`, collection: 'storeValues', id: 'settings', op: 'put', data: { value: { theme, features: { factory: { enabled: true } } } } })
+
+test('settings that were deleted and saved again count as off, and any other change of them leaves the line alone', async () => {
+  const changed = await freedNotStarted()
+  for (const theme of ['dark', 'light']) assert.equal((await saveTheme(changed.s, theme))?.status, 'applied')
+  await changed.s.look()
+  assert.equal(await changed.s.stage(changed.id), 'queued')
+  const { s, id } = await freedNotStarted()
+  assert.equal((await s.sync(s.person, { mutationId: 'gone', collection: 'storeValues', id: 'settings', op: 'delete' }))?.status, 'applied')
+  assert.equal((await saveTheme(s, 'dark'))?.status, 'applied')
+  await s.look()
+  assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', TURNED_OFF])
+})
+
+test('a Factory turned off and on while an order is about to start stops that start', async () => {
+  const { s, id } = await freedNotStarted()
+  await whenItStarts(s, id, async () => {
+    await s.turn(s.person, false)
+    await s.turn(s.person, true)
+  }, s.look)
+  assert.deepEqual([await s.stage(id), (await s.orderOf(id)).data.attempts, await s.desk.claim()], ['ready', 0, []])
+  await s.look()
+  assert.deepEqual([await s.why(id), await ended(s)], [TURNED_OFF, [true]])
+})
+
+test('a new press after the Factory is on again builds, and the older press leaves its order alone', async () => {
+  const s = await setupPresses()
+  const [again, left] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([again, left])
+  await s.turn(s.person, false)
+  await s.turn(s.person, true)
+  s.platform.clock.advance(1000)
+  await s.pressAll([again])
+  await s.see(await s.open(), 'merged')
+  assert.deepEqual([await s.stage(again), await s.stage(left), await s.why(left)], ['queued', 'ready', TURNED_OFF])
+})
+
+test('an order can leave the line, and stop all empties it, while the Factory is off', async () => {
+  const s = await setupPresses()
+  const [leaves, stays] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([leaves, stays])
+  await s.turn(s.person, false)
+  assert.equal((await s.post(`/factory/work-orders/${leaves}/leave-line`)).status, 200)
+  assert.deepEqual([await s.why(leaves), await s.why(stays)], [null, mergeOf(s.id)])
+  const { status, body } = await s.post<{ removed: string[] }>('/factory/projects/portal/stop-all')
+  assert.deepEqual([status, body.removed, await s.why(stays)], [200, [stays], null])
+  await s.look()
+  assert.deepEqual([await s.why(leaves), await s.why(stays), await ended(s)], [null, null, [true]])
+})
+
+test('an order waits when another server gives the last review place away just before it starts', async () => {
+  const s = await setupPresses()
+  const blocker = await s.add()
+  const [first, second] = [await s.add([blocker]), await s.add([s.id])]
+  await s.pressAll([first, second])
+  await s.review(2)
+  const other = await s.secondServer()
+  const delivery = await s.open()
+  await whenItStarts(s, second, async () => {
+    await s.records.mutate(s.person.accountId, 'server:factory', [{ mutationId: 'factory:merged', collection: 'workOrders', id: blocker, op: 'patch', data: { latestDelivery: delivery } }])
+    await other.look()
+    assert.equal(await s.stage(first), 'queued')
+  }, () => s.see(delivery, 'merged'))
+  assert.deepEqual([await s.stage(second), (await s.orderOf(second)).data.attempts], ['ready', 0])
+  await s.minuteLater()
+  await s.look()
+  assert.deepEqual(await s.why(second), { kind: 'reviews', count: 2 })
 })

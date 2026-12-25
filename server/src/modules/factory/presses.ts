@@ -5,7 +5,7 @@ import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { LOOK_TOPIC, reviewLimitOf, unmergedOf, waitOf, type LookAsked } from './line.ts'
 import { idIn, notFound } from './store.ts'
-import { requireOn } from './switch.ts'
+import { onEverSince, requireOn, switchedOnAt } from './switch.ts'
 
 const LOOK_EVERY_MS = 10_000
 const LOOK_AGAIN_MS = 60_000
@@ -25,10 +25,12 @@ const actionBody = z.object({ requestId })
 type Refused = { order: string; reason: string; text: string }
 type Pressed = { id: string; started: string[]; waiting: string[]; refused: Refused[] }
 type Waiting = { order: string; pick: SourcePick }
-type OpenPress = { id: string; waiting: Waiting[] }
+type OpenPress = { id: string; waiting: Waiting[]; switchRev: number | null }
 type Stopped = { stopped: string[]; removed: string[]; runs: RunId[] }
 
 class NoLongerFree extends Error {}
+
+const TURNED_OFF: LineReason = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }
 
 const reviewsText = (count: number): string => `${count === 1 ? '1 result waits' : `${count} results wait`} for your review. Review ${count === 1 ? 'it' : 'them'} first, or build anyway.`
 
@@ -76,6 +78,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
   }
 
   const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, logs: ReadonlyMap<string, ReadonlyMap<string, string>>): Promise<Pressed> => {
+    const switchRev = await switchedOnAt(records, accountId, { tx })
     await store.requireProject(tx, accountId, input.project)
     for (const id of input.orders) if ((await store.require(accountId, 'workOrders', id, tx)).data.project !== input.project) throw notFound()
     await requireOn(buildGate, tx, accountId)
@@ -103,8 +106,8 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
       } else pressed.started.push(id)
     }
     await tx.query(
-      'insert into factory_presses (account_id, id, project, who, pick, orders, waiting, created_at, ended_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
-      [accountId, pressed.id, input.project, accountId, pick && JSON.stringify(pick), JSON.stringify(input.orders), JSON.stringify(waiting), now, waiting.length ? null : now],
+      'insert into factory_presses (account_id, id, project, who, pick, orders, waiting, created_at, ended_at, switch_rev) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+      [accountId, pressed.id, input.project, accountId, pick && JSON.stringify(pick), JSON.stringify(input.orders), JSON.stringify(waiting), now, waiting.length ? null : now, switchRev],
     )
     return pressed
   }
@@ -125,7 +128,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     if (order.line) await orders.line(tx, accountId, order.id, { ...order.line, why })
   }
 
-  const take = async (accountId: AccountId, pressId: string, { order: id, pick }: Waiting): Promise<void> => {
+  const take = async (accountId: AccountId, { id: pressId, switchRev }: OpenPress, { order: id, pick }: Waiting): Promise<void> => {
     const free = await db.tx(async tx => {
       await store.lock(tx, accountId)
       const order = await inLineOf(tx, accountId, pressId, id)
@@ -139,7 +142,9 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
       await store.once(accountId, `line:${pressId}:${id}`, async tx => {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        return (await starts.start(tx, accountId, id, asStart(pick), logs)).id
+        const attempt = await starts.start(tx, accountId, id, asStart(pick), logs)
+        if (await onEverSince(records, tx, accountId, switchRev) === null) throw new NoLongerFree()
+        return attempt.id
       })
     } catch (error) {
       if (error instanceof NoLongerFree) return
@@ -158,18 +163,41 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
   })
 
+  const stillOn = (accountId: AccountId, { id, waiting, switchRev }: OpenPress): Promise<number | null> => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    const now = await onEverSince(records, tx, accountId, switchRev)
+    if (now !== null) {
+      await tx.query('update factory_presses set switch_rev = $3 where account_id = $1 and id = $2', [accountId, id, now])
+      return now
+    }
+    for (const { order } of waiting) {
+      const own = await inLineOf(tx, accountId, id, order)
+      if (own) await say(tx, accountId, own, TURNED_OFF)
+    }
+    await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
+    return null
+  })
+
   const lookedAt = new Map<string, number>()
   const rests = (key: string): boolean => clock.now().getTime() - (lookedAt.get(key) ?? -Infinity) < LOOK_AGAIN_MS
 
   const look = async (accountId: AccountId, timed = false): Promise<void> => {
-    const { rows } = await db.query<OpenPress>('select id, waiting from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
-    for (const open of rows) {
+    const { rows } = await db.query<OpenPress>('select id, waiting, switch_rev::float8 as "switchRev" from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
+    const on = rows.length ? await switchedOnAt(records, accountId) : null
+    for (const row of rows) {
+      if (platform.shutdown.aborted) return
+      const switchRev = on !== null && row.switchRev === on ? on : await stillOn(accountId, row).catch((error: unknown) => {
+        log.warn('factory.switch_failed', { accountId, press: row.id, error })
+        return null
+      })
+      if (switchRev === null) continue
+      const open = { ...row, switchRev }
       const due = timed ? open.waiting.filter(one => !rests(lineKey(open.id, one.order))) : open.waiting
       for (const one of due) {
         if (platform.shutdown.aborted) return
         const key = lineKey(open.id, one.order)
         try {
-          await take(accountId, open.id, one)
+          await take(accountId, open, one)
           lookedAt.set(key, clock.now().getTime())
         } catch (error) {
           lookedAt.delete(key)
@@ -225,7 +253,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         const accountId = await requireAccount(c)
         const project = idIn(c)
         const { requestId: request } = actionBody.parse(await c.req.json())
-        const { stopped, removed, runs: stopping } = await store.once(accountId, `stop-all:${project}:${request}`, tx => stopAll(tx, accountId, project))
+        const { stopped, removed, runs: stopping } = await store.once(accountId, `stop-all:${project}:${request}`, tx => stopAll(tx, accountId, project), { whileOff: true })
         for (const run of stopping) await runs.stop(accountId, run)
         return c.json({ stopped, removed })
       })
@@ -234,7 +262,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const { requestId: request } = actionBody.parse(await c.req.json())
-        return c.json({ workOrder: await store.once(accountId, `leave-line:${id}:${request}`, tx => orders.line(tx, accountId, id, null)) })
+        return c.json({ workOrder: await store.once(accountId, `leave-line:${id}:${request}`, tx => orders.line(tx, accountId, id, null), { whileOff: true }) })
       })
     },
   }
