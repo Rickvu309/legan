@@ -606,6 +606,21 @@ test('a run is asked for names only while it runs and only when it read a commit
   assert.equal((await t.names(spec)).status, 409)
 })
 
+test('many long suggestions are read quickly, and a run is asked for at most as many names as it can answer', async () => {
+  const t = await reading()
+  const long = await t.ask()
+  const words = Array(2).fill(`${'.'.repeat(298)}x `.repeat(325)).join('\n\n')
+  for (let n = 0; n < 40; n++) await t.use(long, 'suggest_record', { kind: 'blueprint', title: `Plan ${n}`, text: words, why: 'x' })
+  assert.equal((await t.suggestions()).length, 40)
+  const started = performance.now()
+  assert.deepEqual((await t.names(long)).body.files, [])
+  assert.ok(performance.now() - started < 2000)
+  await t.end(long, null)
+  const spec = await t.ask()
+  for (let n = 0; n < 6; n++) await t.use(spec, 'suggest_record', { kind: 'blueprint', title: `Files ${n}`, text: Array.from({ length: 190 }, (_, m) => `src/f${n}-${m}.mjs`).join(' '), why: 'x' })
+  assert.equal((await t.names(spec)).body.files?.length, 1000)
+})
+
 test('a word such as Node.js gets no mark unless a file has that name', async () => {
   const t = await reading()
   const spec = await t.ask()
