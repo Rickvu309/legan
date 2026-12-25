@@ -367,9 +367,10 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const day = note === null ? null : noteDay(now, zoneFor(person, zone), note)
     if (day) await dailyNote.write(accountId, day, zone, account.slug)
     const noteMayCome = note !== null && noteTakesOver(person) && local.minute < note + NOTE_MINUTES
-    if (isMorning(quiet, local.minute) && !noteMayCome && (person.morning_on ?? '') < local.day) await together('morning', accountId, local, zone, account.slug)
-    else if (waits && local.minute >= EVENING && !inQuiet(quiet, local.minute)) await together('evening', accountId, local, zone, account.slug)
-    await db.query('update bot_notice_people set look_at = $2 where account_id = $1 and look_at = $3', [accountId, nextLook(now, quiet, local.minute, note), claimed])
+    const next = isMorning(quiet, local.minute) && !noteMayCome && (person.morning_on ?? '') < local.day ? 'morning' : waits && local.minute >= EVENING && !inQuiet(quiet, local.minute) ? 'evening' : null
+    const waitsForNote = next !== null && (await dailyNote.isOnItsWay(accountId))
+    if (next && !waitsForNote) await together(next, accountId, local, zone, account.slug)
+    await db.query('update bot_notice_people set look_at = $2 where account_id = $1 and look_at = $3', [accountId, waitsForNote ? after(LOOK_AGAIN_MS) : nextLook(now, quiet, local.minute, note), claimed])
   }
 
   let enrolAt = 0
