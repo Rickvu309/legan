@@ -298,5 +298,27 @@
       "stopped": "The work ends",
       "question": "the question for you"
     }
+  },
+  "../runs/index.ts namesBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "leaseToken": "the key of that job"
+    }
+  },
+  "../runs/read.ts readBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "commit": "The commit it could read",
+      "leftOut": "how many files were left out",
+      "reason": "why it had no code",
+      "files": "each file that a suggested blueprint names"
+    }
+  },
+  "../runs/read.ts fileMark": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "path": "each file that a suggested blueprint names",
+      "mark": "whether it is in that commit, new or not found"
+    }
   }
 }

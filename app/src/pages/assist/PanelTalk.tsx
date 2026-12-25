@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, IconButton, Tooltip } from '../../design-system/index.ts'
 import { subscribe, getState, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
+import { saveDraft } from '../../lib/drafts.ts'
 import { ReplyPill } from './chat.tsx'
-import type { Typed } from './talkPlace.ts'
+import { withWords, type Typed } from './talkPlace.ts'
 
 type PanelState = NonNullable<AppState['agentPanel']>
 type Settle = (on: boolean, typed: Typed) => void
@@ -11,9 +12,30 @@ type Settle = (on: boolean, typed: Typed) => void
 const ANSWER_WITHIN_MS = 3000
 const HELD = { files: [], ready: [], uploading: true, add: () => {}, remove: () => {}, clear: () => {} }
 
+const kept = () => getState().composerDrafts?.['bot'] ?? ''
+
+function useKeptWords() {
+  const words = useRef({ before: kept(), saved: kept() })
+  const start = () => {
+    if (kept() !== words.current.saved) words.current = { before: kept(), saved: kept() }
+  }
+  return {
+    keep(text: string) {
+      start()
+      words.current.saved = withWords(words.current.before, text).text
+      saveDraft('bot', words.current.saved)
+    },
+    giveBack() {
+      start()
+      saveDraft('bot', words.current.before)
+    },
+  }
+}
+
 function Asking({ typed, settle }: { typed: Typed | undefined; settle: Settle }) {
   const input = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState(typed?.text ?? '')
+  const { keep, giveBack } = useKeptWords()
   useLayoutEffect(() => {
     const field = input.current!
     field.focus({ preventScroll: true })
@@ -26,6 +48,7 @@ function Asking({ typed, settle }: { typed: Typed | undefined; settle: Settle })
       const field = input.current
       if (done.current || !field || (on && !actions.Conversation)) return
       done.current = true
+      giveBack()
       settle(on, { text: field.value, from: field.selectionStart, to: field.selectionEnd })
     }
     look.current = () => { const { conversation } = getState(); if (conversation !== undefined) answer(conversation) }
@@ -42,7 +65,7 @@ function Asking({ typed, settle }: { typed: Typed | undefined; settle: Settle })
     <>
       <div className="ap-body" />
       <div className="ap-foot">
-        <ReplyPill inputRef={input} value={text} onChange={setText} onSend={() => {}} busy={false} placeholder="Ask Legan…" uploads={HELD} />
+        <ReplyPill inputRef={input} value={text} onChange={value => { setText(value); keep(value) }} onSend={() => {}} busy={false} placeholder="Ask Legan…" uploads={HELD} />
       </div>
     </>
   )

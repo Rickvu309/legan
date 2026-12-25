@@ -54,6 +54,7 @@ export type Turns = {
   close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: Dropped[] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
   stop(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
+  lock(tx: Tx, accountId: AccountId): Promise<void>
   without(tx: Tx, accountId: AccountId, entryIds: readonly string[]): Promise<string[]>
   closeAsked(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<void>
   closeUnsent(tx: Tx, accountId: AccountId, question: string): Promise<void>
@@ -67,6 +68,11 @@ const MOST_NAMED = 20
 const madeFrom = ({ behind, given }: { behind: string[] | null; given: string[] }, named: readonly string[]) => (behind && !given.length ? { behind: [...behind, ...named] } : { behind: null, given: [...new Set([...(behind ?? []), ...given, ...named])] })
 
 const after = (at: Date, ms: number) => new Date(at.getTime() + ms)
+
+async function lockTurns(tx: Tx, accountId: AccountId): Promise<void> {
+  await lockConversation(tx, accountId)
+  await tx.query("select 1 from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
+}
 
 async function stillWaiting(tx: Tx, turnId: string): Promise<boolean> {
   return (await tx.query("select 1 from bot_turns where id = $1 and state = 'waiting' and held_by is null for update", [turnId])).rowCount === 1
@@ -426,9 +432,10 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       return true
     },
 
+    lock: lockTurns,
+
     async without(tx, accountId, entryIds) {
-      await lockConversation(tx, accountId)
-      await tx.query("select 1 from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
+      await lockTurns(tx, accountId)
       const { rows } = await tx.query<{ id: string; channel: string; state: string; held: boolean }>(
         `select id, channel, state, coalesce(held_by = any($2), false) as held from bot_turns where account_id = $1 and state in ('waiting', 'running')
            and (held_by = any($2) or exists (select 1 from bot_turn_entries m where m.turn_id = bot_turns.id and m.entry_id = any($2))) order by state for update`,

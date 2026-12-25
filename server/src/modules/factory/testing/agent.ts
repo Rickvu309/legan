@@ -12,13 +12,13 @@ export async function setupAgent() {
   let asks = 0
   const { person, desk } = t
 
-  const start = async (more: Record<string, unknown> = {}) => {
+  const start = async (more: Record<string, unknown> = {}, runner: Record<string, unknown> = CLOSES) => {
     const n = ++asks
     const started = await t.call<{ run: { id: string } }>(person, 'POST', '/runs', {
       requestId: `run-${n}`, sessionId: 'chat', message: 'Draft this', agent: 'claude', model: 'haiku', machineId: desk.machineId, projectId: 'portal', factory: { record: t.requirement.id }, ...more,
     })
     assert.equal(started.status, 200, JSON.stringify(started.body))
-    const [spec] = await desk.claim([], CLOSES)
+    const [spec] = await desk.claim([], runner)
     assert.ok(spec)
     return spec
   }

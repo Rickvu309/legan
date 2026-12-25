@@ -214,6 +214,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         changed()
         return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       }
+      if (events.some(event => Buffer.byteLength(JSON.stringify(event)) > 256 * 1024)) return send(res, 413, error('event_too_large', 'One event is too large.'))
       if (run.onPost.some(hook => hook(events))) return req.socket.destroy()
       run.posts++
       run.leaseUntil = Date.now() + leaseMs
@@ -227,6 +228,12 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       changed()
       if (drop === 'after') return req.socket.destroy()
       return send(res, 200, run.status === 'stopping' && run.stopVia !== 'poll' ? { stop: true } : {})
+    }
+
+    if (route === 'POST /api/runner/runs/:/names') {
+      if (json().leaseToken !== run.leaseToken) return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
+      if (!run.spec.names) return send(res, 404, error('not_found', 'Nothing here.'))
+      return send(res, 200, { files: run.spec.names })
     }
 
     if (route === 'GET /api/runner/runs/:/inputs/:') {

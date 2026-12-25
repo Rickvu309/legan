@@ -34,11 +34,16 @@ export type Requirement = FactoryRecord & TreePlace<RequirementSection> & {
   revisionMark: string | null
 }
 
+export type FileMark = 'there' | 'new' | 'not_found'
+
+export type FilesRead = { repository: string; commit: string; files: { path: string; mark: FileMark }[] }
+
 export type Blueprint = FactoryRecord & TreePlace<BlueprintSection> & {
   requirements: string[]
   revision: number | null
   revisionMark: string | null
   approved: ApprovedRevision | null
+  read?: FilesRead
 }
 
 export type SpecRevision = {
@@ -600,6 +605,7 @@ export type FactorySuggestion = {
   state: SuggestionState
   changes: SuggestedChange[]
   record: SuggestedRecord | null
+  read?: FilesRead
   made: string | null
   at: string
   updatedAt: string
