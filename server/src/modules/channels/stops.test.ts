@@ -8,8 +8,8 @@ const mail = (id: number, to: string, text: string) => `${AUTH}\r\nFrom: An <an@
 
 for (const channel of ['telegram', 'email'] as const)
 for (const what of ['the first message', 'a message that waited for earlier work', 'the answer to a question'] as const)
-for (const then of what === 'a message that waited for earlier work' ? ['has not begun', 'is under way', 'is done', 'has a question'] as const : ['is under way'] as const)
-  test(`${channel}: the server stops right after work on ${what} was created; the work ${then} when it is back: one result`, async t => {
+for (const then of what === 'a message that waited for earlier work' ? ['has not begun', 'is under way', 'is done', 'has a question', 'is on a private issue'] as const : ['is under way'] as const)
+  test(`${channel}: the server stops right after work on ${what} was created; the work ${then} when it is back: the person hears its end once`, async t => {
     const s = await setup(t)
     const { accountId } = await signIn(s, 'an@khachhang.vn')
     await onTelegram(s, accountId)
@@ -56,6 +56,8 @@ for (const then of what === 'a message that waited for earlier work' ? ['has not
     }
     const [run] = then === 'has not begun' ? [] : await computer.claim()
     if (then !== 'has not begun') assert.ok(run)
+    const isPrivate = then === 'is on a private issue'
+    if (isPrivate) await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
     if (then === 'is under way') await computer.events(run!, [{ seq: 1, type: 'started' }])
     if (then === 'is done') await computer.finish(run!, 'The memo.')
     if (then === 'has a question') await computer.ask(run!, 'For whom?')
@@ -80,6 +82,8 @@ for (const then of what === 'a message that waited for earlier work' ? ['has not
       await settleAll(s)
       s.platform.clock.advance(61_000)
     }
-    assert.equal(told('The memo.'), 1)
+    assert.equal(told('The memo.'), isPrivate ? 0 : 1)
+    assert.equal(told('Work on one of your issues is done.'), isPrivate ? 1 : 0)
+    assert.equal((await s.records.list(accountId, 'agentRuns')).length, what === 'the first message' ? 1 : then === 'has a question' ? 3 : 2)
     assert.equal((await s.platform.db.query('select 1 from channels_inbound where waits_for is not null')).rowCount, 0)
   })
