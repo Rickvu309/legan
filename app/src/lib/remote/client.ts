@@ -77,7 +77,7 @@ export type HeldCopy = { hold: number; fields: Data; baseRev: number; data: Data
 
 type Intent = Record<string, { from: unknown; to: unknown }>
 
-export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number }; apart?: Record<string, string> }
+export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number }; apart?: Record<string, string>; cut?: Data | null }
 
 type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean; returned?: boolean; asked?: PendingEntry | undefined }
 
@@ -183,7 +183,6 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let dirty = new Set<SyncedKey>()
   let rebuildQueued = false
   let prefetched = snapshot
-  const deletedHere = new Set<string>()
   const outlives = new Set<string>()
   let complete = false
   let numbers: Record<string, number> = {}
@@ -460,9 +459,25 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return Object.keys(data).length ? [{ op: 'patch', collection: change.collection, id: change.id, data }, change] : [change]
   }
 
-  function enqueue(key: SyncedKey, change: Change, { quiet = false, baseRev, prior }: EnqueueOptions = {}) {
+  function putBack(key: SyncedKey, change: Change): Change | null {
     const k = rk(change.collection, change.id)
-    if (change.op === 'delete') deletedHere.add(k)
+    const last = pendingByRk.get(k)?.at(-1)
+    if (change.op !== 'put' || !last?.cut || last.sent || outlives.has(last.m.mutationId)) return change
+    const { cut } = last
+    const { data } = change
+    const fields = Object.keys({ ...cut, ...data }).filter(f => !same(cut[f], data[f]))
+    if (fields.length && (SYNCED[key] !== 'records' || !fields.every(f => f in data))) return change
+    dropPending(last)
+    markDirty(key)
+    if (!pendingView(k)) return change
+    return fields.length ? { ...change, op: 'patch', data: Object.fromEntries(fields.map(f => [f, data[f]])) } : null
+  }
+
+  function enqueue(key: SyncedKey, wanted: Change, { quiet = false, baseRev, prior }: EnqueueOptions = {}) {
+    const change = baseRev === undefined ? putBack(key, wanted) : wanted
+    if (!change) return
+    const k = rk(change.collection, change.id)
+    const cut = change.op === 'delete' && !STRICT[change.collection] ? pendingView(k) : null
     const m: Mutation = { mutationId: mutationId(), ...change }
     const strict = STRICT[change.collection]
     const rebuild = baseRev === undefined && !!strict && change.op === 'put' && prior !== undefined
@@ -472,7 +487,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     else if (!rebuild && guarded) m.baseRev = expectedRev(k)
     else if (!quiet && !rebuild) Object.assign(m, madeOver(change))
     remember(m.mutationId)
-    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
+    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(cut && { cut }), ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
     index(key, k)
   }
 
@@ -785,7 +800,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       entry.sent = false
       return
     }
-    if (outcome.status === 'conflict' && (entry.m.from || (isNewIssue(entry) && !(outcome.record?.deleted && deletedHere.has(entry.rk))))) {
+    if (outcome.status === 'conflict' && (entry.m.from || isNewIssue(entry))) {
       if (keeper) return keeper.turnedAway(entry, outcome)
       turnedAway.set(entry, outcome)
       entry.parked = true
@@ -852,7 +867,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (batch.length >= BATCH) break
       const tooEarly = early(e)
       if (waiting.has(e.rk)) continue
-      if (e.rebuild || e.again) waiting.add(e.rk)
+      if (tooEarly || e.rebuild || e.again) waiting.add(e.rk)
       if (e.sent || e.parked || tooEarly || keeper?.waits(e)) continue
       if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
       if (e.rebuild && !rebuilt(e)) {
@@ -962,7 +977,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const e of pending) {
       const tooEarly = early(e)
       if (waiting.has(e.rk)) continue
-      if (e.rebuild || e.again) waiting.add(e.rk)
+      if (tooEarly || e.rebuild || e.again) waiting.add(e.rk)
       if (e.sent || e.parked || tooEarly || keeper?.waits(e)) continue
       if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
       return true

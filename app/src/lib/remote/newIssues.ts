@@ -17,27 +17,32 @@ export function namedIn({ collection, id, data }: Pick<Change, 'collection' | 'i
 
 export const belongsTo = (entry: PendingEntry, issue: PendingEntry): boolean => entry.apart?.[issue.m.id] === issue.apart?.[issue.m.id]
 
-const names = (entry: PendingEntry, issue: PendingEntry): boolean => entry !== issue && namedIn(entry.m).includes(issue.m.id) && belongsTo(entry, issue)
+function namesAmong(made: readonly PendingEntry[]): (entry: PendingEntry) => PendingEntry[] {
+  const byId = Map.groupBy(made, issue => issue.m.id)
+  return entry => [...new Set(namedIn(entry.m))].flatMap(id => byId.get(id) ?? []).filter(issue => issue !== entry && belongsTo(entry, issue))
+}
 
-function behind(issue: PendingEntry, made: readonly PendingEntry[]): Set<PendingEntry> {
-  const group = new Set([issue])
-  for (const one of group) for (const other of made) if (names(other, one)) group.add(other)
-  return group
+function reaches(from: PendingEntry, issue: PendingEntry, named: (entry: PendingEntry) => PendingEntry[]): boolean {
+  const seen = new Set([from])
+  for (const one of seen) for (const next of named(one)) seen.add(next)
+  return seen.has(issue)
 }
 
 export function beforeItsIssue(pending: readonly PendingEntry[]): (entry: PendingEntry) => boolean {
   const made = pending.filter(isNewIssue)
   if (!made.length) return () => false
+  const named = namesAmong(made)
   const place = new Map(pending.map((entry, i) => [entry, i]))
-  return entry => made.some(issue => {
-    if (!names(entry, issue)) return false
+  return entry => named(entry).some(issue => {
     if (place.get(issue)! < place.get(entry)!) return true
-    return entry.rk !== issue.rk && !(isNewIssue(entry) && behind(entry, made).has(issue))
+    return entry.rk !== issue.rk && !(isNewIssue(entry) && reaches(issue, entry, named))
   })
 }
 
 export function groupOf(entry: PendingEntry, pending: readonly PendingEntry[], itemOf: (entry: PendingEntry) => KeptChange): { deleted: boolean; entries: PendingEntry[]; follow: KeptChange[] } {
-  const group = new Map([...behind(entry, pending.filter(e => e === entry || (!e.sent && isNewIssue(e))))].map(issue => [issue.m.id, issue]))
+  const made = pending.filter(e => e === entry || (!e.sent && isNewIssue(e)))
+  const named = namesAmong(made)
+  const group = new Map(made.filter(e => reaches(e, entry, named)).map(issue => [issue.m.id, issue]))
   const entries: PendingEntry[] = []
   let deleted = false
   let follow: KeptChange[] = []
@@ -64,7 +69,7 @@ export function renumbered(list: readonly KeptChange[], next: (team: string | nu
   const deep = (value: unknown): unknown => {
     if (typeof value === 'string') return numbers.has(value) ? swap(value) : value.split(' ').map(swap).join(' ')
     if (Array.isArray(value)) return value.map(deep)
-    return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, deep(v)])) : value
+    return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === 'replies' || (k === 'text' && 'kind' in value && value.kind === 'comment') ? v : deep(v)])) : value
   }
   const flat = (value: unknown): unknown => {
     if (typeof value === 'string') return swap(value)
@@ -85,5 +90,5 @@ export function withoutIssue(follow: readonly KeptChange[], id: string): KeptCha
 
 export function staying(follow: readonly KeptChange[], id: string): { issues: string[]; documents: number } {
   const left = withoutIssue(follow, id).filter(kept => kept.op === 'put')
-  return { issues: left.filter(isKeptIssue).map(kept => kept.record), documents: left.filter(kept => kept.collection === 'documents').length }
+  return { issues: left.filter(isKeptIssue).map(kept => kept.record), documents: follow.filter(kept => kept.op === 'put' && kept.collection === 'documents' && kept.data['issue'] === id).length }
 }

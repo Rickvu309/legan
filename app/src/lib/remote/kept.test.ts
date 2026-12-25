@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createClient } from './client.ts'
-import type { ClientOptions, Mutation, Outcome, SnapshotStore } from './client.ts'
+import type { ClientOptions, Mutation, Outcome, PendingEntry, SnapshotStore } from './client.ts'
 import { fingerprint } from './fingerprint.ts'
 import { forgetDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
+import { beforeItsIssue } from './newIssues.ts'
 import type { AppState } from '../store.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
 import type { Data } from './records.ts'
@@ -1195,4 +1196,246 @@ for (const [when, fates, sent] of [
   const next = await openPage(server, browser)
   await turn(30)
   assert.deepEqual([saidOn(server, 'ISS-2'), server.get('documents', 'd-2')?.['issue'], next.questions(), next.client.pendingCount()], [['said on mine'], 'ISS-2', [], 0])
+})
+
+const theirsOn = (server: Server, id: string) => void server.put('issues', { id, title: 'Someone else’s', status: 'backlog' })
+
+function removeAndUndo(page: Page, id: string) {
+  const { issues, activity } = page.state()
+  const { [id]: _said, ...others } = activity
+  page.store.update({ issues: issues.filter(x => x.id !== id).map(x => (x['parent'] === id ? { ...x, parent: null } : x)), activity: others })
+  return () => page.store.update({ issues, activity })
+}
+
+const everywhere = (server: Server) => Object.fromEntries([...server.rows].filter(([k, row]) => k.startsWith('issues/') && !row.deleted).map(([k, row]) => [String(row.data['title']), [k.slice(7), row.data['parent'] ?? null, saidOn(server, k.slice(7))]]))
+
+for (const which of ['ISS-2', 'ISS-3'] as const) for (const after of ['', ' after a reload'] as const) test(`a new work item and its sub-issue, ${which} deleted and brought back: both are asked about and saved with their words${after}`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  page.net.hold = true
+  make(page, 'ISS-2', 'Mine')
+  page.say('ISS-2', 'said on mine')
+  make(page, 'ISS-3', 'Part of mine', { parent: 'ISS-2' })
+  page.say('ISS-3', 'said on the part')
+  await turn(3)
+  const undo = removeAndUndo(page, which)
+  await turn(3)
+  undo()
+  theirsOn(server, 'ISS-2')
+  if (after) {
+    page.close()
+    page = await openPage(server, browser)
+  }
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual(page.questions().map(q => [q.kind, q.record, q.stays?.issues]), [['taken', 'ISS-2', ['ISS-3']]])
+  page.answer(page.questions()[0]!.id, true, numbered(4))
+  await turn(30)
+  assert.deepEqual(everywhere(server), { 'Old title': ['ISS-1', null, []], 'Someone else’s': ['ISS-2', null, []], 'Mine': ['ISS-4', null, ['said on mine']], 'Part of mine': ['ISS-5', 'ISS-4', ['said on the part']] })
+  assert.deepEqual([page.questions(), page.client.pendingCount()], [[], 0])
+})
+
+test('a deleted item that is brought back before anything was sent keeps what others changed in it', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  page.change('projects', 'p-1', { name: 'New name' })
+  await turn(3)
+  const undo = removeAndUndo(page, 'ISS-1')
+  await turn(3)
+  server.theirs('issues', 'ISS-1', { status: 'started' })
+  page.hear('issues', 'ISS-1')
+  await turn(3)
+  undo()
+  await turn(3)
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['status'], server.rows.get('issues/ISS-1')?.deleted, page.client.pendingCount()], ['started', false, 0])
+})
+
+for (const other of ['deleted', 'still there'] as const) test(`a new work item deleted while it was on its way stays deleted without a question, its number used by one that is ${other}`, async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  make(page, 'ISS-2', 'Mine')
+  page.say('ISS-2', 'said on mine')
+  await turn(3)
+  theirsOn(server, 'ISS-2')
+  if (other === 'deleted') server.mutate([{ mutationId: 'away', op: 'delete', collection: 'issues', id: 'ISS-2' }])
+  removeAndUndo(page, 'ISS-2')
+  await turn(3)
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual([everywhere(server)['Mine'], page.questions(), page.client.pendingCount()], [undefined, [], 0])
+})
+
+test('what belonged to a new item that was deleted is under no other item after a reload', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  page.net.hold = true
+  make(page, 'ISS-2', 'Mine')
+  attach(page, 'd-2', 'ISS-2')
+  make(page, 'ISS-3', 'Part of mine', { parent: 'ISS-2' })
+  await turn(3)
+  removeAndUndo(page, 'ISS-2')
+  await turn(3)
+  theirsOn(server, 'ISS-2')
+  page.close()
+  const next = await openPage(server, browser)
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-3')?.['parent'], server.get('documents', 'd-2')?.['issue'], next.questions(), next.client.pendingCount()], [null, null, [], 0])
+})
+
+test('an item made with the number of a deleted one gets its own words only', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  page.net.hold = true
+  make(page, 'ISS-2', 'Mine')
+  page.say('ISS-2', 'said on the first')
+  await turn(3)
+  removeAndUndo(page, 'ISS-2')
+  await turn(3)
+  make(page, 'ISS-2', 'Mine again')
+  page.say('ISS-2', 'said on the second')
+  await turn(3)
+  page.close()
+  await openPage(server, browser)
+  await turn(30)
+  assert.deepEqual(everywhere(server)['Mine again'], ['ISS-2', null, ['said on the second']])
+})
+
+test('words for an item the server already has stay with it when another tab has its own new item of that number', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const tabs = [await openPage(server, browser), await openPage(server, browser)] as const
+  tabs[1].net.hold = true
+  tabs[0].net.fates.push('answered', 'cut')
+  make(tabs[0], 'ISS-2', 'First')
+  tabs[0].say('ISS-2', 'said on the first')
+  await turn(30)
+  tabs[0].change('issues', 'ISS-2', { status: 'done' })
+  make(tabs[1], 'ISS-2', 'Second')
+  tabs[1].say('ISS-2', 'said on the second')
+  await turn(3)
+  tabs[0].close()
+  await turn(10)
+  assert.equal(tabs[1].find('issues', 'ISS-2')?.['title'], 'Second')
+  assert.deepEqual(tabs[1].state().activity['ISS-2']?.map(x => x['text']), ['said on the second'])
+  tabs[1].net.hold = false
+  await turn(30)
+  tabs[1].answer(tabs[1].questions()[0]!.id, true, numbered(4))
+  await turn(30)
+  assert.deepEqual([everywhere(server)['First'], everywhere(server)['Second'], server.get('issues', 'ISS-2')?.['status'], server.get('issues', 'ISS-4')?.['status']], [['ISS-2', null, ['said on the first']], ['ISS-4', null, ['said on the second']], 'done', 'backlog'])
+})
+
+test('later changes to the same record never overtake an earlier one that waits for its new item', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  make(page, 'ISS-2', 'Mine')
+  attach(page, 'd-2', 'ISS-2')
+  attach(page, 'd-3', 'ISS-2')
+  page.store.update({ agentSessions: [{ id: 'ses-1', issue: 'ISS-2', title: 'Mine' }] })
+  page.change('issues', 'ISS-1', { parent: 'ISS-2' })
+  await turn(3)
+  page.change('documents', 'd-2', { title: 'Renamed' })
+  page.drop('documents', 'd-3')
+  page.store.update({ agentSessions: [{ id: 'ses-1', issue: 'ISS-2', title: 'Later' }] })
+  page.change('issues', 'ISS-1', { parent: null })
+  await turn(3)
+  page.net.hold = false
+  await turn(40)
+  assert.deepEqual([server.get('documents', 'd-2')?.['title'], server.rows.get('documents/d-3')?.deleted ?? true, server.get('agentSessions', 'ses-1')?.['title'], server.get('issues', 'ISS-1')?.['parent'], page.client.pendingCount()], ['Renamed', true, 'Later', null, 0])
+})
+
+test('“Create as new” leaves newer values of another item as they are', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  make(page, 'ISS-2', 'Mine')
+  page.change('issues', 'ISS-1', { parent: 'ISS-2', status: 'started', links: ['ISS-2'] })
+  await turn(1)
+  page.change('issues', 'ISS-1', { parent: null })
+  theirsOn(server, 'ISS-2')
+  await turn(3)
+  page.net.hold = false
+  await turn(30)
+  page.change('issues', 'ISS-1', { status: 'done' })
+  await turn(30)
+  page.answer(page.questions()[0]!.id, true, numbered(4))
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['parent'] ?? null, server.get('issues', 'ISS-1')?.['status'], server.get('issues', 'ISS-1')?.['links']], [null, 'done', ['ISS-4']])
+})
+
+test('only new items get new numbers: one saved whole keeps its own, and a new one saved whole twice is made once', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  make(page, 'ISS-2', 'Mine', { due: 'today' })
+  await turn(3)
+  page.store.update({ issues: page.state().issues.map(x => (x.id === 'ISS-2' ? { id: 'ISS-2', title: 'Mine, shorter', status: 'backlog' } : { id: 'ISS-1', title: 'Old title', status: 'backlog', parent: 'ISS-2' })) })
+  theirsOn(server, 'ISS-2')
+  await turn(3)
+  page.net.hold = false
+  await turn(30)
+  page.answer(page.questions()[0]!.id, true, numbered(4))
+  await turn(30)
+  assert.deepEqual(everywhere(server), { 'Old title': ['ISS-1', 'ISS-4', []], 'Someone else’s': ['ISS-2', null, []], 'Mine, shorter': ['ISS-4', null, []] })
+})
+
+test('a new number changes what Legan wrote about the item and leaves the words of people as they typed them', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  theirsOn(server, 'ISS-2')
+  make(page, 'ISS-2', 'Mine')
+  page.store.update({ activity: { 'ISS-2': [{ id: 'a-1', kind: 'event', text: 'created ISS-2' }, { id: 'a-2', kind: 'comment', text: 'I typed ISS-2 here', replies: [{ id: 'a-3', text: 'and ISS-2 here' }] }] } })
+  attach(page, 'd-2', 'ISS-2')
+  make(page, 'ISS-3', 'Part of mine', { parent: 'ISS-2' })
+  attach(page, 'd-3', 'ISS-3')
+  await turn(30)
+  assert.deepEqual(page.questions()[0]?.stays, { issues: ['ISS-3'], documents: 1 })
+  page.answer(page.questions()[0]!.id, true, numbered(4))
+  await turn(30)
+  assert.deepEqual(server.get('activity', 'ISS-4')?.['value'], [{ id: 'a-1', kind: 'event', text: 'created ISS-4' }, { id: 'a-2', kind: 'comment', text: 'I typed ISS-2 here', replies: [{ id: 'a-3', text: 'and ISS-2 here' }] }])
+})
+
+for (const known of [true, false]) test(`a new number that is also taken, ${known ? 'as the page has heard' : 'as only the server knows'}, asks again`, async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  for (const id of ['ISS-2', 'ISS-4']) theirsOn(server, id)
+  if (known) page.hear('issues', 'ISS-4')
+  make(page, 'ISS-2', 'Mine')
+  page.say('ISS-2', 'said on mine')
+  await turn(30)
+  page.answer(page.questions()[0]!.id, true, numbered(4))
+  await turn(30)
+  assert.deepEqual([page.questions().map(q => q.record), everywhere(server)['Someone else’s']], [['ISS-4'], ['ISS-4', null, []]])
+})
+
+test('a page that closes twice sends each change once and never more than a closing page may send', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.fates.push('cut')
+  page.change('issues', 'ISS-1', { title: 'New title' })
+  await turn(5)
+  page.say('ISS-1', 'short')
+  page.add('documents', { id: 'd-2', title: 'x'.repeat(40_000), body: ['b'] })
+  await turn(3)
+  page.posts.length = 0
+  await page.client.closing()
+  await page.client.closing()
+  assert.deepEqual([sentTo(page), JSON.stringify(page.posts).length < 30_000], [[['issues/ISS-1', 'activity/ISS-1']], true])
+})
+
+test('2,000 new items are looked through in a moment', () => {
+  const entry = (n: number) => ({ m: { mutationId: `m-${n}`, op: 'put', collection: 'issues', id: `ISS-${n}`, baseRev: 0, data: { title: `Item ${n}`, status: 'backlog', parent: n % 10 ? `ISS-${n - (n % 10)}` : null } }, rk: `ISS-${n}` }) as unknown as PendingEntry
+  const pending = Array.from({ length: 2000 }, (_, n) => entry(n + 1))
+  const from = performance.now()
+  const early = beforeItsIssue(pending)
+  const held = pending.filter(early).length
+  assert.equal(held, 1791)
+  assert.ok(performance.now() - from < 150, `${Math.round(performance.now() - from)} ms`)
 })

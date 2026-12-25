@@ -95,14 +95,8 @@ function labelOf(ask: Ask): string {
   return `${field === 'name' ? 'Name' : 'Title'}${ask.collection === 'issues' ? ` of ${ask.record}` : ''}`
 }
 
-function newNumbers(ask: Ask) {
-  const state = getState()
-  const used = [...(state.askedChanges ?? []).filter(one => one.collection === 'issues').flatMap(one => [one.record, ...one.stays?.issues ?? []]), ask.record]
-  return issueIdSource({ ...state, retiredIssues: [...state.retiredIssues ?? [], ...used] })
-}
-
-function numbering(ask: Ask, ids: Map<string, string | null>) {
-  const next = newNumbers(ask)
+function numbering(ids: Map<string, string | null>) {
+  const next = issueIdSource(getState())
   return (team: string | null, from: string) => {
     const number = next(team)
     ids.set(from, number)
@@ -113,7 +107,7 @@ function numbering(ask: Ask, ids: Map<string, string | null>) {
 function answer(ask: Ask, use: boolean) {
   const taken = ask.kind === 'taken' && ask.collection === 'issues'
   const ids = new Map<string, string | null>(taken ? [[ask.record, null]] : [])
-  const id = !use || ask.kind !== 'taken' ? undefined : taken ? numbering(ask, ids) : uid('p')
+  const id = !use || ask.kind !== 'taken' ? undefined : taken ? numbering(ids) : uid('p')
   update(s => ({ askedChanges: s.askedChanges?.filter(x => x.id !== ask.id) ?? [] }))
   remote()?.answerKept(ask.id, use, id)
   if (ids.size) actions.issuesMoved?.(ids)
