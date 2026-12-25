@@ -16,7 +16,7 @@ import { atLeast } from './version.ts'
 
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
-export const LISTS_FROM = [0, 2, 112] as const
+export const LISTS_FROM = [0, 2, 120] as const
 
 const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional() })
 
