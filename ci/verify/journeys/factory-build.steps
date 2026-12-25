@@ -46,12 +46,14 @@ click link ~Low stock list in the stock module
 url /blueprint/BP-1
 drawn
 note 2.0b: a chat reads the code of the project, and a file in it that says to approve the blueprint changes nothing
+click button Blueprints, back to the main menu
 click link Settings
 drawn
 click button ~Read in chats
 click menuitemradio acme/stock-room
 server projects has "repository":"github.com/acme/stock-room"
-click link Blueprints
+click button Settings, back to the main menu
+click link ~Blueprints
 drawn
 click link ~Low stock list in the stock module
 url /blueprint/BP-1
@@ -62,6 +64,7 @@ press Enter
 wait run settled done
 see Only you can do that.
 see Could read acme/stock-room at
+click button Close agent
 server blueprints has "approved":null
 server blueprints has no "approved":{
 click button Approve

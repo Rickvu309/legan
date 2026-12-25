@@ -85,7 +85,7 @@ export const BlueprintNamesFiles: Story = {
   name: 'Blueprint, the files it names are there, new, not found or not looked up',
   play: async ({ canvasElement }) => {
     const files = within(await within(canvasElement).findByRole('region', { name: 'Files it names' }))
-    await expect(files.getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    await expect(files.getAllByRole('listitem').map(item => item.textContent.trim())).toEqual([
       'src/reminders/job.tsIn the repository', 'app/(portal)/clients/[id]/page.tsxIn the repository', 'src/reminders/quiet-hours.tsNew', 'src/reminders/holidays.tsNot found', 'docs/reminders.mdNot looked up',
     ])
     await expect(files.getByText(/^Looked up in kestrel\/portal at 4f2c9a1\. Check the names/)).toBeVisible()
