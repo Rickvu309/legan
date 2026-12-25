@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import type { Computer, OtherComputer, OtherReason } from '../../../../shared/index.ts'
+import type { Computer, Hub, OtherComputer, OtherReason } from '../../../../shared/index.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { ComputerPage } from './oneComputer.tsx'
 import { otherComputerCalls } from './otherComputerCalls.ts'
 
 const meta = {
@@ -49,19 +51,21 @@ const EVERY: [line: OtherComputer, state: string][] = [
   [line('Gate', 'tailscale_needs_approval', 'other', 'Gate waits for approval in Tailscale. An admin of your Tailscale network has to approve it.'), 'Can’t be used'],
   [line('Library', 'tailscale_unreadable', 'other', 'Legan can’t read the state of Tailscale on Library. Open Tailscale there and check it.'), 'Not known'],
   [line('Vault', 'blocks_incoming', 'other', 'Vault blocks incoming connections. Allow them in Tailscale there.'), 'Can’t be used'],
-  [line('Basement', 'sharing_off', 'other', 'Basement doesn’t share its accounts. Run ~/.legan/bin/legan proxy on there.'), 'Can’t be used'],
+  [line('Basement', 'sharing_off', 'other', 'Basement doesn’t share its accounts. On Basement, run ~/.legan/bin/legan proxy on.'), 'Can’t be used'],
   [line('Porch', 'no_address', 'other', 'Porch shares its accounts, but Legan isn’t reachable on its Tailscale address yet. Restart Legan there if this stays.'), 'Can’t be used'],
   [line('Loft', 'no_account', 'other', 'No account on Loft can be used now. Check its accounts on its page.'), 'Can’t be used'],
   [line('Cabin', 'two_networks', 'both', 'Laptop and Cabin are on two different Tailscale networks. It works only if Cabin is shared with the network of Laptop.'), 'May not work'],
 ]
 
-const shows = (lines: OtherComputer[], read: Read = async () => ({ others: lines })) => page(PATH, {
-  setup: () => update({ computers: [LAPTOP, ...lines.map(({ name }) => named(name))], agentAccounts: [] }),
-  beforeEach: () => {
-    const before = otherComputerCalls.read
-    otherComputerCalls.read = read
-    return () => { otherComputerCalls.read = before }
-  },
+const answering = (read: Read) => () => {
+  const before = otherComputerCalls.read
+  otherComputerCalls.read = read
+  return () => { otherComputerCalls.read = before }
+}
+
+const shows = (lines: OtherComputer[], read: Read = async () => ({ others: lines, hub: null }), hubs: Hub[] = []) => page(PATH, {
+  setup: () => update({ computers: [LAPTOP, ...lines.map(({ name }) => named(name))], agentAccounts: [], hubs }),
+  beforeEach: answering(read),
 })
 
 const section = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: TITLE }))
@@ -77,7 +81,7 @@ export const OtherComputersEveryReason: Story = {
       const row = rowOf(c, name)
       await expect(row).toHaveTextContent(text)
       await expect(row.querySelector('.pc-state')).toHaveTextContent(state)
-      await expect(row).toHaveTextContent(seenAt ? /Last reported (just now|2 hours ago)\./ : 'Never reported.')
+      await expect(row).toHaveTextContent(seenAt ? /Last heard from (just now|2 hours ago)\./ : 'Never heard from.')
       if (warning) await expect(row).toHaveTextContent(warning)
     }
     await expect(c.getByText(/can’t see a firewall or a rule in Tailscale/)).toBeVisible()
@@ -101,7 +105,7 @@ let reachable = false
 export const OtherComputersTryAgain: Story = {
   ...shows([FINE], async () => {
     if (!reachable) throw new ApiError({ code: 'network', message: '', status: 0 })
-    return { others: [getState().computers?.some(({ pausedAt }) => pausedAt) ? PAUSED : FINE] }
+    return { others: [getState().computers?.some(({ pausedAt }) => pausedAt) ? PAUSED : FINE], hub: null }
   }),
   name: 'Other computers, the check fails and works again',
   play: async ({ canvasElement }) => {
@@ -125,6 +129,81 @@ export const OtherComputersAlone: Story = {
     const c = within(canvasElement)
     await c.findByRole('region', { name: 'Use its accounts from your other computers' })
     await waitFor(() => expect(c.queryByRole('region', { name: TITLE })).toBeNull())
+  },
+}
+
+const HUB_TITLE = 'The hub it uses'
+const HUB: Hub = {
+  id: 'mach_Desktop', machine: 'mach_Desktop', on: true, address: '100.64.0.9:47820', version: '0.3.0', accounts: [],
+  callers: [{ join: 'join_1', machine: LAPTOP.id, name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }],
+}
+const HUBS: [title: string, line: OtherComputer, state: string][] = [
+  ['it works', line('Desktop', null, null, 'Laptop can use the hub on Desktop, as far as Legan knows.'), 'Can be used'],
+  ['it is off', line('Desktop', 'hub_off', 'other', 'The hub on Desktop is off, or its service doesn’t run. On Desktop, run ~/.legan/bin/legan hub on.'), 'Can’t be used'],
+  ['this computer was removed', line('Desktop', 'hub_removed', 'other', 'Laptop was removed on the hub on Desktop. Choose Try again on the hub’s page to make a new key.'), 'Can’t be used'],
+  ['the two did not accept each other', line('Desktop', 'hub_refused', 'other', 'Laptop and the hub on Desktop didn’t accept each other. The hub’s page says why. Choose Try again there after you fix it.'), 'Can’t be used'],
+  ['it is joining', line('Desktop', 'hub_waiting', 'other', 'Laptop has asked to use the hub on Desktop. Both computers still have to check each other.'), 'Joining…'],
+  ['it has no account', line('Desktop', 'hub_no_account', 'other', 'The hub on Desktop has no account that is on. Add one there, or turn one on.'), 'Can’t be used'],
+  ['hubs are not open', line('Desktop', 'not_open', null, 'Hubs aren’t open for your account yet.'), 'Not open yet'],
+]
+
+function WithHub() {
+  useState(() => update({ computers: [LAPTOP, named('Desktop')], agentAccounts: [], hubs: [HUB] }))
+  return <ComputerPage id={LAPTOP.id} builds={false} />
+}
+
+const hubStory = (at: number): Story => {
+  const [title, hub, state] = HUBS[at]!
+  return {
+    render: () => <WithHub />,
+    beforeEach: answering(async () => ({ others: [FINE], hub })),
+    name: `The hub a computer uses, ${title}`,
+    play: async ({ canvasElement }) => {
+      const c = within(canvasElement)
+      const found = within(await c.findByRole('region', { name: HUB_TITLE }))
+      await found.findByText(hub.text, { exact: false })
+      await expect(rowOf(found, 'Desktop').querySelector('.pc-state')).toHaveTextContent(state)
+      await expect(c.queryByRole('region', { name: TITLE })).toBeNull()
+    },
+  }
+}
+
+export const HubReachWorks: Story = hubStory(0)
+export const HubReachOff: Story = hubStory(1)
+export const HubReachRemoved: Story = hubStory(2)
+export const HubReachRefused: Story = hubStory(3)
+export const HubReachJoining: Story = hubStory(4)
+export const HubReachNoAccount: Story = hubStory(5)
+export const HubReachNotOpen: Story = hubStory(6)
+
+let reads = 0
+
+export const HubReachBothFail: Story = {
+  ...shows([FINE], async () => {
+    reads++
+    if (!reachable) throw new ApiError({ code: 'network', message: '', status: 0 })
+    return { others: [FINE], hub: HUBS[getState().hubs?.[0]?.on ? 0 : 1]![1] }
+  }, [HUB]),
+  name: 'The hub and the other computers, both checks fail and work again',
+  play: async ({ canvasElement }) => {
+    reachable = false
+    const c = within(canvasElement)
+    const hub = within(await c.findByRole('region', { name: HUB_TITLE }))
+    const others = await section(canvasElement)
+    await expect(await hub.findByText('Couldn’t check the hub')).toBeVisible()
+    await expect(others.getByText('Couldn’t check your other computers')).toBeVisible()
+    reachable = true
+    await userEvent.click(hub.getByRole('button', { name: 'Try again' }))
+    await expect(await hub.findByText(/^Laptop can use the hub on Desktop/)).toBeVisible()
+    await expect(others.getByText(/^Laptop can use the accounts on Desktop/)).toBeVisible()
+    const before = reads
+    const used = { ...HUB, callers: HUB.callers.map(caller => ({ ...caller, lastUsedAt: ago(0) })) }
+    update({ hubs: [used] })
+    await new Promise(done => setTimeout(done, 100))
+    await expect(reads).toBe(before)
+    update({ hubs: [{ ...used, on: false }] })
+    await expect(await hub.findByText(/^The hub on Desktop is off/)).toBeVisible()
+    reachable = false
   },
 }
 

@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createCodexParser } from '../codex-json.mjs'

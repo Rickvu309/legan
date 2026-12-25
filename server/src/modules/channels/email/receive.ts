@@ -94,6 +94,20 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
   }
   if (parsed.automatic.length) return { decision: { status: 'ignored', reason: 'automatic', accountId, kind: 'automatic', continuesItemId: null } }
 
+  const answers = parsed.inReplyTo.length ? parsed.inReplyTo : parsed.references
+  const startsNothing = (told: (inboundId: InboundId) => string): { decision: Decision; effect: Effect } => ({
+    decision: { status: 'ignored', reason: 'answers_notice', accountId, kind: 'reply', continuesItemId: null },
+    effect: (t, inboundId) => platform.outbox.add(t, TELL_TOPIC, `answers_notice:${told(inboundId)}`, { accountId, inboundId, what: 'answers_notice' } satisfies Tell),
+  })
+  const ownNotice = async () => (await tx.query<{ id: string }>(
+    "select email_message_id as id from channels_outbound where account_id = $1 and channel = 'email' and work_item_id is null and email_message_id = any($2) order by created_at desc limit 1",
+    [accountId, answers],
+  )).rows[0]?.id
+  if (to.kind === 'notice') {
+    const known = await ownNotice()
+    return startsNothing(inboundId => known ?? `${accountId}:${answers.at(-1) ?? inboundId}`)
+  }
+
   let continuesItemId: string | null = null
   if (to.kind === 'reply') {
     const token = await tx.query<{ work_item_id: string }>('select work_item_id from channels_reply_tokens where token = $1 and account_id = $2', [to.token, accountId])
@@ -107,16 +121,8 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
       [accountId, threadIds],
     )
     continuesItemId = sent.rows[0]?.work_item_id ?? null
-    const notice = continuesItemId === null && (await tx.query<{ id: string }>(
-      "select email_message_id as id from channels_outbound where account_id = $1 and channel = 'email' and work_item_id is null and email_message_id = any($2) order by created_at desc limit 1",
-      [accountId, parsed.inReplyTo.length ? parsed.inReplyTo : parsed.references],
-    )).rows[0]
-    if (notice) {
-      return {
-        decision: { status: 'ignored', reason: 'answers_notice', accountId, kind: 'reply', continuesItemId: null },
-        effect: (t, inboundId) => platform.outbox.add(t, TELL_TOPIC, `answers_notice:${notice.id}`, { accountId, inboundId, what: 'answers_notice' } satisfies Tell),
-      }
-    }
+    const notice = continuesItemId === null ? await ownNotice() : undefined
+    if (notice) return startsNothing(() => notice)
   }
   const text = parsed.text.trim()
   const content = Boolean(text) || parsed.attachmentCount > 0 || (continuesItemId === null && Boolean(parsed.subject.trim()))

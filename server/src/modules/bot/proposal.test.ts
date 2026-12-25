@@ -39,8 +39,8 @@ async function proposing(t: TestContext) {
   }
   const item = (id: string, outside: boolean, more: object = {}) => c.records.createIssue(c.accountId, 'server:channels', { mutationId: `channels:${id}`, id, issue: { team: null, title: 'Client letter', description: '', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: AT.toISOString(), source: { kind: 'telegram', from: '@an_vn', name: null, message: id, at: AT.toISOString() }, outside, ...more } })
   const doc = (id: string, more: object = {}) => c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: id, op: 'put', collection: 'documents', id, data: { title: 'Memo', body: [{ id: 'b1', type: 'p', text: 'Terms are 30 days.' }], ...more } }])
-  const handed = (keys: string[]) => c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys))
-  const said = (key: string, more: object) => c.handle.record(c.db, c.accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: 'About a client letter', content: { files: [] }, at: c.platform.clock.now(), ...more })
+  const handed = async (keys: string[]) => (await c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys)))?.text ?? null
+  const said = (key: string, more: object) => c.handle.record(c.db, c.accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: 'About a client letter', content: { files: [], behind: [] }, at: c.platform.clock.now(), ...more })
   const notice = (key: string) => c.db.query("insert into bot_entries (id, account_id, key, channel, kind, subkind, author, origin, text, content, at, changed_at, own_only, reason) values ($1, $2, $1, 'email', 'notice', 'due', 'legan', 'legan', 'Your report is ready.', '{}', $3, $3, true, 'due')", [key, c.accountId, c.platform.clock.now()])
   const kept = () => c.platform.logs.filter(line => line['event'] === 'bot.proposal_kept_back').map(line => line['why'])
   return { ...c, kept, notice, computer, taken, turn, propose, item, doc, handed, say: said }
@@ -183,6 +183,63 @@ for (const [what, statement] of [
   assert.equal(await c.db.tx(tx => c.handle.proposed(tx, 'acc_other' as typeof c.accountId, keys)), null)
   await c.db.query(statement)
   assert.equal(await c.handed(keys), null)
+})
+
+for (const [how, replies] of [['said right after it', false], ['that replies to it after a notice', true]] as const) test(`a “yes” ${how} takes a proposal along only while what it was made from can be read`, async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', false)
+  let changes = 0
+  const change = (data: object) => c.records.mutate(c.accountId, 'browser', [{ mutationId: `change-${++changes}`, op: 'patch', collection: 'issues', id: 'ISS-1', data }])
+  const agree = async () => {
+    if (replies) await c.notice(`notice-${c.platform.clock.now().getTime()}`)
+    c.at(1000)
+    const question = (await c.history()).findLast(entry => entry.kind === 'question')?.id ?? ''
+    return c.turn('Yes, do that', replies ? { repliesTo: question } : {})
+  }
+  const read = (one: Awaited<ReturnType<typeof c.turn>>) => one.use('read_work', { id: 'ISS-1' })
+
+  await c.propose(read)
+  const open = await agree()
+  assert.match(await open.start(), /goes with it\./)
+  await open.reply('All right.')
+  const keys = c.taken.flat()
+  assert.match((await c.handed(keys)) ?? '', /I would cut/)
+  assert.deepEqual((await c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys)))?.given, ['ISS-1'])
+  await change({ importedPrivate: true })
+  await assert.rejects(c.handed(keys), /can’t be read now/)
+
+  await change({ importedPrivate: false })
+  await c.propose(read)
+  await change({ importedPrivate: true })
+  assert.match(await (await agree()).start(), /^Noted, but/)
+  assert.deepEqual(c.kept(), ['closed'])
+})
+
+for (const [what, statement] of [
+  ['with more behind it than a list holds', "update bot_entries set content = jsonb_set(content, '{behind}', '[\"unknown\"]') where kind = 'question'"],
+  ['from before the lists that read a private issue', "update bot_entries set content = content - 'behind' || '{\"given\": [\"PAY-1\"]}' where kind = 'question'"],
+  ['that names a private issue only in its text', "update bot_entries set text = text || ' as in PAY-1', content = jsonb_set(content, '{behind}', '[]') where kind = 'question'"],
+] as const) test(`a proposal ${what} doesn’t go along with a “yes”`, async t => {
+  const c = await proposing(t)
+  await c.item('PAY-1', false, { importedPrivate: true })
+  await c.propose()
+  await c.db.query(statement)
+  assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, but/)
+  assert.deepEqual(c.kept(), ['closed'])
+})
+
+test('a proposal from before the lists goes along with a “yes”, also when that was said before', async t => {
+  const c = await proposing(t)
+  await c.item('PAY-1', false, { importedPrivate: true })
+  await c.item('ISS-1', false)
+  const old = () => c.db.query("update bot_entries set content = content - 'behind' || '{\"given\": [\"ISS-1\"]}' where kind = 'question'")
+  await c.propose()
+  await old()
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), /goes with it\./)
+  await yes.reply('All right.')
+  assert.match((await c.handed(c.taken.flat())) ?? '', /I would cut/)
+  assert.deepEqual((await c.db.tx(tx => c.handle.proposed(tx, c.accountId, c.taken.flat())))?.given.includes('ISS-1'), true)
 })
 
 test('a proposal stays behind when words of someone else joined the message it answers, also when that names own work', async t => {
@@ -369,7 +426,7 @@ test('a card for a document counts as someone else’s while a version of it is 
   await c.doc('d-1')
   await c.say('result', { itemId: 'd-1', origin: 'outside' })
   const id = await c.write('And now?')
-  const clean = (unjudged: string[]) => c.db.tx(async tx => (await writePrompt(tx, { records: c.records, documents: { unjudged: async () => unjudged } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
+  const clean = (unjudged: string[]) => c.db.tx(async tx => (await writePrompt(tx, { records: c.records, work: c.runs, documents: { unjudged: async () => unjudged } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
   assert.deepEqual([await clean([]), await clean(['d-1'])], [true, false])
 })
 
@@ -380,7 +437,7 @@ test('a daily message counts as someone else’s when one of the work it names i
   const id = await c.write('And now?')
   const clean = async (key: string, items: string[]) => {
     await c.say(key, { origin: 'outside', content: { files: [], items } })
-    return c.db.tx(async tx => (await writePrompt(tx, { records: c.records, documents: { unjudged: async () => [] } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
+    return c.db.tx(async tx => (await writePrompt(tx, { records: c.records, work: c.runs, documents: { unjudged: async () => [] } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
   }
   assert.deepEqual([await clean('monday', ['ISS-1']), await clean('tuesday', ['ISS-1', 'ISS-2'])], [true, false])
 })

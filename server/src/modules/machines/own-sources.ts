@@ -147,11 +147,14 @@ const list = async (q: Queryable, owner: AccountId): Promise<OwnSource[]> => (aw
 export type Addresses = Pick<ReturnType<typeof createOwnSources>, 'places' | 'held' | 'keyRefused'>
 
 export function createOwnSources({ platform, records, requireAccount }: Pick<PartContext, 'platform' | 'records' | 'requireAccount'>) {
-  const inUse = () => platform.config.ownSources && platform.config.router
+  const { config } = platform
+  const everybody = () => config.router && config.ownSourcesFor.mode === 'on'
+  const listed = () => (config.router && config.ownSourcesFor.mode === 'list' ? config.ownSourcesFor.accounts : new Set<string>())
+  const inUse = (accountId: AccountId): boolean => everybody() || listed().has(accountId)
 
   async function mirror(tx: Tx, row: OwnSource, gone = row.gone_at !== null) {
     const { machine_id: machine, agent, name, kind, host, model } = row
-    const next = gone || !inUse() ? null : { machine, agent, name, kind, host, model, source: keyOf(row), state: stateOf(row) }
+    const next = gone || !inUse(row.account_id) ? null : { machine, agent, name, kind, host, model, source: keyOf(row), state: stateOf(row) }
     if (isDeepStrictEqual(next, row.shown)) return
     const target = { mutationId: `machines:source:${row.id}:${randomUUID()}`, collection: COLLECTION, id: row.id }
     const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', data: next } : { ...target, op: 'delete' }], { tx })
@@ -162,7 +165,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
   const part: Part = {
     async reported(tx, { accountId, machineId }, body) {
       const { sources } = body
-      if (!sources || !inUse()) return
+      if (!sources || !inUse(accountId)) return
       const now = platform.clock.now()
       const known = await rowsOf(tx, machineId)
       for (const { id: local, agent, name, kind, host, model, rev, problem } of sources) {
@@ -195,7 +198,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       app.put('/machines/:id/sources/:sourceId', async (c: Context<Env>) => {
         const accountId = await requireAccount(c)
         const { on } = onBody.parse(await c.req.json())
-        if (!inUse()) throw missing()
+        if (!inUse(accountId)) throw missing()
         await platform.db.tx(async tx => {
           const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [c.req.param('sourceId'), c.req.param('id'), accountId, on])
           if (!rows[0]) throw missing()
@@ -209,22 +212,22 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
   return {
     part,
     inUse,
-    places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse()),
+    places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse(owner)),
     async targets(q: Queryable, owner: AccountId, computers: readonly Computer[], answer: WorkTargets): Promise<WorkTargets> {
-      return inUse() ? withAddresses(answer, computers, await list(q, owner)) : answer
+      return inUse(owner) ? withAddresses(answer, computers, await list(q, owner)) : answer
     },
     async held(q: Queryable, { machineId, version }: { machineId: MachineId; version: string | null }, source: string | null): Promise<{ local: string; used: string } | null> {
-      if (!inUse() || isBehind(version, SOURCES_FROM)) return null
+      if (isBehind(version, SOURCES_FROM)) return null
       const { rows } = await q.query<OwnSource>('select * from machines_sources where id = $1 and machine_id = $2 and gone_at is null', [ownSourceId(source), machineId])
       const row = rows[0]
-      return row && keyOf(row) === source && stateOf(row) === 'ready' ? { local: row.local_id, used: usedOf(row) } : null
+      return row && inUse(row.account_id) && keyOf(row) === source && stateOf(row) === 'ready' ? { local: row.local_id, used: usedOf(row) } : null
     },
     async keyRefused(tx: Tx, machineId: MachineId, used: string | null): Promise<void> {
       const { rows } = await tx.query<OwnSource>('update machines_sources set refused_rev = rev where machine_id = $1 and id || \'/\' || version || \'/\' || rev = $2 returning *', [machineId, used])
       if (rows[0]) await mirror(tx, rows[0])
     },
     async sweep(): Promise<number> {
-      const { rows } = await platform.db.query<Pick<OwnSource, 'machine_id'>>('select distinct machine_id from machines_sources where (shown is not null) <> (gone_at is null and $1)', [inUse()])
+      const { rows } = await platform.db.query<Pick<OwnSource, 'machine_id'>>('select distinct machine_id from machines_sources where (shown is not null) <> (gone_at is null and ($1 or account_id = any($2)))', [everybody(), [...listed()]])
       for (const { machine_id } of rows) await platform.db.tx(async tx => { for (const row of await rowsOf(tx, machine_id)) await mirror(tx, row) })
       return rows.length
     },
@@ -234,7 +237,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       if (!computer || row?.machine_id !== computer.id) return { target: null, block: { reason: 'source_missing', about: 'account', text: 'The AI chosen for this work is not on this computer. Choose another one.' } }
       const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, ask.repository)
       if (here) return { target: null, block: here }
-      const block = addressBlock(row, computer, inUse())
+      const block = addressBlock(row, computer, inUse(owner))
       if (block) return { target: null, block }
       return {
         target: { machine: computer.id, machineName: computer.name, account: row.id, accountLabel: row.name, accountMachine: computer.id, accountMachineName: computer.name, agent: row.agent, model: row.model },

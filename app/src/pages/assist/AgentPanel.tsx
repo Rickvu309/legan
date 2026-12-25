@@ -142,7 +142,9 @@ function settleTalk(on: boolean, typed: Typed) {
   const open = getState().agentPanel
   if (!open?.talk) return
   if (!on) {
-    if (!openChat(undefined, open.context, typed)) closeAgentPanel()
+    if (openChat(undefined, open.context, typed)) return
+    addToTalk(typed.text, typed)
+    closeAgentPanel()
     return
   }
   if (open.words) addToTalk(open.words)

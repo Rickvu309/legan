@@ -16,10 +16,10 @@ type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 const MAY: ComputersAt['may'] = [
   { label: 'Change files during a build', description: 'Only in the build’s own copy of a repository you added', allowed: true },
   { label: 'Run commands during a build', description: 'Only inside that copy, in a sandbox', allowed: true },
-  { label: 'Use the internet during a build', description: 'Only checks you allowed on that computer', allowed: false },
+  { label: 'Use the internet during a build', description: 'Commands can’t, except your install command and checks you allowed to use it', allowed: false },
   { label: 'Read other files during a build', description: 'Only the tools a build needs', allowed: false },
   { label: 'Change your own folder of the repository', description: 'A build works in its own copy and its own branch', allowed: false },
-  { label: 'Change files, run commands or search the web in a Factory chat', description: 'A chat reads the project’s records and suggests changes. You decide.', allowed: false },
+  { label: 'Change files, run commands or search the web in a Factory chat', description: 'A chat reads the project’s records and a copy of any repository you chose for it, then suggests changes. You decide.', allowed: false },
 ]
 
 const SAYS: ComputersAt['says'] = {

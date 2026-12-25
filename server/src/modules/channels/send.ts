@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream'
-import type { Platform } from '../../platform/index.ts'
+import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
@@ -21,6 +21,14 @@ async function bytesOf(stream: Readable): Promise<Uint8Array> {
 
 const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${names.join(', ')}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
 
+type Kept<P> = P & { refused?: true; unsure?: true }
+
+async function sendOf<P>(tx: Tx, key: string): Promise<{ status: 'sending' | 'sent' | 'deleted'; payload: P }> {
+  const { rows } = await tx.query<{ status: 'sending' | 'sent' | 'deleted'; payload: P }>("select case when status = 'sending' and text_deleted_at is not null then 'deleted' else status end as status, payload from channels_sends where key = $1 for update", [key])
+  if (!rows[0]) throw new Error('A send intent vanished.')
+  return rows[0]
+}
+
 export function createSendKit(platform: Platform, stored: FilesHandle, queue: Queue, conversation: BotHandle): SendKit {
   const { db, clock } = platform
   return {
@@ -32,11 +40,25 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
           [part, thread.accountId, thread.workItemId, thread.channel, JSON.stringify(payload), clock.now()],
         )
         if (inserted.rowCount) return { status: 'new' as const, payload }
-        const { rows } = await tx.query<{ status: 'sending' | 'sent' | 'deleted'; payload: P }>("select case when status = 'sending' and text_deleted_at is not null then 'deleted' else status end as status, payload from channels_sends where key = $1", [part])
-        const row = rows[0]
-        if (!row) throw new Error('A send intent vanished.')
-        return row
+        return sendOf<P>(tx, part)
       })
+    },
+    async again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P) {
+      return db.tx(async tx => {
+        if (!(await conversation.hold(tx, accountId, key))) return { status: 'deleted' as const, payload: now }
+        const { status, payload } = await sendOf<Kept<P>>(tx, key)
+        if (status !== 'sending') return { status, payload }
+        const { refused, ...before } = payload
+        const follows = !now.closed || !!before.closed
+        if (!follows && !refused) return { status: 'unknown' as const, payload: now }
+        if (!follows) await conversation.withoutFiles(tx, accountId, key)
+        const next = follows ? (before as Kept<P>) : now
+        await tx.query('update channels_sends set payload = $2 where key = $1', [key, JSON.stringify(refused ? next : { ...next, unsure: true })])
+        return { status, payload: next }
+      })
+    },
+    async refused(key) {
+      await db.query(`update channels_sends set payload = payload || '{"refused": true}' where key = $1 and status = 'sending' and text_deleted_at is null and not payload ? 'unsure'`, [key])
     },
     async sent(key) {
       await db.query(`update channels_sends set status = 'sent', sent_at = $2 where key = $1`, [key, clock.now()])

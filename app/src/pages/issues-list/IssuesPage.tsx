@@ -233,7 +233,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const removeIssues = (ids: string[]) => deleteIssues(ids, { gone: () => setSel(new Set()) })
   const copyIssue = (id: string) => {
     const i = issues.find(x => x.id === id)
-    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null, ...(isOutside(i) && { outside: true }) })
+    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null, ...(isOutside(i) && { outside: true }), ...(i.importedPrivate && { importedPrivate: true }) })
   }
 
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)

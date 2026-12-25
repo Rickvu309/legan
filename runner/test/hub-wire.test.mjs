@@ -6,7 +6,7 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { gzipSync } from 'node:zlib'
 import { LIMITS, createDoor } from '../hub.mjs'
-import { ask, begin, bytesOf, listen, standInProvider } from './hub-provider.mjs'
+import { ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const KEY = 'made-up-provider-key-0123456789'
@@ -424,9 +424,7 @@ test('a provider that can’t be reached gives 502 with the label and not the ad
   const silent = tcp(() => {})
   const waiting = await listen(silent)
   t.after(() => silent.close())
-  const gone = tcp()
-  const nobody = await listen(gone)
-  gone.close()
+  const nobody = await freePort()
   const { port, list, provider, lines } = await setup(t, { limits: { connectMs: 200 } })
   const failing = async () => {
     const answer = await ask(port, { body: '{}' })

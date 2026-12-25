@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -8,6 +9,7 @@ import { createApi } from '../api.mjs'
 import { closeCodex, openCodex } from '../codex-app.mjs'
 import { alive as listed, legan } from '../home.mjs'
 import { createRunner } from '../runner.mjs'
+import { tailnetOf } from '../tailscale.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { fakeClaude, fakeCodex } from './fake-agents.mjs'
 import { bootedAt, macStart } from './mac-starts.mjs'
@@ -15,6 +17,8 @@ import { bootedAt, macStart } from './mac-starts.mjs'
 const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }
 const folder = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
 process.on('exit', () => rmSync(folder, REMOVE))
+
+export const NO_TAILSCALE = join(folder, 'no-tailscale')
 
 export async function setup(t, { backend: options = {}, ...runnerOptions } = {}) {
   const dir = mkdtempSync(join(folder, 't-'))
@@ -27,10 +31,11 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   withEnv(t, { CLAUDE_CONFIG_DIR: join(dir, 'own-settings') })
   t.after(async () => {
     await Promise.all(runners.map(r => r.close()))
-    await backend.close()
-    await codexEnded(commands.codex)
-    giveBack(t)
-    await rm(dir, REMOVE)
+    try { await backend.close() } finally {
+      await codexEnded(commands.codex)
+      giveBack(t)
+      await rm(dir, REMOVE)
+    }
   })
   const config = await pair(backend, home)
   return {
@@ -39,7 +44,7 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
       const lines = []
       const runner = createRunner({
         home, api: createApi({ ...config, log: line => lines.push(line) }), commands, log: line => lines.push(line),
-        killGraceMs: 500, codexEndsMs: 500, heartbeatMs: 300, retryMs: [50, 100, 200], pollRetryMs: [50, 100, 200], ...runnerOptions, ...options,
+        killGraceMs: 500, codexEndsMs: 500, heartbeatMs: 300, retryMs: [50, 100, 200], pollRetryMs: [50, 100, 200], network: tailnetOf('https://legan.example', NO_TAILSCALE), ...runnerOptions, ...options,
       })
       runners.push(runner)
       const ended = runner.run()
@@ -63,13 +68,15 @@ export async function codexEnded(command) {
 
 const lent = new WeakMap()
 function giveBack(t) {
-  for (const key of lent.get(t) ?? []) delete process.env[key]
+  for (const [key, value] of lent.get(t)?.entries() ?? []) if (value === undefined) delete process.env[key]; else process.env[key] = value
   lent.delete(t)
 }
 
 export function withEnv(t, env) {
+  const before = lent.get(t) ?? new Map()
+  for (const key of Object.keys(env)) if (!before.has(key)) before.set(key, process.env[key])
   Object.assign(process.env, env)
-  lent.set(t, [...(lent.get(t) ?? []), ...Object.keys(env)])
+  lent.set(t, before)
   t.after(() => giveBack(t))
 }
 

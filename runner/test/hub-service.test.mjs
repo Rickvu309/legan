@@ -6,14 +6,18 @@ import { syncBuiltinESMExports } from 'node:module'
 import os, { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { alive, legan } from '../home.mjs'
-import { bornAt, endLeft, hubLoop, hubServiceOf, removeHub } from '../hub-service.mjs'
+import { fileURLToPath } from 'node:url'
+import { startOfLiving } from '../family.mjs'
+import { legan } from '../home.mjs'
+import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
+import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { WITH_ME } from './hub-provider.mjs'
-import { eventually } from './harness.mjs'
+import { eventually, sleep } from './harness.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const alive = pid => !!startOfLiving(pid)
 const SECRETS = { ANTHROPIC_API_KEY: 'sk-planted-in-the-terminal', LEGAN_CODE: 'planted-code' }
 
 const shows = folder => `\targuments = {\n\t\t${folder}/node/bin/node\n\t\t${folder}/runner/current/cli.mjs\n\t\thub\n`
@@ -107,16 +111,19 @@ test('forgetting this computer takes the hub with it, its service, its keys and 
 
 for (const system of ['linux', 'darwin']) {
   const name = 'a $c 100% <d> & e'
-  const uninstall = (here, { folder = here.home.home, answers = 0, stop = 'legan_stop_hub' } = {}) => {
-    const source = readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8').replace('@@NODE_CASES@@', '').replace(/legan_main "\$@"\s*$/, '')
+  const uninstall = (here, { folder = here.home.home, answers = 0, stop = 'legan_stop_hub', before = false } = {}) => {
+    const now = readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8')
+    const older = now.replace(' "$LEGAN_HOME/accounts.shared-key"', '').replace(/ {2}for file in "\$LEGAN_HOME"\/accounts[^]*?\n {2}done\n/, '')
+    assert.doesNotMatch(older, /shared-/)
+    const source = (before ? older : now).replace('@@NODE_CASES@@', '').replace(/legan_main "\$@"\s*$/, '')
     const tools = mkdtempSync(join(here.dir, 'managers-'))
     const calls = join(tools, 'calls')
     writeFileSync(calls, '')
     const shown = join(tools, 'shown')
     writeFileSync(shown, here.shown())
     for (const tool of ['systemctl', 'launchctl']) writeFileSync(join(tools, tool), `#!/bin/bash\ncase "$*" in *show-environment*) exit ${answers} ;; print*|*' show '*) [ -s '${shown}' ] || exit 1; cat '${shown}'; exit 0 ;; *bootout*|*' stop '*) : > '${shown}' ;; esac\necho "$*" >> '${calls}'\n`, { mode: 0o755 })
-    const { status, stderr } = spawnSync('bash', ['-c', `${source}\nLEGAN_OS=${system}\nlegan_paths\n${stop}`], { encoding: 'utf8', env: { PATH: `${tools}:/usr/bin:/bin`, HOME: join(here.dir, 'person'), LEGAN_HOME: folder } })
-    return { status, stderr, calls: readFileSync(calls, 'utf8') }
+    const { status, stderr, stdout } = spawnSync('bash', ['-c', `${source}\nLEGAN_OS=${system}\nlegan_paths\n${stop}`], { encoding: 'utf8', env: { PATH: `${tools}:/usr/bin:/bin`, HOME: join(here.dir, 'person'), LEGAN_HOME: folder } })
+    return { status, stderr, stdout, calls: readFileSync(calls, 'utf8') }
   }
   const place = here => join(here.dir, 'person', system === 'linux' ? '.config/systemd/user/legan-hub.service' : 'Library/LaunchAgents/app.legan.hub.plist')
 
@@ -135,6 +142,61 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(uninstall(computer(t, { platform: system })).calls, '')
   })
 
+  test(`the uninstaller on ${system} removes every key file of Legan and no other file`, POSIX, t => {
+    const files = ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.3456.tmp', 'accounts.json', 'accounts.signed-in']
+    const others = ['accounts.key.old', 'accounts.key.a.1.tmp', 'accounts.shared-key.12.tmp.txt', 'accounts.notes.12.tmp']
+    for (const kept of [others, []]) {
+      const here = computer(t, { platform: system, name })
+      for (const file of [...files, ...kept]) writeFileSync(join(here.home.home, file), 'made-up')
+      const { status, stderr } = uninstall(here, { stop: 'legan_uninstall >&2' })
+      assert.equal(status, 0, stderr)
+      assert.deepEqual(existsSync(here.home.home) ? readdirSync(here.home.home).sort() : [], kept.toSorted())
+      assert.equal(existsSync(here.home.home), kept.length > 0)
+    }
+  })
+
+  test(`an uninstaller on ${system} from before, which knows no shared key, leaves no key file either`, POSIX, t => {
+    const here = computer(t, { platform: system, name })
+    const current = join(here.home.home, 'runner/current')
+    mkdirSync(join(here.home.home, 'node/bin'), { recursive: true })
+    symlinkSync(process.execPath, join(here.home.home, 'node/bin/node'))
+    symlinkSync(fileURLToPath(new URL('../cli.mjs', import.meta.url)), join(current, 'cli.mjs'))
+    here.home.writeConfig({ server: 'http://127.0.0.1:1', machineId: 'mach_1', token: 'made-up-token' })
+    for (const file of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp']) writeFileSync(join(here.home.home, file), 'made-up')
+    const { status, stderr } = uninstall(here, { stop: 'legan_uninstall >&2', before: true })
+    assert.equal(status, 0, stderr)
+    assert.equal(existsSync(here.home.home), false, stderr)
+  })
+
+  test(`the uninstaller on ${system} ends the hubs of its own Legan, and removes nothing while one still runs`, POSIX, async t => {
+    const here = computer(t, { platform: system, name })
+    const cli = join(here.home.home, 'runner/current/cli.mjs')
+    writeFileSync(cli, 'setInterval(() => {}, 1000)')
+    const hubs = []
+    for (let i = 0; i < 2; i++) {
+      const child = spawn(process.execPath, [cli, 'hub', 'service'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      t.after(() => child.kill('SIGKILL'))
+      await once(child, 'spawn')
+      hubs.push(await recordOf(child.pid))
+    }
+    here.store.saveAccounts([{ key: 'sk-made-up' }])
+    here.store.setLive({ ...hubs[0], address: null, before: [hubs[1]] })
+    writeFileSync(join(here.home.home, 'runner.json'), '{}')
+    const held = uninstall(here, { stop: 'kill() { if [ "$1" = -0 ]; then builtin kill "$@"; fi; }; sleep() { :; }; legan_uninstall' })
+    assert.equal(held.status, 1)
+    assert.equal(held.stderr.trim(), `The hub on this computer can't be ended (process ${hubs[0].pid}), so Legan was not removed. Restart this computer, then run the command again.`)
+    assert.equal(held.stdout, '')
+    assert.deepEqual(['hub/accounts.json', 'hub/live.json', 'runner.json', 'runner/current/cli.mjs'].filter(file => !existsSync(join(here.home.home, file))), [])
+    const signals = join(here.dir, 'signals')
+    const last = uninstall(here, { stop: `kill() { if [ "$1" = -0 ]; then builtin kill "$@"; else echo "$*" >> '${signals}'; builtin kill -9 ${hubs[0].pid} ${hubs[1].pid}; fi; }; legan_stop_hub` })
+    assert.equal(last.status, 0, last.stderr)
+    assert.equal(readFileSync(signals, 'utf8'), `${hubs[0].pid}\n`)
+    const again = uninstall(here, { stop: 'legan_uninstall' })
+    assert.equal(again.status, 0, again.stderr)
+    assert.match(again.stdout, /The hub on this computer is gone too/)
+    assert.deepEqual([hubs.some(({ pid }) => alive(pid)), existsSync(join(here.home.home, 'hub'))], [false, false])
+  })
+
   test(`the uninstaller on ${system} says so when it can’t reach systemd, and knows a hub only by its own two commands`, { skip: POSIX.skip || (system !== 'linux' && 'only systemd can be out of reach') }, async t => {
     const here = computer(t, { platform: system, name })
     await here.make().start()
@@ -148,8 +210,8 @@ for (const system of ['linux', 'darwin']) {
       t.after(() => child.kill('SIGKILL'))
       await once(child, 'spawn')
       here.store.setLive({ pid: child.pid, started: 1, address: null })
-      const { stderr } = uninstall(here, { stop: 'legan_hub_pid live >&2' })
-      assert.equal(stderr, known ? String(child.pid) : '', command)
+      const { stderr } = uninstall(here, { stop: 'legan_hub_pids live >&2' })
+      assert.equal(stderr, known ? `${child.pid}\n` : '', command)
     }
   })
 }
@@ -270,6 +332,140 @@ test('only the process that was written down is ended, never another that has it
   const gone = once(child, 'exit')
   await endLeft([{ pid: child.pid, started }], 5000)
   assert.deepEqual(await gone, [null, 'SIGTERM'])
+})
+
+test('one hub knows another, whatever the clock does, also one of the version before', POSIX, async t => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => child.kill('SIGKILL'))
+  const { store } = computer(t)
+  store.setLive({ ...await recordOf(child.pid), address: null })
+  store.setLoop(await recordOf(child.pid))
+  for (const record of [store.live(), store.loop()]) {
+    const { pid, started, start } = record
+    assert.ok(Math.abs(started - await bornAt(pid)) <= 2)
+    assert.equal(await isStill(record), true)
+    assert.equal(await isStill({ pid, started }), true)
+    for (const off of [HOURS, -HOURS]) assert.equal(await isStill({ pid, started: started + off, start }), true)
+    assert.equal(await isStill({ pid, started, start: `${start}1` }), false)
+  }
+})
+
+const stubborn = async (t, onTerm) => {
+  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => { ${onTerm} }); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => child.kill('SIGKILL'))
+  await once(child.stdout, 'data')
+  return child
+}
+
+test('a hub that was ended is gone when the wait is over', POSIX, async t => {
+  for (let round = 0; round < 5; round++) {
+    const child = await stubborn(t, '')
+    assert.equal(await endLeft([await recordOf(child.pid)], 100), null)
+    assert.equal(alive(child.pid), false)
+    if (child.signalCode === null) await once(child, 'exit')
+    assert.equal(child.signalCode, 'SIGKILL')
+  }
+})
+
+for (const [name, ...moves] of [['ahead', HOURS], ['back', -HOURS], ['ahead and back again', HOURS, 0]]) {
+  test(`the wait keeps its length, whatever the clock does (${name})`, POSIX, async t => {
+    const setClock = ownClock(t)
+    const jump = () => { for (const [at, to] of moves.entries()) setTimeout(() => setClock(to), 200 * (at + 1)) }
+    const child = await stubborn(t, 'setTimeout(() => process.exit(), 800)')
+    jump()
+    assert.equal(await within(5000, endLeft([await recordOf(child.pid)]), 'the wait'), null)
+    if (child.exitCode === null && child.signalCode === null) await once(child, 'exit')
+    assert.deepEqual([child.exitCode, child.signalCode], [0, null])
+    setClock(0)
+    const deaf = await stubborn(t, '')
+    const from = performance.now()
+    jump()
+    assert.equal(await within(5000, endLeft([await recordOf(deaf.pid)], 1000), 'the wait'), null)
+    assert.ok(performance.now() - from >= 1000)
+    assert.equal(alive(deaf.pid), false)
+  })
+}
+
+test('on macOS a process is gone only when that is sure, and is signalled only when it is sure which one it is', POSIX, async t => {
+  const START = 'Fri Dec 25 00:00:00 2026'
+  const ends = async (onTerm, fails, { record = { started: 1, start: START }, unborn = 'look => false' } = {}) => {
+    const child = await stubborn(t, `console.log("asked"); ${onTerm}`)
+    let asked = 0
+    child.stdout.on('data', said => { asked += String(said).split('asked').length - 1 })
+    const script = `import child from 'node:child_process'
+      import { syncBuiltinESMExports } from 'node:module'
+      Object.defineProperty(process, 'platform', { value: 'darwin' })
+      const fails = ${fails}
+      let look = 0
+      child.spawnSync = () => ({ stdout: fails(++look) ? '' : '${START}' })
+      const unborn = ${unborn}
+      let ask = 0
+      child.execFile = (file, args, options, done) => unborn(++ask) ? done(new Error('no answer'), '') : done(null, '${START}')
+      syncBuiltinESMExports()
+      const { endLeft } = await import(${JSON.stringify(new URL('../hub-service.mjs', import.meta.url).href)})
+      const stuck = await endLeft([${JSON.stringify({ pid: child.pid, ...record })}], 1500, 500)
+      let there = true
+      try { process.kill(${child.pid}, 0) } catch { there = false }
+      console.log(JSON.stringify({ stuck: stuck?.pid ?? null, there }))`
+    const run = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const [said] = await once(run.stdout, 'data')
+    await sleep(100)
+    return { ...JSON.parse(said), asked, me: child.pid }
+  }
+  const slowly = 'setTimeout(() => process.exit(), 700)'
+  for (const fails of ['look => look === 4', 'look => look < 4', 'look => look % 2']) {
+    const { stuck, there, asked } = await ends(slowly, fails)
+    assert.deepEqual([stuck, there, asked], [null, false, 1], fails)
+  }
+  const unread = await ends('', 'look => look > 1')
+  assert.deepEqual([unread.stuck, unread.there, unread.asked], [unread.me, true, 1])
+  const never = await ends('', 'look => true')
+  assert.deepEqual([never.stuck, never.there, never.asked], [never.me, true, 0])
+
+  const record = { started: Date.parse(`${START} UTC`) / 1000 }
+  const older = await ends(slowly, 'look => false', { record, unborn: 'ask => ask < 4' })
+  assert.deepEqual([older.stuck, older.there, older.asked], [null, false, 1])
+  const unborn = await ends('', 'look => false', { record, unborn: 'ask => true' })
+  assert.deepEqual([unborn.stuck, unborn.there, unborn.asked], [unborn.me, true, 0])
+  const another = await ends('', 'look => false', { record: { started: record.started - 60 } })
+  assert.deepEqual([another.stuck, another.there, another.asked], [null, true, 0])
+})
+
+test('a start time that isn’t told in time is not known', POSIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-ps-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'ps'), '#!/bin/sh\nexec sleep 20\n', { mode: 0o755 })
+  const script = `Object.defineProperty(process, 'platform', { value: 'darwin' })
+    const { bornAt } = await import(${JSON.stringify(new URL('../hub-service.mjs', import.meta.url).href)})
+    console.log(JSON.stringify(await bornAt(${process.pid})))`
+  const run = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => run.kill('SIGKILL'))
+  const [said] = await within(10_000, once(run.stdout, 'data'), 'the answer')
+  assert.equal(String(said), 'null\n')
+})
+
+test('the wait is over as soon as the process has ended', { skip: process.platform !== 'linux' && 'only read from /proc' }, async t => {
+  const parent = spawn('/bin/sh', ['-c', 'sleep 60 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] })
+  t.after(() => parent.kill('SIGKILL'))
+  const [said] = await once(parent.stdout, 'data')
+  const pid = Number(said)
+  const from = performance.now()
+  assert.equal(await endLeft([await recordOf(pid)], 20_000), null)
+  assert.ok(performance.now() - from < 10_000)
+  assert.match(readFileSync(`/proc/${pid}/stat`, 'utf8'), /\) Z /)
+})
+
+test('a loop waits as long as an earlier one can’t be ended', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+  const { home, store } = computer(t)
+  const theirs = await recordOf(2)
+  store.setLoop(theirs)
+  const lines = []
+  const loop = hubLoop({ home, store, againMs: 10, endMs: 50, killMs: 50, log: line => lines.push(line) })
+  await eventually(() => lines.length >= 2, 'two tries')
+  assert.deepEqual(store.loop(), theirs)
+  assert.match(lines[0], /can’t be ended \(process 2\)/)
+  process.emit('SIGTERM')
+  assert.equal(await loop, 0)
 })
 
 test('a slim Linux without ps still knows its own loop, so the hub stays one', { skip: process.platform !== 'linux' && 'only Linux can lack ps' }, async t => {

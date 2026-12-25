@@ -16,6 +16,10 @@ const withoutCommands = (text: string): string => text.replace(/(?<![\p{L}\p{N}_
 
 export const safeTitle = (title: string): string => short(withoutCommands(oneLine(withoutAddresses(oneLine(title), () => false, '[link]'))), TITLE_CHARS)
 
+export type Item = { id: string | null; title: string; key?: string; hidden?: true }
+
+export const lineOf = (item: Item): string => (item.id === null ? `“${safeTitle(item.title)}”` : `${item.id} ${safeTitle(item.title)}`.trim())
+
 export const folded = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
 
 export const firstWords = (text: string | null): string => short(oneLine(text ?? ''), 80)

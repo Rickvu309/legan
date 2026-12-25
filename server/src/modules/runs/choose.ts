@@ -3,7 +3,7 @@ import { HttpError } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
-import { decide, mayUse, placeFor, usualFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
+import { decide, mayUse, placeFor, usualFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, isAddress, saysWaiting } from './waits.ts'
 
@@ -72,8 +72,24 @@ const signInAt = (known: Known, source: string | null, machine: string | null): 
 
 export type Choice = Chosen & { waiting: Look['waiting']; account: string | null }
 
+const OF_PLACE: ReadonlySet<WaitsFor['state']> = new Set(['no_repository', 'no_place', 'offline', 'paused'])
+
+function waitsAt({ source, waits, bound }: Chosen, { kind, starter, modes, repository }: Asked & { repository: string }, known: Known): string | null {
+  const { places, home } = factsFor(kind, starter, known, modes)
+  const holds = new Set(known.computers.filter(c => mayUse(c, starter) && c.repositories.includes(repository)).map(c => c.id))
+  const same = places.filter(p => p.source === source && p.state === waits?.state && p.machineName === waits.computer && holds.has(p.machine) && (bound?.only ?? p.machine) === p.machine)
+  return (same.find(p => p.machine === home) ?? same[0])?.machine ?? null
+}
+
 function decided(asked: Asked, known: Known): Decision {
-  return decide({ ...asked, setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, asked.starter, known, asked.modes))
+  const look = (repository: string | null | undefined) => decide({ ...asked, repository, setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, asked.starter, known, asked.modes))
+  const there = look(asked.repository)
+  if (asked.kind !== 'factory_chat' || !asked.repository) return there
+  if (!('refused' in there) && !there.waits) return { ...there, bound: there.bound && { ...there.bound, repository: null, prefer: there.machine } }
+  const anywhere = look(null)
+  if ('refused' in there || 'refused' in anywhere || !anywhere.waits || !there.waits || OF_PLACE.has(there.waits.state)) return anywhere
+  const near = waitsAt(there, { ...asked, repository: asked.repository }, known)
+  return near && anywhere.bound && !anywhere.bound.prefer ? { ...anywhere, waits: there.waits, bound: { ...anywhere.bound, prefer: near } } : anywhere
 }
 
 export function choose(asked: Asked, known: Known): Choice {

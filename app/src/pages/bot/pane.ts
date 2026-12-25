@@ -1,4 +1,4 @@
-const PANES = ['work', 'settings'] as const
+const PANES = ['work', 'settings', 'search'] as const
 
 export type Pane = (typeof PANES)[number]
 

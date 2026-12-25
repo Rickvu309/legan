@@ -10,7 +10,7 @@ import { legan } from '../home.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { openNear } from '../hub-near.mjs'
 import { createDoor } from '../hub.mjs'
-import { ask, begin, bytesOf, listen, standInProvider } from './hub-provider.mjs'
+import { ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
@@ -171,10 +171,7 @@ test('a new address of the same join is used from the next request', async t => 
 })
 
 test('a hub that can’t be reached is off, once and for the whole job', async t => {
-  const closed = tcp()
-  const nobody = await listen(closed)
-  closed.close()
-  const { port, headers, door } = await near(t, nobody, { limits: { connectMs: 1200 } })
+  const { port, headers, door } = await near(t, await freePort(), { limits: { connectMs: 1200 } })
   const asked = Date.now()
   const refused = await ask(port, { headers, body: '{}' })
   assert.ok(Date.now() - asked > 600, 'it tried again before it gave up')
@@ -186,9 +183,7 @@ test('a hub that can’t be reached is off, once and for the whole job', async t
 })
 
 async function hubToCome(t, options) {
-  const closed = tcp()
-  const at = await listen(closed)
-  await new Promise(ok => closed.close(ok))
+  const at = await freePort()
   const arrived = []
   const server = createServer(async (req, res) => {
     arrived.push(String(await bytesOf(req)))
@@ -197,7 +192,7 @@ async function hubToCome(t, options) {
   const connected = []
   server.on('connection', socket => connected.push(socket))
   t.after(() => { server.close(); server.closeAllConnections() })
-  return { arrived, connected, come: () => new Promise((ok, no) => server.once('error', no).listen(at, '127.0.0.1', ok)), ...await near(t, at, options) }
+  return { arrived, connected, come: () => listen(server, at), ...await near(t, at, options) }
 }
 
 test('a prompt waits for a hub that starts again, and arrives once', async t => {
@@ -432,7 +427,7 @@ const session = { session: true, kind: null, limits: { connectMs: 300, silentMs:
 test('a session: a hub that is off is said for each request, and the next one is answered when it is back', async t => {
   const provider = await standInProvider(t)
   const server = createServer((_, res) => res.end('{}'))
-  const at = await listen(server)
+  const at = await listen(server, await freePort())
   const { port, headers, facts } = await near(t, at, session)
   assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
   server.closeAllConnections()
@@ -442,7 +437,7 @@ test('a session: a hub that is off is said for each request, and the next one is
     assert.deepEqual([off.status, off.headers['x-should-retry'], said(off)], [503, 'false', 'The hub on Desktop doesn’t answer.'])
   }
   const back = createServer((_, res) => res.end('{"back":1}'))
-  await new Promise(ok => back.listen(at, '127.0.0.1', ok))
+  await listen(back, at)
   t.after(() => back.close())
   assert.equal(String((await ask(port, { headers, body: '{}' })).body), '{"back":1}')
   assert.deepEqual([facts, provider.requests.length], [[], 0])

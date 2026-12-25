@@ -1,0 +1,28 @@
+sign-in bot
+go /workbench
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+note On a page with no work of its own, the Agent panel is the conversation with Legan
+go /documents
+drawn
+click button Agent
+in complementary Agent: find link Open Bot
+in complementary Agent: find-no button New chat, chat history
+see Hi, I’m Legan.
+in complementary Agent: fill textbox Message Legan = {stand-in:answer} Is the studio open on Friday?
+press Enter
+in complementary Agent: value textbox Message Legan =
+see-once Is the studio open on Friday?
+see Noted (
+shot in-the-panel of complementary Agent
+note The message and its answer stand once on the Bot page
+go /bot
+drawn
+find-no complementary Agent
+find heading Bot
+see-once Is the studio open on Friday?
+see-once Noted (
+shot on-the-page
