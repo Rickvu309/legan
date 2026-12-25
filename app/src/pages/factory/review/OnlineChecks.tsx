@@ -50,7 +50,7 @@ export function OnlineChecks({ attempt }: { attempt: WorkAttempt }) {
     <section className="fac-rv-online" aria-label="Checks with the internet">
       <h3 className="fac-rv-label">Checks with the internet</h3>
       <div className="fac-rv-online-says" role="status" data-kind={says?.look}>
-        {says && <p><b>{says.look === 'busy' ? <Spinner size="sm" /> : <Icon name={says.look === 'open' ? 'alert' : 'statusBacklog'} />}{says.says}</b></p>}
+        {says && <p><b><span className="fac-rv-online-mark">{says.look === 'busy' ? <Spinner size="sm" /> : <Icon name={says.look === 'open' ? 'alert' : 'statusBacklog'} />}</span>{says.says}</b></p>}
         {says?.why && <p className="fac-rv-pre"><VisibleText text={says.why} lines /></p>}
         {evidence?.again && <p>The results are from {whenText(evidence.again.at, { mid: true })}.</p>}
       </div>

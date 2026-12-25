@@ -197,6 +197,11 @@ export const LongResults: Story = {
   },
 }
 
+export const LongRunning: Story = {
+  ...story(() => show({ evidence: { checks: manyChecks(1, false), ...manyPackages }, attempt: { target: LONG_TARGET, press: PRESSED }, computer: null })),
+  name: 'One check runs on a computer with a long name that is gone',
+}
+
 const at320 = (id: string, name: string): Story => ({
   ...inFrame(id, 320, name),
   name,
@@ -211,3 +216,16 @@ const at320 = (id: string, name: string): Story => ({
 
 export const LongWaitingAt320: Story = at320('pages-factory-online--long-waiting', 'A hundred long checks at 320')
 export const LongResultsAt320: Story = at320('pages-factory-online--long-results', 'A hundred results at 320')
+export const LongRunningAt320: Story = {
+  ...inFrame('pages-factory-online--long-running', 320, 'One long check at 320'),
+  name: 'The mark of a state stands beside the first line of a long title',
+  play: async context => {
+    await at320('pages-factory-online--long-running', '').play!(context)
+    const { doc } = await frameReady(context.canvasElement, 'pages-factory-online--long-running', found => found.querySelector('.fac-rv-online'))
+    const title = doc.querySelector<HTMLElement>('.fac-rv-online-says b')!
+    const mark = title.querySelector('svg')!.getBoundingClientRect()
+    const top = title.getBoundingClientRect().top
+    await expect(title.offsetHeight, 'the title wraps').toBeGreaterThan(40)
+    await expect(Math.abs(mark.top + mark.height / 2 - (top + 10)), 'the middle of the mark is the middle of the first line').toBeLessThanOrEqual(1.5)
+  },
+}
