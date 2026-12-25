@@ -8,12 +8,12 @@ import { legan } from '../home.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { alive, eventually, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
 function cli(env, args) {
-  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', d => { output += d })
   child.stderr.on('data', d => { output += d })
