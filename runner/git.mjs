@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { devNull } from 'node:os'
+import { redact } from './redact.mjs'
 
 const SETTINGS = { 'core.hooksPath': devNull, 'core.fsmonitor': 'false', 'gc.auto': '0', 'maintenance.auto': 'false' }
 export const settingsInEnv = Object.fromEntries([['GIT_CONFIG_COUNT', String(Object.keys(SETTINGS).length)], ...Object.entries(SETTINGS).flatMap(([key, value], n) => [[`GIT_CONFIG_KEY_${n}`, key], [`GIT_CONFIG_VALUE_${n}`, value]])])
@@ -43,9 +44,12 @@ export async function keepBuilt(folder, branch, commit) {
   await git(['update-ref', `refs/${branch}`, commit], { cwd: folder })
 }
 
-export const gitSaid = stderr => lastLine(stderr.split('\n').filter(line => /^(?:fatal|error|ERROR|ssh|remote|kex_exchange_identification):/.test(line)).join('\n')) || lastLine(stderr)
+export const gitSaid = stderr => lastLine(redact(stderr).split('\n').filter(line => /^(?:fatal|error|ERROR|ssh|remote|kex_exchange_identification):/.test(line)).join('\n')) || lastLine(stderr)
 
-export const lastLine = text => text.trim().split('\n').findLast(line => line.trim())?.trim().slice(0, 300) ?? ''
+export function lastLine(text) {
+  const line = redact(text).trim().split('\n').findLast(line => line.trim())?.trim() ?? ''
+  return line.length > 300 ? line.slice(0, 300).replace(/\S+$/, '').trim() || '[too long to show]' : line
+}
 
 const BRANCH = /^legan\/[a-z0-9](?:[a-z0-9_-]|\.(?!\.|$|lock$))*$/i
 export const isBuildBranch = name => typeof name === 'string' && name.length <= 100 && BRANCH.test(name)

@@ -179,7 +179,7 @@ const lookable = async (t, options) => {
   mkdirSync(settings, { recursive: true })
   s.commands.gh = fakeAgent(s.dir, 'gh', "require('node:fs').existsSync(__filename + '.in') ? process.stdout.write('gho_x') : (console.error('no oauth token found for github.com'), process.exitCode = 1)")
   const machine = () => machineOf(s.backend)
-  const lookedAt = () => machine()?.looked ? machine().seenAt - machine().looked.agoMs : 0
+  const lookedAt = () => machine()?.looked?.mark ?? 0
   const look = async () => {
     const asked = Date.now()
     const ask = () => s.backend.send({ type: 'look' })

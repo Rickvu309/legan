@@ -68,7 +68,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const earlier = machines.get(tokens.get(previousToken))
       if (earlier) { earlier.revoked = true; wake() }
       const machineId = id('mch')
-      const token = randomBytes(32).toString('base64url')
+      const token = `_${randomBytes(32).toString('base64url')}`
       tokens.set(token, machineId)
       machines.set(machineId, { id: machineId, name, os, revoked: false, polls: 0, agents: [] })
       return send(res, 200, { token, machineId, ...(sameAccount !== undefined && { sameAccount: earlier ? sameAccount : false }) })

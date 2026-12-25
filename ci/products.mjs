@@ -44,6 +44,7 @@ export function problemsIn({ site, onForEveryone, products, steps }) {
     if (!who || !text) problems.push('every step needs who and text')
     for (const [name, key] of `${who} ${text}`.matchAll(NAMED)) if (!keys.includes(key)) problems.push(`a step names ${name}, which is not the key of a product`)
   }
+  for (const word of repeated(products.flatMap(product => (Array.isArray(product.drafts) ? product.drafts : [])))) problems.push(`two products own the unsent text under ${word}`)
   for (const product of products) {
     const say = text => problems.push(`${product.key}: ${text}`)
     if (!product.name || !product.line) say('needs a name and a line')
@@ -52,6 +53,8 @@ export function problemsIn({ site, onForEveryone, products, steps }) {
     if (typeof product.open !== 'boolean') say('open is not true or false')
     if (product.open && !product.icon) say('is open, so the choose page needs its icon')
     if (product.home !== '' && !/^\/[a-z][a-z/-]*$/.test(product.home)) say(`its home is not a path inside a workspace: ${product.home}`)
+    if (product.pages === REST ? product.drafts !== REST : !Array.isArray(product.drafts)) say(product.pages === REST ? `takes every page no other product names, so it takes the unsent text too, written "drafts": "${REST}"` : 'drafts does not say which first words of a draft key are its own. Write [] when it keeps no unsent text')
+    else if (product.drafts !== REST) for (const word of product.drafts) if (typeof word !== 'string' || !WORD.test(word)) say(`${word} is not the first word of a draft key`)
     if (Boolean(product.fullLine) !== Boolean(product.setting)) say('fullLine and setting come together')
     for (const { key, stage, setting } of [product, ...(product.parts ?? [])]) {
       if (!STAGES.includes(stage)) say(`the stage of ${key} is not one of ${STAGES.join(', ')}`)
@@ -77,6 +80,9 @@ export const lineOf = (product, on = ON_FOR_EVERYONE) => (product.fullLine && on
 export const linkOf = product => (product.open ? product.address : null)
 `
 
+const restOf = products => products.find(product => product.pages === REST).key
+const ownersOf = products => products.filter(product => product.open && product.drafts !== REST && product.drafts.length).map(({ key, drafts }) => [key, drafts])
+
 export const COPIES = {
   'site/products.js': full,
   'docs-site/src/products.mjs': full,
@@ -84,10 +90,22 @@ export const COPIES = {
 
 export const PRODUCTS: readonly Product[] = ${table(products.map(({ key, name, pages, home, open }) => ({ key, name, pages, home, open })))}
 `,
+  'app/src/lib/remote/owners.ts': ({ products }) => `export const REST = '${restOf(products)}'
+
+export const OWNERS = ${table(ownersOf(products))} as const
+`,
   'app/src/lib/appHost.ts': ({ products }) => `export const APP_HOST = '${new URL(products.find(product => product.pages === REST).address).host}'
 `,
   'app/src/choose/products.ts': ({ products }) => `export const PRODUCTS = ${table(products.filter(product => product.open).map(({ key, name, icon, line, home, stage, minor = false }) => ({ key, name, icon, line, home, stage, minor })))} as const
 `,
+}
+
+export const PARTS = {
+  'site/src/kept.js': ({ products }, text) => {
+    const lines = /^  const REST = .*\n  const OWNERS = .*$/gm
+    if (text?.match(lines)?.length !== 1) throw new Error('site/src/kept.js has lost its two lines REST and OWNERS, which say whose unsent text is whose.')
+    return text.replace(lines, () => `  const REST = '${restOf(products)}'\n  const OWNERS = ${JSON.stringify(ownersOf(products))}`)
+  },
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
@@ -97,5 +115,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   for (const problem of problems) console.error(problem)
   if (problems.length) process.exit(1)
   for (const [file, render] of Object.entries(COPIES)) writeFileSync(join(root, file), render(list))
-  console.log(`Wrote ${Object.keys(COPIES).join(', ')} from ${LIST}`)
+  for (const [file, render] of Object.entries(PARTS)) writeFileSync(join(root, file), render(list, readFileSync(join(root, file), 'utf8')))
+  console.log(`Wrote ${Object.keys({ ...COPIES, ...PARTS }).join(', ')} from ${LIST}`)
 }

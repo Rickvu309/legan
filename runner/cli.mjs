@@ -203,7 +203,7 @@ async function service(home) {
   const broken = Promise.withResolvers()
   const held = {}
   let ending = false
-  const tell = error => log(`The runner stopped on an error and will start again: ${errorLine(error, { secrets: [held.token, ...held.runner?.secrets ?? []], home: home.home })}`)
+  const tell = error => log(`The runner stopped on an error and will start again: ${errorLine(error, { secrets: [held.token, ...home.secrets(), ...held.runner?.secrets ?? []], home: home.home })}`)
   process.stderr.on('error', () => {})
   process.on('uncaughtException', error => {
     if (ending) tell(error)
@@ -246,7 +246,7 @@ async function comeBack(home, log, { runner, updater }) {
   if (waitMs) log(`It stopped ${count} times without working well in between, so it waits ${waitMs / 1000} seconds before it starts again.`)
   const waited = sleep(waitMs)
   if (count > 1 && updater) {
-    const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { home: home.home })}`))
+    const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`))
     if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) return UPDATE_EXIT
   }
   await waited
@@ -258,7 +258,7 @@ async function background(home) {
   try {
     writeFileSync(home.background, String(process.pid), { mode: 0o600 })
   } catch (error) {
-    log(`Couldn't save the number of this process: ${errorLine(error, { home: home.home })}`)
+    log(`Couldn't save the number of this process: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`)
   }
   let child = null
   const quit = () => {
@@ -344,6 +344,6 @@ async function forget(home) {
 
 if (import.meta.main) {
   const running = main(process.argv.slice(2))
-  if (process.argv[2] === 'service') process.exit(await running.catch(error => { process.stderr.write(`${errorLine(error)}\n`); return 1 }))
+  if (process.argv[2] === 'service') process.exit(await running.catch(error => { process.stderr.write(`${errorLine(error, { secrets: legan().secrets() })}\n`); return 1 }))
   process.exitCode = await running
 }

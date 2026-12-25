@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { Need } from '../../../../shared/index.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
+import { hiddenAmong } from './hidden.ts'
 import { nowText, readNeeds } from './needs.ts'
 import { createReader } from './reading.ts'
 import { idsIn } from './words.ts'
@@ -196,6 +197,19 @@ test('an issue’s number is found in italics, in a longer word and at the end o
 
 const body = (text: string) => [{ type: 'p', id: 'b1', text }]
 
+test('an open issue is read without what Legan said about a document it may not read', async t => {
+  const c = await bench(t)
+  await c.item('OPEN-1', 'Lease')
+  await c.item('SHUT-1', 'Pay', { importedPrivate: true })
+  await c.put('documents', 'doc-1', { title: 'Lease memo', issue: 'OPEN-1', body: [] })
+  await c.put('documents', 'doc-9', { title: 'Salary memo', issue: 'OPEN-1', copiedFor: ['SHUT-1'], body: [] })
+  for (const [id, title] of [['doc-1', 'Lease memo'], ['doc-9', 'Salary memo']] as const) await c.records.addActivity(c.accountId, 'server:documents', { mutationId: `documents:${id}`, id: `act-${id}`, entry: { issue: 'OPEN-1', kind: 'comment', who: 'legan', text: `Legan made the document “${title}” for this work item.`, at: AT.toISOString(), replies: [], attach: [], document: id } })
+  const turn = await c.turn('What about the lease?')
+  const read = await turn.use('read_work', { id: 'OPEN-1' })
+  assert.match(read, /Lease memo/)
+  assert.doesNotMatch(read, /Salary/)
+})
+
 test('a document of a private issue is not found, opened or named until the issue is shared', async t => {
   const c = await bench(t)
   await c.item('OPEN-1', 'Review of the lease')
@@ -282,6 +296,11 @@ test('a document of a private issue stays unread after the issue is deleted, als
   assert.match(await turn.use('find_messages', { words: 'wage' }), /goes up/)
   await c.remove('issues', 'SHUT-1')
   assert.match(await turn.use('read_work', { id: 'doc-9' }), /Secret pay/, 'deleted while shared')
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true })
+  await c.remove('documents', 'doc-9')
+  await closed('the document is deleted too')
+  await c.remove('issues', 'SHUT-1')
+  await closed('both are deleted')
 })
 
 test('a document whose issue has not arrived is not read, and is once the issue is there', async t => {
@@ -293,4 +312,33 @@ test('a document whose issue has not arrived is not read, and is once the issue 
   assert.match(await turn.use('read_work', { id: 'doc-1' }), /May/)
   await turn.reply('One for 2026, in UTF-8.')
   assert.match((await c.turn('Thanks')).run.prompt, /One for 2026, in UTF-8\./)
+})
+
+test('a copy of a document is read by the same rule as the document it came from', async t => {
+  const c = await bench(t)
+  await c.item('OPEN-1', 'Lease')
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true })
+  await c.put('documents', 'copy-1', { title: 'Salary memo copy', copiedFor: ['SHUT-1'], body: body('Secret pay') })
+  await c.put('documents', 'copy-2', { title: 'Salary deck copy', kind: 'deck', copiedFor: ['OPEN-1', 'SHUT-1'], slides: [] })
+  await c.put('documents', 'copy-3', { title: 'Salary memo, placed', issue: 'OPEN-1', copiedFor: ['SHUT-1'], body: body('Secret pay') })
+  await c.put('documents', 'copy-4', { title: 'Lease memo copy', copiedFor: ['OPEN-1'], body: body('May') })
+  await c.put('documents', 'copy-5', { title: 'Plain memo copy', copiedFor: 'SHUT-1', body: body('Lunch') })
+  const turn = await c.turn('What do I have?')
+  const closed = async (when: string) => {
+    const found = await turn.use('find_work', { words: 'copy' })
+    assert.match(found, /copy-4[\s\S]*copy-5|copy-5[\s\S]*copy-4/, when)
+    assert.doesNotMatch(await turn.use('find_work', { words: '' }), /Salary/, when)
+    for (const id of ['copy-1', 'copy-2', 'copy-3']) assert.match(await turn.use('read_work', { id }), /^REFUSED: /, `${id}, ${when}`)
+  }
+  await closed('private')
+  await c.db.tx(async tx => {
+    await c.records.mutate(c.accountId, 'server:workspace', [{ mutationId: 'workspace:within', op: 'patch', collection: 'issues', id: 'OPEN-1', data: { importedPrivate: true } }], { tx })
+    assert.deepEqual([...(await hiddenAmong(c.records, c.accountId, ['copy-4', 'OPEN-1'], tx))].toSorted(), ['OPEN-1', 'copy-4'], 'it sees what the same transaction wrote')
+    await c.records.mutate(c.accountId, 'server:workspace', [{ mutationId: 'workspace:back', op: 'patch', collection: 'issues', id: 'OPEN-1', data: { importedPrivate: false } }], { tx })
+  })
+  await c.remove('issues', 'SHUT-1')
+  await closed('deleted')
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true })
+  await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
+  for (const id of ['copy-1', 'copy-2', 'copy-3']) assert.match(await turn.use('read_work', { id }), /Salary/, id)
 })

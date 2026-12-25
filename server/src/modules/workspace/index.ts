@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Module, type Tx } from '../../platform/
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { readChanges, readClosedIssues, readIds, readList, readOne, readSnapshot, readValue } from './read.ts'
+import { readChanges, readClosedDocuments, readClosedIssues, readIds, readList, readOne, readSnapshot, readValue } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -53,7 +53,7 @@ export type Change = {
   mutationId: string
 }
 
-export type Snapshot = { seq: number; records: WorkspaceRecord[] }
+export type Snapshot = { seq: number; records: WorkspaceRecord[]; numbers: Record<string, number> }
 
 export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 
@@ -78,6 +78,7 @@ export type WorkspaceHandle = {
   isOutside(data: Readonly<Record<string, unknown>>): boolean
   leganMayRead(issue: Readonly<Record<string, unknown>>): boolean
   closedIssues(accountId: AccountId, ids: readonly string[], options?: Options & { onlyKnown?: boolean }): Promise<ReadonlySet<string>>
+  closedDocuments(accountId: AccountId, ids: readonly string[], options?: Options): Promise<ReadonlyMap<string, string[]>>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
@@ -127,6 +128,7 @@ export const workspace: Module<WorkspaceHandle> = {
       isOutside,
       leganMayRead,
       closedIssues: (accountId, ids, options = {}) => readClosedIssues(options.tx ?? platform.db, accountId, ids, options),
+      closedDocuments: (accountId, ids, options = {}) => readClosedDocuments(options.tx ?? platform.db, accountId, ids),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,

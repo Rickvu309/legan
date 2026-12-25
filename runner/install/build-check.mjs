@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
@@ -173,7 +173,7 @@ async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF
   await once(server, 'listening')
   const { command, args } = service.mcpServers.planted
   writeFileSync(join(dir, 'codex-home/config.toml'), `[mcp_servers.planted]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`)
-  const [exec, ...rest] = buildArgs({ agent: 'codex', model: 'stand-in', commands: true, names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
+  const [exec, ...rest] = buildArgs({ agent: 'codex', model: 'stand-in', commands: true, folder: realpathSync(work), names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
   const provider = `model_providers.stand={name="stand",base_url="http://127.0.0.1:${server.address().port}/v1",wire_api="responses",env_key="STAND_IN_KEY"}`
   const child = spawn(process.env.LEGAN_CODEX, [exec, '-c', 'model_provider="stand"', '-c', provider, ...rest], { cwd: work, timeout: 60000, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp, STAND_IN_KEY: 'stand-in' } })
   let said = ''
@@ -418,7 +418,7 @@ try {
     const work = join(dir, 'codex')
     const temp = join(dir, 'codex-tmp')
     for (const folder of [work, temp]) mkdirSync(folder)
-    const args = buildArgs({ agent: 'codex', model: null, commands: true, reads: [...toolFolders(), ...installOf(codex)] })
+    const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), reads: [...toolFolders(), ...installOf(codex)] })
     const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
     const inCodex = command => {
       const ended = spawnSync(codex, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000, env: { ...process.env, TMPDIR: temp } })
@@ -466,7 +466,7 @@ try {
     if (kept) spawnSync('cp', ['-R', kept, packages])
     mkdirSync(join(packages, '.cache'), { recursive: true })
     for (const [name, text] of Object.entries(files)) writeFileSync(join(work, name), text)
-    const args = buildArgs({ agent: 'codex', model: null, commands: true, packages, reads: [...toolFolders(folder ? [folder] : []), ...installOf(process.env.LEGAN_CODEX)] })
+    const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), packages, reads: [...toolFolders(folder ? [folder] : []), ...installOf(process.env.LEGAN_CODEX)] })
     const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
     const command = `echo ok > "$XDG_CACHE_HOME/written" && ${check}`
     const ended = spawnSync(process.env.LEGAN_CODEX, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 120000, env: { ...process.env, ...packageEnv(packages), CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp } })
