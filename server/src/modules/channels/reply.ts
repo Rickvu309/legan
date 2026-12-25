@@ -121,6 +121,7 @@ export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: Ru
 
 export function createReplies({ platform, records, work, sender, steps, channels, docs, stored, links }: ReplyDeps) {
   const { db, log } = platform
+  const { isPrivate } = steps
 
   async function waitingLine(accountId: AccountId, run: RunView | null): Promise<string | null> {
     const line = untilItStarts(run)
@@ -210,10 +211,6 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return title ? `${workItemId} (${short(title, 60)})` : workItemId
   }
 
-  async function isPrivate(accountId: AccountId, workItemId: string): Promise<boolean> {
-    return (await records.closedIssues(accountId, [workItemId])).has(workItemId)
-  }
-
   async function opener({ accountId, repliesByMessage }: { accountId: AccountId; repliesByMessage: boolean }, workItemId: string): Promise<string> {
     const url = repliesByMessage && await links.page(accountId, `/issue/${workItemId}`)
     return url ? `\n\nOpen ${workItemId} in Legan: ${url}` : ''
@@ -260,10 +257,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function notice(n: Notice): Promise<void> {
-    const from = await db.query<{ channel: string; notes: string[] }>("select channel, coalesce(outcome->'notes', '[]') as notes from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
+    const from = await db.query<{ channel: string; notes: string[]; why: string | null }>("select channel, coalesce(outcome->'notes', '[]') as notes, outcome->>'why' as why from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
-    const key = noticeKey(n.inboundId, n.isPrivate ? 'private' : n.late ? 'late' : null)
+    const key = noticeKey(n.inboundId, n.isPrivate ? 'private' : n.refused ? 'refused' : n.late ? 'late' : null)
     const asNew = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : ''
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
@@ -282,6 +279,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
+    } else if (n.refused) {
+      text = (from.rows.flatMap(row => row.why ?? []).join('') + (n.busy ? '' : notes)).trim()
     } else if (n.bare && n.quiet) {
       text = said.join('\n') || null
     } else if (n.bare) {

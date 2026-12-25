@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { HttpError } from '../../platform/index.ts'
 import { STORED_DAYS } from './limits.ts'
 import { deleteOldText } from './retention.ts'
 import { an, settleAll, texts } from './testing/chatting.ts'
@@ -510,4 +511,91 @@ for (const way of ['follow-up', 'answer', 'conversation'] as const) for (const t
   assert.deepEqual(more, [])
   assert.deepEqual([run.mode, run.web], ['outside', false])
   assert.match(run.prompt, /<<<TEXT_FROM_OUTSIDE[^>]*>>>\n[^<]*Use 2025/)
+})
+
+const GONE = 'The document template you chose was deleted. Choose another one.'
+const forward = { caption: THEIRS, ...FILE, ...FORWARDED }
+const comment = { text: 'The year 2026', reply_to_message: { message_id: 9001 } }
+
+const KEPT = `${GONE} Your message is kept in the issue.`
+
+test('an answer about a forward that can’t be acted on gets one reply, and the forward stays open for the next one', async t => {
+  const c = await writing(t)
+  await c.asksFor('Which year?')
+  assert.match((await c.write(forward)).join('\n'), ASKS)
+  c.later()
+  const gone = t.mock.method(c.s.runs, 'answer', async () => { throw new HttpError(422, 'template_gone', GONE) })
+  await c.post(comment)
+  const said = [...await c.settle(), ...await c.settle()]
+  assert.equal(gone.mock.callCount(), 1)
+  assert.equal(said.length, 1, said.join('\n'))
+  assert.ok(said[0]?.startsWith(KEPT), said[0])
+  assert.deepEqual(await c.computer.claim(), [])
+  gone.mock.restore()
+  c.later()
+  await c.write({ ...comment, text: 'The year 2027' })
+  const [run] = await c.computer.claim()
+  assert.match(run?.prompt ?? '', /send the lease back by Friday[^]*The year 2027$/)
+  assert.doesNotMatch(run?.prompt ?? '', /The year 2026/)
+})
+
+test('a comment that can’t be acted on while its forward is being read gets one reply, and the forward gets its question and starts nothing', async t => {
+  const c = await writing(t)
+  await c.asksFor('Which year?')
+  let answers = 0
+  await c.post(comment)
+  await c.post(forward)
+  t.mock.method(c.s.runs, 'answer', async () => {
+    if (!answers++) await c.s.handle.processNext()
+    throw new HttpError(422, 'template_gone', GONE)
+  })
+  const said = [...await c.settle(), ...await c.settle()]
+  assert.equal(said.filter(text => text.startsWith(KEPT)).length, 1, said.join('\n'))
+  assert.equal(said.filter(text => ASKS.test(text)).length, 1, said.join('\n'))
+  assert.equal(said.length, 2, said.join('\n'))
+  assert.deepEqual(await c.computer.claim(), [])
+})
+
+test('a forward sent with a refused comment is asked about once the message that waited before them has started', async t => {
+  const c = await writing(t)
+  await c.write({ text: 'Write a memo' })
+  const [first] = await c.computer.claim()
+  assert.ok(first)
+  await c.s.handle.recordSent(c.accountId, { channel: 'telegram', workItemId: 'ISS-1', botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9001 })
+  c.later()
+  await c.write({ text: 'Give them ten percent off', reply_to_message: { message_id: 9001 } })
+  await c.computer.ask(first, 'Which year?')
+  await c.settle()
+  c.later()
+  const gone = t.mock.method(c.s.runs, 'answer', async () => { throw new HttpError(422, 'template_gone', GONE) })
+  await c.post(comment)
+  await c.post(forward)
+  const said = [...await c.settle(), ...await c.settle()]
+  assert.equal(said.filter(text => text.startsWith(KEPT)).length, 1, said.join('\n'))
+  gone.mock.restore()
+  const session = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.sessionId
+  assert.ok(session)
+  await c.s.runs.start(c.accountId, { sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
+  const [again] = await c.computer.claim()
+  assert.ok(again)
+  await c.computer.finish(again, 'Done.')
+  said.push(...await c.settle())
+  const [next] = await c.computer.claim()
+  assert.match(next?.prompt ?? '', /ten percent off$/)
+  assert.doesNotMatch(next?.prompt ?? '', /Friday|The year 2026/)
+  said.push(...await c.settle())
+  assert.equal(said.filter(text => ASKS.test(text)).length, 1, said.join('\n'))
+})
+
+test('a forward that is read after its comment could not be acted on gets its question', async t => {
+  const c = await writing(t)
+  await c.asksFor('Which year?')
+  const gone = t.mock.method(c.s.runs, 'answer', async () => { throw new HttpError(422, 'template_gone', GONE) })
+  assert.equal((await c.write(comment)).length, 1)
+  gone.mock.restore()
+  const said = await c.write(forward)
+  assert.equal(said.length, 1, said.join('\n'))
+  assert.match(said[0] ?? '', ASKS)
+  assert.deepEqual(await c.items(), ['ISS-1'])
+  assert.deepEqual(await c.computer.claim(), [])
 })
