@@ -206,6 +206,8 @@ export const ListPastHundred: Story = {
       said.setEnd(number.childNodes.length > 1 ? number.childNodes[1]! : number.firstChild!, number.childNodes.length > 1 ? 1 : `${n}.`.length)
       await expect(textBox(text).getBoundingClientRect().left - said.getBoundingClientRect().right, `the gap after ${n}.`).toBeGreaterThanOrEqual(3)
     }
+    const startOf = (n: number) => textBox(c.getByText(`Kiện hàng số ${n} đã kiểm tra.`)).getBoundingClientRect().left
+    await expect(startOf(99), 'the text of item 99 starts where that of item 9 does').toBeCloseTo(startOf(9), 0)
   },
 }
 
