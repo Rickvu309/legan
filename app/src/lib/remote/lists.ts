@@ -1,0 +1,80 @@
+import { same } from './records.ts'
+import type { Data } from './records.ts'
+import { isData } from './stored.ts'
+
+export type Entry = Data & { id: string }
+
+export type ListChange = { added: Entry[]; gone: string[]; changed: { id: string; from: Entry; to: Entry }[] }
+
+const isEntry = (item: unknown): item is Entry => isData(item) && typeof item['id'] === 'string'
+
+export const isList = (value: unknown): value is Entry[] => Array.isArray(value) && value.every(isEntry)
+
+export const entriesOf = (data: Data | null | undefined): Entry[] => (Array.isArray(data?.['value']) ? (data['value'] as unknown[]).filter(isEntry) : [])
+
+const without = (list: readonly Entry[], ids: ReadonlySet<string>): Entry[] => list.filter(item => !ids.has(item.id))
+
+const idsOf = (list: readonly Entry[]): Set<string> => new Set(list.map(item => item.id))
+
+export function listChange(before: readonly Entry[], after: readonly Entry[]): ListChange {
+  const known = new Map(before.map(item => [item.id, item]))
+  return {
+    added: without(after, idsOf(before)),
+    gone: without(before, idsOf(after)).map(item => item.id),
+    changed: after.flatMap(to => {
+      const from = known.get(to.id)
+      return from && !same(from, to) ? [{ id: to.id, from, to }] : []
+    }),
+  }
+}
+
+export function withoutGone({ added, gone, changed }: ListChange, later: readonly string[]): ListChange {
+  const ids = new Set(later)
+  return { added: without(added, ids), gone, changed: changed.filter(({ id }) => !ids.has(id)) }
+}
+
+export const doesNothing = ({ added, gone, changed }: ListChange): boolean => !added.length && !gone.length && !changed.length
+
+const repliesOf = (item: Entry): Entry[] => (isList(item['replies']) ? item['replies'] : [])
+
+const peopleOf = (reactions: unknown, emoji: string): unknown[] => {
+  const people = isData(reactions) ? reactions[emoji] : null
+  return Array.isArray(people) ? people : []
+}
+
+function reacted(now: unknown, from: unknown, to: unknown): Data {
+  const next: Data = isData(now) ? { ...now } : {}
+  for (const emoji of new Set([from, to].filter(isData).flatMap(Object.keys))) {
+    const [before, after] = [peopleOf(from, emoji), peopleOf(to, emoji)]
+    const kept = peopleOf(now, emoji).filter(who => after.includes(who) || !before.includes(who))
+    next[emoji] = [...kept, ...after.filter(who => !before.includes(who) && !kept.includes(who))]
+  }
+  return next
+}
+
+function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
+  const next = { ...now }
+  for (const field of new Set([...Object.keys(from), ...Object.keys(to)])) {
+    if (same(from[field], to[field])) continue
+    if (field === 'replies') next[field] = changedList(repliesOf(now), listChange(repliesOf(from), repliesOf(to)))
+    else if (field === 'reactions') next[field] = reacted(now[field], from[field], to[field])
+    else if (to[field] === undefined) delete next[field]
+    else next[field] = to[field]
+  }
+  return next
+}
+
+function afterDelete({ from, to }: ListChange['changed'][number]): Entry[] {
+  return listChange(repliesOf(from), repliesOf(to)).added.map(reply => ({ ...reply, kind: 'comment', replies: [] }))
+}
+
+export function changedList(list: readonly Entry[], { added, gone, changed }: ListChange): Entry[] {
+  const there = idsOf(list)
+  const byId = new Map(changed.map(one => [one.id, one]))
+  const left = without(list, new Set(gone)).map(item => {
+    const change = byId.get(item.id)
+    return change ? changedEntry(item, change.from, change.to) : item
+  })
+  const alone = changed.filter(one => !there.has(one.id)).flatMap(afterDelete)
+  return [...left, ...without([...alone, ...added], there)]
+}
