@@ -62,3 +62,11 @@ test('a reply taken away, and a person taken off one reaction, leave what others
   const now = { ...was, replies: [...was.replies, { id: 'theirs' }], reactions: { up: ['me', 'you', 'them'], heart: ['me', 'them'] } }
   assert.deepEqual(changedList([now], did), [{ id: 'c', replies: [{ id: 'r2' }, { id: 'theirs' }], reactions: { up: ['you', 'them'], heart: ['me', 'them'] } }])
 })
+
+test('comments joined to those of others are the newest first, and a list this version does not know is written as the page has it', () => {
+  const was = { id: 'p', comments: [{ id: 'old' }] }
+  const joined = (now: unknown, to: unknown) => changedList([{ ...was, comments: now }], listChange([was], [{ ...was, comments: to }]))[0]!['comments']
+  assert.deepEqual(joined([{ id: 'theirs' }, { id: 'old' }], [{ id: 'two' }, { id: 'one' }, { id: 'old' }]), [{ id: 'two' }, { id: 'one' }, { id: 'theirs' }, { id: 'old' }])
+  assert.deepEqual(joined(undefined, [{ id: 'one' }, { id: 'old' }]), [{ id: 'one' }])
+  assert.deepEqual(joined(['strange'], [{ id: 'one' }, { id: 'old' }]), [{ id: 'one' }, { id: 'old' }])
+})
