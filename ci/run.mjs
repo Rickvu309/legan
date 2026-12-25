@@ -9,10 +9,11 @@ import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickPlan } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
-import { DEV_TESTS, TEST_GLOBS, selectTests } from './tests.mjs'
+import { DEV_TESTS, selectTests, testFiles } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS as JOURNEY_GROUPS, runnable as journeyRuns } from './journeys-lane.mjs'
+import { HALVED as STATIC_HALVES, filesOf as staticFiles, partsOf as staticParts, runnable as staticRuns } from './static-lane.mjs'
 import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
@@ -32,7 +33,7 @@ const STORYBOOK = ['stories', 'a11y', 'parity']
 const INSTALL_PARTS = ['service', 'programs', 'tests']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -60,7 +61,7 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-const onlyFits = mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : mode === 'install' ? INSTALL_PARTS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+const onlyFits = mode === 'static' ? staticRuns(only) : mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : mode === 'install' ? INSTALL_PARTS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
 if (only !== undefined && !onlyFits) usage()
 if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   console.error(noUiTest(only))
@@ -218,7 +219,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -262,7 +263,7 @@ if (preflight) {
 }
 
 const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
-const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || lane === 'factory' || lane === 'server' || lane === 'install' || (lane === 'ui' && only) ? lane + sharded : lane
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : [...STORYBOOK, 'static', 'journeys', 'factory', 'server', 'install'].includes(lane) || (lane === 'ui' && only) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
@@ -271,7 +272,7 @@ else console.log(lanes.length ? `Lanes: ${lanes.map(label).join(', ')}` : 'No la
 if (preflight && ciOnly.length) {
   console.log(`Preflight: ${order.join(', ')}`)
 }
-if (order.includes('static')) {
+if (order.includes('static') && only !== 'checks') {
   if (ciTests.tests === 'all') console.log(`ci:tests: every ci and skill test${ciTests.why.length ? `, because ${ciTests.why.join('; ')}` : ''}`)
   else console.log(`ci:tests: ${ciTests.tests.length ? `${ciTests.tests.length} test file${ciTests.tests.length === 1 ? '' : 's'} the diff reaches` : 'none, no ci or skill test reaches the diff'}${ciTests.why.length ? `, because ${ciTests.why.join('; ')}` : ''}`)
 }
@@ -309,9 +310,19 @@ const serverStatic = [
   cached('server:lint', atRoot('server:lint', 'bun run --cwd server --silent lint')),
   cached('ci:boundaries', atRoot('server:boundaries', 'bun run --cwd server --silent check:boundaries')),
 ]
-const STEPS = {
-  comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
-  static: [
+const ciFiles = ciTests.tests === 'all' ? testFiles(root) : ciTests.tests
+const ciSteps = part => {
+  const files = staticFiles(part, ciFiles).join(' ')
+  if (!files) return []
+  const half = STATIC_HALVES[part]?.half
+  if (!half) return [atRoot('ci:tests', `node --test ${files}`)]
+  return [
+    atRoot(`ci:${part}:named`, `node --test --test-name-pattern='${half}' ${files}`),
+    atRoot(`ci:${part}:rest`, `node --test --test-skip-pattern='${half}' ${files}`),
+  ]
+}
+const STATIC = {
+  checks: [
     cached('app:tokens', inApp('check:tokens', 'bun run --silent check:tokens')),
     cached('app:icons', inApp('check:icons', 'bun run --silent check:icons')),
     cached('app:harness', inApp('check:harness', 'bun run --silent check:harness')),
@@ -321,8 +332,14 @@ const STEPS = {
     cached('app:typecheck', inApp('typecheck', 'bun run --silent typecheck')),
     cached('app:test-contracts', inApp('test:contracts', 'bun run --silent test:contracts')),
     ...taggedSteps('lane:static'),
-    ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
+  tests: ciSteps('tests'),
+  'dev-tests': ciSteps('dev-tests'),
+  'move-tests': ciSteps('move-tests'),
+}
+const STEPS = {
+  comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
+  static: only ? STATIC[only] : Object.values(STATIC).flat(),
   ui: only
     ? [testsIn('.', atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`))]
     : [inApp('check:ui', 'bun run --silent check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
@@ -378,7 +395,7 @@ const env = {
   ...(shakyFile ? { LEGAN_SHAKY_FILE: shakyFile } : {}),
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
-  ...(only ? { LEGAN_ONLY: only, ONLY: only } : {}),
+  ...(only && mode !== 'static' ? { LEGAN_ONLY: only, ONLY: only } : {}),
 }
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
 const tailLines = process.env.CI ? 200 : 40
@@ -554,6 +571,7 @@ const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
   if (l === 'server') return mode === 'server:static' ? ['server tests'] : shard ? ['server:static', 'server other shards'] : []
   if (l === 'parity') return shard ? [`${l} other shards`] : []
+  if (l === 'static') return only ? ['other static parts'] : []
   if (l === 'journeys') return only ? ['other journeys'] : []
   if (l === 'factory') return only ? ['other factory groups'] : []
   if (l !== 'stories') return []
