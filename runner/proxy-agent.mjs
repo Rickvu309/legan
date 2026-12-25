@@ -7,6 +7,7 @@ import { buildSignInProblem } from './accounts.mjs'
 import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
+import { namesOwnSkill } from './skills.mjs'
 
 const PROFILE = [
   '-c', 'default_permissions="legan_proxy"',
@@ -29,9 +30,12 @@ async function claudeHolds(command, { home, signIn }) {
   if (problem) throw new ProxyFailure(problem.reason, `On the computer with the account: ${problem.error}`)
 }
 
-async function codexHolds(command, { home, work }) {
+async function codexHolds(command, { home, work, request }) {
   const own = ['AGENTS.md', 'AGENTS.override.md'].map(name => join(process.env.CODEX_HOME || join(homedir(), '.codex'), name)).find(existsSync)
   if (own) throw unsafe(`The computer with the account has personal Codex instructions in ${basename(own)}, which another computer could read back. Move that file away, or use a Claude Code account.`)
+  const named = await namesOwnSkill(request).catch(() => null)
+  if (named === null) throw unsafe('The folder with the personal Codex skills of the computer with the account can’t be read, so nothing was run there. Make it readable, or use a Claude Code account.')
+  if (named) throw unsafe('The request names a skill with a $ sign, and a build on another account uses no personal skills of that computer. Take the $ sign or the link to the skill out of the request, or use a Claude Code account.')
   const hidden = join(home.home, 'proxy-check')
   const shown = join(work, `.legan-check-${randomUUID()}`)
   await mkdir(home.home, { recursive: true, mode: 0o700 })
@@ -46,7 +50,8 @@ async function codexHolds(command, { home, work }) {
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
 
 export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, onKept }) {
-  await HOLDS[agent](commands[agent], { home, work, signIn })
+  const request = String(prompt)
+  await HOLDS[agent](commands[agent], { home, work, signIn, request })
   const folder = await realpath(work)
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)
@@ -54,7 +59,7 @@ export async function startAgent({ agent, model, prompt, work, home, commands, s
   if (!found) throw missing()
   const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder })], cwd: work, env: buildEnv(agent), stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
   const { child, stop } = kept
-  child.stdin.end(prompt)
+  child.stdin.end(request)
   const exited = kept.ended.then(({ code, signal, error }) => {
     if (error) throw missing()
     return { code, signal }

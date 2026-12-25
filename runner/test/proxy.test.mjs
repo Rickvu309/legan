@@ -202,11 +202,15 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   process.exitCode = 1
 })`
 
+function personOf(t, HOME, CODEX_HOME) {
+  const before = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME }
+  Object.assign(process.env, { HOME, CODEX_HOME })
+  t.after(() => { for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value })
+}
+
 async function lentCodex(t) {
-  const { CODEX_HOME } = process.env
   const ctx = await setup(t, { legan: { redeem: { agent: 'codex', proof: PROOF } } })
-  process.env.CODEX_HOME = ctx.dir
-  t.after(() => { if (CODEX_HOME === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = CODEX_HOME })
+  personOf(t, ctx.dir, ctx.dir)
   ctx.commands.codex = fakeAgent(ctx.dir, 'codex', CODEX)
   return { ...ctx, build: prompt => ctx.run(prompt, { agent: 'codex', model: null }) }
 }
@@ -453,9 +457,7 @@ if (process.argv[2] === 'sandbox') { process.stdout.write(fs.readFileSync(proces
 fs.writeFileSync(${JSON.stringify(ran)}, '')`)
   const own = join(dir, 'codex-home')
   mkdirSync(own)
-  const before = process.env.CODEX_HOME
-  process.env.CODEX_HOME = own
-  t.after(() => { if (before === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = before })
+  personOf(t, dir, own)
   const { run } = await setup(t, { host: { commands: { claude: 'no', codex: leaky } }, legan: { redeem: { agent: 'codex', proof: PROOF } } })
   await assert.rejects(run('Build'), refused('sandbox_unavailable', /Codex can’t keep a run inside/))
   writeFileSync(join(own, 'AGENTS.md'), 'Mine only.\n')
