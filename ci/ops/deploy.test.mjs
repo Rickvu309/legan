@@ -37,7 +37,7 @@ test('a dry run prints the plan, Worker first when the runner changed, and chang
   assert.match(text, /^Plan: site, then backend \(the runner changed, so the Worker goes first\)\.$/m)
   const plan = text.split('\n').filter(line => /^ {2}(site|backend|smoke)/.test(line)).map(line => line.trim().split(/\s+/).slice(0, 3).join(' '))
   assert.deepEqual(plan, [
-    'site bun install', 'site bun install', 'site bun run', 'site wait until', 'site wait until',
+    'site bun install', 'site bun install', 'site bun install', 'site bun run', 'site wait until', 'site wait until',
     'backend railway variable', 'backend railway up', 'backend wait until',
     'smoke node ci/smoke.mjs',
   ])
@@ -58,7 +58,7 @@ test('a deploy puts both parts live in order, smoke-checks both commits, and a s
   assert.deepEqual(fakes.calls().filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
     `railway variable set LEGAN_VERSION=${sha} --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --skip-deploys`,
     `railway up server --path-as-root --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --detach --message ${sha}`,
-    'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun run --cwd site deploy',
+    'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun install --frozen-lockfile --cwd server', 'bun run --cwd site deploy',
   ])
   assert.match(text, new RegExp(`^ok {6}the backend answers ${sha.slice(0, 7)} after \\d+s$`, 'm'))
   assert.match(text, new RegExp(`^ok {6}the site settled on ${sha.slice(0, 7)} after \\d+s: 3 answers in a row over \\d+s, 1 of them from 1 new hashed file; first new answer after \\d+s; saw 0 old answers, 0 after the first new one, 0 missing file answers$`, 'm'))
@@ -118,7 +118,7 @@ test('--site and --backend limit what is deployed', async t => {
   repo.commit({ 'app/src/App.jsx': 'export const a = 4\n', 'server/src/main.ts': 'export const s = 4\n' })
   const { code, text } = await deploy('--site')
   assert.equal(code, 0, text)
-  assert.deepEqual(fakes.calls().filter(MUTATING).map(c => c.name), ['bun', 'bun', 'bun'])
+  assert.deepEqual(fakes.calls().filter(MUTATING).map(c => c.name), ['bun', 'bun', 'bun', 'bun'])
   assert.match(text, /^Deployed site at/m)
 })
 
@@ -485,4 +485,45 @@ test('every guarded entry point a deploy plans starts under the guard with the r
   assert.equal(rollbackBuild.status, 0, rollbackBuild.output)
   assert.ok(rollbackBuild.steps.some(step => step.args?.[0] === 'scripts/build.mjs'), 'the rollback ended well without building the site')
   assert.deepEqual(rollbackBuild.guarded, [])
+})
+
+test('the site deploy installs app, site and server before the upload, and a failed server install stops before it', async t => {
+  const { repo, fakes, deploy } = await setup(t, { tools: { serverInstallFails: true } })
+  repo.commit({ 'app/src/App.jsx': 'export const a = 40\n' })
+  const { code, text } = await deploy()
+  assert.equal(code, 1, text)
+  const bun = fakes.calls().filter(c => c.name === 'bun' && c.args[0] !== '--version')
+  assert.deepEqual(bun.map(c => c.args.join(' ')), [
+    'install --frozen-lockfile --cwd app',
+    'install --frozen-lockfile --cwd site',
+    'install --frozen-lockfile --cwd server',
+  ])
+  assert.match(text, /^failed {2}bun install exited 1, its output is in .*server-install\.log$/m)
+  assert.match(text, /^Deploy failed at the site\./m)
+})
+
+test('the folders ci installs for the site job are the ones the deploy installs for the site', () => {
+  const root = resolve(import.meta.dirname, '../..')
+  const deployMjs = readFileSync(join(root, 'ci/ops/deploy.mjs'), 'utf8')
+  const siteBlock = deployMjs.slice(deployMjs.indexOf('site: async () =>'))
+  const deployFolders = [...siteBlock.matchAll(/step\('[\w-]+-install', 'bun', \['install'[^\]]*'--cwd', '(\w+)'/g)].map(m => m[1])
+
+  const action = readFileSync(join(root, '.github/actions/setup-app/action.yml'), 'utf8')
+  const setupFolders = scope => action.split(/\n {4}- /).flatMap(stepText => {
+    const cwd = stepText.match(/bun install --frozen-lockfile --cwd (\w+)/)
+    if (!cwd) return []
+    const guard = stepText.match(/\bif:\s*(.+)/)
+    if (!guard) return [cwd[1]]
+    return [...guard[1].matchAll(/'([\w-]+)'/g)].map(m => m[1]).includes(scope) ? [cwd[1]] : []
+  })
+
+  const ciYml = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
+  const rest = ciYml.slice(ciYml.indexOf('\n  site:\n') + 1)
+  const next = rest.search(/\n {2}[\w-]+:\n/)
+  const siteJob = next === -1 ? rest : rest.slice(0, next)
+  const scope = siteJob.match(/cache-scope:\s*([\w-]+)/)[1]
+  const explicit = [...siteJob.matchAll(/bun install --frozen-lockfile --cwd (\w+)/g)].map(m => m[1])
+  const ciFolders = [...new Set([...setupFolders(scope), ...explicit])]
+
+  assert.deepEqual([...new Set(deployFolders)].sort(), ciFolders.sort())
 })
