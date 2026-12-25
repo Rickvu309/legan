@@ -3,9 +3,10 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { FactoryComment } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { page, pageParameters, frameReady, inFrame } from '../../StoryPage.tsx'
 import { backToTop } from '../../../design-system/testing/backToTop.ts'
 
+const ID = 'pages-factory-comments-worst-case'
 const meta = { title: 'Pages/Factory comments, worst case', id: 'pages-factory-comments-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
@@ -15,6 +16,8 @@ type Story = StoryObj<typeof meta>
 const PATH = '/requirement/REQ-1'
 const now = atClock(STORY_NOW)
 const MANY = 200
+const ON_ONE_LINE = 12
+const WORDS = 'Clients pay late'
 const LONG_NAME = 'Nguyễn Hoàng Phương Thảo Vy Trần Lê Bảo Ngọc Quỳnh Anh Đoàn'
 const ONE_WORD_NAME = 'accounts.receivable.and.reminders.for.every.office@example.com'
 const LONG_COMMENT = Array.from({ length: 12 }, (_, i) => `${i + 1}. Khách hàng có nhiều văn phòng thì mỗi văn phòng cần một lời nhắc riêng, và kế toán phải thấy ai đã nhận.`).join('\n')
@@ -125,5 +128,34 @@ export const LongOpenComment: Story = {
   play: async ({ canvasElement }) => {
     const card = await openWhole(await openPane(canvasElement))
     await expect(card.getByRole('textbox', { name: 'Reply' })).toBeVisible()
+  },
+}
+
+export const ManyOnOneLine: Story = {
+  ...withThreads(...Array.from({ length: ON_ONE_LINE }, (_, i) => thread(i, `Question ${i + 1}: how late is late, and who decides that for a client with two offices?`, { quote: { block: 'r1', text: WORDS, start: 0 } }))),
+  name: 'Twelve comments on the same words',
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByRole('textbox', { name: 'Requirement title' })).toBeVisible() },
+}
+
+export const ManyOnOneLineAt320: Story = {
+  ...inFrame(`${ID}--many-on-one-line`, 320, 'Twelve comments at 320 px'),
+  name: 'Twelve comments on the same words, 320 px: the cards never take more than the screen, and the card that gets the focus is in view',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `${ID}--many-on-one-line`, (found: Document) => found.querySelector('.cmt-tile'), 15000)
+    await userEvent.click(within(doc.body).getByRole('button', { name: new RegExp(`^${ON_ONE_LINE} comments on`) }))
+    const cards = await waitFor(() => {
+      const found = doc.querySelector('.cmt-stand.is-drop')
+      if (!found) throw new Error('The cards are not open yet')
+      return found
+    })
+    await expect(cards.getBoundingClientRect().height).toBeLessThanOrEqual(doc.querySelector('.doc-scroll')!.clientHeight)
+    const before = within(cards as HTMLElement).getAllByRole('article')
+    await expect(before).toHaveLength(ON_ONE_LINE)
+    const next = before[ON_ONE_LINE - 3]!
+    await userEvent.click(within(before[ON_ONE_LINE - 4]!).getByRole('button', { name: 'Resolve thread' }))
+    await waitFor(() => expect(next).toHaveFocus())
+    const card = next.getBoundingClientRect(), stack = cards.getBoundingClientRect()
+    await expect(card.top).toBeGreaterThanOrEqual(stack.top - 1)
+    await expect(card.bottom).toBeLessThanOrEqual(stack.bottom + 1)
   },
 }
