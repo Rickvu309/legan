@@ -75,7 +75,7 @@ export function createTests(factory: Factory): Lane {
         return c.json({ testRun: made })
       })
 
-      app.post('/factory/test-results', async c => {
+      app.post('/factory/test-results', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = sentResult.parse(await c.req.json())
         return c.json({ testResult: await store.once(accountId, `test-result:${input.id}`, tx => results.add(tx, accountId, input)) })

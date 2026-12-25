@@ -58,6 +58,7 @@ const NAMED: Readonly<Record<string, Limit>> = {
   'POST /api/factory/themes': RECORD,
   'POST /api/factory/test-cases': RECORD,
   'POST /api/factory/test-runs': RECORD,
+  'POST /api/factory/test-results': RECORD,
   'POST /api/factory/feedback': RECORD,
   'POST /api/factory/attempts/:id/review': RECORD,
   'POST /api/factory/feedback/many': { bytes: 20_000_000, code: 'too_large' },
@@ -139,6 +140,7 @@ const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: 
   ['POST /api/factory/themes', '/factory/themes', made, 200],
   ['POST /api/factory/test-cases', '/factory/test-cases', made, 200],
   ['POST /api/factory/test-runs', '/factory/test-runs', { ...made, cases: [] }, 200],
+  ['POST /api/factory/test-results', '/factory/test-results', { id: 'result-1', run: 'none', case: 'none', status: 'passed', tested: { title: 'Case', preconditions: '', steps: [] }, recordedAt: '2027-01-10T08:00:00.000Z' }, 422],
   ['POST /api/factory/feedback', '/factory/feedback', made, 200],
   ['POST /api/factory/attempts/:id/review', '/factory/attempts/none/review', { requestId: 'review-1', after: null, decision: 'accepted', changesShown: true }, 404],
   ['POST /api/factory/feedback/many', '/factory/feedback/many', { requestId: 'many-1', project: 'portal', items: [{ title: 'A reminder' }] }, 200],
@@ -216,6 +218,45 @@ test('a work order near the largest size of a record is saved whole', async () =
   const snapshot = (await (await app.request('/api/sync/snapshot', { headers: person.headers })).json()) as { records: Array<{ collection: string; id: string; data: { body?: unknown; criteria?: typeof criteria } }> }
   const kept = snapshot.records.find(({ collection, id }) => collection === 'workOrders' && id === workOrder.id)?.data
   assert.deepEqual([kept?.body, kept?.criteria?.map(({ id, text }) => ({ id, text }))], [body, criteria])
+})
+
+async function caseInRun(name: string, steps: { id: string; action: string; expected: string }[]) {
+  const asked = async (path: string, body: object) => {
+    const res = await post(path, JSON.stringify({ requestId: `${path.split('/').at(-1)}-${name}`, project: 'portal', title: 'A long case', ...body }))
+    assert.equal(res.status, 200, await res.clone().text())
+    return (await res.json()) as { testCase: { id: string; title: string; preconditions: string; steps: object[] }; testRun: { id: string } }
+  }
+  const { testCase } = await asked('/factory/test-cases', { steps })
+  assert.deepEqual(testCase.steps, steps)
+  const { testRun } = await asked('/factory/test-runs', { cases: [testCase.id] })
+  const { title, preconditions } = testCase
+  return (id: string, extra: object = {}) =>
+    post('/factory/test-results', JSON.stringify({ id, run: testRun.id, case: testCase.id, status: 'failed', tested: { title, preconditions, steps }, recordedAt: '2027-01-10T08:00:00.000Z', ...extra }))
+}
+
+test('a result is saved with the whole text of its case, also when the case is long', async () => {
+  const text = LETTERS.repeat(20).slice(0, 500).trim()
+  const steps = Array.from({ length: 200 }, (_, n) => ({ id: `step-${n}`, action: text, expected: text }))
+  assert.ok(Buffer.byteLength(JSON.stringify(steps)) > DEFAULT.bytes)
+  const res = await (await caseInRun('long', steps))('result-long')
+  assert.equal(res.status, 200, await res.clone().text())
+  assert.deepEqual(((await res.json()) as { testResult: { tested: { steps: object[] } } }).testResult.tested.steps, steps)
+})
+
+const longSteps = (count: number) => Array.from({ length: count }, (_, n) => ({ id: `step-${n}`, action: 'x'.repeat(19_000), expected: 'x'.repeat(200) }))
+
+test('a result with the longest note and the most files is saved up to the size of a record, and past it the answer says to write less', async () => {
+  const note = 'ế'.repeat(20_000)
+  const files = Array.from({ length: 50 }, (_, n) => ({ fileId: `file-${n}`, name: 'ế'.repeat(1000), size: 1 }))
+  const near = await (await caseInRun('near', longSteps(40)))('result-near', { note, files })
+  assert.equal(near.status, 200, await near.clone().text())
+  const { testResult } = (await near.json()) as { testResult: { note: string; files: object[] } }
+  assert.deepEqual([testResult.note, testResult.files], [note, files])
+  assert.ok(Buffer.byteLength(JSON.stringify(testResult)) > 950_000)
+  const largest = await caseInRun('largest', longSteps(51))
+  const over = await largest('result-over', { note, files })
+  assert.deepEqual([over.status, (await over.json()) as object], [413, { error: { code: 'too_large', message: 'This is too large to save. Write less.' } }])
+  assert.equal((await largest('result-largest')).status, 200)
 })
 
 test('a computer with a hundred repositories, each as long as the runner lets it be, stays connected', async () => {
