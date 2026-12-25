@@ -284,7 +284,7 @@ test('onboarding: a packages/demo project registered with lane:static and a cach
   for (const file of RUN_FILES) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   for (const folder of ['remote', 'proof']) cpSync(join(import.meta.dirname, folder), join(dir, 'ci', folder), { recursive: true })
   for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
-  for (const file of ['heavy-slot.mjs', 'retry-once.mjs']) cpSync(join(root, 'app/scripts', file), join(dir, 'app/scripts', file))
+  for (const file of ['heavy-slot.mjs', 'retry-once.mjs', 'a11y-width.mjs']) cpSync(join(root, 'app/scripts', file), join(dir, 'app/scripts', file))
   cpSync(join(root, LIST), join(dir, LIST), { recursive: true })
   symlinkSync(join(root, 'app/node_modules'), join(dir, 'app/node_modules'))
   write(dir, '.github/workflows/ci.yml', readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))

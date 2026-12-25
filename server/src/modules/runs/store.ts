@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { cut, HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -11,7 +11,6 @@ import { compactEvents } from './compact.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { cut } from './outsideText.ts'
 import { MESSAGE_CHARS, PROMPT_BREAK, QUESTION_PREFIX, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
@@ -21,7 +20,7 @@ import { hubBecause, mayUse, NO_AI, notYours, waitAt, type Bound, type Earlier a
 import { defaultAgent } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
-import { readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
+import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
 import { ownTokens, reportedTokens, shownTokens, type JobBefore, type StoredTokens } from './tokens.ts'
 import { computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -2487,7 +2486,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (!row) return null
         list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
       }
-      const page = list.slice(0, EVENTS_PAGE)
+      const read = list.slice(0, EVENTS_PAGE)
+      const page = row.turn && rules.turns?.cleaner ? cleanPage(read, after ? (await readEvents(db, runId, 0)).filter(event => event.seq <= after) : [], await rules.turns.cleaner(accountId, row.turn)) : read
       return { events: page.map(e => ({ ...e.data, seq: e.seq, type: e.type, at: e.at })), lastSeq: row.last_seq, more: list.length > EVENTS_PAGE, live: !isOver(row) }
     } finally {
       listener?.off()

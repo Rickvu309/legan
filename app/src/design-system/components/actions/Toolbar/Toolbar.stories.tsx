@@ -6,6 +6,8 @@ import type { MenuItem } from '../../../overlays/Menu/Menu.tsx'
 import { documentIcons } from './document-icons.ts'
 import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSelect, type ToolbarSelectOption } from './Toolbar.tsx'
 
+const dark = { globals: { theme: 'dark' } }
+
 const STYLES: ToolbarSelectOption[] = [
   { value: 'text', label: 'Text' }, { value: 'h1', label: 'Heading 1' }, { value: 'h2', label: 'Heading 2' },
   { value: 'h3', label: 'Heading 3' }, { value: 'quote', label: 'Quote' },
@@ -328,6 +330,8 @@ export const States: Story = {
     await expect(bar().getBoundingClientRect().height).toBe(44)
   },
 }
+
+export const Dark: Story = { ...States, ...dark }
 
 export const Icons: Story = {
   render: () => (

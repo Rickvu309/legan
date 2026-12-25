@@ -73,7 +73,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
   }
 
   async function endOf(accountId: AccountId, issue: string): Promise<{ text: string; outside: boolean; given: string[] } | null> {
-    const [run, madeAgain] = await Promise.all([work.newestOn(accountId, issue), records.madeAgainAt(accountId, issue)])
+    const [run, madeAgain] = await Promise.all([work.newestOn(accountId, issue), records.madeAgainAt(accountId, [issue]).then(again => again.get(issue))])
     if (!run || !HAS_ENDED.has(run.state) || (madeAgain && Date.parse(run.createdAt) < madeAgain.getTime())) return null
     const about = (await behindNeeds(records, work, accountId, [{ id: run.id, issue, session: run.sessionId, run: run.id }]))(run.id)
     const [given, isClosed] = await Promise.all([work.givenTo(accountId, [run.id]), closedAmong(records, work, accountId, [about])])
