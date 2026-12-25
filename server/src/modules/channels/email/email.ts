@@ -87,7 +87,7 @@ export const CLOUDFLARE_AUTHSERV_ID: string = 'mx.cloudflare.net'
 export function cloudflareDmarc(fields: readonly HeaderField[], fromDomain: string): DmarcVerdict {
   const first = fields.find(field => field.name === 'authentication-results')
   if (!first) return { pass: false, why: 'no_results' }
-  const parts = stripComments(first.value).replace(/\s*=\s*/g, '=').split(';').map(part => part.trim()).filter(Boolean)
+  const parts = stripComments(first.value).split('=').map(side => side.trim()).join('=').split(';').map(part => part.trim()).filter(Boolean)
   const [authserv, ...results] = parts
   if ((authserv ?? '').split(/\s+/)[0]?.toLowerCase() !== CLOUDFLARE_AUTHSERV_ID) return { pass: false, why: 'not_cloudflare' }
   const dmarc = results
