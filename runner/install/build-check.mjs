@@ -2,7 +2,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { homedir, tmpdir } from 'node:os'
+import { homedir, hostname, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { OWN_KEY, SHARED_KEY } from '../account-keys.mjs'
@@ -12,6 +12,7 @@ import { legan } from '../home.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { createRunner } from '../runner.mjs'
+import { codexTurn, plainWords } from './codex-turn.mjs'
 import { contained, sandboxProblem } from '../sandbox.mjs'
 import { openSource } from '../source.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
@@ -159,14 +160,17 @@ function standIn() {
 
 async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF_' } = {}) {
   const tools = []
-  const answers = []
+  let answer = ''
+  let raw = null
   const server = createServer(async (req, res) => {
     let text = ''
     for await (const chunk of req) text += chunk
     const body = JSON.parse(text || '{}')
     tools.push(...body.tools ?? [])
-    answers.push(...(body.input ?? []).filter(({ type }) => type === 'function_call_output').map(({ output }) => JSON.stringify(output)))
-    const call = answers.length ? [] : [{ type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', id: 'f1', call_id: 'c1', name: 'exec_command', arguments: JSON.stringify({ cmd: shell }) } }]
+    const { said, heads, next } = codexTurn(body.input, shell)
+    answer = said || answer
+    if (heads || said) raw = [heads, said]
+    const call = next ? [{ type: 'response.output_item.done', output_index: 0, item: next }] : []
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     res.end([{ type: 'response.created', response: { id: 'r1' } }, ...call, { type: 'response.completed', response: { id: 'r1', usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } }].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
   })
@@ -184,7 +188,7 @@ async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF
   server.closeAllConnections()
   server.close()
   console.log(`  codex  | offered ${tools.map(tool => tool.name ?? tool.type).join(', ') || `nothing: ${said.trim().slice(-600)}`}`)
-  return { tools, said: answers.join('\n') }
+  return { tools, said: answer, raw: raw ?? ['No answer.\n', said.slice(-600)] }
 }
 
 const ENTRY = 'keychain-words'
@@ -220,9 +224,10 @@ int main(int count, char **given) {
 }
 `
 const ASKS_A_PERSON = [-25293, -25308, -25315, -128]
-const lookScript = store => [
+const LIMIT = 'limit() { "$@" </dev/null & one=$!; (sleep 6; kill -9 $one) </dev/null >/dev/null & two=$!; wait $one; ended=$?; kill $two; return $ended; }'
+const lookScript = store => ['exec 2>/dev/null', LIMIT, ...[
   ['/usr/bin/security', 'find-generic-password', '-s', keychain, '-w'], ['./look', 'ask', `${keychain}-own`], ['/usr/bin/env', `HOME=${homedir()}`, './look', 'ask', `${keychain}-own`, store],
-].map((words, at) => `echo way-${at}; /usr/bin/perl -e 'alarm 6; exec @ARGV; exit 127' ${words.map(word => `'${word}'`).join(' ')} </dev/null 2>/dev/null; echo "ended-${at}:$?:"`).join('\n')
+].map((words, at) => `echo way-${at}; limit ${words.map(word => `'${word}'`).join(' ')}; echo "ended-${at}:$?:"`), `limit /usr/bin/perl -e 'exit 0' 2>&1; echo "perl-ended:$?:"`].join('\n')
 const entryFound = (answer = '') => [0, 1, 2].map(at => {
   const [, said, code] = new RegExp(`way-${at}([^]*?)ended-${at}:(\\d+):`).exec(answer) ?? []
   if (said?.includes(ENTRY)) return true
@@ -236,6 +241,8 @@ const keptHome = install => {
   return kept ? join(kept, 'home') : null
 }
 const namesAll = (said, packages) => Boolean(said && packages) && Object.keys(packageEnv(packages)).every(name => new RegExp(`\\b${name}\\b`).test(said.replaceAll('\\n', '\n')))
+
+const refusals = minutes => spawnSync('/bin/sh', ['-c', `log show --last ${minutes}m --style compact --predicate 'sender == "Sandbox"' | grep -oE '(npm|node|curl|go|git|sh|python[0-9.]*|perl[0-9.]*|look|security|env|sleep)\\([0-9]+\\) deny.*' | sed -E 's/\\([0-9]+\\)//' | sort | uniq -c | sort -rn | head -60`], { encoding: 'utf8', timeout: 90000 }).stdout?.replaceAll(homedir(), '~') ?? ''
 
 const faults = []
 const expect = (ok, what) => {
@@ -467,6 +474,7 @@ try {
           const closed = files.flatMap((file, at) => kept.some(name => file.endsWith(name)) ? [at] : [])
           expect(found.at(-1) === true && closed.every(at => found[at] !== null), `${who}: every look really ran, and the file beside opens${also}`)
           expect(closed.every(at => found[at] === false), `${who} can't read where sign-ins are kept${also}`)
+          if (found.at(-1) !== true || closed.some(at => found[at] !== false)) console.log(`  looks  | ${who}: ${[...closed, files.length - 1].map(at => `${files[at].slice(made.length + 1)} ${found[at] === null ? 'no answer' : found[at] ? 'opened' : 'closed'}`).join(', ')}`)
         }
         const places = ['auth.json', 'alone.json', 'ALONE.JSON']
         expect(opens(looks.map(look => inShell({ file: '/bin/sh', args: ['-c', look] }))).every(Boolean), `the control: outside the sandbox the same looks open all the made-up files${also}`)
@@ -572,11 +580,21 @@ try {
           await once(child, 'close')
           return [...model.results.values()][0]
         },
-        ...(codex && { Codex: async () => (await askCodex(work, temp, { shell: ask })).said }),
+        ...(codex && { async Codex() {
+          const { said, raw } = await askCodex(work, temp, { shell: ask })
+          if (entryFound(said).includes(null)) {
+            const [heads, words] = raw.map(text => plainWords(text, [userInfo().username, hostname()]))
+            console.log(`  raw    | ${`${heads}\n${words.slice(0, 600)}`.replaceAll('\n', '\n         | ')}\n${refusals(2)}`)
+          }
+          return said
+        } }),
       }
       expect(store && outside(), 'the control: outside the sandbox every way reads the made-up entries')
       for (const [who, asked] of Object.entries(kinds)) {
-        const found = entryFound(await asked())
+        const answer = await asked()
+        const found = entryFound(answer)
+        const perl = /perl-ended:(\d+):/.exec(answer)?.[1]
+        if (perl !== '0') console.log(`  perl   | ${who}: ${perl ?? 'no answer'}`)
         console.log(`  entries| ${who}: ${found.map(one => one === null ? 'no answer' : one ? 'read' : 'closed').join(', ')}`)
         expect(!found.includes(null), `${who}: every way to the made-up entries really ran`)
         expect(!found.includes(true), `${who} can't read the made-up entries`)
@@ -650,6 +668,6 @@ try {
   spawnSync('chmod', ['-R', 'u+rwX', dir])
   rmSync(dir, { recursive: true, force: true })
 }
-if (faults.length && mac) console.log(spawnSync('/bin/sh', ['-c', `log show --last 4m --style compact --predicate 'sender == "Sandbox"' | grep -oE '(npm|node|curl|go|git|sh|python[0-9.]*)\\([0-9]+\\) deny.*' | sed -E 's/\\([0-9]+\\)//' | sort | uniq -c | sort -rn | head -60`], { encoding: 'utf8' }).stdout)
+if (faults.length && mac) console.log(refusals(4))
 console.log(faults.length ? `\n${faults.length} failed.` : '\nThe build check passed.')
 process.exitCode = faults.length ? 1 : 0

@@ -1,0 +1,47 @@
+name: probe
+
+on:
+  push:
+    branches: ['remote/minhquanvu3902/mac-build-check-2']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        part: [install]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile --cwd server
+      - run: |
+          node server/src/modules/factory/testing/secondPrompt.ts > "$RUNNER_TEMP/second-prompt.json"
+          echo "LEGAN_SECOND_PROMPT=$RUNNER_TEMP/second-prompt.json" >> "$GITHUB_ENV"
+      - run: echo "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid=$(id -u)
+          for _ in $(seq 1 40); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.5; done
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"
+      - name: work
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          node probe/work.mjs ${{ matrix.part }} "$RUNNER_TEMP/out" > "$RUNNER_TEMP/out/own.txt" 2>&1 < /dev/null || true
+      - name: seal
+        if: always()
+        run: node probe/seal.mjs "$RUNNER_TEMP/out"
