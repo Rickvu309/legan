@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isGone, openTool, parseTool, problems, sendingFiles, stopped, toolMessage, toolStart, type Choices, type ToolDraft, type ToolFile } from './office.ts'
+import { chosenTitle, isGone, openTool, parseTool, problems, sendingFiles, showsAtOnce, stopped, toolMessage, toolStart, withoutGone, type Choices, type ToolDraft, type ToolFile } from './office.ts'
 
 const file = (name: string, state: ToolFile['state'] = 'ready'): ToolFile => ({ key: name, name, state, progress: 0, ...(state === 'ready' && { fileId: 'file-' + name }) })
 const choices: Choices = { templates: [{ id: 'lease', name: 'Lease proposal' }], documents: [{ id: 'doc-1', name: 'Site report' }] }
@@ -29,6 +29,31 @@ test('a template or document that is gone is named, and says to choose another',
   assert.deepEqual(gone, { template: 'This template was deleted. Choose another one.' })
   assert.ok(isGone(gone['template']))
   assert.deepEqual(problems(draft('board-deck', { report: 'old', decisions: 'b' }), choices), { report: 'This document is no longer in Legan. Choose another one.' })
+})
+
+test('a file takes the place of a deleted document, and never of one that is still there', () => {
+  const gone = draft('board-deck', { report: 'old', decisions: 'b' })
+  assert.equal(withoutGone(gone, choices), gone)
+  const filed = withoutGone({ ...gone, files: [file('costs.xlsx')] }, choices)
+  assert.deepEqual(problems(filed, choices), {})
+  assert.deepEqual([toolStart(filed, choices).files.map(f => f.name), toolStart(filed, choices).sources], [['costs.xlsx'], []])
+  const there = draft('board-deck', { report: 'doc-1', decisions: 'b' }, [file('costs.xlsx')])
+  assert.equal(withoutGone(there, choices), there)
+  const template = draft('proposal', { template: 'old', notes: 'a', scope: 'b' }, [file('costs.xlsx')])
+  assert.equal(withoutGone(template, choices), template)
+})
+
+test('more than 50 files are refused at their input before the start, and failed or unsent ones do not count', () => {
+  const files = (count: number, state?: ToolFile['state']) => Array.from({ length: count }, (_, i) => file(`${state}-${i}.pdf`, state))
+  const memo = (list: ToolFile[]) => problems(draft('client-memo', { reader: 'Board' }, list), choices)
+  assert.deepEqual(memo([...files(50), ...files(3, 'failed')]), {})
+  assert.deepEqual(memo(files(51)), { thread: 'Attach up to 50 files.' })
+  assert.ok(showsAtOnce(memo(files(51))['thread']))
+  assert.deepEqual(problems(draft('board-deck', { report: 'doc-1', decisions: 'b' }, files(51)), choices), {})
+})
+
+test('a document without a title is called Untitled', () => {
+  assert.deepEqual([{ title: '' }, { title: '  ' }, {}, { title: 'Q' }].map(chosenTitle), ['Untitled', 'Untitled', 'Untitled', 'Q'])
 })
 
 test('text over what one message holds is refused at its own input', () => {

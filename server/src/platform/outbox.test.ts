@@ -163,3 +163,19 @@ test('a delivered message is deleted once it is old enough, in batches, and one 
   platform.clock.advance(60 * 60_000)
   assert.equal(await platform.outbox.drain(), 1, 'the old message is still delivered')
 })
+
+test('messages that fall due together are handled in id order, even after an earlier try left the table in another order', async t => {
+  const { platform, seen } = await setup(t)
+  platform.outbox.on('note.saved', async message => void seen.push(message))
+  const now = platform.clock.now()
+  for (let id = 1; id <= 6; id++) {
+    await platform.db.query('insert into platform_outbox (id, topic, key, payload, created_at, next_attempt_at) values ($1, $2, $3, $4, $5, $5)', [id, 'note.saved', `k${id}`, JSON.stringify({ id }), now])
+  }
+  for (let id = 6; id >= 1; id--) await platform.db.query('update platform_outbox set attempts = attempts + 1 where id = $1', [id])
+  await platform.db.query('analyze platform_outbox')
+  await platform.outbox.drain()
+  assert.deepEqual(
+    seen.map(message => message.key),
+    Array.from({ length: 6 }, (_, i) => `k${i + 1}`),
+  )
+})

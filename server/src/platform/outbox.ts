@@ -56,6 +56,7 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
         [clock.now(), at(leaseMs), topics],
       )
       if (!rows.length) return delivered
+      rows.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0))
       for (const row of rows) {
         const handler = handlers.get(row.topic)
         if (!handler) continue

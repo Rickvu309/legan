@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { shortDate } from '../kit/dates.ts'
-import { longDate } from './documentDates.ts'
+import { activityStamp, longDate, recentGroup, updatedDay, viewedLast } from './documentDates.ts'
 
 test('a label without a year gets the year it falls in', () => {
   assert.equal(longDate('Dec 5'), 'Dec 5, 2026')
@@ -18,4 +18,28 @@ test('a label that already has its year keeps it', () => {
 
 test('anything that is not a date is empty', () => {
   for (const bad of ['', null, undefined, 'Soon', 'Q1']) assert.equal(longDate(bad), '')
+})
+
+test('the last activity is the newest of opened, edited here and saved by anyone', () => {
+  const [old, mid, late] = [Date.UTC(2026, 9, 1), Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)]
+  const saved = new Date(late).toISOString()
+  assert.equal(activityStamp({ viewed: mid, touched: old }), mid)
+  assert.equal(activityStamp({ viewed: mid, touched: old, updatedAt: saved }, true), late, 'Legan wrote after the last visit')
+  assert.equal(viewedLast({ viewed: mid, touched: old }), true)
+  assert.equal(viewedLast({ viewed: mid, touched: old, updatedAt: saved }, true), false)
+  assert.equal(activityStamp({ updated: 'Jan 10' }), 0)
+})
+
+test('Recent groups a document by the day of its last activity', () => {
+  const now = new Date(2026, 11, 17, 9).getTime()
+  assert.equal(recentGroup({ viewed: now - 60_000 }, now), 'Today')
+  assert.equal(recentGroup({ viewed: new Date(2026, 11, 2).getTime() }, now), 'This month')
+  assert.equal(recentGroup({ viewed: new Date(2026, 9, 2).getTime(), touched: new Date(2026, 8, 2).getTime() }, now), 'Earlier')
+  assert.equal(recentGroup({ updated: 'Jan 15' }, now), 'Today')
+  assert.equal(recentGroup({ updated: 'Jan 10' }, now), 'This month')
+})
+
+test('the demo calendar keeps its two usual years short', () => {
+  assert.equal(updatedDay({ updatedAt: '2026-12-16T09:40:00.000Z' }), 'Dec 16')
+  assert.equal(updatedDay({ updatedAt: '2023-03-03T09:40:00.000Z' }), 'Mar 3, 2023')
 })

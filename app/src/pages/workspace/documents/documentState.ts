@@ -2,6 +2,7 @@ import type { DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, 
 import type { AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
+import { recentlyEdited } from './documentDates.ts'
 
 type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
 
@@ -53,6 +54,15 @@ export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: 
   return !!documentRole(doc, s.session.me) && canAssign(s, team)
 }
 
+type Titled = Placed & Pick<Doc, 'id' | 'title'> & Parameters<typeof recentlyEdited>[0][number]
+
+export const linksTo = (doc: Pick<Doc, 'id' | 'title'>, link: string): boolean => link === doc.id || link === doc.title
+
+export const linkedDocument = <D extends Titled>(documents: readonly D[], link: string, me: string | null | undefined): D | undefined => {
+  const named = documents.find(doc => doc.id === link)
+  return recentlyEdited((named ? [named] : documents.filter(doc => doc.title === link)).filter(doc => documentRole(doc, me)))[0]
+}
+
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
 
 export function documentLocationChange<C extends Partial<Doc>>(doc: Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team'>, changes: C, projects: readonly TeamProject[]): C {
@@ -87,8 +97,6 @@ export function documentsForTab({ documents, library, projects, me, place = () =
   if (tab === 'shared') return available.filter(doc => doc.owner !== me && doc.access?.some(entry => entry.person === me))
   return available.filter(doc => !doc.unlisted || doc.viewed || doc.pinned || doc.touched)
 }
-
-export const activityTime = (doc: Pick<Doc, 'viewed' | 'touched'>): number => Math.max(doc.viewed || 0, doc.touched || 0)
 
 const retention = 30 * 24 * 60 * 60 * 1000
 

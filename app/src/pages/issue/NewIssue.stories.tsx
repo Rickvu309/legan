@@ -96,7 +96,7 @@ export const NewIssueMoreActions: Story = {
     const created = await screen.findByText(/^[A-Z]+-\d+ created$/)
     const id = created.textContent.split(' ')[0]
     const issues = getState().issues
-    await expect(issues.find(i => i.id === id)!.links).toEqual(['Tax alert brief'])
+    await expect(issues.find(i => i.id === id)!.links).toEqual(['q1-brief'])
     await expect(issues.filter(i => i.parent === id).map(i => i.title)).toEqual(['Book speakers'])
   },
 }
