@@ -13,22 +13,22 @@ const NOT_OPEN: Refusal = { reason: 'build_not_open', error: 'Building isn’t o
 
 const inside = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined)
 
-export const factoryOn = (settings: unknown): boolean => ['features', 'factory', 'enabled'].reduce(inside, settings) === true
+const SWITCH = ['features', 'factory', 'enabled']
+
+export const factoryOn = (settings: unknown): boolean => SWITCH.reduce(inside, settings) === true
+
+const switchSince = (records: WorkspaceHandle, accountId: AccountId, since: number | null, options?: { tx: Tx }) => records.trueSince(accountId, 'storeValues', 'settings', ['value', ...SWITCH], since, options)
 
 export async function switchedOnAt(records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<number | null> {
-  const found = await records.get(accountId, 'storeValues', 'settings', options)
-  return found && !found.deleted && factoryOn(inside(found.data, 'value')) ? found.rev : null
+  const found = await switchSince(records, accountId, null, options)
+  return found?.now ? found.rev : null
 }
 
 const isOn = async (records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> => (await switchedOnAt(records, accountId, options)) !== null
 
 export async function onEverSince(records: WorkspaceHandle, tx: Tx, accountId: AccountId, since: number | null): Promise<number | null> {
-  if (since === null) return null
-  const now = await switchedOnAt(records, accountId, { tx })
-  if (now === null || now === since) return now
-  const upTo = (rev: number) => records.past(accountId, 'storeValues', 'settings', ['value'], { tx, upTo: rev })
-  const later = (await upTo(now)).slice((await upTo(since)).length)
-  return later.length === now - since && later.every(one => factoryOn(one['value'])) ? now : null
+  const found = await switchSince(records, accountId, since, { tx })
+  return found?.always ? found.rev : null
 }
 
 export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (tx, accountId) => ((await isOn(records, accountId, { tx })) ? null : OFF)

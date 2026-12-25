@@ -676,3 +676,57 @@ test('an order can leave the line, and stop all empties it, while the account ma
   const { status, body } = await s.post<{ removed: string[] }>('/factory/projects/portal/stop-all')
   assert.deepEqual([status, body.removed, await s.why(leaves), await s.why(stays)], [200, [stays], null, null])
 })
+
+test('a press that ended while the account may not build stays ended when the merge comes after', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  const delivery = await s.open()
+  s.mayBuild(s.person, false)
+  await s.look()
+  s.mayBuild(s.person, true)
+  await s.see(delivery, 'merged')
+  assert.deepEqual([await s.stage(id), await s.why(id), await ended(s), await s.desk.claim()], ['ready', CLOSED, [true], []])
+})
+
+test('a look at the line reads whether the Factory stayed on, and none of the settings', async () => {
+  const { s, id } = await freedNotStarted()
+  for (const theme of ['first-colors', 'second-colors', 'third-colors']) assert.equal((await saveTheme(s, theme))?.status, 'applied')
+  const { db } = s.platform
+  const { query, tx } = db
+  const read: unknown[][] = []
+  const seen = (run: typeof query) => (async (sql: string, params?: unknown[]) => {
+    const result = await run(sql, params)
+    read.push(result.rows)
+    return result
+  }) as typeof query
+  db.query = seen(query.bind(db))
+  db.tx = run => tx.call(db, inner => run({ ...inner, query: seen(inner.query.bind(inner)) })) as ReturnType<typeof run>
+  try {
+    await s.look()
+  } finally {
+    Object.assign(db, { query, tx })
+  }
+  assert.equal(await s.stage(id), 'queued')
+  assert.doesNotMatch(JSON.stringify(read), /-colors/)
+})
+
+test('an account whose line can’t be read now keeps no other account waiting', async () => {
+  const s = await setupPresses()
+  const other = await s.someone('binh@example.com', 'site')
+  const [first, second] = [s.person.accountId, other.accountId].toSorted()
+  assert.ok(first && second)
+  const { db } = s.platform
+  for (const accountId of [first, second]) await db.query(`insert into factory_presses (account_id, id, project, who, orders, waiting, created_at) values ($1, 'prs_open', 'portal', $1, '[]', '[]', $2)`, [accountId, s.platform.clock.now()])
+  const { query } = db
+  db.query = ((sql: string, params?: unknown[]) => sql.includes('waiting') && params?.[0] === first ? Promise.reject(new Error('not now')) : query.call(db, sql, params)) as typeof query
+  try {
+    await s.look()
+  } finally {
+    db.query = query
+  }
+  const open = async () => (await db.query<{ account_id: string }>('select account_id from factory_presses where ended_at is null')).rows.map(row => row.account_id)
+  assert.deepEqual(await open(), [first])
+  await s.look()
+  assert.deepEqual(await open(), [])
+})

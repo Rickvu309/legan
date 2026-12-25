@@ -180,16 +180,22 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
   })
 
-  const stillOpen = (accountId: AccountId, open: OpenPress): Promise<number | null> => db.tx(async tx => {
+  const stillOpen = (accountId: AccountId, presses: readonly OpenPress[]): Promise<OpenPress[]> => db.tx(async tx => {
     await store.lock(tx, accountId)
-    const now = await onEverSince(records, tx, accountId, open.switchRev)
-    const ends = now === null ? TURNED_OFF : (await buildGate(tx, accountId)) && CLOSED
-    if (ends) {
-      await end(tx, accountId, open, ends)
-      return null
+    const closed = (await buildGate(tx, accountId)) && CLOSED
+    const answers = new Map<number | null, number | null>()
+    const open: OpenPress[] = []
+    for (const one of presses) {
+      const known = answers.get(one.switchRev)
+      const switchRev = known === undefined ? await onEverSince(records, tx, accountId, one.switchRev) : known
+      answers.set(one.switchRev, switchRev)
+      const ends = switchRev === null ? TURNED_OFF : closed
+      if (ends) await end(tx, accountId, one, ends)
+      else open.push({ ...one, switchRev })
     }
-    await tx.query('update factory_presses set switch_rev = $3 where account_id = $1 and id = $2', [accountId, open.id, now])
-    return now
+    const checked = Math.min(...open.map(one => one.switchRev ?? Infinity))
+    if (open.length) await tx.query('update factory_presses set switch_rev = $3 where account_id = $1 and id = any($2)', [accountId, open.map(one => one.id), checked])
+    return open
   })
 
   const lookedAt = new Map<string, number>()
@@ -197,15 +203,10 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
 
   const look = async (accountId: AccountId, timed = false): Promise<void> => {
     const { rows } = await db.query<OpenPress>('select id, waiting, switch_rev::float8 as "switchRev" from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
-    const on = rows.length ? await switchedOnAt(records, accountId) : null
-    for (const row of rows) {
-      if (platform.shutdown.aborted) return
-      const switchRev = on !== null && row.switchRev === on && platform.config.factoryBuilders.has(accountId) ? on : await stillOpen(accountId, row).catch((error: unknown) => {
-        log.warn('factory.switch_failed', { accountId, press: row.id, error })
-        return null
-      })
-      if (switchRev === null) continue
-      const open = { ...row, switchRev }
+    if (!rows.length || platform.shutdown.aborted) return
+    const on = await switchedOnAt(records, accountId)
+    const known = on !== null && platform.config.factoryBuilders.has(accountId) && rows.every(row => row.switchRev === on)
+    for (const open of known ? rows : await stillOpen(accountId, rows)) {
       const due = timed ? open.waiting.filter(one => !rests(lineKey(open.id, one.order))) : open.waiting
       for (const one of due) {
         if (platform.shutdown.aborted) return
@@ -232,7 +233,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
       const { rows } = await db.query<{ account_id: AccountId; id: string }>('select account_id, id from factory_presses where ended_at is null order by account_id')
       const open = new Set(rows.map(one => one.id))
       for (const key of lookedAt.keys()) if (!open.has(key.slice(0, key.indexOf(':')))) lookedAt.delete(key)
-      for (const accountId of new Set(rows.map(one => one.account_id))) await look(accountId, true)
+      for (const accountId of new Set(rows.map(one => one.account_id))) await look(accountId, true).catch((error: unknown) => log.warn('factory.look_failed', { accountId, error }))
     } catch (error) {
       log.warn('factory.look_failed', { error })
     } finally {
