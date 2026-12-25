@@ -49,7 +49,16 @@ test('an odd report of a place costs only the places, and an empty one is none',
   assert.deepEqual(readableNetwork({ ...FACTS, addresses: [{ ...AT, name: 'attic' }] }), { ...FACTS, addresses: [AT] })
 })
 
-const SWITCHES = { on: { ownSources: true, router: true }, 'OWN_SOURCES off': { ownSources: false, router: true }, 'ROUTER off': { ownSources: true, router: false } }
+const SWITCHES = {
+  on: { mode: 'on', listed: false, router: true, inUse: true },
+  'on the list': { mode: 'list', listed: true, router: true, inUse: true },
+  'not on the list': { mode: 'list', listed: false, router: true, inUse: false },
+  'OWN_SOURCES off': { mode: 'off', listed: true, router: true, inUse: false },
+  'ROUTER off': { mode: 'on', listed: false, router: false, inUse: false },
+  'on the list, ROUTER off': { mode: 'list', listed: true, router: false, inUse: false },
+} as const
+type Switch = keyof typeof SWITCHES
+const SWITCHED = Object.keys(SWITCHES) as Switch[]
 
 async function setup(t: TestContext) {
   const opened: { records?: WorkspaceHandle } = {}
@@ -82,7 +91,11 @@ async function setup(t: TestContext) {
   const read = async (headers = person.headers) => ((await (await call('GET', `/machines/${laptop.machineId}/addresses`, headers)).json()) as AddressStates).addresses
   const press = async (source: string, headers = person.headers) => (await call('POST', `/machines/${laptop.machineId}/sources/${source}/check`, headers)).status
   const tell = async (check: string, result: string, on = laptop) => (await call('POST', '/runner/checks', on.headers, { check, result })).status
-  const opens = (open: keyof typeof SWITCHES) => Object.assign(platform.config, SWITCHES[open])
+  const other = await testSignIn(app, platform)
+  const opens = (open: Switch) => {
+    const { mode, listed, router } = SWITCHES[open]
+    Object.assign(platform.config, { router, ownSourcesFor: { mode, accounts: new Set([listed ? person.accountId : other.accountId]) } })
+  }
   const facts = async () => (await platform.db.query<{ facts: unknown }>('select facts from machines_networks')).rows.map(row => row.facts)
   const results = async () => (await platform.db.query<{ result: string | null }>('select result from machines_address_checks')).rows.map(row => row.result)
   return { app, platform, records, person, laptop, pair, poll, read, press, tell, opens, facts, results }
@@ -199,8 +212,8 @@ test('the earlier versions of an address that stay after its computer is removed
   for (const data of kept) assert.deepEqual(Object.keys(data).toSorted(), ['agent', 'host', 'kind', 'machine', 'model', 'name', 'source', 'state'])
 })
 
-for (const open of ['on', 'OWN_SOURCES off', 'ROUTER off'] as const) {
-  const inUse = open === 'on'
+for (const open of SWITCHED) {
+  const { inUse } = SWITCHES[open]
 
   test(`${open}: the place of an address is ${inUse ? 'stored' : 'not stored, and one stored earlier goes with the next report'}`, async t => {
     const s = await setup(t)
@@ -208,6 +221,7 @@ for (const open of ['on', 'OWN_SOURCES off', 'ROUTER off'] as const) {
     s.opens(open)
     await s.poll()
     assert.deepEqual(await s.facts(), kept)
+    assert.equal((await s.platform.db.query('select 1 from machines_sources')).rowCount, inUse ? 1 : 0)
     s.opens('on')
     await s.poll()
     assert.deepEqual(await s.facts(), [{ ...FACTS, addresses: [AT] }])

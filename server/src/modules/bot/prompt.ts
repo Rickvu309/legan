@@ -69,7 +69,7 @@ const REPLIES = 'A message that is a reply is about the work that the message it
 
 export const factLine = (fact: string): string => `- ${fact.split('\n').map(line => line.trim()).filter(Boolean).join('\n  ')}`
 
-export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
+export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: string; shown: RepliedTo[] } {
   const when = (at: Date) => clockTime(at, context.at, context.zone)
   const own = (said: Own, most: number) => `Person, ${when(said.at)}, message ${said.id}:\n${indent(fit(said.text, most))}`
   const shown = (past: Past, most: number): string => {
@@ -118,7 +118,7 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
   const found = newestThatFit(context.found.map(past => shown(past, CAPS.found / 4)), CAPS.found)
   const now = context.now && nowWithin(context.now.needs, CAPS.now - SMALLEST_MESSAGE)
   const older = context.answering.length - answered.length
-  return [
+  const prompt = [
     rulesOf(context.questionPrefix, context.mayRead),
     context.now ? `Now, as of ${when(context.now.at)}:\n${mark('the person’s work', now || 'Nothing is working, and nothing waits for the person.')}` : 'Now: Legan can’t read the person’s work at the moment.',
     context.facts.length && `What the person asked you to remember, in their own words. It is saved already. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
@@ -127,4 +127,5 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
     open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
     `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}${firstReplies.size ? ` ${REPLIES}` : ''}${noYesHere ? ` ${NO_YES}` : ''}\n${answering.join('\n')}`,
   ].filter(Boolean).join('\n\n')
+  return { prompt, shown: [...context.recent.slice(context.recent.length - recent.length), ...firstReplies.keys()] }
 }

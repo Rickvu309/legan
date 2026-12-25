@@ -30,10 +30,11 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   withEnv(t, { CLAUDE_CONFIG_DIR: join(dir, 'own-settings') })
   t.after(async () => {
     await Promise.all(runners.map(r => r.close()))
-    await backend.close()
-    await codexEnded(commands.codex)
-    giveBack(t)
-    await rm(dir, REMOVE)
+    try { await backend.close() } finally {
+      await codexEnded(commands.codex)
+      giveBack(t)
+      await rm(dir, REMOVE)
+    }
   })
   const config = await pair(backend, home)
   return {

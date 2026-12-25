@@ -16,6 +16,7 @@ import { SpecMark } from '../kit/marks.tsx'
 import { RecordNotFound, RefRow, Section } from '../kit/RecordPage.tsx'
 import { stageIs } from '../kit/stages.ts'
 import { recordSaved, useEdits, useEvery, useRecords, type Edits } from '../kit/useEdits.ts'
+import { NamedFiles } from './NamedFiles.tsx'
 import { useApprove } from './approve.ts'
 import { eventsOf } from './events.ts'
 import { openRevisions } from './Revisions.tsx'
@@ -84,6 +85,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
         </PropertySection>
       )}
       after={<>
+        {(project?.repository || blueprint.read) && <NamedFiles body={blueprint.body} read={blueprint.read}>{(list, count) => <Section title="Files it names" count={count}>{list}</Section>}</NamedFiles>}
         <Requirements blueprint={blueprint} edits={edits} linked={state.linked} all={requirements} />
         <span className="sr-only" role="status">{approving ? `Approving ${key}` : ''}</span>
       </>} />

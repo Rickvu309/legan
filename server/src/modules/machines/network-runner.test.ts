@@ -30,7 +30,7 @@ test('two real runners and the real server give the right reason for sharing off
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, machines, probe], { loopbackProxies: true, ownSources: true, hub: { mode: 'on' } })
+  const { app, platform } = await testApp([identity, workspace, machines, probe], { loopbackProxies: true, hub: { mode: 'on' } })
   setPollHold(platform, 300)
   const polls: { named: string[]; given: string[] }[] = []
   const named = () => polls.filter(poll => poll.named.length)

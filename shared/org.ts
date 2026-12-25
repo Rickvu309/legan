@@ -162,6 +162,7 @@ export type Project = {
   counts?: ProjectCounts
   activity?: ActivityNote[]
   files?: ProjectFile[]
+  repository?: string | null
   starred?: boolean
   unsubscribed?: boolean
   reminder?: ProjectReminder | null

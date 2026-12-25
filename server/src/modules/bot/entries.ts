@@ -9,13 +9,13 @@ export type Origin = 'own' | 'outside' | 'legan'
 
 export type EntryFile = { name: string; fileId?: string }
 
-export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; given?: string[] }
+export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[]; undo?: true }
 
 export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 
-export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[]; given?: string[] }
+export type Asked = { answers: Choice[] | null; card?: { id: string; version: number }; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[] }
 
 type Said =
   | { kind: 'message'; text: string | null; content: Words }
@@ -68,6 +68,8 @@ export const UNKNOWN_PLACE = 'That place in the conversation is not known.'
 
 const CURSOR = /^(\d{1,15})-(\d{1,18})$/
 
+const shownIn = ({ behind: _behind, given: _given, ...content }: Record<string, unknown>): Record<string, unknown> => content
+
 export const entryOf = (row: EntryRow): Entry => ({
   id: row.id,
   seq: Number(row.seq),
@@ -78,7 +80,7 @@ export const entryOf = (row: EntryRow): Entry => ({
   channel: row.channel,
   itemId: row.item_id,
   text: row.text,
-  content: row.content,
+  content: shownIn(row.content),
   reason: row.reason,
   heldBack: row.held_back,
   belongsTo: row.belongs_to,
@@ -238,7 +240,7 @@ export async function isOpen(db: Queryable, accountId: AccountId, keys: readonly
   return rowCount > 0
 }
 
-export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void> {
+export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void> {
   await tx.query('update bot_entries set item_id = $3 where account_id = $1 and key = any($2)', [accountId, keys, itemId])
 }
 

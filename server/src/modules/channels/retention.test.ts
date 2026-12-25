@@ -75,6 +75,7 @@ test('a mail and its reply keep their text on day 30 and lose it on day 31, and 
   const run = await s.runs.latestForIssue(accountId, 'ISS-1')
   const deleted = await sweep(s)
   assert.deepEqual([deleted.inbound, deleted.sends, deleted.files], [1, 1, 1])
+  await s.platform.outbox.drain()
   const [row] = await inbound(s)
   assert.deepEqual([row?.status, row?.work_item_id, row?.payload, row?.raw_file_key], ['processed', 'ISS-1', {}, null])
   assert.ok(row?.text_deleted_at)
@@ -106,6 +107,7 @@ test('a held mail keeps its text on day 7 and loses it on day 8, and the same ma
   s.platform.clock.advance(DAY)
   const deleted = await sweep(s)
   assert.deepEqual([deleted.inbound, deleted.files], [1, 1])
+  await s.platform.outbox.drain()
   const [row] = await inbound(s)
   assert.deepEqual([row?.status, row?.payload, row?.raw_file_key], ['held', {}, null])
 
@@ -148,6 +150,7 @@ test('a raw file that two rows share goes with the last of them', async t => {
   assert.equal(rawFiles(s).length, 1)
   s.platform.clock.advance(3 * DAY)
   assert.deepEqual(await sweep(s), { ...NOTHING, inbound: 1, files: 1 })
+  await s.platform.outbox.drain()
   assert.deepEqual(rawFiles(s), [])
 })
 

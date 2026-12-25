@@ -6,9 +6,10 @@ import type { BotEntry } from '../../../../shared/index.ts'
 import { HttpError } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { deleteOldText } from './retention.ts'
+import { RAW_FILE_TOPIC, RAW_MAIL_FOLDER } from './store.ts'
 import { an, buttonsOn, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { inThisOrder } from './testing/holding.ts'
-import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
+import { fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const WORD = 'Quokkazar'
 const OTHER = 'Pangolinia'
@@ -91,7 +92,8 @@ async function deleting(t: TestContext) {
     await settle()
   }
   const sends = async () => (await db.query<{ n: number }>("select count(*)::int as n from channels_sends where payload <> '{}'")).rows[0]?.n
-  return { s, db, clock, accountId, headers, computer, call, history, settle, telegram, page, claimed, tool, report, answer, holding, next, planted, find, remove, sends }
+  const mails = () => readdirSync(join(config.filesDir, RAW_MAIL_FOLDER))
+  return { s, db, clock, mails, accountId, headers, computer, call, history, settle, telegram, page, claimed, tool, report, answer, holding, next, planted, find, remove, sends }
 }
 
 for (const where of ['page', 'telegram'] as const) {
@@ -552,6 +554,45 @@ test('a mail leaves its words only in the item, and its subject with the item’
   await c.remove((await c.find(OTHER)).id)
   assert.deepEqual((await c.holding(WORD)).filter(name => OURS.test(name) || name === 'a stored file'), [])
   assert.deepEqual((await c.holding(OTHER)).filter(name => OURS.test(name)), ['channels_threads'])
+})
+
+test('a mail that arrives after the look keeps its file when the day is refused, and still becomes work with its attachment', async t => {
+  const c = await deleting(t)
+  await c.telegram({ text: `${WORD} is my code word` })
+  const day = c.clock.now().toISOString().slice(0, 10)
+  const { seen } = (await (await c.call('GET', `/bot/days/${day}?zone=UTC`)).json()) as { seen: string }
+  assert.equal((await sendEmail(c.s, fixture('1-new-request.eml'))).status, 202)
+  const refused = await c.call('DELETE', `/bot/days/${day}?${new URLSearchParams({ zone: 'UTC', seen })}`)
+  assert.equal(refused.status, 409)
+  assert.equal(c.mails().length, 1)
+  await c.settle()
+  const run = await c.claimed(false)
+  assert.equal(run.inputs.filter(input => input.path.endsWith('.docx')).length, 1)
+})
+
+test('the file of a mail goes only once its deletion is final, and is tried again until it is gone', async t => {
+  const c = await deleting(t)
+  assert.equal((await sendEmail(c.s, fixture('1-new-request.eml'))).status, 202)
+  await c.settle()
+  const { id } = await c.find('.docx')
+  await c.db.query("create function refuse() returns trigger language plpgsql as $$ begin raise exception 'cut off'; end $$")
+  await c.db.query('create constraint trigger refuse after update on channels_inbound deferrable initially deferred for each row execute function refuse()')
+  assert.equal((await c.call('DELETE', `/bot/entries/${id}`)).status, 500)
+  await c.settle()
+  assert.equal(c.mails().length, 1)
+  assert.equal((await c.s.platform.outbox.waiting([RAW_FILE_TOPIC])).length, 0)
+  await c.db.query('drop trigger refuse on channels_inbound')
+
+  const { files } = c.s.platform
+  const { remove } = files
+  t.after(() => Object.assign(files, { remove }))
+  Object.assign(files, { remove: async () => { throw new Error('the disk is away') } })
+  await c.remove(id)
+  assert.equal(c.mails().length, 1)
+  Object.assign(files, { remove })
+  c.clock.advance(60_000)
+  await c.settle()
+  assert.deepEqual(c.mails(), [])
 })
 
 test('deleting the whole conversation leaves the words of no message and no answer', async t => {
