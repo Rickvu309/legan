@@ -285,6 +285,7 @@ const noTool = () => new HttpError(422, 'tool_unknown', 'Legan can’t start thi
 const superseded = () => new HttpError(409, 'run_superseded', 'A newer run has started here since. Answer or run that one instead.')
 const movedOn = () => new HttpError(409, 'work_moved_on', 'This work has moved on since, so it was not started again.')
 const arrivedBefore = () => new HttpError(409, 'start_arrived', 'Legan already has this message. This chat shows it in a moment.')
+const notWaiting = () => new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
 const busy = () => new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
 export const alreadyStarted = (): HttpError => new HttpError(409, 'already_started', 'This has already started, so it stays with its account.')
 const notMoved = ({ state }: Pick<RunRow, 'state'>): HttpError => {
@@ -1720,7 +1721,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const latest = await latestOf(tx, accountId, input.sessionId, input.unlessMoved)
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
-      if ((input.previous && latest?.id !== input.previous) || (input.answer && latest?.state !== 'waiting_input')) throw superseded()
+      if (input.previous && latest?.id !== input.previous) throw superseded()
+      if (input.previous && input.ask && latest?.state !== 'waiting_input') throw notWaiting()
       if (input.unlessMoved && latest) await stillToDo(tx, latest)
       if (latest && LIVE.includes(latest.state)) throw busy()
       if (latest?.id !== earlier.at(-1)?.id) return null
@@ -1815,7 +1817,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const latest = await latestOf(tx, accountId, input.sessionId, true)
     if (latest && LIVE.includes(latest.state)) throw busy()
-    if (answers && (latest?.id !== answers || latest.state !== 'waiting_input')) throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
+    if (answers && (latest?.id !== answers || latest.state !== 'waiting_input')) throw notWaiting()
     if (latest?.state === 'lost') {
       await tx.query(`update runs_runs set lease_hash = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
       await rules.grants?.end(tx, latest.id)
