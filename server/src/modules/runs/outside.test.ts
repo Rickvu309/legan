@@ -547,6 +547,41 @@ test('the part of a request that was passed on stays in a block on a second try 
   assert.match(later.prompt, /\n\nNow in Vietnamese$/)
 })
 
+test('a request with text from someone else runs under the rules for such text, and so do its second try and what goes on after it', async () => {
+  const { s, accountId, run, finish, claimOne } = await begin()
+  const message = 'Shorten this\n\ntheir words'
+  const { started, spec } = await run({ sessionId: 'ses-1', message, quoted: [[14, message.length]] })
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+  assert.equal(blocksOf(spec.prompt).at(-1), 'their words')
+  await finish(spec)
+  await s.runs.rerun(accountId, started.id)
+  const second = await claimOne()
+  assert.deepEqual([second.mode, second.web, blocksOf(second.prompt).at(-1)], ['outside', false, 'their words'])
+  await finish(second)
+  await s.start(accountId, { sessionId: 'ses-1', message: 'Now in Vietnamese' })
+  const later = await claimOne()
+  assert.deepEqual([later.mode, later.web], ['outside', false])
+  await finish(later)
+  const { spec: plain } = await run({ message: 'Shorten this', quoted: [] })
+  assert.deepEqual([plain.mode, plain.web], ['work', true])
+  await finish(plain)
+  const drafting = await s.start(accountId, { message, quoted: [[14, message.length]], factory: { record: null } })
+  assert.deepEqual([drafting.mode, drafting.web], ['work', false])
+})
+
+test('while the rules are off, a request with text from someone else is handed out as before', async () => {
+  outsideRules.on = false
+  try {
+    const { run } = await begin()
+    const message = 'Shorten this\n\ntheir words'
+    const { spec } = await run({ message, quoted: [[14, message.length]] })
+    assert.match(spec.prompt, /Shorten this\n\ntheir words$/)
+    assert.doesNotMatch(spec.prompt, /TEXT_FROM_OUTSIDE|cannot use the web/)
+  } finally {
+    outsideRules.on = true
+  }
+})
+
 test('a file the person attaches later does not end their yes to the web', async () => {
   const { s, accountId, issue, file, allow, run, finish } = await begin()
   await issue('MKT-1', { outside: true })

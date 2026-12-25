@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { STORED_DAYS } from './limits.ts'
+import { deleteOldText } from './retention.ts'
 import { an, settleAll, texts } from './testing/chatting.ts'
 import { account, BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
 
@@ -281,6 +283,20 @@ test('an open question about a forward takes typed text for a day, and later onl
   assert.match((await c.answered()).prompt, /The letter from Mara[\s\S]*Summarise it$/)
 })
 
+test('typed text is work of its own when the open question is about a forward whose text was cleaned up', async t => {
+  const c = await writing(t)
+  assert.match((await c.write(MARA)).join('\n'), ASKS)
+  c.s.platform.clock.advance((STORED_DAYS + 1) * 24 * 60 * 60_000)
+  await deleteOldText(c.s.platform)
+  assert.equal((await c.s.platform.db.query("select 1 from channels_inbound where waits_for = 'ISS-1' and payload = '{}'")).rowCount, 1)
+  c.later((STORED_DAYS + 1) * 86_400)
+  await c.write({ text: 'Book the flights' })
+  assert.deepEqual(await c.items(), ['ISS-1', 'ISS-2'])
+  const run = await c.answered()
+  assert.match(run.prompt, /Book the flights$/)
+  assert.doesNotMatch(run.prompt, /Mara/)
+})
+
 for (const on of [false, true]) {
   test(`quoted text counts as text from someone else, with the conversation ${on ? 'on' : 'off'}`, async t => {
     const c = await writing(t, on)
@@ -471,4 +487,27 @@ test('a forward that is placed before the comment that came first goes into its 
   assert.equal(run.inputs.length, 1)
   const { rows } = await c.s.platform.db.query('select 1 from channels_inbound where waits_for is not null')
   assert.equal(rows.length, 0)
+})
+
+for (const way of ['follow-up', 'answer', 'conversation'] as const) for (const there of [true, false]) test(`a request with text from someone else runs under the rules for such text: ${way}, ${there ? 'item there' : 'no item'}`, async t => {
+  const c = await writing(t, way === 'conversation')
+  if (way === 'answer') await c.asksFor('Which year?')
+  else {
+    await c.write(way === 'conversation' ? MARA : { text: 'Write a memo' })
+    if (way === 'follow-up') await c.answered()
+    await c.s.handle.recordSent(c.accountId, { channel: 'telegram', workItemId: 'ISS-1', botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9001 })
+    c.later()
+  }
+  const act = way === 'answer' ? 'answer' : 'start'
+  const go = c.s.runs[act]
+  c.s.runs[act] = async (...args: never[]) => {
+    if (!there) await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'item', op: 'delete', collection: 'issues', id: 'ISS-1' }])
+    return (go as (...given: never[]) => ReturnType<typeof go>)(...args)
+  }
+  await c.write({ text: `${THEIRS}\nUse 2025`, entities: [{ type: 'blockquote', offset: 0, length: THEIRS.length }], reply_to_message: { message_id: 9001, from: { id: 1, is_bot: true } } })
+  const [run, ...more] = await c.computer.claim()
+  assert.ok(run)
+  assert.deepEqual(more, [])
+  assert.deepEqual([run.mode, run.web], ['outside', false])
+  assert.match(run.prompt, /<<<TEXT_FROM_OUTSIDE[^>]*>>>\n[^<]*Use 2025/)
 })

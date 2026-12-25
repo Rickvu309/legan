@@ -1,14 +1,16 @@
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { appsIn, answerOf, hostOf, isNeeded, isSettled, isUsed, keptProblem, moveLine, placesOf, readMove, readPlace, readSaves, redirectProblem, refusedLine } from './ops/release/address.mjs'
+import { appsIn, answerOf, asSwitched, hostOf, isNeeded, isNextSettled, isSettled, isUsed, keptProblem, moveLine, nextLine, placesOf, readMove, readNext, readPlace, readSaves, redirectProblem, refusedLine } from './ops/release/address.mjs'
 import { answerWithin, ask } from './ops/release/platform.mjs'
 import { readList } from './products.mjs'
 
 const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--app <product key>=<address>[,<earlier address>...]]... [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
 const PROBE_ORIGIN = 'https://smoke.invalid'
 
-export async function smoke({ site, origin = site, apps = [], move = null, needAt = null, backend, version, siteVersion, timeout = answerWithin.ms }) {
+export async function smoke({ site, origin = site, apps: listed = [], move = null, needAt = null, backend, version, siteVersion, timeout = answerWithin.ms }) {
   const results = []
+  const next = await readNext(listed, { timeout })
+  const apps = asSwitched(listed, next)
   const check = async (name, run) => {
     try {
       results.push({ name, ok: true, detail: await run() })
@@ -77,6 +79,12 @@ export async function smoke({ site, origin = site, apps = [], move = null, needA
   })
   await check('site saves', () => saves(site, origin))
   await check('site redirects', () => stays(site))
+  if (next.state !== 'none') {
+    await check('next address', async () => {
+      if (!isNextSettled(next.state)) throw new Error(nextLine(next))
+      return nextLine(next)
+    })
+  }
   if (apps.length) {
     const found = await readMove(site, apps, { timeout })
     const { state } = found
@@ -95,7 +103,7 @@ export async function smoke({ site, origin = site, apps = [], move = null, needA
     await check('kept page', async () => {
       const used = isUsed(state)
       const all = [site, ...places.map(place => place.address)]
-      for (const base of state === 'split' ? all : [site, apps[0].address]) {
+      for (const base of state === 'split' ? all.filter(one => next.state === 'back' || one !== apps[0].next) : [site, apps[0].address]) {
         const res = await ask(base, '/kept', { timeout })
         const problem = used ? keptProblem(res, all.filter(one => one !== base)) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
         if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
@@ -125,7 +133,7 @@ function appsNamed(named, list) {
     const [key, ...rest] = text.split('=')
     const app = known.find(one => one.key === key)
     const addresses = rest.join('=').split(',')
-    return app && addresses.every(address => URL.canParse(address)) ? { ...app, address: new URL(addresses[0]).origin, old: addresses.slice(1).map(address => new URL(address).origin) } : null
+    return app && addresses.every(address => URL.canParse(address)) ? { ...app, next: undefined, address: new URL(addresses[0]).origin, old: addresses.slice(1).map(address => new URL(address).origin) } : null
   })
   return apps.every(Boolean) && apps.filter(app => app.main).length === 1 ? apps.sort((a, b) => b.main - a.main) : null
 }
