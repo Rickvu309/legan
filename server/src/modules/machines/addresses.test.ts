@@ -8,6 +8,7 @@ import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { checkOf, placeText, type CheckResult } from './addresses.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type RunnerCommand } from './index.ts'
 import { readableNetwork } from './network.ts'
+import { CHECK, REVOKED_CHANNEL } from './store.ts'
 
 const NOW = new Date('2026-12-25T12:00:00.000Z')
 const HOST = 'attic.kestrel-net.ts.net:8000'
@@ -48,7 +49,9 @@ test('an odd report of a place costs only the places, and an empty one is none',
   assert.deepEqual(readableNetwork({ ...FACTS, addresses: [{ ...AT, name: 'attic' }] }), { ...FACTS, addresses: [AT] })
 })
 
-async function setup(t: TestContext, { ownSources = true } = {}) {
+const SWITCHES = { on: { ownSources: true, router: true }, 'OWN_SOURCES off': { ownSources: false, router: true }, 'ROUTER off': { ownSources: true, router: false } }
+
+async function setup(t: TestContext) {
   const opened: { records?: WorkspaceHandle } = {}
   const probe: Module = {
     name: 'probe',
@@ -58,7 +61,7 @@ async function setup(t: TestContext, { ownSources = true } = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, machines, probe], { ownSources })
+  const { app, platform } = await testApp([identity, workspace, machines, probe])
   t.after(() => platform.close())
   const { records } = opened
   assert.ok(records)
@@ -71,15 +74,18 @@ async function setup(t: TestContext, { ownSources = true } = {}) {
     return { machineId, headers: { authorization: `Bearer ${token}` } }
   }
   const laptop = await pair('Laptop')
-  const poll = async (on = laptop, { sources = [SOURCE] as unknown[], addresses = [AT] as unknown[] | null, checking = [] as string[] } = {}) => {
-    const res = await call('POST', '/runner/poll', on.headers, { agents: [], running: [], version: LATEST_RUNNER_VERSION, sources, checking, ...(addresses && { network: { ...FACTS, addresses } }) })
+  const poll = async (on = laptop, { sources = [SOURCE] as unknown[] | null, addresses = [AT] as unknown[] | null, checking = [] as string[] } = {}) => {
+    const res = await call('POST', '/runner/poll', on.headers, { agents: [], running: [], version: LATEST_RUNNER_VERSION, checking, ...(sources && { sources }), ...(addresses && { network: { ...FACTS, addresses } }) })
     assert.equal(res.status, 200)
     return ((await res.json()) as { commands: RunnerCommand[] }).commands
   }
   const read = async (headers = person.headers) => ((await (await call('GET', `/machines/${laptop.machineId}/addresses`, headers)).json()) as AddressStates).addresses
   const press = async (source: string, headers = person.headers) => (await call('POST', `/machines/${laptop.machineId}/sources/${source}/check`, headers)).status
   const tell = async (check: string, result: string, on = laptop) => (await call('POST', '/runner/checks', on.headers, { check, result })).status
-  return { app, platform, records, person, laptop, pair, poll, read, press, tell }
+  const opens = (open: keyof typeof SWITCHES) => Object.assign(platform.config, SWITCHES[open])
+  const facts = async () => (await platform.db.query<{ facts: unknown }>('select facts from machines_networks')).rows.map(row => row.facts)
+  const results = async () => (await platform.db.query<{ result: string | null }>('select result from machines_address_checks')).rows.map(row => row.result)
+  return { app, platform, records, person, laptop, pair, poll, read, press, tell, opens, facts, results }
 }
 
 test('a check goes to the computer only after the press, once, and names no address', async t => {
@@ -193,13 +199,57 @@ test('the earlier versions of an address that stay after its computer is removed
   for (const data of kept) assert.deepEqual(Object.keys(data).toSorted(), ['agent', 'host', 'kind', 'machine', 'model', 'name', 'source', 'state'])
 })
 
-test('while AI addresses are off, no place of one is stored', async t => {
-  const s = await setup(t, { ownSources: false })
-  await s.poll()
-  const { rows } = await s.platform.db.query<{ facts: unknown }>('select facts from machines_networks')
-  assert.deepEqual(rows, [{ facts: FACTS }])
-  assert.deepEqual(await s.read(), [])
-})
+for (const open of ['on', 'OWN_SOURCES off', 'ROUTER off'] as const) {
+  const inUse = open === 'on'
+
+  test(`${open}: the place of an address is ${inUse ? 'stored' : 'not stored, and one stored earlier goes with the next report'}`, async t => {
+    const s = await setup(t)
+    const kept = [inUse ? { ...FACTS, addresses: [AT] } : FACTS]
+    s.opens(open)
+    await s.poll()
+    assert.deepEqual(await s.facts(), kept)
+    s.opens('on')
+    await s.poll()
+    assert.deepEqual(await s.facts(), [{ ...FACTS, addresses: [AT] }])
+    s.opens(open)
+    await s.poll()
+    assert.deepEqual(await s.facts(), kept)
+  })
+
+  test(`${open}: the page ${inUse ? 'shows an address and its last check, and may ask for another' : 'shows nothing of an address stored earlier, and a press starts no check'}`, async t => {
+    const s = await setup(t)
+    await s.poll()
+    const source = (await s.read())[0]?.source ?? ''
+    await s.press(source)
+    const [ask] = await s.poll()
+    assert.ok(ask?.type === 'check')
+    await s.tell(ask.check, 'answers')
+    const before = await s.read()
+    assert.equal(before[0]?.check?.state, 'answers')
+    s.opens(open)
+    assert.deepEqual(await s.read(), inUse ? before : [])
+    assert.equal(await s.press(source), inUse ? 202 : 404)
+    assert.deepEqual(await s.results(), [inUse ? null : 'answers'])
+  })
+
+  test(`${open}: a check that waits ${inUse ? 'goes to the computer, and its answer is stored' : 'stays here, and an answer that comes is not stored'}`, async t => {
+    const s = await setup(t)
+    await s.poll()
+    await s.press((await s.read())[0]?.source ?? '')
+    const [ask] = await s.poll()
+    assert.ok(ask?.type === 'check')
+    s.opens(open)
+    const given = inUse ? [ask] : []
+    assert.deepEqual(await s.poll(), given)
+    setPollHold(s.platform, 20_000)
+    const held = s.poll(s.laptop, { sources: null })
+    const news = setInterval(() => void s.platform.db.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, `${CHECK}${s.laptop.machineId}`]), 50)
+    const late = await held.finally(() => clearInterval(news))
+    assert.deepEqual(late, given)
+    assert.equal(await s.tell(ask.check, 'answers'), 204)
+    assert.deepEqual(await s.results(), [inUse ? 'answers' : null])
+  })
+}
 
 test('a check that waits goes out with the first poll of a computer that has just started', async t => {
   const s = await setup(t)

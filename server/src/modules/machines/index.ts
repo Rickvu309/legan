@@ -141,8 +141,8 @@ export const machines: Module<MachinesHandle> = {
     const permits = createGrants(context, signIns.now)
     const hubs = createHubs(context)
     const hubPlaces = createHubPlaces(hubs.open)
-    const addressing = createAddressing(context)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, createNetworks(context, hubs.open), addressing.part]
+    const addressing = createAddressing(context, ownSources.inUse)
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, createNetworks(context, hubs.open, ownSources.inUse), addressing.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -250,11 +250,11 @@ export const machines: Module<MachinesHandle> = {
       const nudge = new AbortController()
       const nudges = nudged.get(machineId) ?? new Set()
       nudged.set(machineId, nudges.add(nudge))
-      const asks = () => addressing.asks(machineId, body.checking).catch((error: unknown) => {
+      const asks = () => addressing.asks({ machineId, accountId }, body.checking).catch((error: unknown) => {
         platform.log.warn('machines.asks_failed', { machineId, error })
         return []
       })
-      if (platform.config.ownSources && body.sources?.length && (await asks()).length) nudge.abort()
+      if (body.sources?.length && (await asks()).length) nudge.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
       const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal])
       const wait = async (): Promise<RunnerCommand[]> => {

@@ -379,6 +379,20 @@ export const AddressOfALocalModel: Story = withAddress('A local model says once 
   await stacked(canvasElement)
 }, LOCAL)
 
+export const AddressNoLongerInUse: Story = withAddress('A page left open drops the lines of an address that Legan no longer uses', checked(ANSWERS, 'answers'), async ({ canvasElement }) => {
+  const row = rowOf(canvasElement, /^Attic model/)
+  await expect(await row.findByText(MINE)).toBeVisible()
+  pressed.mockImplementation(async () => {
+    answers = []
+    throw new Error('404')
+  })
+  await userEvent.click(row.getByRole('button', { name: 'Check address of Attic model' }))
+  await waitFor(() => expect(row.queryByRole('button', { name: /^Check address/ })).toBeNull())
+  await expect(row.queryByText(MINE)).toBeNull()
+  await expect(row.queryByText(ANSWERS, { exact: false })).toBeNull()
+  await stacked(canvasElement)
+})
+
 export const AddressChecked: Story = withAddress('An address is checked only after the press', placed(MINE), async ({ canvasElement }) => {
   const row = rowOf(canvasElement, /^Attic model/)
   const button = await row.findByRole('button', { name: 'Check address of Attic model' })
