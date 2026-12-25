@@ -24,6 +24,24 @@ interface RefusalBody {
   error?: { code?: string; message?: string; suggestion?: string | null }
 }
 
+const BEHIND = 'legan.may-be-left'
+
+function behind() {
+  try {
+    sessionStorage.setItem(BEHIND, 'yes')
+  } catch {}
+}
+
+function wasBehind(): boolean {
+  try {
+    const said = sessionStorage.getItem(BEHIND) !== null
+    sessionStorage.removeItem(BEHIND)
+    return said
+  } catch {
+    return false
+  }
+}
+
 interface AuthApiOptions {
   fetch?: AuthFetch
   base?: string
@@ -38,8 +56,8 @@ async function finishLogout(): Promise<void> {
 }
 
 export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api' }: AuthApiOptions = {}) {
-  async function call(method: string, path: string, body?: unknown): Promise<AuthAnswer> {
-    const init: AuthRequest = { method, headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' }
+  async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<AuthAnswer> {
+    const init: AuthRequest = { method, headers: { accept: 'application/json', ...headers }, credentials: 'same-origin', cache: 'no-store' }
     if (body !== undefined) {
       init.headers['content-type'] = 'application/json'
       init.body = JSON.stringify(body)
@@ -67,6 +85,9 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     verify: (proof: { token: string } | { email: string; code: string }) => call('POST', '/auth/verify', proof),
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
     factory: () => call('GET', '/factory'),
+    signOut: (account: string) => call('POST', '/auth/sign-out', {}, { 'x-legan-account': account }),
+    behind,
+    wasBehind,
     leaving: async (options: Parameters<typeof import('./leaveHub.ts').leaveHub>[0]) => (await import('./leaveHub.ts')).leaveHub(options),
   }
 }

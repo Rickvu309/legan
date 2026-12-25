@@ -67,11 +67,11 @@ function Head({ title, lead, focus }: { title: ReactNode; lead?: ReactNode; focu
   )
 }
 
-export function EmailStep({ email = '', error = '', busy = false, focus = 0, onEmailChange, onSubmit, extra }: EmailProps) {
+export function EmailStep({ email = '', notice = '', error = '', busy = false, focus = 0, onEmailChange, onSubmit, extra }: EmailProps) {
   const ref = useFocus(focus)
   return (
     <>
-      <Head title={COPY.emailTitle} />
+      <Head title={COPY.emailTitle} lead={notice} />
       <Stack as="form" gap={3} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field error={error} description={COPY.emailHint}>
           <Input size="lg" ref={ref} id="email" name="email" type="email" autoComplete="email" inputMode="email"

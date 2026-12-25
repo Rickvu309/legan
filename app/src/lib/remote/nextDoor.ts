@@ -19,6 +19,7 @@ export type NextDoorOptions = {
   session(): Promise<'over' | 'alive' | 'unknown'>
   named(stored: Pick<AppState, 'composerDrafts'>): Unsaved[]
   took(place: string, text: string): Promise<boolean>
+  read?: (parts: readonly string[], value: unknown) => Unsaved[] | null
   old?: boolean
   open?: typeof openKept
   pause?: (ms: number) => Promise<unknown>
@@ -75,7 +76,7 @@ function locksThere(ask: Asks) {
   return { locks, hear: (type: unknown, lock: unknown) => asked.get(String(lock))?.[type === 'locked' ? 'granted' : 'lost']() }
 }
 
-export function nextDoor({ app, here, origin, account, tab, session, named, took, old = false, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
+export function nextDoor({ app, here, origin, account, tab, session, named, took, read = (parts, value) => itemsOf(named, parts, value), old = false, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
   const channel: TabChannel = { postMessage: message => void ask({ type: 'tell', message }).catch(() => {}), onmessage: null, close() {} }
   let frame: ReturnType<typeof openKept> | null = null
   const kept = () => (frame ??= open(origin, { say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) }))
@@ -86,6 +87,9 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
   const listeners = new Set<() => void>()
   let there = false
   let lies = false
+  let answered = false
+  let unread = false
+  let behind = false
   let stored: Stored[] = []
   const inTime = <T>(answer: Promise<T>): Promise<T | null> => Promise.race([answer.catch(() => null), pause(ANSWERS_MS).then(() => null)])
   const keyOf = ({ collection, id }: Unsaved) => `${collection}\n${id}`
@@ -93,12 +97,16 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
   async function look(type: 'all' | 'list' = 'all'): Promise<void> {
     const answer = await inTime(ask({ type }))
     if (!isData(answer) || !Array.isArray(answer['drafts'])) return
+    answered = true
+    unread = answer['unread'] === true
     const found: Stored[] = []
     for (const item of answer['drafts']) {
       if (!isData(item)) continue
       const [place, text] = [String(item['place']), String(item['value'])]
       const parts = JSON.parse(place) as string[]
-      found.push({ place, tab: parts[0] === 'drafts' ? null : parts[0] === 'changes' ? parts[1]! : parts[2] ?? '', items: await took(place, text) ? [] : itemsOf(named, parts, JSON.parse(text)) })
+      const items = await took(place, text) ? [] : read(parts, JSON.parse(text))
+      if (items) found.push({ place, tab: parts[0] === 'drafts' ? null : parts[0] === 'changes' ? parts[1]! : parts[2] ?? '', items })
+      else unread = true
     }
     stored = found
     for (const fn of listeners) fn()
@@ -126,6 +134,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       return () => { listeners.delete(fn); off() }
     },
     async begin() {
+      answered = unread = behind = false
       there = !!(await inTime(ask({ type: 'visit', tab })))
       if (there) await Promise.all([tabs.begin(), look()])
       else if (old) await look('list')
@@ -135,6 +144,12 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       return there || lies ? split().left : []
     },
     answers: () => there,
+    async check() {
+      if (!there || await inTime(ask({ type: 'held' }))) return
+      there = answered = false
+      for (const fn of listeners) fn()
+    },
+    leftBehind: () => !answered || unread || behind,
     alone: () => !there || tabs.alone(),
     leads: () => !there || tabs.leads(),
     async close() {
@@ -154,7 +169,8 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       if (!there && !lies) return
       const { places } = split()
       if (there) tabs.over()
-      await inTime(ask({ type: 'forget', places }).then(() => ask({ type: 'mark', on: null })))
+      const said = await inTime(ask({ type: 'forget', places }).then(async gone => (there ? ask({ type: 'mark', on: null }) : gone)))
+      behind = !isData(said) || said['left'] !== false
     },
   }
 }

@@ -379,3 +379,14 @@ export const LogInLegalLinksHeld: Story = {
     await expect(formEnd(canvasElement)).toContainElement(email)
   },
 }
+const behindEnv: SignInEnv = { ...plainEnv, location: () => ({ pathname: '/login', search: '?here', hash: '', origin: location.origin }), wasBehind: () => true }
+export const LogInAfterSomethingStayed: Story = {
+  name: 'After a logout that may have left something',
+  render: () => <Login env={behindEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+  },
+}
+export const LogInAfterSomethingStayedDark = { ...LogInAfterSomethingStayed, ...dark, name: 'After a logout that may have left something, dark' }
