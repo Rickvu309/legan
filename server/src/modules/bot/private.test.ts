@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import type { Need } from '../../../../shared/index.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { nowText, readNeeds } from './needs.ts'
+import { createReader } from './reading.ts'
 import { idsIn } from './words.ts'
 
 async function bench(t: TestContext) {
@@ -169,4 +170,62 @@ test('a document of a private issue and an issue that becomes private before the
 test('an issue’s number is found in italics, in a longer word and at the end of a sentence', () => {
   assert.deepEqual(['_SHUT-1_ is next.', 'The SHUT-1-related work.', 'See SHUT-1.', '**SHUT-1**: done', 'doc_a1b2-'].map(text => idsIn(text).filter(id => /^(SHUT-1|doc_a1b2)$/.test(id)).length), [1, 1, 1, 1, 1])
   assert.deepEqual(idsIn('No number here, only words.'), [])
+})
+
+const body = (text: string) => [{ type: 'p', id: 'b1', text }]
+
+test('a document of a private issue is not found, opened or named until the issue is shared', async t => {
+  const c = await bench(t)
+  await c.item('OPEN-1', 'Review of the lease')
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true })
+  await c.put('documents', 'doc-1', { title: 'Lease memo', kind: 'document', issue: 'OPEN-1', body: body('The lease ends in May') })
+  await c.put('documents', 'doc-2', { title: 'Plain memo', kind: 'document', body: body('About lunch') })
+  await c.put('documents', 'doc-3', { title: 'Orphan memo', kind: 'document', issue: 'GONE-1', body: body('About tea') })
+  await c.put('documents', 'doc-4', { title: 'Own notes', kind: 'document', body: [{ type: 'issue', id: 'b1', ref: 'SHUT-1' }, { type: 'p', id: 'b2', text: 'Mine' }] })
+  await c.put('documents', 'doc-9', { title: 'Salary memo', kind: 'document', issue: 'SHUT-1', body: body('Secret pay') })
+  const turn = await c.turn('Which memos are there?')
+  const found = await turn.use('find_work', { words: 'memo' })
+  assert.match(found, /^3 found/)
+  for (const id of ['doc-1', 'doc-2', 'doc-3']) assert.match(found, new RegExp(id))
+  assert.doesNotMatch(found, /doc-9|Salary/)
+  assert.equal(await turn.use('read_work', { id: 'doc-9' }), (await turn.use('read_work', { id: 'NONE-1' })).replace('NONE-1', 'doc-9'))
+  assert.match(await turn.use('read_work', { id: 'doc-3' }), /About tea/)
+  const notes = await turn.use('read_work', { id: 'doc-4' })
+  assert.match(notes, /Own notes[\s\S]*Mine/, 'a link in the text does not hide a document')
+  assert.doesNotMatch(notes, /Salary/)
+  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => '' }, decks: { outline: async () => [] }, files: c.files })
+  const named = (text: string) => c.db.tx(tx => reader.named(tx, c.accountId, text))
+  assert.deepEqual(await named('See doc-1 and doc-9.'), ['doc-1'])
+
+  await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
+  assert.match(await turn.use('find_work', { words: 'memo' }), /^4 found[\s\S]*doc-9/)
+  assert.match(await turn.use('read_work', { id: 'doc-9' }), /Secret pay/)
+  assert.deepEqual(await named('See doc-1 and doc-9.'), ['doc-1', 'doc-9'])
+
+  await c.put('issues', 'SHUT-1', { importedPrivate: true }, 'patch')
+  assert.match(await turn.use('find_work', { words: 'memo' }), /^3 found/)
+  assert.match(await turn.use('read_work', { id: 'doc-9' }), /^REFUSED: /)
+  assert.deepEqual(await named('See doc-1 and doc-9.'), ['doc-1'])
+})
+
+test('what Legan said about a document is left out while the document’s issue is private, and a card or a list does not name it', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true, project: 'p-1' })
+  await c.put('documents', 'doc-9', { title: 'Salary memo', kind: 'document', issue: 'SHUT-1', body: body('Secret pay') })
+  const first = await c.turn('What does the memo say?')
+  await first.use('read_work', { id: 'doc-9' })
+  await first.reply('It says that the pay goes up.')
+  await c.handle.record(c.db, c.accountId, { key: 'card', channel: 'telegram', kind: 'message', author: 'legan', origin: 'outside', itemId: 'doc-9', text: 'x', content: { files: [] }, at: c.platform.clock.now() })
+  await c.handle.record(c.db, c.accountId, { key: 'list', channel: 'telegram', kind: 'message', author: 'legan', origin: 'outside', text: 'x', content: { files: [], items: ['doc-9'] }, at: c.platform.clock.now() })
+  const open = await c.turn('And the weather?')
+  assert.match(open.run.prompt, /the pay goes up/)
+  assert.match(open.run.prompt, /doc-9 \| document \| Salary memo/)
+  await open.reply('Sunny.')
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  const shut = await c.turn('And now?')
+  assert.doesNotMatch(shut.run.prompt, /the pay goes up|doc-9|Salary/)
+  assert.match(shut.run.prompt, /What does the memo say\?[\s\S]*And the weather\?/)
+  assert.doesNotMatch(await shut.use('find_messages', { words: 'pay' }), /goes up/)
+  await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
+  assert.match(await shut.use('find_messages', { words: 'pay' }), /goes up/)
 })

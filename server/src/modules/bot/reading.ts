@@ -4,6 +4,7 @@ import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { hiddenAmong } from './hidden.ts'
 import { mark } from './marks.ts'
 import { folded, idsIn, safeTitle, whole } from './words.ts'
 
@@ -53,8 +54,11 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
 
   async function ownDocuments(accountId: AccountId, ids: string[], fields?: string[]): Promise<{ doc: Doc & { id: string }; outside: boolean }[]> {
     if (!ids.length) return []
-    const unjudged = new Set(await documents.unjudged(db, accountId, ids))
-    return (await own<Doc>(accountId, 'documents', { ids, ...(fields && { fields }) })).map(doc => ({ doc, outside: isOutside(doc) || unjudged.has(doc.id) }))
+    const hidden = await hiddenAmong(records, accountId, ids)
+    const readable = ids.filter(id => !hidden.has(id))
+    if (!readable.length) return []
+    const unjudged = new Set(await documents.unjudged(db, accountId, readable))
+    return (await own<Doc>(accountId, 'documents', { ids: readable, ...(fields && { fields }) })).map(doc => ({ doc, outside: isOutside(doc) || unjudged.has(doc.id) }))
   }
 
   async function wordsOfDocument(doc: Doc): Promise<string> {
@@ -93,10 +97,7 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
   }
 
   return {
-    async hidden(accountId, ids) {
-      const known = ids.length ? await records.list(accountId, 'issues', { ids: [...new Set(ids)], fields: ['importedPrivate', 'project'] }) : []
-      return new Set(known.filter(({ data }) => data && !records.leganMayRead(data)).map(({ id }) => id))
-    },
+    hidden: (accountId, ids) => hiddenAmong(records, accountId, ids),
 
     async find(accountId, words) {
       const wanted = folded(words).split(/\s+/).filter(Boolean)
@@ -136,9 +137,10 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
     async named(tx, accountId, said) {
       const tokens = idsIn(said).slice(0, 500)
       if (!tokens.length) return []
-      const known = await Promise.all([issuesOf(accountId, { ids: tokens, fields: [], tx }), ...['documents', 'projects'].map(collection => records.list(accountId, collection, { ids: tokens, fields: [], tx }))])
+      const hidden = await hiddenAmong(records, accountId, tokens, tx)
+      const known = await Promise.all(['issues', 'documents', 'projects'].map(collection => records.list(accountId, collection, { ids: tokens, fields: [], tx })))
       const ids = new Set(known.flat().map(record => record.id))
-      return tokens.filter(token => ids.has(token)).slice(0, 20)
+      return tokens.filter(token => ids.has(token) && !hidden.has(token)).slice(0, 20)
     },
   }
 }
