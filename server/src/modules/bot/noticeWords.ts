@@ -26,7 +26,7 @@ export const stoppedByPerson = (run: RunView): boolean => (run.state === 'stoppe
 
 export const HAS_ENDED: ReadonlySet<RunView['state']> = new Set(['waiting_input', 'failed', 'lost', 'stopped'])
 
-export const UNFINISHED = 'did not finish'
+const UNFINISHED = 'did not finish'
 
 export function reasonOf(run: RunView): string {
   if (run.state === 'waiting_input') return safeTitle(run.question ?? '')
