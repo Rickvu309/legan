@@ -1,7 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react'
 import { Icon } from '../../../icons/Icon.tsx'
 import { Menu, type MenuShortcut } from '../../../overlays/Menu/Menu.tsx'
-import { titleWhenCut } from '../../../overlays/cutText.ts'
+import { titleWhenCut } from '../../../overlays/titleWhenCut.ts'
 import { usePopover } from '../../../overlays/Popover/Popover.tsx'
 import './Select.css'
 

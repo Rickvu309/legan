@@ -5,7 +5,7 @@ import { Icon } from '../../icons/Icon.tsx'
 import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { findItems, firstMatch, isNamed, startingWith } from './menu/search.ts'
-import { titleWhenCut } from '../cutText.ts'
+import { titleWhenCut } from '../titleWhenCut.ts'
 import './Menu.css'
 
 export type MenuShortcut = string | string[]
