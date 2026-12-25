@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { WorkAttempt, WorkCheck, WorkEvidence } from '../../../../shared/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
 import { evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
 const RUNNER = { version: '9.0.0' }
@@ -117,7 +118,7 @@ test('who may not build, a computer that can not run it and a build with nothing
   assert.deepEqual(await t.refused('p2', { n: 7 }), [404, 'not_found'])
   assert.deepEqual(await t.refused('p3', { install: 'npm ci' }), [409, 'no_checks'])
   const on = async (runner: Record<string, unknown>) => { await t.desk.claim([], { ...RUNNER, ...runner }); return (await t.ask(`on-${Object.keys(runner)[0]}`)).code }
-  assert.equal(await on({ version: '0.2.87' }), 'runner_outdated')
+  assert.equal(await on({ version: oneBefore(CHECKS_BUILDS_FROM) }), 'runner_outdated')
   assert.equal(await on({ commands: false }), 'sandbox_unavailable')
   assert.equal(await on({ repos: [] }), 'repo_missing')
   await t.desk.claim([], RUNNER)
@@ -137,7 +138,7 @@ test('who may not build, a computer that can not run it and a build with nothing
 test('a runner that got older after the press does not get the job', async () => {
   const t = await setup()
   await t.ask('p1')
-  assert.deepEqual(await t.desk.claim([], { version: '0.2.87' }), [])
+  assert.deepEqual(await t.desk.claim([], { version: oneBefore(CHECKS_BUILDS_FROM) }), [])
   assert.equal((await t.claimed()).work?.action, 'checks')
 })
 
