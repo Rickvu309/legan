@@ -44,7 +44,7 @@ drawn
 click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 1 draft isn’t sent yet
-see A comment on REQ-1 in the Factory
+see An unfinished comment on REQ-1 in the Factory
 shot the-question-names-the-factory
 click button Stay logged in
 find-no alertdialog 1 draft isn’t sent yet
@@ -65,8 +65,8 @@ address site
 find heading Choose a product
 click button Log out
 find alertdialog 2 drafts aren’t sent yet
-see A comment on VER-1 in Task
-see A comment on REQ-1 in the Factory
+see An unfinished comment on VER-1 in Task
+see An unfinished comment on REQ-1 in the Factory
 shot the-question-names-both-products
 click button Stay logged in
 find-no alertdialog 2 drafts aren’t sent yet
