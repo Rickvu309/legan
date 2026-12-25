@@ -1,4 +1,4 @@
-import type { AgentSession, BotDay, BotEntry, BotFact, BotNotices, BotState, Issue, Need, NeedReason, SessionActivity } from '../../../../../shared/index.ts'
+import type { AgentSession, BotDay, BotEntry, BotFacts, BotNotices, BotState, Issue, Need, NeedReason, SessionActivity } from '../../../../../shared/index.ts'
 import { createSession } from '../../../lib/agent/agentSession.ts'
 import { guess } from '../controls.ts'
 import type { Source } from '../conversation.ts'
@@ -118,11 +118,11 @@ export const notices = (more: Partial<BotNotices> = {}): BotNotices => ({
   zone: { own: null, workspace: 'Europe/London', used: 'Europe/London' }, ...more,
 })
 
-export const facts = (): BotFact[] => [
+export const facts = (more: Partial<BotFacts> = {}): BotFacts => ({ closed: [], pausedSince: null, facts: [
   'The studio closes at 8 PM on Fridays.',
   'Mira books the caterer.',
   'We never order more than 60 chairs, because the garden house can’t hold more and the studio charges for each one that is brought back unused.',
-].map((text, i) => ({ id: `fact-${i}`, text, savedAt: on(16 + i, 10, 0).toISOString() }))
+].map((text, i) => ({ id: `fact-${i}`, text, savedAt: on(16 + i, 10, 0).toISOString() })), ...more })
 
 export function scripted({ entries = [...talk(48), ...day()], work = needs(), state = { account: 'story', on: true, until: null, answering: null }, size = 40 }: { entries?: BotEntry[]; work?: Need[]; state?: BotState; size?: number } = {}): Source {
   let newest = [...entries].reverse()
@@ -163,7 +163,9 @@ export function scripted({ entries = [...talk(48), ...day()], work = needs(), st
     stop: () => Promise.resolve(),
     remove: id => Promise.resolve([id]),
     removeAll: () => Promise.resolve(),
-    facts: () => Promise.resolve([]),
+    facts: () => Promise.resolve(facts({ facts: [] })),
+    correctFact: () => Promise.reject(new TypeError('no server')),
+    pauseFacts: wanted => Promise.resolve({ pausedSince: wanted ? on(18, 9, 0).toISOString() : null }),
     forgetFact: () => Promise.resolve(),
     notices: () => Promise.resolve(notices()),
     changeNotices: wanted => Promise.resolve(guess(wanted, notices())),

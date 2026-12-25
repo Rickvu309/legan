@@ -1,4 +1,4 @@
-import type { BotChange, BotDay, BotEntry, BotFact, BotFound, BotNews, BotNotices, BotNoticesChange, BotPage, BotState, Need } from '../../../../shared/index.ts'
+import type { BotChange, BotDay, BotEntry, BotClosedFact, BotFact, BotFacts, BotFound, BotNews, BotNotices, BotNoticesChange, BotPage, BotState, Need } from '../../../../shared/index.ts'
 
 export type Reply = { to: string; is: string }
 
@@ -19,7 +19,9 @@ export type Source = {
   stop(turn: string): Promise<void>
   remove(entry: string): Promise<string[]>
   removeAll(): Promise<void>
-  facts(): Promise<BotFact[]>
+  facts(): Promise<BotFacts>
+  correctFact(id: string, wanted: { id: string; text: string }): Promise<{ fact: BotFact; closed: BotClosedFact }>
+  pauseFacts(on: boolean): Promise<Pick<BotFacts, 'pausedSince'>>
   forgetFact(id: string): Promise<unknown>
   notices(): Promise<BotNotices>
   changeNotices(wanted: BotNoticesChange): Promise<BotNotices>
