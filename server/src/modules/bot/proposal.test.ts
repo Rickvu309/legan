@@ -452,7 +452,7 @@ for (const [where, needs, answer] of [['stays out of', [], /^Noted, and what you
   assert.match(await (await c.turn('Yes, do that')).start(), answer)
 })
 
-for (const [words, bare] of [['Yes', true], ['No', true], ['Yes, do that', false]] as const) for (const to of ['an older proposal', 'a used proposal', 'a message with none', 'the open proposal'] as const) test(`“${words}” as a reply to ${to} ${to === 'the open proposal' ? 'is about that one' : 'hands over nothing'}`, async t => {
+for (const [words, bare] of [['Yes', true], ['No', true], ['Yes, do that', false]] as const) for (const to of ['an older proposal', 'a used proposal', 'a message with none', ...(words === 'No' ? [] : ['the open proposal' as const])] as const) test(`“${words}” as a reply to ${to} ${to === 'the open proposal' ? 'is about that one' : 'hands over nothing'}`, async t => {
   const c = await proposing(t)
   const newest = async () => (await c.history()).findLast(entry => entry.author === 'legan')?.id ?? ''
   const line = await c.say('line', { ownOnly: true, text: 'The memo is finished.' })

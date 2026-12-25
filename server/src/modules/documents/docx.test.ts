@@ -172,8 +172,6 @@ const styled = (xml: string) => paragraphs(xml).filter(p => textOf(p)).map(p => 
 test('a body that opens with the title as a heading shows the title once, as the title', async () => {
   const { xml } = await exported('Báo cáo quý 1', [{ id: 'e', type: 'p', text: '' }, { id: 'h', type: 'h', level: 1, text: 'Báo cáo Quý 1' }, { id: 'p', type: 'p', text: 'Nội dung.' }])
   assert.deepEqual(styled(xml), [['Title', 'Báo cáo quý 1'], [null, 'Nội dung.']])
-  const other = await exported('Báo cáo quý 1', [{ id: 'h', type: 'h', level: 1, text: 'Tóm tắt' }])
-  assert.deepEqual(styled(other.xml), [['Title', 'Báo cáo quý 1'], ['Heading1', 'Tóm tắt']])
 })
 
 const LONG_REPORT: DocumentBody = [

@@ -64,6 +64,12 @@ const paneAt = async (width: number) => {
   for (let i = 0; i < steps; i++) await userEvent.keyboard('{ArrowLeft}')
   await waitFor(() => expect(Math.abs(pane.getBoundingClientRect().width - width), `pane width`).toBeLessThanOrEqual(4))
   await waitFor(() => expect(within(pane).getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
+  await waitFor(() => {
+    expect(part(pane, '.dk-doc').classList.contains('is-narrow'), `the deck's layout follows the pane at ${width}px`).toBe(width < 560)
+    const frame = part(pane, '.dk-canvas .dk-slide')
+    const drawn = part(frame, '.dk-slide-canvas').getBoundingClientRect().width
+    expect(Math.abs(drawn - frame.clientWidth), `the slide is drawn at its card's width at ${width}px`).toBeLessThanOrEqual(1)
+  })
   return pane
 }
 

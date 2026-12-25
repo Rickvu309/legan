@@ -21,7 +21,7 @@ function dice(seed: number) {
 
 export async function play(seed: number, log: (line: string) => void = () => {}): Promise<string[]> {
   const roll = dice(seed)
-  const browser = new Browser()
+  const browser = new Browser(undefined, { readOnce: true })
   const wrong: string[] = []
   const say = (page: Page, what: string) => log(`${browser.clock.now} ${page.id} ${what}`)
   const trouble = roll.pick([0, 0.15, 0.4])

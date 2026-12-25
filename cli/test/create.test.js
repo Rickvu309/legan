@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { planFeature, writeFeature } from '../create.js'
 import { checkout, fails, json, run } from './checkout.js'
+import { failsHere, jsonHere, runHere } from './here.js'
 
 test('audit catches every craft violation and exits nonzero on errors or strict warnings', t => {
   const { root, pages } = checkout(t)
@@ -67,7 +68,7 @@ test('audit catches every craft violation and exits nonzero on errors or strict 
   assert.equal(strictRes.status, 1)
 })
 
-test('audit points hand-rolled more menus and confirmations to ActionMenu and confirmDialog', t => {
+test('audit points hand-rolled more menus and confirmations to ActionMenu and confirmDialog', async t => {
   const { root, pages } = checkout(t)
   const dir = join(pages, 'qa-hand-rolled')
   mkdirSync(dir)
@@ -111,7 +112,7 @@ test('audit points hand-rolled more menus and confirmations to ActionMenu and co
     '}',
   ].join('\n') + '\n')
 
-  const rolledRun = run(root, 'audit', join(dir, 'Rolled.jsx'), '--json')
+  const rolledRun = await runHere(root, 'audit', join(dir, 'Rolled.jsx'), '--json')
   assert.equal(rolledRun.status, 1)
   const rolled = JSON.parse(rolledRun.stdout)
   const found = rolled.findings.map(f => f.rule)
@@ -119,13 +120,13 @@ test('audit points hand-rolled more menus and confirmations to ActionMenu and co
   assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-menu' && f.fix.includes('ActionMenu')))
   assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-confirm' && f.fix.includes('confirmDialog')))
   assert.ok(rolled.findings.filter(f => f.rule.startsWith('craft/hand-rolled')).every(f => f.severity === 'error'))
-  assert.equal(run(root, 'audit', join(dir, 'Rolled.jsx'), '--strict', '--json').status, 1)
-  const quiet = run(root, 'audit', join(dir, 'Rolled.jsx'), '--quiet')
+  assert.equal((await runHere(root, 'audit', join(dir, 'Rolled.jsx'), '--strict', '--json')).status, 1)
+  const quiet = await runHere(root, 'audit', join(dir, 'Rolled.jsx'), '--quiet')
   assert.equal(quiet.status, 1)
   assert.match(quiet.stdout, /craft\/hand-rolled-menu/)
   assert.doesNotMatch(quiet.stdout, /\swarning\s/)
 
-  const fine = json(root, 'audit', join(dir, 'Fine.jsx'))
+  const fine = await jsonHere(root, 'audit', join(dir, 'Fine.jsx'))
   assert.deepEqual(fine.findings.filter(f => f.rule.startsWith('craft/hand-rolled')), [])
 })
 
@@ -209,7 +210,7 @@ test('dry run previews the exact output, including safe JSX and a custom route',
   assert.equal(existsSync(join(pages, 'other')), false)
 })
 
-test('rejects invalid inputs, unsafe directory names and existing routes before writing', t => {
+test('rejects invalid inputs, unsafe directory names and existing routes before writing', async t => {
   const { root, pages } = checkout(t)
   const original = readdirSync(pages)
   for (const [pattern, ...args] of [
@@ -222,7 +223,7 @@ test('rejects invalid inputs, unsafe directory names and existing routes before 
     [/static path/, 'qa', '--route', '/a/../b'], [/static path/, 'qa', '--route', '/foo?tab=2'],
     ...['/auth/start', '/signup', '/login', '/design-system'].map(path => [/reserved/, 'qa', '--route', path]),
     ...['/issues', '/views', '/project/launch', '/team/mkt/issues'].map(path => [/conflicts/, 'qa', '--route', path]),
-  ]) fails(root, pattern, 'create', ...args)
+  ]) await failsHere(root, pattern, 'create', ...args)
   assert.deepEqual(readdirSync(pages), original)
   symlinkSync(root, join(pages, 'symlink'), 'junction')
   fails(root, /already exists/, 'create', 'symlink')

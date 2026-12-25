@@ -658,11 +658,15 @@ async function openedOn(places: Record<string, object>, { locks = null, setItem 
   const sent: SaveInput[] = []
   const never = new Promise<void>(() => {})
   const client = fakeClient({ d: structuredClone(doc) })
+  let bring: Promise<unknown> | undefined
+  const watched: TabLocks | null = locks && { ...locks, request: (name, options, work) => (bring = locks.request(name, options, work)) }
   client.whenChecked = () => never
   client.restore = (_collection, id, fields) => (client.edit(id, fields), true)
-  const saver = createSaver({ client, api: { documents: { save: async (_id, input) => (sent.push(input), never) } }, storage, account: 'a1', tab: 'mine', locks, ...fakeTimers() })
+  const saver = createSaver({ client, api: { documents: { save: async (_id, input) => (sent.push(input), never) } }, storage, account: 'a1', tab: 'mine', locks: watched, ...fakeTimers() })
   void saver.restore()
-  await new Promise(resolve => setTimeout(resolve, 200))
+  assert.equal(!!bring, !!locks, 'the saver asks for the writer lock before it looks at other tabs')
+  await bring
+  await new Promise(resolve => globalThis.setImmediate(resolve))
   const places2 = () => Object.fromEntries(Array.from({ length: storage.length }, (_, i) => storage.key(i)!).map(key => [key.slice(PLACES.length), Object.keys(JSON.parse(storage.getItem(key)!)).sort()]))
   return { shown: client.held('documents', 'd')?.fields['body'], places: places2(), saver }
 }

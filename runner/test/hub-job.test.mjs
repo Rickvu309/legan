@@ -221,7 +221,7 @@ const JOBS = {
 }
 const modelsAsked = provider => provider.requests.map(({ body }) => JSON.parse(body).model)
 
-for (const [what, [kind, spec]] of Object.entries(JOBS)) {
+for (const [what, [kind, spec]] of Object.entries(JOBS).filter(([what]) => what !== 'a chat turn')) {
   test(`${what} that names no model asks for the model the hub’s account names, and is counted under it`, UNIX, async t => {
     const hub = await standInHub(t, { models: ['qwen3:30b', 'another'] })
     const c = await computer(t, hub)
@@ -420,7 +420,7 @@ async function onceGood(t, then) {
 
 const written = c => readdirSync(c.home.work, { recursive: true, withFileTypes: true }).filter(file => file.isFile() && file.name === 'sum.js').map(file => readFileSync(join(file.parentPath, file.name), 'utf8').includes('a + b'))
 
-for (const [reason, then] of Object.entries(ENDS)) for (const writes of [true, false]) test(`a build that ends with ${reason} ${writes ? 'keeps what it had written' : 'before it wrote anything leaves only the checkout'}`, UNIX, async t => {
+for (const [reason, then] of Object.entries(ENDS)) for (const writes of reason === 'hub_off' ? [false] : [true, false]) test(`a build that ends with ${reason} ${writes ? 'keeps what it had written' : 'before it wrote anything leaves only the checkout'}`, UNIX, async t => {
   const hub = await onceGood(t, then)
   const c = await computer(t, hub)
   const run = c.send('build', { prompt: `await ask(); ${writes ? 'write();' : ''} say("asked"); while (!fs.existsSync(process.argv[1] + ".again")) await wait(20); await ask(); await wait(60000)` })

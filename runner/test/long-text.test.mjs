@@ -1,6 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -16,6 +17,7 @@ const MARK = '[redacted]'
 const HEAD = ['ey', 'J'].join('')
 const LONG = 9_000_000
 const MOMENT_MS = 10_000
+const AT_ONCE = 4
 const KNOWN = 'made-up-lamp:4471-ZebraQuiet99'
 const LATE = 'quiet/harbor+7730=Willow'
 const MODULE = new URL('../redact.mjs', import.meta.url)
@@ -59,8 +61,9 @@ test('a key at every place across the edge of a slice reads the same in slices a
     assert.equal(shown, whole.redact(text, [KNOWN]), `${key.slice(0, 12)} after ${before}`)
     if (key === KNOWN) assert.ok(!shown.includes(KNOWN))
   }
-  const edge = 20 * (1 << 16)
-  for (let before = edge - KNOWN.length; before <= edge; before++) assert.equal(redact(`${'a '.repeat(edge).slice(0, before)}${KNOWN} z`, [KNOWN]), `${'a '.repeat(edge).slice(0, before)}${MARK} z`)
+  const edge = 16 * (1 << 16)
+  const words = `${'a'.repeat(15)} `.repeat(edge / 16)
+  for (let before = edge - KNOWN.length; before <= edge; before++) assert.equal(redact(`${words.slice(0, before)}${KNOWN} z`, [KNOWN]), `${words.slice(0, before)}${MARK} z`)
 })
 
 test('a value that is stored in the middle of a text reads the same in slices as in one pass', () => {
@@ -89,7 +92,7 @@ const TEXTS = [
   long(`-----BEGIN ${'PRIVATE'} KEY-----\n`, 'aaaa\n'), long('ghp_', 'a1B2'),
 ]
 
-test('keys in a very long text are hidden', () => {
+test('keys in a very long text are hidden', async () => {
   const code = `import { hiding, redact } from ${JSON.stringify(MODULE.href)}
 let text = ''
 for await (const part of process.stdin.setEncoding('utf8')) text += part
@@ -100,10 +103,15 @@ for (let at = 0; at < text.length; at += 99_991) { sent += hiding(known, known).
 const tail = hiding(process, known).tail('', 2000)
 if (sent + hiding(known, known).end() !== shown || shown.includes(known[0]) || tail.includes(known[0])) process.exit(2)`
   const late = []
-  for (const [at, text] of TEXTS.entries()) {
-    const { status } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { input: `see ${text}${KNOWN} now`, timeout: MOMENT_MS, killSignal: 'SIGKILL' })
-    if (status !== 0) late.push([at, status])
-  }
+  const texts = TEXTS.entries()
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    for (const [at, text] of texts) {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['pipe', 'ignore', 'inherit'], timeout: MOMENT_MS, killSignal: 'SIGKILL' })
+      child.stdin.on('error', () => {}).end(`see ${text}${KNOWN} now`)
+      const [status] = await once(child, 'close')
+      if (status !== 0) late.push([at, status])
+    }
+  }))
   assert.deepEqual(late, [])
 })
 

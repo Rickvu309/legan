@@ -4,7 +4,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readd
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-export const MODES = ['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status']
+const MODES = ['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status']
 export const RUNTIME_MODES = ['toolchain', 'installed', 'utc-date', 'packwerk-version']
 
 export const STRIPPED_ENV = [

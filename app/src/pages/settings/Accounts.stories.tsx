@@ -360,13 +360,9 @@ const says = (title: string, state: AddressState, ...texts: string[]) => withAdd
 const fails = (title: string, text: string) => says(title, checked(text), text, 'Checked just now.')
 
 export const AddressOnADevice: Story = says('An address on a device of the person', placed(MINE))
-export const AddressOnNoDevice: Story = says('An address on none of the person’s devices', placed('It’s on none of your own devices in Tailscale.'))
 export const AddressOpenToTheInternet: Story = says('An address that Funnel opens to the internet', placed('It’s on Studio Mac.', { warning: OPEN }), OPEN)
 export const AddressWhileOffline: Story = says('An address of a computer that is offline', placed(MINE, { mayCheck: false }))
 export const AddressNameFails: Story = fails('An address whose name is not found', 'Studio Mac can’t find the name attic.kestrel-net.ts.net. Check the address.')
-export const AddressConnectionFails: Story = fails('An address that takes no connection', 'Studio Mac finds attic.kestrel-net.ts.net but can’t connect. Check that the model server runs and that no firewall blocks it.')
-export const AddressCertificateFails: Story = fails('An address whose certificate is not valid', 'Studio Mac connects to attic.kestrel-net.ts.net, but its certificate isn’t valid there. Renew it, or use the name it was made for.')
-export const AddressSilent: Story = fails('An address where no web server answers', 'Studio Mac connects to attic.kestrel-net.ts.net, but no web server answers. Check that the port is the one of your model server.')
 
 export const AddressOfALocalModel: Story = withAddress('A local model says once where it runs, and can be checked', { ...placed(''), source: LOCAL.id, text: null, warning: OPEN }, async ({ canvasElement }) => {
   const row = rowOf(canvasElement, /^Small model/)

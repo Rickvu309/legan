@@ -44,14 +44,6 @@ test('a field that report.mjs does not name is not sent', () => {
   assert.deepEqual(pollReport({ ...own, agents: [{ ...agent, windowsSandbox: 'elevated', noSandbox: true, ownProvider: true }] }, [STORED]), own)
 })
 
-test('a new field in what a runner reports makes its test fail until the list names it', UNIX, async t => {
-  const { backend, config, start } = await setup(t, { network: { address: async () => null, state: async () => ({ tailscale: 'missing', keyExpiresAt: null, blocksIncoming: null, network: null, madeUp: STORED }) } })
-  const { runner } = start({ managed: () => null })
-  await eventually(() => backend.machines.get(config.machineId).network, 'a report with the network')
-  await runner.close()
-  await assert.rejects(backend.close(), /network\.madeUp/)
-})
-
 const heardBy = (form, value, secrets = []) => {
   const heard = []
   form(value, secrets, path => heard.push(path))

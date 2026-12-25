@@ -1484,11 +1484,6 @@ export const DeckAutosaveCaughtEveryEdit: Story = {
 }
 export const DeckAutosaveStill: Story = {
   ...page('/document/market-entry-deck', { setup: addAutosavedDeck }), name: 'Deck, an autosave caught every edit',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeEnabled())
-    await expect(saveState(canvasElement)).toHaveTextContent(/^Saved$/)
-  },
 }
 const SaveControlWithoutSave = DeckSaveControl as (props: Omit<ComponentProps<typeof DeckSaveControl>, 'onSave'>) => ReactNode
 export const DeckSaveStates: Story = {

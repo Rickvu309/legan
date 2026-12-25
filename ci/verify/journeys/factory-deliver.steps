@@ -231,7 +231,7 @@ shot d-lost
 start-computer
 wait run settled failed
 note 3.4: the next attempt works, and the failed ones stay
-find button Build again
+see Starts attempt 4.
 click button Build again
 wait run settled done
 see Ready for review

@@ -246,7 +246,7 @@ for (const shared of [true, false]) test(`more than a day after a message was ke
   await deliver(s, privateMessage(an, { text: shared ? 'Go on' : 'Book the flights' }))
   const [next] = await computer.claim()
   assert.match(next?.prompt ?? '', shared ? /Make it shorter\n\nGo on$/ : /Book the flights$/)
-  assert.doesNotMatch(shared ? '' : next?.prompt ?? '', /Make it shorter/)
+  if (!shared) assert.doesNotMatch(next?.prompt ?? '', /Make it shorter/)
   assert.equal((await s.records.list(accountId, 'issues')).length, shared ? 1 : 2)
 })
 

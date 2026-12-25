@@ -214,6 +214,7 @@ export const FavoriteAgent = {
 
 async function compose(canvasElement, tab) {
   await within(canvasElement).findByRole('tab', { name: 'Assigned' })
+  await waitFor(() => expect(actions.commandMenu).not.toBeNull())
   await userEvent.keyboard('c')
   const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
   await userEvent.click(dialog.getByRole('tab', { name: tab }))

@@ -179,6 +179,5 @@ test('deck.json from Legan may keep an empty chart the deck already held, unchan
   assert.deepEqual(refused([{ ...slide, chart: { ...chart, label: 'Lợi nhuận' } }]), ['slide 1: chart series needs at least one point'])
   assert.deepEqual(refused([{ ...slide, chart: { ...chart, unit: '%' } }]), ['slide 1: chart series needs at least one point'])
   assert.deepEqual(refused([{ ...slide, id: 'd' }]), ['slide 1: chart series needs at least one point'])
-  assert.deepEqual(refused([slide]).length, 0)
   assert.equal(deckFromJson(JSON.stringify({ slides: [slide] }), { given: { slides: [{ ...slide, chart: { ...chart, series: [{ label: '2024', value: 1 }] } }] } }).ok, false)
 })

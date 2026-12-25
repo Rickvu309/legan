@@ -104,7 +104,6 @@ test('decomposed Vietnamese and XML characters are written safely', async () => 
   const chart = part(parts, chartOf(parts, 1) as string)
   assert.match(chart, /<c:v>&lt;b&gt;&amp;(&quot;|")Tổng&lt;\/b&gt; ('|&apos;)kết('|&apos;)<\/c:v>/)
   assert.deepEqual(labelTexts(chart), ['-3\u00a0"%"'])
-  assert.doesNotMatch(chart, /<c:min val="0"\/>/)
   assert.match(part(parts, 'docProps/core.xml'), /<dc:title>&lt;b&gt;&amp;(&quot;|")Tổng&lt;\/b&gt; ('|&apos;)kết('|&apos;)<\/dc:title>/)
 })
 

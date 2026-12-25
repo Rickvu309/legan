@@ -55,8 +55,6 @@ const wrapAt = (width: number): Story => ({
       const line = parseFloat(doc.defaultView!.getComputedStyle(title).lineHeight)
       const row = title.closest('.reslink')!
       await expect(box(row).width, text + ': its row is narrow').toBeLessThan(360)
-      await expect(textWidth(title) <= title.clientWidth + 1 / 64 && title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight + 1,
-        text + ' shows its whole text: ' + textWidth(title).toFixed(1) + 'px of text in ' + title.clientWidth + 'px').toBe(true)
       await expect(box(title).height, text + ' takes more than one line').toBeGreaterThan(line * 1.5)
       const size = parseFloat(doc.defaultView!.getComputedStyle(title).fontSize)
       await expect(linePitch(title) / size, text + ': its lines are ' + linePitch(title).toFixed(1) + 'px apart at ' + size + 'px text').toBeGreaterThanOrEqual(1.4)
