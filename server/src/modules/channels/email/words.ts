@@ -61,13 +61,15 @@ function subjectIsTheirs(mail: Written, lines: readonly string[]): boolean {
   return !lines.some(line => HEADER_LINE.test(line) && line.replace(/^[^:：]*[:：]\*?/, '').trim() === subject)
 }
 
-export function saysSomething(mail: Written): boolean {
+export function ownWords(mail: Written): string[] {
   const lines = mail.text.split(/\r?\n/)
   const quote = quoteIn(lines)
   const above = quote ? lines.slice(0, quote.start) : lines
   const below = quote?.marked ? lines.slice(lines.findIndex(line => MARKED.test(line))).filter(line => !MARKED.test(line)) : []
-  return withoutSignature(above, mail.name).length > 0 || withoutSignature(below, mail.name).length > 0 || subjectIsTheirs(mail, lines)
+  return [...(subjectIsTheirs(mail, lines) ? [mail.subject.trim()] : []), ...withoutSignature(above, mail.name), ...withoutSignature(below, mail.name)]
 }
+
+export const saysSomething = (mail: Written): boolean => ownWords(mail).length > 0
 
 export function quotesLegan(text: string, domain: string): boolean {
   const lines = text.split(/\r?\n/)

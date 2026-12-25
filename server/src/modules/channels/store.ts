@@ -144,6 +144,14 @@ export async function channelsAsking(db: Queryable, runId: string): Promise<stri
   return rows.map(r => r.channel)
 }
 
+export async function askedFor(db: Queryable, accountId: AccountId, runIds: readonly string[]): Promise<Array<{ channel: string; payload: unknown }>> {
+  const { rows } = await db.query<{ channel: string; payload: unknown }>(
+    'select channel, payload from channels_inbound where account_id = $2 and text_deleted_at is null and (run_id = any($1) or joined_to in (select id from channels_inbound where run_id = any($1) and account_id = $2)) order by seq',
+    [runIds, accountId],
+  )
+  return rows
+}
+
 export async function recentThreadsInChat(db: Queryable, accountId: AccountId, channel: string, chatId: number): Promise<string[]> {
   const { rows } = await db.query<{ work_item_id: string }>(
     'select work_item_id from channels_threads where account_id = $1 and channel = $2 and chat_id = $3 order by updated_at desc limit 10',

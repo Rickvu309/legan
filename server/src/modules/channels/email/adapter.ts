@@ -9,7 +9,7 @@ import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress } from './email.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
-import { quotesLegan, saysSomething } from './words.ts'
+import { ownWords, quotesLegan, saysSomething } from './words.ts'
 
 export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by email', fromAddress: true }
 
@@ -18,7 +18,7 @@ export type EmailAddress = { to: string | null; subject: string | null; lastMess
 type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string> }
 
 const MAX_ATTACHMENTS = 20
-const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
+export const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
 const MAX_REFERENCES = 20
 
 export async function openRawEmail(platform: Platform, channel: string, accountId: AccountId, inboundId: InboundId): Promise<Readable> {
@@ -135,6 +135,8 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
       address: row => ({ to: row.emailTo, subject: row.emailSubject, lastMessageId: row.emailLastMessageId, references: row.emailReferences }),
 
       about: payload => titleFrom(payload.parsed?.subject ?? null, payload.parsed?.text ?? '', '') || null,
+
+      ownWords: ({ parsed }) => (parsed ? ownWords({ text: parsed.text, subject: parsed.subject, name: parsed.from?.name || null, files: parsed.attachments.map(a => a.filename ?? '') }).join('\n') : ''),
 
       told: ({ parsed }) => mailCard({ to: parsed?.from?.address ?? null, subject: parsed?.subject ?? null, lastMessageId: parsed?.messageId ?? null }, []),
 
