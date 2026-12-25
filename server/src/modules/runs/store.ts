@@ -873,6 +873,11 @@ async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunI
 
 const latestBuildOf = (q: Queryable, accountId: AccountId, sessionId: string) => one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and work->>'action' = 'build' order by n desc limit 1`, [accountId, sessionId])
 
+async function newestOn(q: Queryable, accountId: AccountId, issueId: string): Promise<RunView | null> {
+  const row = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and issue_id = $2 and turn is null and kind is distinct from 'checks' order by n desc limit 1`, [accountId, issueId])
+  return row && view(row)
+}
+
 async function buildOf(q: Queryable, accountId: AccountId, { order, attempt }: WorkAttemptRef): Promise<RunView | null> {
   const row = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and work is not null and work->>'order' = $2 and (work->>'attempt')::int = $3 and work->>'action' = 'build' order by n desc limit 1`, [accountId, order, attempt])
   return row && view(row)
@@ -991,6 +996,7 @@ export type Store = {
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
+  newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
@@ -2779,6 +2785,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     },
     wroteOutside,
     givenTo,
+    newestOn: (accountId, issueId) => newestOn(db, accountId, issueId),
     issueOf,
     ownFiles,
     closedRuns,
