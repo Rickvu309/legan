@@ -261,7 +261,7 @@ test('the công văn receives its inputs and the template, prints only what was 
   assert.deepEqual([made?.['title'], made?.['template'], made?.['fields']], ['Gia hạn nộp báo cáo hiện trường', 'cong-van', { parentOrg: '', number: '', place: '', date: '', cc: '', ...given }])
   assert.deepEqual((await s.versionsOf(id)).map(version => version.checks), [{ ran: true, entries: [point] }])
   const word = await JSZip.loadAsync(await (await s.get(`/api/documents/${id}/export`)).arrayBuffer())
-  const text = (await word.file('word/document.xml')?.async('string') ?? '').replace(/<[^>]+>/g, '')
+  const text = [...(await word.file('word/document.xml')?.async('string') ?? '').matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(found => found[1]).join('')
   assert.ok(text.includes('Số: V/v gia hạn nộp báo cáo hiện trườngCỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM'), text)
   assert.ok(text.includes('Kính gửi: Sở Xây dựng'), text)
   assert.doesNotMatch(text, /Căn cứ|\[|Nơi nhận|chưa có số/)
