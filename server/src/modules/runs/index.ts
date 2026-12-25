@@ -324,6 +324,7 @@ export const runs: Module<RunsHandle> = {
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView> => {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
+      if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       return store.queue(accountId, {

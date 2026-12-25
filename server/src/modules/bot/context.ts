@@ -3,6 +3,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Origin } from './entries.ts'
 import { factsOf, SAID_NOW } from './facts.ts'
+import { hiddenAmong } from './hidden.ts'
 import { mark } from './marks.ts'
 import type { Need } from './needs.ts'
 import { buildTurnPrompt, type Card, type Own, type Past } from './prompt.ts'
@@ -32,22 +33,16 @@ export async function writePrompt(tx: Tx, { records, documents }: { records: Pic
   const wanted = [...new Set([...rows.flatMap(row => (row.origin === 'own' ? [] : [row.item_id, ...(row.items ?? [])])), ...listed.map(need => need.issue)].filter(id => typeof id === 'string'))]
   const known = new Map<string, Card>()
   const theirs = new Set<string>()
-  const hidden = new Set<string>()
+  const about = new Map(rows.filter(row => row.author === 'legan' && row.text).map(row => [row, [...(row.given ?? []), ...idsIn(row.text ?? '')]]))
+  const hidden = await hiddenAmong(records, accountId, [...wanted, ...[...about.values()].flat()], tx)
   const unjudged = new Set(wanted.length ? await documents.unjudged(tx, accountId, wanted) : [])
   for (const collection of wanted.length ? ['issues', 'documents', 'projects'] : []) {
-    for (const { id, data } of await records.list(accountId, collection, { ids: wanted, fields: ['title', 'name', 'status', 'source', 'outside', 'importedPrivate', 'project'], tx })) {
-      if (!data) continue
-      if (collection === 'issues' && !records.leganMayRead(data)) {
-        hidden.add(id)
-        continue
-      }
+    for (const { id, data } of await records.list(accountId, collection, { ids: wanted, fields: ['title', 'name', 'status', 'source', 'outside'], tx })) {
+      if (!data || hidden.has(id)) continue
       known.set(id, { item: id, state: String(data['status'] ?? 'document'), title: String(data['title'] ?? data['name'] ?? '') })
       if (!records.isOutside(data) && !(collection === 'documents' && unjudged.has(id))) theirs.add(id)
     }
   }
-  const about = new Map(rows.filter(row => row.author === 'legan' && row.text).map(row => [row, [...(row.given ?? []), ...idsIn(row.text ?? '')]]))
-  const mentioned = [...new Set([...about.values()].flat())].filter(id => !known.has(id))
-  for (const { id, data } of mentioned.length ? await records.list(accountId, 'issues', { ids: mentioned, fields: ['importedPrivate', 'project'], tx }) : []) if (data && !records.leganMayRead(data)) hidden.add(id)
   const namesHidden = (row: Row) => [row.item_id, ...(row.items ?? []), ...(about.get(row) ?? [])].some(id => id !== null && hidden.has(id))
   const needs = listed.map(need => (typeof need.issue === 'string' && !known.has(need.issue) ? { ...need, title: '', key: null, step: '', issue: null, hidden: true as const } : need))
   const recent: Past[] = []

@@ -1,0 +1,80 @@
+sign-in ann@verify-legan.test
+feature factory on
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Factory
+url /factory/
+drawn
+press c
+find dialog New requirement
+fill textbox Requirement title = Show what to reorder
+click button Create requirement
+find-no dialog New requirement
+server requirements has "key":"REQ-1"
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the beans
+click button Create issue
+find-no dialog New issue
+click button Count the beans
+url /issue/
+drawn
+copy-link
+note Before the split: a comment for the Factory is typed at task., and one for a work item in a tab still open at legan.app
+move on
+tab B
+address task
+open /login
+mail-later
+sign-in-here ann@verify-legan.test
+address task
+go /requirement/REQ-1
+url {task}/
+drawn
+click button Comments
+fill textbox Comment on the document = Ask the owner how many cups are enough
+unsent task has Ask the owner how many cups are enough
+tab A
+still-open
+fill textbox Leave a comment… = Ask the roaster on Monday
+unsent site has Ask the roaster on Monday
+note The split and the switch to office. pass with nobody opening a page in between
+move split
+move next on
+tab C
+address office
+open /login
+url {site}/login?app=office
+mail-later
+sign-in-here ann@verify-legan.test
+address office
+open {link}
+url {office}{path}
+drawn
+value textbox Leave a comment… = Ask the roaster on Monday
+note An open tab from before the split keeps its own copy; once it is closed, the copy goes when the page is loaded again
+close-tab A
+reload
+drawn
+value textbox Leave a comment… = Ask the roaster on Monday
+unsent site has no Ask the roaster on Monday
+note The Factory finds its text too, once
+address factory
+go /requirement/REQ-1
+url {factory}/
+drawn
+click button Comments
+value textbox Comment on the document = Ask the owner how many cups are enough
+unsent factory has Ask the owner how many cups are enough
+close-tab B
+reload
+drawn
+unsent task has no Ask the owner how many cups are enough
+unsent office has no Ask the owner how many cups are enough

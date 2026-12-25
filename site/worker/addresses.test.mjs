@@ -95,8 +95,8 @@ function handedOver(address, jar) {
   const next = searchParams.get('next')
   const query = next ? '&next=' + encodeURIComponent(next) : ''
   assert.notEqual(origin, SITE, 'legan.app asks nobody')
-  if (!live.has(jar[SITE]) || jar[SITE].startsWith('new-')) return `${SITE}/login?app=${NAMES.get(origin)}${query}`
-  jar[origin] = `${NAMES.get(origin)}-handed`
+  if (!live.has(jar[SITE]) || jar[SITE].startsWith('new-')) return `${SITE}/login?app=${nameOf(origin)}${query}`
+  jar[origin] = `${nameOf(origin)}-handed`
   live.set(jar[origin], origin)
   return origin + (next ?? '/')
 }
@@ -191,6 +191,7 @@ const EVERY_KIND = [
 const STATES = [undefined, 'on', 'split', 'back']
 const ALL = [SITE, TASK, FACTORY]
 const NAMES = new Map([[SITE, 'site'], [TASK, 'task'], [FACTORY, 'factory']])
+const nameOf = origin => new URL(origin).hostname.split('.')[0]
 const SESSIONS = ['none', 'live', 'dead']
 const PEOPLE = [...SESSIONS.flatMap(site => SESSIONS.flatMap(task => SESSIONS.map(factory => [site, task, factory]))), ['new', 'new', 'new'], ['new', 'none', 'live'], ['live', 'new', 'none'], ['none', 'live', 'new']]
 const jarOf = person => Object.fromEntries(ALL.map((origin, i) => [origin, person[i]]).filter(([, session]) => session !== 'none')
@@ -315,7 +316,7 @@ async function withList(change, run) {
 
 const OFFICE = 'https://office.legan.app'
 const CRM = 'https://crm.legan.app'
-const officeOpens = products => Object.assign(products.find(product => product.key === 'task'), { name: 'Office', address: OFFICE, oldAddresses: [TASK] })
+const officeOpens = products => Object.assign(products.find(product => product.key === 'task'), { name: 'Office', address: OFFICE, nextAddress: null, oldAddresses: [TASK] })
 const crmOpens = products => products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: CRM, open: true, pages: ['customers'], home: '/customers', oldAddresses: [], stage: 'Beta' })
 
 test('every pair of addresses and every kind of page of the list: one step to the page’s own address, two at most through a sign-in, and no circle, with Office and a new product in the list', async () => {
@@ -363,6 +364,92 @@ test('Office opens with the list alone: legan.app stays the hub, office. is the 
     assert.equal(roleOf(OFFICE, 'on').serves, 'app')
     assert.deepEqual([roleOf(SITE, 'on').serves, roleOf(SITE, 'on').other, roleOf(TASK, 'on').other], ['moved', OFFICE, OFFICE])
   })
+})
+
+const next = value => ({ NEXT_ADDRESS: value })
+
+test('until the switch office. is known and nobody is sent there: it leads every page to task., answers /api and /kept itself, and no other address names it', async () => {
+  for (const value of [undefined, '', 'yes', 'On', 'split']) {
+    const env = settings('split', next(value))
+    for (const origin of ALL) assert.deepEqual(roleOf(origin, 'split', next(value)), roleOf(origin, 'split'), `${value}, ${origin}`)
+    for (const path of ['/', '/acme/issue/LEG-1?tab=a', '/login?next=%2Facme%2Finbox', '/app/issues', '/logout', '/robots.txt']) {
+      const res = await ask(OFFICE + path, { env })
+      assert.deepEqual([res.status, res.headers.get('location')], [302, TASK + path], `${value}, ${path}`)
+    }
+    const kept = await ask(OFFICE + '/kept', { env })
+    assert.ok((await kept.text()).includes(`<meta name="legan-other-address" content="${SITE} ${TASK} ${FACTORY}">\n<meta name="legan-places" content="task=${TASK} factory=${FACTORY}">`))
+    for (const path of NEVER_REDIRECTED) assert.ok(!REDIRECTS.includes((await ask(OFFICE + path, { env })).status), path)
+    for (const page of [SITE + '/acme', TASK + '/acme/issues', FACTORY + '/acme/factory', TASK + '/kept', SITE + '/kept']) {
+      const res = await ask(page, { cookie: 'site-token', env })
+      assert.doesNotMatch(await res.text() + res.headers.get('content-security-policy'), /office\./, page)
+    }
+  }
+})
+
+test('the switch gives the same answers as a list that names office. itself, and once the list does, the switch changes nothing', async () => {
+  const says = (state, extra) => [...ALL, OFFICE].map(origin => roleOf(origin, state, extra))
+  for (const state of STATES) {
+    const switched = says(state, next('on'))
+    await withList(officeOpens, async () => {
+      for (const value of [undefined, 'on', 'back']) assert.deepEqual(says(state, next(value)), switched, `${state}, ${value}`)
+    })
+  }
+})
+
+test('no page goes in a circle at any address, in any state, before the switch, after it and after going back', async () => {
+  const places = [...ALL, OFFICE]
+  live.set('factory-token', FACTORY)
+  live.set('office-token', OFFICE)
+  const people = [{}, { [TASK]: 'task-token' }, { [SITE]: 'site-token' }, { [OFFICE]: 'office-token' }, { [SITE]: 'site-token', [TASK]: 'task-token', [OFFICE]: 'office-token' }, { [TASK]: 'dead', [OFFICE]: 'dead' }]
+  for (const value of [undefined, 'on', 'back']) await Promise.all(STATES.flatMap(state => places.flatMap(start => [...EVERY_KIND, UNSENT_PAGE].flatMap(path => people.map(async person => {
+    const end = await follow(start + path, { jar: { ...person }, env: settings(state, next(value)) })
+    const label = `${value}, ${state}: ${end.seen.join(' -> ')}`
+    assert.ok(end.seen.length <= (state === 'split' ? 6 : 3), label)
+    assert.ok([200, 404].includes(end.status), label)
+    if (kindOf(end.body) === 'app') assert.equal(new URL(end.at).origin, state === 'split' && livesAt(new URL(end.at).pathname) === FACTORY ? FACTORY : ['on', 'split'].includes(state) || new URL(end.at).origin !== SITE ? (value === 'on' ? OFFICE : TASK) : SITE, label)
+  })))))
+})
+
+test('after the switch every old link to task. opens the same page at office. in one step, and the runner, the installers and /api stay where they are', async () => {
+  const env = settings('split', next('on'))
+  for (const path of [...TASKS, '/acme/issue/LEG-1?tab=a']) for (const cookie of [undefined, 'task-token', 'dead']) {
+    const res = await ask(TASK + path, { cookie, env })
+    assert.deepEqual([res.status, res.headers.get('location'), res.headers.get('cache-control')], [302, OFFICE + path, 'private, no-store'])
+  }
+  for (const path of NEVER_REDIRECTED) for (const origin of [SITE, OFFICE, TASK, FACTORY]) assert.ok(!REDIRECTS.includes((await ask(origin + path, { env })).status), origin + path)
+})
+
+test('going back sends everyone to task. again, and the text left at office. is asked for from every app', async () => {
+  const env = settings('split', next('back'))
+  assert.deepEqual(roleOf(TASK, 'split', next('back')), { ...roleOf(TASK, 'split'), others: [SITE, FACTORY, OFFICE], textAt: `${SITE} ${OFFICE}` })
+  assert.equal(roleOf(FACTORY, 'split', next('back')).textAt, `${SITE} ${TASK} ${OFFICE}`)
+  for (const path of ['/', '/acme/issue/LEG-1?tab=a', '/login']) assert.equal((await ask(OFFICE + path, { env })).headers.get('location'), TASK + path)
+  const shell = await ask(TASK + '/acme/issues', { cookie: 'task-token', env })
+  assert.ok(shell.headers.get('content-security-policy').endsWith(`frame-src 'self' ${SITE} ${FACTORY} ${OFFICE}`))
+  assert.equal((await ask(OFFICE + '/kept', { env })).status, 200)
+  assert.equal((await ask(OFFICE + UNSENT_PAGE, { env })).status, 200)
+})
+
+test('a sign-in that began at task. for the text left there ends there after the switch, and every other one ends at office.', async () => {
+  const env = settings('split', next('on'))
+  const signedIn = { cookie: 'site-token', env }
+  const login = (app, path) => `${SITE}/login?app=${app}&next=${encodeURIComponent(path)}`
+  const to = async address => (await ask(address, signedIn)).headers.get('location')
+  assert.equal(await to(login('task', UNSENT_PAGE)), `${TASK}${BEGIN}?next=${encodeURIComponent(UNSENT_PAGE)}#`)
+  assert.equal(await to(login('office', UNSENT_PAGE)), `${OFFICE}${BEGIN}?next=${encodeURIComponent(UNSENT_PAGE)}#`)
+  for (const app of ['task', 'office']) for (const open of ['', '&open']) assert.equal(await to(login(app, '/acme/inbox') + open), OFFICE + loginFor('/acme/inbox') + '#', app)
+  assert.equal(await to(login('factory', '/acme/factory')), FACTORY + loginFor('/acme/factory') + '#')
+  for (const value of [undefined, 'back']) for (const app of ['task', 'office']) assert.equal((await ask(login(app, '/acme/inbox'), { cookie: 'site-token', env: settings('split', next(value)) })).headers.get('location'), TASK + loginFor('/acme/inbox') + '#')
+  assert.equal((await ask(login('constructor', UNSENT_PAGE), signedIn)).status, 302)
+})
+
+test('split: a logout in a tab still open at task. after the switch ends the sign-ins of office. and legan.app too', async () => {
+  const env = settings('split', next('on'))
+  live.set('office-token', OFFICE)
+  const jar = { [TASK]: 'task-token', [OFFICE]: 'office-token', [SITE]: 'site-token' }
+  const end = await follow(TASK + '/logout', { jar, env, headers: { referer: TASK + '/acme/issues', 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' } })
+  assert.equal(new URL(end.at).origin, SITE)
+  assert.ok(!live.has('office-token') && !live.has('site-token'), end.seen.join(' -> '))
 })
 
 test('an address with another beginning is never read as ours: nothing is cut off a setting', () => {
@@ -976,9 +1063,9 @@ test('the published settings name the new address, keep the switch out, and keep
   assert.equal(config.name, 'legan-web')
   assert.equal(config.vars.SITE_ORIGIN, SITE)
   assert.equal(config.vars.TASK_ORIGIN, TASK)
-  assert.equal('TASK_MOVE' in config.vars, false)
+  for (const name of ['TASK_MOVE', 'NEXT_ADDRESS']) assert.equal(name in config.vars, false)
   assert.equal(config.vars.FACTORY_ORIGIN, FACTORY)
-  const answers = PRODUCTS.flatMap(product => [...(product.open ? [product.address] : []), ...product.oldAddresses]).map(address => new URL(address).host)
+  const answers = PRODUCTS.flatMap(product => [...(product.open ? [product.address, product.nextAddress].filter(Boolean) : []), ...product.oldAddresses]).map(address => new URL(address).host)
   assert.deepEqual(config.routes.map(route => route.pattern), ['legan.app', 'www.legan.app', ...answers])
   assert.ok(config.routes.every(route => route.custom_domain === true))
 })

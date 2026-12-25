@@ -14,6 +14,9 @@ const repeated = words => words.filter((word, i) => words.indexOf(word) !== i)
 
 export const settingOf = key => `${key.toUpperCase().replaceAll('-', '_')}_ORIGIN`
 
+export const addressesOf = ({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress === undefined ? [] : [nextAddress]), ...oldAddresses]
+export const nameOf = address => new URL(address).hostname.split('.')[0]
+
 export const readList = root => JSON.parse(readFileSync(join(root, LIST), 'utf8'))
 
 export const stepsIn = ({ steps, products }) => {
@@ -31,7 +34,7 @@ export function problemsIn({ site, onForEveryone, products, steps }) {
   const keys = products.map(product => product.key)
   for (const word of repeated(keys)) problems.push(`two products have the key ${word}`)
   const isUnderSite = address => address.startsWith('https://') && address.endsWith(`.${host}`) && WORD.test(address.slice('https://'.length, -host.length - 1))
-  for (const address of repeated(products.flatMap(product => [product.address, ...product.oldAddresses]))) problems.push(`${address} is written twice`)
+  for (const address of repeated(products.flatMap(addressesOf))) problems.push(`${address} is written twice`)
   const pages = products.flatMap(product => (product.pages === REST ? [] : product.pages))
   for (const word of repeated(pages)) problems.push(`two products own the pages under /${word}`)
   for (const word of [...keys, ...pages]) if (!WORD.test(word)) problems.push(`${word} is not a lowercase word`)
@@ -44,7 +47,8 @@ export function problemsIn({ site, onForEveryone, products, steps }) {
   for (const product of products) {
     const say = text => problems.push(`${product.key}: ${text}`)
     if (!product.name || !product.line) say('needs a name and a line')
-    for (const address of [product.address, ...product.oldAddresses]) if (!isUnderSite(address)) say(`${address} is not an address like https://office.${host}`)
+    for (const address of addressesOf(product)) if (!isUnderSite(address)) say(`${address} is not an address like https://office.${host}`)
+    if (product.nextAddress !== undefined && product.pages !== REST) say('has a next address, and only the main product can change its address')
     if (typeof product.open !== 'boolean') say('open is not true or false')
     if (product.open && !product.icon) say('is open, so the choose page needs its icon')
     if (product.home !== '' && !/^\/[a-z][a-z/-]*$/.test(product.home)) say(`its home is not a path inside a workspace: ${product.home}`)
@@ -64,7 +68,7 @@ const full = ({ site, onForEveryone, products, steps }) => `export const SITE = 
 
 export const ON_FOR_EVERYONE = ${literal(onForEveryone)}
 
-export const PRODUCTS = ${literal(products.map(product => ({ ...product, note: product.note ?? null, parts: product.parts ?? [] })))}
+export const PRODUCTS = ${literal(products.map(product => ({ ...product, nextAddress: product.nextAddress ?? null, note: product.note ?? null, parts: product.parts ?? [] })))}
 
 export const STEPS = ${literal(stepsIn({ steps, products }))}
 

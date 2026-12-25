@@ -1353,7 +1353,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return data && held ? { ...data, outside: !(await held.clean(id)) } : data
   }
 
-  async function markedOf(accountId: AccountId, { read, own, asked, before, projectFiles, held: heldText }: { read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; projectFiles: Set<string> }> {
+  async function markedOf(accountId: AccountId, { quoted = false, read, own, asked, before, projectFiles, held: heldText }: { quoted?: boolean; read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; projectFiles: Set<string> }> {
     const held = before.flatMap(run => run.inputs ?? [])
     const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(own.filter(id => typeof id === 'string')))]
     const [origins, given, older] = await Promise.all([
@@ -1362,7 +1362,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       olderOutside(accountId, before, heldText),
     ])
     const inProject = new Set<string>(projectFiles.map(f => f.fileId))
-    const outside = older || [...read.map(record => record.data), ...given].some(data => data && records.isOutside(data))
+    const outside = quoted || older || [...read.map(record => record.data), ...given].some(data => data && records.isOutside(data))
       || before.some(run => run.mode === 'outside')
       || [asked, held].some(files => files.some(file => isOutsideFile(file, files, origins, inProject)))
     return { outside, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)) }
@@ -1401,8 +1401,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { isPrivate, leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
   }
 
-  async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[]) {
-    const marked = await markedOf(accountId, { read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
+  async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
+    const marked = await markedOf(accountId, { quoted, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
     return { marked, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed: !!issue?.['web'] }) }
   }
 
@@ -1442,7 +1442,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const fresh = added?.inputs ?? []
     const asked = [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
     const given = new Set(asked.map(f => f.path))
-    const { marked, reach } = await judge(accountId, gathered, asked)
+    const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length)
     const held = heldReach(reach)
     const leftOut = held.projectFiles === 'all' ? [] : context.projectFiles.filter(f => marked.projectFiles.has(f.fileId))
     const leftNotes = held.projectFiles === 'all' ? [] : [...context.outsideNotes]
