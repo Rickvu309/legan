@@ -122,7 +122,7 @@ export function folderProblem(asked = null) {
   return null
 }
 
-const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', OWN_KEY, SHARED_KEY]
+const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]
 const LEFT_BEHIND = /\.\d+\.tmp$/
 const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
 

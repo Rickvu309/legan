@@ -115,6 +115,19 @@ for (const [platform, system] of PLATFORMS) for (const [kind, lent] of Object.en
   }
 })
 
+for (const [platform, system] of PLATFORMS) for (const [where, place] of Object.entries(PLACES)) test(`what Legan keeps about its repositories, runs and accounts stays closed on ${system}: its folder ${where}`, UNIX, t => {
+  const here = computer(t, platform)
+  const kept = ['runner-state.json', 'accounts.json', 'repos.json', 'runner-runs/one.jsonl'].flatMap(name => [name, `${name}.41.tmp`]).map(name => here.put(`${place}/${name}`))
+  const work = here.put(`${place}/work/one/git/objects/a`)
+  withEnv(t, { LEGAN_HOME: here.at(place) })
+  const kinds = { ...KINDS, ...Object.fromEntries(Object.entries(LENT).map(([kind, lent]) => [`a lent ${kind}`, () => lent(here, here.at(`${place}/work/one`)).opens])) }
+  for (const [kind, opens] of Object.entries(kinds)) {
+    const open = opens([here.at(`${place}/work/one/git/objects`)], here)
+    assert.deepEqual(kept.filter(open), [], kind)
+    assert.equal(open(work), true, `${kind}: its own work`)
+  }
+})
+
 for (const [platform, system] of PLATFORMS) for (const [name, file] of Object.entries(OWN)) for (const [where, place] of Object.entries(PLACES)) test(`the skills of a lent Codex on ${system} open no place where sign-ins are kept: ${name} ${where}`, UNIX, async t => {
   const here = computer(t, platform)
   const work = here.at('work/code')

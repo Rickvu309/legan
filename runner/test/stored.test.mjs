@@ -118,11 +118,11 @@ test('no command of a build may read the keys of the accounts, also when their f
 test('no command of a build may read what a broken-off save of a closed file left beside it', UNIX, t => {
   const home = fresh(t)
   withEnv(t, { LEGAN_HOME: home.home })
-  const left = ['runner.json.12.tmp', 'hub-use.json.3456.tmp', 'accounts.key.1.tmp', 'accounts.shared-key.77.tmp']
-  const others = ['runner.json.tmp', 'runner.json.a1.tmp', 'runner.json.12.tmp.txt', 'my-runner.json.12.tmp', 'repos.json.12.tmp']
+  const left = ['runner.json.12.tmp', 'hub-use.json.3456.tmp', 'accounts.key.1.tmp', 'accounts.shared-key.77.tmp', 'runner-state.json.5.tmp', 'accounts.json.6.tmp', 'repos.json.12.tmp']
+  const others = ['runner.json.tmp', 'runner.json.a1.tmp', 'runner.json.12.tmp.txt', 'my-runner.json.12.tmp', 'proxy.json.12.tmp']
   for (const name of [...left, ...others]) put(home, name, 'made-up')
   const closed = closedTo().filter(path => path.startsWith(home.home)).map(path => path.slice(home.home.length + 1))
-  assert.deepEqual(closed.sort(), ['accounts.key', 'accounts.shared-key', 'hub', 'hub-sessions', 'hub-use.json', 'runner.json', 'sources', 'unsent', ...left].sort())
+  assert.deepEqual(closed.sort(), ['accounts.json', 'accounts.key', 'accounts.shared-key', 'hub', 'hub-sessions', 'hub-use.json', 'repos.json', 'runner-runs', 'runner-state.json', 'runner.json', 'sources', 'unsent', ...left].sort())
 })
 
 test('a shared key that arrives while a job runs is hidden at once in what that job says', UNIX, async t => {
