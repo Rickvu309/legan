@@ -14,6 +14,14 @@ test('a mark comes only from the answer about that name, and a name that was add
   assert.deepEqual(markedFiles(body('src/a.ts, src/b.ts (new)'), undefined).map(file => file.mark), ['not_looked_up', 'not_looked_up'])
 })
 
+test('a word such as Node.js is listed only when a file has that name', () => {
+  const names = 'Node.js, Next.js, Vue.js, D3.js and/or.if, stock.mjs (new)'
+  const from = (mark: 'there' | 'not_found'): FilesRead => ({ ...read, files: names.replace(' (new)', '').split(/,? /).map(path => ({ path, mark })) })
+  assert.deepEqual(markedFiles(body(names), undefined).map(file => file.path), ['stock.mjs'])
+  assert.deepEqual(markedFiles(body(names), from('not_found')).map(file => file.path), ['stock.mjs'])
+  assert.deepEqual(marks(names, from('there')), Array(6).fill('there'))
+})
+
 test('the line names the commit only when something was looked up, and says what to do', () => {
   const line = (text: string, from?: FilesRead) => filesLine(markedFiles(body(text), from), from)
   assert.equal(line('src/a.ts', read), 'Looked up in acme/app at abcdef0.')

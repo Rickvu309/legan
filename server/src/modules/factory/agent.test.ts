@@ -595,6 +595,25 @@ test('the files that a suggested blueprint names are looked up when the run ends
   assert.equal((await t.undo('made')).status, 200)
 })
 
+test('a run is asked for names only while it runs and only when it read a commit', async () => {
+  const t = await reading()
+  const spec = await t.start({}, { ...CLOSES, version: LATEST_RUNNER_VERSION })
+  await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'x', text: PLAN, why: 'x' })
+  assert.deepEqual(await t.names(spec), { status: 200, body: { files: [] } })
+  await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', read: { commit: COMMIT } }])
+  assert.equal((await t.names(spec)).body.files?.length, 3)
+  await t.end(spec, null)
+  assert.equal((await t.names(spec)).status, 409)
+})
+
+test('a word such as Node.js gets no mark unless a file has that name', async () => {
+  const t = await reading()
+  const spec = await t.ask()
+  await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'x', text: 'Node.js reads README.md, and src/gone.mjs.', why: 'x' })
+  await t.end(spec, [{ path: 'Node.js', mark: 'not_found' }, { path: 'README.md', mark: 'there' }, { path: 'src/gone.mjs', mark: 'not_found' }])
+  assert.deepEqual((await t.suggestions())[0]?.read?.files, [{ path: 'README.md', mark: 'there' }, { path: 'src/gone.mjs', mark: 'not_found' }])
+})
+
 test('a file that was not called new is never marked new, whatever the runner says', async () => {
   const t = await reading()
   const spec = await t.ask()

@@ -8,9 +8,10 @@ export const MARK_WORDS: Record<MarkedFile['mark'], string> = { there: 'In the r
 
 export function markedFiles(body: readonly Block[], read: FilesRead | undefined): MarkedFile[] {
   const told = new Map(read?.files.map(file => [file.path, file.mark]))
-  return namedFiles(body).map(({ path, isNew }) => {
+  return namedFiles(body).flatMap(({ path, isNew, sure }): MarkedFile[] => {
     const mark = told.get(path)
-    return { path, mark: !mark || (mark !== 'there' && (mark === 'new') !== isNew) ? 'not_looked_up' : mark }
+    if (!sure && mark !== 'there') return []
+    return [{ path, mark: !mark || (mark !== 'there' && (mark === 'new') !== isNew) ? 'not_looked_up' : mark }]
   })
 }
 

@@ -5,14 +5,16 @@ const MAX_PATH = 300
 const WORDS = /[^\s"“”‘’'`,;<>|]+/g
 const AFTER = /^["”’'`]?\s*\(new\)/i
 const FILE = /[^/]\.[a-z][a-z0-9]{0,9}$/i
-const ALONE = /^[\w-][\w.-]*\.(?:c|cc|cfg|conf|cpp|cs|css|csv|go|gradle|h|hpp|html|ini|java|js|json|jsx|kt|less|lock|lua|md|mdx|mjs|cjs|php|proto|py|rb|rs|scss|sh|sql|svelte|swift|toml|ts|tsx|txt|vue|xml|yaml|yml)$/i
+const USUAL = /\.(?:c|cc|cfg|conf|cpp|cs|css|csv|go|gradle|graphql|h|hpp|html|ini|java|js|json|jsx|kt|less|lock|lua|md|mdx|mjs|cjs|php|png|proto|py|rb|rs|scss|sh|sql|svelte|svg|swift|tf|toml|ts|tsx|txt|vue|xml|yaml|yml)$/i
+const ALONE = /^[\w-][\w.-]*$/
 const SITE = /^(?:[a-z0-9-]+\.)+(?:ai|app|com|dev|io|net|org)$/i
 
-export type NamedFile = { path: string; isNew: boolean }
+export type NamedFile = { path: string; isNew: boolean; sure: boolean }
 
 const textOf = (block: Block): string => (block.type === 'table' ? block.rows.flat().join('\n') : block.type === 'code' || !('text' in block) ? '' : block.text)
 
 function pathIn(word: string): string | null {
+  if (word.length > MAX_PATH) return null
   let path = word.replace(/[.:!?…]+$/, '')
   for (const [open, close] of ['()', '[]']) {
     while (path.startsWith(open!) && !path.includes(close!)) path = path.slice(1)
@@ -20,8 +22,8 @@ function pathIn(word: string): string | null {
     if (path.startsWith(open!) && path.endsWith(close!)) path = path.slice(1, -1)
   }
   path = path.replace(/[.:!?…]+$/, '').replace(/(?::\d+(?:[-:]\d+)?|#L\d+(?:-L?\d+)?)$/, '').replace(/^(?:\.\/)+/, '')
-  if (path.length > MAX_PATH || /[*?{}\\]|:\/\//.test(path)) return null
-  if (!path.includes('/')) return ALONE.test(path) ? path : null
+  if (/[*?{}\\]|:\/\//.test(path)) return null
+  if (!path.includes('/')) return ALONE.test(path) && USUAL.test(path) ? path : null
   return FILE.test(path) && !SITE.test(path.split('/')[0] ?? '') ? path : null
 }
 
@@ -35,5 +37,5 @@ export function namedFiles(body: readonly Block[]): NamedFile[] {
       found.set(path, (found.get(path) ?? false) || AFTER.test(text.slice(index + word.length, index + word.length + 12)))
     }
   }
-  return [...found].map(([path, isNew]) => ({ path, isNew }))
+  return [...found].map(([path, isNew]) => ({ path, isNew, sure: isNew || (path.includes('/') && USUAL.test(path)) }))
 }
