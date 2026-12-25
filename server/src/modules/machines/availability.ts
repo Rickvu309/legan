@@ -1,4 +1,4 @@
-import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { CHECKS_BUILDS_FROM, isBehind, TRIES_CHECKS_FROM } from './install.ts'
 import type { Computer } from './store.ts'
 
@@ -33,8 +33,12 @@ export function repositoryBlock(computer: Computer, repository: string | null): 
   return found.problem ? onComputer('repo_missing', `${repository} on ${computer.name} can’t be used. ${found.problem}`, found.problem) : null
 }
 
-export const holdsBuild = ({ repos, runnerVersion }: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, repository: string | null): boolean =>
+const holdsBuild = ({ repos, runnerVersion }: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, repository: string | null): boolean =>
   !!repos?.find(repo => repo.key === repository)?.checks.some(check => check.online) && isBehind(runnerVersion ?? '0.0.0', CHECKS_BUILDS_FROM)
+
+export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean => work.action === 'build'
+  ? holdsBuild(computer, work.repository)
+  : work.action === 'checks' && isBehind(computer.runnerVersion ?? '0.0.0', work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
 
 export const buildBlock = (computer: Computer, repository: string | null): WorkBlock | null => repositoryBlock(computer, repository)
   ?? (holdsBuild(computer, repository) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to build a repository with an online check. It updates itself when it is idle, or you can update it there.`) : null)

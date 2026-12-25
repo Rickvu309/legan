@@ -181,6 +181,16 @@ for (const router of [true, false]) test(`${router ? 'router on' : 'ROUTER=off'}
   const other = await s.start({ sessionId: 'other', machineId: s.laptop.machineId })
   assert.deepEqual(await beat('0.2.67'), [other.id])
   assert.deepEqual(await s.why(build.id), ['queued', 'chosen_not_ready', 'Legan on “Laptop” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.'])
+  const [mine] = await s.poll(s.laptop, SIGNED_IN.accounts, [other.id], SIGNED_IN.agents, { version: '0.2.67', repos, hub: { rev: null, state: null } })
+  assert.equal(mine, undefined)
+  await s.runs.stop(s.person.accountId, other.id)
+  s.platform.clock.advance(10 * 60_000)
+  await s.runs.sweep()
+  await s.beat(s.desktop)
+  assert.deepEqual(await beat(HUB_JOBS_FROM), [build.id])
+  s.platform.clock.advance(5_000)
+  assert.deepEqual(await beat('0.2.67'), [], 'nor when the first hand-out got no answer')
+  assert.equal((await s.run(build.id)).state, 'queued')
 })
 
 for (const router of [true, false]) {

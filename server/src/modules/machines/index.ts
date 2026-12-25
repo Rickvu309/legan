@@ -6,13 +6,13 @@ import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
-import { checksBlock, holdsBuild, hubTargetFor, targetFor, workTargets } from './availability.ts'
+import { checksBlock, holdsWork, hubTargetFor, targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { CHECKS_BUILDS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION, TRIES_CHECKS_FROM } from './install.ts'
+import { HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
@@ -69,8 +69,7 @@ export type MachinesHandle = {
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
-  triesChecks(version: string | null, built: boolean): boolean
-  holdsBuild(computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, repository: string): boolean
+  holdsWork(computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean
   onChange(handler: ChangeHandler): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
@@ -314,8 +313,7 @@ export const machines: Module<MachinesHandle> = {
         const [computer] = await store.hold(tx, accountId, [machine])
         return checksBlock(computer ?? null, repository, built)
       },
-      triesChecks: (version, built) => version !== null && !isBehind(version, built ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM),
-      holdsBuild,
+      holdsWork,
       onChange: changed => void changeHandlers.push(changed),
       workSwitch(read) {
         switchedOff = read
