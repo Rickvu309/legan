@@ -81,6 +81,7 @@ export type Target = {
   act: (does: FixAction, machine?: string | null, at?: string) => void
   retry: () => void
   checking: boolean
+  mayWait: boolean
 }
 
 export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'>, picks = true): Target {
@@ -120,5 +121,6 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
   }
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
-  return { facts, repository: order.repository, choice, touched: !!wanted, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking }
+  const mayWait = checking && !!choice.machine && !!choice.account && !readTarget({ ...facts, answer: null, failed: false }, order.repository, choice).blocked
+  return { facts, repository: order.repository, choice, touched: !!wanted, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
 }

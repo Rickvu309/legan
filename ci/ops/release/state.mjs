@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { hostOf, isNextSettled, isSettled, moveLine, nextLine, placesOf, readApps, readPlace } from './address.mjs'
-import { backendDeployments, pastOf, servedCommits } from './history.mjs'
+import { backendDeployments, pastOf, servedCommits, withDeployed } from './history.mjs'
 import { judgeServerFiles } from './image.mjs'
 import { MINUTE, readLive, runProgram } from './platform.mjs'
 import { MIGRATION } from './schema.mjs'
@@ -127,7 +127,8 @@ export async function readState({ root, env, site, commit = null }) {
   const resolved = commit ? resolveCommit(root, commit) : { sha: main }
   if (resolved.problem) return { main, problem: resolved.problem }
   const target = resolved.sha
-  const [live, ci, green, railway] = await Promise.all([readLive(site), ciState(root, env, target), newestGreen(root, env), backendDeployments({ root, env })])
+  const [seen, ci, green, railway] = await Promise.all([readLive(site), ciState(root, env, target), newestGreen(root, env), backendDeployments({ root, env })])
+  const live = withDeployed(seen, railway)
   const parts = partsAt(root, live, target)
   const addresses = await readAddresses({ root, site, live })
   const history = { site: live.site.history ?? null, backend: railway.deployments ? servedCommits(railway.deployments) : null }

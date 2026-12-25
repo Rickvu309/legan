@@ -17,7 +17,7 @@ const FINAL = ['hub_join_gone', 'hub_join_refused', 'hub_not_offered', 'hub_clos
 
 const REASONS = { unknown_device: 'not_found', subnet_router: 'subnet_router', not_its_address: 'subnet_router', tagged: 'tagged', other_device: 'other_device', other_user: 'other_user' }
 
-const nameOf = name => plain(name, 100) || 'A computer without a name'
+const nameOf = (name, home) => plain(name, 100, home.secrets()) || 'A computer without a name'
 const isHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const isText = value => typeof value === 'string' && value !== ''
 
@@ -154,7 +154,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
         await told(() => api.hub.answer({ join: id, refused: reason }))
         return saveJoined(others)
       }
-      saveJoined([...others, { id, name: nameOf(name), hash, device, addedAt: new Date().toISOString() }])
+      saveJoined([...others, { id, name: nameOf(name, home), hash, device, addedAt: new Date().toISOString() }])
       log('hub: a computer joined and may use this hub.')
     }
     if (heard === 'offered') await told(() => api.hub.answer({ join: id, joined: true }))
@@ -186,7 +186,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
       await told(() => api.hub.answer({ join: id, refused: checked.reason }))
       return file.clear()
     }
-    const use = { join: id, name: nameOf(hub.name), address, device: checked.device, key: mine?.key ?? newKey().key }
+    const use = { join: id, name: nameOf(hub.name, home), address, device: checked.device, key: mine?.key ?? newKey().key }
     if (!isDeepStrictEqual(use, mine)) saveUse(use)
     if (offered) return
     if (!await told(() => api.hub.offer({ join: id, hash: hashOf(use.key), address: checked.own }))) file.clear()

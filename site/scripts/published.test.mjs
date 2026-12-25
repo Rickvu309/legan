@@ -84,7 +84,7 @@ test('Privacy names notices by mail only once they open, and its sentence on mai
   const [held, open] = [false, true].map(shownWith)
   assert.ok(held.includes('which is sign-in codes, replies with their files, and answers to senders we did not accept. It keeps'))
   assert.ok(open.includes('which is sign-in codes, replies with their files, and answers to senders we did not accept, and also notices, if you choose to get them by mail. It keeps'))
-  for (const fact of [/mark of its unsubscribe link/, /copies of mailed replies and notices/]) {
+  for (const fact of [/mark of its unsubscribe link, what the link turns off, and the time\. We keep that until your account is deleted/, /copies of mailed replies and notices/]) {
     assert.doesNotMatch(held, fact)
     assert.match(open, fact)
   }

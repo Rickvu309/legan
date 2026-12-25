@@ -248,4 +248,6 @@ test('a step of the runner ends at its limit or a stop with everything it starte
   const stopped = await step(holds, { signal: AbortSignal.timeout(1500) })
   assert.deepEqual([stopped.ok, stopped.timedOut, pidsIn(stopped.stdout).map(alive)], [false, false, [false]])
   assert.deepEqual(await step(`process.stderr.write('no'); process.stdout.write('é'.repeat(9)); process.exitCode = 3`), { ok: false, timedOut: false, stdout: 'é'.repeat(9), stderr: 'no' })
+  const long = await step(`setInterval(() => process.stderr.write('x'.repeat(1 << 20)), 1)`)
+  assert.deepEqual([long.ok, long.timedOut, long.stderr], [false, false, ''])
 })

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { HttpError } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind } from '../../../../shared/index.ts'
+import { modelName } from '../machines/index.ts'
 import { decide, mayUse, placeFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
 import { defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, isAddress, saysWaiting } from './waits.ts'
@@ -15,7 +16,7 @@ const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'messag
 const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected', 'runner_outdated', 'hub_off'])
 
 const program = z.enum(['claude', 'codex'])
-const rest = { model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish(), machine: z.string().min(1).max(100).nullish() }
+const rest = { model: modelName.nullish(), machine: z.string().min(1).max(100).nullish() }
 const pickSchema = z.union([z.object({ source: z.string().min(1).max(200), ...rest }), z.object({ agent: program, ...rest })])
 
 export const readPick = (value: unknown): SourcePick | null => (value === undefined || value === null ? null : pickSchema.parse(value))

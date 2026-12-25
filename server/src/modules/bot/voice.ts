@@ -1,29 +1,33 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import { APP, keepInApp, record, type Choice } from './entries.ts'
 import type { Kind } from './controls.ts'
+import type { Behind } from './needs.ts'
+import type { StopLink, Stops } from './stops.ts'
 import { firstWords } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> } }
 
-export type Waiting = { kind: Kind; needId: string; entryId: string | null }
+export type About = { subject: string; kind: Kind | null }
 
-export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[]) => Promise<boolean>
+export type Waiting = { kind: Kind; needId: string; entryId: string | null; about: Behind }
+
+export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[], more?: { alone?: Kind; items?: readonly string[] | null; tried?: boolean }) => Promise<boolean>
 
 export type Speak = (spoken: Spoken) => Promise<void>
 
-type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date } }
+type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
 
-export function createVoice(platform: Platform, speak: () => Speak | null, mayGo: () => MayGo): Voice {
+export function createVoice(platform: Platform, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>): Voice {
   const { db, clock, outbox, config } = platform
 
-  outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[] }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, told = [] } }) => {
+  outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[]; notice?: About }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, told = [], notice } }) => {
     if (unasked && !config.bot.notices) return keepInApp(db, accountId, key, clock.now())
-    const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; refs: string[] | null; quoted: string[] }>(
-      `select e.channel, e.text, e.origin, e.refs <> '{}' as tried, b.refs,
+    const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; items: string[] | null; refs: string[] | null; quoted: string[] }>(
+      `select e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.content->'items' as items, b.refs,
          array(select a.text from bot_entries a where a.account_id = e.account_id and e.content->'replies' ? a.id and a.text is not null order by a.at, a.seq) as quoted
        from bot_entries e left join bot_entries b on b.id = e.belongs_to
        where e.account_id = $1 and e.key = $2`,
@@ -31,19 +35,19 @@ export function createVoice(platform: Platform, speak: () => Speak | null, mayGo
     )
     const entry = rows[0]
     if (!entry || entry.channel === APP) return
-    if (unasked && !entry.tried && !(await mayGo()(accountId, key, entry.channel, told))) return
+    if (unasked && !(await mayGo()(accountId, key, entry.channel, told, { items: entry.items, tried: entry.tried }))) return
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
-    await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null })
+    await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }) })
   })
 
   return {
-    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, given = [], origin = 'legan', ownOnly = false, unasked = false, told, question, markdown = false }) {
+    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, given = [], origin = 'legan', ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
       const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now() }
       const id = question
         ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(given.length > 0 && { given }) }, expiresAt: question.expiresAt })
         : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(given.length > 0 && { given }) } })
       if (channel === APP) await tx.query('update bot_entries set sent_at = at where id = $1 and sent_at is null', [id])
-      else await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }), ...(unasked && { unasked }), ...(told && { told }) })
+      else await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }), ...(unasked && { unasked }), ...(told && { told }), ...(notice && { notice }) })
       return id
     },
   }

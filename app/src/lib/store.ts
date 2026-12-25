@@ -107,6 +107,7 @@ type AreaState = {
 
 type LaterState = {
   retiredIssues?: string[]
+  issueNumbers?: Record<string, number>
   keptEdits?: Record<string, number>
   askedChanges?: AskedChange[]
   leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; left: { collection: string; id: string; stuck: boolean; app?: 'factory' | 'task' }[] } | null

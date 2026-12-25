@@ -10,6 +10,7 @@ import { leganHere, usage } from './command.mjs'
 import { FORMS, hiddenBy, named, newAccount, readAddress, readForm, readKey, readLabel, readModels, switched, without } from './hub-accounts.mjs'
 import { newKey } from './hub-callers.mjs'
 import { createHub } from './hub-listen.mjs'
+import { hubRun } from './hub-run.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { real } from './reach.mjs'
@@ -29,7 +30,8 @@ const USAGE = `Usage:
   legan hub switch <account> on|off       stop or start using an account
   legan hub remove <account>              delete an account and its key from this computer
   legan hub allow <computer>              make a key for one of your own computers
-  legan hub forget <computer>             end the key of a computer`
+  legan hub forget <computer>             end the key of a computer
+  legan hub run claude [arguments]        start Claude Code with the accounts of the hub this computer uses`
 
 const REFUSED = {
   other_device: 'its key came from another device',
@@ -197,14 +199,15 @@ export async function hubCommand(home, argv, print, options = {}) {
   const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS } = options
   const [action, ...rest] = argv
   const command = line => `${leganHere()} hub ${line}`
+  const config = home.readConfig()
+  const network = options.network ?? tailnetOf(config?.server ?? 'https://legan.app')
+  if (action === 'run' && ['claude', 'codex'].includes(rest[0])) return hubRun(home, rest, print, { network, program: options.claude ?? 'claude', guide: GUIDE, command, platform })
   if (platform === 'win32') {
     print('This Windows computer can use a hub, but it can’t be one. Turn on the hub on a computer with macOS or Linux.')
     return 1
   }
   const store = hubStore(home)
-  const config = home.readConfig()
   const service = options.service ?? hubServiceOf(home, store)
-  const network = options.network ?? tailnetOf(config?.server ?? 'https://legan.app')
   const no = line => { print(line); return 1 }
   const joined = () => {
     const gone = store.forgotten()

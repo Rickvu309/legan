@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LIMITS, ProxyFailure, plain } from './proxy-wire.mjs'
+import { hiding, redact } from './redact.mjs'
 
 const NOTHING_ELSE = ['-c', 'core.hooksPath=' + devNull, '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', '-c', 'core.quotepath=false', '-c', 'core.excludesFile=' + devNull, '-c', 'core.attributesFile=' + devNull, '-c', 'protocol.allow=never', '-c', 'core.bigFileThreshold=64m']
 const GIT_MS = 5 * 60_000
@@ -22,7 +23,7 @@ const git = (args, options = {}) => spawn('git', [...NOTHING_ELSE, ...args], { e
 function run(args, { input, ...options } = {}) {
   return new Promise((ok, no) => {
     const child = execFile('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, maxBuffer: 256 * 1024 * 1024, ...options }, (error, stdout, stderr) => {
-      if (error) no(new Error(String(stderr).trim().split('\n').at(-1) || error.message, { cause: error }))
+      if (error) no(new Error(redact(String(stderr)).trim().split('\n').at(-1) || error.message, { cause: error }))
       else ok(String(stdout))
     })
     child.stdin.on('error', () => {})
@@ -30,9 +31,9 @@ function run(args, { input, ...options } = {}) {
   })
 }
 
-async function ended(child, what) {
+async function ended(child, what, secrets) {
   let stderr = ''
-  child.stderr?.on('data', chunk => { stderr = (stderr + chunk).slice(-2000) })
+  child.stderr?.on('data', chunk => { stderr = hiding(child, secrets).tail(chunk, 2000) })
   const [code] = await once(child, 'close').catch(error => { throw new Error(`${what}: ${error.message}`, { cause: error }) })
   if (code !== 0) throw new Error(`${what}: ${stderr.trim().split('\n').at(-1) || `git ended with ${code}`}`)
 }
@@ -50,12 +51,12 @@ function measure(listing, limits) {
   if (bytes > limits.tree) throw tooLarge(`its files take ${megabytes(bytes)}`, limits)
 }
 
-export async function packTree(cwd, base, limits = LIMITS) {
+export async function packTree(cwd, base, limits = LIMITS, secrets = []) {
   const tree = (await run(['rev-parse', '--verify', '--end-of-options', `${base}^{tree}`], { cwd })).trim()
   measure(await run(['ls-tree', '-r', '-l', '-z', tree], { cwd }), limits)
   async function* chunks() {
     const child = git(['pack-objects', '--revs', '--stdout', '-q'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] })
-    const done = ended(child, 'Couldn’t pack the repository')
+    const done = ended(child, 'Couldn’t pack the repository', secrets)
     done.catch(() => {})
     child.stdin.on('error', () => {})
     child.stdin.end(`${tree}\n`)
@@ -74,7 +75,7 @@ export async function packTree(cwd, base, limits = LIMITS) {
   return { tree, chunks: chunks() }
 }
 
-export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS } = {}) {
+export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS, secrets } = {}) {
   const held = { signal, killSignal: 'SIGKILL', timeout: gitMs }
   const store = join(dir, 'git')
   const work = join(dir, 'work')
@@ -93,7 +94,7 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
         await mkdir(join(store, 'info'), { recursive: true })
         await writeFile(join(store, 'info/attributes'), AS_SENT)
         index = git([`--git-dir=${store}`, 'index-pack', '--stdin', '--strict', '--threads=1', `--max-input-size=${limits.pack}`], { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' })
-        done = ended(index, 'The copy of the repository arrived damaged')
+        done = ended(index, 'The copy of the repository arrived damaged', secrets)
         done.catch(() => {})
         index.stdin.on('error', () => {})
       }
@@ -112,7 +113,7 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
       await dropNestedGit(work)
       await inWork(['add', '-A', '--', '.'])
       const child = git([`--git-dir=${store}`, `--work-tree=${work}`, 'diff', '--cached', '--binary', '--full-index', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', tree], { cwd: work, stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' })
-      const closed = ended(child, 'Couldn’t read what the agent changed')
+      const closed = ended(child, 'Couldn’t read what the agent changed', secrets)
       closed.catch(() => {})
       try {
         yield* child.stdout
@@ -132,7 +133,7 @@ async function dropNestedGit(dir) {
   }
 }
 
-export async function patchInto(cwd, tree, limits = LIMITS) {
+export async function patchInto(cwd, tree, limits = LIMITS, secrets = []) {
   const dir = await mkdtemp(join(tmpdir(), 'legan-patch-'))
   const file = join(dir, 'patch')
   const saved = await open(file, 'wx', 0o600)
@@ -168,7 +169,7 @@ export async function patchInto(cwd, tree, limits = LIMITS) {
         await measureChanges()
         await run(['apply', '--binary', '--whitespace=nowarn', '--allow-empty', file], { cwd, timeout: GIT_MS, killSignal: 'SIGKILL' })
       } catch (error) {
-        throw error.reason === 'patch_refused' ? error : refused(`Couldn’t apply the changes from the other computer: ${plain(error.message.replaceAll(dir, ''), 300)}`)
+        throw error.reason === 'patch_refused' ? error : refused(`Couldn’t apply the changes from the other computer: ${plain(error.message.replaceAll(dir, ''), 300, secrets)}`)
       }
     },
     async drop() {

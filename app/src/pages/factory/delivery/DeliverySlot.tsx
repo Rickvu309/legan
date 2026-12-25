@@ -14,11 +14,12 @@ import { factoryApi } from '../api.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
 import { failureWords, holdsKey, isLate, openedOf, pullTrouble, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
+import type { BuildAgain } from '../work-orders/slots.ts'
 import './delivery.css'
 
 type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[] }
 
-export function DeliveryProblem({ order, attempts, onBuildAgain }: SlotProps & { onBuildAgain?: () => void }) {
+export function DeliveryProblem({ order, attempts, buildAgain }: SlotProps & { buildAgain?: BuildAgain }) {
   const found = useDelivering(order, attempts)
   const last = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery))
   const late = last?.pullRequest && isLate(last) && order.stage !== 'delivering' && <Late delivery={last} pullRequest={last.pullRequest} stage={order.stage} computer={attempts.find(one => one.id === last.attempt)?.target.machineName ?? 'The computer'} />
@@ -28,7 +29,7 @@ export function DeliveryProblem({ order, attempts, onBuildAgain }: SlotProps & {
     <>
       {late}
       {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} />}
-      {delivery && order.stage === 'delivery_failed' && !late && <Failure delivery={delivery} attempt={attempt} {...(onBuildAgain && { onBuildAgain })} />}
+      {delivery && order.stage === 'delivery_failed' && !late && <Failure delivery={delivery} attempt={attempt} {...(buildAgain && { buildAgain })} />}
       {holdsKey(attempt) && order.stage !== 'delivered' && order.stage !== 'closed' && (
         <Callout tone="error" size="sm" title="These changes contain what looks like a key">
           <p>Delivering them publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
@@ -83,11 +84,11 @@ function Late({ delivery, pullRequest, stage, computer }: { delivery: WorkDelive
   )
 }
 
-function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; attempt: WorkAttempt; onBuildAgain?: () => void }) {
+function Failure({ delivery, attempt, buildAgain }: { delivery: WorkDelivery; attempt: WorkAttempt; buildAgain?: BuildAgain }) {
   const { machine, machineName } = attempt.target
   const os = useStore(s => s.computers?.find(one => one.id === machine)?.os) ?? ''
   const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository })
-  const build = (act === 'build' || act === 'either') && onBuildAgain
+  const build = (act === 'build' || act === 'either') && buildAgain
   return (
     <Callout tone="error" size="sm" title={title}>
       <p>{text}</p>
@@ -95,7 +96,7 @@ function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; 
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}
           {link && <Button size="sm" icon="openOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
-          {build && <Button size="sm" kind={act === 'build' ? 'primary' : 'secondary'} onClick={build}>Build again</Button>}
+          {build && <Button size="sm" kind={act === 'build' ? 'primary' : 'secondary'} loading={build.busy} onClick={build.press}>Build again</Button>}
         </div>
       )}
     </Callout>

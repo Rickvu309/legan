@@ -92,6 +92,20 @@ test('a person with only Codex who sends a mail reads that Claude Code is missin
   assert.ok(s.platform.mail.sent[0]?.text?.includes(`Claude Code is not ready on any online computer. ${why} Set it up on a computer, and the work starts by itself.`), s.platform.mail.sent[0]?.text)
 })
 
+test('a mail’s work runs with the Claude model saved in Default agent, also one with a slash, and an invalid name gives the default', async t => {
+  const modelFor = async (claude: string) => {
+    const s = await setup(t, { router: false })
+    const accountId = await account(s)
+    await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: { claude } } }])
+    await sendEmail(s, NEW)
+    while (await s.handle.processNext()) {}
+    const { agent, model } = await onlyRun(s, accountId)
+    return [agent, model]
+  }
+  assert.deepEqual(await modelFor('open-models/big-model:free'), ['claude', 'open-models/big-model:free'])
+  assert.deepEqual(await modelFor('not a model'), ['claude', null])
+})
+
 test('the waiting message names Router and links to the workspace’s computers on both channels', async t => {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
@@ -251,6 +265,21 @@ test('a message that waited for running work is kept and asked about when the is
   await drain(s)
   assert.deepEqual(texts(s).toSorted(), ['Work on one of your issues is done. Open Legan to see it.', SAVED].toSorted())
   assert.deepEqual(await computer.claim(), [])
+})
+
+test('work that ends after its private issue was deleted names nothing of it', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }, { mutationId: 'gone', op: 'delete', collection: 'issues', id: 'ISS-1' }])
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  assert.deepEqual(texts(s), ['Work on one of your issues is done. Open Legan to see it.'])
 })
 
 test('a message whose work has started while its issue became private is not told that nothing started', async t => {
