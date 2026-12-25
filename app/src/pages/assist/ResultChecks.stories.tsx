@@ -182,3 +182,34 @@ export const Keyboard: Story = {
     await expect(c.getByRole('button', { name: 'Show fewer' })).toHaveFocus()
   },
 }
+
+const fill = (text: string, most: number) => `${`${text} `.repeat(Math.ceil(most / text.length)).slice(0, most - 1).trimEnd()}…`
+const WORST_TITLE = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp, kèm biên bản họp Hội đồng thành viên và phương án điều chỉnh vốn điều lệ cho cả ba chi nhánh ở Đà Nẵng, Cần Thơ, Huế'
+const WORST: VersionCheck[] = [
+  { says: fill('Doanh thu quý 3 ghi -1.284.567.890.123 ₫ ở bảng tổng hợp nhưng +9.999.999.999.999,99 ₫ trong phụ lục.', 500), where: fill('Phụ lục số 12, bảng đối chiếu công nợ', 100), source: fill('BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKy2026.xlsx', 300), quote: fill('Ữ Ậ Ễ Ộ Ỡ: số liệu chưa kiểm toán, đề nghị xem lại trước khi ký.', 600) },
+  { says: 'Ữ', where: 'Ổ', source: 'A', quote: '👩🏽‍💻' },
+  { says: 'https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved', where: '', source: '👩🏽‍💻📎🇻🇳', quote: '<b>"&amp;"</b>' },
+  ...Array.from({ length: 27 }, (_, i): VersionCheck => ({ says: `Kiểm tra mục ${i + 4}.`, where: '', source: 'Biên bản', quote: '' })),
+]
+const WORST_BODY = [block('h1', 'w1', WORST_TITLE), block('p', 'w2', 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKyVaDongDauGuiKhachHang20261224v12.docx'), block('li', 'w3', 'J'), block('li', 'w4', '👩🏽‍💻 Ữ Ậ Ễ')]
+
+export const Worst: Story = {
+  ...result(ran(...WORST), WORST_TITLE, WORST_BODY),
+  name: 'Result with the longest and shortest points',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement, WORST_TITLE), c = within(card)
+    for (const source of c.getAllByRole('button', { expanded: false }).filter(one => one.classList.contains('ses-source'))) await userEvent.click(source)
+    await userEvent.click(c.getByRole('button', { name: 'Show all 30' }))
+    await expect(points(card)).toHaveLength(30)
+    const title = card.querySelector<HTMLElement>('.ses-doc-title')!
+    if (title.scrollHeight > title.clientHeight + 1) await expect(title, 'a cut title can be read whole').toHaveAttribute('title', WORST_TITLE)
+  },
+}
+export const PhoneWorst: Story = narrow('pages-result-checks--worst', WORST_TITLE.slice(0, 40), 'Result with the longest points at 320px')
+export const OneLetter: Story = {
+  ...result(ran(WORST[1]!), 'J', [block('p', 'j1', 'J')]),
+  name: 'Result with a one-letter title',
+  play: async ({ canvasElement }) => {
+    await expect(points(await cardIn(canvasElement, 'J'))).toHaveLength(1)
+  },
+}
