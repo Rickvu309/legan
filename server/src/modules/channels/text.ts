@@ -21,7 +21,8 @@ export function stripQuoted(text: string): string {
 }
 
 const TITLE_LIMIT = 80
-const SENTENCE = /^(.+?[.!?…])(?=\s|$)/u
+const LIST_SIGN = /^(?:[-*•]|\d{1,3}[.)])\s+(?=\S)/
+const SENTENCE = /^(.+?(?:[!?…]|(?<!(?<![\p{L}\p{N}])(?:\p{Lu}|[Mm]rs?|Ms|[Dd]r|Prof|St|vs|etc|e\.g|i\.e|TP|Tp|ThS|TS|BS|GS|PGS|Cty))\.))(?=\s|$)/u
 const DANGLING = /[\s,;:–—\-“"‘'([«]+$/u
 
 function unclosedQuote(text: string): number {
@@ -46,9 +47,9 @@ function shorten(text: string): string {
 
 function firstSentence(text: string): string {
   const line = text.split('\n').find(l => l.trim())
-  const flat = line ? oneLine(line.normalize('NFC')) : ''
+  const flat = line ? oneLine(line.normalize('NFC')).replace(LIST_SIGN, '') : ''
   const sentence = SENTENCE.exec(flat)?.[1] ?? flat
-  return sentence.replace(/\.$/, '')
+  return sentence.replace(/(?<!\.)\.$/, '')
 }
 
 export function titleFrom(subject: string | null, text: string, fallback: string): string {
@@ -57,7 +58,8 @@ export function titleFrom(subject: string | null, text: string, fallback: string
 }
 
 export function replySubject(subject: string | null): string {
-  const base = oneLine(subject ?? '') || 'Your request to Legan'
+  const given = oneLine(subject ?? '')
+  const base = given.replace(REPLY_PREFIX, '') ? given : 'Your request to Legan'
   return /^re\s*:/i.test(base) ? base : `Re: ${base}`
 }
 

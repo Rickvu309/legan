@@ -38,7 +38,7 @@ export function endedText(run: RunView): string {
   if (run.state === 'waiting_input') return `has stopped and has a question${reason ? `: “${reason}”` : '.'}`
   if (stoppedByPerson(run)) return 'was stopped by the person.'
   const ended = run.work?.action === 'deliver' ? 'was not delivered' : UNFINISHED
-  return `${ended}${run.state === 'lost' ? ', because I lost contact with its computer' : reason && `: ${reason}`}.`
+  return `${ended}${run.state === 'lost' ? ', because I lost contact with its computer' : reason && `: ${reason}`}${/[?!…]$/.test(reason) ? '' : '.'}`
 }
 
 export function noticeText(kind: Kind, need: Need, run: RunView): string {

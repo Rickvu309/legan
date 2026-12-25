@@ -6,7 +6,7 @@ import { answersWhen } from './computers.ts'
 import { CAPS } from './prompt.ts'
 import { answered, AT, chat, CODEX } from './testing/chat.ts'
 import { WAIT } from './turns.ts'
-import { tokens } from './words.ts'
+import { NOTHING_STOPPED, tokens } from './words.ts'
 
 const HOUR = 60 * 60_000
 
@@ -405,7 +405,18 @@ test('/now and /stop are answered by code with the computer off', async t => {
   assert.deepEqual(await c.said(), ['Nothing is working, and nothing waits for you.'])
   assert.deepEqual(await c.states(), [])
   await c.write('/stop')
-  assert.deepEqual(await c.said(), ['Nothing was running, so I stopped nothing.'])
+  assert.deepEqual(await c.said(), [NOTHING_STOPPED])
+})
+
+test('/stop names twenty of many, and counts the rest', async t => {
+  const c = await chat(t)
+  const items = Array.from({ length: 200 }, (_, n) => ({ id: `ABC-${n + 1}`, title: `Memo ${n + 1}` }))
+  for (const [count, last] of [[20, '• ABC-20 Memo 20'], [21, 'and 1 more'], [200, 'and 180 more']] as const) {
+    c.handle.connect({ stopWork: async () => ({ stopped: items.slice(0, count), letGo: [] }) })
+    await c.write('/stop')
+    const lines = (await c.said())[0]?.split('\n') ?? []
+    assert.deepEqual([lines[0], lines[1], lines[20], lines.at(-1), lines.length], ['Stopped:', '• ABC-1 Memo 1', '• ABC-20 Memo 20', last, count > 20 ? 22 : 21])
+  }
 })
 
 test('/stop ends the running and the waiting turn and the work, and says what it stopped', async t => {

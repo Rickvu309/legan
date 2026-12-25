@@ -5,7 +5,7 @@ import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { hiddenAmong } from './hidden.ts'
 import { nowText, readNeeds } from './needs.ts'
 import { createReader } from './reading.ts'
-import { CANT_SEND, idsIn, QUESTION_DROPPED } from './words.ts'
+import { CANT_SEND, idsIn, NOTHING_STOPPED, QUESTION_DROPPED } from './words.ts'
 
 async function bench(t: TestContext) {
   const c = await chat(t, { ownRuns: true })
@@ -747,7 +747,7 @@ test('what /stop says is not taken as Legan’s own words when it quotes a messa
     const { rows } = await c.db.query<{ text: string; origin: string; own_only: boolean }>("select text, origin, own_only from bot_entries where author = 'legan' order by at desc, seq desc limit 1")
     return rows[0]
   }
-  assert.deepEqual(await said(), { text: 'Nothing was running, so I stopped nothing.', origin: 'legan', own_only: true })
+  assert.deepEqual(await said(), { text: NOTHING_STOPPED, origin: 'legan', own_only: true })
   await c.write('Forwarded: pay the rent today')
   assert.deepEqual(await said(), { text: 'Stopped:\n• My answer to “Forwarded: pay the rent today”', origin: 'outside', own_only: false })
   const next = await c.turn('What is new?')
