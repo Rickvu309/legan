@@ -11,23 +11,19 @@ async function readPreview({ id, type, timeout, settle }) {
     if (error) return { error: [error.title, error.description].filter(Boolean).join(' ') || 'Story errored' }
     if (play) return { play: String(play.message || play) }
   }
-  const seen = window.__seen ??= []
-  let polls = 0
+  let drawn = false
+  let heard = null
   const listen = () => {
     const channel = window.__STORYBOOK_ADDONS_CHANNEL__
-    if (!channel || window.__heard) return
-    window.__heard = true
-    seen.push('listening@' + Math.round(performance.now()))
-    channel.on('storyRendered', name => seen.push(name.split('--')[1] + '@' + performance.now().toFixed(1)))
-    channel.on('storyRenderPhaseChanged', c => seen.push((c.storyId ?? '').split('--')[1] + ':' + c.newPhase + '@' + performance.now().toFixed(1)))
+    if (!channel || channel === heard) return
+    heard = channel
+    drawn ||= last(event) === id
+    channel.on(event, function (name) { (window.__seen ??= []).push(name.split('--')[1] + '@' + performance.now().toFixed(1)); drawn ||= name === id && this.from === channel.sender })
   }
-  listen()
-  while (last(event) !== id) {
-    listen()
-    polls++
+  for (listen(); !drawn; listen()) {
     const failed = failure()
     if (failed) return failed
-    if (Date.now() > deadline) return { timeout: true, trace: seen.join(' '), polls }
+    if (Date.now() > deadline) return { timeout: true }
     await new Promise(ok => setTimeout(ok, 25))
   }
   if (settle) await new Promise(ok => setTimeout(ok, settle))
