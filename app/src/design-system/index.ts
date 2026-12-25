@@ -97,7 +97,7 @@ export { Board, BoardColumn, BoardCard, BoardHiddenRail } from './layout/Board/B
 export { PropertyList, PropertySection, PropertyRow } from './layout/PropertyList/PropertyList.tsx'
 export { ActivityTimeline, ActivityItem } from './layout/ActivityTimeline/ActivityTimeline.tsx'
 export { DataTable, ColumnHeader } from './layout/DataTable/DataTable.tsx'
-export { RecordTable, CellText, useRowStop, RECORD_ROW_HEIGHT } from './layout/RecordTable/RecordTable.tsx'
+export { RecordTable, CellText, useRowAlone, useRowStop, RECORD_ROW_HEIGHT } from './layout/RecordTable/RecordTable.tsx'
 export type { RecordTableProps, RecordTableColumn, RecordTableLayout, RecordTableMove } from './layout/RecordTable/RecordTable.tsx'
 export type { DataTableGroup, DataTableKey, DataTableSort } from './layout/DataTable/DataTable.tsx'
 export { SettingsSection, SettingsCard, SettingsRow, SettingsPage } from './layout/SettingsList/SettingsList.tsx'
