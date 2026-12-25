@@ -12,7 +12,7 @@ import { Box, clean, Row, Why } from './CheckRow.tsx'
 import { Head } from './Head.tsx'
 import { OnlineChecks } from './OnlineChecks.tsx'
 import { PathLink } from './Place.tsx'
-import { ShortList } from './ShortList.tsx'
+import { useShortList } from '../kit/ShortList.tsx'
 import { byWeight, comparison, plural, ranked, TOUCHED } from './words.ts'
 
 const WITHOUT: Record<WithoutChange['result'], { title: string; text?: string; icon: string; look: string }> = {
@@ -30,13 +30,17 @@ function Without({ without: { result, log, note } }: { without: WithoutChange })
   return <Box look={look} icon={icon} name={title} under={under} check={{ name: 'the checks without the change', command: '', status: result === 'pass' ? 'passed' : 'failed', exitCode: null, durationMs: null, log }} />
 }
 
+const FILES = 8
+
 function Touched({ touched }: { touched: readonly TouchedFile[] }) {
   const rows = byWeight(touched)
+  const { shown, more } = useShortList(rows, { first: FILES })
   if (!rows.length) return null
   return (
     <section className="fac-rv-touched" aria-label="Tests and checks in this change">
       <h3 className="fac-rv-label">Tests and checks in this change</h3>
-      <ShortList rows={rows.map(({ path, how }) => <li key={path}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)} />
+      <ul>{shown.map(({ path, how }) => <li key={path}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)}</ul>
+      {more}
     </section>
   )
 }
