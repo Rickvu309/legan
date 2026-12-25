@@ -380,10 +380,11 @@ export const SAME_SIGN_INS = [
   ['the same cloud provider', { env: { CLAUDE_CODE_USE_BEDROCK: 'true', AWS_REGION: 'eu-west-1' } }, 'third_party', { CLAUDE_CODE_USE_BEDROCK: '1' }],
 ]
 
-export const lentCodex = ({ deaf = false, helpers = false, status = 0, mute = false, asked = null } = {}) => `if (process.argv[2] === 'sandbox') { if (!process.argv.at(-1).includes('.legan-check-')) process.exit(1); process.stdout.write('shown'); process.exit(0) }
+export const lentCodex = ({ deaf = false, helpers = false, status = 0, mute = false, hangs = false, seen = null, asked = [] } = {}) => `if (process.argv[2] === 'sandbox') { if (!process.argv.at(-1).includes('.legan-check-')) process.exit(1); process.stdout.write('shown'); process.exit(0) }
 const checkedAt = process.argv.map(arg => /^model_providers\\.legan_check=.*base_url="([^"]+)"/.exec(arg)?.[1]).find(Boolean)
 if (checkedAt) {
-  ${asked ? `require('node:fs').writeFileSync(${JSON.stringify(asked)}, ''); setInterval(() => {}, 1000); return` : ''}
+  ${seen ? `${RECORDED}  require('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(recorded(process.env, ${JSON.stringify(asked)})))` : ''}
+  if (${hangs}) return setInterval(() => {}, 1000)
   const { readFileSync, realpathSync } = require('node:fs')
   const off = process.argv.find(arg => arg.startsWith('skills.config=')) ?? ''
   const prompt = readFileSync(0, 'utf8')
