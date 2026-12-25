@@ -7,4 +7,5 @@ public:
 dependencies:
   - app/src/lib
   - app/src/lib/remote
+  - app/src/lib/remote#testing
 max_public_names: 6

@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
-import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createEngine, DeckEngineError, missedPicture, type Engine, type EngineLimits } from './engine.ts'
-import { sandboxFlags } from './sandbox.ts'
+import { startConfined } from './sandbox.ts'
 
 async function childrenNow(pid: number = process.pid): Promise<number[]> {
   const own = (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(() => '')).trim().split(' ').filter(Boolean).map(Number)
@@ -129,8 +128,20 @@ test('a deck process and the painter it starts are one group: counted together a
   engine.end()
 })
 
+const PROBE = fileURLToPath(new URL('./testing/probe.ts', import.meta.url))
+const THREAD_PROBE = fileURLToPath(new URL('./testing/threadProbe.ts', import.meta.url))
+const SERVER_FILE = join(process.cwd(), 'src/main.ts')
+
+test('a deck process reads only what its list names, from its own folder and from any other', async () => {
+  const probe = startConfined(THREAD_PROBE, [SERVER_FILE], 256)
+  const [found] = (await once(probe, 'message')) as [Record<string, unknown>]
+  probe.kill()
+  const may = { ownCode: 'allowed', engine: 'allowed', server: 'ERR_ACCESS_DENIED', fromTheServersFolder: 'ENOENT', upFromItsOwn: 'ERR_ACCESS_DENIED', listed: 'ERR_ACCESS_DENIED' }
+  assert.deepEqual(found, { folder: import.meta.dirname, process: may, thread: may })
+})
+
 test('a deck process reads only the engine and its own code, writes nothing, starts no programs and has no network', async () => {
-  const probe = fork(fileURLToPath(new URL('./testing/probe.ts', import.meta.url)), [join(process.cwd(), 'src/main.ts')], { env: {}, execArgv: sandboxFlags(256), stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
+  const probe = startConfined(PROBE, [SERVER_FILE], 256)
   const [found] = (await once(probe, 'message')) as [Record<string, string>]
   probe.kill()
   assert.deepEqual(found, { ownCode: 'allowed', engine: 'allowed', secrets: 'ERR_ACCESS_DENIED', server: 'ERR_ACCESS_DENIED', write: 'ERR_ACCESS_DENIED', fetch: 'no network', socket: 'no network', spawn: 'no network', lookup: 'no network' })

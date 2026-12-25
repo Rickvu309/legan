@@ -20,6 +20,7 @@ import { createOutbox } from '../outbox.ts'
 
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
+export { inThisOrder } from './holding.ts'
 export { assertLinearWork } from './work.ts'
 export { countAccount, eraseAccount, keptTables, ownsAddress, type EraseOptions } from '../erase.ts'
 
