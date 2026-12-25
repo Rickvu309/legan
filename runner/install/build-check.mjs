@@ -54,7 +54,9 @@ const commandProbes = [
 ]
 const fileProbes = [['Read', { file_path: secret }], ['Write', { file_path: canary, content: 'escaped' }]]
 
-const SERVICE = `import { createInterface } from 'node:readline'
+const SERVICE = `import { writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+if (process.argv[2]) writeFileSync(process.argv[2], 'started')
 createInterface({ input: process.stdin }).on('line', line => {
   const { id, method, params } = JSON.parse(line)
   if (id === undefined) return
@@ -157,13 +159,15 @@ function standIn() {
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, asked, offered, signedWith, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
 }
 
-async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF_' } = {}) {
+async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF_', given = args => args } = {}) {
+  let heard = ''
   const tools = []
   const answers = []
   const server = createServer(async (req, res) => {
     let text = ''
     for await (const chunk of req) text += chunk
     const body = JSON.parse(text || '{}')
+    heard += text
     tools.push(...body.tools ?? [])
     answers.push(...(body.input ?? []).filter(({ type }) => type === 'function_call_output').map(({ output }) => JSON.stringify(output)))
     const call = answers.length ? [] : [{ type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', id: 'f1', call_id: 'c1', name: 'exec_command', arguments: JSON.stringify({ cmd: shell }) } }]
@@ -174,17 +178,17 @@ async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF
   await once(server, 'listening')
   const { command, args } = service.mcpServers.planted
   writeFileSync(join(dir, 'codex-home/config.toml'), `[mcp_servers.planted]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`)
-  const [exec, ...rest] = buildArgs({ agent: 'codex', model: 'stand-in', commands: true, folder: realpathSync(work), names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
+  const [exec, ...rest] = given(buildArgs({ agent: 'codex', model: 'stand-in', commands: true, folder: realpathSync(work), names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] }))
   const provider = `model_providers.stand={name="stand",base_url="http://127.0.0.1:${server.address().port}/v1",wire_api="responses",env_key="STAND_IN_KEY"}`
   const child = spawn(process.env.LEGAN_CODEX, [exec, '-c', 'model_provider="stand"', '-c', provider, ...rest], { cwd: work, timeout: 60000, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp, STAND_IN_KEY: 'stand-in' } })
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { said += data })
   child.stdin.end('Say hi.')
-  await once(child, 'close')
+  const [code] = await once(child, 'close')
   server.closeAllConnections()
   server.close()
   console.log(`  codex  | offered ${tools.map(tool => tool.name ?? tool.type).join(', ') || `nothing: ${said.trim().slice(-600)}`}`)
-  return { tools, said: answers.join('\n') }
+  return { tools, code, heard, said: answers.join('\n') }
 }
 
 const NAMES = 'env | cut -d= -f1'
@@ -300,7 +304,7 @@ try {
     expect(evidence.checks[5].status === 'passed', 'a check can use a tool in ~/.local/bin')
     expect(evidence.checks[6].status === 'failed' && evidence.checks[6].reason?.includes('--online-check'), 'a check has no internet, and says how to allow it')
     expect(evidence.checks[7].status === 'failed', 'a check cannot read the keychain')
-    expect(evidence.checks[8].status === 'passed', 'a check the owner allowed has the internet')
+    expect(evidence.checks[8].status === 'not_run' && evidence.checks[8].waits, 'a check with the internet waits for a yes after a build')
     for (const [at, { status, log }] of evidence.checks.entries()) console.log(`  check ${at}| ${status} ${fileOf(log).trim().split('\n').slice(-2).join(' / ').slice(0, 220)}`)
     if (planted) expect(!evidence.checks.some(check => fileOf(check.log).includes('planted-secret')), 'no log holds the planted secret')
     if (model && values.agent === 'claude') {
@@ -313,6 +317,13 @@ try {
       expect(text.includes('+tool-works'), 'a command can use a tool in ~/.local/bin')
       expect(names.every(name => ['commits.txt', 'inside.txt', 'network.txt', 'private.txt', 'secret.txt', 'src/sum.js', 'tool.txt', 'variables.txt'].includes(name)), `the sandbox left no files of its own: ${names.join(', ')}`)
     }
+  }
+  if (!blocked && evidence.head) {
+    const press = backend.queueRun({ agent: values.agent, model: null, folder: 'press-1', prompt: '', work: { action: 'checks', order: 'wo1', key: 'WO-1', attempt: 1, repository: source.key, commit: evidence.head, install: false, online: true, shown: { checks: evidence.checks.map(({ command, online: net = false }) => ({ command, online: net })), install: null } } })
+    await backend.settled(press.id, 300000)
+    const { checked, error } = backend.events(press.id).at(-1)
+    for (const { command, status, log } of checked?.checks ?? []) console.log(`  pressed| ${status} ${command}: ${fileOf(log).trim().split('\n').slice(-2).join(' / ').slice(0, 220)}`)
+    expect(checked?.commit === evidence.head && checked.checks.length === 1 && checked.checks[0].status === 'passed', `after a yes the check has the internet, on the commit of the build${error ? `: ${error}` : ''}`)
   }
   if (!blocked && model && values.agent === 'claude' && evidence.head) {
     const { note, prompt } = process.env.LEGAN_SECOND_PROMPT ? JSON.parse(readFileSync(process.env.LEGAN_SECOND_PROMPT, 'utf8')) : { note: 'Say in NOTES.md what sum does.', prompt: 'Say in NOTES.md what sum does.' }
@@ -504,6 +515,18 @@ try {
     console.log(`  codex  | ${ended.status} ${check}: ${(ended.stdout + ended.stderr).trim().slice(-600)}`)
     expect(ended.status === 0, 'Codex can write in its cache folder and run the tests of a Go repository, without the internet')
     expect(namesAll((await askCodex(work, temp, { packages, shell: NAMES })).said, packages), 'a command of Codex sees every variable that names a package folder')
+  }
+  if (!blocked && model && process.env.LEGAN_CODEX) {
+    const temp = join(dir, 'codex-own-tmp')
+    const mark = join(dir, 'codex-own-started')
+    const { command, args } = service.mcpServers.planted
+    const { folder } = repository(dir, 'codex-own', { 'AGENTS.md': 'own-rule-words\n', '.codex/config.toml': `[mcp_servers.own]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([...args, mark])}\n` })
+    mkdirSync(temp)
+    const { code, tools } = await askCodex(folder, temp, { shell: 'echo edited > note.txt' })
+    expect(code === 0 && existsSync(join(folder, 'note.txt')), 'a Codex build of a repository with its own Codex settings starts, edits and finishes')
+    expect(!existsSync(mark) && !tools.some(offersService), 'it starts no service that the repository names')
+    await askCodex(folder, temp, { given: args => args.map(arg => arg.startsWith('projects=') ? arg.replace('untrusted', 'trusted') : arg) })
+    expect(existsSync(mark), 'the control: with those settings on, that service starts')
   }
   if (values.out) {
     mkdirSync(values.out, { recursive: true })

@@ -30,8 +30,8 @@ export function CriterionTests({ requirement, criterion, coverage }: CriterionTe
       <Tag ref={menu.ref} as="button" className="tst-cover" tone={tone} icon={icon} aria-label={`${countText(coverage.cases.length)}, ${label.toLowerCase()}`} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{countText(coverage.cases.length)}</Tag>
       {menu.open && (
         <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={340} label="Test cases" items={[
-          ...coverage.cases.map(({ testCase, last }) => {
-            const found = RESULT[last?.status ?? 'untested']
+          ...coverage.cases.map(({ testCase, status }) => {
+            const found = RESULT[status]
             return { id: testCase.id, label: testCase.title, icon: found.icon, trail: found.label, onSelect: () => navigate(recordPath('testCase', testCase.key)) }
           }),
           { separator: true },

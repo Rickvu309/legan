@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { both, landAll, newTrip, readByRun, runAfter, saveAll } from './saveBeforeRun.ts'
+import { both, landAll, newTrip, readByRun, runAfter, saveAll, unnumbered } from './saveBeforeRun.ts'
 import type { Saved } from './saveBeforeRun.ts'
 
 const DOC = { id: 'd1', title: 'Kiosk sales note' }
@@ -112,4 +112,10 @@ test('a page still checking for older changes says so instead of blaming the doc
   const checking = Object.assign(new Error('Legan is still checking.'), { code: 'still_checking' })
   await assert.rejects(saveAll([DOC], () => Promise.reject(checking))!, checking)
   await assert.rejects(saveAll([DOC], () => Promise.reject(new Error('no')))!, { code: 'document_unsaved' })
+})
+
+test('work on an item with an open question about its number waits, and work on another item does not', () => {
+  const asks = [{ id: 'q', collection: 'issues', record: 'ADV-12', kind: 'taken' as const, mine: { title: 'Call the auditor' }, theirs: null, stays: { issues: ['ADV-13'], documents: 0 } }]
+  assert.deepEqual([{ issueId: 'ADV-12' }, { issueId: 'ADV-13' }, { issueId: 'ADV-1', sources: ['ADV-12'] }].map(ask => unnumbered(asks, ask)?.message), Array(3).fill('“Call the auditor” wasn’t saved. Review it, then try again.'))
+  assert.deepEqual([unnumbered(asks, { issueId: 'ADV-1' }), unnumbered([{ ...asks[0]!, kind: 'changed' }], { issueId: 'ADV-12' }), unnumbered(undefined, { issueId: 'ADV-12' })], [null, null, null])
 })

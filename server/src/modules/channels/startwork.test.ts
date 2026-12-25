@@ -363,7 +363,7 @@ test('what Legan proposed goes with the work that the person agrees to, as mater
   assert.deepEqual((await c.items()).map(item => [item.description, item.outside]), [['Cut the memo to half a page. Ask me first.\n\nYes, do that', false]])
   const [run] = await c.work()
   assert.ok(run)
-  assert.match(run.prompt, /What Legan proposed just before the person’s last words\. Those words decide: [^\n]*\n<<<MATERIAL ([0-9a-f]{16}) your earlier message>>>\nI would cut:\n1\. The history\n2\. The proof\n[^<]*Is that fine\?\n<<<END \1>>>$/)
+  assert.match(run.prompt, /What Legan proposed just before the person’s last words\. Those words decide: [^\n]*\n<<<MATERIAL mark:([0-9a-f]{16}) your earlier message>>>\nI would cut:\n1\. The history\n2\. The proof\n[^<]*Is that fine\?\n<<<END mark:\1>>>$/)
   assert.equal(run.prompt.split('<<<').length, 3)
   assert.deepEqual(await c.reach([run]), [['ISS-1', 'work', true]])
   await c.computer.finish(run, 'Done.')

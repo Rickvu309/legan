@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream'
 import { z } from 'zod'
-import { HttpError, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
 import { bot } from '../bot/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -131,7 +131,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
 
         app.post('/channels/app/messages', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
-          const { stored: isNew } = await receiveApp(platform, conversation, stored, accountId, messageBody.parse(await ctx.req.json()))
+          const { stored: isNew } = await receiveApp(platform, conversation, stored, accountId, messageBody.parse(whole(await ctx.req.json())))
           return ctx.json({ stored: isNew }, isNew ? 201 : 200)
         })
 

@@ -24,6 +24,12 @@ export const stopDelivery = async (factory: Stops, accountId: AccountId, orderId
   return unwanted ? [delivery.run] : []
 }))
 
+export const stopPresses = async (factory: Stops, accountId: AccountId, orderId: string): Promise<void> => stopRuns(factory, accountId, await factory.platform.db.tx(async tx => {
+  const order = await factory.orders.lock(tx, accountId, orderId)
+  const all = await listed(factory.records, tx, accountId, 'workAttempts')
+  return all.flatMap(one => (one.order === orderId && one.press?.state === 'running' && (one.review || order.canceledAt) ? [one.press.run] : []))
+}))
+
 export const stopLater = async (factory: Stops, accountId: AccountId, attempt: Pick<WorkAttempt, 'id' | 'order'>): Promise<void> => stopRuns(factory, accountId, await factory.platform.db.tx(async tx => {
   const order = await factory.orders.lock(tx, accountId, attempt.order)
   if (order.acceptedAttempt !== attempt.id) return []

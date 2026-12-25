@@ -503,3 +503,75 @@ test('the name of an account from the hub is hidden', async t => {
     assert.doesNotMatch(account, /[QZ]/)
   }))
 })
+
+const model = door => door.model(new AbortController().signal)
+
+test('the hub is asked with its own key which model a job uses that names none, and the provider hears nothing', async t => {
+  const { door, provider, hubSaw, facts } = await chain(t, { accounts: [{ id: 'a', label: 'Home', form: 'anthropic', address: 'http://127.0.0.1:1', key: null, models: ['org/qwen3:30b', 'b'], on: true }] })
+  assert.equal(await model(door), 'org/qwen3:30b')
+  assert.deepEqual([hubSaw.length, hubSaw[0]['x-api-key'], provider.requests.length, facts], [1, HUB_KEY, 0, []])
+})
+
+for (const [what, accounts] of Object.entries({
+  'takes every model': [{ form: 'anthropic', models: null, on: true }], 'is off': [{ form: 'anthropic', models: ['a'], on: false }], 'speaks the other form': [{ form: 'responses', models: ['a'], on: true }], 'comes after one that takes every model': [{ form: 'anthropic', models: null, on: true }, { form: 'anthropic', models: ['a'], on: true }],
+})) test(`an account that ${what} names no model for a job`, async t => {
+  assert.equal(await model((await chain(t, { accounts })).door), null)
+})
+
+for (const [what, answer] of Object.entries({
+  'an older hub': (_, res) => res.writeHead(404).end('{"type":"error"}'), 'no JSON': (_, res) => res.end('sonnet'), 'null': (_, res) => res.end('null'), 'a number': (_, res) => res.end('{"model":7}'),
+  'two words': (_, res) => res.end('{"model":"two words"}'), 'an option': (_, res) => res.end('{"model":"--verbose"}'), 'more than a name': (_, res) => res.end(JSON.stringify({ model: 'a'.repeat(101) })), 'far too much': (_, res) => res.end(JSON.stringify({ model: 'a', more: 'x'.repeat(5000) })), 'an answer that breaks off': (_, res) => { res.writeHead(200, { 'content-length': 50 }); res.write('{"mo'); setTimeout(() => res.destroy(), 20) },
+})) test(`${what} names no model, and the door stays open`, async t => {
+  const { door, facts } = await standInHub(t, answer)
+  assert.equal(await model(door), null)
+  assert.deepEqual(facts, [])
+})
+
+test('a hub that says nothing, one that is away and a stopped job hold the start up no longer than the limit', async t => {
+  const limits = { modelMs: 300 }
+  const quick = async (door, signal = new AbortController().signal, ms = 1500) => {
+    const from = performance.now()
+    assert.equal(await door.model(signal), null)
+    assert.ok(performance.now() - from < ms)
+  }
+  const silent = await standInHub(t, () => {}, { limits })
+  await quick(silent.door)
+  await quick(silent.door, AbortSignal.abort(), 200)
+  const slow = await standInHub(t, (_, res) => { res.writeHead(200); res.write('{') }, { limits })
+  await quick(slow.door)
+  await quick((await near(t, await freePort(), { limits })).door)
+  await quick((await near(t, await freePort(), { limits, network: tailnet({ whois: () => new Promise(() => {}) }) })).door)
+  assert.deepEqual([silent.facts, slow.facts], [[], []])
+})
+
+test('a hub that starts again a moment later still names its model', async t => {
+  const port = await freePort()
+  const { door } = await near(t, port)
+  const asked = model(door)
+  await new Promise(ok => setTimeout(ok, 400))
+  const server = createServer((_, res) => res.end('{"model":"qwen3:30b"}'))
+  await listen(server, port)
+  t.after(() => { server.close(); server.closeAllConnections() })
+  assert.equal(await asked, 'qwen3:30b')
+})
+
+test('a hub that can’t answer now is asked again for its model, up to the limit', async t => {
+  let asked = 0
+  const busy = await standInHub(t, (_, res) => ++asked < 3 ? res.writeHead(503).end() : res.end('{"model":"qwen3:30b"}'))
+  assert.deepEqual([await model(busy.door), asked], ['qwen3:30b', 3])
+  const always = await standInHub(t, (_, res) => res.writeHead(503).end(), { limits: { modelMs: 600 } })
+  const from = performance.now()
+  assert.equal(await model(always.door), null)
+  assert.ok(performance.now() - from < 2000)
+  assert.deepEqual([busy.facts, always.facts], [[], []])
+})
+
+test('another device at the hub’s address is not asked for a model, and neither is a hub this computer left', async t => {
+  let asked = 0
+  const other = await standInHub(t, (_, res) => { asked++; res.end('{"model":"m"}') }, { network: tailnet({ whois: async () => ({ ...DESKTOP, id: 'nOTHER' }) }) })
+  assert.equal(await model(other.door), null)
+  const left = await standInHub(t, (_, res) => { asked++; res.end('{"model":"m"}') })
+  left.use.clear()
+  assert.equal(await model(left.door), null)
+  assert.equal(asked, 0)
+})

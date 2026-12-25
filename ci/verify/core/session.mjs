@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { countRequests } from '../../ops/release/budget.mjs'
 import { ownsPid, readAccount, readState } from './runs.mjs'
 
 export const SESSION_COOKIE = '__Host-legan_session'
@@ -41,6 +42,7 @@ export function client(site, token = '') {
     if (session) headers.cookie = cookieHeader(session)
     const sent = body === undefined && method !== 'GET' ? {} : body
     if (sent !== undefined) headers['content-type'] = 'application/json'
+    countRequests(site)
     const res = await fetch(`${site}/api${path}`, { method, headers, body: sent === undefined ? undefined : JSON.stringify(sent), redirect: 'manual', signal: AbortSignal.timeout(30_000) })
     for (const c of res.headers.getSetCookie?.() ?? []) {
       if (c.startsWith(`${SESSION_COOKIE}=`)) session = /Max-Age=0/i.test(c) ? '' : c.slice(SESSION_COOKIE.length + 1).split(';')[0]

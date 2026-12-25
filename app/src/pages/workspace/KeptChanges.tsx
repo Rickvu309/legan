@@ -4,6 +4,7 @@ import { issueIdSource } from '../../lib/issueFields.ts'
 import { remote } from '../../lib/remote/index.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
 import { projectStatus } from './common.tsx'
 
 type Ask = NonNullable<AppState['askedChanges']>[number]
@@ -66,8 +67,19 @@ const ended = (text: string) => (/[.!?…]”$/.test(text) ? text : `${text}.`)
 
 const newer = (ask: Ask) => ask.kind === 'changed' || ask.kind === 'old'
 
+function staysIn({ stays }: Ask): string {
+  if (!stays) return ''
+  const { issues, documents } = stays
+  const parts = [
+    issues.length === 1 ? `sub-issue ${issues[0]}` : issues.length ? `${issues.length} sub-issues` : '',
+    documents === 1 ? 'document' : documents ? `${documents} documents` : '',
+  ].filter(Boolean)
+  return parts.length ? `If you discard it, its ${parts.join(' and ')} will stay.` : ''
+}
+
 function details(ask: Ask): string {
-  if (ask.kind === 'taken') return ask.collection === 'issues' ? `Another issue already uses ${ask.record}.` : 'Another item already uses its address.'
+  if (ask.kind === 'taken' && ask.collection === 'issues') return [ask.theirs ? `Another issue already uses ${ask.record}.` : `${ask.record} was already used.`, staysIn(ask)].filter(Boolean).join(' ')
+  if (ask.kind === 'taken') return 'Another item already uses its address.'
   if (ask.kind === 'gone') return 'Deleted before your change was saved.'
   if (ask.kind === 'refused') return 'Legan couldn’t save this. Make the change again.'
   return fieldsOf(ask).map(field => {
@@ -83,10 +95,22 @@ function labelOf(ask: Ask): string {
   return `${field === 'name' ? 'Name' : 'Title'}${ask.collection === 'issues' ? ` of ${ask.record}` : ''}`
 }
 
+function numbering(ids: Map<string, string | null>) {
+  const next = issueIdSource(getState())
+  return (team: string | null, from: string) => {
+    const number = next(team)
+    ids.set(from, number)
+    return number
+  }
+}
+
 function answer(ask: Ask, use: boolean) {
-  const id = !use || ask.kind !== 'taken' ? undefined : ask.collection === 'issues' ? issueIdSource(getState(), ask.record)(ask.mine['team'] as string) : uid('p')
+  const taken = ask.kind === 'taken' && ask.collection === 'issues'
+  const ids = new Map<string, string | null>(taken ? [[ask.record, null]] : [])
+  const id = !use || ask.kind !== 'taken' ? undefined : taken ? numbering(ids) : uid('p')
   update(s => ({ askedChanges: s.askedChanges?.filter(x => x.id !== ask.id) ?? [] }))
   remote()?.answerKept(ask.id, use, id)
+  if (ids.size) actions.issuesMoved?.(ids)
 }
 
 function Review({ close }: { close: () => void }) {
