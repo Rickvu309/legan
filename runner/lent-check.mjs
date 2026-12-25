@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { buildEnv } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
-import { personalSkills, withoutSkills } from './skills.mjs'
+import { withoutSkills } from './skills.mjs'
 
 const ANSWER_MS = 20_000
 const GRACE_MS = 2000
+const PREFIX = 'lent-check-'
 const NOWHERE = 'http://127.0.0.1:9'
 const DONE = [{ type: 'response.created', response: { id: 'r1' } }, { type: 'response.completed', response: { id: 'r1', usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } }]
   .map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
@@ -52,7 +53,7 @@ export async function askedOf(command, { args, prompt, work, home, codexHome, si
 }
 
 export async function keepsToTheRequest(command, args, { home, signal, answerMs }) {
-  const dir = join(home.home, `lent-check-${randomUUID()}`)
+  const dir = join(home.home, `${PREFIX}${randomUUID()}`)
   try {
     await mkdir(dir, { recursive: true, mode: 0o700 })
     const at = await realpath(dir)
@@ -65,11 +66,16 @@ export async function keepsToTheRequest(command, args, { home, signal, answerMs 
       await mkdir(folder, { recursive: true })
       await writeFile(join(folder, 'SKILL.md'), `---\nname: ${name}-${n}\ndescription: A check.\n---\n${planted}\n`)
     }
-    const skills = withoutSkills(await personalSkills(work, { whose: { home: own, codexHome } }))
+    const skills = withoutSkills(folders.map(folder => join(folder, 'SKILL.md')))
     const prompt = folders.map((folder, n) => `$${name}-${n} [$x](${join(folder, 'SKILL.md')})`).join('\n')
     const { code, asked } = await askedOf(command, { args: more => args({ folder: work, skills, more }), prompt, work, home: own, codexHome, signal, answerMs })
     return code === 0 && asked.length > 0 && asked.every(text => text.includes(`${name}-0`) && !text.includes(planted) && !text.includes('spawn_agent'))
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+export async function dropLeftChecks(home) {
+  const names = await readdir(home.home).catch(() => [])
+  for (const name of names) if (name.startsWith(PREFIX)) await rm(join(home.home, name), { recursive: true, force: true })
 }
