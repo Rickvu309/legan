@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react'
+
 export const withRow = <T>(rows: readonly T[], index: number, row: T) => rows.map((r, i) => i === index ? row : r)
 export const withoutRow = <T>(rows: readonly T[], index: number) => rows.filter((_, i) => i !== index)
 export const withRowAt = <T>(rows: readonly T[], index: number, row: T) => [...rows.slice(0, index), row, ...rows.slice(index)]
@@ -36,3 +38,10 @@ export function numberFrom(text: string | number, locale = 'vi-VN') {
 }
 
 export const numberText = (value: number, locale = 'vi-VN') => value.toLocaleString(locale, { useGrouping: false, maximumFractionDigits: 20 })
+
+const MOST_ROOM = 24
+type AmountStyle = CSSProperties & { '--amount': string }
+
+export const amountStyle = (texts: readonly string[]): AmountStyle => ({
+  '--amount': `calc(${Math.min(MOST_ROOM, Math.max(0, ...texts.map(text => text.length)))} * .68 * var(--text-xs) + 2 * var(--space-2))`,
+})

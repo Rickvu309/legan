@@ -1,5 +1,5 @@
 .dk-rows { display: flex; flex-direction: column; gap: var(--space-1); }
-.dk-rows-head, .dk-rows-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(72px, 128px) var(--control-sm); align-items: center; gap: var(--space-1-5); }
+.dk-rows-head, .dk-rows-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(72px, max(128px, var(--amount))) var(--control-sm); align-items: center; gap: var(--space-1-5); }
 .dk-rows-head { font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--muted); padding-bottom: var(--space-0-5); }
 .dk-rows-head .num { text-align: end; }
 .dk-rows-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
