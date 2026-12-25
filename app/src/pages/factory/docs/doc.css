@@ -11,9 +11,8 @@
 .doc-column > .callout { margin-top: var(--space-4); }
 .doc-column .callout-text > .btn { margin-top: var(--space-2); }
 .doc-column .callout-title { overflow-wrap: anywhere; }
-.doc-page .fac-note { margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
 .doc-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-4); }
-.doc-facts > :is(.fac-note, .iss-inline) { margin: 0; }
+.doc-page .doc-facts > :is(.fac-note, .iss-inline) { margin: 0; }
 .doc-details { flex: none; box-sizing: border-box; width: 300px; overflow: hidden auto; overscroll-behavior: contain; padding: var(--space-5) var(--space-4) var(--space-8); border-inline-start: .5px solid var(--rule); }
 .doc-details > .fac-next > .btn { margin-inline-start: 0; }
 .doc-panes { display: flex; align-items: center; gap: var(--space-0-5); flex: none; }
