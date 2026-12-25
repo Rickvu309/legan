@@ -44,6 +44,11 @@ function plainIn(text: string | null): { is: 'fact' | 'unclear'; rest: string } 
   return word && rest !== undefined ? { is: word.toLowerCase() === 'nho' ? 'unclear' : 'fact', rest: rest.trim() } : null
 }
 
+export const noteIn = (text: string): string => {
+  const plain = plainIn(text)
+  return plain?.is === 'fact' && plain.rest ? plain.rest : text
+}
+
 const isUndo = (text: string): boolean => /^\s*\/?(?:undo|hoàn\s+tác)[\s.!]*$/iu.test(text.normalize('NFC'))
 
 export const SAID_NOW = `coalesce(replace(e.text, substr(e.text, e.corrected_from, e.corrected_chars), '…'), e.text)`
