@@ -57,19 +57,19 @@ export async function removeDay(at: string, source: Pick<Source, 'day' | 'remove
   }
 }
 
-export const removeFact = ({ id, text }: BotFact, source: Pick<Source, 'forgetFact'>, done: () => void): Promise<boolean> => confirmDialog({
+export const removeFact = ({ text }: BotFact, versions: readonly string[], source: Pick<Source, 'forgetFact'>, done: () => void): Promise<boolean> => confirmDialog({
   title: 'Delete what I remember?',
-  body: `“${text}” Your message stays in the conversation.`,
+  body: `“${text}” ${versions.length > 1 ? 'What I remembered before you corrected it is deleted too. Your messages stay' : 'Your message stays'} in the conversation.`,
   confirm: 'Delete',
   danger: true,
   onConfirm: async () => {
-    await source.forgetFact(id).catch(error => { if (!isGone(error)) throw error })
+    for (const id of versions) await source.forgetFact(id).catch(error => { if (!isGone(error)) throw error })
     done()
   },
 })
 
 export async function removeConversation(source: Pick<Source, 'facts' | 'removeAll'>, store: Pick<ConversationStore, 'refresh'>): Promise<boolean> {
-  const facts = await source.facts().then(all => all.length, () => null)
+  const facts = await source.facts().then(all => all.facts.length, () => null)
   const memory = facts === 0 ? '' : facts === null ? ' Everything you asked me to remember is deleted too.' : ` The ${facts === 1 ? 'one thing' : `${facts} things`} you asked me to remember ${facts === 1 ? 'is' : 'are'} deleted too.`
   const done = await confirmDialog({
     title: 'Delete conversation?',

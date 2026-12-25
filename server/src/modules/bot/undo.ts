@@ -69,7 +69,7 @@ export function createUndo({ db, clock, log }: Pick<Platform, 'db' | 'clock' | '
     routes(app) {
       app.post('/bot/entries/:id/undo', async ctx => {
         const said = await press(await identity.requireAccount(ctx), ctx.req.param('id'))
-        if (said === null) throw new HttpError(404, 'not_found', 'This message is deleted.')
+        if (said === null) throw new HttpError(404, 'message_deleted', 'This message is deleted.')
         return ctx.json({ said })
       })
     },

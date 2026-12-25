@@ -1,39 +1,152 @@
-import { useEffect, useState } from 'react'
-import type { BotFact } from '../../../../shared/index.ts'
-import { Button, IconButton, SettingsCard, SettingsRow, SettingsSection, Text } from '../../design-system/index.ts'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { BotClosedFact, BotFact, BotFacts } from '../../../../shared/index.ts'
+import { Button, Collapse, IconButton, Inline, SettingsCard, SettingsRow, SettingsSection, Stack, Text, Textarea, Toggle, toast } from '../../design-system/index.ts'
 import type { Source } from './conversation.ts'
+import { remembered, type Remembered } from './remembered.ts'
 import { removeFact } from './removing.tsx'
-import { dayOf } from './words.ts'
+import { dayOf, sinceDay } from './words.ts'
 
 const FIRST = 5
 
+type Corrected = (fact: BotFact, closed: BotClosedFact) => void
+
+function whyNot(error: unknown): { code: string; text: string } {
+  const { status = 0, code = '', message = '' } = (error ?? {}) as { status?: number; code?: string; message?: string }
+  return { code, text: status >= 400 && status < 500 && message ? message : 'Couldn’t save this. Check your connection and try again.' }
+}
+
+function Correct({ fact, source, corrected, reload, close }: { fact: BotFact; source: Source; corrected: Corrected; reload: () => void; close: () => void }) {
+  const [first] = useState(fact.id)
+  const [text, setText] = useState(fact.text)
+  const [failed, setFailed] = useState<{ on: string; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const sent = useRef({ id: '', text: '', on: '' })
+  const field = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    field.current?.focus()
+    field.current?.setSelectionRange(field.current.value.length, field.current.value.length)
+  }, [])
+  const empty = !text.trim()
+  const save = async () => {
+    if (busy || empty) return
+    if (text.trim() === fact.text) return close()
+    if (sent.current.text !== text || sent.current.on !== fact.id) sent.current = { id: crypto.randomUUID(), text, on: fact.id }
+    setBusy(true)
+    setFailed(null)
+    try {
+      const { fact: now, closed } = await source.correctFact(fact.id, { id: sent.current.id, text })
+      corrected(now, closed)
+      close()
+    } catch (error) {
+      const why = whyNot(error)
+      setFailed({ on: fact.id, text: why.text })
+      setBusy(false)
+      if (why.code === 'already_corrected') reload()
+    }
+  }
+  return (
+    <Stack className="bot-fact-edit" gap={2}>
+      {fact.id !== first && <Text role="status" size="sm">{`This was changed somewhere else. It now says: “${fact.text}”`}</Text>}
+      <Textarea ref={field} bordered autoSize rows={1} aria-label="What to remember" value={text} invalid={failed?.on === fact.id} onChange={event => setText(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            close()
+          } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault()
+            void save()
+          }
+        }} />
+      {failed?.on === fact.id && <Text tone="error" size="sm" role="alert">{failed.text}</Text>}
+      <Inline gap={2} justify="end">
+        <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
+        <Button size="sm" variant="primary" aria-disabled={busy || empty || undefined} onClick={() => void save()}>Save</Button>
+      </Inline>
+    </Stack>
+  )
+}
+
+function Row({ one: { now, older }, source, mayCorrect, corrected, reload, gone }: { one: Remembered; source: Source; mayCorrect: boolean; corrected: Corrected; reload: () => void; gone: (ids: readonly string[]) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [open, setOpen] = useState(false)
+  const edit = useRef<HTMLButtonElement>(null)
+  const wasEditing = useRef(false)
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editing) edit.current?.focus()
+    wasEditing.current = editing
+  }, [editing])
+  const [closed] = older
+  const shown = now ?? closed
+  if (!shown) return null
+  const under = now ? older : older.slice(1)
+  const day = (at: string) => dayOf(at, new Date())
+  const versions = [...older.map(({ id }) => id).toReversed(), ...(now ? [now.id] : [])]
+  return (
+    <div className="bot-fact">
+      {editing && now ? <Correct fact={now} source={source} corrected={corrected} reload={reload} close={() => setEditing(false)} /> : (
+        <SettingsRow label={shown.text} description={(
+          <Inline gap={2} wrap>
+            {now ? day(now.savedAt) : `Closed ${sinceDay((shown as BotClosedFact).closedAt, new Date())}`}
+            {under.length > 0 && <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{under.length === 1 ? 'Older version' : `${under.length} older versions`}</Button>}
+          </Inline>
+        )}>
+          {now && mayCorrect && <IconButton ref={edit} icon="edit" size="sm" label={`Correct “${now.text}”`} onClick={() => setEditing(true)} />}
+          <IconButton icon="trash" size="sm" label={`Delete “${shown.text}”`} onClick={() => void removeFact(shown, versions, source, () => gone(versions))} />
+        </SettingsRow>
+      )}
+      <Collapse open={open && !editing}>
+        <ul className="bot-fact-older">
+          {under.map(({ id, text, closedAt }) => <li key={id}>{text}<Text size="xs" tone="muted">{`Closed ${sinceDay(closedAt, new Date())}`}</Text></li>)}
+        </ul>
+      </Collapse>
+    </div>
+  )
+}
+
 export function Facts({ source, said, on }: { source: Source; said: string; on: boolean }) {
-  const [facts, setFacts] = useState<BotFact[] | null>(null)
+  const [read, setRead] = useState<BotFacts | null>(null)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [all, setAll] = useState(false)
   useEffect(() => {
     let current = true
-    source.facts().then(read => {
+    source.facts().then(now => {
       if (!current) return
-      setFacts(read.toReversed())
+      setRead(now)
       setFailed(false)
     }, () => { if (current) setFailed(true) })
     return () => { current = false }
   }, [source, said, tries])
-  if (!facts && !failed || !on && !facts?.length) return null
+  const list = read ? remembered(read) : []
+  if (!read && !failed || !on && read && !list.length && !read.pausedSince) return null
+  const reload = () => setTries(now => now + 1)
+  const corrected: Corrected = (fact, closed) => setRead(now => now && {
+    ...now,
+    facts: [...now.facts.filter(one => one.id !== closed.id && one.id !== fact.id), fact],
+    closed: [closed, ...now.closed.filter(one => one.id !== closed.id)],
+  })
+  const gone = (ids: readonly string[]) => {
+    setRead(now => now && { ...now, facts: now.facts.filter(one => !ids.includes(one.id)), closed: now.closed.filter(one => !ids.includes(one.id)) })
+    reload()
+  }
+  const pause = (wanted: boolean) => source.pauseFacts(wanted).then(({ pausedSince }) => setRead(now => now && { ...now, pausedSince }), () => { toast('Couldn’t save this setting', { tone: 'error' }) })
+  const since = read?.pausedSince
   return (
     <SettingsSection title="What I remember">
       <SettingsCard>
-        {!facts ? <SettingsRow label="Couldn’t load this list"><Button size="sm" onClick={() => setTries(tries + 1)}>Try again</Button></SettingsRow>
-          : !facts.length ? <Text className="bot-no-facts" tone="muted">Nothing yet. Start a message with “Remember:” and I’ll keep what follows.</Text>
-            : (all ? facts : facts.slice(0, FIRST)).map(fact => (
-              <SettingsRow key={fact.id} className="bot-fact" label={fact.text} description={dayOf(fact.savedAt, new Date())}>
-                <IconButton icon="trash" size="sm" label={`Delete “${fact.text}”`} onClick={() => void removeFact(fact, source, () => setFacts(now => now && now.filter(one => one.id !== fact.id)))} />
+        {!read ? <SettingsRow label="Couldn’t load this list"><Button size="sm" onClick={reload}>Try again</Button></SettingsRow> : (
+          <>
+            {(on || since) && (
+              <SettingsRow label="Pause remembering" description={since ? `Paused since ${sinceDay(since, new Date())}. I still use this list, but you can’t add or correct anything.` : 'I save nothing new, but still use this list.'}>
+                <Toggle label="Pause remembering" checked={Boolean(since)} onChange={wanted => void pause(wanted)} />
               </SettingsRow>
-            ))}
+            )}
+            {!list.length && <Text className="bot-no-facts" tone="muted">{since ? 'Nothing yet.' : 'Nothing yet. Start a message with “Remember:” and I’ll keep what follows.'}</Text>}
+            {(all ? list : list.slice(0, FIRST)).map(one => <Row key={one.key} one={one} source={source} mayCorrect={on && !since} corrected={corrected} reload={reload} gone={gone} />)}
+          </>
+        )}
       </SettingsCard>
-      {facts && !all && facts.length > FIRST && <Button size="sm" variant="ghost" onClick={() => setAll(true)}>{`Show all ${facts.length}`}</Button>}
+      {!all && list.length > FIRST && <Button size="sm" variant="ghost" onClick={() => setAll(true)}>{`Show all ${list.length}`}</Button>}
     </SettingsSection>
   )
 }

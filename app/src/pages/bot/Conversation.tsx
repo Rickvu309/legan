@@ -9,7 +9,7 @@ import { putBackFiles, useKeptUploads } from '../../lib/uploads/keptUploads.ts'
 import { Markdown } from '../assist/kit/Markdown.tsx'
 import { PromptBubble, Shimmer } from '../assist/kit/bubbles.tsx'
 import { LatestPill, useFollow } from '../assist/kit/follow.tsx'
-import { isGone, type Conversation as Loaded, type ConversationStore, type Source } from './conversation.ts'
+import type { Conversation as Loaded, ConversationStore, Source } from './conversation.ts'
 import { Left } from './Left.tsx'
 import { createOutbox, type Outbox, type Unsent } from './outbox.ts'
 import { removeDay, removeMessage } from './removing.tsx'
@@ -252,8 +252,9 @@ export function Conversation({ loaded: { entries, more, older, after, newer, fou
       void store.refresh()
       return said
     } catch (error) {
-      if (isGone(error)) void store.refresh()
-      toast(isGone(error) ? 'This message is deleted' : found.act === 'again' ? 'Couldn’t start it again' : 'Couldn’t stop the work', { tone: 'error' })
+      const deleted = (error as { code?: string } | null)?.code === 'message_deleted'
+      if (deleted) void store.refresh()
+      toast(deleted ? 'This message is deleted' : found.act === 'again' ? 'Couldn’t start it again' : 'Couldn’t stop the work', { tone: 'error' })
       return null
     }
   }

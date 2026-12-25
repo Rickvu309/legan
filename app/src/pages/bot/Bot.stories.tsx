@@ -605,7 +605,7 @@ export const LessWhileOpen: Story = {
 export const WhatIRemember: Story = {
   ...show(() => {
     let kept = facts()
-    return { ...scripted(), facts: () => Promise.resolve(kept), forgetFact: id => Promise.resolve(kept = kept.filter(one => one.id !== id)) }
+    return { ...scripted(), facts: () => Promise.resolve(kept), forgetFact: id => Promise.resolve(kept = { ...kept, facts: kept.facts.filter(one => one.id !== id) }) }
   }),
   play: async ({ canvasElement }) => {
     const pane = within(await openSettings(canvasElement))
@@ -619,11 +619,122 @@ export const WhatIRemember: Story = {
 }
 
 export const ThirtyFacts: Story = {
-  ...show(() => ({ ...scripted(), facts: () => Promise.resolve(Array.from({ length: 30 }, (_, i) => ({ id: `f-${i}`, text: `Fact number ${i + 1}`, savedAt: at(9, i).toISOString() }))) })),
+  ...show(() => ({ ...scripted(), facts: () => Promise.resolve(facts({ facts: Array.from({ length: 30 }, (_, i) => ({ id: `f-${i}`, text: `Fact number ${i + 1}`, savedAt: at(9, i).toISOString() })) })) })),
   play: async ({ canvasElement }) => {
     const pane = within(await openSettings(canvasElement))
     await userEvent.click(await pane.findByRole('button', { name: 'Show all 30' }))
     await expect(pane.getByText('Fact number 1')).toBeInTheDocument()
+  },
+}
+
+const MIRA = 'Mira books the caterer.'
+
+const remembering = (meanwhile: string | null = null) => () => {
+  let kept = facts({ closed: [{ id: 'fact-old', text: 'The studio closes at 6 PM on Fridays.', savedAt: new Date(2026, 4, 12).toISOString(), closedAt: at(9, 0).toISOString(), replacedBy: 'fact-0' }] })
+  const correct = (old: string, id: string, text: string) => {
+    const from = kept.facts.find(one => one.id === old)
+    if (!from) throw Object.assign(new Error('This was corrected already. Correct the newer one.'), { status: 409, code: 'already_corrected' })
+    const fact = { id, text: text.trim(), savedAt: new Date().toISOString() }
+    const closed = { ...from, closedAt: fact.savedAt, replacedBy: id }
+    kept = { ...kept, facts: [...kept.facts.filter(one => one.id !== old), fact], closed: [closed, ...kept.closed] }
+    return { fact, closed }
+  }
+  return {
+    ...scripted(),
+    facts: () => Promise.resolve(kept),
+    correctFact: async (id: string, wanted: { id: string; text: string }) => {
+      if (meanwhile && id === 'fact-1') correct('fact-1', 'fact-elsewhere', meanwhile)
+      return correct(id, wanted.id, wanted.text)
+    },
+  }
+}
+
+const correcting = async (canvasElement: HTMLElement, text: string) => {
+  const pane = within(await openSettings(canvasElement))
+  const start = await pane.findByRole('button', { name: `Correct “${MIRA}”` })
+  start.scrollIntoView({ block: 'center' })
+  await userEvent.click(start)
+  const field = pane.getByRole('textbox', { name: 'What to remember' })
+  await expect(field).toHaveFocus()
+  await userEvent.clear(field)
+  await userEvent.type(field, text)
+  await userEvent.click(pane.getByRole('button', { name: 'Save' }))
+  return pane
+}
+
+export const CorrectedFact: Story = {
+  ...show(remembering()),
+  play: async ({ canvasElement }) => {
+    const pane = await correcting(canvasElement, 'Jo books the caterer.')
+    await waitFor(() => expect(pane.getByRole('button', { name: 'Correct “Jo books the caterer.”' })).toHaveFocus())
+    const texts = [...canvasElement.querySelectorAll('.bot-fact .setlist-label')].map(one => one.textContent)
+    await expect(texts.indexOf('Jo books the caterer.')).toBe(1)
+    const row = within(pane.getByText('Jo books the caterer.').closest<HTMLElement>('.bot-fact')!)
+    const older = row.getByRole('button', { name: 'Older version' })
+    await expect(older).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(older)
+    await expect(older).toHaveAttribute('aria-expanded', 'true')
+    await expect(row.getByText('Closed today')).toBeInTheDocument()
+  },
+}
+
+export const CorrectedTooLate: Story = {
+  ...show(remembering('Ana books the caterer.')),
+  play: async ({ canvasElement }) => {
+    const pane = await correcting(canvasElement, 'Jo books the caterer.')
+    await expect(await pane.findByText('This was changed somewhere else. It now says: “Ana books the caterer.”')).toBeInTheDocument()
+    await expect(pane.getByRole('textbox', { name: 'What to remember' })).toHaveValue('Jo books the caterer.')
+  },
+}
+
+export const CorrectedTooLatePhone: Story = inFrame('pages-bot--corrected-too-late', 390, 'A correction that comes too late, on a phone')
+
+export const DeletedTooLate: Story = {
+  ...show(() => {
+    let kept = facts()
+    return {
+      ...scripted(),
+      facts: () => Promise.resolve(kept),
+      forgetFact: id => {
+        kept = facts({ facts: [...kept.facts.filter(one => one.id !== id), { id: 'fact-elsewhere', text: 'Ana books the caterer.', savedAt: at(11, 0).toISOString() }] })
+        return Promise.resolve()
+      },
+    }
+  }),
+  name: 'A fact deleted here after it was corrected somewhere else',
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    const remove = await pane.findByRole('button', { name: `Delete “${MIRA}”` })
+    remove.scrollIntoView({ block: 'center' })
+    await userEvent.click(remove)
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Delete what I remember?' })).getByRole('button', { name: 'Delete' }))
+    await expect(await pane.findByText('Ana books the caterer.')).toBeInTheDocument()
+    await expect(pane.queryByText(MIRA)).toBeNull()
+  },
+}
+
+export const RememberingPaused: Story = {
+  ...show(remembering()),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    const pause = await pane.findByRole('switch', { name: 'Pause remembering' })
+    pause.scrollIntoView({ block: 'center' })
+    await userEvent.click(pause)
+    await expect(await pane.findByText(/^Paused since .+ I still use this list, but you can’t add or correct anything\.$/)).toBeInTheDocument()
+    await expect(pane.queryByRole('button', { name: /^Correct “/ })).toBeNull()
+    await userEvent.click(pause)
+    await expect(await pane.findAllByRole('button', { name: /^Correct “/ })).toHaveLength(3)
+    await userEvent.click(pause)
+    await waitFor(() => expect(pane.queryByRole('button', { name: /^Correct “/ })).toBeNull())
+  },
+}
+
+export const NothingRemembered: Story = {
+  ...show(() => scripted()),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    const line = await pane.findByText(/^Nothing yet\. Start a message with/)
+    line.scrollIntoView({ block: 'center' })
   },
 }
 
@@ -707,7 +818,7 @@ export const NotThisStays: Story = {
 export const NotThisPhone: Story = inFrame('pages-bot--not-this-stays', 390, 'Not this on a phone')
 
 export const NotThisFailed: Story = {
-  ...show(() => ({ ...scripted({ entries: [picked()] }), undo: () => Promise.reject(new TypeError('offline')) })),
+  ...show(() => ({ ...scripted({ entries: [picked()] }), undo: () => Promise.reject(Object.assign(new Error('Nothing is here.'), { status: 404, code: 'not_found' })) })),
   play: async ({ canvasElement }) => {
     await ready(canvasElement, 1)
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Not this' }))

@@ -104,6 +104,7 @@ test('“Try again” in the app starts the same work once, and only for the per
   }
   const theirs = await press(notice?.id ?? '', other.headers)
   assert.deepEqual([theirs.status, theirs], [404, await press('ent_unknown')])
+  assert.equal((theirs.body as { error: { code: string } }).error.code, 'message_deleted')
   assert.equal((await c.s.app.request(`/api/bot/notices/${notice?.id}/again`, { method: 'POST' })).status, 401)
   assert.deepEqual(await c.computer.claim(), [])
   assert.deepEqual((await Promise.all([press(notice?.id ?? ''), press(notice?.id ?? '')])).map(one => (one.body as { said: string }).said).toSorted(), ['All right, I’ll try again.', NEWER])
