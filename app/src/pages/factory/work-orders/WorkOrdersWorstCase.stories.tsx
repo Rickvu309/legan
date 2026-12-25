@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { WorkOrdersView } from '../../../../../shared/index.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
@@ -11,6 +11,8 @@ const meta = { title: 'Pages/Work orders, worst case', id: 'pages-work-orders-wo
 export default meta
 
 type Story = StoryObj<typeof meta>
+
+const LABEL = 'Khách hàng doanh nghiệp có vốn đầu tư nước ngoài'
 
 const showing = (view: Partial<WorkOrdersView>, setup?: () => void) => page('/factory/invoices/work-orders', {
   setup: () => {
@@ -27,6 +29,13 @@ const fullCard = () => {
 }
 
 const apart = (a: DOMRect, b: DOMRect) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1
+
+const isWhole = (node: Element) => {
+  const range = node.ownerDocument.createRange()
+  range.selectNodeContents(node)
+  const { width } = node.getBoundingClientRect()
+  return width > 1 && range.getBoundingClientRect().width <= width + 1
+}
 
 export const FullCard: Story = {
   ...showing({ show: 'board' }, fullCard),
@@ -52,5 +61,22 @@ export const FullCard: Story = {
       const { width, height } = mark.getBoundingClientRect()
       await expect(Math.abs(width - height), 'a mark keeps its square').toBeLessThan(0.5)
     }
+  },
+}
+
+export const LongLabel: Story = {
+  ...showing({ columns: { hidden: ['phase', 'type', 'blueprint', 'pull'] } }, () => {
+    update(s => ({ labels: [...s.labels, { id: 'worst-label', name: LABEL, color: s.labels[0]!.color }] }))
+    patch('workOrders', 'wor-9', { labels: ['worst-label'] })
+  }),
+  name: 'One long label can be read whole',
+  play: async ({ canvasElement }) => {
+    const label = await within(canvasElement).findByText(LABEL)
+    const cell = label.closest('.rt-cell')!.getBoundingClientRect()
+    const dot = label.parentElement!.querySelector('.wo-dot')!.getBoundingClientRect()
+    await expect(Math.abs(dot.width - dot.height), 'the dot keeps its square').toBeLessThan(0.5)
+    await expect(label.getBoundingClientRect().right, 'the label stays in its column').toBeLessThanOrEqual(cell.right)
+    await userEvent.hover(label)
+    await waitFor(() => expect(isWhole(label) || screen.queryByRole('tooltip')?.textContent.includes(LABEL), 'the label fits, or a tooltip says it').toBe(true))
   },
 }
