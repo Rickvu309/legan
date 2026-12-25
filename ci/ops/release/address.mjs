@@ -10,6 +10,7 @@ const linkTo = word => `/previous-release/${word}?from=old-link`
 const MAIN_LINK = linkTo('issues')
 const HANDS_OVER = '/api/auth/handover/begin'
 const SIGN_IN_STEPS = 6
+export const NEXT_LOOKS = 3
 const FRESH = { cache: 'no-store', headers: { connection: 'close' } }
 
 export const hostOf = origin => new URL(origin).host
@@ -167,8 +168,9 @@ export async function signInProblem(origin, end, options = {}) {
 export async function readApps({ root, site, live, ...looks }) {
   const at = liveAddresses(root, live)
   const none = at.known ? { state: 'never', detail: '' } : { state: 'unknown', detail: at.problem }
-  const listed = await pairBehind(root, at, looks)
-  const next = { ...await readNext(listed, looks), main: listed[0]?.address ?? null }
+  const nextLooks = { ...looks, samples: Math.max(NEXT_LOOKS, looks.samples ?? NEXT_LOOKS) }
+  const listed = await pairBehind(root, at, nextLooks)
+  const next = { ...await readNext(listed, nextLooks), main: listed[0]?.address ?? null }
   const apps = asSwitched(listed, next)
   return { ...at, listed, apps, next, move: apps.length ? await readMove(site, apps, looks) : none }
 }
@@ -213,7 +215,7 @@ export async function nextOnce({ address, next }, { timeout } = {}) {
   return { state: framersOf(kept).includes(next) ? 'back' : 'never', says, isHome, isReached }
 }
 
-export async function readNext(apps, { samples = 3, gapMs = 0, timeout } = {}) {
+export async function readNext(apps, { samples = NEXT_LOOKS, gapMs = 0, timeout } = {}) {
   const app = apps.find(one => one.next)
   if (!app) return { state: 'none', leads: false }
   const seen = new Map()
@@ -256,8 +258,8 @@ function pageSays(own, res, apps, path) {
   return app ? to(app) : answerOf(res)
 }
 
-async function lookOnce(site, apps, timeout) {
-  const look = (origin, path) => ask(origin, path, { timeout, init: FRESH })
+async function lookOnce(site, apps, timeout, once) {
+  const look = (origin, path) => ask(origin, path, { timeout, init: FRESH, once })
   const [main, ...others] = apps
   const pages = ['/login', ...(main ? apps.map(app => app.link) : [MAIN_LINK])].map(path => ({ name: path, origin: site, path }))
   const elsewhere = others.flatMap(app => [{ name: atMain(app), origin: main.address, path: app.link }, { name: atOwn(app), origin: app.address, path: app.link }])
@@ -286,11 +288,11 @@ const count = (counts, keys) => {
 }
 const tally = counts => [...counts].map(([key, n]) => `${key} x${n}`).join(', ')
 
-export async function readMove(site, apps, { samples = 5, gapMs = 0, timeout } = {}) {
+export async function readMove(site, apps, { samples = 5, gapMs = 0, timeout, once } = {}) {
   const seen = new Map()
   for (let i = 0; i < samples; i++) {
     if (i) await sleep(gapMs)
-    count(seen, await lookOnce(site, apps, timeout))
+    count(seen, await lookOnce(site, apps, timeout, samples === 1 ? once : null))
   }
   return { state: stateOf([...seen.keys()], apps), detail: tally(seen) }
 }
@@ -328,9 +330,9 @@ export async function settle({ io, site, label, want, look, waitMs, answers, gap
 export const settleMove = ({ site, apps, want, ...rest }) =>
   settle({ ...rest, site, label: want, want: apps.length ? want : 'never', look: async () => stateOf(await lookOnce(site, apps), apps) })
 
-export async function readSaves(address, { origin = address, timeout } = {}) {
-  const probe = from => ask(address, '/api/edge-probe', { timeout, init: { method: 'POST', headers: { origin: from, 'content-type': 'application/json' }, body: '{}' } })
-  const [foreign, own] = await Promise.all([probe(FOREIGN), probe(origin)])
+export async function readSaves(address, { origin = address, foreignAt = address, timeout, once } = {}) {
+  const probe = (at, from) => ask(at, '/api/edge-probe', { timeout, once, init: { method: 'POST', headers: { origin: from, 'content-type': 'application/json' }, body: '{}' } })
+  const [foreign, own] = await Promise.all([probe(foreignAt, FOREIGN), probe(address, origin)])
   const refused = res => res.status === 403 && res.json?.error?.code === 'origin_refused'
   if (refused(own)) return { saves: 'refused' }
   if (refused(foreign) && own.status === 404 && own.json?.error?.code === 'not_found') return { saves: 'accepted' }
@@ -347,21 +349,21 @@ export async function redirectProblem(address, options = {}) {
   return moved.length ? `${moved.map(([path, res]) => `${hostOf(address)}${path} answered ${answerOf(res)}`).join('; ')}. These paths must never redirect: a redirect on /api disconnects every connected computer for good` : null
 }
 
-async function openProblem({ site, apps, place, state, timeout }) {
+async function openProblem({ site, apps, place, state, timeout, once }) {
   const { app, address } = place
   const target = sendsTo(place, apps, state)
-  const problem = await pageProblem(address, true, { timeout, sendsTo: target })
+  const problem = await pageProblem(address, true, { timeout, once, sendsTo: target })
   if (problem) return `${problem.path} answered ${answerOf(problem.res)}: expected ${target ? `/ to go to ${hostOf(target)}` : '/ to go to its own /login, and /login to be a page or to hand over to the one sign-in with /login?here a page'}`
   if (target || state !== 'split') return null
   const end = `${site}/login?app=${nameOf(address)}`
-  const lost = await signInProblem(address, end, { timeout })
+  const lost = await signInProblem(address, end, { timeout, once })
   return lost && `/login ended at ${lost.at}, which answered ${answerOf(lost.res)}: expected it to end on the page ${end}, the one sign-in`
 }
 
-export async function readPlace({ site, apps, place, state, version = null, siteVersion = null, timeout }) {
+export async function readPlace({ site, apps, place, state, version = null, siteVersion = null, timeout, once = new Map() }) {
   const { address, app } = place
   const [page, stamp, health, saves, redirects] = await Promise.all([
-    openProblem({ site, apps, place, state, timeout }), ask(address, '/version.json', { timeout }), ask(address, '/api/health', { timeout }), readSaves(address, { timeout }), redirectProblem(address, { timeout }),
+    openProblem({ site, apps, place, state, timeout, once }), ask(address, '/version.json', { timeout, once }), ask(address, '/api/health', { timeout, once }), readSaves(address, { timeout, once }), redirectProblem(address, { timeout, once }),
   ])
   const commit = stamp.status === 200 && typeof stamp.json?.commit === 'string' ? stamp.json.commit : null
   const refused = saves.saves === 'refused'
