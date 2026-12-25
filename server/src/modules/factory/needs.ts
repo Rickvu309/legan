@@ -89,6 +89,7 @@ type Place = {
   chats: Shelf<Chat>
   deliveries: Shelf<WorkDelivery>
   marks: Shelf<{ mark: string }>
+  markNow(requirement: string): string | null
   lastRun: ReadonlyMap<string, Run>
 }
 
@@ -146,7 +147,7 @@ function chatRows({ project, chats, attempts, lastRun }: Place): Row[] {
   })
 }
 
-function blueprintRow({ requirements, marks }: Place, one: Blueprint): Row[] {
+function blueprintRow({ requirements, marks, markNow }: Place, one: Blueprint): Row[] {
   const linked = (Array.isArray(one.requirements) ? one.requirements : []).map(id => requirements.get(id))
   if (!one.title.trim() || !linked.length || !(one.body ?? []).some(written)) return []
   if (linked.some(record => !record || record.archivedAt || !(record.criteria ?? []).some(({ text }) => text.trim()))) return []
@@ -154,10 +155,7 @@ function blueprintRow({ requirements, marks }: Place, one: Blueprint): Row[] {
   const { state } = approvalOf(one, {
     text: markOf(one),
     keptText: revision => (revision === one.revision ? one.revisionMark : kept(one.id, revision)),
-    requirement: id => {
-      const record = requirements.get(id)
-      return record ? markOf(record) : null
-    },
+    requirement: markNow,
     keptRequirement: kept,
   })
   if (state === 'approved') return []
@@ -269,6 +267,18 @@ function testRows(place: Place): Row[] {
   }]
 }
 
+function marksOf(requirements: Shelf<Requirement>): Place['markNow'] {
+  const known = new Map<string, string | null>()
+  return id => {
+    const kept = known.get(id)
+    if (kept !== undefined) return kept
+    const record = requirements.get(id)
+    const mark = record ? markOf(record) : null
+    known.set(id, mark)
+    return mark
+  }
+}
+
 const PLACED: ReadonlySet<string> = new Set(['planned', 'done', 'dismissed'])
 
 function feedbackRows({ project, feedback, themes }: Place): Row[] {
@@ -337,7 +347,7 @@ export const createNeeds = ({ db }: Pick<Platform, 'db'>, records: WorkspaceHand
   const chats = perProject(recordsIn(sessions) as Chat[])
   const lastRun = new Map(latest.map(run => [run.sessionId, run]))
   return found.projects.flatMap(({ id: project }) => rowsOf({
-    project, lastRun, marks: found.marks, deliveries: found.deliveries, chats: chats(project), requirements: found.requirements(project), blueprints: found.blueprints(project), orders: found.orders(project),
+    project, lastRun, marks: found.marks, deliveries: found.deliveries, chats: chats(project), requirements: found.requirements(project), markNow: marksOf(found.requirements(project)), blueprints: found.blueprints(project), orders: found.orders(project),
     attempts: found.attempts(project), suggestions: found.suggestions(project), proposals: found.proposals(project), lessons: found.lessons(project), testCases: found.testCases(project), testRuns: found.testRuns(project),
     testResults: found.testResults(project), feedback: found.feedback(project), themes: found.themes(project),
   }).map((row): Need => ({ product: 'factory', project, count: 1, issue: null, session: null, run: null, ...row })))
