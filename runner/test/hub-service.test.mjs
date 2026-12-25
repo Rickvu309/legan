@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import os, { tmpdir, userInfo } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
@@ -127,11 +127,26 @@ test('removing the hub takes every file it writes and leaves no folder of it beh
 
 test('removing the hub takes only its own files from its folder', POSIX, async t => {
   const here = computer(t, { installed: false })
-  const others = ['notes.txt', 'accounts.json.old', 'accounts.json.a1.tmp', 'my-accounts.json', 'photos/hub.json', 'live.json.d/file', 'usage/notes.txt', 'usage/ledger.json.old', 'usage/records/letters.jsonl', 'usage/days/plan.json'].map(name => `hub/${name}`)
-  put(here.home.home, [...others, ...HUB_FILES.map(name => `hub/${name}`)])
+  const others = ['notes.txt', 'accounts.json.old', 'accounts.json.a1.tmp', 'my-accounts.json', 'photos/hub.json', 'live.json.d/file', 'accounts.json/letter.txt', 'usage/notes.txt', 'usage/ledger.json.old', 'usage/records/letters.jsonl', 'usage/days/plan.json'].map(name => `hub/${name}`)
+  put(here.home.home, [...others, ...HUB_FILES.filter(name => name !== 'accounts.json').map(name => `hub/${name}`)])
   assert.equal(await removeHub(here.home, here.options), true)
   assert.deepEqual(filesIn(here.home.home), others.sort())
   for (const name of others) assert.equal(readFileSync(join(here.home.home, name), 'utf8'), name)
+})
+
+test('an error while the hub is removed is not passed over', { skip: POSIX.skip || (process.getuid() === 0 && 'root may read every folder') }, async t => {
+  const here = computer(t, { installed: false })
+  put(here.home.home, HUB_FILES.map(name => `hub/${name}`))
+  const usage = join(here.home.home, 'hub/usage')
+  chmodSync(usage, 0)
+  try {
+    await assert.rejects(removeHub(here.home, here.options), { code: 'EACCES' })
+  } finally {
+    chmodSync(usage, 0o700)
+  }
+  assert.equal(existsSync(join(here.home.home, 'hub/accounts.json')), false, 'the keys go first')
+  assert.equal(await removeHub(here.home, here.options), true)
+  assert.deepEqual(readdirSync(here.home.home), [])
 })
 
 test('removing the hub from a linked folder takes its files there and keeps the link', POSIX, async t => {

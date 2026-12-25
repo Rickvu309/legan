@@ -223,7 +223,7 @@ test('files of a session that ended hard go at the next start, and those of a li
 
 test('a start of the runner leaves the files of a session alone, and Legan’s jobs can’t read them', POSIX, async t => {
   const w = await laptop(t)
-  mkdirSync(join(w.home.sources, 'run-left'), { recursive: true })
+  mkdirSync(join(w.home.sources, 'run-left00'), { recursive: true })
   const own = claimSessions(w.home)
   await forgetSources(w.home.sources, () => assert.fail('no program is ended'))
   assert.deepEqual([existsSync(own), readdirSync(w.home.sources)], [true, []])

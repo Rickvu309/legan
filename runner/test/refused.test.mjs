@@ -1,6 +1,6 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -272,19 +272,39 @@ test('a place is named from the home folder, an odd id never leaves the folder, 
   assert.equal(legan(join(homedir(), '.legan')).unsent.place('run_1'), PLACE)
   assert.match(legan(join(tmpdir(), 'other')).unsent.place('../../x'), /^the folder “unsent” of its Legan folder, as [0-9a-f]{32}\.txt$/)
   const home = legan(mkdtempSync(join(tmpdir(), 'unsent-')))
-  const at = i => join(home.home, 'unsent', `run_${i}.txt`)
+  const idOf = i => `run_${String(i).padStart(26, '0')}`
+  const at = i => join(home.home, 'unsent', `${idOf(i)}.txt`)
   for (let i = 0; i < 53; i++) {
-    home.unsent.write(`run_${i}`, 'x')
+    home.unsent.write(idOf(i), 'x')
     utimesSync(at(i), i + 1, i + 1)
   }
-  home.unsent.write('run_0', 'again')
+  home.unsent.write(idOf(0), 'again')
   assert.equal(unsent(home).length, 50)
   assert.deepEqual([existsSync(at(0)), existsSync(at(3)), existsSync(at(4)), existsSync(at(52))], [true, false, true, true])
   const days = n => Date.now() / 1000 - n * 24 * 60 * 60
-  for (let i = 100; i < 153; i++) home.unsent.write(`run_${i}`, 'x')
+  for (let i = 100; i < 153; i++) home.unsent.write(idOf(i), 'x')
   for (const [i, age] of [[100, 29], [101, 31]]) utimesSync(at(i), days(age), days(age))
-  home.unsent.write('run_153', 'x')
+  home.unsent.write(idOf(153), 'x')
   assert.deepEqual([existsSync(at(100)), existsSync(at(101)), existsSync(at(52)), unsent(home).length], [true, false, false, 54])
+})
+
+test('only answers of Legan are cleared from the folder of unsent answers, and other files stay', () => {
+  const home = legan(mkdtempSync(join(tmpdir(), 'unsent-')))
+  const folder = join(home.home, 'unsent')
+  const others = ['letter.txt', 'run_1.txt', 'run_notes.txt', `my-run_${'0'.repeat(26)}.txt`, `${'a'.repeat(31)}.txt`, 'letter.txt.12.tmp', `run_${'0'.repeat(26)}.txt.old`]
+  const own = Array.from({ length: 60 }, (_, i) => i % 2 ? `run_${String(i).padStart(26, '0')}.txt` : `${String(i).padStart(32, 'a')}.txt`)
+  const half = [`run_${'1'.repeat(26)}.txt.12.tmp`, `${'b'.repeat(32)}.txt.12.tmp`]
+  mkdirSync(folder, { recursive: true })
+  for (const name of [...others, ...own, ...half]) {
+    writeFileSync(join(folder, name), name)
+    utimesSync(join(folder, name), 1, 1)
+  }
+  mkdirSync(join(folder, 'more.txt'))
+  const id = `run_${'9'.repeat(26)}`
+  home.unsent.write(id, 'x')
+  const left = unsent(home)
+  assert.deepEqual(left.filter(name => !own.includes(name)).sort(), [...others, 'more.txt', `${id}.txt`].sort())
+  assert.equal(left.filter(name => own.includes(name)).length, 49)
 })
 
 test('neither agent may read the saved answers, in a document, a chat or a build', { skip: process.platform === 'win32' }, () => {

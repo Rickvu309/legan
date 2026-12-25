@@ -65,7 +65,7 @@ export function removeFiles(folder, names) {
   for (const entry of entries) if (!entry.isDirectory() && names.test(entry.name)) rmSync(join(folder, entry.name), { force: true })
 }
 
-function removeEmpty(folder) {
+export function removeEmpty(folder) {
   if (existsSync(folder) && lstatSync(folder).isDirectory() && !readdirSync(folder).length) rmdirSync(folder)
 }
 

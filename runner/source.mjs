@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { BlockList, isIP, isIPv4 } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { removeEmpty, removeFiles } from './hub-store.mjs'
 import { nameProblem } from './reach.mjs'
 
 const LOCAL_KEY = 'local'
@@ -160,10 +161,12 @@ function pastProxies(address, files) {
 
 export async function forgetSources(sources, endAgent) {
   if (!existsSync(sources)) return
-  for (const name of readdirSync(sources).filter(name => name.startsWith('run-'))) {
+  for (const name of readdirSync(sources).filter(name => /^run-[A-Za-z0-9]{6}$/.test(name))) {
     const folder = join(sources, name)
     const agent = join(folder, 'agent')
     const pid = existsSync(agent) && Number(readFileSync(agent, 'utf8'))
-    if (!pid || await endAgent(pid, folder)) rmSync(folder, { recursive: true, force: true })
+    if (pid && !await endAgent(pid, folder)) continue
+    removeFiles(folder, /^(?:key|settings\.json|agent)$/)
+    removeEmpty(folder)
   }
 }
