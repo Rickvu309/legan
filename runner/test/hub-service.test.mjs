@@ -647,15 +647,18 @@ test('the wait is over as soon as the process has ended', { skip: process.platfo
   assert.match(readFileSync(`/proc/${pid}/stat`, 'utf8'), /\) Z /)
 })
 
-test('a loop waits as long as an earlier one can’t be ended', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+test('a loop waits as long as an earlier one can’t be ended', POSIX, async t => {
   const { home, store } = computer(t)
-  const theirs = await recordOf(2)
+  const theirs = { pid: 99_999_999, started: 1000, start: 'made-up' }
   store.setLoop(theirs)
   const lines = []
-  const loop = hubLoop({ home, store, againMs: 10, endMs: 50, killMs: 50, log: line => lines.push(line) })
+  const asked = []
+  const endEarlier = async (...of) => { asked.push(of); return theirs }
+  const loop = hubLoop({ home, store, againMs: 10, endMs: 50, killMs: 60, endEarlier, log: line => lines.push(line) })
   await eventually(() => lines.length >= 2, 'two tries')
   assert.deepEqual(store.loop(), theirs)
-  assert.match(lines[0], /can’t be ended \(process 2\)/)
+  assert.deepEqual(asked.slice(0, 2), [[[theirs], 50, 60], [[theirs], 50, 60]])
+  assert.match(lines[0], /can’t be ended \(process 99999999\)/)
   process.emit('SIGTERM')
   assert.equal(await loop, 0)
 })
