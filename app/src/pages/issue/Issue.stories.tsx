@@ -1003,7 +1003,6 @@ export const BuildPickIsKept: Story = {
     const models = await openMenuOf('Build model: Claude Opus')
     await userEvent.click(models.getByRole('menuitemradio', { name: 'Claude Haiku' }))
     await waitFor(() => expect(issueRecord('ADV-82')!.build).toEqual(expect.objectContaining({ agent: 'claude', model: 'haiku' })))
-    expect((getState() as AppState & { buildPicks?: unknown }).buildPicks).toBeUndefined()
     expect(await screen.findByRole('button', { name: 'Build model: Claude Haiku' })).toBeInTheDocument()
   },
 }

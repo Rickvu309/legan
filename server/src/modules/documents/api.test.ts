@@ -1500,7 +1500,7 @@ test('a document that was rewritten or restored from something follows it too, a
 
   await change('documents', 'many', 'put', { title: 'Many', body: [], copiedFor: Array.from({ length: 201 }, () => 'OPEN-1') })
   assert.equal(await isClosed('many'), false)
-  for (let i = 0; i < 201; i++) await s.records.mutate(browser.accountId, 'browser', [{ mutationId: `many-${i}`, collection: 'issues', id: `MANY-${i}`, op: 'put', data: { title: 'Lunch' } as never }])
+  await s.records.mutate(browser.accountId, 'browser', Array.from({ length: 201 }, (_, i) => ({ mutationId: `many-${i}`, collection: 'issues', id: `MANY-${i}`, op: 'put', data: { title: 'Lunch' } as never })))
   await change('documents', 'many', 'patch', { copiedFor: Array.from({ length: 201 }, (_, i) => `MANY-${i}`) })
   assert.deepEqual([((await behind('many')) as string[]).length, await isClosed('many')], [201, true], 'more than the list holds')
 })

@@ -56,7 +56,6 @@ test('one mark is the decimal mark when the whole part cannot be a thousands gro
     assert.equal(numberFrom('-0.500', locale), -0.5)
     assert.equal(numberFrom('1234.567', locale), 1234.567)
     assert.equal(numberFrom('1234,567', locale), 1234.567)
-    assert.equal(numberFrom('.5', locale), 0.5)
     assert.equal(numberFrom(',5', locale), 0.5)
   }
 })

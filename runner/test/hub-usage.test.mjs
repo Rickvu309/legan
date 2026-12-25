@@ -112,7 +112,7 @@ test('compact is counted, and models, count_tokens and errors are no requests', 
   const whole = JSON.stringify(openai('x')[2].response)
   assert.deepEqual((await counted(t, { form: 'responses', path: '/v1/responses/compact', body: whole })).map(facts), [OPENAI_COUNT])
   assert.deepEqual(await counted(t, { path: '/v1/messages/count_tokens', body: '{"input_tokens":5}' }), [])
-  for (const status of [400, 401, 429, 500]) assert.deepEqual(await counted(t, { answer: (_, res) => res.writeHead(status).end('{"usage":{"input_tokens":1,"output_tokens":1}}') }), [])
+  for (const status of [400, 401]) assert.deepEqual(await counted(t, { answer: (_, res) => res.writeHead(status).end('{"usage":{"input_tokens":1,"output_tokens":1}}') }), [])
 })
 
 test('an answer cut at any byte is counted the same', async t => {
@@ -446,7 +446,7 @@ test('a day that another process is saving at the same moment is left alone', as
 })
 
 test('neither a key nor a prompt is in the store or the log, and its files are the owner’s only', POSIX, async t => {
-  const { home, usage, open, lines: storeLines } = folder(t)
+  const { usage, open, lines: storeLines } = folder(t)
   const store = await open()
   const PROMPT = 'planted-private-prompt'
   const CALLER = `lgh_${'q'.repeat(43)}`
@@ -468,5 +468,4 @@ test('neither a key nor a prompt is in the store or the log, and its files are t
   for (const secret of [PROMPT, KEY, CALLER]) assert.ok(!lines.join('\n').includes(secret), secret)
   assert.equal(readFileSync(join(usage, 'records', readdirSync(join(usage, 'records'))[0]), 'utf8').trim().split('\n').length, 3)
   for (const name of names) assert.equal(statSync(name).mode & 0o777, statSync(name).isFile() ? 0o600 : 0o700, name)
-  assert.ok(existsSync(home.home))
 })

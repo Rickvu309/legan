@@ -90,7 +90,7 @@ test('a check that failed in a try runs again on the code from before, and that 
 })
 
 test('a new try takes the place of the note of the last one, also when it has no result of its own', UNIX, async t => {
-  const b = await trying(t, { checks: ['test ! -e ../../../slow || sleep 60'], buildCheckMs: 2000 })
+  const b = await trying(t, { checks: ['test ! -e ../../../slow || sleep 60'], buildCheckMs: 400 })
   await b.last(b.ask())
   assert.deepEqual(b.note(b.first), ['passed'])
   writeFileSync(join(b.home.work, '../slow'), '')

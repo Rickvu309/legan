@@ -45,7 +45,15 @@ test('a note takes the place of the morning message until two hours after quiet 
   assert.deepEqual(taken('12:00', '14:00', ['08:00', '15:00']), ['08:00'])
 })
 
-test('every minute of a day the clock changes, a note is due from its time until one hour later at most', () => {
+test('every minute of a day the clock changes, a note is due from its time until one hour later at most', t => {
+  const { DateTimeFormat } = Intl
+  const made = new Map<string, Intl.DateTimeFormat>()
+  t.mock.method(Intl, 'DateTimeFormat', function (...asked: ConstructorParameters<typeof DateTimeFormat>) {
+    const key = JSON.stringify(asked)
+    const format = made.get(key) ?? new DateTimeFormat(...asked)
+    made.set(key, format)
+    return format
+  })
   for (const [from, day] of [['2026-03-28T12:00:00Z', '2026-03-29'], ['2026-10-24T12:00:00Z', '2026-10-25'], ['2026-06-09T12:00:00Z', '2026-06-10']] as const) {
     for (const at of ['00:00', '01:30', '02:00', '02:30', '03:00', '08:00', '23:30']) {
       const due = Array.from({ length: 40 * 60 }, (_, i) => new Date(Date.parse(from) + i * 60_000)).filter(now => noteDay(now, 'Europe/Paris', minuteOf(at)) === day)

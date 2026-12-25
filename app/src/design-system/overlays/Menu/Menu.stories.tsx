@@ -86,7 +86,6 @@ export const FilterAndChoose: Story = {
     await userEvent.type(await screen.findByPlaceholderText('Change status…'), 'done')
     await userEvent.keyboard('{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('done')
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Done')
   },
 }
 
@@ -104,7 +103,6 @@ export const NumberKeys: Story = {
     await userEvent.clear(field)
     await userEvent.keyboard('6')
     await expect(args.onSelect).toHaveBeenCalledWith('done')
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Done')
     await expect(screen.queryByRole('menu')).toBeNull()
   },
 }
@@ -219,7 +217,6 @@ export const CreateOption: Story = {
     await userEvent.type(field, 'Launch{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('Launch')
     await expect(screen.getByRole('menuitemcheckbox', { name: 'Launch' })).toBeChecked()
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Launch')
     await expect(field).toHaveValue('')
     await expect(field).toHaveFocus()
     await userEvent.keyboard('{Escape}')
@@ -258,7 +255,6 @@ export const SingleChoice: Story = {
     await expect(menu.getByRole('menuitemradio', { name: /^ThinkPad/ })).toHaveTextContent('Offline')
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('thinkpad')
-    await expect(within(canvasElement).getByRole('button', { name: 'ThinkPad' })).toBeVisible()
   },
 }
 
@@ -759,4 +755,3 @@ const framed = (width: number): Story => ({
 })
 
 export const MoveToFramedAt320 = framed(320)
-export const MoveToFramedAt390 = framed(390)

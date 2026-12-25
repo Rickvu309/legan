@@ -11,7 +11,6 @@ export const ARTIFACT = 'shaky'
 export const ISSUE_TITLE = 'Shaky tests and stories'
 export const WINDOW_DAYS = 30
 const DAY = 24 * 60 * 60 * 1000
-export { STORY_LANES }
 export const MAX_FRESH = 8
 export const READ_BUDGET_MS = 60 * 1000
 

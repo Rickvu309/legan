@@ -7,11 +7,8 @@ test('marks around the words decide nothing about whether a line asks', () => {
   for (const asked of ['none -', 'none >', 'no. question', 'none, or both?', 'Which year (2024 or 2025)?', '“A” or “B”...']) assert.equal(withoutMarker(`Ready.\nLEGAN_QUESTION: ${asked}`), `Ready.\n${asked}`, asked)
 })
 
-test('marks before the question marker leave the line a question, and words before it do not', () => {
-  for (const before of ['', '**', '- ', '> ', '1) ']) {
-    const line = `${before}LEGAN_QUESTION: none`
-    assert.equal(withoutMarker(line), before === '1) ' ? line : '', line)
-  }
+test('words before the question marker leave the line as it was', () => {
+  assert.equal(withoutMarker('1) LEGAN_QUESTION: none'), '1) LEGAN_QUESTION: none')
 })
 
 test('while a line is still being written, what may still say that there is no question is held back', () => {

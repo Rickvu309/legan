@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import test from 'node:test'
+import test, { describe } from 'node:test'
 import { capture } from '../checks.mjs'
 import { bootOf, endLeft, markOf, startOf } from '../family.mjs'
 import { drained, keep } from '../launch.mjs'
@@ -157,16 +157,17 @@ test('a stop ends a run whose keeper does not answer', UNIX, async t => {
   assert.deepEqual(run.pids().map(alive), [false, false])
 })
 
-const LEAVES = `sayPid(${AWAY}.pid); setTimeout(() => process.exit(), 1300)`
-
-test('on a Mac a slow list of processes delays the end of a run, and changes nothing about it', LINUX, async t => {
-  const mac = likeMac(t, { slowMs: 2600 })
+function keptOnMac(t, mac, ...codes) {
+  const node = process.execPath
   keepersLoad(t, mac.hook)
-  const run = kept(t, LEAVES)
-  const { code, left, signal } = await drained(run)
-  assert.deepEqual([code, signal, left, run.pids().map(alive)], [0, null, 0, [false]])
-  assert.ok(mac.looks() && mac.ends(), 'the keeper asked the stand-in')
-})
+  try {
+    return codes.map(code => kept(t, code))
+  } finally {
+    process.execPath = node
+  }
+}
+
+const LEAVES = `sayPid(${AWAY}.pid); setTimeout(() => process.exit(), 1300)`
 
 test('on a Mac a list of processes that fails for a while is asked again', LINUX, async t => {
   const mac = likeMac(t, { fails: true })
@@ -176,17 +177,6 @@ test('on a Mac a list of processes that fails for a while is asked again', LINUX
   mac.breaks(false)
   const { code, left, signal } = await drained(run)
   assert.deepEqual([code, signal, left, run.pids().map(alive)], [0, null, 0, [false]])
-})
-
-test('on a Mac a list of processes that never comes ends the run, and says that something may be left', LINUX, async t => {
-  const mac = likeMac(t, { fails: true })
-  keepersLoad(t, mac.hook)
-  const done = kept(t, `setTimeout(() => process.exit(), 1300)`)
-  const stopped = kept(t, `sayPid(process.pid); ${WAIT}`)
-  await eventually(() => stopped.pids().length, 'the run to stop')
-  stopped.stop()
-  const [one, two] = await Promise.all([drained(done), drained(stopped)])
-  assert.deepEqual([one.code, one.left, two.signal, two.left, stopped.pids().map(alive)], [0, 1, 'SIGKILL', 1, [false]])
 })
 
 const macEnds = (mac, record) => new Promise((ok, no) => {
@@ -219,11 +209,30 @@ test('on a Mac a group that lost its first process counts only for processes wit
   assert.deepEqual([stranger, ours].map(alive), [true, false])
 })
 
-test('on a Mac a runner that starts again goes on when the list of processes fails', LINUX, async t => {
-  const left = other(t)
-  const mac = likeMac(t, { fails: true })
-  const started = mac.start(left.pid)
-  assert.equal(await macEnds(mac, { pid: 2 ** 22 + 1, started, boot: 'A-1', mark: randomUUID(), child: { pid: left.pid, started } }), 1)
+describe('on a Mac, slow and missing lists of processes', { concurrency: 3 }, () => {
+  test('on a Mac a slow list of processes delays the end of a run, and changes nothing about it', LINUX, async t => {
+    const mac = likeMac(t, { slowMs: 2600 })
+    const [run] = keptOnMac(t, mac, LEAVES)
+    const { code, left, signal } = await drained(run)
+    assert.deepEqual([code, signal, left, run.pids().map(alive)], [0, null, 0, [false]])
+    assert.ok(mac.looks() && mac.ends(), 'the keeper asked the stand-in')
+  })
+
+  test('on a Mac a list of processes that never comes ends the run, and says that something may be left', LINUX, async t => {
+    const mac = likeMac(t, { fails: true })
+    const [done, stopped] = keptOnMac(t, mac, `setTimeout(() => process.exit(), 1300)`, `sayPid(process.pid); ${WAIT}`)
+    await eventually(() => stopped.pids().length, 'the run to stop')
+    stopped.stop()
+    const [one, two] = await Promise.all([drained(done), drained(stopped)])
+    assert.deepEqual([one.code, one.left, two.signal, two.left, stopped.pids().map(alive)], [0, 1, 'SIGKILL', 1, [false]])
+  })
+
+  test('on a Mac a runner that starts again goes on when the list of processes fails', LINUX, async t => {
+    const left = other(t)
+    const mac = likeMac(t, { fails: true })
+    const started = mac.start(left.pid)
+    assert.equal(await macEnds(mac, { pid: 2 ** 22 + 1, started, boot: 'A-1', mark: randomUUID(), child: { pid: left.pid, started } }), 1)
+  })
 })
 
 test('a Mac says since when it is on', { skip: process.platform !== 'darwin' && 'Only on a Mac' }, () => {

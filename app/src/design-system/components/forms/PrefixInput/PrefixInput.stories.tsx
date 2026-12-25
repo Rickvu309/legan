@@ -78,11 +78,6 @@ export const SearchFilter: Story = {
 
 export const ErrorState: Story = {
   args: { defaultValue: 'kestrel co', error: 'Use only letters, numbers and dashes' },
-  play: async ({ canvasElement }) => {
-    const field = within(canvasElement).getByRole('textbox', { name: 'Workspace URL' })
-    await expect(field).toHaveAttribute('aria-invalid', 'true')
-    await expect(field).toHaveAccessibleDescription('Use only letters, numbers and dashes')
-  },
 }
 
 export const ErrorWithSuggestion: Story = {

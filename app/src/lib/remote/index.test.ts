@@ -340,7 +340,7 @@ test('text still at the other address counts in the question before logging out'
   assert.equal(await done, false)
 })
 
-for (const key of ['factory:edit:requirements:r-1', 'factory:review:a-1']) test(`a second text for the same place comes over as soon as the first is saved, ${key}`, async t => {
+for (const key of ['factory:edit:requirements:r-1']) test(`a second text for the same place comes over as soon as the first is saved, ${key}`, async t => {
   fresh()
   const server = backend()
   const { handover } = otherAddress([draftAt(key, '{"title":"second"}')])

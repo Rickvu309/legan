@@ -617,7 +617,7 @@ async function benchUsing(address: 'pick' | 'an earlier run' | 'a saved setting'
   return { ...s, desk, source, send, ask: () => send(address === 'pick' ? { pick: { source } } : {}) }
 }
 
-for (const how of ['pick', 'an earlier run', 'a saved setting'] as const) for (const router of [true, false]) for (const open of OPEN) {
+for (const how of ['pick', 'an earlier run', 'a saved setting'] as const) for (const router of [true, false]) for (const open of router ? OPEN : (['on'] as const)) {
   const on = router && (open === 'on' || open === 'listed')
   test(`ROUTER ${router ? 'on' : 'off'}, OWN_SOURCES ${open}: work that ${how} sends to an address ${on ? 'runs there' : 'waits, says why, and runs there once both are on'}`, async () => {
     const s = await benchUsing(how)

@@ -21,21 +21,23 @@ async function connected() {
   const s = await setup()
   const accountId = newAccount()
   const { token, machineId } = await s.pair(accountId)
-  const poll = async (agents: unknown[] = [CLAUDE], running: string[] = [], of = token) => runsOf(await s.poll(of, running, agents, { ...BUILDER, accounts: sharedAccounts([CLAUDE]) }))
+  const told = { ...BUILDER, accounts: sharedAccounts([CLAUDE]) }
+  const poll = async (agents: unknown[] = [CLAUDE], running: string[] = [], of = token) => runsOf(await s.poll(of, running, agents, told))
+  const held = async (holdMs: number, agents: unknown[] = [CLAUDE], of = token) => {
+    const { commands } = await s.heldPoll(holdMs, of, [], agents, told)
+    return { runs: commands.then(runsOf) }
+  }
   await poll()
   const start = (more: Partial<StartInput> = {}) => s.start(accountId, { machineId, ...more })
   const hold = async (apartMs: number, olderAgents: unknown[], newerAgents: unknown[], holdMs = HOLD_MS) => {
-    setPollHold(s.platform, holdMs)
-    const older = poll(olderAgents)
-    await pause(200)
+    const { runs: older } = await held(holdMs, olderAgents)
     s.platform.clock.advance(apartMs)
-    const newer = poll(newerAgents)
-    await pause(200)
+    const { runs: newer } = await held(holdMs, newerAgents)
     return { older, newer }
   }
   const confirm = async (runId: string, leaseToken: string | undefined) => (await s.report(token, runId, leaseToken ?? '', [])).status
   const state = async (runId: RunId) => (await s.runs.get(accountId, runId))?.state
-  return { ...s, accountId, token, machineId, poll, start, hold, confirm, state }
+  return { ...s, accountId, token, machineId, poll, held, start, hold, confirm, state }
 }
 
 for (const [kind, more] of [['document run', DOCUMENT], ['build', BUILD]] as const) {
@@ -132,9 +134,8 @@ test('a stop asked after a dropped poll took the run ends it, and the newer poll
 test('two computers of one account wake for each other’s runs and take only their own', async () => {
   const s = await connected()
   const desk = await s.pair(s.accountId, 'Desk')
-  setPollHold(s.platform, 2000)
-  const [laptops, desks] = [s.poll(), s.poll([CLAUDE], [], desk.token)]
-  await pause(200)
+  const { runs: laptops } = await s.held(2000)
+  const { runs: desks } = await s.held(2000, [CLAUDE], desk.token)
   s.platform.clock.advance(5000)
   const mine = await s.start()
   assert.deepEqual((await laptops).map(run => run.id), [mine.id])

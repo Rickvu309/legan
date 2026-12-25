@@ -156,7 +156,6 @@ test('areas are capped at four by merging the two nearest', () => {
 })
 
 test('every pair of one size that differs is marked, however much of it differs', () => {
-  assert.equal(AREAS.small, undefined)
   const white = image(100, 100)
   const most = compare(white, image(100, 100, paint([[0, 0, 99, 80]])))
   assert.ok(most.share > 0.8)

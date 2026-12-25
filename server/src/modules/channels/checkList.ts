@@ -1,6 +1,6 @@
 import type { VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 
-export const POINTS = 3
+const POINTS = 3
 
 const LEFT_OUT = '“…”'
 const HOLE = '\0'

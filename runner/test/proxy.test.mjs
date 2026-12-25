@@ -3,9 +3,11 @@ import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect as dial, createServer as tcp } from 'node:net'
 import { createServer } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import timers from 'node:timers/promises'
 import { windowsUsed } from '../limits.mjs'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
@@ -32,6 +34,7 @@ const GRANT = `lgg_${'a'.repeat(43)}`
 const PROOF = 'p'.repeat(43)
 const STORED = 'QZ'.repeat(12)
 const POSITIONS = Array.from({ length: STORED.length + 1 }, (_, at) => at)
+const sideBySide = (items, act, lanes = 5) => Promise.all(Array.from({ length: lanes }, async (_, lane) => { for (let i = lane; i < items.length; i += lanes) await act(items[i]) }))
 const clear = text => assert.doesNotMatch(text, /[QZ]/)
 const quick = { ...TIMES, pingMs: 60, beatMs: 40, unheardMs: 300, connectMs: 1500 }
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
@@ -560,7 +563,13 @@ test('nobody can start a program here, or be locked out, before Legan has answer
     socket.on('error', () => {}).on('close', ok).resume()
     socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
   })
+  const pause = timers.setTimeout
+  const restore = () => { timers.setTimeout = pause; syncBuiltinESMExports() }
+  t.after(restore)
+  timers.setTimeout = (ms, ...rest) => pause(ms / 50, ...rest)
+  syncBuiltinESMExports()
   for (let i = 0; i < 5; i++) await Promise.all([one(), one()])
+  restore()
   assert.equal(started, 0)
   down = false
   await run('[same]')
@@ -789,16 +798,18 @@ test('legan proxy on, off and status say what is true', POSIX, async t => {
 })
 
 test('the error output from the other computer is hidden', POSIX, async t => {
-  let at = 0
+  const left = [...POSITIONS]
   const other = await answering(t, async wire => {
+    const at = left.shift()
     for (const piece of [STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`]) if (piece) await wire.put('err', piece)
     await wire.put('closed', closed)
   })
-  for (at of POSITIONS) {
+  await sideBySide(POSITIONS, async () => {
     const { stderr } = await other.go({ secrets: [STORED] })
     assert.match(stderr, /\.{1900}$/)
     clear(stderr)
-  }
+  })
+  assert.deepEqual(left, [])
 })
 
 test('what the other computer says about a run is hidden', POSIX, async t => {
@@ -830,12 +841,15 @@ test('the log of the computer with the account is hidden', POSIX, async t => {
 test('what Git says while a repository crosses is hidden', POSIX, async t => {
   const { dir, repo, base } = await setup(t)
   const says = join(dir, 'says')
+  const place = at => join(repo, `at-${at}`)
   const tools = join(dir, 'tools')
   mkdirSync(tools)
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
   writeFileSync(join(tools, 'git'), `#!/bin/sh
+at="\${PWD##*/at-}"
+at="\${at%%/*}"
 case " $* " in
-  *" pack-objects "*|*" index-pack "*|*" --cached --binary --full-index "*|*" apply "*) cat '${says}-1' >&2; sleep 0.02; cat '${says}-2' >&2; exit 1;;
+  *" pack-objects "*|*" index-pack "*|*" --cached --binary --full-index "*|*" apply "*) cat "${says}-$at-1" >&2; sleep 0.02; cat "${says}-$at-2" >&2; exit 1;;
   *" --work-tree="*|*" read-tree "*) exit 0;;
   *) exec '${real}' "$@";;
 esac
@@ -844,23 +858,25 @@ esac
   const { PATH } = process.env
   process.env.PATH = `${tools}:${PATH}`
   t.after(() => { process.env.PATH = PATH })
-  const saying = (...pieces) => pieces.forEach((piece, at) => writeFileSync(`${says}-${at + 1}`, piece))
+  const saying = (at, ...pieces) => pieces.forEach((piece, i) => writeFileSync(`${says}-${at}-${i + 1}`, piece))
   const read = async chunks => { for await (const _ of chunks); }
   const hidden = ending => ({ message, cause }) => { const said = ending.test(message) ? message : cause.message; assert.match(said, ending); clear(said); return true }
   const secrets = [STORED]
   const tree = git(repo, 'rev-parse', `${base}^{tree}`).trim()
-  for (const at of POSITIONS) {
-    saying(STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`)
-    await assert.rejects(async () => read((await packTree(repo, base, LIMITS, secrets)).chunks), hidden(/\.{1900}$/))
-    const received = await receiveTree(mkdtempSync(join(dir, 'received-')), { secrets })
+  await sideBySide(POSITIONS, async at => {
+    const cwd = place(at)
+    mkdirSync(cwd)
+    saying(at, STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`)
+    await assert.rejects(async () => read((await packTree(cwd, base, LIMITS, secrets)).chunks), hidden(/\.{1900}$/))
+    const received = await receiveTree(mkdtempSync(join(cwd, 'received-')), { secrets })
     await received.write(Buffer.from('x'), 'sha1')
     await assert.rejects(received.checkout(tree), hidden(/\.{1900}$/))
     await assert.rejects(read(received.patch(tree)), hidden(/\.{1900}$/))
-    saying('', `${'x'.repeat(299 - at)} ${STORED} and more`)
-    const patch = await patchInto(repo, tree, LIMITS, secrets)
+    saying(at, '', `${'x'.repeat(299 - at)} ${STORED} and more`)
+    const patch = await patchInto(cwd, tree, LIMITS, secrets)
     await assert.rejects(patch.apply(), hidden(/x{200}/))
     await patch.drop()
-  }
+  })
 })
 
 const STREAMS = ['textDelta', 'writeDelta']

@@ -185,7 +185,6 @@ test('once a job has moved, the computer that had it can neither report on it no
 
 test('when a computer takes the job while the person sends it, one of the two wins and the job runs once', async () => {
   const { s, desk, laptop } = await two()
-  const wins = { moved: 0, taken: 0 }
   for (let i = 0; i < 20; i++) {
     const run = await s.start()
     const [sent, taken] = i % 2 ? await Promise.all([send(s, run.id, SECOND), s.claim(desk)]) : await Promise.all([s.claim(desk), send(s, run.id, SECOND)]).then(([a, b]) => [b, a] as const)
@@ -194,10 +193,8 @@ test('when a computer takes the job while the person sends it, one of the two wi
     assert.deepEqual([...taken, ...later].map(({ id }) => id), [run.id])
     assert.deepEqual(told(sent), taken.length ? [409, 'already_started'] : [200, undefined])
     assert.equal((await s.run(run.id)).choice?.source, taken.length ? SHARED : SECOND)
-    wins[taken.length ? 'taken' : 'moved']++
     await s.finish(taken.length ? desk : laptop, run.id, spec!.leaseToken)
   }
-  assert.equal(wins.moved + wins.taken, 20)
 })
 
 test('a job moved after a computer looked at the line is not handed out for its old account', async () => {

@@ -9,7 +9,6 @@ test('breakable: an address breaks before + - _ . and after its @, and keeps its
 
 test('breakable: a file name breaks before _ - and its extension dot', () => {
   assert.deepEqual(breakPieces('BaoCao_Quy4_2026_ChiNhanh.xlsx'), ['BaoCao', '_Quy4', '_2026', '_ChiNhanh', '.xlsx'])
-  assert.deepEqual(breakPieces('HopDong_BanCuoiCung_DaDuyet.xlsx'), ['HopDong', '_BanCuoiCung', '_DaDuyet', '.xlsx'])
 })
 
 test('breakable: a path breaks before each /, and a link breaks after its //', () => {

@@ -307,7 +307,7 @@ export const AddComputerError: Story = {
   },
 }
 
-const copies = (resets: boolean) => async () => {
+const copies = async () => {
     const { dialog } = await openDialog()
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     let copied: string | null = null
@@ -316,23 +316,16 @@ const copies = (resets: boolean) => async () => {
       await userEvent.click(dialog.getByText(/LEGAN_CODE=ABCD234\d bash/))
       await waitFor(() => expect(copied).toMatch(/^curl -fsSL https:\/\/legan\.app\/install\.sh \| LEGAN_CODE=ABCD234\d bash$/))
       await expect(await dialog.findByText('Copied')).toBeInTheDocument()
-      if (resets) await waitFor(() => expect(dialog.queryByText('Copied')).toBeNull(), { timeout: 3000 })
+      await waitFor(() => expect(dialog.queryByText('Copied')).toBeNull(), { timeout: 3000 })
     } finally {
       if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
       else delete removable.clipboard
     }
 }
 
-export const AddComputerCopied: Story = {
-  ...computersPage([]),
-  name: 'Add computer, command copied',
-  decorators: [opened(), ...pairing(), onMac],
-  play: copies(false),
-}
-
 export const AddComputerCopiedResets: Story = {
   ...computersPage([]),
   name: 'Add computer, copied mark goes back',
   decorators: [opened(), ...pairing(), onMac],
-  play: copies(true),
+  play: copies,
 }

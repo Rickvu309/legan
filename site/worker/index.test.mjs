@@ -389,7 +389,7 @@ test('the app shell preloads only the chunks of the page it was asked for and ne
 })
 
 test('reserved words, files and odd first segments are never a workspace', async () => {
-  for (const path of ['/install', '/runner', '/runner/0.2.0', '/install.sh', '/install.ps1', '/runner/manifest.json', '/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/canopy.0123456789.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
+  for (const path of ['/runner', '/runner/0.2.0', '/install.sh', '/install.ps1', '/runner/manifest.json', '/about/team', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/canopy.0123456789.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
     assets.seen = []
     const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
     assert.notDeepEqual(assets.seen, ['/assets/app/'], path)

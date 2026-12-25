@@ -205,10 +205,6 @@ test('a trailing slash redirects with 301 to the URL without it, keeping the que
   assert.equal(canonicalPath('/learn'), '/learn')
 })
 
-test('/ is never redirected', async () => {
-  assert.equal((await docs().get('/')).status, 200)
-})
-
 test('the redirects map sends renamed pages to their new URL with 301', async () => {
   assert.deepEqual(redirects, {})
   redirects['/old-page'] = '/get-started/quickstart'

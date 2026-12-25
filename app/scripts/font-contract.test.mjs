@@ -142,17 +142,18 @@ const usedFeatures = () => {
   return used
 }
 
+const appFeatures = usedFeatures()
+
 test('the app turns on exactly the features the subsets are built around', () => {
-  assert.deepEqual([...usedFeatures()].sort(), APP_FEATURES)
+  assert.deepEqual([...appFeatures].sort(), APP_FEATURES)
 })
 
 for (const style of STYLES) {
   test(`${style} subsets keep exactly the browser default features Inter has plus the features the app turns on`, () => {
     const source = fontFile(manifest.source[style])
     const defaults = BROWSER_DEFAULT_FEATURES.filter(tag => source.gsub.has(tag) || source.gpos.has(tag))
-    const used = usedFeatures()
-    assert.deepEqual(manifest.keptFeatures[style], [...new Set([...defaults, ...used])].sort())
-    for (const tag of used) assert.ok(manifest.keptFeatures[style].includes(tag), tag)
+    assert.deepEqual(manifest.keptFeatures[style], [...new Set([...defaults, ...appFeatures])].sort())
+    for (const tag of appFeatures) assert.ok(manifest.keptFeatures[style].includes(tag), tag)
     for (const entry of subsetsOf(style)) {
       const { gsub, gpos } = fontFile(entry.file)
       for (const tag of [...gsub, ...gpos]) assert.ok(manifest.keptFeatures[style].includes(tag), `${entry.file} ${tag}`)

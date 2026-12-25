@@ -15,7 +15,7 @@ type Row = Data & { id: string }
 type State = { issues: Row[]; projects: Row[]; documents: Row[]; activity: Record<string, Data[]>; auditLog: Row[] } & Data
 type Fate = 'answered' | 'cut' | 'landed' | 'landed, 503' | 'turned down'
 
-const turn = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(resolve => globalThis.setTimeout(resolve, 0)) }
+const turn = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(resolve => globalThis.setImmediate(resolve)) }
 const copy = <T>(value: T): T => structuredClone(value)
 
 function makeServer() {
@@ -1594,7 +1594,8 @@ for (const [key, id, name, other] of THINGS) for (const reload of ['no reload', 
     if (page.questions()[0]) page.answer(page.questions()[0]!.id, use)
     await turn(30)
     const row = server.rows.get(`${key}/${id}`)
-    assert.deepEqual([row?.deleted, row?.data[name], row?.data[other], page.find(key, id)?.[name], page.client.pendingCount()], [false, use ? 'My words' : 'Their words', field === 'the same field' ? server.rows.get(`${key}/${id}`)?.data[other] : 'started', use ? 'My words' : 'Their words', 0])
+    assert.deepEqual([row?.deleted, row?.data[name], page.find(key, id)?.[name], page.client.pendingCount()], [false, use ? 'My words' : 'Their words', use ? 'My words' : 'Their words', 0])
+    if (field === 'another field') assert.equal(row?.data[other], 'started')
   }
 })
 

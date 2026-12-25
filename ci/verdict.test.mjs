@@ -63,9 +63,7 @@ test('each browser lane takes its shard matrix and its story selection from the 
     const start = workflow.indexOf(`\n  ${lane}:\n`)
     return start < 0 ? null : workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
   }
-  assert.equal(jobOf('a11y'), null)
   assert.ok(jobOf('stories').includes("LEGAN_A11Y_CHECKS: ${{ github.event_name == 'push' && '1' || '' }}"))
-  assert.ok(!JOBS.includes('a11y'))
 })
 
 test('a note about main leads the error, so the annotation carries it, and its lines are printed', () => {

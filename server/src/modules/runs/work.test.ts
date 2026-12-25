@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId, FileId, MachineId } from '../../platform/index.ts'
 import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
-import { LATEST_RUNNER_VERSION, setPollHold, type RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
 import { saidBy } from './work.ts'
@@ -469,20 +469,17 @@ test('a stop ends the build’s use of its account at once, also when its comput
 
 test('a build handed to a poll the computer has already given up reaches the poll it holds now, at once', async () => {
   const s = await bench()
-  setPollHold(s.platform, 6000)
   for (let attempt = 1; attempt <= 6; attempt++) {
-    const givenUp = s.claim(s.laptop.token)
-    await new Promise(resolve => setTimeout(resolve, 150))
+    const givenUp = await s.heldPoll(6000, s.laptop.token, [], [CLAUDE], BUILDER)
     s.platform.clock.advance(1000)
-    const held = s.claim(s.laptop.token)
-    await new Promise(resolve => setTimeout(resolve, 150))
+    const held = await s.heldPoll(6000, s.laptop.token, [], [CLAUDE], BUILDER)
     const began = Date.now()
     const run = await s.start(work(s.laptop.machineId, attempt))
-    const spec = only(await held)
+    const spec = only((await held.commands).flatMap(c => (c.type === 'run' ? [c.run] : [])))
     assert.ok(Date.now() - began < 3000)
     assert.equal(spec.id, run.id)
     assert.equal((await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])).status, 200)
-    await givenUp
+    await givenUp.commands
   }
 })
 

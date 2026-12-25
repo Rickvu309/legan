@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
+import { closeCodex, openCodex } from '../codex-app.mjs'
 import { repo } from '../repos.mjs'
 import { calls, fakeAgent, fakeOldClaude, saying } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
@@ -127,6 +128,10 @@ for (const mode of ['missing', 'garbage', 'shape', 'items', 'hang']) {
     await backend.until(() => machineOf(backend).polls >= polls + 2, 60000, 'two more polls')
     assert.deepEqual([codexOf(backend).problem, codexOf(backend).models], [process.platform === 'win32' ? codexOf(backend).problem : undefined, undefined])
     assert.ok(!lines.some(l => /problem|Couldn't list/.test(l)), lines.join('\n'))
+    if (mode === 'hang') {
+      await closeCodex(commands.codex, 0)
+      openCodex(commands.codex)
+    }
     const [codex] = await withModels(commands, [{ id: 'codex', models: ['gpt-old'] }], dir, { timeout: 300 })
     assert.deepEqual(codex, { id: 'codex' }, 'an unusable list also clears the last one')
   })
@@ -146,7 +151,7 @@ test('a runner that closes ends the model list it is still waiting for, so no pr
 
 test('checks that find nothing new cut no open poll, and the models are saved with the agents', async t => {
   fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'listed')
-  const { backend, home, start } = await setup(t, { backend: { holdMs: 600000 }, probeEveryMs: 2000, modelListMs: 60000 })
+  const { backend, home, start } = await setup(t, { backend: { holdMs: 600000 }, probeEveryMs: 1000, modelListMs: 60000 })
   const { lines } = start()
   await backend.until(() => codexOf(backend)?.models, 60000, 'the Codex models')
   const checks = () => lines.filter(l => l.startsWith('Agents on this computer')).length

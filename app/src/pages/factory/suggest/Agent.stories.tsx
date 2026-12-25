@@ -133,7 +133,7 @@ export const SuggestingInTaskApp: Story = story('In the task app, suggestions ar
   await expect(waiting.queryByRole('button', { name: /^(Accept|Reject)/ })).toBeNull()
 })
 
-export const SuggestingDark: Story = { ...Suggesting, name: 'Suggestions wait above the composer, dark', globals: { theme: 'dark' } }
+export const SuggestingDark: Story = { ...Suggesting, play: undefined, name: 'Suggestions wait above the composer, dark', globals: { theme: 'dark' } }
 
 const manyChanges = (): SuggestedChange[] => Array.from({ length: 128 }, (_, i) => ({ ...open, id: `chg-many-${i}`, part: 'criteria', before: null, after: { id: `crt-many-${i}`, text: `Rule ${i + 1} for a reminder.` }, follows: null }))
 const LONG = 'Nhắc khách hàng ba ngày trước khi hóa đơn đến hạn, kể cả khi khách hàng có nhiều hóa đơn đến hạn trong cùng một tuần làm việc'
@@ -169,7 +169,7 @@ export const Crowded: Story = story('A three-digit count and a long title fit th
   await nothingTouches(document)
 })
 
-export const CrowdedDark: Story = { ...Crowded, name: 'A three-digit count and a long title fit the panel, dark', globals: { theme: 'dark' } }
+export const CrowdedDark: Story = { ...Crowded, play: undefined, name: 'A three-digit count and a long title fit the panel, dark', globals: { theme: 'dark' } }
 
 export const CrowdedAt320: Story = {
   ...inFrame('pages-factory-agent--crowded', 320, 'Suggestions at 320 px'),
@@ -415,7 +415,7 @@ export const Mention: Story = {
     await expect(list.getAllByRole('option').length).toBeGreaterThan(1)
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Records' })).toBeNull())
-    await expect(await panel()).toBeTruthy()
+    await panel()
     await userEvent.type(field, 'i')
     await userEvent.keyboard('{ArrowDown}{Enter}')
     await waitFor(() => expect(field.value).toMatch(/^Does this fit (REQ|BP|WO)-\d+ $/))

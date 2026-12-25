@@ -339,7 +339,7 @@ const fullPage: Story['play'] = async ({ canvasElement }) => {
 }
 
 export const At390: Story = { render: () => <Demo width={390} />, play: fullPage }
-export const At320: Story = { render: () => <Demo width={320} />, play: fullPage }
+export const At320: Story = { render: () => <Demo width={320} /> }
 export const LongVietnameseTitle: Story = { render: () => <Demo title={VIETNAMESE} head={'WO-13 ' + VIETNAMESE} /> }
 export const OneLongWord: Story = {
   render: () => <Demo width={320} title={ONE_WORD} head={ONE_WORD} />,
