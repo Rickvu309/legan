@@ -2,18 +2,19 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { carry } from '../../site/scripts/carry.mjs'
+import { STORE_HELP, carry, lastKept, storeOf } from '../../site/scripts/carry.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits, withDeployed } from './release/history.mjs'
 import { NEXT, addressesAt, asSwitched, backendLists, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, nextOnce, pageProblem, pairOf, placesOf, readApps, readNext, sendsTo, settle, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
-import { SETTLE } from './release/settle.mjs'
+import { AGREE } from './release/settle.mjs'
 import { secretSeen, serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
-import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
+import { DailyLimit, countRequests, leaveOut, limitReached, withinBudget } from './release/budget.mjs'
+import { backendAnswers, backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put an earlier commit back live: the site, the backend or both, in the reverse of the deploy order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]'
+const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n' + STORE_HELP
 const PARTS = ['site', 'backend']
 const ROLLBACK = 'mutation($id: String!) { deploymentRollback(id: $id) }'
 const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRollback projectId } }'
@@ -65,7 +66,9 @@ function planPart({ name, root, git, live, railway, to, previous, asked }) {
   return { ...base, target: to, why: '--to', note: isAncestor(root, to, now.commit) ? null : `${short(now.commit)} is not on origin/main` }
 }
 
-export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, settleGapMs = SETTLE.gapSeconds * 1000 } = {}) {
+export const run = withinBudget(rollBack)
+
+async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settleGapMs = AGREE.gapSeconds * 1000 } = {}) {
   let values
   try {
     ({ values } = parseArgs({
@@ -97,6 +100,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   let config, live, railway, to = null
   try {
     config = siteConfig(root)
+    leaveOut(config.backend)
     git('fetch', '--quiet', 'origin', 'main')
     if (values.to) {
       const resolved = resolveCommit(root, values.to)
@@ -110,6 +114,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
     ;[live, railway] = await Promise.all([readLive(siteUrl), backendDeployments({ root, env })])
     live = withDeployed(live, railway)
   } catch (error) {
+    if (error instanceof DailyLimit) throw error
     io.err(`Could not read the release: ${error.stderr?.trim() || error.message}`)
     return 2
   }
@@ -246,7 +251,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
     siteFirst = parts.length === 2
     const { leads, detail } = await readNext([left])
     if (leads) refusals.push(`the live site does not know ${hostOf(left.next)}, but an answer of ${hostOf(left.address)} still leads there (${detail}), and the backend at ${short(plans.backend.target)} does not know it, so nobody could sign in. An old answer goes away within minutes: wait, then this again`)
-    else io.out(`note    the backend waits until ${SETTLE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody to ${hostOf(left.next)}: the live site does not know it any more, but an answer can still be an old one`)
+    else io.out(`note    the backend waits until ${AGREE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody to ${hostOf(left.next)}: the live site does not know it any more, but an answer can still be an old one`)
   }
   const opens = plans.site?.target && !plans.backend?.target && siteCanSwitch(root, plans.site.target) && addressesAt(root, plans.site.target)[0]?.next
   const server = live.backend.commit ?? live.deployed
@@ -335,7 +340,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   }
   const reason = parts.length === 2
     ? siteFirst
-      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${next.next === guarded?.next ? `${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that` : 'the backend waits for clean answers, and the live site may not give them'}. The backend waits until ${SETTLE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there)`
+      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${next.next === guarded?.next ? `${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that` : 'the backend waits for clean answers, and the live site may not give them'}. The backend waits until ${AGREE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there)`
       : runnerChanged
       ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
       : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'
@@ -365,6 +370,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
     worktrees.set(sha, dir)
     return dir
   }
+  const sent = new Set()
   const roll = {
     site: async sha => {
       const dir = await checkout(sha)
@@ -380,11 +386,20 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
         if (!(await step('site-install', 'npm', ['ci', '--prefix', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
       }
-      try {
-        await carry({ from: siteUrl, apps: apps.length ? [apps[0].address] : [], dist: join(dir, 'site/dist'), say: line => io.out(`ok      ${line}`) })
-      } catch (error) {
-        io.out(`note    could not read the live release (${error.message}): deploying without its files and history, so open pages reload`)
+      const store = storeOf(env)
+      const bring = async kept => {
+        try {
+          const { asked } = await carry({ from: siteUrl, dist: join(dir, 'site/dist'), store, live: kept, say: line => io.out(`ok      ${line}`) })
+          countRequests(siteUrl, asked)
+        } catch (error) {
+          countRequests(siteUrl, error.asked ?? 0)
+          if (/Error 1027/.test(error.message)) throw limitReached(siteUrl)
+          const last = kept ? null : lastKept(store)
+          io.out(`note    could not read the live release (${error.why ?? error.message}): ${last ? `using the copy of ${short(last.commit)} on this computer` : 'deploying without its files and history, so open pages reload'}`)
+          if (last) await bring(last)
+        }
       }
+      await bring(null)
       let wrangler
       try {
         wrangler = siteConfig(dir).wrangler
@@ -393,6 +408,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
         return false
       }
       if (!(await step('site-deploy', 'npx', ['--yes', wrangler, 'deploy'], { cwd: join(dir, 'site'), timeout: 15 * MINUTE }))) return false
+      sent.add('site')
       if (!(await waitFor(`the site serves ${short(sha)} and its page loads`, async () => {
         const { site } = await readLive(siteUrl)
         if (site.commit !== sha || site.dirty || (await pageProblem(siteUrl, false))) return false
@@ -406,12 +422,12 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
         const [{ site }, { leads, isHome, says }] = await Promise.all([readLive(siteUrl), nextOnce(guarded)])
         return leads || !isHome ? says : site.commit === old ? 'home' : `the site serves ${site.commit?.slice(0, 7) ?? 'an unknown commit'}`
       }
-      if (guarded && !(await settle({ io, site: guarded.address, label: `nobody is led to ${hostOf(guarded.next)}`, want: 'home', look, waitMs, answers: SETTLE.answers, gapMs: settleGapMs }))) return false
+      if (guarded && !(await settle({ io, site: guarded.address, label: `nobody is led to ${hostOf(guarded.next)}`, want: 'home', look, waitMs, answers: AGREE.answers, gapMs: settleGapMs }))) return false
       const setOrigins = async dir => {
         for (const variable of origins) if (!(await step(`backend-${variable.split('=')[0].toLowerCase()}`, 'railway', ['variable', 'set', variable, ...RAILWAY_TARGET, '--skip-deploys'], { cwd: dir, timeout: 2 * MINUTE }))) return false
         return true
       }
-      const healthy = () => waitFor(`the backend answers ${short(sha)}`, async () => (await readLive(siteUrl)).backend.commit === sha)
+      const healthy = () => waitFor(`the backend answers ${short(sha)}`, backendAnswers({ siteUrl, backend: config.backend, sha }), { steady: true })
       if (mechanism.kind === 'railway') {
         io.out(`run     railway api deploymentRollback --var id=${mechanism.id}`)
         const answer = await railwayApi(root, env, ROLLBACK, mechanism.id)
@@ -420,6 +436,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
           io.out(`failed  railway api deploymentRollback: ${detail}`)
           return false
         }
+        sent.add('backend')
         return healthy()
       }
       const dir = await checkout(sha)
@@ -427,12 +444,19 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
       return (await step('backend-version', 'railway', ['variable', 'set', `LEGAN_VERSION=${sha}`, ...RAILWAY_TARGET, '--skip-deploys'], { cwd: dir, timeout: 2 * MINUTE })) &&
         (await setOrigins(dir)) &&
         (await step('backend-up', 'railway', ['up', 'server', '--path-as-root', ...RAILWAY_TARGET, '--detach', '--message', sha], { cwd: dir, timeout: 15 * MINUTE })) &&
+        sent.add('backend') &&
         healthy()
     },
   }
 
   const done = []
   let stopped = null
+  const atLimit = error => {
+    if (!(error instanceof DailyLimit)) return error
+    const said = order.map(name => `the ${name} ${done.includes(name) ? `is back at ${short(plans[name].target)}` : sent.has(name) ? `was sent back to ${short(plans[name].target)}, which is not confirmed` : `is not rolled back and still at ${plans[name].live ? short(plans[name].live) : 'its old commit'}, ${short(plans[name].target)} was wanted`}`).join('; ')
+    error.message += `. ${done.length === order.length ? 'The checks after the rollback did not finish' : `The rollback stopped at the ${order[done.length]}`}: ${said}. ${done.length === order.length ? 'After 00:00 UTC look with node ci/ops.mjs status' : `After 00:00 UTC run the same command again to finish: node ci/ops.mjs rollback ${argv.join(' ')}. Parts already rolled back are skipped`}. Logs are in ${logs}`
+    return error
+  }
   try {
     for (const name of order) {
       if (!(await roll[name](plans[name].target))) {
@@ -441,6 +465,8 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
       }
       done.push(name)
     }
+  } catch (error) {
+    throw atLimit(error)
   } finally {
     for (const dir of worktrees.values()) {
       try {
@@ -455,22 +481,26 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
     }
   }
 
-  const after = await readLive(siteUrl)
-  const serves = name => after[name].commit ? short(after[name].commit) : `nothing readable (${after[name].problem})`
-  if (stopped) {
-    const state = asked.map(name => `the ${name} serves ${serves(name)}${done.includes(name) ? ' (rolled back)' : plans[name].target ? ` (not rolled back, ${short(plans[name].target)} was wanted)` : ''}`).join('; ')
-    io.out(`Rollback stopped at the ${stopped}: ${state}. Logs are in ${logs}.`)
-    const last = guarded && !done.includes('backend') ? await nextOnce(guarded) : null
-    if (stopped === 'backend' && last?.isReached && !last.isHome && !last.leads) io.out(`note    ${hostOf(guarded.address)} answers with an error, so it cannot say that nobody is led away. If that stays so, take the site back first: node ci/ops.mjs rollback --to ${after.site.commit === plans.backend.target ? '<an older commit whose pages work>' : plans.backend.target} --site, then this again`)
-    if (last && !last.isReached) io.out(`note    ${hostOf(guarded.address)} does not answer this computer at all, so it cannot see whether people are still led to ${hostOf(guarded.next)}. Try from another network`)
-    io.out(`Run the same command again to finish: parts already rolled back are skipped.`)
-    return 1
+  try {
+    const after = await readLive(siteUrl)
+    const serves = name => after[name].commit ? short(after[name].commit) : `nothing readable (${after[name].problem})`
+    if (stopped) {
+      const state = asked.map(name => `the ${name} serves ${serves(name)}${done.includes(name) ? ' (rolled back)' : plans[name].target ? ` (not rolled back, ${short(plans[name].target)} was wanted)` : ''}`).join('; ')
+      io.out(`Rollback stopped at the ${stopped}: ${state}. Logs are in ${logs}.`)
+      const last = guarded && !done.includes('backend') ? await nextOnce(guarded) : null
+      if (stopped === 'backend' && last?.isReached && !last.isHome && !last.leads) io.out(`note    ${hostOf(guarded.address)} answers with an error, so it cannot say that nobody is led away. If that stays so, take the site back first: node ci/ops.mjs rollback --to ${after.site.commit === plans.backend.target ? '<an older commit whose pages work>' : plans.backend.target} --site, then this again`)
+      if (last && !last.isReached) io.out(`note    ${hostOf(guarded.address)} does not answer this computer at all, so it cannot see whether people are still led to ${hostOf(guarded.next)}. Try from another network`)
+      io.out(`Run the same command again to finish: parts already rolled back are skipped.`)
+      return 1
+    }
+    if (done.includes('backend')) await backendSaves({ io, root, siteUrl })
+    const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: plans[order[0]].target })
+    for (const name of PARTS) io.out(`live    ${name.padEnd(8)} ${serves(name)}`)
+    io.out(`Logs are in ${logs}.`)
+    const what = order.map(name => `the ${name} to ${short(plans[name].target)}`).join(' and ')
+    io.out(failed ? `Rolled back ${what}, but the smoke check failed.` : `Rolled back ${what}.`)
+    return failed ? 1 : 0
+  } catch (error) {
+    throw atLimit(error)
   }
-  if (done.includes('backend')) await backendSaves({ io, root, siteUrl })
-  const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: plans[order[0]].target })
-  for (const name of PARTS) io.out(`live    ${name.padEnd(8)} ${serves(name)}`)
-  io.out(`Logs are in ${logs}.`)
-  const what = order.map(name => `the ${name} to ${short(plans[name].target)}`).join(' and ')
-  io.out(failed ? `Rolled back ${what}, but the smoke check failed.` : `Rolled back ${what}.`)
-  return failed ? 1 : 0
 }

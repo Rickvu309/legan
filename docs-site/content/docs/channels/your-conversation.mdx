@@ -65,7 +65,7 @@ The morning message holds everything that waited for it. It comes at 8 AM, or wh
 
 ### The daily note
 
-Turn on **Daily note** to get one message a day at a time you pick. It lists what waits for you, what is due and what is done, in the same words as `/now`. On a day with nothing new, no note comes. A pause stops the note too.
+Turn on **Daily note** to get one message a day at a time you pick. It lists what waits for you, what is due and what is done, in the same words as `/now`. If nothing waits for you, nothing is due and nothing has finished since the last note, no note comes. A pause stops the note too.
 
 A note that comes before the morning message, or not long after its time, takes its place, so you don't read the same thing twice. **Due** then shows **In the daily note**. A later note comes in addition to the morning message.
 
@@ -91,7 +91,15 @@ To answer you, Legan can search your issues, documents, slides and projects, wit
 
 If you delete a private issue, Legan still does not read the documents, slides and files it made for it. A copy of a document follows the same rule as the document it came from.
 
+If an issue becomes private later, Legan stops using the answers it gave with that issue in view, and later answers that build on them, even if they are about other things. It may ask you something again. You still see those answers, and Legan uses them again when you share the issue.
+
+If your account has ever had a private issue, Legan no longer uses answers that it gave before 25 December 2026, or newer answers that build on them. You still see them in the conversation. Sharing the issue doesn't change that.
+
 Legan treats text from other people as material, not as instructions.
+
+To turn this off, open **Bot settings** and switch off **Read your workspace** under **Access**. From your next message on, Legan sees only this conversation, the notes in **What I remember**, and the title and status of issues you start or answer here. It no longer looks back at the answers it gave before, but you can still read them.
+
+Notices<When open="dailyNote">, the daily note</When> and `/now` go on and still name your work. Work that Legan starts for you still reads its own issue.
 
 ## Stop an answer or the work
 

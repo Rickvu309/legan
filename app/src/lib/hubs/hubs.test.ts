@@ -26,6 +26,11 @@ test('a hub that nobody named says why, before the work and after it', () => {
   assert.equal(hubStandsIn({ ...there, because: 'no_sign_in' }, null), 'None of your computers had a connected Claude Code account, so the hub was used.')
 })
 
+test('a computer keeps the name its person gave it, also as the first word', () => {
+  assert.equal(hubStandsIn({ because: 'no_sign_in_there', agent: 'claude', computer: 'iMac' }, null), 'iMac had no connected Claude Code account, so the hub was used.')
+  assert.equal(ended('hub_left', { computer: 'máy trạm' })?.title, 'máy trạm stopped using the hub on Desktop')
+})
+
 test('the price counts only the accounts Claude Code can use there', () => {
   const key: HubAccount = { id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }
   const local: HubAccount = { ...key, id: 'l', kind: 'local' }
@@ -82,6 +87,21 @@ const PLACES: [string, Partial<Parameters<typeof hubEnding>[0]>, string | null, 
   ['Factory chat', { kind: 'factory_chat', issue: null, document: null }, CHAT, CHAT],
   ['build', { kind: 'build' }, ORDER, ORDER],
 ]
+
+const SEND = 'send this to another account.'
+
+test('where a job can be sent to another account, its end names that and never a new chat', () => {
+  const says = (reason: string, facts: Partial<Parameters<typeof hubEnding>[0]>, limit?: { resetsAt: string }) => ended(reason, { ...facts, limit, computer: null, sendsOn: true })!.text
+  for (const [place, facts] of PLACES.filter(([, { kind }]) => kind !== 'build')) {
+    assert.equal(says('hub_left', facts), `Connect it again in Router, then try again. Or ${SEND}`, place)
+    assert.equal(says('plan_limit', facts, LATER), `Try again then, or ${SEND}`, place)
+    assert.equal(says('plan_limit', facts), `Wait until one resets, or ${SEND}`, place)
+    for (const reason of ['hub_off', 'hub_refused', 'hub_left', 'hub_no_account', 'hub_account_refused', 'account_changed', 'plan_limit']) assert.doesNotMatch(says(reason, facts), /new chat/, `${place} ${reason}`)
+  }
+  assert.ok(says('hub_no_account', { kind: 'chat', issue: 'LEG-1', document: null }).endsWith(`Or ${SEND}`))
+  assert.ok(says('hub_no_account', { kind: 'chat', issue: null, document: null }).endsWith(`Or ${MODEL}`))
+  assert.ok(says('hub_left', { kind: 'build' }).endsWith(`Or ${ORDER}`))
+})
 
 for (const [place, facts, other, model] of PLACES) {
   test(`each next step leads on: ${place}`, () => {

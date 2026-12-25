@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { AgentAccount, AgentRun, Computer } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AiSource, Computer, Hub } from '../../../../shared/index.ts'
+import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { headlineOf } from './headline.ts'
 import { jobsOn, runningNow } from './jobs.ts'
 
@@ -13,7 +14,7 @@ const CLAUDE: AgentAccount = { id: 'a', machine: 'laptop', agent: 'claude', meth
 const CODEX: AgentAccount = { ...CLAUDE, id: 'b', agent: 'codex' }
 
 test('the heading names the one thing that matters now', () => {
-  const says = (computers: Computer[], accounts: AgentAccount[], running = 0) => Object.values(headlineOf(computers, accounts, running))
+  const says = (computers: Computer[], accounts: AgentAccount[], running = 0) => Object.values(headlineOf(computers, accounts, running, []))
   assert.equal(says([], [])[0], 'Add your first computer')
   assert.equal(says([STUDIO], [CLAUDE])[0], 'Studio is offline')
   assert.equal(says([STUDIO, { ...STUDIO, id: 'b' }], [])[0], 'All computers are offline')
@@ -28,24 +29,76 @@ test('the heading names the one thing that matters now', () => {
 test('a Windows computer never counts as able to take work', () => {
   const PC: Computer = { ...LAPTOP, id: 'pc', name: 'Office PC', os: 'Windows 11' }
   const there = { ...CLAUDE, id: 'c', machine: 'pc' }
-  assert.deepEqual(Object.values(headlineOf([PC], [there], 0)), ['Legan doesn’t start work on Windows yet', 'Use a Mac or a Linux computer.'])
-  assert.equal(headlineOf([LAPTOP, PC], [there], 0).title, 'Sign in on Laptop')
-  assert.equal(headlineOf([LAPTOP, PC], [{ ...there, state: 'changed' }, CODEX], 0).text, '2 of 2 computers are online. Codex is ready.')
+  assert.deepEqual(Object.values(headlineOf([PC], [there], 0, [])), ['Legan doesn’t start work on Windows yet', 'Use a Mac or a Linux computer.'])
+  assert.equal(headlineOf([LAPTOP, PC], [there], 0, []).title, 'Sign in on Laptop')
+  assert.equal(headlineOf([LAPTOP, PC], [{ ...there, state: 'changed' }, CODEX], 0, []).text, '2 of 2 computers are online. Codex is ready.')
 })
 
 test('the heading never advises a sign-in that would not help', () => {
   const old: Computer = { ...LAPTOP, updateAvailable: true }
-  assert.deepEqual(Object.values(headlineOf([old], [], 0)), ['Legan on Laptop is out of date', 'It updates by itself when it isn’t working, then your accounts show here.'])
-  assert.equal(headlineOf([old], [{ ...CLAUDE, state: 'signed_out' }], 0).title, 'Sign in on Laptop')
-  assert.equal(headlineOf([old, { ...LAPTOP, id: 'b', name: 'Desktop' }], [], 0).title, 'Sign in on Desktop')
-  assert.deepEqual(Object.values(headlineOf([LAPTOP], [{ ...CLAUDE, method: 'api_key', state: 'expired' }], 0)), ['Replace a key for Claude Code', 'The key or token on Laptop has expired. Replace it there.'])
-  assert.equal(headlineOf([LAPTOP], [{ ...CLAUDE, state: 'expired' }], 0).title, 'Sign in on Laptop')
+  assert.deepEqual(Object.values(headlineOf([old], [], 0, [])), ['Legan on Laptop is out of date', 'It updates by itself when it isn’t working, then your accounts show here.'])
+  assert.equal(headlineOf([old], [{ ...CLAUDE, state: 'signed_out' }], 0, []).title, 'Sign in on Laptop')
+  assert.equal(headlineOf([old, { ...LAPTOP, id: 'b', name: 'Desktop' }], [], 0, []).title, 'Sign in on Desktop')
+  assert.deepEqual(Object.values(headlineOf([LAPTOP], [{ ...CLAUDE, method: 'api_key', state: 'expired' }], 0, [])), ['Replace a key for Claude Code', 'The key or token on Laptop has expired. Replace it there.'])
+  assert.equal(headlineOf([LAPTOP], [{ ...CLAUDE, state: 'expired' }], 0, []).title, 'Sign in on Laptop')
 })
 
 test('an account the person disconnected takes the heading only when no other AI can work', () => {
   const off: AgentAccount = { ...CODEX, state: 'disconnected' }
-  assert.equal(headlineOf([LAPTOP], [CLAUDE, off], 0).title, 'Ready for work')
-  assert.equal(headlineOf([LAPTOP], [off], 0).title, 'Codex is disconnected')
+  assert.equal(headlineOf([LAPTOP], [CLAUDE, off], 0, []).title, 'Ready for work')
+  assert.equal(headlineOf([LAPTOP], [off], 0, []).title, 'Codex is disconnected')
+})
+
+const out = (computer: Computer): Computer => ({ ...computer, agents: computer.agents.map(agent => ({ ...agent, problem: 'signed_out' })) })
+const HOME: Computer = { ...LAPTOP, id: 'studio', name: 'Studio' }
+const HUB: Hub = { id: 'studio', machine: 'studio', on: true, address: '', version: null, accounts: [{ id: 'k', label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j', machine: 'laptop', name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }] }
+const GATEWAY: AiSource = { id: 'asrc_a', machine: 'laptop', agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: null, source: 'asrc_a/1', state: 'ready' }
+const saysWith = (own: { hubs?: Hub[]; aiSources?: AiSource[] }, computers = [out(LAPTOP), out(HOME)], agentAccounts: AgentAccount[] = [], running = 0) =>
+  Object.values(headlineOf(computers, agentAccounts, running, accountsOf({ computers, agentAccounts, ...own })))
+const SIGN_IN = ['Sign in on a computer', 'Sign in to Claude Code or Codex to start work.']
+
+test('a person with only a hub is ready for work, and Codex is never named for it', () => {
+  assert.deepEqual(saysWith({ hubs: [HUB] }), ['Ready for work', '2 of 2 computers are online. The hub on Studio is ready.'])
+  assert.deepEqual(saysWith({ hubs: [HUB] }, undefined, [], 1), ['One job is running', '2 of 2 computers are online. The hub on Studio is ready.'])
+})
+
+test('a person with only an address is ready for work, by the name they gave it', () => {
+  assert.deepEqual(saysWith({ aiSources: [GATEWAY] }, [out(LAPTOP)]), ['Ready for work', 'Laptop is online. My gateway is ready.'])
+  assert.equal(saysWith({ aiSources: [{ ...GATEWAY, name: 'gateway' }], hubs: [HUB] })[1], '2 of 2 computers are online. gateway and the hub on Studio are ready.')
+  assert.equal(saysWith({ aiSources: [GATEWAY, { ...GATEWAY, id: 'asrc_b', machine: 'studio', source: 'asrc_b/1' }] })[1], '2 of 2 computers are online. My gateway is ready.')
+})
+
+test('the ready line names three places and counts the rest', () => {
+  const many = (n: number) => saysWith({ aiSources: Array.from({ length: n }, (_, i) => ({ ...GATEWAY, id: `asrc_${i}`, name: `Key ${i + 1}`, source: `asrc_${i}/1` as const })) })[1]
+  assert.equal(many(4), '2 of 2 computers are online. Key 1, Key 2, Key 3, and Key 4 are ready.')
+  assert.equal(many(5), '2 of 2 computers are online. Key 1, Key 2, Key 3, and 2 more are ready.')
+})
+
+test('a hub beside a program is named after it, and beside a signed-out program alone', () => {
+  const claudeOn: Computer = { ...LAPTOP, agents: [LAPTOP.agents[0]!, { ...LAPTOP.agents[1]!, problem: 'signed_out' }] }
+  assert.equal(saysWith({ hubs: [HUB] }, [claudeOn, out(HOME)], [CLAUDE])[1], '2 of 2 computers are online. Claude Code and the hub on Studio are ready.')
+  assert.equal(saysWith({ hubs: [HUB] }, undefined, [{ ...CLAUDE, state: 'signed_out' }])[1], '2 of 2 computers are online. The hub on Studio is ready.')
+})
+
+test('a hub or an address that can’t take work never makes the page say ready', () => {
+  assert.deepEqual(saysWith({ hubs: [{ ...HUB, on: false }] }), SIGN_IN)
+  assert.deepEqual(saysWith({ hubs: [{ ...HUB, callers: [] }] }), SIGN_IN)
+  assert.deepEqual(saysWith({ aiSources: [{ ...GATEWAY, state: 'key_refused' }] }), SIGN_IN)
+  for (const problem of ['outdated', 'sandbox', 'brand_new']) {
+    const broken: Computer = { ...LAPTOP, agents: [{ ...LAPTOP.agents[0]!, problem }] }
+    assert.notEqual(saysWith({ hubs: [HUB], aiSources: [GATEWAY] }, [broken, out(HOME)])[0], 'Ready for work')
+  }
+  assert.equal(saysWith({ aiSources: [GATEWAY] }, [{ ...out(LAPTOP), pausedAt: '2026-12-24T03:00:00.000Z' }])[0], 'Laptop is paused')
+  assert.equal(saysWith({ hubs: [HUB] }, [{ ...out(LAPTOP), status: 'offline' }, out(HOME)])[0], 'Sign in on Studio')
+})
+
+test('with own addresses switched off the server lists none, so none is named or counted', () => {
+  assert.deepEqual(saysWith({ aiSources: [] }), SIGN_IN)
+  assert.equal(saysWith({ aiSources: [], hubs: [HUB] })[1], '2 of 2 computers are online. The hub on Studio is ready.')
+})
+
+test('a changed sign-in keeps the heading when a hub is ready', () => {
+  assert.equal(saysWith({ hubs: [HUB] }, undefined, [{ ...CLAUDE, state: 'changed' }])[0], 'Check your new sign-in')
 })
 
 test('a try of the checks says which repository it is for, that no agent runs, and can be stopped', () => {

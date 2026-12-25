@@ -52,7 +52,7 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
   })
   let output = ''
   const legan = (...args: string[]) => {
-    const child = spawn(process.execPath, [new URL('../../../../runner/cli.mjs', import.meta.url).pathname, ...args], { env: { PATH: process.env['PATH'] ?? '', LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claudeBin, LEGAN_CODEX: join(dir, 'none') }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, [new URL('../../../../runner/cli.mjs', import.meta.url).pathname, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claudeBin, LEGAN_CODEX: join(dir, 'none') }, stdio: ['ignore', 'pipe', 'pipe'] })
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => (output += String(chunk)))
     children.add(child)
     child.on('close', () => children.delete(child))

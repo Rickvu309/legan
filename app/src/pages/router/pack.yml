@@ -5,6 +5,7 @@ public: [index.tsx, moved.ts]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/accounts
   - app/src/lib/docs
   - app/src/lib/hubs
   - app/src/lib/remote

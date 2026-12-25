@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkReview } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
-import { branchFor } from './attempts.ts'
+import { branchFor, LISTS_FROM } from './attempts.ts'
 import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { answersToPass } from './answers.ts'
 import { tooLong } from './prompt.ts'
@@ -23,6 +24,8 @@ const review = (order: string, attempt: string, note: string): WorkReview => ({
   unproved: [], proposal: null, guidance: null, at: '2026-12-22T10:00:00.000Z', by: 'an',
 })
 
+const RULES_FIRST = /^- Read the repository’s own instructions, such as AGENTS\.md or CLAUDE\.md, and the code you will touch before you change anything\. Follow its conventions\.$/m
+
 test('an attempt records what it was given, tells the agent all of it, and later edits change neither', async () => {
   const s = await setupBuilds()
   const { status, body } = await s.press('go')
@@ -41,6 +44,7 @@ test('an attempt records what it was given, tells the agent all of it, and later
   for (const part of ['Add the reminder job', 'Nhắc khách hàng trước hạn nộp hồ sơ.', '1. A client gets one reminder three days before the deadline.', 'The email template.', '<blueprint key="BP-1" revision="1" title="Reminder job">', '<requirement key="REQ-1" revision="1" title="Remind clients">']) {
     assert.ok(spec.prompt.includes(part), part)
   }
+  assert.match(spec.prompt, RULES_FIRST)
 })
 
 test('the branch the server names is the same every time, differs per work order, and says nothing about the workspace', () => {
@@ -82,6 +86,7 @@ test('the attempt and the work order follow the run live, through a question and
   assert.equal((await s.attempt(1)).state, 'queued')
   const second = only(await s.desk.claim())
   assert.match(second.prompt, /Add the reminder job[^]*Which time zone\?[^]*Asia\/Ho_Chi_Minh$/)
+  assert.match(second.prompt, RULES_FIRST)
   await s.desk.report(second, [{ seq: 1, type: 'done', text: 'Added it.', evidence: evidence() }])
   const done = await s.attempt(1)
   assert.deepEqual([done.state, done.run, done.summary, done.evidence, done.review], ['done', second.id, 'Added it.', evidence(), null])
@@ -193,6 +198,7 @@ test('after a review the next attempt continues from the reviewed commit on the 
   const onLaptop = only(await laptop.claim())
   assert.equal(onLaptop.work?.action === 'build' && onLaptop.work.from, null)
   assert.match(onLaptop.prompt, /can’t be reached from here[^]*Send only one reminder\./)
+  for (const { prompt } of [onDesk, onLaptop]) assert.match(prompt, RULES_FIRST)
 })
 
 test('a computer, account or repository that can’t be used starts nothing and says why, and nobody else can start or read it', async () => {
@@ -386,6 +392,40 @@ const finish = async (s: Awaited<ReturnType<typeof setupBuilds>>, spec: RunSpec,
   assert.equal(await s.desk.report(spec, [{ seq: 1, type: 'done', text: 'Done', evidence: evidence({ branch: branchOf(buildOf(spec).attempt), ...more }) }]), 200)
 
 const sectionsOf = (prompt: string, tag: string) => [...prompt.matchAll(new RegExp(`^<${tag}(?: [^>]*)?>\\n([^]*?)\\n</${tag}>$`, 'gm'))].map(match => match[1])
+
+const refusalText = (body: object): string => (body as { error?: { message?: string } }).error?.message ?? ''
+
+const reposWith = (online: boolean) => [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online }] }]
+
+for (const router of [false, true]) test(`a build in a repository with an online check goes only to a Legan that knows the press, ${router ? 'with' : 'without'} the router`, async () => {
+  const s = await setupBuilds({}, { router })
+  const older = { version: oneBefore(CHECKS_BUILDS_FROM), repos: reposWith(true) }
+  await s.desk.claim([], older)
+  const refused = await s.press('older')
+  assert.deepEqual([refused.status, refused.body.error?.code], [409, 'runner_outdated'])
+  assert.match(refusalText(refused.body), /too old to build a repository with an online check\. It updates itself when it is idle, or you can update it there\.$/)
+  await s.desk.claim([], { ...older, version: CHECKS_BUILDS_FROM })
+  assert.equal((await s.press('current')).status, 200)
+  assert.deepEqual(await s.desk.claim([], older), [], 'an older one does not get it')
+  await s.runs.sweep()
+  const { run } = await s.attempt(1)
+  const waits = async () => (await s.runs.get(s.person.accountId, run as RunSpec['id']))?.queuedReason
+  assert.equal(await waits(), 'Legan on “Desk” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.')
+  assert.equal((await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce: 1 })).status, 200)
+  const chat = await s.runs.start(s.person.accountId, { sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
+  const other = only(await s.desk.claim([], older))
+  assert.equal(other.id, chat.id, 'other work does not wait for it')
+  await s.desk.report(other, [{ seq: 1, type: 'done', text: 'Hi.' }])
+  assert.equal(only(await s.desk.claim([], { ...older, version: CHECKS_BUILDS_FROM })).id, run)
+})
+
+test('a build in a repository without an online check goes to an older Legan as well', async () => {
+  const s = await setupBuilds()
+  const older = { version: oneBefore(CHECKS_BUILDS_FROM), repos: reposWith(false) }
+  await s.desk.claim([], older)
+  assert.equal((await s.press('go')).status, 200)
+  assert.equal((await s.desk.claim([], older)).length, 1)
+})
 
 test('the builder is told each check that will judge it, with its command', async () => {
   const s = await setupBuilds()
@@ -619,4 +659,65 @@ test('with ROUTER=off a build uses the computer, the account and the model the p
   assert.deepEqual([buildOf(spec).account, spec.model], [laptop.account, 'opus'])
   const shown = await s.call<{ chosen: unknown; refused: unknown }>(s.person, 'POST', '/runs/resolve', { kind: 'build', repository: REPO })
   assert.deepEqual([shown.body.chosen, shown.body.refused], [null, null])
+})
+
+const SAID = {
+  criteria: [{ n: 1, claim: 'done', places: [{ path: 'src/nhắc việc.ts', found: true }, { path: 'src/gone.ts', found: false }] }, { n: 2, claim: 'done', places: [] }],
+  decisions: [{ chose: 'An hourly job', instead: 'A queue', why: 'The app has one already.', path: null }], differs: [], notRun: ['The browser tests'], missing: [], alsoFound: [],
+}
+const finished = (said?: unknown, attempt = 1) => [{ seq: 1, type: 'done', text: 'Added the job.', evidence: evidence({ branch: branchOf(attempt) }), ...(said !== undefined && { said }) }]
+
+test('the agent’s list is kept with the attempt by the id of each criterion, and a number the work order doesn’t have is dropped', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  await s.desk.report(only(await s.desk.claim()), finished(SAID))
+  const { said, evidence: facts, review: decided, state } = await s.attempt(1)
+  assert.deepEqual(said, { ...SAID, criteria: [{ id: 'c1', claim: 'done', places: SAID.criteria[0]?.places }] })
+  assert.deepEqual([state, facts, decided, (await s.order()).stage], ['done', evidence(), null, 'review'])
+  assert.deepEqual(await s.records.list(s.person.accountId, 'workReviews'), [], 'a claim of the agent marks nothing for the person')
+  for (const op of ['patch', 'put'] as const) {
+    const written = await s.sync(s.person, { mutationId: op, collection: 'workAttempts', id: `${s.id}:1`, op, data: { said: null } })
+    assert.equal(written?.status, 'refused')
+  }
+  assert.deepEqual((await s.attempt(1)).said, said)
+})
+
+test('a list Legan can’t use, or none, leaves the attempt without one and never refuses the build', async () => {
+  const s = await setupBuilds()
+  const none = { ...SAID, criteria: [{ n: 9, claim: 'done', places: [] }], decisions: [], notRun: [] }
+  for (const [i, said] of [undefined, 'done', [], { criteria: 'all of them' }, none].entries()) {
+    await s.press(`go-${i}`)
+    await s.desk.report(only(await s.desk.claim()), finished(said, i + 1))
+    const attempt = await s.attempt(i + 1)
+    assert.deepEqual([attempt.state, attempt.summary, 'said' in attempt], ['done', 'Added the job.', false])
+    const { status } = await s.call(s.person, 'POST', `/factory/attempts/${attempt.id}/review`, { requestId: `r-${i}`, after: null, decision: 'changes_requested', changesShown: true, note: 'Again.' })
+    assert.equal(status, 200)
+  }
+})
+
+test('the list is asked for only from a computer that can take it out of the report, and a later attempt covers the earlier one', async () => {
+  const s = await setupBuilds()
+  const [major, minor, patch] = LISTS_FROM
+  const before = `${major}.${minor}.${patch - 1}`
+  await s.desk.claim([], { version: before })
+  await s.press('old')
+  const old = only(await s.desk.claim([], { version: before }))
+  assert.ok(!old.prompt.includes('```legan'))
+  await s.desk.report(old, [{ seq: 1, type: 'failed', error: 'x' }])
+  await s.desk.claim([], { version: LISTS_FROM.join('.') })
+  await s.press('new')
+  const { prompt } = only(await s.desk.claim([], { version: LISTS_FROM.join('.') }))
+  assert.match(prompt, /```legan\n\{"criteria":\[.*\]\}\n```\n/)
+  assert.match(prompt, /also what an earlier attempt already did/)
+})
+
+test('an attempt that waits for an answer has no list, and gets the one of the run that finishes', async () => {
+  const s = await setupBuilds()
+  await s.press('go')
+  const asked = only(await s.desk.claim())
+  await s.desk.report(asked, [{ seq: 1, type: 'question', text: 'Which time zone?', said: SAID }])
+  assert.equal((await s.attempt(1)).said, undefined)
+  await s.settle(s.runs.answer(s.person.accountId, asked.id, { text: 'UTC' }))
+  await s.desk.report(only(await s.desk.claim()), finished(SAID))
+  assert.equal((await s.attempt(1)).said?.criteria[0]?.id, 'c1')
 })

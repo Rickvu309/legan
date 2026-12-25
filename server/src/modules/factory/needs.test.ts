@@ -11,6 +11,7 @@ import { machines } from '../machines/index.ts'
 import { runs, type RunsHandle } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle, type WorkspaceRecord } from '../workspace/index.ts'
 import { factory, type FactoryHandle } from './index.ts'
+import { createNeeds } from './needs.ts'
 import { ORIGIN } from './store.ts'
 import cases from './testing/homeCases.json' with { type: 'json' }
 
@@ -63,7 +64,7 @@ test('each project’s rows equal what the Factory’s Home shows as needing the
     assert.deepEqual(shown(project, true), sorted(cases.building[project]))
   }
   assert.equal(new Set(found.map(one => one.id)).size, found.length)
-  assert.deepEqual(found.filter(one => one.project === 'portal' && one.reason === 'failed').map(one => one.step).toSorted(), ['Deliver it again', 'Look at 1 failed test', 'Look at 3 failed tests', ...Array(4).fill('See what went wrong')])
+  assert.deepEqual(found.filter(one => one.project === 'portal' && one.reason === 'failed').map(one => one.step).toSorted(), ['Deliver it again', 'Look at 3 failed tests', ...Array(4).fill('See what went wrong')])
 })
 
 test('with the Factory off there are no rows', async () => {
@@ -93,4 +94,27 @@ test('a deleted project gives no rows, and the other projects keep theirs', asyn
   const { remove, list } = await account()
   await remove('projects', 'crm')
   assert.deepEqual([...new Set((await list()).map(one => one.project))], ['portal'])
+})
+
+test('the list of what needs a person reads a requirement as often for many blueprints as for one', async () => {
+  let reads = 0
+  const text = Object.defineProperty({ id: 'b1', type: 'p' }, 'text', { enumerable: true, get: () => (reads++, 'Send it.') })
+  const requirements = [{ id: 'one', project: 'p', key: 'REQ-1', title: 'One', body: [text], criteria: [{ id: 'c1', text: 'It is sent.' }] }]
+  const readsFor = async (count: number) => {
+    const links = [{ id: 'one', revision: 1 }, { id: 'gone', revision: 1 }]
+    const blueprints = Array.from({ length: count }, (_, i) => ({
+      id: `bp${i}`, project: 'p', key: `BP-${i}`, title: 'Plan', body: [{ id: 'b1', type: 'p', text: 'How.' }], requirements: ['one'], approved: { revision: 1, requirements: links }, revision: 1, createdAt: '2027-01-01T00:00:00.000Z',
+    }))
+    const kept: Record<string, readonly { id: string }[]> = { projects: [{ id: 'p' }], requirements, blueprints }
+    const handle = { list: async (_: AccountId, collection: string) => (kept[collection] ?? []).map(data => ({ id: data.id, data })) } as unknown as WorkspaceHandle
+    const db = { tx: (run: (tx: object) => unknown) => run({ query: async () => ({ rows: [] }) }) } as unknown as Parameters<typeof createNeeds>[0]['db']
+    reads = 0
+    const settings = { data: { value: { features: { factory: { enabled: true } } } } } as unknown as WorkspaceRecord<'storeValues'>
+    const rows = await createNeeds({ db }, handle)(newId('acct'), { latest: [], sessions: [], settings })
+    assert.deepEqual(rows.map(row => row.step), Array.from({ length: count }, () => 'Approve revision 2'))
+    return reads
+  }
+  const once = await readsFor(1)
+  assert.ok(once)
+  assert.equal(await readsFor(20), once)
 })

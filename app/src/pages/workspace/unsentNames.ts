@@ -19,7 +19,7 @@ function draftName(id: string, state: Known): string {
   if (kind === 'comment') return `A comment on ${keyIn(state, record)}`
   if (kind === 'reply') return 'A reply to a comment'
   if (kind === 'edit') return `An edit to ${keyIn(state, record)}`
-  if (kind === 'result') return 'A test result'
+  if (kind.startsWith('result')) return 'A test result'
   return kind === 'review' ? 'A review' : 'A message to Legan'
 }
 

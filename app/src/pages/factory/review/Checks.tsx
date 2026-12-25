@@ -5,11 +5,14 @@ import { addRepository } from '../../../lib/agent/fixes.ts'
 import { useStore } from '../../../lib/store.ts'
 import { computersPath } from '../frame/paths.ts'
 import { checksOf } from '../gaps.ts'
+import { whenText } from '../kit/clock.ts'
 import { CLEAN_COPY } from '../kit/repository.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { Box, clean, Row, Why } from './CheckRow.tsx'
 import { Head } from './Head.tsx'
+import { OnlineChecks } from './OnlineChecks.tsx'
 import { PathLink } from './Place.tsx'
+import { ShortList } from './ShortList.tsx'
 import { byWeight, comparison, plural, ranked, TOUCHED } from './words.ts'
 
 const WITHOUT: Record<WithoutChange['result'], { title: string; text?: string; icon: string; look: string }> = {
@@ -27,25 +30,20 @@ function Without({ without: { result, log, note } }: { without: WithoutChange })
   return <Box look={look} icon={icon} name={title} under={under} check={{ name: 'the checks without the change', command: '', status: result === 'pass' ? 'passed' : 'failed', exitCode: null, durationMs: null, log }} />
 }
 
-const MOST = 8
-
 function Touched({ touched }: { touched: readonly TouchedFile[] }) {
-  const [all, setAll] = useState(false)
   const rows = byWeight(touched)
-  const shown = all ? rows : rows.slice(0, MOST)
   if (!rows.length) return null
   return (
     <section className="fac-rv-touched" aria-label="Tests and checks in this change">
       <h3 className="fac-rv-label">Tests and checks in this change</h3>
-      <ul>{shown.map(({ path, how }) => <li key={path}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)}</ul>
-      {rows.length > MOST && <Button kind="ghost" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}
+      <ShortList rows={rows.map(({ path, how }) => <li key={path}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)} />
     </section>
   )
 }
 
 const listed = (names: readonly string[]): string => new Intl.ListFormat('en-US').format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more files`] : names)
 
-export function Checks({ attempt, section }: { attempt: WorkAttempt; section: Ref<HTMLElement> }) {
+export function Checks({ attempt, section, open: undecided }: { attempt: WorkAttempt; section: Ref<HTMLElement>; open: boolean }) {
   const { evidence, target: { machine: id, machineName: machine } } = attempt
   const computer = useStore(s => s.computers?.find(one => one.id === id))
   const [open, setOpen] = useState(false)
@@ -57,18 +55,20 @@ export function Checks({ attempt, section }: { attempt: WorkAttempt; section: Re
   return (
     <section ref={section} tabIndex={-1} className="fac-rv-checks" aria-label="Tests and checks">
       <Head title="Tests and checks" {...(all.length > 0 && { who: `Measured on ${machine}` })} />
-      {all.length > 0 && changed.length > 0 && <p className="fac-rv-packages">This build changed <VisibleText text={listed(changed)} />. The packages are from before the build.</p>}
+      {all.length > 0 && changed.length > 0 && <p className="fac-rv-packages">This build changed <VisibleText text={listed(changed)} />. {evidence?.again?.install?.status === 'passed' ? 'The packages were installed again for these checks.' : 'The packages are from before the build.'}</p>}
       {!all.length && (evidence
         ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there, with your own commands. {CLEAN_COPY} <code>{addRepository(computer)}</code></p></div>
         : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>)}
       {(shown.length > 0 || without) && <ul>{shown.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}{without && <Without without={without} />}</ul>}
-      {computer && shown.some(check => check.status === 'not_run') && <Button size="sm" className="fac-rv-fix" to={computersPath(attempt.project, id, `repository:${attempt.repository}`)}>Open {machine} in Settings</Button>}
+      {computer && shown.some(check => check.status === 'not_run' && !check.waits) && <Button size="sm" className="fac-rv-fix" to={computersPath(attempt.project, id, `repository:${attempt.repository}`)}>Open {machine} in Settings</Button>}
       {passed.length > 0 && (
         <div className="fac-rv-passed">
           <Button kind="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(passed.length, 'check', 'checks')} passed <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} /></Button>
           <Collapse open={open}><ul>{passed.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}</ul></Collapse>
         </div>
       )}
+      {undecided && <OnlineChecks attempt={attempt} />}
+      {!undecided && evidence?.again && <p className="fac-rv-packages">The checks with the internet ran {whenText(evidence.again.at, { mid: true })}.</p>}
       {evidence?.touched && <Touched touched={evidence.touched} />}
     </section>
   )

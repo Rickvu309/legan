@@ -83,6 +83,8 @@ export const pollReport = record({}, {
   network: record({ tailscale: exact(WORD), sharing: flag }, { keyExpiresAt: orNull(exact(DATE)), blocksIncoming: orNull(flag), mark: orNull(exact(HEX)), addresses: list(record({ id: exact(ID), rev: number, on: exact(WORD), open: orNull(flag) })) }),
   checking: list(exact(ID)),
   running: list(exact(ID)),
+  stopping: list(exact(ID)),
+  looking: flag,
   version: exact(VERSION),
 })
 

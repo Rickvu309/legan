@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import type { PullRequest, TestResult, TestStatus } from '../../../../../shared/index.ts'
+import type { PullRequest, TestStatus } from '../../../../../shared/index.ts'
 import { Button, Callout, Tag, Tooltip } from '../../../design-system/index.ts'
-import { STATUSES, doneOf, totalOf, type Counts, type RunState } from './model.ts'
+import { STATUSES, awaitsConfirm, doneOf, totalOf, type Counts, type Last, type RunState } from './model.ts'
 import '../work-orders/orders-icons.ts'
 import './icons.ts'
 import './tests.css'
@@ -29,11 +29,28 @@ export const AgainTag = () => <Tag tone="review" icon="tstAgain"><span className
 
 export const WaitTag = ({ pull }: { pull: PullRequest }) => <Tag tone="info" icon="woPullOpen">{`Fix in #${pull.number}`}</Tag>
 
-type StandingProps = { result: TestResult | null; again: boolean; waiting: PullRequest | null; never?: ReactNode }
+export const TEXT_CHANGED = 'Passed before the text changed'
 
-export function Standing({ result, again, waiting, never }: StandingProps) {
+const ChangedTag = () => <Tooltip label={TEXT_CHANGED}><Tag icon={RESULT.untested.icon} aria-label={TEXT_CHANGED}>Text changed</Tag></Tooltip>
+
+export const TO_CONFIRM = 'Passed by the agent, not confirmed'
+
+const ConfirmTag = () => <Tooltip label={TO_CONFIRM}><Tag tone="review" icon={RESULT.untested.icon} aria-label={TO_CONFIRM}>To confirm</Tag></Tooltip>
+
+export type Shown = TestStatus | 'again' | 'waiting' | 'confirm'
+
+export const shownLabel = (state: Shown): string => state === 'again' ? 'Ready to test again' : state === 'waiting' ? 'Fix not merged yet' : state === 'confirm' ? 'To confirm' : RESULT[state].label
+
+export const confirmText = (count: number): string => `${count} ${count === 1 ? 'pass' : 'passes'} to confirm`
+
+type StandingProps = { last: Last; again: boolean; waiting: PullRequest | null; never?: ReactNode }
+
+export function Standing({ last, again, waiting, never }: StandingProps) {
+  const { result, changed } = last
   if (again) return <AgainTag />
   if (waiting) return <WaitTag pull={waiting} />
+  if (awaitsConfirm(last)) return <ConfirmTag />
+  if (changed) return <ChangedTag />
   return result ? <ResultTag status={result.status} /> : never ?? <ResultTag status="untested" />
 }
 

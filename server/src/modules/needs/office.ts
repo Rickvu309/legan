@@ -9,6 +9,9 @@ type Session = Partial<Pick<AgentSession, 'title' | 'project' | 'seenAt' | 'done
 type Item = Partial<Pick<Issue, 'title' | 'status' | 'project' | 'dueDate' | 'draft' | 'declined'>>
 type Fact = Pick<Need, 'reason' | 'step' | 'since'> & { id?: string }
 
+const textOf = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+const titleOf = (value: unknown): string | null => textOf(value)?.trim() || null
+
 const ISSUE_FIELDS = ['title', 'status', 'project', 'dueDate', 'draft', 'declined'] satisfies (keyof Item)[]
 const CLOSED: ReadonlySet<string | undefined> = new Set(['done', 'canceled', 'duplicate'])
 
@@ -61,13 +64,13 @@ function runNeed(run: Latest, session: Session, issue: Item | undefined): Need[]
   const { id, reason, step, since } = factOf(run)
   const closed = !!session.doneAt || !!session.archivedAt || CLOSED.has(issue?.status)
   if (reason !== 'working' && closed) return []
-  if (LEAVES_WHEN_OPENED.has(reason) && (session.seenAt ?? '') >= since) return []
+  if (LEAVES_WHEN_OPENED.has(reason) && (textOf(session.seenAt) ?? '') >= since) return []
   const about = issue && run.issueId
   return [{
     id: id ?? `${reason}:${run.id}`, since, reason, product: 'office',
-    title: issue?.title?.trim() || session.title?.trim() || 'Untitled chat',
+    title: titleOf(issue?.title) ?? titleOf(session.title) ?? 'Untitled chat',
     key: about || null,
-    project: issue?.project ?? session.project ?? null,
+    project: textOf(issue?.project) ?? textOf(session.project),
     path: about ? issuePath(about) : `/workbench/${encodeURIComponent(run.sessionId)}`,
     step, count: 1, issue: about || null, session: run.sessionId, run: run.id,
   }]
@@ -76,11 +79,11 @@ function runNeed(run: Latest, session: Session, issue: Item | undefined): Need[]
 const issuePath = (id: string): string => `/issue/${encodeURIComponent(id)}`
 
 function dueNeed(id: string, issue: Item, calendar: Calendar): Need[] {
-  const { dueDate } = issue
+  const dueDate = textOf(issue.dueDate)
   if (!dueDate || dueDate > calendar.today || CLOSED.has(issue.status) || issue.draft || issue.declined) return []
   const since = calendar.startOf(dueDate)
   return since ? [{
-    id: `due:${id}:${dueDate}`, since, reason: 'due', product: 'office', title: issue.title?.trim() || 'Untitled', key: id, project: issue.project ?? null, path: issuePath(id),
+    id: `due:${id}:${dueDate}`, since, reason: 'due', product: 'office', title: titleOf(issue.title) ?? 'Untitled', key: id, project: textOf(issue.project), path: issuePath(id),
     step: 'Finish it or move the date', count: 1, issue: id, session: null, run: null,
   }] : []
 }

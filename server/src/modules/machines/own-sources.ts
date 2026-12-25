@@ -4,7 +4,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
-import { agentBlock, computerBlock, needingNoSignIn, repositoryBlock, warningFor } from './availability.ts'
+import { agentBlock, buildBlock, computerBlock, needingNoSignIn, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import type { Part, PartContext } from './parts.ts'
@@ -198,9 +198,10 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       app.put('/machines/:id/sources/:sourceId', async (c: Context<Env>) => {
         const accountId = await requireAccount(c)
         const { on } = onBody.parse(await c.req.json())
-        if (!inUse(accountId)) throw missing()
+        const [machineId, sourceId] = [parseId('mach', c.req.param('id')), parseId('asrc', c.req.param('sourceId'))]
+        if (!inUse(accountId) || !machineId || !sourceId) throw missing()
         await platform.db.tx(async tx => {
-          const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [c.req.param('sourceId'), c.req.param('id'), accountId, on])
+          const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [sourceId, machineId, accountId, on])
           if (!rows[0]) throw missing()
           await mirror(tx, rows[0])
         })
@@ -235,7 +236,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       const computer = computers.find(c => c.id === ask.machine)
       const row = (await list(tx, owner)).find(r => r.id === ownSourceId(ask.account))
       if (!computer || row?.machine_id !== computer.id) return { target: null, block: { reason: 'source_missing', about: 'account', text: 'The AI chosen for this work is not on this computer. Choose another one.' } }
-      const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, ask.repository)
+      const here = computerBlock(computer, 'computer') ?? buildBlock(computer, ask.repository)
       if (here) return { target: null, block: here }
       const block = addressBlock(row, computer, inUse(owner))
       if (block) return { target: null, block }

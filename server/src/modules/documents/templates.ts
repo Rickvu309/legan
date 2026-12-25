@@ -16,6 +16,11 @@ const OUTLINE_CHARS = 20_000
 
 type Field = { id: string; label: string }
 type Guideline = { name: string; text: string }
+export type KnownValues = { from?: string; date?: string }
+
+const MEMOS = new Set(['consulting-memo', 'legal-memo'])
+const FILLED_IN = 'Legan fills this in when you leave it out'
+const FILLED_RULE = `Where a field says that ${FILLED_IN}, never say in your reply that it is missing or empty.`
 
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 const live = (record: WorkspaceRecord | null) => (record && !record.deleted && record.data ? record.data : null)
@@ -29,6 +34,15 @@ function fieldsOf(template: Record<string, unknown> | null): Field[] {
     const id = str(field['id'])
     return id ? [{ id, label: str(field['label']) || id }] : []
   })
+}
+
+const filledIn = (templateId: string, fieldId: string, known: KnownValues): string => (MEMOS.has(templateId) && (fieldId === 'from' || fieldId === 'date') ? known[fieldId] ?? '' : '')
+
+export async function nameOf(records: WorkspaceHandle, accountId: AccountId, email: string | undefined): Promise<string> {
+  const own = email?.trim().toLowerCase()
+  if (!own) return ''
+  const people = await records.list(accountId, 'people', { fields: ['name', 'email'] })
+  return oneLine(str(people.map(live).find(person => str(person?.['email']).toLowerCase() === own)?.['name']), 200)
 }
 
 function idsOf(value: unknown): string[] {
@@ -87,7 +101,7 @@ async function outlineOf(blocks: unknown): Promise<string | null> {
   return outline && outline.length <= OUTLINE_CHARS ? outline : null
 }
 
-export async function toolTemplateRules(records: WorkspaceHandle, accountId: AccountId, id: string): Promise<string | null> {
+export async function toolTemplateRules(records: WorkspaceHandle, accountId: AccountId, id: string, known: KnownValues = {}): Promise<string | null> {
   const template = live(await records.get(accountId, TEMPLATES_COLLECTION, id))
   if (!template) return null
   const standard = oneLine(str(template['standard']), 200)
@@ -97,7 +111,8 @@ export async function toolTemplateRules(records: WorkspaceHandle, accountId: Acc
     `Legan makes the document from the template ${quote(oneLine(str(template['name']), 200) || id)}${standard ? ` (${standard})` : ''}, with that template’s page and font.`,
     'Start report.md with one line, “# ” and a title that says in a few words what the document is about: its matter, never the kind of document or the heading of a section. Legan names the document with it and takes the line out of the body.',
     fields.length > 0 && `The template has fields, which Legan prints above the body, so do not repeat them in report.md. Save their values as ${TEMPLATE_FILE} in this folder, as { "fields": { "<field id>": "<value>" } }. Give a value only when the request or its files give one, and leave out the others. The fields are:`,
-    ...fields.map(field => `- "${field.id}": ${oneLine(field.label, 200)}`),
+    ...fields.map(field => `- "${field.id}": ${oneLine(field.label, 200)}${filledIn(id, field.id, known) ? `. ${FILLED_IN}.` : ''}`),
+    fields.some(field => filledIn(id, field.id, known)) && FILLED_RULE,
     outline && 'After the title, the body starts from the outline between the two lines of ~~~. Keep its headings, their order and its fixed wording, and fill in the rest. If the document is in another language than the outline, translate them.',
     outline && `~~~\n${outline}\n~~~`,
     ...(await guidelineRules(records, accountId, idsOf(template['guidelines']))),
@@ -140,7 +155,7 @@ export const TEMPLATE_FILE = 'template.json'
 const TEMPLATE_FILE_BYTES = 64_000
 const LISTED_TEMPLATES = 20
 
-export async function templateChoices(records: WorkspaceHandle, accountId: AccountId): Promise<string | null> {
+export async function templateChoices(records: WorkspaceHandle, accountId: AccountId, known: KnownValues = {}): Promise<string | null> {
   const templates = (await records.list(accountId, TEMPLATES_COLLECTION)).flatMap(r => {
     const data = live(r)
     const name = oneLine(str(data?.['name']), 200)
@@ -149,7 +164,8 @@ export async function templateChoices(records: WorkspaceHandle, accountId: Accou
   if (!templates.length) return null
   return [
     `This workspace has document templates. Use one only when the person names it or plainly asks for that kind of document; never pick one by guess. To use one, save report.md with the body only and also save ${TEMPLATE_FILE} in this folder as { "template": "<template id>", "fields": { "<field id>": "<value>" } }, with a value only for a field the request gives. Legan makes the document from that template and its fields and prints them above the body, so do not repeat them in report.md. Without ${TEMPLATE_FILE} the document is plain. The templates are:`,
-    ...templates.map(t => `- "${t.id}": ${quote(t.name)}${t.summary ? `, ${t.summary}` : ''}${t.fields.length ? ` Fields: ${t.fields.map(f => `"${f.id}" (${oneLine(f.label, 100)})`).join(', ')}.` : ''}`),
+    ...templates.map(t => `- "${t.id}": ${quote(t.name)}${t.summary ? `, ${t.summary}` : ''}${t.fields.length ? ` Fields: ${t.fields.map(f => `"${f.id}" (${oneLine(f.label, 100)}${filledIn(t.id, f.id, known) ? `; ${FILLED_IN}` : ''})`).join(', ')}.` : ''}`),
+    ...(templates.some(t => t.fields.some(f => filledIn(t.id, f.id, known))) ? [FILLED_RULE] : []),
   ].join('\n')
 }
 
@@ -165,7 +181,7 @@ function templateFile(bytes: Uint8Array | null): Record<string, unknown> {
   }
 }
 
-export async function chosenTemplate(records: WorkspaceHandle, accountId: AccountId, bytes: Uint8Array | null, picked: string | null = null): Promise<ChosenTemplate | null> {
+export async function chosenTemplate(records: WorkspaceHandle, accountId: AccountId, bytes: Uint8Array | null, picked: string | null, known: KnownValues): Promise<ChosenTemplate | null> {
   const asked = templateFile(bytes)
   const id = picked ?? str(asked['template'])
   const template = id ? live(await records.get(accountId, TEMPLATES_COLLECTION, id)) : null
@@ -173,7 +189,7 @@ export async function chosenTemplate(records: WorkspaceHandle, accountId: Accoun
   const given = asked['fields'] && typeof asked['fields'] === 'object' ? (asked['fields'] as Record<string, unknown>) : {}
   const fields = Object.fromEntries(fieldsOf(template).map(f => {
     const value = given[f.id]
-    return [f.id, typeof value === 'string' ? value.trim().slice(0, VALUE_CHARS) : '']
+    return [f.id, (typeof value === 'string' ? value.trim().slice(0, VALUE_CHARS) : '') || filledIn(id, f.id, known)]
   }))
   return { template: id, fields, guidelines: idsOf(template['guidelines']) }
 }

@@ -31,7 +31,44 @@ function byNeighbours(before: string, after: string, at: number): number | null 
   return found === null ? null : found + at - from
 }
 
+const MOST_PAIRS = 250_000
+type Word = { text: string; start: number; end: number }
+
+const wordsIn = (text: string): Word[] => [...text.matchAll(/[\p{L}\p{N}_]+/gu)].map(({ 0: word, index }) => ({ text: word, start: index, end: index + word.length }))
+
+function sureTwin(before: readonly Word[], after: readonly Word[], own: number): Word | null {
+  if (before.length * after.length > MOST_PAIRS) return null
+  const table = () => Array.from({ length: before.length + 1 }, () => new Uint32Array(after.length + 1))
+  const [upTo, from] = [table(), table()]
+  for (let i = 0; i < before.length; i++) for (let j = 0; j < after.length; j++) upTo[i + 1]![j + 1] = before[i]!.text === after[j]!.text ? upTo[i]![j]! + 1 : Math.max(upTo[i]![j + 1]!, upTo[i + 1]![j]!)
+  for (let i = before.length - 1; i >= 0; i--) for (let j = after.length - 1; j >= 0; j--) from[i]![j] = before[i]!.text === after[j]!.text ? from[i + 1]![j + 1]! + 1 : Math.max(from[i + 1]![j]!, from[i]![j + 1]!)
+  const all = from[0]![0]!
+  const rank = upTo[own]!
+  const twins = after.filter((word, j) => word.text === before[own]!.text && rank[j]! + 1 + from[own + 1]![j + 1]! === all)
+  if (twins.length !== 1) return null
+  const place = rank[after.indexOf(twins[0]!)]!
+  const rivals = before.some((word, i) => i !== own && after.some((other, j) => word.text === other.text && upTo[i]![j] === place && upTo[i]![j]! + 1 + from[i + 1]![j + 1]! === all))
+  return rivals ? null : twins[0]!
+}
+
+function besideWord(before: string, after: string, at: number, opens: boolean): number | null {
+  const [old, now] = [wordsIn(before), wordsIn(after)]
+  const own = opens ? old.findIndex(word => word.start >= at) : old.findLastIndex(word => word.end <= at)
+  if (own < 0 || !betweenWords(before, at)) return null
+  const twin = sureTwin(old, now, own)
+  if (!twin) return null
+  const spot = opens ? twin.start - (old[own]!.start - at) : twin.end + (at - old[own]!.end)
+  const [gap, there] = opens ? [before.slice(at, old[own]!.start), after.slice(Math.max(0, spot), twin.start)] : [before.slice(old[own]!.end, at), after.slice(twin.end, spot)]
+  return gap === there ? spot : null
+}
+
 const words = (text: string): string[] => text.match(/[\p{L}\p{N}_]+/gu) ?? []
+
+function isOneEdit(before: string, after: string): boolean {
+  const most = Math.min(before.length, after.length)
+  const head = sameStart(before, after)
+  return head + sameEnd(before, after, most - head) === most
+}
 
 function moved(before: string, after: string, at: number): number | null {
   if (before === after) return at
@@ -65,7 +102,13 @@ function endOfWord(text: string, at: number): number {
   return end
 }
 
-export function carried(before: readonly Field[], after: readonly Field[], spot: Spot): Spot | null {
+function isTakenIn(before: readonly Field[], field: Field, spot: Spot, at: number): boolean {
+  if (before.every(old => old.id !== field.id)) return true
+  const { text } = before.find(old => old.id === spot.field)!
+  return text !== '' && at >= spot.offset && field.text.startsWith(text, at - spot.offset)
+}
+
+export function carried(before: readonly Field[], after: readonly Field[], spot: Spot, opens = false): Spot | null {
   const index = before.findIndex(field => field.id === spot.field)
   if (index < 0) return null
   const start = before.slice(0, index).reduce((sum, field) => sum + field.text.length + BREAK.length, 0)
@@ -74,11 +117,15 @@ export function carried(before: readonly Field[], after: readonly Field[], spot:
   if (same && spot.offset === before[index]!.text.length && same.text.startsWith(before[index]!.text)) return { field: same.id, offset: same.text.length }
   const shown = text(before)
   const restored = text(after)
+  if (same && !isOneEdit(shown, restored)) {
+    const offset = besideWord(before[index]!.text, same.text, spot.offset, opens)
+    if (offset !== null) return { field: same.id, offset }
+  }
   const at = moved(shown, restored, start + spot.offset)
   if (at === null || (betweenWords(shown, start + spot.offset) && !betweenWords(restored, at))) return null
   let left = at
   for (const field of after) {
-    if (left <= field.text.length) return { field: field.id, offset: left }
+    if (left <= field.text.length) return same || isTakenIn(before, field, spot, left) ? { field: field.id, offset: left } : null
     left -= field.text.length + BREAK.length
   }
   return null

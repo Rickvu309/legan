@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -42,6 +43,19 @@ test('trying the checks runs them on the newest commit of the default branch, wi
   assert.ok(!b.backend.events(task.id).some(event => event.type === 'started'), 'no agent started')
   assert.deepEqual([run(b.folder, 'branch', '--list'), run(b.folder, 'rev-parse', 'HEAD')], [branches, b.first])
   assert.deepEqual(b.left(), [], 'neither the code nor the packages stay')
+})
+
+test('a try runs the online checks and every check after them by itself, and only they and the install get the internet', UNIX, async t => {
+  const calls = []
+  const contained = (command, place) => {
+    if (place.online !== undefined) calls.push([command, place.online])
+    return plainly.contained(command, place)
+  }
+  const b = await trying(t, { install: 'mkdir deps', sandbox: { ...plainly, contained } })
+  b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, checks: [['echo first'], ['echo sent', true], ['echo last']].map(([command, online = false]) => ({ name: command, command, online })) })))
+  const { checked } = await b.last(b.ask())
+  assert.deepEqual([checked.commit, checked.checks.map(({ status, waits }) => [status, waits])], [b.first, [['passed', undefined], ['passed', undefined], ['passed', undefined]]])
+  assert.deepEqual(calls, [['mkdir deps', true], ['echo first', false], ['echo sent', true], ['echo last', false]])
 })
 
 test('the note of a try holds for the same commit, checks, install command and runner only', UNIX, async t => {
@@ -168,12 +182,13 @@ test('a stop ends the check that is running, and the next try starts at once', U
   assert.equal(checked.checks[0].status, 'passed')
 })
 
-test('work of this kind that is not a try is refused, and names what to do', UNIX, async t => {
+test('work of this kind that the runner does not know is refused, and names what to do', UNIX, async t => {
   const b = await trying(t, { checks: ['true'] })
-  for (const more of [{ commit: b.first }, { order: 'wo1' }, { install: false }, { online: false }]) {
+  const forAttempt = { order: 'wo1', key: 'WO-1', attempt: 1, commit: b.first }
+  for (const more of [{ commit: b.first }, { order: 'wo1' }, { install: false }, { online: false }, { ...forAttempt, online: false }, { ...forAttempt, commit: 'main' }, { ...forAttempt, attempt: 0 }, { ...forAttempt, install: 'yes' }]) {
     const end = await b.last(b.ask(more))
     assert.equal(end.type, 'failed')
-    assert.match(end.error, /can only try the checks on the default branch/)
+    assert.match(end.error, /doesn’t know this kind of check/)
   }
 })
 
