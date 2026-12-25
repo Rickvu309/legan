@@ -7,6 +7,7 @@
 .fac-doc-who > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .fac-doc-when { min-width: 64px; text-align: end; font-variant-numeric: tabular-nums; }
 .fac-doc-files { margin-top: var(--space-4); }
+.fac-doc-files > .btn { margin: var(--space-1) var(--panel-gutter); }
 .fac-doc-file { display: flex; align-items: center; gap: var(--space-4); min-height: var(--row-height); margin-inline: var(--panel-gutter); padding-inline: var(--space-3) var(--space-5); border-radius: var(--r-item); }
 .fac-doc-file .file-row { flex: 1; }
 .fac-doc-file .reslink-main { height: auto; }
