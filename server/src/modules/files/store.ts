@@ -24,7 +24,7 @@ export type FileMeta = FileRef & { contentType: string; source: FileSource; outs
 
 export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
 
-export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string; contentKey?: (sha256: string) => string }
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string; contentKey?: (sha256: string) => string; listed?: (sha256: string) => Promise<FileId | undefined> }
 
 type FileRow = {
   id: FileId
@@ -187,22 +187,28 @@ export function fileStore(platform: Platform): FileFunctions {
     if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
     const rowKey = key ?? input.contentKey?.(stored.sha256)
     const read = (row: FileRow) => (row.text_status === 'pending' ? extractAndSave(row, localBytes) : Promise.resolve(row))
-    for (let tries = 0; tries < 3; tries++) {
-      const row = await one(
-        `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, text_claimed_at, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
-         on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
-        [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), rowKey ?? null, clock.now()],
-      )
-      if (row) return toMeta(await read(row))
-      const first = rowKey === undefined ? null : await byKey(accountId, rowKey, markOf(input), key === undefined ? read : settled)
-      if (first) {
-        await files.remove(target)
-        return first
+    let hasNoRow = true
+    try {
+      const listedId = await input.listed?.(stored.sha256)
+      const listed = listedId ? await find(accountId, listedId) : null
+      if (listed?.sha256 === stored.sha256) return toMeta(await read(listed))
+      for (let tries = 0; tries < 3; tries++) {
+        hasNoRow = false
+        const row = await one(
+          `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, text_claimed_at, created_at)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+           on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
+          [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), rowKey ?? null, clock.now()],
+        )
+        if (row) return toMeta(await read(row))
+        hasNoRow = true
+        const first = rowKey === undefined ? null : await byKey(accountId, rowKey, markOf(input), key === undefined ? read : settled)
+        if (first) return first
       }
+      throw new Error('A file with this idempotency key vanished')
+    } finally {
+      if (hasNoRow) await files.remove(target)
     }
-    await files.remove(target)
-    throw new Error('A file with this idempotency key vanished')
   }
 
   async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {

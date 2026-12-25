@@ -125,11 +125,89 @@ test('two sends at the same moment end as one stored file with one text', async 
   assert.deepEqual((await s.files.text(run.accountId, one.fileId))?.lines.map(line => line.text), ['the report'])
 })
 
-test('a file that an earlier server saved without a key stays the one the run lists', async () => {
-  const s = await setup()
+async function savedEarlier(s: Setup) {
   const run = await claimedRun(s)
   const first = await s.files.put(run.accountId, { name: 'report.md', body: Buffer.from('the report'), source: 'run', outside: true })
   await s.platform.db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, $2, $3, $4, $5)', [run.spec.id, 'report.md', first.sha256, first.id, s.platform.clock.now()])
+  const onDisk = () => readdir(join(s.platform.config.filesDir, run.accountId))
+  return { run, first, onDisk }
+}
+
+test('a file that an earlier server saved without a key stays the one the run lists, and the bytes just sent go', async () => {
+  const s = await setup()
+  const { run, first, onDisk } = await savedEarlier(s)
+  assert.equal((await send(s, run, 'the report', { hash: null })).fileId, first.id)
+  assert.deepEqual(await onDisk(), [first.id])
+  assert.equal(await textOf(s, run.accountId, first.id), 'the report')
+
+  const other = await send(s, run, 'other words', { hash: null })
+  const elsewhere = await send(s, run, 'the report', { hash: null, path: 'copy.md' })
+  assert.deepEqual((await onDisk()).toSorted(), [first.id, other.fileId, elsewhere.fileId].toSorted())
+  assert.deepEqual([await textOf(s, run.accountId, first.id), await textOf(s, run.accountId, other.fileId)], ['the report', 'other words'])
+})
+
+test('a send that finds the listed file removes no copy but its own, also one a lost send left', async () => {
+  const s = await setup()
+  const { run, first, onDisk } = await savedEarlier(s)
+  const left = await s.files.put(run.accountId, { name: 'report.md', body: Buffer.from('the report'), source: 'run', outside: true })
+  assert.equal((await send(s, run, 'the report', { hash: null })).fileId, first.id)
+  assert.deepEqual((await onDisk()).toSorted(), [first.id, left.id].toSorted())
+})
+
+test('a failure between storing and removing loses nothing the run lists', async () => {
+  const s = await setup()
+  const { run, first } = await savedEarlier(s)
+  const { files, db } = s.platform
+  const { remove } = files
+  files.remove = async () => {
+    files.remove = remove
+    throw new Error('The disk does not answer.')
+  }
+  assert.equal((await send(s, run, 'the report', { hash: null })).status, 500)
+  assert.equal(await textOf(s, run.accountId, first.id), 'the report')
+
+  const { query } = db
+  db.query = (async (sql: string, params?: unknown[]) => {
+    if (!sql.startsWith('select file_id from runs_artifacts')) return query(sql, params)
+    db.query = query
+    throw new Error('The database does not answer.')
+  }) as typeof query
+  assert.equal((await send(s, run, 'the report', { hash: null })).status, 500)
+  assert.equal(await textOf(s, run.accountId, first.id), 'the report')
+
   assert.equal((await send(s, run, 'the report', { hash: null })).fileId, first.id)
   assert.deepEqual(await storedFiles(s, run.accountId), [first.id])
+})
+
+test('bytes that got no record go when a look-up fails, and stay when nobody knows whether the record was saved', async () => {
+  const s = await setup()
+  const { db } = s.platform
+  const { query } = db
+  const failing = (start: string, saved = false) => {
+    db.query = (async (sql: string, params?: unknown[]) => {
+      if (!sql.trimStart().startsWith(start)) return query(sql, params)
+      db.query = query
+      if (saved) await query(sql, params)
+      throw new Error('The database does not answer.')
+    }) as typeof query
+  }
+  for (const lookUp of ['select file_id from runs_artifacts', 'update ']) {
+    const run = await claimedRun(s)
+    const onDisk = () => readdir(join(s.platform.config.filesDir, run.accountId))
+    failing('insert into runs_artifacts')
+    assert.equal((await send(s, run, 'the report', { hash: null })).status, 500)
+    const [first] = await onDisk()
+    assert.ok(first)
+    failing(lookUp)
+    assert.equal((await send(s, run, 'the report', { hash: null })).status, 500, lookUp)
+    assert.deepEqual(await onDisk(), [first], lookUp)
+    assert.equal((await send(s, run, 'the report', { hash: null })).fileId, first, lookUp)
+    assert.deepEqual(await onDisk(), [first], lookUp)
+  }
+  const run = await claimedRun(s)
+  failing('insert into', true)
+  assert.equal((await send(s, run, 'the report', { hash: null })).status, 500)
+  const again = await send(s, run, 'the report', { hash: null })
+  assert.equal(await textOf(s, run.accountId, again.fileId), 'the report')
+  assert.deepEqual(await storedFiles(s, run.accountId), [again.fileId])
 })
