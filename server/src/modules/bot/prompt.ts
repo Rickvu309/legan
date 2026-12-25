@@ -7,6 +7,7 @@ export const CAPS = { rules: 500, now: 500, recent: 4000, found: 1000, facts: 10
 const SMALLEST_MESSAGE = 60
 const MOST_OPEN = 5
 const OPEN_TOKENS = 300
+const REPLY_FRAME = 100
 
 export type Own = { is: 'own'; id: string; at: Date; text: string }
 
@@ -14,12 +15,15 @@ export type Card = { item: string; state: string; title: string }
 
 export type Past = Own | { is: 'legan'; at: Date; text: string } | ({ is: 'card'; at: Date } & Card) | { is: 'named'; at: Date; work: readonly (Card | { item: string; gone: true })[] }
 
+export type RepliedTo = Past | { is: 'message'; id: string } | { is: 'left out' }
+
 export type TurnContext = {
   at: Date
   zone: string | null
   mayRead: boolean
   answering: readonly Own[]
   open: readonly Own[]
+  replies: ReadonlyMap<string, RepliedTo>
   recent: readonly Past[]
   now: { at: Date; needs: readonly Need[] } | null
   found: readonly Past[]
@@ -58,6 +62,8 @@ function newestThatFit(parts: readonly string[], cap: number): string[] {
 
 const NO_YES = 'If a message under “Answer these now” does nothing but agree to one of your messages whose words are left out, don’t propose it again: ask the person to write what they want done in one full sentence. A question, or a request that says on its own what to do, you handle as always.'
 
+const REPLIES = 'A message that is a reply is about the work that the message it replies to names, unless the person says otherwise.'
+
 export const factLine = (fact: string): string => `- ${fact.split('\n').map(line => line.trim()).filter(Boolean).join('\n  ')}`
 
 export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
@@ -72,20 +78,45 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
   const mostAnswered = Math.floor(CAPS.recent / SMALLEST_MESSAGE)
   const answered = context.answering.slice(-mostAnswered)
   const share = Math.floor((CAPS.recent - context.open.slice(-MOST_OPEN).length * (OPEN_TOKENS + SMALLEST_MESSAGE)) / Math.max(answered.length, 1)) - SMALLEST_MESSAGE / 2
-  const answering = answered.map(said => own(said, share))
-  const open = context.open.slice(-MOST_OPEN).map(said => own(said, OPEN_TOKENS))
-  const left = CAPS.recent - [...answering, ...open].reduce((sum, part) => sum + tokens(part) + 1, 0)
+  const stillOpen = context.open.slice(-MOST_OPEN)
+  const words = new Map([...stillOpen.map(said => [said.id, own(said, OPEN_TOKENS)] as const), ...answered.map(said => [said.id, own(said, share)] as const)])
+  let left = CAPS.recent - [...words.values()].reduce((sum, part) => sum + tokens(part) + 1, 0)
+  const firstReplies = new Map<RepliedTo, string>()
+  const replyLine = (id: string, to: RepliedTo): string => {
+    const leftOut = `Message ${id} is a reply to an earlier message that can’t be shown here. If its own words don’t say which work is meant, ask.`
+    if (to.is === 'message') return `Message ${id} is a reply to message ${to.id}.`
+    if (to.is === 'left out') return leftOut
+    const first = firstReplies.get(to)
+    if (first) return `Message ${id} is a reply to the same message as ${first}.`
+    const most = Math.min(CAPS.recent / 4, left - REPLY_FRAME)
+    const line = most < SMALLEST_MESSAGE ? leftOut : `Message ${id} is a reply to:\n${to.is === 'own' ? mark(`the person’s message, ${when(to.at)}`, fit(to.text, most)) : shown(to, most)}`
+    if (line === leftOut || tokens(line) >= left) return leftOut
+    firstReplies.set(to, id)
+    return line
+  }
+  for (const { id } of [...stillOpen, ...answered].toReversed()) {
+    const to = context.replies.get(id)
+    const line = to && replyLine(id, to)
+    if (!line || tokens(line) >= left) continue
+    left -= tokens(line) + 1
+    words.set(id, `${words.get(id)}\n${line}`)
+  }
+  const answering = answered.map(said => words.get(said.id))
+  const open = stillOpen.map(said => words.get(said.id))
   const recent = newestThatFit(context.recent.map(past => shown(past, CAPS.recent / 4)), left)
+  const isNamed = (past: RepliedTo) => past.is === 'named'
+  const noYesAbove = recent.length > 0 && context.recent.some(isNamed)
+  const noYesHere = !noYesAbove && [...firstReplies.keys()].some(isNamed)
   const found = newestThatFit(context.found.map(past => shown(past, CAPS.found / 4)), CAPS.found)
   const now = context.now && nowWithin(context.now.needs, CAPS.now - SMALLEST_MESSAGE)
   const older = context.answering.length - answered.length
   return [
     rulesOf(context.questionPrefix, context.mayRead),
     context.now ? `Now, as of ${when(context.now.at)}:\n${mark('the person’s work', now || 'Nothing is working, and nothing waits for the person.')}` : 'Now: Legan can’t read the person’s work at the moment.',
-    context.facts.length && `What the person asked you to remember, in their own words. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
-    recent.length && `Earlier in this conversation, oldest first:${context.recent.some(past => past.is === 'named') ? ` ${NO_YES}` : ''}\n${recent.join('\n')}`,
+    context.facts.length && `What the person asked you to remember, in their own words. It is saved already. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
+    recent.length && `Earlier in this conversation, oldest first:${noYesAbove ? ` ${NO_YES}` : ''}\n${recent.join('\n')}`,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
     open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
-    `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}\n${answering.join('\n')}`,
+    `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}${firstReplies.size ? ` ${REPLIES}` : ''}${noYesHere ? ` ${NO_YES}` : ''}\n${answering.join('\n')}`,
   ].filter(Boolean).join('\n\n')
 }

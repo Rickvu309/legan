@@ -414,3 +414,4 @@ a.bot-work-title::after {
     inset: calc(-1 * var(--space-2));
   }
 }
+.bot-side { flex: 1; }

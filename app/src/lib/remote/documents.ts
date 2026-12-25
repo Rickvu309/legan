@@ -466,6 +466,7 @@ export function createSaver({
 
   async function once(id: string, newVersion: boolean): Promise<SaveAnswer | null> {
     if (client.busy()) await client.idle()
+    if (stopped) return null
     const held = client.held(COLLECTION, id)
     if (!held && !newVersion) return null
     const input = prepare(id, newVersion, held)
@@ -587,7 +588,8 @@ export function createSaver({
     else wrote.delete(id)
   }
 
-  function hide(refused = false) {
+  function hide(refused = false): Promise<unknown[]> {
+    if (stopped) return Promise.resolve([])
     let budget = keepaliveBytes
     const ids = new Set([...timers.keys(), ...running.keys(), ...stuck.keys(), ...storing.keys(), ...(refused ? refusals.keys() : [])])
     const out: Promise<unknown>[] = []
@@ -694,7 +696,7 @@ export function createSaver({
       wrote.delete(id)
       left.forget(id)
     }
-    const replay = (id: string, input: SaveInput) => sending.push(queue(id, () => finish(id, input, null, send(id, input))).then(() => left.done(input.requestId)).catch(() => null))
+    const replay = (id: string, input: SaveInput) => sending.push(queue(id, async () => (stopped ? null : finish(id, input, null, send(id, input)))).then(answer => answer && left.done(input.requestId)).catch(() => null))
     const kept = Object.entries(left.all())
     for (const [slot, entry] of kept.filter(([slot]) => slot.includes(ASIDE))) {
       const id = slot.split(ASIDE)[0]!

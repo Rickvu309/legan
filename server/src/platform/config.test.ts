@@ -93,7 +93,7 @@ test('jobs follow the one rule unless ROUTER says off, and a misspelt value is r
   assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
-test('AI sources with a key stay off until OWN_SOURCES says on, and a misspelt value is refused', () => {
+test('AI addresses with a key stay off until OWN_SOURCES says on, and a misspelt value is refused', () => {
   assert.deepEqual([loadConfig(base).ownSources, loadConfig({ ...base, OWN_SOURCES: 'on' }).ownSources], [false, true])
   assert.throws(() => loadConfig({ ...base, OWN_SOURCES: 'yes' }), /OWN_SOURCES/)
 })
@@ -114,6 +114,12 @@ test('the workspaces that may build, those that may try Windows and those that m
       assert.throws(() => loadConfig({ ...base, [name]: wrong }), (error: Error) => error.message.includes(`${name}: must be workspace ids`) && !error.message.includes(wrong))
     }
   }
+})
+
+test('bots connected earlier are left alone unless TELEGRAM_BUTTONS is on', () => {
+  assert.equal(loadConfig(base).channels.telegramButtons, false)
+  assert.equal(loadConfig({ ...base, TELEGRAM_BUTTONS: 'on' }).channels.telegramButtons, true)
+  assert.throws(() => loadConfig({ ...base, TELEGRAM_BUTTONS: 'yes' }), /TELEGRAM_BUTTONS/)
 })
 
 test('the conversation is off unless BOT_THREAD says so, its list holds workspace ids, and a wrong entry stops the server without showing it', () => {

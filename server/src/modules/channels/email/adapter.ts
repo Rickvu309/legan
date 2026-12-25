@@ -5,7 +5,7 @@ import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
 import { replySubject, stripQuoted, titleFrom } from '../text.ts'
-import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
+import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress } from './email.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
@@ -15,7 +15,7 @@ export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by em
 
 export type EmailAddress = { to: string | null; subject: string | null; lastMessageId: string | null; references: string[] }
 
-type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files'] }
+type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string> }
 
 const MAX_ATTACHMENTS = 20
 const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
@@ -52,12 +52,25 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
       return rowCount > 0 || quotesLegan(text, c.taskEmailDomain)
     }
 
+    const isConnected = async (accountId: AccountId, address: string): Promise<boolean> =>
+      (await db.query('select 1 from channels_email_senders where account_id = $1 and address = $2 and verified_at is not null', [accountId, address])).rowCount > 0
+
     return {
       confirmsEveryMessage: false,
       chats: false,
       repliesByMessage: true,
       chatAddress: async () => null,
       typing: async () => {},
+      showChoice: async () => {},
+
+      async noticeAddress(accountId) {
+        const own = normalizeAddress((await lookup.account(accountId))?.email ?? '')
+        const { rows } = await db.query<{ address: string }>(
+          'select address from channels_email_senders where account_id = $1 and verified_at is not null order by (address = $2) is true desc, created_at, address limit 1',
+          [accountId, own],
+        )
+        return rows[0] ? { to: rows[0].address, subject: null, lastMessageId: null, references: [] } : null
+      },
       repeats: 'always',
       followsItem: columns => columns.emailTo !== null,
 
@@ -145,6 +158,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       async send(key, thread, outgoing) {
         const to = thread.address.to
+        const { notice } = outgoing
         if (!c.taskEmailFrom || !to) {
           log.warn('channels.email_reply_unconfigured', { workItemId: thread.workItemId })
           return 'skipped'
@@ -152,16 +166,21 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, MAIL_RAW_BUDGET, false)
         const first: EmailOut = {
           to,
-          subject: replySubject(thread.address.subject),
-          text: outgoing.text + kit.tooLarge(left),
+          subject: notice?.subject ?? replySubject(thread.address.subject),
+          text: outgoing.text + kit.tooLarge(left) + (notice ? `\n\n${notice.stop.label}: ${notice.stop.url}` : ''),
           messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
           inReplyTo: thread.address.lastMessageId,
           references: [...thread.address.references].slice(-MAX_REFERENCES),
           replyTo: await kit.replyAddress(thread.accountId, thread.workItemId),
           files: fit,
+          ...(notice && { headers: { 'Auto-Submitted': 'auto-generated', 'List-Unsubscribe': `<${notice.stop.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
         }
         const { status, payload } = await kit.intent(key, key, thread, first)
         if (status === 'sent' || status === 'deleted') return status
+        if (notice && !(await isConnected(thread.accountId, payload.to))) {
+          log.info('channels.email_notice_address_gone', { workItemId: thread.workItemId })
+          return 'skipped'
+        }
         const attachments = []
         for (const file of payload.files) {
           const opened = await stored.open(thread.accountId, file.fileId)
@@ -174,6 +193,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           text: payload.text,
           replyTo: payload.replyTo,
           headers: {
+            ...payload.headers,
             'Message-ID': payload.messageId,
             ...(payload.inReplyTo ? { 'In-Reply-To': payload.inReplyTo } : {}),
             ...(payload.references.length ? { References: payload.references.join(' ') } : {}),

@@ -134,7 +134,7 @@ const PLACES = ['site', 'task', 'factory', 'room', 'before', 'next']
 const OTHERS = ['factory', 'room']
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, onceAsked: null, withoutSwitch: null, nextSays: null, keptGone: false, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, onceAsked: null, withoutSwitch: null, lapseAt: 0, staleAt: 0, nextSays: null, keptGone: false, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -169,7 +169,8 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     state.answers = 0
     state.next = json.value
   }
-  const isObeyed = () => state.site?.commit !== state.withoutSwitch
+  let isLapsed = false
+  const isObeyed = () => isLapsed || state.site?.commit !== state.withoutSwitch
   const role = place => {
     if (place !== 'task' && place !== 'next') return place
     if (state.switching && ++state.switching.answers > mixedAnswers) Object.assign(state, { switch: state.switching.to, switching: null })
@@ -177,6 +178,8 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     return (place === 'next') === isOn ? 'task' : 'before'
   }
   const serve = at => async (req, res) => {
+    isLapsed = at === 'task' && req.url === '/' && state.lapseAt > 0 && state.site?.commit === state.withoutSwitch && --state.lapseAt === 0
+    if (isLapsed) state.controls.push('lapse')
     const place = role(at)
     const main = () => origins[state.switch === 'on' && isObeyed() ? 'next' : 'task']
     const isMain = place === 'task'
@@ -240,6 +243,10 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') state.writes.push(`${req.method} ${path}`)
     if (path === '/version.json' && staleEvery && state.previousSite && ++state.versionAnswers % staleEvery === 0) return send(res, 200, { ...state.previousSite, history: [] })
+    if (path === '/version.json' && state.staleAt > 0 && state.previousSite && --state.staleAt === 0) {
+      state.controls.push('stale')
+      return send(res, 200, { ...state.previousSite, history: [] })
+    }
     if (path === '/version.json') return state.site ? send(res, 200, { ...state.site, files: state.siteFiles, history: state.siteHistory }) : send(res, 404, {})
     if (path.startsWith('/assets/')) {
       state.fileRequests.push(path)

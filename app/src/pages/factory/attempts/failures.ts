@@ -1,4 +1,5 @@
 import type { PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
+import { isAddress } from '../../../lib/accounts/accounts.ts'
 import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
@@ -21,6 +22,7 @@ const BUILD_ONLY: Record<string, Words> = {
   no_changes: () => ({ title: 'The agent finished without changing a file', text: 'Say in the work order what should change, then build again.' }),
   timed_out: () => ({ title: 'The build ran out of time', text: 'Split the work order into smaller ones, or build again.' }),
   patch_refused: n => ({ title: `The changes didn’t apply on ${n.computer}`, text: 'Your files there are untouched. Build again.' }),
+  change_holds_key: (n, error) => ({ title: `A change holds a key saved on ${n.accountComputer}`, text: error || 'Nothing was sent back. Say in the work order that this key must not be in any file or file name, then build again.' }),
   proxy_cut: n => ({ title: `The connection between ${n.computer} and ${n.accountComputer} broke`, text: 'Check that both are online, then build again.' }),
   proxy_version: n => ({ title: `${n.computer} and ${n.accountComputer} have different versions of Legan`, text: 'Update the older one, then build again.' }),
   proxy_busy: n => ({ title: `${n.accountComputer} is running another build with this account`, text: 'Wait for it, then build again.' }),
@@ -40,20 +42,32 @@ const atLimit = ({ window, resetsAt }: PlanLimit, error: string) => ({
   text: [resetsAt && `${Date.parse(resetsAt) > Date.now() ? 'It resets' : 'It was due to reset'} ${whenText(resetsAt, { mid: true })}.`, error].filter(Boolean).join(' ') || 'Build again once it resets.',
 })
 
+const OPEN_ADDRESS: Fix['action'] = { does: 'open_computers', label: 'Open computer', at: 'source' }
+
+function atAddress({ reason, limit, target: { accountLabel: name, accountMachineName: computer } }: Attempt, error: string): Pick<Failure, 'title' | 'text' | 'action'> | null {
+  if (reason === 'source_refused') return { title: `“${name}” refused its key`, text: `Change the key on ${computer}, then build again.`, action: OPEN_ADDRESS }
+  if (reason === 'source_missing') return { title: `“${name}” can’t be used on ${computer} now`, text: 'Check that it’s there and turned on, or choose another account. Then build again.', action: OPEN_ADDRESS }
+  if (reason === 'source_managed') return { title: `“${name}” can’t be used on ${computer}`, text: error || `Company settings on ${computer} decide which AI builds use there. Choose another account.` }
+  return reason === 'plan_limit' ? { ...atLimit(limit ?? {}, error), title: `“${name}” is at its limit` } : null
+}
+
 const UNKNOWN = 'The build failed'
 const LINE = 160
 
 const withoutStop = (sentence: string) => sentence.replace(/\.$/, '')
 
-export function failureOf({ state, reason, limit, error, target, repository }: Attempt): Failure | null {
+export function failureOf(attempt: Attempt): Failure | null {
+  const { state, reason, limit, error, target, repository } = attempt
   if (state !== 'failed' && state !== 'lost') return null
   const names = {
     computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), folder: repository.split('/').at(-1) || repository,
   }
-  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' ? target.accountMachine : target.machine
+  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' || reason === 'change_holds_key' ? target.accountMachine : target.machine
   const unknown = { title: UNKNOWN, text: error?.trim() || 'Legan has no reason for it. Build again.', about }
   if (state === 'lost') return { ...LOST(names, ''), about, blocks: 'machine_offline' }
   if (!reason) return unknown
+  const address = isAddress(target.account) && atAddress(attempt, error?.trim() ?? '')
+  if (address) return { ...address, about: target.accountMachine }
   if (reason === 'plan_limit') return { ...atLimit(limit ?? {}, error?.trim() ?? ''), about }
   if (reason === 'machine_revoked' && target.accountMachine !== target.machine) return { ...unknown, title: 'A computer this build used was removed from Legan' }
   if (reason === 'machine_offline') return { ...NOT_REACHED(names, ''), about, blocks: 'machine_offline' }

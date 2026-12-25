@@ -12,7 +12,7 @@ import { inputPaths, titleFrom } from './text.ts'
 export const NOTICE_TOPIC = 'channels.notice'
 const CLOSED = new Set(['done', 'canceled', 'duplicate'])
 export const REPEAT_WINDOW_MS: number = 10 * 60_000
-const LOCK_WAIT_MS = 30_000
+const LOCK_WAIT_MS = 5000
 
 const lockWaits = new WeakMap<Platform, number>()
 
@@ -22,7 +22,7 @@ export function setLockWait(platform: Platform, waitMs: number): void {
 
 export type Joined = 'reply' | 'newest'
 
-export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; quiet?: boolean; isPrivate?: boolean; came?: Array<'thread' | 'file'> }
+export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; quiet?: boolean; late?: boolean; isPrivate?: boolean; refused?: true; came?: Array<'thread' | 'file'> }
 
 type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
 
@@ -40,15 +40,15 @@ const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).d
 const fingerprintOf = (m: Message, addressed: string | null): string =>
   sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
 
-export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
+export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, records: Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead'>, work: Pick<RunsHandle, 'latestForIssue'>) {
   return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {
     if (chatId === null) return null
     for (const id of await recentThreadsInChat(db, accountId, channel, chatId)) {
       const issue = await records.issue(accountId, id)
       if (!issue) continue
       if (CLOSED.has(String(issue.status))) return { id, working: false, asked: false }
-      const latest = await work.latestForIssue(accountId, id)
-      const { rowCount } = await db.query('select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless and channel = $3 and received_at > $4 limit 1', [accountId, id, channel, new Date(clock.now().getTime() - ANSWERED_WITHIN_MS)])
+      const [latest, record] = await Promise.all([work.latestForIssue(accountId, id), records.get(accountId, 'issues', id).then(one => one?.data)])
+      const { rowCount } = await db.query("select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless and channel = $3 and (received_at > $4 or ($5 and coalesce(outcome->>'bare', 'false') <> 'true')) limit 1", [accountId, id, channel, new Date(clock.now().getTime() - ANSWERED_WITHIN_MS), Boolean(record && records.leganMayRead(record))])
       return { id, working: isWorking(latest?.state), asked: Boolean(rowCount) }
     }
     return null
@@ -142,7 +142,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1 and text_deleted_at is null', [claim.id, m.from, fingerprint])
     const { rows } = await db.query<{ work_item_id: string }>(
       `select work_item_id from channels_inbound
-       where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true'
+       where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true' and outcome->>'why' is null
          and received_at >= $6 and received_at <= $7
        order by received_at desc limit 1`,
       [claim.accountId, claim.channel, m.from, fingerprint, claim.id, new Date(claim.receivedAt.getTime() - REPEAT_WINDOW_MS), claim.receivedAt],
@@ -155,8 +155,10 @@ export function createProcessor({ platform, records, stored, work, queue, channe
 
   async function finish(claim: InboundClaim, notice: Notice, notes: string[]): Promise<void> {
     await db.tx(async tx => {
-      await tx.query("update channels_inbound set outcome = $2::jsonb || case when text_deleted_at is null then jsonb_build_object('notes', $3::jsonb) else '{}' end where id = $1", [claim.id, JSON.stringify(notice), JSON.stringify(notes)])
-      await platform.outbox.add(tx, NOTICE_TOPIC, claim.id, notice)
+      const { rows } = await tx.query<{ held: boolean | null }>("select wordless and outcome->>'quiet' = 'true' as held from channels_inbound where id = $1 for update", [claim.id])
+      const said: Notice = rows[0]?.held && !notice.bare ? { ...notice, bare: true, quiet: true } : notice
+      await tx.query("update channels_inbound set outcome = $2::jsonb || case when text_deleted_at is null then jsonb_strip_nulls(jsonb_build_object('notes', $3::jsonb, 'why', outcome->'why')) else '{}' end where id = $1", [claim.id, JSON.stringify(said), JSON.stringify(notes)])
+      await platform.outbox.add(tx, NOTICE_TOPIC, claim.id, said)
     })
     if (!(await queue.finishInbound(claim, notice.workItemId))) log.warn('channels.claim_lost', { inboundId: claim.id })
   }
@@ -209,8 +211,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     if (repeat) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const { itemId, joined, instead, created, bare, quiet } = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, () => place(claim, m, continued, attached))
-    const { run, busy, blockedBy, isPrivate } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, ...(bare && { bare, quiet, came: cameAs(m) }), ...(isPrivate && { isPrivate }) }
+    const { run, busy, blockedBy, isPrivate, refused, alone } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id)
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: quiet || alone === true }), ...(isPrivate && { isPrivate }), ...(refused !== undefined && { refused: true }) }
     await finish(claim, notice, notes)
     log.info('channels.processed', { inboundId: claim.id, workItemId: itemId, created, busy, runId: run?.id ?? null, accountId: claim.accountId })
   }

@@ -115,12 +115,14 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   return { source: known, label, machine: chosen.machine, lender: null, because, waits: null, ...why }
 }
 
+export const usualFor = <T extends { agent: AgentId }>(agent: AgentId | undefined, ...ways: (T | null | undefined)[]): T | null => ways.find(one => one?.agent === agent) ?? null
+
 function picked({ earlier, setting }: RuleAsk, pick: SourcePick, { places }: RuleFacts): { source: string | null; agent: AgentId | null } {
   if (pick.source) {
     const place = places.find(p => holds(p, pick.source ?? ''))
     return { source: place?.source ?? null, agent: place?.agent ?? null }
   }
-  const usual = [earlier, setting].find(one => one?.agent === pick.agent)?.source ?? null
+  const usual = usualFor<Earlier | SourceSetting>(pick.agent, earlier, setting)?.source ?? null
   const place = places.find(p => usual !== null && holds(p, usual) && (!pick.machine || p.machine === pick.machine))
   return { source: place?.source ?? (pick.machine ? null : usual), agent: pick.agent ?? null }
 }
@@ -147,7 +149,7 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
     const lent = !there && source !== null && !chosen?.custom && !isHubKey(source) && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
     if (!there && !lent) return { refused: 'machine_unknown', waits: null }
     bound = { agent, source, only: pick.machine ?? null, prefer: earlier?.machine ?? null, repository, lent }
-    model = pick.model ?? chosen?.custom?.model ?? null
+    model = chosen?.custom && !pick.source ? chosen.custom.model : pick.model ?? chosen?.custom?.model ?? null
     reason = 'picked'
   } else if (earlier && !(claudeOnly && earlier.agent !== 'claude')) {
     const only = ask.machine ?? null
@@ -159,6 +161,8 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
     model = setting.model ?? facts.places.find(p => holds(p, setting.source ?? ''))?.custom?.model ?? null
     reason = bound.source === null ? 'default_agent' : 'your_setting'
   }
+  const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
+  if (address) model = address.custom?.model ?? null
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
   if (claudeOnly && bound.agent !== 'claude') return { refused: 'needs_claude', waits: null }
   const placed = placeFor(bound, facts)

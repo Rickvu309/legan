@@ -57,11 +57,11 @@ export async function backendSaves({ io, root, siteUrl }) {
   return ok
 }
 
-export const smokeCommand = ({ siteUrl, apps, backend }) => `node ci/smoke.mjs ${siteUrl}${apps.map(app => ` --app ${app.key}=${[app.address, ...app.old].join(',')}`).join('')} --backend ${backend} --version <backend commit> --site-version <site commit>`
+export const smokeCommand = ({ siteUrl, apps, backend }) => `node ci/smoke.mjs ${siteUrl}${apps.map(app => ` --app ${app.key}=${[app.address, ...app.old].join(',')}`).join('')}${apps[0]?.next ? ` --next ${apps[0].next}` : ''} --backend ${backend} --version <backend commit> --site-version <site commit>`
 
 export async function smokeLive({ io, root, siteUrl, backend, fallback, move = null, needAt = null }) {
   const live = await readLive(siteUrl)
-  const { known, problem, apps } = liveAddresses(root, live)
+  const { known, problem, apps } = liveAddresses(root, { ...live, deployed: fallback })
   if (!known) io.out(unknownLine(problem))
   const results = await smoke({ site: siteUrl, apps, move, needAt, backend, version: live.backend.commit ?? fallback, siteVersion: live.site.commit ?? fallback })
   for (const r of results.filter(r => !r.ok)) io.out(`fail    smoke ${r.name}: ${r.detail}`)

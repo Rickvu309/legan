@@ -53,7 +53,7 @@ test('an erase does not wait for a computer that never answers, and its late rep
   assert.deepEqual(await left(), {})
 })
 
-const TABLES = ['bot_entries', 'bot_notice_people', 'bot_notice_signals', 'bot_notice_told', 'bot_notice_waits', 'bot_people', 'bot_turns'] as const
+const TABLES = ['bot_entries', 'bot_notice_people', 'bot_notice_signals', 'bot_notice_stops', 'bot_notice_told', 'bot_notice_waits', 'bot_people', 'bot_turns'] as const
 
 async function withEveryRow(t: TestContext) {
   const s = await erasing(t)
@@ -61,6 +61,7 @@ async function withEveryRow(t: TestContext) {
   await db.query('insert into bot_notice_people (account_id, look_at) values ($1, $2) on conflict do nothing', [s.c.accountId, clock.now()])
   await db.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [s.c.accountId])
   await db.query("insert into bot_notice_signals (run_id, account_id, look_at) values ('run_signalled', $1, $2)", [s.c.accountId, clock.now()])
+  await db.query("insert into bot_notice_stops (token_hash, account_id, channel, created_at) values ('own', $1, 'email', $2)", [s.c.accountId, clock.now()])
   await db.query("insert into bot_notice_told (account_id, fact, entry_id, kind, at) select account_id, 'run:one', id, 'failed', at from bot_entries where account_id = $1 limit 1", [s.c.accountId])
   await db.query("insert into bot_notice_waits (entry_id, account_id, need_id, until) select id, account_id, 'run:one', 'evening' from bot_entries where account_id = $1 limit 1", [s.c.accountId])
   const rows = async (of: string = s.c.accountId) => Object.fromEntries(await Promise.all(TABLES.map(async table => [table, (await db.query(`select 1 from ${table} where account_id = $1`, [of])).rowCount] as const)))
@@ -106,4 +107,16 @@ test('a timed look that finds no account deletes, writes and sends nothing, and 
   const { bot_entries: entries = 0, bot_notice_waits: waits } = await rows()
   assert.ok(entries >= (before['bot_entries'] ?? 0))
   assert.equal(waits, 0, 'the daily message handled what waited')
+})
+
+test('an erase takes the unsubscribe links of its account and nobody else’s, and nothing else removes one', async t => {
+  const { c, erase, left } = await erasing(t)
+  const links = async () => (await c.platform.db.query<{ token_hash: string }>('select token_hash from bot_notice_stops order by token_hash')).rows.map(row => row.token_hash)
+  for (const [hash, account] of [['own', c.accountId], ['theirs', 'acct_other']]) await c.platform.db.query("insert into bot_notice_stops (token_hash, account_id, channel, created_at) values ($1, $2, 'email', $3)", [hash, account, c.platform.clock.now()])
+  c.at(400 * 24 * 60 * 60_000)
+  await c.handle.lookAtNotices()
+  assert.deepEqual(await links(), ['own', 'theirs'])
+  await erase(0)
+  assert.deepEqual(await links(), ['theirs'])
+  assert.deepEqual(await left(), {})
 })

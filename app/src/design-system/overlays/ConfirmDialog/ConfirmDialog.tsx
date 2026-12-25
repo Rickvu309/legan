@@ -16,6 +16,7 @@ export interface ConfirmDialogProps {
   confirm?: ReactNode
   cancel?: ReactNode
   danger?: boolean
+  afterFailure?: { retry: ReactNode; anyway: ReactNode }
   onConfirm?: () => void | PromiseLike<unknown>
   onClose?: (confirmed: boolean) => void
   width?: number | string
@@ -24,7 +25,7 @@ export interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({
-  title, body, children, confirm = 'Confirm', cancel = 'Cancel', danger = false, onConfirm, onClose, width = 440, top, className = '',
+  title, body, children, confirm = 'Confirm', cancel = 'Cancel', danger = false, afterFailure, onConfirm, onClose, width = 440, top, className = '',
 }: ConfirmDialogProps) {
   const bodyId = useId()
   const confirmRef = useRef<HTMLButtonElement>(null)
@@ -33,6 +34,7 @@ export function ConfirmDialog({
   const mounted = useRef(true)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
   const showPending = useDelayedPending(pending)
   useEffect(() => () => { mounted.current = false }, [])
   useEffect(() => {
@@ -45,6 +47,7 @@ export function ConfirmDialog({
     busy.current = false
     if (!mounted.current) return
     setPending(false)
+    setFailed(true)
     setError(reason instanceof Error && reason.message ? reason.message : FALLBACK_ERROR)
   }
 
@@ -86,8 +89,9 @@ export function ConfirmDialog({
       initialFocus={danger ? cancelRef : confirmRef} onKeyDown={keydown}
       footer={<>
         <Button ref={cancelRef} kind="ghost" disabled={pending} onClick={dismiss}>{cancel}</Button>
+        {failed && afterFailure && <Button disabled={pending} onClick={() => onClose?.(true)}>{afterFailure.anyway}</Button>}
         <Button ref={confirmRef} kind={danger ? 'danger' : 'primary'} loading={pending && showPending} disabled={pending}
-          aria-busy={pending || undefined} onClick={run}>{confirm}</Button>
+          aria-busy={pending || undefined} onClick={run}>{failed && afterFailure ? afterFailure.retry : confirm}</Button>
       </>}>
       {(content != null || error) && (
         <div id={bodyId} className="dialog-body confirm-dialog-body">

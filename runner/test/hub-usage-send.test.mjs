@@ -218,3 +218,13 @@ test('what the hub’s own store counted goes out, and so does a day that a new 
   assert.equal(ctx.calls[1].ledger, ctx.calls[0].ledger)
   assert.deepEqual(ctx.lines, [])
 })
+
+test('a name that holds a stored value does not go out', async t => {
+  const ctx = setup(t)
+  const stored = 'QZ'.repeat(12)
+  ctx.home.writeConfig({ ...ctx.home.readConfig(), token: stored })
+  const callers = Array.from({ length: stored.length + 1 }, (_, at) => ({ id: `s${at}`, name: `${'x'.repeat(99 - at)} ${stored} and more`, hash: 'e'.repeat(64), device: { id: 'n5', user: '7' } }))
+  ctx.store.saveCallers([...callers, { id: 'c1', name: 'Mini', hash: 'a'.repeat(64), device: { id: 'n1', user: '7' } }])
+  ctx.totals.days = { [daysAgo(0)]: [total(), ...callers.map(({ id }) => total({ caller: id }))] }
+  assert.deepEqual((await ctx.once()).map(({ names }) => names), [{ c1: 'Mini', a1: 'Work key' }])
+})

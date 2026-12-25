@@ -244,10 +244,8 @@ export type AgentWork = {
 export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle): AgentWork {
   const { db, clock, log } = platform
 
-  const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> => {
-    const issue = id ? (await records.get(accountId, 'issues', id))?.data : null
-    return issue && !records.leganMayRead(issue) ? null : id
-  }
+  const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> =>
+    id && (await records.closedIssues(accountId, [id], { onlyKnown: true })).has(id) ? null : id
 
   const ask: AgentWork['ask'] = async (accountId, documentId, input) => {
     const doc = await store.read(accountId, documentId)
@@ -461,6 +459,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
     const written = read.ok ? (chosen ? await titleBesideTemplate(records, accountId, chosen.template, read.content) : read.title) : ''
     const checks = await checksOf(accountId, run)
+    const given = await runs.givenTo(accountId, run.id)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
@@ -478,7 +477,12 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const title = written || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
-        const place = { issue: issue?.id ?? null, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
+        const about = issue?.id ?? (run.issueId && (await records.closedIssues(accountId, [run.issueId], { tx })).has(run.issueId) ? run.issueId : null)
+        const { rows: handed } = await tx.query<{ id: string }>('select document_id as id from documents_runs where account_id = $1 and session_id = $2', [accountId, run.sessionId])
+        const madeFrom = [...given, ...handed.map(({ id }) => id)]
+        const closed = [...(await records.closedIssues(accountId, given, { onlyKnown: true, tx })), ...[...(await records.closedDocuments(accountId, madeFrom, { tx })).values()].flat()]
+        const copiedFor = [...new Set(closed)].filter(id => id !== about)
+        const place = { issue: about, ...(copiedFor.length && { copiedFor }), project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
           ? { kind: 'deck' as const, title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
@@ -517,7 +521,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       : own ? { holder: 'issue', doc: own } : latest ? { holder: 'session', doc: latest } : null
     if (run.documentId && !chosen) return null
     if (!chosen) return { holder: null, doc: null, issue }
-    const others = listed.filter(d => d.id !== chosen.doc.id)
+    const beside = listed.filter(d => d.id !== chosen.doc.id)
+    const closed = await records.closedDocuments(accountId, beside.map(d => d.id))
+    const others = beside.filter(d => !closed.has(d.id))
     const wanted = otherKind(chosen.doc.kind)
     return { ...chosen, issue, others, creates: others.some(d => d.kind === wanted) ? null : wanted }
   }

@@ -1,27 +1,30 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
-import { hubTargetFor, targetFor, workTargets } from './availability.ts'
+import { checksBlock, hubTargetFor, targetFor, workTargets } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { isBehind, LATEST_RUNNER_VERSION, TRIES_CHECKS_FROM } from './install.ts'
+import { createLeft } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
+import { modelName } from './model-name.ts'
+import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { pollBody, text } from './poll.ts'
 import { accountsKey } from './sources.ts'
 import { createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
-export { HUB_JOBS_FROM, isHubKey, LATEST_RUNNER_VERSION }
+export { isHubKey, LATEST_RUNNER_VERSION, modelName }
 
 export type RunSpec = {
   id: RunId
@@ -68,6 +71,8 @@ export type MachinesHandle = {
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
+  checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string }): Promise<WorkBlock | null>
+  triesChecks(version: string | null): boolean
   onChange(handler: ChangeHandler): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
@@ -135,7 +140,7 @@ export const machines: Module<MachinesHandle> = {
     const permits = createGrants(context, signIns.now)
     const hubs = createHubs(context)
     const hubPlaces = createHubPlaces(hubs.open)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, ownSources.part, permits.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, createNetworks(context)]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -274,6 +279,9 @@ export const machines: Module<MachinesHandle> = {
         async stop(accountId) {
           for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
         },
+        rows: {
+          machines_networks: 'machine_id in (select id from machines_computers where account_id = (select id from erasing))',
+        },
         keeps: { machines_pair_failures: 'network addresses that gave a wrong code, without an account, deleted after ten minutes' },
       },
       requireMachine,
@@ -307,6 +315,11 @@ export const machines: Module<MachinesHandle> = {
         const now = await records.get(accountId, 'agentAccounts', ask.account, { tx })
         return targetFor(ask, computers, now ? accountOf(now) : null)
       },
+      async checksBlock(tx, accountId, { machine, repository }) {
+        const [computer] = await store.hold(tx, accountId, [machine])
+        return checksBlock(computer ?? null, repository)
+      },
+      triesChecks: version => version !== null && !isBehind(version, TRIES_CHECKS_FROM),
       onChange: changed => void changeHandlers.push(changed),
       workSwitch(read) {
         switchedOff = read
@@ -327,7 +340,7 @@ export const machines: Module<MachinesHandle> = {
           const repository = c.req.query('repository')?.slice(0, 200) || null
           const [computers, connected] = await Promise.all([store.list(accountId), records.list(accountId, 'agentAccounts')])
           const hubsOfMine = (await hubPlaces.places(platform.db, accountId, computers)).filter(({ owner }) => owner === accountId)
-          return c.json(workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository, hubsOfMine) satisfies WorkTargets)
+          return c.json(await ownSources.targets(platform.db, accountId, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository, hubsOfMine)) satisfies WorkTargets)
         })
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)

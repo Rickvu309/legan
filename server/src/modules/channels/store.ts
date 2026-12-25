@@ -13,7 +13,7 @@ export type HeldReason =
   | 'not_private'
   | 'link_code_invalid'
 
-export type IgnoredReason = 'automatic' | 'sender_verified' | 'linked' | 'unsupported' | 'empty' | 'armed'
+export type IgnoredReason = 'automatic' | 'sender_verified' | 'linked' | 'unsupported' | 'empty' | 'armed' | 'answers_notice'
 
 export type Decision = {
   status: 'accepted' | 'held' | 'ignored' | 'processed'
@@ -49,7 +49,7 @@ export type Stored = { id: InboundId; stored: boolean; status: InboundStatus; re
 export type Kept = { id: InboundId; accountId: AccountId | null; channel: string; status: string; reason: string | null; album: string | null; itemId: string | null; at: Date }
 
 const SAID = new Set(['accepted', 'processed', 'failed'])
-const SAID_TO_LEGAN = new Set(['armed', 'unsupported'])
+const SAID_TO_LEGAN = new Set(['armed', 'unsupported', 'answers_notice'])
 
 export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, heard: Heard & { origin: Origin }): Promise<void> {
   if (!row.accountId || !(SAID.has(row.status) || (row.reason && SAID_TO_LEGAN.has(row.reason)))) return

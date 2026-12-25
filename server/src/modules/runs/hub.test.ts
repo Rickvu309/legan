@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
-import { HUB_JOBS_FROM, LATEST_RUNNER_VERSION } from '../machines/index.ts'
+import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
@@ -249,23 +249,6 @@ for (const router of [true, false]) {
     assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[second.id, 'Desktop']])
   })
 
-  test(`${name}: while no runner that is out can use a hub, joining one changes no text`, async () => {
-    const old = { version: LATEST_RUNNER_VERSION }
-    const texts = async (joined: boolean) => {
-      const s = await hubBench({ router })
-      if (joined) await s.join()
-      for (const on of [s.desktop, s.laptop]) await s.beat(on, old)
-      const said = []
-      for (const input of [DOCUMENT, named(s)]) {
-        const run = await s.start(input).catch((error: Error) => error.message)
-        assert.deepEqual(await s.beat(s.laptop, old), [])
-        said.push(typeof run === 'string' ? run : [run.queuedCause, run.queuedReason, ...await s.why(run.id)])
-      }
-      return said
-    }
-    assert.deepEqual(await texts(true), await texts(false))
-  })
-
   test(`${name}: when hubs are closed for the workspace, a job that never arrived goes back in line and starts once they are open`, async () => {
     const s = await hubBench({ router })
     await s.join()
@@ -466,6 +449,37 @@ test('work sent to a hub waits when the join is stopped or hubs are closed for t
   assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
 })
 
+for (const how of ['a pick', 'an earlier run that was sent to it', 'a saved setting'] as const) test(`with ROUTER=off, work that ${how} sends to a hub goes through it or waits for it, never to the computer’s own sign-in`, async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  const send = (more: Partial<StartInput> = {}) => s.start({ sessionId: 'ses-hub', agent: 'claude', machineId: s.laptop.machineId, ...more })
+  if (how === 'an earlier run that was sent to it') {
+    await send({ pick: { source: s.HUB } })
+    const [given] = await s.beat(s.laptop)
+    await s.finish(s.laptop, given!.id, given!.leaseToken)
+  }
+  if (how === 'a saved setting') await s.set({ routes: { chat: { agent: 'claude', source: s.HUB, model: null } } })
+  s.platform.config.router = false
+  await s.turn(false)
+  const run = await send(how === 'a pick' ? { pick: { source: s.HUB } } : {})
+  assert.deepEqual([run.choice?.source, run.queuedCause, run.queuedReason], [s.HUB, 'hub_off', OFF])
+  assert.deepEqual(await s.beat(s.laptop), [])
+  await s.turn(true)
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
+})
+
+test('with ROUTER=off a conversation that took a hub by itself goes back to the sign-in once there is one', async () => {
+  const s = await hubBench({ router: false })
+  await s.join()
+  const run = await s.start({ sessionId: 'ses-hub' })
+  const [given] = await s.beat(s.laptop)
+  assert.deepEqual([given?.id, given?.hub?.name], [run.id, 'Desktop'])
+  await s.finish(s.laptop, given!.id, given!.leaseToken)
+  await s.side(s.laptop, SIGNED_IN)
+  const next = await s.start({ sessionId: 'ses-hub', agent: 'claude' })
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub]), [[next.id, undefined]])
+})
+
 test('a job through the hub goes on when the computer’s own account signs out or changes', async () => {
   const s = await hubBench({ laptop: SIGNED_IN })
   await s.join()
@@ -474,6 +488,15 @@ test('a job through the hub goes on when the computer’s own account signs out 
   await s.side(s.laptop, { accounts: [account('claude', OTHER, { fingerprint: 'b'.repeat(64) })], agents: AGENTS })
   await s.platform.outbox.drain()
   assert.deepEqual([(await s.run(own.id)).state, (await s.run(through.id)).state], ['failed', 'running'])
+})
+
+test('a signed-out computer whose Claude Code is too old for a build still gets a chat through the hub', async () => {
+  const s = await hubBench({ laptop: { ...SIGNED_OUT, agents: SIGNED_OUT.agents.map(agent => ({ ...agent, version: '2.1.340' })) } })
+  await s.join()
+  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  assert.equal('block' in answer && answer.block.reason, 'agent_outdated')
+  const chat = await s.start({ pick: { source: s.HUB } })
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[chat.id, 'Desktop']])
 })
 
 test('a job sent to a hub goes to any computer that joined it', async () => {

@@ -62,7 +62,7 @@ test('connecting checks the token with getMe, points its webhook at a private ad
   const set = s.telegramCalls[1]?.body ?? {}
   assert.match(String(set['url']), new RegExp(`^${TEST_SITE_ORIGIN.replaceAll('.', '\\.')}/api/channels/telegram/hook/[A-Za-z0-9_-]{32}$`))
   assert.match(String(set['secret_token']), /^[A-Za-z0-9_-]{43}$/)
-  assert.deepEqual(set['allowed_updates'], ['message'])
+  assert.deepEqual(set['allowed_updates'], ['message', 'callback_query'])
   assert.equal(bot.username, BOT_NAME)
   assert.equal(bot.linked, null)
   assert.match(bot.startUrl ?? '', new RegExp(`^https://t\\.me/${BOT_NAME}\\?start=[A-Za-z0-9_-]{22}$`))

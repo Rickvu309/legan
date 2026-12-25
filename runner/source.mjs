@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { BlockList, isIP, isIPv4 } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +9,7 @@ const SHORTEST_KEY = 8
 const REFUSALS = new Set([401, 403])
 const KEY = /^[\x21\x23-\x5b\x5d-\x7e]+$/
 export const OUTRANKS_A_KEY = [
-  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_PROFILE', 'ANTHROPIC_UNIX_SOCKET', 'CLAUDE_CODE_OAUTH_TOKEN',
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_PROFILE', 'ANTHROPIC_UNIX_SOCKET', 'CLAUDE_CODE_HOST_AUTH_ENV_VAR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST', 'CLAUDE_CODE_REMOTE',
   'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_GATEWAY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX',
 ]
 export const NAMES_OF_A_SOURCE = ['ANTHROPIC_BASE_URL', ...OUTRANKS_A_KEY]
@@ -31,12 +32,13 @@ function nearby(host) {
 
 export function checkedSource({ address, key } = {}) {
   const url = typeof address === 'string' && URL.canParse(address) ? new URL(address) : null
-  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) throw refused('This AI source has no address that Legan can use, so nothing was started.')
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) throw refused('That isn’t an address that Legan can use, so nothing was started.')
   const here = loopback(url.hostname)
-  if (url.protocol === 'http:' && !here && !nearby(url.hostname)) throw refused('This AI source has an http address on the internet, which would send the key and the work unencrypted. Use its https address. Nothing was started.')
+  if (url.protocol === 'http:' && !here && !nearby(url.hostname)) throw refused('This AI address starts with http and is on the internet, which would send the key and the work unencrypted. Use its https address. Nothing was started.')
   const own = key || (here ? LOCAL_KEY : null)
-  if (typeof own !== 'string') throw refused('This AI source has an address but no key, so nothing was started.')
-  if (!KEY.test(own) || (!here && own.length < SHORTEST_KEY)) throw refused('The key of this AI source is not one that Legan can use, so nothing was started.')
+  if (typeof own !== 'string') throw refused('This AI address has no key, so nothing was started.')
+  if (key && own.length < SHORTEST_KEY) throw refused(`A key needs at least ${SHORTEST_KEY} characters, or Legan can’t keep it out of what it shows. Add the address again with a longer key${here ? ', or leave the key empty if the address needs none' : ''}. Nothing was started.`)
+  if (!KEY.test(own)) throw refused('The key of this AI address is not one that Legan can use, so nothing was started.')
   return { address: url.href.replace(/\/$/, ''), key: own }
 }
 
@@ -57,6 +59,14 @@ function dropped(folder) {
   }
 }
 
+export function managedCodex({ folder = '/etc/codex', own = process.env.CODEX_HOME || join(homedir(), '.codex') } = {}) {
+  const found = [
+    join(folder, 'managed_config.toml'), join(folder, 'requirements.toml'), join(own, 'managed_config.toml'),
+    ...(process.platform === 'darwin' ? ['/Library/Managed Preferences/com.openai.codex.plist'] : []),
+  ]
+  return found.find(path => existsSync(path) && statSync(path).size > 0) ?? null
+}
+
 function emptySettings(path) {
   try {
     return Object.keys(JSON.parse(readFileSync(path, 'utf8')) ?? {}).length === 0
@@ -67,34 +77,72 @@ function emptySettings(path) {
 
 const shellPath = path => `'${path.replaceAll("'", `'\\''`)}'`
 
-export function openSource(source, { sources, managed = managedSettings() }) {
-  if (process.platform === 'win32') throw refused('Legan uses an AI source with a key on Linux and macOS.', 'source_unsupported')
+const MANAGED = { claude: managedSettings, codex: managedCodex }
+export const PROGRAMS = { claude: 'Claude Code', codex: 'Codex' }
+export const managedFor = agent => MANAGED[agent]()
+const CODEX_REFUSAL = /^(?:Reconnecting\.\.\. \d+\/\d+ \()?unexpected status (\d{3})\b/
+
+function statusOf(event) {
+  if (event?.type === 'system' && event.subtype === 'api_retry') return event.error_status
+  const [, status] = event?.type === 'error' && typeof event.message === 'string' ? CODEX_REFUSAL.exec(event.message) ?? [] : []
+  return Number(status)
+}
+
+export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [] }) {
+  if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
   const { address, key } = checkedSource(source)
-  if (managed) throw refused(`Your company’s Claude Code settings on this computer decide which AI it uses (${managed}), so Legan sends no work to another source here.`, 'source_managed')
+  if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${managed}), so Legan sends no work to another source here.`, 'source_managed')
   mkdirSync(sources, { recursive: true, mode: 0o700 })
   const folder = mkdtempSync(join(sources, 'run-'))
   const [keyFile, settingsFile] = ['key', 'settings.json'].map(name => join(folder, name))
   writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
+  const past = pastProxies(address, loads)
   let refusal = false
   return {
     secrets: secretsOf({ key }),
     refused: () => refusal,
     refuses(line) {
-      if (!line.includes('"api_retry"')) return false
+      if (!line.includes(agent === 'codex' ? 'unexpected status' : '"api_retry"')) return false
       let event
       try { event = JSON.parse(line) } catch { return false }
-      if (event.type !== 'system' || event.subtype !== 'api_retry' || !REFUSALS.has(event.error_status)) return false
+      if (!REFUSALS.has(statusOf(event))) return false
       return refusal = true
     },
     usedBy(pid) { try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
     settings(own) {
-      const env = { ...own.env, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
-      writeFileSync(settingsFile, JSON.stringify({ ...own, apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
+      const env = { ...own.env, ...past, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
+      writeFileSync(settingsFile, JSON.stringify({ ...own, customHeadersHelper: '', apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
-    env: own => Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name))),
+    codex() {
+      const name = `legan_${randomBytes(6).toString('hex')}`
+      const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
+      return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
+    },
+    env: own => ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...past }),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
+}
+
+export const settingsOfPerson = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json')
+
+function envIn(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')).env ?? {}
+  } catch {
+    return {}
+  }
+}
+
+function pastProxies(address, files) {
+  const host = new URL(address).hostname
+  if (!loopback(host)) return {}
+  const set = Object.assign({}, process.env, ...files.map(envIn))
+  const except = list => {
+    const own = String(list ?? '').trim()
+    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), host, host.replace(/^\[|\]$/g, '')])].join(',')
+  }
+  return { NO_PROXY: except(set.NO_PROXY ?? set.no_proxy), no_proxy: except(set.no_proxy ?? set.NO_PROXY) }
 }
 
 export async function forgetSources(sources, endAgent) {
