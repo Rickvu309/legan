@@ -76,3 +76,16 @@ test('one line gives the reason itself, never that a failed build failed', () =>
   assert.equal(reasonOf(attempt('failed', null)), '')
   assert.equal(reasonOf(attempt('done', null)), '')
 })
+
+test('a build through an address never speaks of a plan or a sign-in', () => {
+  const through = (reason: string, error: string | null = null) => {
+    const { target: used, ...rest } = attempt('failed', reason, error)
+    return failureOf({ ...rest, target: { ...used, account: 'asrc_one', accountLabel: 'Team gateway', accountMachine: 'm1', accountMachineName: 'Studio Mac' } })!
+  }
+  const refused = through('source_refused', 'The AI source refused its key.')
+  assert.deepEqual([refused.title, refused.text, refused.action?.at, refused.about], ['“Team gateway” refused its key', 'Change the key on Studio Mac, then build again.', 'source', 'm1'])
+  assert.equal(through('source_missing').title, '“Team gateway” can’t be used on Studio Mac now')
+  assert.equal(through('source_managed', 'Company settings decide.').text, 'Company settings decide.')
+  assert.deepEqual([through('plan_limit', 'Too many requests.').title, through('plan_limit', 'Too many requests.').text], ['“Team gateway” is at its limit', 'Too many requests.'])
+  assert.deepEqual([through('agent_failed', 'Could not connect.').title, through('agent_failed', 'Could not connect.').text], ['The build failed', 'Could not connect.'])
+})

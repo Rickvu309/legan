@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer, MachineRepository, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, MachineRepository, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, DesignSystemProvider, OverlayHost } from '../../../design-system/index.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { BuildWith, TargetNote } from './BuildWith.tsx'
@@ -29,9 +29,12 @@ const HERE = account('a-studio', 'studio')
 const THERE = account('a-desk', 'desk')
 const CODEX = account('a-codex', 'desk', { agent: 'codex', plan: 'Plus', state: 'expired' })
 
+const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'studio', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
+
 type Scene = {
   computers: Computer[]
   accounts: AgentAccount[]
+  addresses?: AiSource[]
   order: WorkOrder
   warning?: string
   fail?: boolean
@@ -72,7 +75,7 @@ function Stage({ scene: next }: { scene: Scene }) {
     }
     scene.fail = next.fail ?? false
     reset()
-    update({ computers: next.computers, agentAccounts: next.accounts, workOrders: [next.order, ...(next.last ? [{ ...order(next.last), id: 'order-0', key: 'WO-0' }] : [])] })
+    update({ computers: next.computers, agentAccounts: next.accounts, aiSources: next.addresses ?? [], workOrders: [next.order, ...(next.last ? [{ ...order(next.last), id: 'order-0', key: 'WO-0' }] : [])] })
     setReady(true)
     return () => { standIn.answer = before; reset() }
   }, [next])
@@ -247,5 +250,34 @@ export const Worst: Story = {
     await userEvent.click(await c.findByRole('button', { name: /Computer/ }))
     await userEvent.type(await screen.findByPlaceholderText('Find computer…'), 'Minh')
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth)
+  },
+}
+
+const SIGNED_OUT = account('a-studio', 'studio', { state: 'signed_out' })
+
+export const AddressBuilds: Story = {
+  args: { scene: { computers: [STUDIO], accounts: [SIGNED_OUT], addresses: [GATEWAY], order: order({ machine: 'studio', account: 'a-studio', model: 'opus' }) } },
+  name: 'An address with a key can build on a computer that is signed out',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Build' })).toBeDisabled()
+    await userEvent.click(await c.findByRole('button', { name: /^Account/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Claude Code, Team gateway.*Charged per use/ }))
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(getState().workOrders![0]!.target).toEqual({ machine: 'studio', account: 'asrc_gateway', model: null })
+    await expect(c.getByText('Claude Code, Team gateway')).toBeVisible()
+    await expect(c.getByText('big-model')).toBeVisible()
+  },
+}
+
+export const AddressRemoved: Story = {
+  args: { scene: { computers: [STUDIO], accounts: [HERE], order: order({ machine: 'studio', account: 'asrc_gateway', model: null }) } },
+  name: 'An address that was removed says so and asks for another account',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('The AI address you chose is no longer on your computers.')).toBeVisible()
+    await expect(c.getByText('Removed address')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
   },
 }

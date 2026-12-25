@@ -219,6 +219,7 @@ export type LocalAgentCheck = {
   state: string
   model?: string | null
   models?: string[]
+  only?: string | null
 }
 
 export type ThisComputer = {

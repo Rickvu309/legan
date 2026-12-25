@@ -1,4 +1,5 @@
-import type { AgentAccount, Computer, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { getState } from '../../../lib/store.ts'
 import { fleet } from '../kit/fleet.ts'
 
 const FINE: WorkAvailability = { block: null, warning: null }
@@ -20,8 +21,12 @@ function accountIs(account: AgentAccount, home: Computer): WorkAvailability {
   return there.block || !reason ? there : no(reason, 'account')
 }
 
+const addressesAt = (addresses: readonly AiSource[], machine: string | null) =>
+  Object.fromEntries(addresses.map(({ id, machine: home, state }) => [id, state === 'ready' && (machine === null || machine === home) ? FINE : no(state === 'key_refused' ? 'source_refused' : 'source_missing', 'account')]))
+
 async function answer(repository: string | null): Promise<WorkTargets> {
   const { computers, accounts: agentAccounts } = fleet()
+  const addresses = getState().aiSources ?? []
   const homes = agentAccounts.flatMap(account => {
     const home = computers.find(c => c.id === account.machine)
     return home ? [{ account, home }] : []
@@ -34,13 +39,13 @@ async function answer(repository: string | null): Promise<WorkTargets> {
       return {
         id: computer.id,
         ...(missing ? no('repo_missing', 'computer') : here),
-        accounts: Object.fromEntries(homes.map(({ account, home }) => {
+        accounts: { ...Object.fromEntries(homes.map(({ account, home }) => {
           const alone = accountIs(account, home)
           return [account.id, !alone.block && home.id !== computer.id && !home.proxy ? no('proxy_off', 'account') : alone]
-        })),
+        })), ...addressesAt(addresses, computer.id) },
       }
     }),
-    accounts: Object.fromEntries(homes.map(({ account, home }) => [account.id, accountIs(account, home)])),
+    accounts: { ...Object.fromEntries(homes.map(({ account, home }) => [account.id, accountIs(account, home)])), ...addressesAt(addresses, null) },
   }
 }
 
