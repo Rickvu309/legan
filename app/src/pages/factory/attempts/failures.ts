@@ -81,6 +81,7 @@ export function failureOf(attempt: Attempt): Failure | null {
   if (reason === 'machine_offline') return { ...NOT_REACHED(names, ''), about, blocks: 'machine_offline' }
   if (reason === 'repo_unsupported') return { title: `${names.folder} on ${names.computer} isn’t a repository Legan can build`, text: error?.trim() || 'Choose another repository, then build again.', about }
   if (Object.hasOwn(BUILD_ONLY, reason)) return { ...BUILD_ONLY[reason]!(names, error?.trim() ?? ''), about }
+  if (reason === 'sandbox_unavailable' && target.accountMachine !== target.machine) return { ...unknown, title: `${names.accountComputer} didn’t start the agent`, about: target.accountMachine }
   if (reason === 'sandbox_unavailable' && target.agent !== 'codex') return unknown
   const { reason: blocks, says, fix } = explainBlock({ reason: reason as WorkBlock['reason'], about: 'computer', text: '' }, names)
   return says ? { title: withoutStop(says), text: fix.text || error?.trim() || 'Build again.', ...(fix.command && { command: fix.command }), ...(fix.action && { action: fix.action }), about, blocks } : unknown

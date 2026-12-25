@@ -18,7 +18,7 @@ import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailsca
 import { hiddenText, lineHider } from '../proxy-hide.mjs'
 import { redact } from '../redact.mjs'
 import { createStreamParser } from '../stream-json.mjs'
-import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow } from './fake-agents.mjs'
+import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow, lentCodex as lentCheck } from './fake-agents.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
 import { freePort } from './hub-provider.mjs'
 
@@ -196,8 +196,7 @@ test('the account computer learns what is left of its plan from a build that bor
 
 const CODEX = `const fs = require('node:fs')
 const args = process.argv.slice(2)
-if (args.includes('sandbox')) { if (args.at(-1).includes('.legan-check-')) console.log('shown'); else process.exitCode = 1; return }
-if (args[0] === 'app-server') {
+${lentCheck()}if (args[0] === 'app-server') {
   const at = Math.floor(Date.UTC(2030, 0, 1) / 1000)
   return require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method } = JSON.parse(line)
@@ -215,11 +214,15 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   process.exitCode = 1
 })`
 
+function personOf(t, HOME, CODEX_HOME) {
+  const before = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME }
+  Object.assign(process.env, { HOME, CODEX_HOME })
+  t.after(() => { for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value })
+}
+
 async function lentCodex(t) {
-  const { CODEX_HOME } = process.env
   const ctx = await setup(t, { legan: { redeem: { agent: 'codex', proof: PROOF } } })
-  process.env.CODEX_HOME = ctx.dir
-  t.after(() => { if (CODEX_HOME === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = CODEX_HOME })
+  personOf(t, ctx.dir, ctx.dir)
   ctx.commands.codex = fakeAgent(ctx.dir, 'codex', CODEX)
   return { ...ctx, build: prompt => ctx.run(prompt, { agent: 'codex', model: null }) }
 }
@@ -460,12 +463,11 @@ test('Codex runs nothing when its profile can’t be shown to hold', POSIX, asyn
   const ran = join(dir, 'ran')
   const leaky = fakeAgent(dir, 'codex', `const fs = require('node:fs')
 if (process.argv[2] === 'sandbox') { process.stdout.write(fs.readFileSync(process.argv.at(-1))); process.exit(0) }
+${lentCheck()}
 fs.writeFileSync(${JSON.stringify(ran)}, '')`)
   const own = join(dir, 'codex-home')
   mkdirSync(own)
-  const before = process.env.CODEX_HOME
-  process.env.CODEX_HOME = own
-  t.after(() => { if (before === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = before })
+  personOf(t, dir, own)
   const { run } = await setup(t, { host: { commands: { claude: 'no', codex: leaky } }, legan: { redeem: { agent: 'codex', proof: PROOF } } })
   await assert.rejects(run('Build'), refused('sandbox_unavailable', /Codex can’t keep a run inside/))
   writeFileSync(join(own, 'AGENTS.md'), 'Mine only.\n')

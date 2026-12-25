@@ -1,0 +1,150 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import test from 'node:test'
+import { legan } from '../home.mjs'
+import { keepsToTheRequest } from '../lent-check.mjs'
+import { lentArgs, startAgent } from '../proxy-agent.mjs'
+import { personalSkills, skillsLeadOut, withoutSkills } from '../skills.mjs'
+import { fakeAgent, lentCodex } from './fake-agents.mjs'
+import { withEnv } from './harness.mjs'
+
+const POSIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
+const REAL = { skip: !process.env.LEGAN_CODEX && 'It needs a real Codex, named in LEGAN_CODEX' }
+
+function computer(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-lent-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const [home, codexHome, work] = ['home', 'home/.codex', 'work'].map(name => join(dir, name))
+  for (const folder of [codexHome, work]) mkdirSync(folder, { recursive: true })
+  withEnv(t, { HOME: home, CODEX_HOME: codexHome })
+  const put = (path, text) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text) }
+  const link = (from, to) => { mkdirSync(dirname(join(dir, from)), { recursive: true }); symlinkSync(join(dir, to), join(dir, from)) }
+  const skill = (folder, name, text = 'Text', front = `---\nname: ${name}\ndescription: d\n---`) => put(join(folder, 'SKILL.md'), `${front}\n${text}\n`)
+  return { dir, home, codexHome, work, put, link, skill }
+}
+
+test('every personal skill file is on the list, once and by its real path', POSIX, async t => {
+  const { dir, work, put, link, skill } = computer(t)
+  const outside = ['home/.codex/skills/a', 'home/.agents/skills/group/deep/b', 'away/linked', 'away/pack/skills/c', '.agents/skills/above', '.codex/skills/above']
+  for (const folder of outside) skill(folder, 'x')
+  link('home/.codex/skills/linked', 'away/linked')
+  link('home/.agents/skills/linked-too', 'away/linked')
+  link('home/.agents/skills/pack', 'away/pack')
+  link('home/.agents/skills/round', 'home/.agents/skills')
+  link('home/.agents/skills/gone', 'nowhere')
+  put('away/one-file.md', 'Text')
+  link('home/.agents/skills/file/Skill.md', 'away/one-file.md')
+  skill('home/.codex/skills/.system/comes-with-codex', 'x')
+  const copy = join(work, 'in/copy')
+  mkdirSync(copy, { recursive: true })
+  skill('work/in/copy/.agents/skills/own', 'x')
+  assert.deepEqual(await personalSkills(copy), [...outside.map(folder => join(folder, 'SKILL.md')), 'away/one-file.md', 'home/.agents/skills/file/Skill.md'].map(path => join(dir, path)).toSorted())
+  assert.equal(withoutSkills(['/a "b"/SKILL.md']), 'skills.config=[{path="/a \\"b\\"/SKILL.md",enabled=false}]')
+  await assert.rejects(personalSkills(copy, { most: 3 }), /too many folders/)
+})
+
+test('a sent copy is one whose skill folders stay inside it', POSIX, async t => {
+  const { dir, work, skill, link } = computer(t)
+  const at = (path, to) => { mkdirSync(dirname(join(work, path)), { recursive: true }); symlinkSync(to, join(work, path)); return join(work, path) }
+  skill('elsewhere/d', 'x')
+  skill('work-beside/e', 'x')
+  assert.equal(await skillsLeadOut(work), false)
+  skill('work/.agents/skills/own', 'x')
+  skill('work/tools/skills/kept', 'x')
+  link('home/.agents/skills/away', 'elsewhere/d')
+  at('.agents/skills/kept', '../../tools/skills/kept')
+  at('.agents/skills/later', '../../tools/none/../../../..')
+  at('.agents/skills/again', '..')
+  at('.agents/skills/.hidden', '/')
+  at('docs/away', '/')
+  at('.codex', './tools')
+  assert.equal(await skillsLeadOut(work), false)
+  const outside = {
+    '.agents/skills/d': join(dir, 'elsewhere/d'), '.agents/skills/e': '../../../work-beside/e', '.agents/skills/gone': '/no/such/folder', '.agents/skills/gone-too': '../../../none',
+    '.agents/skills/back': '../../../work/tools', '.agents/skills/group/deep/f': '../../../../../elsewhere', '.agents/skills/own/SKILL-2.md': join(dir, 'elsewhere/d/SKILL.md'),
+    'tools/skills/kept/g': '/', '.agents/skills/round': 'round',
+  }
+  for (const [path, to] of Object.entries(outside)) {
+    const made = at(path, to)
+    assert.equal(await skillsLeadOut(work), true, path)
+    rmSync(made)
+  }
+  at('step', '..')
+  const made = at('.agents/skills/steps', '../../step/elsewhere')
+  assert.equal(await skillsLeadOut(work), true)
+  rmSync(made)
+  for (const path of ['.codex', '.agents/skills', '.agents']) {
+    rmSync(join(work, path), { recursive: true })
+    const whole = at(path, join(dir, 'elsewhere'))
+    assert.equal(await skillsLeadOut(work), true, path)
+    rmSync(whole)
+  }
+  assert.equal(await skillsLeadOut(work), false)
+})
+
+test('a build on another account keeps to its limits', POSIX, async t => {
+  const { dir, work, put, link, skill } = computer(t)
+  const ran = join(dir, 'ran')
+  const program = options => fakeAgent(dir, 'codex-program', `${lentCodex(options)}
+require('node:fs').writeFileSync(${JSON.stringify(ran)}, JSON.stringify({ args: process.argv.slice(2), prompt: require('node:fs').readFileSync(0, 'utf8') }))`)
+  const start = async (codex, more) => {
+    rmSync(ran, { force: true })
+    const { exited } = await startAgent({ agent: 'codex', model: null, prompt: Buffer.from('Use $invoices, it costs $5'), work, home: legan(join(dir, 'legan')), commands: { codex }, stallMs: 1000, graceMs: 200, onKept() {}, ...more })
+    await exited
+    return JSON.parse(readFileSync(ran, 'utf8'))
+  }
+  const refused = (codex, why, more) => assert.rejects(start(codex, more), error => {
+    assert.equal(error.reason, 'sandbox_unavailable')
+    assert.match(error.message, why)
+    assert.ok(!error.message.includes(dir) && !error.message.includes('invoices'))
+    assert.equal(existsSync(ran), false)
+    return true
+  })
+  skill('home/.codex/skills/a', 'invoices')
+  const { args, prompt } = await start(program())
+  assert.equal(prompt, 'Use $invoices, it costs $5')
+  for (const setting of [withoutSkills([join(dir, 'home/.codex/skills/a/SKILL.md')]), 'agents.enabled=false', 'features.multi_agent=false']) assert.equal(args[args.indexOf(setting) - 1], '-c', setting)
+  for (const options of [{ deaf: true }, { helpers: true }, { status: 1 }, { mute: true }]) await refused(program(options), /doesn’t keep to the limits of a lent build.*Update Codex on that computer/)
+  await refused(fakeAgent(dir, 'codex-silent', `if (process.argv[2] === 'sandbox') { if (!process.argv.at(-1).includes('.legan-check-')) process.exit(1); process.stdout.write('shown') }`), /doesn’t keep to the limits of a lent build/)
+
+  link('home/.agents/skills/itself', 'home/.agents/skills/itself')
+  await refused(program(), /can’t be read in full, so nothing was run there\. Make them readable/)
+  rmSync(join(dir, 'home/.agents/skills/itself'))
+  if (process.getuid() !== 0) {
+    put('home/.agents/skills/shut/a', '')
+    chmodSync(join(dir, 'home/.agents/skills/shut'), 0)
+    await refused(program(), /can’t be read in full/)
+    chmodSync(join(dir, 'home/.agents/skills/shut'), 0o700)
+  }
+  const asked = join(dir, 'asked')
+  await refused(program({ asked }), /took too long to answer the check before a build.*Build again/, { answerMs: 500 })
+  rmSync(asked, { force: true })
+  const stop = new AbortController()
+  const stopped = assert.rejects(start(program({ asked }), { signal: stop.signal }), error => error === stop.signal.reason)
+  while (!existsSync(asked)) await new Promise(ok => { setTimeout(ok, 20) })
+  const since = Date.now()
+  stop.abort(new Error('stopped'))
+  await stopped
+  assert.ok(Date.now() - since < 10_000)
+  assert.equal(existsSync(ran), false)
+
+  for (const to of [join(dir, 'home'), '/no/such/folder']) {
+    mkdirSync(join(work, '.agents/skills'), { recursive: true })
+    symlinkSync(to, join(work, '.agents/skills/away'))
+    await refused(program(), /^A link in the skill folders of this repository .* leads out of the repository.*Take the link out/)
+    rmSync(join(work, '.agents'), { recursive: true })
+  }
+  const long = 'x'.repeat(200)
+  for (let n = 0; n < 600; n++) skill(`home/.agents/skills/${long}${n}`, 'x')
+  await refused(program(), /too many personal Codex skills to switch them off/)
+})
+
+test('a real Codex keeps to the request', REAL, async t => {
+  const { dir } = computer(t)
+  const check = change => keepsToTheRequest(process.env.LEGAN_CODEX, args => change(lentArgs({ agent: 'codex', model: null, ...args })), { home: legan(join(dir, 'legan')) })
+  assert.equal(await check(args => args), true)
+  assert.equal(await check(args => args.map(arg => arg.replace(/^skills\.config=/, 'skills.renamed='))), false)
+})
