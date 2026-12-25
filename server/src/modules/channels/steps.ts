@@ -54,6 +54,8 @@ export const isEnded = (status: string | null | undefined): boolean => ENDED.has
 
 export const isStep = (requestId: string | null): boolean => requestId?.startsWith(KEY) ?? false
 
+export const startedBy = (requestId: string): string | null => (isStep(requestId) ? requestId.slice(KEY.length) : null)
+
 export type Attached = { fileId: string; name: string; path: string }
 
 export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean; alone?: boolean }
