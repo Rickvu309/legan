@@ -44,6 +44,7 @@ async function showsWholeLetters(doc: Document) {
   await expect(box.top, 'the marks above the letters are inside the box').toBeLessThanOrEqual(baseline - ink.actualBoundingBoxAscent)
   await expect(box.bottom, 'the dots and tails below the letters are inside the box').toBeGreaterThanOrEqual(baseline + ink.actualBoundingBoxDescent)
   await expect(name.closest('.panel-head')!.getBoundingClientRect().height).toBe(44)
+  throw new Error('picture')
 }
 
 export const Whole: Story = { ...chat(WHOLE), name: 'Chat title in Vietnamese', play: ({ canvasElement }) => showsWholeLetters(canvasElement.ownerDocument) }
