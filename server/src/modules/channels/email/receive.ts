@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type InboundId, type Platform, type Tx } from '../../../platform/index.ts'
+import { HttpError, whole, type AccountId, type InboundId, type Platform, type Tx } from '../../../platform/index.ts'
 import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
@@ -18,7 +18,7 @@ const held = (reason: Decision['reason'], accountId: AccountId | null = null): D
 
 function headerMessageId(fields: readonly HeaderField[]): string | null {
   const value = fields.find(field => field.name === 'message-id')?.value ?? ''
-  return /<[^<>\s]{1,500}>/.exec(value)?.[0] ?? null
+  return /<[^<>\s]{1,500}>/.exec(whole(value))?.[0] ?? null
 }
 
 type Effect = (tx: Tx, inboundId: InboundId) => Promise<void>

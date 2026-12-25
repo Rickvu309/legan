@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { whole } from '../../../platform/index.ts'
 
 export const MAX_UPDATE_BYTES: number = 256 * 1024
 export const LINK_CODE_PATTERN: RegExp = /^[A-Za-z0-9_-]{22}$/
@@ -42,7 +43,8 @@ export type TelegramMessage = z.infer<typeof message> & { raw: Raw }
 export type TelegramPress = z.infer<typeof press>
 export type TelegramUpdate = { update_id: number; message?: TelegramMessage; press?: TelegramPress }
 
-export function parseUpdate(value: unknown): TelegramUpdate | null {
+export function parseUpdate(received: unknown): TelegramUpdate | null {
+  const value = whole(received)
   const parsed = update.safeParse(value)
   if (!parsed.success) return null
   const { update_id, message: read, callback_query: pressed } = parsed.data

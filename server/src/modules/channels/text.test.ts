@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { titleFrom } from './text.ts'
+import { inputPaths, titleFrom } from './text.ts'
 
 const FALLBACK = 'Request from Telegram'
 const title = (text: string) => titleFrom(null, text, FALLBACK)
@@ -29,4 +29,10 @@ test('a long first sentence is cut at a word with an ellipsis, never mid-word, o
 test('an email keeps its subject, and an empty message gets the fallback', () => {
   assert.equal(titleFrom('Re: Fwd: Hợp đồng thuê nhà', 'Xem giúp mình. Cảm ơn.', FALLBACK), 'Hợp đồng thuê nhà')
   assert.equal(title('   '), FALLBACK)
+})
+
+test('a title and a file name are cut between whole characters', () => {
+  assert.equal(titleFrom(`x${'😀'.repeat(100)}`, '', 'f'), `x${'😀'.repeat(39)}…`)
+  assert.equal(titleFrom('😀'.repeat(100), '', 'f'), `${'😀'.repeat(39)}…`)
+  assert.deepEqual(inputPaths([`x${'😀'.repeat(100)}.csv`]), [`inputs/x${'😀'.repeat(59)}`])
 })

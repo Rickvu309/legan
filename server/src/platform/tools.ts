@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { HttpError } from './http.ts'
+import { whole } from './whole.ts'
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
@@ -46,7 +47,7 @@ export async function answerTools(body: string, tools: readonly Tool[]): Promise
   const wanted = tools.find(one => one.name === params['name'])
   if (!wanted) return said('There is no such tool.', true)
   try {
-    return said(await wanted.use(params['arguments'] ?? {}), false)
+    return said(await wanted.use(whole(params['arguments'] ?? {})), false)
   } catch (error) {
     return said(readable(error), true)
   }

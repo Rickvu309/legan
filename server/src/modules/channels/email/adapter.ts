@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream'
-import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
+import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
@@ -100,7 +100,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         if (parsed?.attachments.length) {
           const bytes = await kit.bytesOf(await openRawEmail(platform, id, claim.accountId, claim.id))
           const { files, total } = await readFiles(bytes)
-          for (const [index, { filename, body }] of files.entries()) attachments.push({ name: filename || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}` })
+          for (const [index, { filename, body }] of files.entries()) attachments.push({ name: whole(filename ?? '') || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}` })
           if (total > files.length) notes.push(`Only the first ${files.length} attachments were kept.`)
         }
         return {
