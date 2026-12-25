@@ -29,9 +29,15 @@ export async function readSnapshot(db: Db, accountId: AccountId): Promise<Snapsh
       'select collection, id, data, rev from workspace_records where account_id = $1 and not deleted order by collection, id',
       [accountId],
     )
+    const numbers = await tx.query<{ key: string; last: string }>(
+      `select substring(id from '^(.+)-[0-9]+$') as key, max(substring(id from '-([0-9]+)$')::bigint) as last
+       from workspace_records where account_id = $1 and collection = $2 and id ~ '^.+-[0-9]{1,15}$' group by 1`,
+      [accountId, ISSUES_COLLECTION],
+    )
     return {
       seq: Number(latest.rows[0]?.seq ?? 0),
       records: rows.map(row => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false })),
+      numbers: Object.fromEntries(numbers.rows.map(row => [row.key, Number(row.last)])),
     }
   })
 }
