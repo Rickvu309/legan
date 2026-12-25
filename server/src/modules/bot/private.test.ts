@@ -5,7 +5,7 @@ import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { hiddenAmong } from './hidden.ts'
 import { nowText, readNeeds } from './needs.ts'
 import { createReader } from './reading.ts'
-import { idsIn } from './words.ts'
+import { CANT_SEND, idsIn, QUESTION_DROPPED } from './words.ts'
 
 async function bench(t: TestContext) {
   const c = await chat(t, { ownRuns: true })
@@ -522,7 +522,7 @@ for (const closes of [false, true]) test(`an answer that began in one version an
   await c.db.query("update bot_turns set given = '{OPEN-1,SHUT-1}' where state = 'running'")
   if (closes) await c.put('issues', 'SHUT-1', { project: null }, 'patch')
   await turn.reply('It is about May.')
-  assert.deepEqual(sent, closes ? [] : ['It is about May.'])
+  assert.deepEqual(sent, [closes ? CANT_SEND : 'It is about May.'])
   assert.doesNotMatch((await c.turn('And now?')).run.prompt, /It is about May/)
 })
 
@@ -646,18 +646,18 @@ test('an answer goes with what a comment by Legan was made from', async t => {
   assert.doesNotMatch((await c.turn('And now?')).run.prompt, /of nine/)
 })
 
-test('an answer with more behind it than a list holds follows the rule for its account when it is sent', async t => {
+for (const had of [false, true]) test(`an answer with more behind it than a list holds ${had ? 'goes out in the fixed words where an issue was private once' : 'goes out as usual where no issue was ever private'}`, async t => {
   const c = await bench(t)
   const sent: string[] = []
   c.handle.connect({ speak: async said => void sent.push(said.text) })
-  for (const [most, words] of [[10_000, 'whole'], [10_001, 'cut'], [10_000, 'whole again'], [10_001, 'cut again']] as const) {
-    if (words === 'whole again') await c.item('SHUT-1', 'Pay review', SHARED)
+  if (had) await c.item('SHUT-1', 'Pay review', SHARED)
+  for (const [most, words] of [[10_000, 'whole'], [10_001, 'cut']] as const) {
     const turn = await c.turn('What is new?')
     await c.db.query("update bot_turns set behind = array(select 'OLD-' || n from generate_series(1, $1::int) n) where state = 'running'", [most])
     await turn.reply(`All of it, ${words}.`)
   }
-  assert.deepEqual(sent, ['All of it, whole.', 'All of it, cut.', 'All of it, whole again.'])
-  assert.ok((await c.history()).some(entry => entry.text === 'All of it, cut again.'), 'it stays in Legan')
+  assert.deepEqual(sent, ['All of it, whole.', had ? CANT_SEND : 'All of it, cut.'])
+  assert.equal((await c.history()).find(entry => entry.text === 'All of it, cut.')?.heldBack, had ? 'not_readable' : null)
 })
 
 test('work in “Now” goes by what it was given, before the question and after the answer', async t => {
@@ -715,7 +715,7 @@ for (const asks of ['in its own words', 'before it adds to an issue'] as const) 
   const question = (await c.history()).findLast(entry => entry.kind === 'question')
   assert.ok(question?.expiresAt)
   const isOpen = question.answer === null && new Date(question.expiresAt) > c.platform.clock.now()
-  assert.deepEqual([sent.length, isOpen, question.heldBack], closes ? [0, false, 'not_readable'] : [1, true, null])
+  assert.deepEqual([sent.length, sent[0] === QUESTION_DROPPED, isOpen, question.heldBack], closes ? [1, true, false, 'not_readable'] : [1, false, true, null])
   const { rows } = await c.db.query<{ state: string }>('select state from bot_steps')
   assert.deepEqual(rows.map(({ state }) => state), asks === 'in its own words' ? [] : [closes ? 'dropped' : 'asked'])
 })
@@ -736,7 +736,7 @@ test('an answer that could not be sent yet stays in Legan when what stands behin
   refuses = false
   c.at(10 * 60_000)
   await c.platform.outbox.drain()
-  assert.deepEqual([sent, (await c.history()).findLast(entry => entry.author === 'legan')], [[], { ...(await c.history()).findLast(entry => entry.text === 'It is nine.'), heldBack: 'not_readable' }])
+  assert.deepEqual([sent, (await c.history()).findLast(entry => entry.author === 'legan')], [[CANT_SEND], { ...(await c.history()).findLast(entry => entry.text === 'It is nine.'), heldBack: 'not_readable' }])
 })
 
 test('what /stop says is not taken as Legan’s own words when it quotes a message', async t => {
@@ -778,7 +778,7 @@ for (const closes of ['no', 'before /stop', 'before it is sent'] as const) test(
   refuses = false
   c.at(10 * 60_000)
   await c.platform.outbox.drain()
-  assert.deepEqual(sent, { no: ['Your waiting messages won’t start:\n• “Plan it”'], 'before /stop': ['Your waiting messages won’t start:\n• 1 more in Legan'], 'before it is sent': [] }[closes])
+  assert.deepEqual(sent, { no: ['Your waiting messages won’t start:\n• “Plan it”'], 'before /stop': ['Your waiting messages won’t start:\n• 1 more in Legan'], 'before it is sent': [CANT_SEND] }[closes])
   assert.deepEqual((await c.db.query<{ state: string }>('select state from bot_steps')).rows, [{ state: 'dropped' }])
 })
 
@@ -801,11 +801,11 @@ test('what /now says stays in Legan when it could not be sent yet and an issue i
   refuses = false
   c.at(10 * 60_000)
   await c.platform.outbox.drain()
-  assert.deepEqual([sent, (await c.history()).at(-1)?.heldBack], [[], 'not_readable'])
+  assert.deepEqual([sent, (await c.history()).at(-1)?.heldBack], [[CANT_SEND], 'not_readable'])
 })
 
-test('an answer and a question are not sent for the first time either once what stands behind them can’t be read any more', async t => {
-  for (const words of ['It is nine.', 'It is nine.\nLEGAN_ASKS: Shall I raise SHUT-1?']) {
+test('an answer and a question go out in the fixed words, also the first time, once what stands behind them can’t be read any more', async t => {
+  for (const [words, fixed] of [['It is nine.', CANT_SEND], ['It is nine.\nLEGAN_ASKS: Shall I raise SHUT-1?', QUESTION_DROPPED]] as const) {
     const c = await bench(t)
     await c.item('SHUT-1', 'Pay review', SHARED)
     const sent: string[] = []
@@ -816,9 +816,34 @@ test('an answer and a question are not sent for the first time either once what 
     await c.put('issues', 'SHUT-1', { project: null }, 'patch')
     await c.platform.outbox.drain()
     const said = (await c.history()).findLast(entry => entry.author === 'legan')
-    assert.deepEqual([sent, said?.heldBack], [[], 'not_readable'])
+    assert.deepEqual([sent, said?.heldBack], [[fixed], 'not_readable'])
     assert.match(said?.text ?? '', /nine|raise/)
   }
+})
+
+test('a question that was dropped is closed also when the server stops right after it said so', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  const sent: string[] = []
+  const { tx } = c.platform.db
+  c.handle.connect({ speak: async said => {
+    sent.push(said.text)
+    await c.handle.sent(c.db, c.accountId, said.key, 'telegram:1:1:1')
+    c.platform.db.tx = async () => {
+      throw new Error('Stopped')
+    }
+  } })
+  const turn = await c.turn('What does it say?')
+  await turn.use('read_work', { id: 'SHUT-1' })
+  assert.equal(await c.report(turn.run, [{ type: 'started' }, { type: 'done', text: 'LEGAN_ASKS: Shall I raise it?', files: [] }]), 200)
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  await c.platform.outbox.drain()
+  c.platform.db.tx = tx
+  c.at(10 * 60_000)
+  await c.platform.outbox.drain()
+  const question = (await c.history()).findLast(entry => entry.kind === 'question')
+  assert.deepEqual([sent, question?.heldBack], [[QUESTION_DROPPED], 'not_readable'])
+  assert.ok(new Date(question?.expiresAt ?? '2100-01-01') <= c.platform.clock.now())
 })
 
 for (const then of ['stays open', 'is closed', 'gives its number to another one']) test(`the message of an answered question about an issue that ${then} keeps the rule of that issue`, async t => {
