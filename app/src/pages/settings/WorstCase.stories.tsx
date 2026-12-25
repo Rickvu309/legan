@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AiSource, Computer } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AiSource, Computer } from '../../../../shared/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
@@ -21,10 +21,17 @@ const signIn = (machine: string): AgentAccount => ({
   id: `${machine}-claude`, machine, agent: 'claude', method: 'claude.ai', plan: 'max', label: 't•••@k•••.com', person: 'p1', source: 'claude/mark/one', state: 'ready', connectedAt: ago(9000), checkedAt: ago(0), expiresAt: null,
 })
 const ADDRESS: AiSource = { id: 'asrc_drafts', machine: FIRST.id, agent: 'claude', name: 'Bản nháp tiếng Việt', kind: 'local', host: '127.0.0.1:8080', model: null, source: 'asrc_drafts', state: 'ready' }
+const runOn = (machine: string, id: string, more: Partial<AgentRun> = {}): AgentRun => ({
+  id, session: `ses-${id}`, requestId: null, issue: null, document: null, state: 'done', agent: 'claude', model: null, requestedModel: null, machine, requestedMachine: null, queuedReason: null, queuedCause: null,
+  stopRequested: false, interrupted: false, lostWhile: null, sources: [], agentSessionId: null, question: null, text: null, error: null, reason: null, files: [], costUsd: null, durationMs: null, agentDurationMs: null, events: 0,
+  createdAt: ago(5), claimedAt: ago(5), lostAt: null, endedAt: ago(4), saving: false, notKept: false, ...more,
+})
+const TWINS: Computer[] = [{ ...FIRST, name: 'MacBook Pro' }, { ...SECOND, name: 'MacBook Pro' }]
+const ITS_PAGE = `/router/computer/${FIRST.id}`
 
-type Shown = { computers: Computer[]; accounts?: AgentAccount[]; addresses?: AiSource[]; pairingCode?: ReturnType<typeof api>['machines']['pairingCode'] }
-const shows = ({ computers, accounts = [], addresses = [], pairingCode }: Shown) => page('/router', {
-  setup: () => update(s => ({ computers, agentAccounts: accounts, aiSources: addresses, agentRuns: [], hubs: [], computer: { ...s.computer, machine: computers[0]!.id, routes: {} } })),
+type Shown = { computers: Computer[]; accounts?: AgentAccount[]; addresses?: AiSource[]; runs?: AgentRun[]; pairingCode?: ReturnType<typeof api>['machines']['pairingCode'] }
+const shows = ({ computers, accounts = [], addresses = [], runs = [], pairingCode }: Shown, path = '/router') => page(path, {
+  setup: () => update(s => ({ computers, agentAccounts: accounts, aiSources: addresses, agentRuns: runs, hubs: [], computer: { ...s.computer, machine: computers[0]!.id, routes: {} } })),
   beforeEach: () => {
     const { machines } = api()
     const before = machines.pairingCode
@@ -76,7 +83,7 @@ export const ComputersToDisconnectCanBeRead: Story = {
 }
 
 export const EqualNamesToldApart: Story = {
-  ...shows({ computers: [{ ...FIRST, name: 'MacBook Pro' }, { ...SECOND, name: 'MacBook Pro' }] }),
+  ...shows({ computers: TWINS }),
   name: 'Two computers with the same name are two different choices',
   play: async ({ canvasElement }) => {
     await openChoice(canvasElement, /^Default computer: /)
@@ -112,5 +119,56 @@ export const JoinedAmongMany: Story = {
       expect(row.top, 'the new computer is not above the part in view').toBeGreaterThanOrEqual(room.top)
       expect(row.bottom, 'the new computer is not below the part in view').toBeLessThanOrEqual(room.bottom)
     })
+  },
+}
+
+export const LastSeenLongAgoSaysItsYear: Story = {
+  ...shows({ computers: [{ ...FIRST, status: 'offline', lastSeenAt: ago(400 * 24 * 60), detailsOld: true }] }, ITS_PAGE),
+  name: 'A computer last seen more than a year ago says in which year',
+  play: async ({ canvasElement }) => {
+    const year = String(new Date(ago(400 * 24 * 60)).getFullYear())
+    await expect(await within(canvasElement).findByText(/Offline, last seen /), 'the line under the name').toHaveTextContent(year)
+    await expect((await region(canvasElement, 'What it can run')).getByText(/^As of /), 'the date beside the details').toHaveTextContent(year)
+  },
+}
+
+export const SandboxFixFitsItsSystem: Story = {
+  ...shows({ computers: [{ ...FIRST, os: 'Fedora Linux 43 (Workstation Edition)', commands: false }] }, ITS_PAGE),
+  name: 'A Fedora computer that can’t run commands gets no steps for Ubuntu',
+  play: async ({ canvasElement }) => {
+    await (await region(canvasElement, 'What it can run')).findByText('Can’t run commands')
+    const steps = canvasElement.querySelector('.pc-fix')!
+    await expect(steps, 'the steps name bubblewrap').toHaveTextContent(/bubblewrap/)
+    await expect(steps, 'the steps hold no command or text for another system').not.toHaveTextContent(/\bapt\b|Ubuntu/)
+  },
+}
+
+export const RunningConversationHasItsName: Story = {
+  ...shows({ computers: [FIRST], runs: [runOn(FIRST.id, 'turn', { state: 'running', endedAt: null, choice: { kind: 'thread', source: null, label: null, reason: 'default_agent', computer: 'your_default' } })] }, ITS_PAGE),
+  name: 'The conversation with Legan has its name while it runs, as in What happened',
+  play: async ({ canvasElement }) => {
+    const row = (await region(canvasElement, 'Running now')).getByText('Running with Claude Code.').closest('.setlist-row')!
+    await expect(row.querySelector('.setlist-label')).toHaveTextContent('Conversation with Legan')
+  },
+}
+
+export const RemoveSaysWhichOfTwo: Story = {
+  ...shows({ computers: TWINS }, ITS_PAGE),
+  name: 'Remove computer says which of two computers with the same name goes',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove' }))
+    const box = await screen.findByRole('alertdialog')
+    await expect(box).toHaveTextContent('MacBook Pro')
+    await expect(box, 'the question tells it from the other one').toHaveTextContent(TWINS[0]!.os)
+  },
+}
+
+export const WhatHappenedSaysWhichOfTwo: Story = {
+  ...shows({ computers: TWINS, runs: TWINS.map(({ id }) => runOn(id, `job-${id}`)) }),
+  name: 'What happened tells two computers with the same name apart',
+  play: async ({ canvasElement }) => {
+    const notes = (await region(canvasElement, 'What happened')).getAllByText(/on MacBook Pro/)
+    await expect(notes).toHaveLength(2)
+    await expect(new Set(notes.map(note => note.textContent)).size, 'jobs that read differently').toBe(2)
   },
 }
