@@ -8,7 +8,8 @@ import { HALF, PARTS, runnable } from './site-lane.mjs'
 const root = join(import.meta.dirname, '..')
 const read = path => readFileSync(join(root, path), 'utf8')
 const run = read('ci/run.mjs')
-const body = run.slice(run.indexOf('\nconst SITE = {\n'), run.indexOf('\nconst STEPS = {\n'))
+const start = run.indexOf('\nconst SITE = {\n')
+const body = run.slice(start, run.indexOf('\n}\n', start))
 
 test('the lane without --only is its parts and nothing else, so no step is lost or runs twice', () => {
   assert.deepEqual([...body.matchAll(/^ {2}(\w+):/gm)].map(([, part]) => part), PARTS)
