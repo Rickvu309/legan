@@ -8,7 +8,7 @@ import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, codexBuild, quiet } f
 import { keep, resolveCommand } from './launch.mjs'
 import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
-import { MOST_BYTES, personalSkills, skillsLeadOut, withoutSkills } from './skills.mjs'
+import { MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
 
 const PROFILE = [
   '-c', 'default_permissions="legan_proxy"',
@@ -32,7 +32,9 @@ async function claudeHolds(command, { home, signIn }) {
 }
 
 async function codexHolds(command, { home, work, model, signal, answerMs }) {
-  if (await skillsLeadOut(work)) throw unsafe('A link in the skill folders of this repository (.agents/skills or .codex/skills) leads out of the repository, so nothing was run on the computer with the account. Take the link out, or build with an account on the computer that has the code.')
+  const inCopy = await skillsInCopy(work, { signal })
+  if (inCopy === 'many') throw unsafe('The skill folders of this repository (.agents/skills or .codex/skills) hold too many folders to look through, so nothing was run on the computer with the account. Build with an account on the computer that has the code.')
+  if (inCopy !== 'inside') throw unsafe('A link in the skill folders of this repository (.agents/skills or .codex/skills) leads out of the repository, so nothing was run on the computer with the account. Take the link out, or build with an account on the computer that has the code.')
   const own = ['AGENTS.md', 'AGENTS.override.md'].map(name => join(process.env.CODEX_HOME || join(homedir(), '.codex'), name)).find(existsSync)
   if (own) throw unsafe(`The computer with the account has personal Codex instructions in ${basename(own)}, which another computer could read back. Move that file away, or use a Claude Code account.`)
   const hidden = join(home.home, 'proxy-check')

@@ -710,11 +710,13 @@ test('a runner that starts again ends the agent the last one left behind', POSIX
   mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
   writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), boot: bootOf(), child: { pid: left.pid, started: startOf(left.pid) } }))
   writeFileSync(join(home.home, 'proxy-sessions', 'odd.json'), JSON.stringify({ dir }))
+  mkdirSync(join(home.home, 'lent-check-left'))
   const next = createProxyHost({ home, scratch: tmpdir(), api: {}, signedIn: async () => [], commands: {}, address: async () => null, killGraceMs: 200 })
   await next.start()
   t.after(() => next.close())
   await eventually(() => left.signalCode !== null, 'the old agent to end')
   assert.equal(existsSync(work), false)
+  assert.equal(existsSync(join(home.home, 'lent-check-left')), false)
   assert.equal(existsSync(dir), true)
 })
 
