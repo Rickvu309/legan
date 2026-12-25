@@ -115,6 +115,15 @@ test('only the sign-in page is told that Privacy and Terms are open, and only wh
   for (const page of ['index.html', 'choose.html']) assert.equal(withLegalTag(page, html, { legal: true }), html)
 })
 
+test('Privacy names the link that tries failed work again, and what it stores, only once it opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const shownWith = mailTryAgain => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, mailTryAgain }, { draft: true })[0].html
+  for (const fact of [/scrambled mark of that link\. We delete the mark when you delete the notice/, /started it again with the link in a mail, we store the email address of your account\./]) {
+    assert.doesNotMatch(shownWith(false), fact)
+    assert.match(shownWith(true), fact)
+  }
+})
+
 test('the check build opens everything, and no Worker ships it', () => {
   assert.deepEqual(Object.keys(EVERYTHING), Object.keys(PUBLISHED))
   assert.ok(Object.values(EVERYTHING).every(open => open === true))
