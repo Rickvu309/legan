@@ -2880,3 +2880,34 @@ test('an answer of the server older than the comment the page knows is believed,
   await turn(30)
   assert.deepEqual([leganNow(server)[0], page.client.pendingCount()], [['old', 'mine'], 0])
 })
+
+for (const busy of [false, true]) test(`two people’s reactions to one issue at the same time both stay${busy ? ', beside other changes to it' : ''}`, async () => {
+  const server = seeded()
+  const pages = [await openPage(server, makeBrowser()), await openPage(server, makeBrowser())]
+  for (const page of pages) page.net.hold = true
+  for (const [i, page] of pages.entries()) {
+    if (busy) page.change('issues', 'ISS-1', i ? { status: 'done' } : { title: 'New' })
+    page.change('issues', 'ISS-1', { reactions: { up: [`p${i}`] } })
+    if (busy) page.change('issues', 'ISS-1', i ? { due: 'today' } : { labels: ['one'] })
+  }
+  await turn(3)
+  for (const page of pages) { page.net.hold = false; await turn(30) }
+  const { reactions, title, status, labels, due } = server.get('issues', 'ISS-1')!
+  assert.deepEqual([reactions, title, status, labels, due, pages.map(page => page.client.pendingCount())], [{ up: ['p0', 'p1'] }, ...(busy ? ['New', 'done', ['one'], 'today'] : ['Old title', 'backlog', undefined, undefined]), [0, 0]])
+})
+
+test('a page that closes with a reaction to an issue sends the other changes to it too, before and after', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.fates.push('cut')
+  page.change('projects', 'p-1', { name: 'New' })
+  await turn(3)
+  page.change('issues', 'ISS-1', { labels: ['one'] })
+  page.change('issues', 'ISS-1', { reactions: { up: ['me'] } })
+  page.change('issues', 'ISS-1', { reactions: { up: ['me'], heart: ['me'] } })
+  page.change('issues', 'ISS-1', { due: 'today' })
+  void page.client.closing()
+  await turn(10)
+  const { reactions, labels, due } = server.get('issues', 'ISS-1')!
+  assert.deepEqual([reactions, labels, due], [{ up: ['me'], heart: ['me'] }, ['one'], 'today'])
+})
