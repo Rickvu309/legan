@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import type { Project } from '../../../../shared/index.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
 
@@ -144,6 +145,16 @@ function fresh() {
 }
 
 const namesIn = (storage: { length: number; key(i: number): string | null }) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).sort()
+
+async function becomes(look: () => unknown, expected: unknown, { within = 10_000, stays = 200 } = {}) {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 5))
+  for (const end = Date.now() + within; Date.now() < end && !isDeepStrictEqual(look(), expected);) await pause()
+  assert.deepEqual(look(), expected)
+  for (const end = Date.now() + stays; Date.now() < end;) {
+    await pause()
+    assert.deepEqual(look(), expected, 'it was right, and then more happened')
+  }
+}
 
 test('a signed-out visitor goes to the sign-in page and the store is never filled', async () => {
   const before = fresh()
@@ -391,13 +402,12 @@ test('on a full device a draft on a deleted record makes room first, and only th
   let told = 0
   const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, onStorageFull: () => { told++ } })
   t.after(() => clientOf(started).stop())
-  const type = async (key: string, text: string) => {
+  const type = async (key: string, text: string, expected: [string[], number]) => {
     update(s => ({ composerDrafts: { ...s.composerDrafts, [key]: text } }))
-    await new Promise(resolve => setTimeout(resolve, 350))
-    return [Object.keys(mineIn(storage)).sort(), told]
+    await becomes(() => [Object.keys(mineIn(storage)).sort(), told], expected)
   }
-  assert.deepEqual(await type('reply:c', 'z'.repeat(100)), [['reply:c', 'work'], 0])
-  assert.deepEqual(await type('attempt:a:answer', 'z'.repeat(100)), [['reply:c', 'work'], 1])
+  await type('reply:c', 'z'.repeat(100), [['reply:c', 'work'], 0])
+  await type('attempt:a:answer', 'z'.repeat(100), [['reply:c', 'work'], 1])
 })
 
 function at(path: string) {
@@ -623,6 +633,17 @@ test('Log out and lose them leaves no text on the device and sends none later, a
   assert.equal(storage.getItem('legan.drafts.documents.acct_1'), null)
   assert.deepEqual(namesIn(storage), ['legan.left.acct_1'])
   assert.equal(saves.length, savesAtLeaving)
+})
+
+test('Log out and lose them before any save was sent leaves no text on the device either, and none is sent later', async t => {
+  let savesAtLeaving = -1
+  const { saves, storage } = await reloadedWithEdit(t, BASE, { status: 503, leave: () => { savesAtLeaving = saves.length } })
+  assert.match(String(storage.getItem('legan.drafts.documents.acct_1')), /typed before the reload/)
+  const done = signOut()
+  void signOut('lose')
+  assert.equal(await done, true)
+  assert.equal(savesAtLeaving, 0)
+  await becomes(() => [saves.length, namesIn(storage)], [0, ['legan.left.acct_1']], { stays: 1500 })
 })
 
 test('text in a field that is still open is kept when the page closes, not when its tab is hidden, and once', async t => {
