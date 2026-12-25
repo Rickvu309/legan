@@ -68,8 +68,8 @@ async function namesRead(menu: HTMLElement, height = 32) {
   for (const row of rowsOf(menu)) {
     const name = labelOf(row).textContent, box = row.getBoundingClientRect(), trail = row.querySelector('.trail')!
     if (name !== TOO_LONG) await expect(isWhole(row), `${name} is whole`).toBe(true)
-    await expect(labelOf(row).getBoundingClientRect().height, `${name} takes two lines at most`).toBeLessThanOrEqual(33)
-    if (name.length < 20) await expect(box.height, `${name} keeps its height`).toBe(height)
+    await expect(labelOf(row).offsetHeight, `${name} takes two lines at most`).toBeLessThanOrEqual(33)
+    if (name.length < 20) await expect(row.offsetHeight, `${name} keeps its height`).toBe(height)
     await expect(box.right, `${name} stays in the menu`).toBeLessThanOrEqual(edge.right)
     await expect(trail.scrollWidth, `what follows ${name} is whole`).toBeLessThanOrEqual(trail.clientWidth)
   }
@@ -130,10 +130,11 @@ export const CutNameOnHover: Story = {
   name: 'A name too long for two lines shows whole on hover',
   play: async ({ canvasElement }) => {
     const menu = await open(canvasElement)
-    await userEvent.hover(rowsOf(menu)[2]!)
-    await expect(await screen.findByRole('tooltip')).toHaveTextContent(TOO_LONG)
-    await userEvent.hover(rowsOf(menu)[4]!)
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    for (const next of [2, 4, 2]) {
+      await userEvent.hover(rowsOf(menu)[next]!)
+      if (next === 2) await expect(await screen.findByRole('tooltip')).toHaveTextContent(TOO_LONG)
+      else await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    }
   },
 }
 
@@ -154,7 +155,7 @@ export const LongNamesPhone: Story = {
     const card = menu.closest('.popover')!.getBoundingClientRect()
     await expect(card.left).toBeGreaterThanOrEqual(8)
     await expect(card.right).toBeLessThanOrEqual(312)
-    await namesRead(menu, rowsOf(menu)[4]!.getBoundingClientRect().height)
+    await namesRead(menu, rowsOf(menu)[4]!.offsetHeight)
     const row = rowsOf(menu)[2]!, at = row.getBoundingClientRect()
     const touch = (type: string) => row.dispatchEvent(new win.PointerEvent(type, { bubbles: true, pointerType: 'touch', isPrimary: true, clientX: at.left + 40, clientY: at.top + 10 }))
     touch('pointerdown')
