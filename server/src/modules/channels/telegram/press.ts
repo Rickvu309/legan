@@ -15,6 +15,7 @@ const isOwner = (hook: Hook, { from, message }: TelegramPress): boolean =>
 
 export async function takePress({ config, log }: Pick<Platform, 'config' | 'log'>, bots: Pick<Bots, 'own'>, conversation: Pick<BotHandle, 'press'>, hook: Hook, press: TelegramPress): Promise<void> {
   const { accountId, botId } = hook
+  const bot = await bots.own(accountId)
   async function said(): Promise<string> {
     if (!isOwner(hook, press)) return NOT_YOURS
     if (!config.channels.telegramButtons) return OFF
@@ -28,7 +29,7 @@ export async function takePress({ config, log }: Pick<Platform, 'config' | 'log'
   }
   const text = await said()
   try {
-    await (await bots.own(accountId))?.api.answerPress(press.id, text)
+    await bot?.api.answerPress(press.id, text)
   } catch (error) {
     if (!(error instanceof TelegramError)) throw error
     log.warn('channels.telegram_press_unanswered', { accountId, botId, status: error.status })
