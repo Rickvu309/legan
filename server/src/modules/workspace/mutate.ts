@@ -38,6 +38,19 @@ type Data = Record<string, unknown>
 
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const wholeText = (text: string) => text.toWellFormed().replaceAll('\0', '')
+
+const isPlain = (value: unknown): value is Data => isData(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
+
+function whole<T>(value: T): T
+function whole(value: unknown): unknown {
+  if (typeof value === 'string') return wholeText(value)
+  if (Array.isArray(value)) return value.map(inner => whole(inner))
+  return isPlain(value) ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [wholeText(key), whole(inner)])) : value
+}
+
+const withWholeText = (m: Mutation): Mutation => ({ ...m, ...(m.data && { data: whole(m.data) }), ...(m.from && { from: whole(m.from) }) })
+
 const toRecord = (collection: string, id: string, row: Row): WorkspaceRecord => ({
   collection,
   id,
@@ -154,7 +167,7 @@ function validate(m: Mutation): RefusalReason | null {
   if (m.op !== 'put' && m.op !== 'patch' && m.op !== 'delete') return 'invalid_mutation'
   if (m.baseRev !== undefined && !(Number.isSafeInteger(m.baseRev) && m.baseRev >= 0)) return 'invalid_mutation'
   if (typeof m.collection !== 'string' || !COLLECTION.test(m.collection)) return 'invalid_collection'
-  if (typeof m.id !== 'string' || !RECORD_ID.test(m.id)) return 'invalid_id'
+  if (typeof m.id !== 'string' || !RECORD_ID.test(m.id) || !m.id.isWellFormed()) return 'invalid_id'
   return null
 }
 
@@ -231,10 +244,11 @@ export async function applyBatch(
   rules: ReadonlyMap<string, Policy>,
   accountId: AccountId,
   origin: Origin,
-  mutations: readonly Mutation[],
+  sent: readonly Mutation[],
   writer: string | null,
 ): Promise<MutationResult[]> {
-  checkBatch(origin, mutations, rules, writer)
+  checkBatch(origin, sent, rules, writer)
+  const mutations = sent.map(withWholeText)
   await lockAccount(tx, accountId)
   if (mutations.length === 0) return []
 
@@ -326,8 +340,8 @@ export async function applyBatch(
       inBatch.set(m.mutationId, { kind: 'refused', outcome })
       pendingMutations.push({
         mutationId: m.mutationId,
-        collection: String(m.collection).slice(0, 64),
-        id: String(m.id).slice(0, 128),
+        collection: wholeText(String(m.collection)).slice(0, 64),
+        id: wholeText(String(m.id)).slice(0, 128),
         status: outcome.status,
         reason: outcome.status === 'refused' ? outcome.reason : null,
         seq: null,

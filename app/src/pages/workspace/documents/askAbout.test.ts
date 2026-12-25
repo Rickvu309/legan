@@ -63,3 +63,8 @@ test('a slide is labeled by its number and quotes its words', () => {
   assert.deepEqual(slideReference(slides, 's4'), { label: 'Slide 4', text: '' })
   assert.equal(slideReference(slides, 'gone'), null)
 })
+
+test('a long quote or heading is cut between characters, never inside an emoji', () => {
+  assert.equal(tidyQuote(`${'x'.repeat(1198)}🙏 and more`), `${'x'.repeat(1198)}…`)
+  assert.equal(tidyLabel(`${'x'.repeat(118)}🙏 and more`), `${'x'.repeat(118)}…`)
+})
