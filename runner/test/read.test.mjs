@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fakeAgent } from './fake-agents.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
 import { WIDE, eventually, setup } from './harness.mjs'
+import { withMarksThatFit } from '../copy.mjs'
 import { repo } from '../repos.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'Legan reads repositories on Linux and macOS' }
@@ -154,4 +155,31 @@ test('when a chat ends, the files that its draft names go back with a mark, also
   const unheard = r.ask()
   await r.backend.settled(unheard.id)
   assert.deepEqual([r.backend.events(unheard.id).at(-1).type, r.backend.events(unheard.id).at(-1).read], ['done', undefined])
+})
+
+test('the answer of a chat that names very many files arrives, with as many marks as fit', POSIX, async t => {
+  const r = await reader(t, { 'README.md': '# App\n' })
+  const names = Array.from({ length: 5000 }, (_, n) => ({ path: `src/${'tệp-'.repeat(12)}${n}.mjs`, isNew: false }))
+  for (const [prompt, type] of [['Plan it', 'done'], ['Plan it [ask]', 'question']]) {
+    const task = r.ask({ prompt, names })
+    await r.backend.settled(task.id)
+    const end = r.backend.events(task.id).at(-1)
+    assert.equal(end.type, type)
+    assert.ok(end.text.length > 5)
+    assert.ok(end.read.files.length > 1000 && end.read.files.length < names.length)
+    assert.deepEqual(end.read.files.map(file => file.path), names.slice(0, end.read.files.length).map(file => file.path))
+  }
+})
+
+test('marks go before the answer does', () => {
+  const size = event => Buffer.byteLength(JSON.stringify(event))
+  const event = { seq: 9, type: 'done', text: 'Trả lời', read: { files: Array.from({ length: 40 }, (_, n) => ({ path: `src/ă${n}.mjs`, mark: 'there' })) } }
+  assert.deepEqual(withMarksThatFit(event), event)
+  for (let limit = size({ ...event, read: { files: [] } }); limit <= size(event) + 2; limit++) {
+    const { read, ...rest } = withMarksThatFit(event, limit)
+    assert.deepEqual(rest, { seq: 9, type: 'done', text: 'Trả lời' })
+    assert.ok(size({ ...rest, ...(read && { read }) }) <= limit)
+  }
+  assert.deepEqual(withMarksThatFit(event, 10), { seq: 9, type: 'done', text: 'Trả lời' })
+  assert.deepEqual(withMarksThatFit({ type: 'started', read: { commit: 'a' } }, 10), { type: 'started', read: { commit: 'a' } })
 })

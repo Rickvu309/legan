@@ -12,6 +12,7 @@ export const COPY_LIMITS = { bytes: 200 * 1024 * 1024, files: 20_000, fetchMs: 1
 const AT_ONCE = 32 * 1024 * 1024
 const WRITERS = 16
 const LOOK_MS = 10_000
+const EVENT_BYTES = 256 * 1024
 
 export class CopyError extends Error {
   constructor(reason, message) {
@@ -135,6 +136,16 @@ export async function lookUp(repo, commit, files, { signal } = {}) {
   if (!ok) throw new Error(`Git couldn't look up the files that were named in ${repo.key}.`)
   const there = new Set(stdout.split('\0').flatMap(line => /^\d+ blob [0-9a-f]+\t([\s\S]+)$/.exec(line)?.[1] ?? []))
   return files.filter(({ path }) => typeof path === 'string').map(({ path, isNew }) => ({ path, mark: there.has(path) ? 'there' : isNew === true && mayWrite(path) ? 'new' : 'not_found' }))
+}
+
+export function withMarksThatFit(event, limit = EVENT_BYTES) {
+  if (!event.read?.files) return event
+  const { read, ...rest } = event
+  const bytes = value => Buffer.byteLength(JSON.stringify(value)) + 1
+  let room = limit - bytes({ ...rest, read: { ...read, files: [] } })
+  const over = read.files.findIndex(file => (room -= bytes(file)) < 0)
+  const files = over < 0 ? read.files : read.files.slice(0, over)
+  return files.length ? { ...rest, read: { ...read, files } } : rest
 }
 
 const NOT_HERE = {
