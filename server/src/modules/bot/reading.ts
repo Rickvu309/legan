@@ -8,7 +8,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { closedParts, hiddenAmong, type Written } from './hidden.ts'
 import { documentsOf, issueOf, LINK_FIELDS, madeAt, readableDocuments, workLine, type Links } from './links.ts'
 import { mark } from './marks.ts'
-import { endedText, HAS_ENDED, reasonOf, UNFINISHED } from './noticeWords.ts'
+import { endedText, HAS_ENDED, reasonOf } from './noticeWords.ts'
 import { behindNeeds, closedAmong } from './needs.ts'
 import { folded, idsIn, safeTitle, whole } from './words.ts'
 
@@ -30,7 +30,7 @@ export type Reader = {
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns' | 'get' | 'givenTo' | 'issueOf' | 'latest'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'newestOn'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
@@ -73,14 +73,12 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
   }
 
   async function endOf(accountId: AccountId, issue: string): Promise<{ text: string; outside: boolean; given: string[] } | null> {
-    const newest = (await work.latest(accountId)).filter(run => run.issueId === issue).toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
-    if (!newest || !HAS_ENDED.has(newest.state) || !(await work.issueOf(accountId, newest))) return null
-    const row = { id: newest.id, issue, session: newest.sessionId, run: newest.id }
-    const [run, about] = await Promise.all([work.get(accountId, newest.id), behindNeeds(records, work, accountId, [row]).then(behind => behind(row.id))])
-    if (!run || !HAS_ENDED.has(run.state)) return null
+    const [run, madeAgain] = await Promise.all([work.newestOn(accountId, issue), records.madeAgainAt(accountId, issue)])
+    if (!run || !HAS_ENDED.has(run.state) || (madeAgain && Date.parse(run.createdAt) < madeAgain.getTime())) return null
+    const about = (await behindNeeds(records, work, accountId, [{ id: run.id, issue, session: run.sessionId, run: run.id }]))(run.id)
     const [given, isClosed] = await Promise.all([work.givenTo(accountId, [run.id]), closedAmong(records, work, accountId, [about])])
-    if (isClosed(about)) return { text: `${NEWEST} ${UNFINISHED}.`, outside: false, given: [] }
-    return { text: `${NEWEST} ${endedText(run)}`, outside: reasonOf(run) !== '', given: [...about.documents, ...given] }
+    if (isClosed(about)) return { text: `${NEWEST} has stopped.`, outside: false, given: [] }
+    return { text: `${NEWEST} ${endedText(run)}`, outside: reasonOf(run) !== '', given: [...about.issues, ...about.documents, ...given] }
   }
 
   async function openIssue(accountId: AccountId, issue: Issue): Promise<Opened> {
