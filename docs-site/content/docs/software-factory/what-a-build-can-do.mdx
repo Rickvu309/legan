@@ -24,7 +24,7 @@ A repository lives where builds can't read it. Your home folder is a good place.
 | Commands | Only inside the sandbox | Only inside the sandbox |
 | The internet | The agent talks to its model. It can't search the web, and its commands reach no site | Only your `--install` command and a check you added with `--online-check` |
 
-When Codex builds on your own computer, it also gets your personal instructions in `~/.codex/AGENTS.md`, and sends them to its model. Your Codex settings, skills and memory stay out of a build. A build that uses an account on another computer doesn't start while that computer has such a file.
+When Codex builds on your own computer, it also gets your personal instructions in `~/.codex/AGENTS.md`, and sends them to its model. Your Codex settings and memory stay out of a build. Codex isn't given the list of your skills, but it can use one that the request names. A build that uses an account on another computer doesn't start while that computer has such a file.
 
 A build on another computer's account has the same limits: no web search, no connected apps, and none of the settings that a repository brings for Codex.
 

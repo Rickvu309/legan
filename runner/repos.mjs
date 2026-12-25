@@ -108,6 +108,9 @@ export async function inspect(folder) {
 const FOLDER_READ = 'Builds can read the folder this repository is in, so Legan doesn’t build it there. Move the repository to your home folder, outside any folder you opened with --tools, then add it again.'
 const STORE_READ = 'Builds can read the folder with this repository’s Git data, so Legan doesn’t build it. Clone the repository into your home folder, outside any folder you opened with --tools, then add it again.'
 
+const NOT_SAID = 'Git didn’t say where this repository keeps its data, so Legan doesn’t build it. Run git status in its folder and fix what Git says, then try again.'
+const BESIDE_CODEX = 'Builds with Codex can read the folder that Codex is installed in, and this repository or its Git data is there. Move the repository to another folder and add it again, or build with Claude Code.'
+
 function unquoted(path) {
   try {
     return path.startsWith('"') ? JSON.parse(path) : path
@@ -116,13 +119,25 @@ function unquoted(path) {
   }
 }
 
+const gitLines = async (args, path) => {
+  const { ok, stdout, stderr } = await git(args, { cwd: path })
+  return { ok, dead: /not a git repository/i.test(stderr), lines: stdout.split('\n').filter(Boolean) }
+}
+
 async function placesOf({ path }) {
   const [own, counted] = await Promise.all([
-    answer(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--git-path', 'objects'], path),
-    answer(['-c', 'core.quotePath=false', 'count-objects', '-v'], path),
+    gitLines(['rev-parse', '--git-dir', '--git-common-dir', '--git-path', 'objects', '--git-path', 'objects/pack'], path),
+    gitLines(['-c', 'core.quotePath=false', 'count-objects', '-v'], path),
   ])
-  const borrowed = counted.split('\n').filter(line => line.startsWith('alternate: ')).map(line => unquoted(line.slice('alternate: '.length)))
-  return { folder: real(path), store: [...own.split('\n'), ...borrowed].map(real).filter(Boolean) }
+  const [gitDir, common, objects, packs] = own.lines
+  const borrowed = counted.lines.filter(line => line.startsWith('alternate: ')).map(line => unquoted(line.slice('alternate: '.length)))
+  const at = place => place ? real(resolve(path, place)) : null
+  const store = [gitDir, common, objects, ...borrowed].map(at)
+  return {
+    folder: real(path), dead: own.dead,
+    known: own.ok && counted.ok && store.every(Boolean),
+    store: [...store, at(packs)].filter(Boolean),
+  }
 }
 
 function readIn({ folder, store }, folders) {
@@ -137,10 +152,17 @@ const holdsSecret = (text, secrets) => secrets.some(secret => String(text).toLow
 
 export async function placeProblem(repo, repos = [], { codex = null, secrets = [] } = {}) {
   const places = await placesOf(repo)
-  const problem = everyBuildReads(places.folder) ? FOLDER_READ : places.store.some(everyBuildReads) ? STORE_READ : readIn(places, [...toolFolders(repo.tools), ...(codex ? installOf(codex) : [])])
-  if (problem || !openedFor(repo).length) return problem
+  const problem = everyBuildReads(places.folder) ? FOLDER_READ : places.store.some(everyBuildReads) ? STORE_READ : readIn(places, toolFolders(repo.tools))
+  if (problem) return problem
+  if (!places.known) return NOT_SAID
+  if (codex && readIn(places, installOf(codex))) return BESIDE_CODEX
+  if (!openedFor(repo).length) return null
   for (const other of repos) {
-    if (other.key !== repo.key && existsSync(other.path) && readIn(await placesOf(other), openedFor(repo))) return `Builds of this repository could read ${holdsSecret(other.key, secrets) ? 'another repository' : other.key} in a folder you opened with --tools. Move that repository to another folder, or remove this repository and add it again without that --tools folder.`
+    if (other.key === repo.key || !existsSync(other.path)) continue
+    const named = holdsSecret(other.key, secrets) ? 'another repository' : other.key
+    const theirs = await placesOf(other)
+    if (readIn(theirs, openedFor(repo))) return `Builds of this repository could read ${named} in a folder you opened with --tools. Move that repository to another folder, or remove this repository and add it again without that --tools folder.`
+    if (!theirs.known && !theirs.dead) return `Git didn’t say where ${named} keeps its data, so Legan can’t tell if builds of this repository could read it. Run git status in the folder of that repository and fix what Git says, then try again.`
   }
   return null
 }

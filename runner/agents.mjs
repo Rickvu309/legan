@@ -49,6 +49,7 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
 const CODEX_PROFILE = 'legan_document'
 const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
 const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', ...CODEX_CLOSED]
+const CODEX_NO_SKILLS = ['skills.include_instructions=false']
 const CODEX_NO_WEB = ['web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']
 
 const settings = list => list.flatMap(setting => ['-c', setting])
@@ -203,7 +204,7 @@ export const packageEnv = home => home ? {
 
 export const codexBuild = ({ model, folder, profile, own }) => [
   'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"']),
-  ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_WEB, ...own]), ...(model ? ['-m', model] : []), '-',
+  ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_SKILLS, ...CODEX_NO_WEB, ...own]), ...(model ? ['-m', model] : []), '-',
 ]
 
 export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder }) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +10,7 @@ import { startAgent } from '../proxy-agent.mjs'
 import { SYSTEM, everyBuildReads } from '../reach.mjs'
 import { repo, reportRepos } from '../repos.mjs'
 import { contained } from '../sandbox.mjs'
+import { checkAgain } from '../work.mjs'
 import { FIX, UNIX, builder } from './builder.mjs'
 import { fakeAgent, fakeCodex } from './fake-agents.mjs'
 import { repository, run } from './git-fixture.mjs'
@@ -68,7 +70,7 @@ fs.writeFileSync(${JSON.stringify(said)}, JSON.stringify(process.argv.slice(2)))
   const lent = await startAgent({ ...same, work: cwd, home, commands: { codex }, stallMs: 1000, graceMs: 200, onKept() {} })
   await lent.exited
   assert.deepEqual(limits(), local)
-  for (const wanted of ['web_search="disabled"', 'features.apps=false', `projects={${JSON.stringify(work)}={"trust_level"="untrusted"}}`]) assert.ok(local.includes(wanted), wanted)
+  for (const wanted of ['web_search="disabled"', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]', 'skills.include_instructions=false', `projects={${JSON.stringify(work)}={"trust_level"="untrusted"}}`]) assert.ok(local.includes(wanted), wanted)
 })
 
 test('every folder that the sandbox or Codex opens by itself counts as one that builds can read', LINUX, () => {
@@ -111,9 +113,16 @@ test('Git data that builds can read is refused: of a linked worktree, linked obj
   symlinkSync(join(system, 'objects'), join(linked, '.git/objects'))
   const borrowing = repository(dir, 'borrowing').folder
   writeFileSync(join(borrowing, '.git/objects/info/alternates'), `${join(bare, 'objects')}\n`)
-  for (const path of [worktree, linked, borrowing]) assert.equal((await add(path)).code, 0, path)
+  const packs = repository(dir, 'packs').folder
+  renameSync(join(packs, '.git/objects/pack'), join(system, 'pack'))
+  symlinkSync(join(system, 'pack'), join(packs, '.git/objects/pack'))
+  const quoted = repository(dir, 'quoted').folder
+  renameSync(repository(system, 'lender').bare, join(system, 'the "lender"\tkept'))
+  writeFileSync(join(quoted, '.git/objects/info/alternates'), `${JSON.stringify(join(system, 'the "lender"\tkept', 'objects'))}\n`)
+  const all = [worktree, linked, borrowing, packs, quoted]
+  for (const path of all) assert.equal((await add(path)).code, 0, path)
   likeSystem(t, system)
-  for (const path of [worktree, linked, borrowing]) await refused([path], STORE)
+  for (const path of all) await refused([path], STORE)
   assert.ok(key)
 })
 
@@ -175,8 +184,49 @@ test('a repository beside the program of Codex is not built with it, and is buil
   b.start()
   const failed = await b.last(b.order('Fix it', {}, { agent: 'codex' }))
   assert.deepEqual([failed.type, failed.reason], ['failed', 'repo_unsupported'])
-  assert.match(failed.error, FOLDER)
+  assert.match(failed.error, /the folder that Codex is installed in, and this repository or its Git data is there/)
   const elsewhere = await b.last(b.order('Fix it', { proxy: { machine: 'mach_x', address: '127.0.0.1:9', grant: `lgg_${'a'.repeat(43)}` } }, { agent: 'codex' }))
   assert.notEqual(elsewhere.reason, 'repo_unsupported', 'the Codex of another computer reads nothing here')
   assert.equal((await b.last(b.order(FIX))).type, 'done')
+})
+
+test('a repository is refused while Git doesn’t say where its data is, its own or that of another repository', UNIX, async t => {
+  const { dir, home, folder, add, refused } = place(t)
+  const [first, second] = ['first', 'second'].map(name => repository(dir, name))
+  const sdk = folder('sdk')
+  assert.equal((await add(second.folder)).code, 0)
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const silent = (command, name) => fakeAgent(folder('bin'), 'git', `const args = process.argv.slice(2)
+if (args.includes(${JSON.stringify(command)}) && process.cwd().endsWith(${JSON.stringify(`/${name}`)}) && !args.includes('--show-toplevel')) process.exit(1)
+process.exitCode = require('node:child_process').spawnSync(${JSON.stringify(real)}, args, { stdio: 'inherit' }).status`)
+  const { PATH } = process.env
+  withEnv(t, { PATH: `${folder('bin')}:${PATH}` })
+  for (const command of ['count-objects', 'rev-parse']) {
+    silent(command, 'first')
+    await refused([first.folder], /Git didn’t say where this repository keeps its data/)
+    silent(command, 'second')
+    await refused([first.folder, '--tools', sdk], /Git didn’t say where git\.example\.com\/acme\/second keeps its data/)
+    assert.equal((await add(first.folder)).code, 0, 'without a tool folder the other one doesn’t matter')
+    home.writeRepos(home.readRepos().filter(({ key }) => key === second.key))
+  }
+})
+
+test('a saved repository that is no longer one doesn’t stand in the way of another', UNIX, async t => {
+  const { dir, folder, add } = place(t)
+  const [first, second] = ['first', 'second'].map(name => repository(dir, name))
+  const sdk = folder('sdk')
+  assert.equal((await add(second.folder)).code, 0)
+  rmSync(join(second.folder, '.git'), { recursive: true })
+  const cwd = process.cwd()
+  t.after(() => process.chdir(cwd))
+  process.chdir(dir)
+  const { code, text } = await add(first.folder, '--tools', sdk)
+  assert.equal(code, 0, text)
+})
+
+test('the checks of a build don’t run again where builds can read the repository', LINUX, async t => {
+  const { dir, folder } = place(t)
+  const source = repository(folder('system'))
+  likeSystem(t, join(dir, 'system'))
+  await assert.rejects(checkAgain({ job: { repository: source.key } }, { repo: { key: source.key, path: source.folder }, repos: [] }), { reason: 'repo_unsupported', message: FOLDER })
 })
