@@ -184,9 +184,6 @@ async function setup(t: TestContext) {
   return { pair, steady, stored, platform, records: opened.records!, person, desk, laptop, send, paths }
 }
 
-const WAITS: Record<string, readonly Kind[]> = {
-  'poll repos.problem': ['emoji past every limit, one letter on'],
-}
 const REFUSES_THE_REPORT = new Set(['agents.id', 'agents.name', 'agents.version', 'agents.problem', 'running', 'version', 'checking'].map(field => `poll ${field}`))
 
 test('no text breaks a write path, is stored in pieces, is refused without a reason or takes long', async t => {
@@ -195,7 +192,6 @@ test('no text breaks a write path, is stored in pieces, is refused without a rea
   for (const [path, run] of Object.entries(paths)) {
     await steady()
     for (const kind of KINDS) {
-      if (WAITS[path]?.includes(kind)) continue
       const { status, code, message, took } = await run(TEXTS[kind])
       const at = `${path}, ${kind}: ${status}`
       if (status >= 500) wrong.push(at)
