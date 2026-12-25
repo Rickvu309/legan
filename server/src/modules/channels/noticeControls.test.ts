@@ -629,7 +629,7 @@ test('an issue that is private when its work ends gives no title and no id: a ru
   const { s, at, notices, patch } = work
   await puts(work, 'SEC-2', { title: 'Salary review', importedPrivate: true, dueDate: '2026-12-17' })
   await shuts(work, 'ask', 'Which HR salary?')
-  assert.deepEqual(texts(s), ['Legan: Work on one of your issues needs you. Open Legan to see it.\n\nhttps://legan.test/khach-hang'])
+  assert.deepEqual(texts(s), ['Legan: Work on one of your issues needs you. Open Legan to see it.'])
   await shuts(work, 'fail', 'SEC-1 is broken')
   await shuts(work, 'finish', 'Ready.')
   assert.deepEqual((await notices()).map(one => [one.text, one.itemId, one.content.path]), [['needs you', null, ''], ['did not finish', null, ''], ['is finished', null, '']].map(([end, ...rest]) => [`Work on one of your issues ${end}. Open Legan to see it.`, ...rest]))

@@ -20,6 +20,7 @@ const HELD: Partial<Record<string, string>> = {
   no_longer_true: 'it was no longer true',
   moved: 'you chose another place for notices',
   refused: 'it wasn’t accepted',
+  not_readable: 'I can’t open what it was about',
 }
 
 const DAY_MS = 86_400_000

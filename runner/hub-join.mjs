@@ -7,6 +7,7 @@ import { brokenRule, hashOf, newKey } from './hub-callers.mjs'
 import { isStill } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { plain } from './proxy-wire.mjs'
+import { secretsOf } from './source.mjs'
 import { plainAddress, splitAddress, withPort } from './tailscale.mjs'
 
 const USED_STEP_MS = 15 * 60_000
@@ -29,6 +30,8 @@ function readWanted(answer) {
   if (!sound) throw new Error('Legan gave an answer about the hub that can’t be read.')
   return { rev, callers, own }
 }
+
+export const useSecrets = home => secretsOf(hubUse(home).read() ?? {})
 
 export function hubUse(home, { platform = process.platform, protect = onlyMe } = {}) {
   const name = 'hub-use.json'

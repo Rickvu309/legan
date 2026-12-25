@@ -6,7 +6,7 @@ import type { BotEntry } from '../../../../shared/index.ts'
 import { HttpError } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { deleteOldText } from './retention.ts'
-import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
+import { an, buttonsOn, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { inThisOrder } from './testing/holding.ts'
 import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
@@ -310,6 +310,31 @@ test('a question that is deleted alone starts no new answer to its message', asy
   await c.s.conversation.look()
   assert.deepEqual(await c.computer.claim(), [])
 })
+
+for (const first of ['day', 'press'] as const) {
+  test(`a day is deleted at the moment its question is answered, and both take place: the ${first} is first`, async t => {
+    const c = await deleting(t)
+    await strange(c)
+    await c.telegram({ text: `${WORD} needs a memo` })
+    const run = await c.claimed(true)
+    await c.tool(run, 'read_work', { id: 'ISS-1' })
+    assert.match(await c.tool(run, 'start_work', { messages: [(await c.find(WORD)).id] }), /^Noted/)
+    await c.report(run, { type: 'done', text: '', files: [] })
+    await c.settle()
+    const data = c.s.telegramCalls.flatMap(buttonsOn).find(button => button.text === 'Do it')?.callback_data ?? ''
+    const { rows } = await c.db.query<{ key: string; on: string }>("select regexp_replace(key, '(:[0-9]+)+$', '') as key, (select max(telegram_message_id) from channels_outbound) as on from channels_sends where key like 'turn:%:steps%'")
+    assert.equal(rows.length, 1)
+    const press = async () => {
+      await postUpdate(c.s, { update_id: 9001, callback_query: { id: 'press', from: { id: an.id, is_bot: false }, message: { message_id: Number(rows[0]?.on), chat: { id: an.id, type: 'private' }, date: 0 }, data } })
+      return c.s.telegramCalls.find(call => call.method === 'answerCallbackQuery')?.body['text']
+    }
+    const day = async () => (await c.call('DELETE', `/bot/days/${c.clock.now().toISOString().slice(0, 10)}?zone=UTC`)).status
+    const done = await inThisOrder(c.s.platform, tx => c.s.conversation.place(tx, c.accountId, rows.map(row => row.key), 'ISS-1'), first === 'day' ? [day, press] : [press, day])
+    assert.deepEqual(done, first === 'day' ? [200, 'This question is closed already, so nothing has changed.'] : ['All right.', 200])
+    await c.settle()
+    assert.equal((await c.history()).some(entry => entry.kind === 'question' || entry.text?.includes(WORD)), false)
+  })
+}
 
 test('a question before work goes with a message of an earlier answer, and Legan looks at the other message again', async t => {
   const c = await deleting(t)
