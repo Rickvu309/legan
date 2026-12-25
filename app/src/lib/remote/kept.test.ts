@@ -2683,3 +2683,40 @@ for (const what of ['title', 'comment'] as const) for (const how of ['the person
   }
   assert.deepEqual(kept(), [])
 })
+
+for (const reloads of [false, true]) for (const what of ['comment', 'delete'] as const) test(`a ${what} that waits because its request is full${reloads ? ', kept over a reload,' : ''} is saved once beside what others wrote meanwhile`, async () => {
+  const server = seeded()
+  server.mutate([{ mutationId: 'zero', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: [{ id: 'zero', text: 'zero' }, { id: 'long', text: 'long '.repeat(60_000) }] } }])
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  page.net.hold = true
+  page.change('issues', 'ISS-1', { title: 'New' })
+  await turn(3)
+  page.change('projects', 'p-1', { name: 'n'.repeat(3_900_000) })
+  await turn(3)
+  if (what === 'comment') page.say('ISS-1', 'mine')
+  else write(page, unwritten)
+  await turn(3)
+  if (reloads) {
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+  }
+  const { mutate } = server
+  let met = 0
+  server.mutate = list => {
+    const results = mutate(list)
+    if (!list.some(m => m.collection === 'projects')) return results
+    met++
+    assert.equal(list.some(m => m.collection === 'activity'), false, 'the comments wait for the next request')
+    server.mutate = mutate
+    theirList(server, theirWord)
+    page.hear('activity', 'ISS-1')
+    return results
+  }
+  page.net.hold = false
+  await turn(60)
+  const long = 'long '.repeat(60_000)
+  const want = what === 'comment' ? ['zero', long, 'theirs', 'mine'] : [long, 'theirs']
+  const short = (texts: unknown[]) => texts.map(text => String(text).slice(0, 8))
+  assert.deepEqual([met, short(saidOn(server, 'ISS-1')), short((page.state().activity['ISS-1'] ?? []).map(x => x['text'])), page.client.pendingCount(), page.questions()], [1, short(want), short(want), 0, []])
+})
