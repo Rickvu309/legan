@@ -1,25 +1,27 @@
 import type { AppState } from '../store.ts'
 import { ownerOf } from './drafts.ts'
-import { REST } from './owners.ts'
+import { NAMES, REST } from './owners.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
+import { waitingAs } from './stored.ts'
 import { openKept } from './takeover.ts'
 import { createTabs } from './tabs.ts'
 import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 
 type Unsaved = NonNullable<AppState['leaving']>['left'][number]
-type App = NonNullable<Unsaved['app']>
 type Asks = (question: Data & { type: string }) => Promise<unknown>
 
 export type NextDoorOptions = {
-  app: App
-  here?: App | undefined
+  app: string
+  here?: string | undefined
   origin: string
   account: string
   tab: string
   session(): Promise<'over' | 'alive' | 'unknown'>
   named(stored: Pick<AppState, 'composerDrafts'>): Unsaved[]
   took(place: string, text: string): Promise<boolean>
+  read?: (parts: readonly string[], value: unknown) => Unsaved[] | null
+  old?: boolean
   open?: typeof openKept
   pause?: (ms: number) => Promise<unknown>
 }
@@ -29,6 +31,21 @@ export type NextDoor = ReturnType<typeof nextDoor>
 type Stored = { place: string; tab: string | null; items: Unsaved[] }
 
 const ANSWERS_MS = 1000
+
+export function labelled(item: Unsaved, app: string, here?: string): Unsaved {
+  const byKey = item.collection === 'unsent' ? ownerOf(item.id) : REST
+  const owner = byKey === REST ? app : byKey
+  return owner === here ? item : { ...item, app: owner, where: NAMES[owner] ?? owner }
+}
+
+export function itemsOf(named: NextDoorOptions['named'], parts: readonly string[], value: unknown): Unsaved[] {
+  const [store, a = '', b = ''] = parts
+  if (store === 'documents') return [{ collection: 'documents', id: a.split('\n')[0]!, stuck: true }]
+  if (store === 'changes') return [isData(value) ? { ...waitingAs(String(value['collection']), String(value['record']), value['data'], null, value['gone']), stuck: true } : { collection: 'tabs', id: 'other', stuck: true }]
+  if (a === 'issueDrafts' || b.startsWith('factory:new:')) return [{ collection: 'started', id: b, stuck: true }]
+  const composerDrafts = { [b]: String(value) }
+  return named({ composerDrafts })
+}
 
 function locksThere(ask: Asks) {
   const asked = new Map<string, { granted(): void; lost(): void }>()
@@ -60,43 +77,37 @@ function locksThere(ask: Asks) {
   return { locks, hear: (type: unknown, lock: unknown) => asked.get(String(lock))?.[type === 'locked' ? 'granted' : 'lost']() }
 }
 
-export function nextDoor({ app, here, origin, account, tab, session, named, took, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
+export function nextDoor({ app, here, origin, account, tab, session, named, took, read = (parts, value) => itemsOf(named, parts, value), old = false, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
   const channel: TabChannel = { postMessage: message => void ask({ type: 'tell', message }).catch(() => {}), onmessage: null, close() {} }
-  const kept = open(origin, { say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) })
-  const ask: Asks = question => kept.ask({ ...question, account })
+  let frame: ReturnType<typeof openKept> | null = null
+  const kept = () => (frame ??= open(origin, { say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) }))
+  const ask: Asks = question => kept().ask({ ...question, account })
   const door = locksThere(ask)
   const nothing = () => {}
   const tabs = createTabs({ account, tab, channel, locks: door.locks, session, commit: nothing, ready: async () => {}, left: () => [], watch: () => nothing, cover: nothing, ended: nothing, resume: nothing })
   const listeners = new Set<() => void>()
   let there = false
+  let lies = false
+  let answered = false
+  let unread = false
+  let behind = false
   let stored: Stored[] = []
   const inTime = <T>(answer: Promise<T>): Promise<T | null> => Promise.race([answer.catch(() => null), pause(ANSWERS_MS).then(() => null)])
   const keyOf = ({ collection, id }: Unsaved) => `${collection}\n${id}`
 
-  function labelled(item: Unsaved): Unsaved {
-    const byKey = item.collection === 'unsent' ? ownerOf(item.id) : REST
-    const owner = byKey === REST ? app : byKey
-    return owner === here ? item : { ...item, app: owner }
-  }
-
-  function itemsOf(parts: string[], value: unknown): Unsaved[] {
-    const [store, a = '', b = ''] = parts
-    if (store === 'documents') return [{ collection: 'documents', id: a.split('\n')[0]!, stuck: true }]
-    if (store === 'changes') return [isData(value) ? { collection: String(value['collection']), id: String(value['record']), stuck: true } : { collection: 'tabs', id: 'other', stuck: true }]
-    if (a === 'issueDrafts' || b.startsWith('factory:new:')) return [{ collection: 'started', id: b, stuck: true }]
-    const composerDrafts = { [b]: String(value) }
-    return named({ composerDrafts })
-  }
-
-  async function look(): Promise<void> {
-    const answer = await inTime(ask({ type: 'all' }))
+  async function look(type: 'all' | 'list' = 'all'): Promise<void> {
+    const answer = await inTime(ask({ type }))
     if (!isData(answer) || !Array.isArray(answer['drafts'])) return
+    answered = true
+    unread = answer['unread'] === true
     const found: Stored[] = []
     for (const item of answer['drafts']) {
       if (!isData(item)) continue
       const [place, text] = [String(item['place']), String(item['value'])]
       const parts = JSON.parse(place) as string[]
-      found.push({ place, tab: parts[0] === 'drafts' ? null : parts[0] === 'changes' ? parts[1]! : parts[2] ?? '', items: await took(place, text) ? [] : itemsOf(parts, JSON.parse(text)) })
+      const items = await took(place, text) ? [] : read(parts, JSON.parse(text))
+      if (items) found.push({ place, tab: parts[0] === 'drafts' ? null : parts[0] === 'changes' ? parts[1]! : parts[2] ?? '', items })
+      else unread = true
     }
     stored = found
     for (const fn of listeners) fn()
@@ -112,24 +123,34 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       places.push(place)
       for (const item of items) if (!all.has(keyOf(item))) all.set(keyOf(item), item)
     }
-    return { left: [...all.values()].map(labelled), places }
+    return { left: [...all.values()].map(item => labelled(item, app, here)), places }
   }
 
   return {
     at: origin,
+    warm: () => void kept(),
     onChange(fn: () => void) {
       listeners.add(fn)
       const off = tabs.onChange(fn)
       return () => { listeners.delete(fn); off() }
     },
     async begin() {
+      answered = unread = behind = false
       there = !!(await inTime(ask({ type: 'visit', tab })))
       if (there) await Promise.all([tabs.begin(), look()])
+      else if (old) await look('list')
+      lies = !there && stored.length > 0
     },
     left(): Unsaved[] {
-      return there ? split().left : []
+      return there || lies ? split().left : []
     },
     answers: () => there,
+    async check() {
+      if (!there || await inTime(ask({ type: 'held' }))) return
+      there = answered = false
+      for (const fn of listeners) fn()
+    },
+    leftBehind: () => !answered || unread || behind,
     alone: () => !there || tabs.alone(),
     leads: () => !there || tabs.leads(),
     async close() {
@@ -146,17 +167,28 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
     },
     mark: async (on: boolean) => { if (there) await inTime(ask({ type: 'mark', on, places: split().places })) },
     async forget() {
-      if (!there) return
+      if (!there && !lies) return
       const { places } = split()
-      tabs.over()
-      await inTime(ask({ type: 'forget', places }).then(() => ask({ type: 'mark', on: null })))
+      if (there) tabs.over()
+      const said = await inTime(ask({ type: 'forget', places }).then(async gone => (there ? ask({ type: 'mark', on: null }) : gone)))
+      behind = !isData(said) || said['left'] !== false
     },
   }
 }
 
-export function withNextDoors(own: Tabs, here: string, others: readonly NextDoor[]): Pick<Tabs, 'begin' | 'left' | 'alone' | 'leads' | 'close' | 'open' | 'stay' | 'onChange'> {
-  const sides = [{ at: here, side: own }, ...others.map(side => ({ at: side.at, side }))].sort((a, b) => (a.at < b.at ? -1 : 1)).map(({ side }) => side)
+type Side = Pick<Tabs, 'begin' | 'left' | 'alone' | 'leads' | 'close' | 'open' | 'stay' | 'onChange'>
+
+export function withNextDoors(own: Side, here: string, others: NextDoor[]): Side & { add(door: NextDoor): Promise<void> } {
+  const listeners = new Map<() => void, (() => unknown)[]>()
+  const inOrder = () => [{ at: here, side: own }, ...others.map(side => ({ at: side.at, side }))].sort((a, b) => (a.at < b.at ? -1 : 1)).map(({ side }) => side)
+  let sides = inOrder()
   return {
+    async add(door) {
+      others.push(door)
+      sides = inOrder()
+      for (const [fn, offs] of listeners) offs.push(door.onChange(fn))
+      await door.begin()
+    },
     begin: async () => { await Promise.all(sides.map(side => side.begin())) },
     left: () => [own, ...others].flatMap(side => side.left()),
     alone: () => sides.every(side => side.alone()),
@@ -165,8 +197,11 @@ export function withNextDoors(own: Tabs, here: string, others: readonly NextDoor
     open: () => { for (const side of sides) side.open() },
     stay: () => { for (const side of sides) side.stay() },
     onChange: fn => {
-      const offs = sides.map(side => side.onChange(fn))
-      return () => offs.every(off => (off(), true))
+      listeners.set(fn, sides.map(side => side.onChange(fn)))
+      return () => {
+        for (const off of listeners.get(fn) ?? []) off()
+        return listeners.delete(fn)
+      }
     },
   }
 }

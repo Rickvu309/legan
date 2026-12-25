@@ -4,6 +4,7 @@ import type { Saver } from './documents.ts'
 import { NEW_TAB, ONE_WRITER, PLACE, markLeft, wipeText } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
+import { waitingAs } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
@@ -91,7 +92,7 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
   }
   for (const change of client.waiting()) add({ ...change, stuck: false })
   for (const id of saver?.unsavedIds() ?? []) add({ collection: 'documents', id, stuck: saver!.state(id).state === 'refused' })
-  for (const ask of state.askedChanges ?? []) add({ collection: ask.collection, id: ask.record, stuck: true })
+  for (const ask of state.askedChanges ?? []) add({ ...waitingAs(ask.collection, ask.record, ask.mine), stuck: true })
   for (const message of [...messages(state), ...drafts(state)]) add(message)
   for (const item of sent) add(item)
   if (elsewhere) add({ collection: 'tabs', id: 'other', stuck: true })

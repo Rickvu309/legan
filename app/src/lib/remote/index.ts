@@ -4,7 +4,6 @@ import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
 import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
-import { placesFrom } from '../places/places.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi, refusedForNow } from './api.ts'
@@ -19,7 +18,9 @@ import { lastSeq, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { browserStorage, draftedOn, flushDrafts, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
-import { REST } from './owners.ts'
+import { OWNERS, REST } from './owners.ts'
+import { FRESH_WITHIN_MS, addressesNow, doorsFrom, said, tagged } from './doors.ts'
+import type { Door } from './doors.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
@@ -92,22 +93,19 @@ const COVERED_WITHIN_MS = 13_000
 const FREE_WITHIN_MS = 2000
 const leavePart = () => import('./leave.ts')
 
-const said = (name: string): string => globalThis.document?.querySelector?.<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? ''
-type App = 'factory' | 'task'
-const otherAddresses = (): string[] => said('legan-other-address').split(' ').filter(Boolean)
-function doorsFrom(app: string): { app: App; here?: App; origin: string }[] {
-  if (app !== 'task' && app !== 'factory') return []
-  const places = placesFrom(said('legan-places'))
-  const here: App = app
-  const other = app === 'task' ? 'factory' : 'task'
-  const there = places?.[other]
-  return [...(there ? [{ app: other, origin: there } as const] : []), ...otherAddresses().filter(origin => origin !== there).map(origin => ({ app: 'task' as const, here, origin }))]
-}
-const pageApp = (): string => Object.entries(placesFrom(said('legan-places')) ?? {}).find(([, origin]) => origin === location.origin)?.[0] ?? ''
+const pageApp = (): string => Object.entries(tagged().places).find(([, origin]) => origin === location.origin)?.[0] ?? ''
 
 function openHandover(): Promise<Handover> | null {
-  const others = otherAddresses()
-  return others.length ? import('./takeover.ts').then(m => m.handover(others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin).ask })), pageApp())) : null
+  const { places, others } = tagged()
+  const app = pageApp()
+  const late = OWNERS.some(([product]) => product === app) ? Object.values(places).flatMap(origin => (origin && origin !== location.origin && !others.includes(origin) ? [origin] : [])) : []
+  return others.length || late.length ? import('./takeover.ts').then(m => m.handover([
+    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin).ask })),
+    ...late.map(origin => {
+      let kept: ReturnType<typeof m.openKept> | null = null
+      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin)).ask(question) }
+    }),
+  ], app)) : null
 }
 const hasKept = (storage: PageStorage | null, account: string) => Array.from({ length: storage?.length ?? 0 }, (_, i) => storage!.key(i)).some(key => key?.startsWith(`${KEPT_PREFIX}${account}.`))
 const saveListeners = new Set<(event: SaveEvent) => void>()
@@ -267,7 +265,7 @@ export async function startRemote({
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
-  const bring = () => askThere(there => there.bring({ account: account.id, storage: kept!, running: () => (running ? drafts : null) }))
+  const bring = (only?: 'late') => askThere(there => there.bring({ account: account.id, storage: kept!, running: () => (running ? drafts : null), ...(only && { only }) }))
   if (handover && storage) await bring()
   running = true
   const useless = (key: string) => {
@@ -458,16 +456,27 @@ export async function startRemote({
   let halted: number | null = null
   let pressed = false
   let leaver: Promise<Leaver> | null = null
-  let nextDoors: import('./nextDoor.ts').NextDoor[] = []
+  const nextDoors: import('./nextDoor.ts').NextDoor[] = []
+  let presses = 0
   const toLeave = () => (leaver ??= leavePart().then(m => {
     const own = opensTabs(m)
-    if (!nextDoors.length) nextDoors = doorsFrom(app).map(there => m.nextDoor({ ...there, account: account.id, tab, session: askServer, named: m.namedDrafts, took: async (place, text) => opened?.took(new URL(there.origin).host, place, text) ?? false }))
-    return { m, own, tabs: m.withNextDoors(own, location.origin, nextDoors) }
-  }).then(({ m, own, tabs }) => m.createLeave({
+    const doorTo = (there: Door) => m.nextDoor({ ...there, account: account.id, tab, session: askServer, named: m.namedDrafts, took: async (place, text) => opened?.took(new URL(there.origin).host, place, text) ?? false })
+    if (app && !nextDoors.length) nextDoors.push(...doorsFrom(app, tagged()).map(doorTo))
+    void pause(RESTORE_AFTER_MS).then(() => { for (const door of nextDoors) door.warm() })
+    const tabs = m.withNextDoors(own, location.origin, nextDoors)
+    const addNew = async () => {
+      if (!app) return
+      const press = ++presses
+      const now = await Promise.race([addressesNow(fetch).catch(() => null), pause(FRESH_WITHIN_MS).then(() => null)])
+      if (!now || press !== presses) return
+      await Promise.all(doorsFrom(app, now).filter(({ origin }) => nextDoors.every(door => door.at !== origin)).map(there => tabs.add(doorTo(there))))
+    }
+    return { m, own, tabs, addNew }
+  }).then(({ m, own, tabs, addNew }) => m.createLeave({
     flush: () => {
       for (const item of sent) if (item.stuck) sent.delete(item)
       restoreEdits()
-      return Promise.all([tabs.begin(), keep(), started.whenChecked(), bring()]).then(() => pause(0)).then(saveAll)
+      return Promise.all([tabs.begin(), addNew(), keep(), started.whenChecked(), bring()]).then(() => pause(0)).then(saveAll)
     },
     unsaved: () => {
       flushDrafts()
@@ -481,8 +490,8 @@ export async function startRemote({
     },
     close: () => tabs.close().then(commit),
     open: tabs.open,
-    stayed: tabs.stay,
-    show: leaving => update({ leaving }),
+    stayed: () => { presses++; tabs.stay() },
+    show: leaving => update({ leaving: leaving?.state === 'offline' && client?.endsWithPage() ? { ...leaving, endsWithPage: true } : leaving }),
     end: async () => {
       if (!tabs.leads()) return outUnlessLate(true)
       agreed = true
@@ -575,6 +584,7 @@ export async function startRemote({
     void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB).then(() => m.clearOthers(indexedDB, account.id)).then(() => m.tidyDrafts(kept, account.id, tab, locks))).catch(() => {})
     restoreLater()
   }
+  if (handover && storage) void pause(RESTORE_AFTER_MS).then(() => { if (!wiped && !leaving) void bring('late') })
   if (globalThis.document?.readyState === 'complete') drawn()
   else globalThis.addEventListener?.('load', drawn, { once: true })
   const hidden = (closing = false) => {

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { Button, Dialog, SettingsCard, SettingsRow, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { Button, Dialog, SettingsCard, SettingsRow, copyWithToast, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
 import { issueIdSource } from '../../lib/issueFields.ts'
 import { remote } from '../../lib/remote/index.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
@@ -11,7 +11,9 @@ type Ask = NonNullable<AppState['askedChanges']>[number]
 
 const NONE: Ask[] = []
 
-const quoted = (text: unknown) => `“${String(text ?? '').trim() || 'Untitled'}”`
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/
+const inItsOwnDirection = (text: string) => (RIGHT_TO_LEFT.test(text) ? `\u2068${text}\u2069` : text)
+const quoted = (text: unknown) => `“${inItsOwnDirection(String(text ?? '').trim()) || 'Untitled'}”`
 const nameOf = ({ mine, theirs, record }: Ask) => {
   const name = theirs?.['title'] ?? theirs?.['name'] ?? mine['title'] ?? mine['name']
   return name ? quoted(name) : record
@@ -22,6 +24,8 @@ const fieldsOf = (ask: Ask) => Object.keys(ask.mine).filter(field => field in FI
 const SHOWN = 140
 const BEFORE = 40
 
+const whole = (text: string, at: number) => (/[\uDC00-\uDFFF]/.test(text[at] ?? '') ? at - 1 : at)
+
 function excerpt(value: unknown, other: unknown): string {
   const [text, against] = [value, other].map(one => String(one ?? '').replace(/\s+/g, ' ').trim()) as [string, string]
   if (!text) return 'empty'
@@ -29,9 +33,11 @@ function excerpt(value: unknown, other: unknown): string {
   let differs = 0
   while (differs < text.length && text[differs] === against[differs]) differs++
   const from = Math.max(0, Math.min(differs - BEFORE, text.length - SHOWN))
-  const start = from ? text.indexOf(' ', from) + 1 || from : 0
-  const end = start + SHOWN < text.length ? Math.max(text.lastIndexOf(' ', start + SHOWN), start + BEFORE) : text.length
-  return `“${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}”`
+  const word = text.indexOf(' ', from) + 1
+  const start = !from ? 0 : word && word <= differs ? word : whole(text, from)
+  const space = text.lastIndexOf(' ', start + SHOWN)
+  const end = start + SHOWN >= text.length ? text.length : space > Math.max(differs, start + BEFORE) ? space : whole(text, start + SHOWN)
+  return quoted(`${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`)
 }
 
 function valueOf(ask: Ask, field: string, value: unknown, other: unknown): string {
@@ -54,16 +60,28 @@ const NOT_SAVED: Record<string, Record<string, (id: string) => string>> = {
 }
 const NOT_CREATED: Record<string, string> = { issues: 'New issue wasn’t saved', projects: 'New project wasn’t saved', documents: 'New document wasn’t saved' }
 
+const WHY = {
+  long: 'The comments on this issue are too long to add more.',
+  deleted: 'The comment was deleted before your edit was saved.',
+  other: 'Legan couldn’t save this.',
+}
+
+function wordsOf(ask: Ask): { text: string; files: string } {
+  const [entry] = (ask.mine['value'] ?? []) as { text?: string; files?: string }[]
+  return { text: entry?.text ?? '', files: entry?.files ?? '' }
+}
+
 function notice(asks: Ask[]): string {
   const [ask] = asks
   if (!ask || asks.length > 1) return `${asks.length} changes weren’t saved`
+  if (ask.said) return ask.said.what === 'edit' ? 'Your edit wasn’t saved' : 'Your comment wasn’t saved'
   if (ask.kind === 'taken') return NOT_CREATED[ask.collection] ?? 'Your change wasn’t saved'
   const [field, ...others] = fieldsOf(ask)
   if (others.length) return 'Your changes weren’t saved'
   return NOT_SAVED[ask.collection]?.[field ?? '']?.(ask.record) ?? 'Your change wasn’t saved'
 }
 
-const ended = (text: string) => (/[.!?…]”$/.test(text) ? text : `${text}.`)
+const ended = (text: string) => (/[.!?…]\u2069?”$/.test(text) ? text : `${text}.`)
 
 const newer = (ask: Ask) => ask.kind === 'changed' || ask.kind === 'old'
 
@@ -78,6 +96,10 @@ function staysIn({ stays }: Ask): string {
 }
 
 function details(ask: Ask): string {
+  if (ask.said) {
+    const { text, files } = wordsOf(ask)
+    return [WHY[ask.said.why], text || files ? `Yours was ${ended(excerpt(text || files, ''))}` : ''].filter(Boolean).join(' ')
+  }
   if (ask.kind === 'taken' && ask.collection === 'issues') return [ask.theirs ? `Another issue already uses ${ask.record}.` : `${ask.record} was already used.`, staysIn(ask)].filter(Boolean).join(' ')
   if (ask.kind === 'taken') return 'Another item already uses its address.'
   if (ask.kind === 'gone') return 'Deleted before your change was saved.'
@@ -89,6 +111,7 @@ function details(ask: Ask): string {
 }
 
 function labelOf(ask: Ask): string {
+  if (ask.said) return `Comment on ${ask.record}`
   if (!newer(ask)) return ask.kind === 'taken' ? quoted(ask.mine['title'] ?? ask.mine['name']) : nameOf(ask)
   const field = fieldsOf(ask)[0]
   if (field && !['title', 'name'].includes(field)) return `${FIELDS[field]} of ${nameOf(ask)}`
@@ -115,10 +138,17 @@ function answer(ask: Ask, use: boolean) {
 
 function Review({ close }: { close: () => void }) {
   const asks = useStore(s => s.askedChanges) ?? NONE
+  const body = useRef<HTMLDivElement>(null)
+  const at = useRef(0)
+  const rows = () => [...body.current?.querySelectorAll('.setlist-row') ?? []]
   useEffect(() => { if (!asks.length) close() }, [asks.length, close])
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) rows()[Math.min(at.current, asks.length - 1)]?.querySelector('button')?.focus()
+  }, [asks])
   return (
     <Dialog onClose={close} width={600} title="Changes that weren’t saved">
-      <div className="dialog-body">
+      <div ref={body} className="dialog-body" onFocus={e => { at.current = rows().findIndex(row => row.contains(e.target)) }}
+        onKeyDown={e => { if (e.key === 'Enter' && e.repeat) e.preventDefault() }}>
         <SettingsCard>
           {asks.map(ask => {
             const label = labelOf(ask)
@@ -127,7 +157,10 @@ function Review({ close }: { close: () => void }) {
             )
             return (
               <SettingsRow key={ask.id} label={label} description={details(ask)} control={ask.kind === 'gone' || ask.kind === 'refused'
-                ? choice('Dismiss', false)
+                ? <>
+                    {ask.said && wordsOf(ask).text && <Button size="sm" kind="ghost" aria-label={`Copy text: ${label}`} onClick={() => copyWithToast(wordsOf(ask).text, 'Comment copied')}>Copy text</Button>}
+                    {choice('Dismiss', false)}
+                  </>
                 : <>
                     {choice(ask.kind === 'taken' ? 'Discard' : 'Keep current', false, true)}
                     {choice(ask.kind === 'taken' ? 'Create as new' : 'Use mine', true)}
