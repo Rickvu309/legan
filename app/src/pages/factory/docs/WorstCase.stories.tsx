@@ -5,7 +5,7 @@ import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { smallProject } from '../home/storyRecords.ts'
 
-const meta = { title: 'Pages/Factory documents, worst case', id: 'pages-factory-docs-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { title: 'Pages/Factory document text, worst case', id: 'pages-factory-docs-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
 
