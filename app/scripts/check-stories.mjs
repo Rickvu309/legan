@@ -608,6 +608,7 @@ const PARTS = {
 }
 const partsOf = entry => Object.fromEntries(Object.entries(PARTS).filter(([part]) => part === 'a11y' ? axeOn(entry) : !a11y))
 async function runEntry(tab, entry) {
+  const began = performance.now()
   const outcome = await onceMoreEach(() => checkEntry(tab, entry).catch(asProblem), partsOf(entry))
   const files = [join('app', entry.importPath)]
   for (const [lane, { problem, shaky }] of Object.entries(outcome)) {
@@ -617,6 +618,10 @@ async function runEntry(tab, entry) {
   }
   const bad = Object.values(outcome).some(o => o.problem)
   if (bad) await saveFailure(tab, entry.id)
+  if (process.env.LEGAN_MEASURE_DIR) {
+    mkdirSync(process.env.LEGAN_MEASURE_DIR, { recursive: true })
+    appendFileSync(join(process.env.LEGAN_MEASURE_DIR, 'stories.jsonl'), JSON.stringify({ k: bad ? 'fail' : 'pass', lane: 'stories', id: entry.id, f: join('app', entry.importPath), d: Math.round(performance.now() - began) }) + '\n')
+  }
   process.stdout.write(bad ? 'x' : '.')
 }
 
