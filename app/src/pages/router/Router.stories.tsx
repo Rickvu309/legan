@@ -457,6 +457,14 @@ export const WhatGoesWhereLongNames: Story = {
   },
 }
 
+export const TryingTheChecks: Story = {
+  ...shows({ ...FLEET, jobs: [[runOn('laptop', 'run-checks', { work: { action: 'checks', order: null, key: null, attempt: null, repository: 'github.com/kestrel/client-portal' } }), '']] }),
+  name: 'A computer that tries the checks of a repository',
+  play: async ({ canvasElement }) => {
+    await expect((await rows(canvasElement, 'My computers')).split('\n')[1]).toBe('Checks of github.com/kestrel/client-portalRunning the checks, with no agent.Stop')
+  },
+}
+
 const chosen = (more: Partial<NonNullable<AgentRun['choice']>> = {}): Partial<AgentRun> => ({ choice: { kind: 'document', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default', ...more } })
 const past = (id: string, minutes: number, more: Partial<AgentRun> = {}, machine = 'laptop') => runOn(machine, id, { state: 'done', createdAt: ago(minutes), endedAt: ago(minutes - 1), ...more })
 const NO_AI = { source: null, label: null, reason: 'built_here', computer: 'built_here' } as const

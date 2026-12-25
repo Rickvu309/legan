@@ -48,6 +48,13 @@ test('an account the person disconnected takes the heading only when no other AI
   assert.equal(headlineOf([LAPTOP], [off], 0).title, 'Codex is disconnected')
 })
 
+test('a try of the checks says which repository it is for, that no agent runs, and can be stopped', () => {
+  const work = { action: 'checks', order: null, key: null, attempt: null, repository: 'github.com/kestrel/catalogue' } as const
+  const run = { id: 'try', session: 'try-1', state: 'running', agent: 'claude', machine: 'laptop', work } as AgentRun
+  assert.deepEqual(jobsOn(LAPTOP, [run], []), [{ run: 'try', title: 'Checks of github.com/kestrel/catalogue', says: 'Running the checks, with no agent.', stops: true }])
+  assert.equal(jobsOn(LAPTOP, [{ ...run, state: 'stopping' }], [])[0]!.says, 'Stopping…')
+})
+
 test('a computer lists what runs on it now, and a delivery has no Stop', () => {
   const run = (id: string, changes: Partial<AgentRun> = {}) => ({ id, session: id, state: 'running', agent: 'claude', machine: 'laptop', work: null, ...changes }) as AgentRun
   const deliver = { action: 'deliver', order: 'o', key: 'WO-2', attempt: 1 } as const
