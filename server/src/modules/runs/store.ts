@@ -2022,7 +2022,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             lookAgain ||= !failedBefore
             continue
           }
-          if (row.read) row.read = readHere(row.read.repository, poll.version, builder?.data ?? null, known, row.started_by)
+          if (row.factory && row.project_id) {
+            const repository = repositoryOf((await records.get(row.account_id, 'projects', row.project_id, { tx }))?.data)
+            row.read = repository ? readHere(repository, poll.version, builder?.data ?? null, known, row.started_by) : null
+          }
           const next = lease()
           Object.assign(row, { state: 'running', sign_in: own?.used ?? signInUsed(row, signInOf(row)), claimed_by: poll.machineId, claimed_at: now, offered_at: at, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
