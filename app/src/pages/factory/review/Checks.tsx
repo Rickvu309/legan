@@ -9,6 +9,7 @@ import { whenText } from '../kit/clock.ts'
 import { CLEAN_COPY } from '../kit/repository.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { Box, clean, Row, Why } from './CheckRow.tsx'
+import { Fits } from './Fits.tsx'
 import { Head } from './Head.tsx'
 import { OnlineChecks } from './OnlineChecks.tsx'
 import { PathLink } from './Place.tsx'
@@ -74,6 +75,7 @@ export function Checks({ attempt, section, open: undecided }: { attempt: WorkAtt
       {undecided && <OnlineChecks attempt={attempt} />}
       {!undecided && evidence?.again && <p className="fac-rv-packages">The checks with the internet ran {whenText(evidence.again.at, { mid: true })}.</p>}
       {evidence?.touched && <Touched touched={evidence.touched} />}
+      {evidence?.fits && <Fits fits={evidence.fits} attempt={attempt} />}
     </section>
   )
 }

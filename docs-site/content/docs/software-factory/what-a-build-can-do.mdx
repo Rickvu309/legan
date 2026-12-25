@@ -94,6 +94,7 @@ With an install command, Legan also keeps one copy of the installed packages the
 - The address of the repository, its name, its default branch and your install command. Also the names and commands of your checks, which of them may use the internet, the patterns you gave with `--tests`, the names of the variables you added with `--env`, never their values, and why Legan can't use the repository if something is wrong with it.
 - What the agent does and says, as it works.
 - The changed files as a list and a diff, and the log of each check.
+- Whether the build conflicts with the default branch, and the names of the files that do.
 - What it needs to know about your sign-ins. See [what the computer tells Legan about your accounts](/your-computer/what-runs-where#what-the-computer-tells-legan-about-your-accounts).
 
 It doesn't get a copy of your repository. Text that looks like a password, key or token is hidden before it's sent. That catches known shapes, not every secret, so keep secrets out of your repository.

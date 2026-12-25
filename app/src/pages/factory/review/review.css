@@ -96,6 +96,10 @@
 .fac-rv-passed > .btn, .fac-rv-touched > .btn { margin-inline-start: calc(-1 * var(--space-2)); }
 .fac-rv-touched { margin-top: var(--space-4); }
 .fac-rv-checks .fac-rv-touched ul { gap: 0; margin-top: var(--space-0-5); }
+.fac-rv-fits { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin-top: var(--space-4); font-size: var(--text-sm); line-height: 20px; color: var(--body); overflow-wrap: anywhere; }
+.fac-rv-checks .fac-rv-fits ul { gap: var(--space-0-5); margin-top: 0; }
+.fac-rv-fits code { font: 400 var(--text-xs)/18px var(--font-mono); overflow-wrap: anywhere; }
+.fac-rv-fits-at { color: var(--muted); }
 .fac-rv-touched li { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); min-height: 24px; font-size: var(--text-xs); line-height: 20px; color: var(--muted); }
 .fac-rv-touched li > span:last-child { flex: none; max-width: 50%; text-align: end; }
 .btn.fac-rv-path { justify-content: flex-start; max-width: 100%; min-width: 0; height: auto; min-height: 20px; padding: 0; border: 0; line-height: 20px; white-space: normal; text-align: start; }

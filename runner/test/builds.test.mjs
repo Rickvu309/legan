@@ -43,7 +43,7 @@ test('a build starts from the remote, commits on its own branch, and returns the
   assert.deepEqual(evidence.checks.map(check => check.reason), ['The agent changed src/sum.js, which this check runs.', undefined])
   assert.deepEqual(done.files, [])
   const labels = b.backend.events(task.id).filter(e => e.type === 'step').map(e => e.label)
-  assert.deepEqual(labels, [`Getting ${b.key} ready`, 'Saving the changes', 'Running grep "a + b" src/sum.js', 'Running echo gone wrong; exit 3', 'Running grep "a + b" src/sum.js on the code from before', 'Running echo gone wrong; exit 3 on the code from before'])
+  assert.deepEqual(labels, [`Getting ${b.key} ready`, 'Saving the changes', 'Running grep "a + b" src/sum.js', 'Running echo gone wrong; exit 3', 'Running grep "a + b" src/sum.js on the code from before', 'Running echo gone wrong; exit 3 on the code from before', 'Comparing with the default branch'])
   assert.ok(!types(b.backend.events(task.id)).includes('textDelta'))
 })
 

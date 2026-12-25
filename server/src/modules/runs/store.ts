@@ -760,7 +760,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     }
     case 'done': {
       Object.assign(row, { result_text: str(event['text'], 200_000) ?? '', result_files: listed(event['files']), unchecked: event['unchecked'] === true, cost_usd: num(event['costUsd']), duration_ms: num(event['durationMs']) })
-      const result = row.work && workResult(row.work, event, id => files.has(id))
+      const result = row.work && workResult(row.work, event, id => files.has(id), now)
       if (result) Object.assign(row, 'evidence' in result ? { evidence: result.evidence } : 'checked' in result ? { checked: result.checked } : { pull_request: result.pullRequest })
       return end('done')
     }
@@ -788,8 +788,8 @@ function withChoices(event: IncomingEvent): IncomingEvent {
   return { ...event, text, ...(listed.length > 1 && { choices: listed }) }
 }
 
-function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>): IncomingEvent {
-  const unreadable = row.work && event.type === 'done' && !workResult(row.work, event, id => files.has(id))
+function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, now: Date): IncomingEvent {
+  const unreadable = row.work && event.type === 'done' && !workResult(row.work, event, id => files.has(id), now)
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
   if (row.stop_requested_at && (unreadable || event.type === 'failed' || event.type === 'question')) return { seq: event.seq, type: 'stopped', ...cost }
   if (row.factory && event.type === 'question') return withChoices(event)
@@ -2276,7 +2276,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         for (const r of rows) files.set(r.file_id, { fileId: r.file_id, path: r.path })
       }
       const aside = await asideFor(tx, row, rules.toolFile, files)
-      const fresh = heard.map(e => readable(row, e, files))
+      const fresh = heard.map(e => readable(row, e, files, now))
       let ended = false
       let significant = before !== row.state
       for (const event of fresh) {

@@ -131,24 +131,24 @@ test('unrelated histories, a missing commit and a name in place of a commit are 
   const result = save(folder, { a: changed(5, 'one') }, start)
   const against = { unrelated: save(folder, { z: 'z\n' }), missing: 'a'.repeat(40), branch: 'main', option: '--help', nothing: undefined, main: start }
   assert.deepEqual(await ask(result, against), [
-    { name: 'unrelated', unknown: 'Git finds no shared starting commit for these two on this computer.' },
-    { name: 'missing', unknown: 'This commit is not on this computer.' },
-    ...['branch', 'option', 'nothing'].map(name => ({ name, unknown: 'This one has no full commit id.' })),
+    { name: 'unrelated', unknown: 'history' },
+    { name: 'missing', unknown: 'history' },
+    ...['branch', 'option', 'nothing'].map(name => ({ name, unknown: 'failed' })),
     { name: 'main', fits: true },
   ])
-  assert.deepEqual(await ask('b'.repeat(40), { main: start }), [{ name: 'main', unknown: 'The result’s commit is not on this computer.' }])
-  assert.deepEqual(await ask('main', { main: start }), [{ name: 'main', unknown: 'The result has no full commit id.' }])
+  assert.deepEqual(await ask('b'.repeat(40), { main: start }), [{ name: 'main', unknown: 'history' }])
+  assert.deepEqual(await ask('main', { main: start }), [{ name: 'main', unknown: 'failed' }])
 })
 
 test('a conflict that Git ties to no file is unknown', async t => {
   const { pair } = project(t)
   const other = 'a\nb\nc\nd\ne\nf\n'
-  assert.deepEqual(await pair({ d: { a: LINES, b: other } }, { x: { a: LINES }, y: { b: other } }, { d: { a: LINES, b: other, c: 'new\n' } }), { name: 'other', unknown: 'Git finds a conflict between these two but names no file.' })
+  assert.deepEqual(await pair({ d: { a: LINES, b: other } }, { x: { a: LINES }, y: { b: other } }, { d: { a: LINES, b: other, c: 'new\n' } }), { name: 'other', unknown: 'failed' })
 })
 
 test('a folder that is no repository is unknown', async t => {
   const { temp } = sandbox(t)
-  assert.deepEqual(await trialMerges(temp, { result: 'a'.repeat(40), against: [{ name: 'main', commit: 'b'.repeat(40) }], temp }), [{ name: 'main', unknown: 'Git couldn’t read this repository on this computer.' }])
+  assert.deepEqual(await trialMerges(temp, { result: 'a'.repeat(40), against: [{ name: 'main', commit: 'b'.repeat(40) }], temp }), [{ name: 'main', unknown: 'failed' }])
 })
 
 test('a repository with a missing tree never reads as fitting', async t => {
@@ -158,7 +158,7 @@ test('a repository with a missing tree never reads as fitting', async t => {
   const main = save(folder, { a: LINES, b: 'c\n' }, start)
   const tree = run(folder, 'rev-parse', `${result}^{tree}`)
   rmSync(join(folder, '.git/objects', tree.slice(0, 2), tree.slice(2)), { force: true })
-  assert.deepEqual(await ask(result, { main }), [{ name: 'main', unknown: 'Part of this repository’s history is missing on this computer.' }])
+  assert.deepEqual(await ask(result, { main }), [{ name: 'main', unknown: 'history' }])
 })
 
 test('a partial clone is unknown where files are missing, and nothing is fetched', async t => {
@@ -172,7 +172,7 @@ test('a partial clone is unknown where files are missing, and nothing is fetched
   const { command, started } = marker(dir)
   run(partial, 'config', 'remote.origin.uploadpack', command('fetch'))
   const before = everything(partial)
-  assert.deepEqual(await trialMerges(partial, { result: one, against: [{ name: 'two', commit: two }], temp }), [{ name: 'two', unknown: 'Part of this repository’s history is missing on this computer.' }])
+  assert.deepEqual(await trialMerges(partial, { result: one, against: [{ name: 'two', commit: two }], temp }), [{ name: 'two', unknown: 'history' }])
   assert.equal(started(), '')
   assert.deepEqual(everything(partial), before)
 })
@@ -187,7 +187,7 @@ test('a shallow clone is unknown where the shared start is cut off, and answers 
   run(dir, 'clone', '-q', '--no-checkout', '--no-single-branch', '--depth=2', pathToFileURL(bare).href, shallow)
   const ask = (result, commit) => trialMerges(shallow, { result, against: [{ name: 'other', commit }], temp })
   assert.deepEqual(await ask(next, one), [{ name: 'other', fits: true }])
-  assert.deepEqual(await ask(next, two), [{ name: 'other', unknown: 'Git finds no shared starting commit for these two on this computer.' }])
+  assert.deepEqual(await ask(next, two), [{ name: 'other', unknown: 'history' }])
 })
 
 test('no program that the repository or the person’s settings name is started', async t => {
@@ -268,13 +268,13 @@ test('a long list is cut and says how many more there are, and only so many resu
   const start = save(folder, files('start'))
   const result = save(folder, files('one'), start)
   assert.deepEqual(await ask(result, { other: save(folder, files('two'), start), main: start, third: start }, { limits: { files: 2, against: 2 } }), [
-    { name: 'other', fits: false, files: ['a', 'b'], more: 3 }, { name: 'main', fits: true }, { name: 'third', unknown: 'Only the first 2 are compared at once.' },
+    { name: 'other', fits: false, files: ['a', 'b'], more: 3 }, { name: 'main', fits: true }, { name: 'third', unknown: 'too_many' },
   ])
 })
 
 test('out of time is unknown, for one comparison and for all of them', async t => {
   const { ask, first, temp } = project(t)
-  for (const limits of [{ each: 0 }, { all: 0 }]) assert.deepEqual(await ask(first, { main: first }, { limits }), [{ name: 'main', unknown: 'There was not enough time to compare these two.' }])
+  for (const limits of [{ each: 0 }, { all: 0 }]) assert.deepEqual(await ask(first, { main: first }, { limits }), [{ name: 'main', unknown: 'too_slow' }])
   assert.deepEqual(readdirSync(temp), [])
 })
 
@@ -286,7 +286,7 @@ test('a Git that hangs is ended at the time limit', { skip: !UNIX && 'the stand-
   chmodSync(join(dir, 'slow/git'), 0o755)
   process.env.PATH = [join(dir, 'slow'), path].join(delimiter)
   const from = Date.now()
-  assert.deepEqual(await ask(first, { main: first }, { limits: { each: 200 } }), [{ name: 'main', unknown: 'There was not enough time to compare these two.' }])
+  assert.deepEqual(await ask(first, { main: first }, { limits: { each: 200 } }), [{ name: 'main', unknown: 'too_slow' }])
   assert.ok(Date.now() - from < 30_000)
   assert.deepEqual(readdirSync(temp), [])
 })
@@ -329,15 +329,15 @@ test('a linked work tree and a repository with longer commit ids answer the same
   assert.deepEqual(await trialMerges(long, { result: one, against: [{ name: 'two', commit: two }], temp }), [{ name: 'two', fits: false, files: ['a'] }])
 })
 
-test('an older Git, or none, is unknown and says what is needed', { skip: !UNIX && 'the stand-in for Git is a shell script' }, async t => {
+test('an older Git, or none, is unknown, each with its own word', { skip: !UNIX && 'the stand-in for Git is a shell script' }, async t => {
   const { dir, temp } = sandbox(t)
   const path = process.env.PATH
   t.after(() => { process.env.PATH = path })
   const ask = () => trialMerges(dir, { result: 'a'.repeat(40), against: [{ name: 'main', commit: 'b'.repeat(40) }], temp })
   process.env.PATH = join(dir, 'empty')
-  assert.deepEqual(await ask(), [{ name: 'main', unknown: 'Git was not found on this computer.' }])
+  assert.deepEqual(await ask(), [{ name: 'main', unknown: 'failed' }])
   put(dir, { 'old/git': '#!/bin/sh\necho "git version 2.34.1"\n' })
   chmodSync(join(dir, 'old/git'), 0o755)
   process.env.PATH = [join(dir, 'old'), path].join(delimiter)
-  assert.deepEqual(await ask(), [{ name: 'main', unknown: 'Comparing results needs Git 2.38 or newer, and this computer has 2.34.1.' }])
+  assert.deepEqual(await ask(), [{ name: 'main', unknown: 'git_old' }])
 })

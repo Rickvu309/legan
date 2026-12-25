@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
 import { newTests, rulesOf, touchedBy } from './facts.mjs'
+import { trialMerges } from './fits.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
@@ -18,6 +19,8 @@ import { ANYWHERE } from './command.mjs'
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const KEY = /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i
 const FETCH_MS = 5 * 60 * 1000
+const COMPARE_FETCH_MS = 30_000
+const COMPARE_MS = 30_000
 const MAX_PATCH = 5 * 1024 * 1024
 const MAX_LISTED = 120 * 1024
 const MAX_COPIES = 50
@@ -83,6 +86,15 @@ async function fetchBase(repo, signal, log) {
       : `This computer couldn't get the latest ${repo.defaultBranch} branch of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
   }
   return must(['rev-parse', '--verify', `${tracking}^{commit}`], { cwd: repo.path, signal }, `Couldn't read the ${repo.defaultBranch} branch`)
+}
+
+function newestBase(repo, signal, log, ms) {
+  const limited = AbortSignal.any([signal, AbortSignal.timeout(ms)])
+  const ended = new Promise((_, no) => { limited.addEventListener('abort', () => no(limited.reason), { once: true }) })
+  return Promise.race([ended, alone(repo.path, () => {
+    limited.throwIfAborted()
+    return fetchBase(repo, limited, log)
+  })])
 }
 
 async function startingPoint(repo, from, signal, log) {
@@ -248,15 +260,15 @@ function changedBy(command, files) {
   return files.map(({ path }) => path).filter(path => command.includes(path) || (scripts && basename(path) === 'package.json'))
 }
 
-const fits = note => note.length <= MAX_NOTE
+const isShort = note => note.length <= MAX_NOTE
 function shortened(note, secrets) {
   const hidden = redact(note, secrets)
-  return fits(hidden) ? hidden : `${hidden.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+  return isShort(hidden) ? hidden : `${hidden.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
 }
 
 function onlineNote(repo, command) {
   const note = `This check needs the internet, and checks run without it. To allow it, run on that computer: ${allowOnline(repo, command)}`
-  return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
+  return isShort(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
 async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, limitMs, log }) {
@@ -656,6 +668,21 @@ async function factsOf(files, checks, { base, head }, place, packages, context) 
   return { touched, without: await withoutChange(newTests(files, rules), { base, head }, place, packages, context) }
 }
 
+async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, compareFetchMs = COMPARE_FETCH_MS }) {
+  const branch = redact(repo.defaultBranch, secrets)
+  let commit
+  try {
+    commit = await newestBase(repo, signal, log, compareFetchMs)
+  } catch {
+    signal.throwIfAborted()
+    log("couldn't compare with the default branch: not_fetched")
+    return { branch, answer: 'unknown', why: 'not_fetched' }
+  }
+  const [{ fits, files, more, unknown }] = await trialMerges(repo.path, { result: head, against: [{ name: branch, commit }], signal, temp: dir, limits: { all: COMPARE_MS }, hide: name => redact(name, secrets) })
+  if (unknown) log(`couldn't compare with the default branch: ${unknown}`)
+  return { branch, commit, ...(unknown ? { answer: 'unknown', why: unknown } : fits ? { answer: 'yes' } : { answer: 'no', files, ...(more && { more }) }) }
+}
+
 async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
@@ -663,8 +690,9 @@ async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, pla
   const { files, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
   doubt(checks, files)
   const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
+  const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparedWithBase(saved.head, place, { ...context, secrets }), ({ answer }) => answer !== 'unknown')
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
-  const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
+  const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
   return { type: 'done', text, files: [], evidence, ...costOf({ costUsd }) }
 }
 

@@ -235,6 +235,7 @@
       "checks": "each check with its command, result and log",
       "touched": "the tests the build touched",
       "without": "how your tests did without the change",
+      "fits": "whether the build conflicts with the default branch",
       "packages": "which lists of packages changed"
     }
   },

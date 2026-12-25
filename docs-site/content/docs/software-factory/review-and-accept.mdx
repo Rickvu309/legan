@@ -46,6 +46,16 @@ The code from before is the commit of the default branch that the work stands on
 
 The extra runs together get as long as one check may take. If that isn't enough, the review says that it isn't known.
 
+## See whether it conflicts
+
+When a build ends, Legan gets the newest commits of the default branch once more and asks Git whether the build changes the same lines. The answer is below the tests and checks:
+
+- **Git finds no conflicting lines**: the two can be merged as they are. Changes in different files can still affect each other, and the checks ran on the build alone.
+- **These files conflict**: the pull request will show the same conflict. Solve it there. Asking for changes on the same computer goes on from the files you reviewed, so the conflict stays.
+- **Legan doesn't know**: the reason is beside it. The comparison needs Git 2.38 or newer on that computer.
+
+The answer holds for the time and the commit it names. It never stops you from accepting or delivering, and nothing is merged.
+
 ## Run the online checks
 
 A check that you added with `--online-check` doesn't run by itself after a build, because the build changed the code. It shows as **Not run**, and each check after it waits too. The checks before it have already run.
