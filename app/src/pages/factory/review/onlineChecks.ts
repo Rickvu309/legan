@@ -14,10 +14,15 @@ export type OnlineChecks = {
 
 const wordsOf = (command: string): string[] => command.split(/[\s;&|()<>"'`=]+/).map(word => word.replace(/^\.\//, ''))
 
-function decidingFiles({ checks, files, touched = [] }: WorkEvidence, install: string | null): string[] {
+const INSTALL_SETTINGS = new Set(['.npmrc', '.yarnrc.yml', '.pnpmfile.cjs', 'bunfig.toml', 'pip.conf'])
+
+function decidingFiles({ checks, files, touched = [], packages }: WorkEvidence, install: string | null): string[] {
   const runs = install ? checks : checks.slice(checks.findIndex(check => check.online))
   const named = new Set([...runs.map(check => check.command), install ?? ''].flatMap(wordsOf))
-  return [...new Set([...touched.filter(({ how }) => how === 'decides'), ...files.filter(({ path }) => named.has(path))].map(({ path }) => path))]
+  const decides = touched.filter(({ how }) => how === 'decides').map(({ path }) => path)
+  const changed = files.map(({ path }) => path)
+  const installs = install ? [...packages?.changed ?? [], ...changed.filter(path => INSTALL_SETTINGS.has(path.slice(path.lastIndexOf('/') + 1)))] : []
+  return [...new Set([...decides, ...changed.filter(path => named.has(path)), ...installs])]
 }
 
 const waitsForYes = ({ online, status, waits }: WorkCheck): boolean => !!waits || (!!online && status === 'not_run')

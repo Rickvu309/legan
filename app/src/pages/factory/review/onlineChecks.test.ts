@@ -30,7 +30,7 @@ test('the page names every changed file that stands in a command it runs, tests 
   const files = changed.map(path => ({ path, change: 'modified' as const, added: 1, removed: 0 }))
   const checks = [{ ...passed, command: 'node src/other.js' }, { ...waiting, command: 'node test/links.test.mjs' }, waiting]
   const more = { files, checks, packages: { changed: ['package-lock.json'] }, touched: [{ path: 'test/links.test.mjs', how: 'changed' as const }] }
-  assert.deepEqual(of(more, computer('sh ./setup.sh'))?.decides, ['test/links.test.mjs', 'setup.sh', 'src/other.js'])
+  assert.deepEqual(of(more, computer('sh ./setup.sh'))?.decides, ['test/links.test.mjs', 'setup.sh', 'src/other.js', 'package-lock.json', '.npmrc'])
   assert.deepEqual(of(more)?.decides, ['test/links.test.mjs'], 'without an install only the online checks and the ones after them run')
 })
 
