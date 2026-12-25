@@ -29,9 +29,11 @@ const TAG = /<(\/?)([a-z][a-z0-9:]{0,38})/iy
 const LAYOUT = /[ \t\r\n\f]+/g
 const INVISIBLE = /\u00ad|\u034f|\u200b|\u2060|\ufeff/g
 
+const MAX_ATTRIBUTE_CHARS = 2_600_000
+
 function attribute(tag: string, name: string): string {
   const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(tag)
-  return decode(found?.[1] ?? found?.[2] ?? found?.[3] ?? '').trim()
+  return decode((found?.[1] ?? found?.[2] ?? found?.[3] ?? '').slice(0, MAX_ATTRIBUTE_CHARS)).trim()
 }
 
 function target(href: string): string {
@@ -49,6 +51,8 @@ type List = { next: number | null }
 const DEEPEST = 10
 
 const quoted = (depth: number): string => '> '.repeat(Math.min(depth, DEEPEST))
+
+const shown = (line: string): string => line.replace(/\u00a0/g, ' ').trimEnd()
 
 class Page {
   private readonly lines: string[] = []
@@ -105,6 +109,7 @@ class Page {
     this.rowIsEmpty = false
     if (this.cells && this.line) {
       this.line += ' |'.repeat(this.cells)
+      this.lineLength = this.line.length
       this.lineEndsInSpace = false
       this.space = true
     } else if (this.breaks && (this.line || this.lines.length)) this.end(this.breaks)
@@ -113,18 +118,19 @@ class Page {
     if (!this.line) this.lineDepth = this.depth
   }
 
-  private add(line: string): void {
+  private add(depth: number, text: string): void {
+    const line = shown(quoted(depth) + text)
     this.blanks = line ? 0 : this.blanks + 1
+    if (line) this.linesLength += line.length + 1
     if (this.blanks <= 2) this.lines.push(line)
   }
 
   private end(count: number): void {
-    this.add(quoted(this.lineDepth) + this.line)
+    this.add(this.lineDepth, this.line)
     this.line = ''
-    if (this.lineLength) this.linesLength += this.lineLength + 1
     this.lineLength = 0
     this.space = false
-    for (let i = 1; i < count; i++) this.add(quoted(Math.min(this.lineDepth, this.depth)))
+    for (let i = 1; i < count; i++) this.add(Math.min(this.lineDepth, this.depth), '')
   }
 
   newline(): void {
@@ -203,8 +209,7 @@ class Page {
 
   toString(): string {
     this.close()
-    return [...this.lines, quoted(this.lineDepth) + this.line]
-      .map(line => line.replace(/\u00a0/g, ' ').trimEnd())
+    return [...this.lines, shown(quoted(this.lineDepth) + this.line)]
       .join('\n')
       .replace(/\n{3,}/g, '\n\n')
       .replace(/^\n+/, '')
@@ -213,13 +218,13 @@ class Page {
 }
 
 function tagEnd(html: string, from: number): number {
-  let quote = ''
-  for (let i = from; i < html.length; i++) {
+  for (let i = from; i >= 0 && i < html.length; i++) {
     const ch = html[i]
-    if (quote) {
-      if (ch === quote) quote = ''
-    } else if (ch === '>') return i
-    else if ((ch === '"' || ch === "'") && /[=\s]/.test(html[i - 1] ?? '')) quote = ch
+    if (ch === '>') return i
+    if ((ch === '"' || ch === "'") && /[=\s]/.test(html[i - 1] ?? '')) {
+      i = html.indexOf(ch, i + 1)
+      if (i < 0) return -1
+    }
   }
   return -1
 }

@@ -27,7 +27,10 @@ test('broken markup loses no text and takes no longer than its length', () => {
   assert.equal(htmlToText('<style>Please read'), 'Please read')
   assert.equal(htmlToText('Before <!-- never closed, after'), 'Before never closed, after')
   const started = performance.now()
-  for (const piece of ['<!--', '<a href="', '<style>', '<', '<blockquote>x', '<td>', '<td>a', '<ul><li>', '<img alt="a">', '<b>x</b> ', '&#', ' \n']) htmlToText(piece.repeat(200_000))
+  for (const piece of ['<!--', '<a href="', '<style>', '<', '<blockquote>x', '<td>', '<td>a', '<ul><li>', '<img alt="a">', '<b>x</b> ', '&#', ' \n', '<blockquote>\n', '<td>&nbsp;', '<blockquote><p>&nbsp;']) {
+    htmlToText(piece.repeat(100_000))
+    for (const inside of ['<pre>', `${'<blockquote>'.repeat(10)}<pre>`]) htmlToText(inside + piece.repeat(20_000))
+  }
   assert.ok(performance.now() - started < 15_000)
 })
 
@@ -47,6 +50,8 @@ test('the start of a long page reads as it does in the whole page, and the serve
     const lines = words.replaceAll('&amp;', '&').replaceAll('\r', '').trim()
     assert.equal(htmlToText(wrap + words), wrap ? lines : lines.replaceAll('\n', ' '))
   }
+  assert.ok((await longHtmlToText(`${'<blockquote>'.repeat(10)}<pre>${'\n'.repeat(5_000_000)}`, 200_000)).length < 1_000_000, 'quoted lines count, also when they are empty')
+  assert.ok((await longHtmlToText('<td>&nbsp;'.repeat(500_000), 200_000)).length < 300_000, 'cells count, also when they are empty')
   let turns = 0
   const timer = setInterval(() => turns++, 1)
   await longHtmlToText('<b>'.repeat(1_000_000), 200_000)
