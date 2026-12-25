@@ -6914,3 +6914,79 @@ for (const ending of ['logout', 'close'] as const) test(ending === 'logout'
   if (ending === 'logout') assert.deepEqual(stored, [])
   else assert.ok(back > 0)
 })
+
+async function behindOneRequest(refuses: (mutations: SentMutation[], bytes: number) => number | null, issues = 100) {
+  const server = fakeServer()
+  for (let i = 0; i < issues; i++) server.mutate([{ mutationId: `seed-${i}`, op: 'put', collection: 'issues', id: `ENG-${i}`, data: { id: `ENG-${i}`, title: 'Old' } }])
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  let first = true
+  const sizes: number[] = []
+  const counts: number[] = []
+  const { client, store } = open({ ...server, fetch: async (url: string, init: Init = {}) => {
+    if (!url.endsWith('/sync/mutations')) return server.fetch(url, init)
+    if (first) {
+      first = false
+      await held
+      return server.fetch(url, init)
+    }
+    const { mutations } = JSON.parse(init.body as string) as MutationsBody
+    const bytes = Buffer.byteLength(init.body as string)
+    sizes.push(bytes)
+    counts.push(mutations.length)
+    const status = refuses(mutations, bytes)
+    return status ? { status, ok: false, json: async () => ({ error: { code: 'x' } }) } : server.fetch(url, init)
+  } } as FakeServer, fakeStore({ ...base(), teams: [] } as never))
+  await client.start()
+  await tick()
+  const told: string[] = []
+  client.onRefused(m => told.push(m.id))
+  const change = (id: string, data: Data) => store.update(s => ({ issues: s.issues.map(issue => (issue.id === id ? { ...issue, ...data } : issue)) }))
+  if (first) { change('ENG-0', { status: 'todo' }); await tick() }
+  const saved = (field: string) => Array.from({ length: issues }, (_, i) => (server.records.get(`issues/ENG-${i}`) as unknown as { data: Data }).data[field] as string | undefined)
+  return { server, client, change, sizes, counts, told, saved, release: async () => { release(); await settled(client) } }
+}
+
+test('100 changes that together are larger than one request are all saved', async () => {
+  const LIMIT = 8_000_000
+  const page = await behindOneRequest((_, bytes) => (bytes > LIMIT ? 413 : null))
+  const texts = Array.from({ length: 100 }, (_, i) => `${i} ` + 'ă'.repeat(50_000))
+  for (const [i, description] of texts.entries()) page.change(`ENG-${i}`, { description })
+  await page.release()
+  assert.deepEqual([page.saved('description').every((text, i) => text === texts[i]), page.client.pendingCount(), page.told], [true, 0, []])
+  assert.ok(page.sizes.every(bytes => bytes <= LIMIT), 'the page itself keeps each request small enough')
+  assert.ok(page.sizes.length <= 5, 'and still sends many changes at once')
+  page.client.stop()
+})
+
+test('a request refused for its size goes again in smaller ones, in order, and only a change that is too large alone is refused', async () => {
+  const page = await behindOneRequest((_, bytes) => (bytes > 20_000 ? 413 : null), 40)
+  const order: string[] = []
+  for (let i = 0; i < 40; i++) page.change(`ENG-${i}`, { title: `${i} ` + 'x'.repeat(i === 17 ? 30_000 : 3_000) })
+  for (let i = 0; i < 40; i++) page.change(`ENG-${i}`, { title: `Newest ${i}` })
+  page.change('ENG-17', { status: 'done' })
+  await page.release()
+  for (const { id, data } of page.server.log) if ((data as Data)?.['title'] !== 'Old' && id === 'ENG-3') order.push(String((data as Data)['title']).slice(0, 8))
+  assert.deepEqual(page.saved('title'), Array.from({ length: 40 }, (_, i) => `Newest ${i}`))
+  assert.deepEqual([page.saved('status')[17], page.told, page.client.pendingCount(), order.at(-1)], ['done', ['ENG-17'], 0, 'Newest 3'])
+  assert.ok(page.sizes.length < 60, `it ends after ${page.sizes.length} requests`)
+  page.client.stop()
+})
+
+test('one change the server cannot read takes no other change of its request with it', async () => {
+  const page = await behindOneRequest(mutations => (mutations.some(m => m.id === 'ENG-61' && m.data?.['title'] === 'Bad') ? 400 : null))
+  for (let i = 0; i < 100; i++) page.change(`ENG-${i}`, { title: i === 61 ? 'Bad' : `New ${i}` })
+  await page.release()
+  assert.deepEqual(page.saved('title'), Array.from({ length: 100 }, (_, i) => (i === 61 ? 'Old' : `New ${i}`)))
+  assert.deepEqual([page.told, page.client.pendingCount()], [['ENG-61'], 0])
+  assert.ok(page.counts.length < 25, `it ends after ${page.counts.length} requests`)
+  page.client.stop()
+})
+
+test('a refusal that is not about one change ends the request as it is, without a request for each', async () => {
+  const page = await behindOneRequest(() => 404, 10)
+  for (let i = 0; i < 10; i++) page.change(`ENG-${i}`, { title: `New ${i}` })
+  await page.release()
+  assert.deepEqual([page.counts.length, page.client.pendingCount()], [1, 0])
+  page.client.stop()
+})
