@@ -375,13 +375,13 @@ for (const system of ['linux', 'darwin']) {
     for (const folder of ['/home/ada/.legan', '/a b', '/50%', '/50%%', '/a & b &amp; <c>', '/$HOME $$', '/a"b" "c', '/back\\slash\\\\ \\"', '/hub" "service', '/Dữ liệu']) {
       const here = computer(t, { platform: system, name: folder.slice(1).replaceAll('/', '-') })
       await here.make().start()
-      const { stdout, stderr } = uninstall(here, { stop: `legan_hub_folder '${place(here)}'` })
+      const { stdout, stderr } = uninstall(here, { stop: `legan_service_folder '${place(here)}'` })
       assert.equal(stdout, here.home.home, stderr)
     }
     const here = computer(t, { platform: system })
     for (const text of ['', 'ExecStart="/n" "/a%b/runner/current/cli.mjs" "hub" "service"\n', 'ExecStart="/n" "a/runner/current/cli.mjs" "hub" "service"\n', '    <string>/a & b/runner/current/cli.mjs</string>\n', '    <string>a/runner/current/cli.mjs</string>\n']) {
       writeFileSync(file, text)
-      assert.equal(uninstall(here, { stop: `legan_hub_folder '${file}'` }).stdout, '', text)
+      assert.equal(uninstall(here, { stop: `legan_service_folder '${file}'` }).stdout, '', text)
     }
   })
 
