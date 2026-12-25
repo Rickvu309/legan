@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { fork, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
@@ -130,10 +131,11 @@ test('a deck process and the painter it starts are one group: counted together a
 
 const PROBE = fileURLToPath(new URL('./testing/probe.ts', import.meta.url))
 const THREAD_PROBE = fileURLToPath(new URL('./testing/threadProbe.ts', import.meta.url))
+const LOAD_PROBE = fileURLToPath(new URL('./testing/loadProbe.ts', import.meta.url))
 const SERVER_FILE = join(process.cwd(), 'src/main.ts')
 
 test('a deck process reads only what its list names, from its own folder and from any other', async () => {
-  const probe = startConfined(THREAD_PROBE, [SERVER_FILE], 256)
+  const probe = startConfined(THREAD_PROBE, [SERVER_FILE], { heapMb: 256, programs: true })
   const [found] = (await once(probe, 'message')) as [Record<string, unknown>]
   probe.kill()
   const may = { ownCode: 'allowed', engine: 'allowed', server: 'ERR_ACCESS_DENIED', fromTheServersFolder: 'ENOENT', upFromItsOwn: 'ERR_ACCESS_DENIED', listed: 'ERR_ACCESS_DENIED' }
@@ -141,10 +143,53 @@ test('a deck process reads only what its list names, from its own folder and fro
 })
 
 test('a deck process reads only the engine and its own code, writes nothing, starts no programs and has no network', async () => {
-  const probe = startConfined(PROBE, [SERVER_FILE], 256)
+  const probe = startConfined(PROBE, [SERVER_FILE], { heapMb: 256, programs: true })
   const [found] = (await once(probe, 'message')) as [Record<string, string>]
   probe.kill()
   assert.deepEqual(found, { ownCode: 'allowed', engine: 'allowed', secrets: 'ERR_ACCESS_DENIED', server: 'ERR_ACCESS_DENIED', write: 'ERR_ACCESS_DENIED', fetch: 'no network', socket: 'no network', spawn: 'no network', lookup: 'no network' })
+})
+
+async function foundBy(probe: ChildProcess): Promise<unknown> {
+  const [found] = await Promise.race([once(probe, 'message'), once(probe, 'exit')])
+  probe.kill()
+  return found
+}
+
+test('a deck process and its threads cannot load the database module', { timeout: 30_000 }, async () => {
+  const none = 'ERR_UNKNOWN_BUILTIN_MODULE'
+  const run = { database: none, painter: none }
+  const shared = { database: none, painter: 'ERR_ACCESS_DENIED' }
+  const plain = { database: 'loaded', painter: 'loaded' }
+  assert.deepEqual(await foundBy(startConfined(LOAD_PROBE, [], { heapMb: 256, programs: true })), { process: run, thread: run })
+  assert.deepEqual(await foundBy(startConfined(LOAD_PROBE, [], { heapMb: 256, programs: false })), { process: shared, thread: shared })
+  assert.deepEqual(await foundBy(fork(LOAD_PROBE, { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })), { process: plain, thread: plain })
+})
+
+test('the deck process that all share, and its threads, start no program', { timeout: 30_000 }, async () => {
+  const { process: own, thread } = await foundBy(startConfined(LOAD_PROBE, [], { heapMb: 256, programs: false })) as Record<string, { painter: unknown }>
+  assert.deepEqual([own?.painter, thread?.painter], ['ERR_ACCESS_DENIED', 'ERR_ACCESS_DENIED'])
+})
+
+test('the shared process shows, exports and edits a deck with a chart, and only a run’s process may start its painter', { timeout: 30_000 }, async t => {
+  const { engine } = open()
+  t.after(() => engine.end())
+  const deck = deckId((await send(engine, 'chart', 'airdesign_get_app_state')).text)
+  const { changed, text } = await send(engine, 'chart', 'airdesign_execute', { deck, script: 'insert({ kind: "block", block: "column", parent: insert({ kind: "slide" }), title: "", subtitle: "Orders", rows: [["May", 131], ["June", 128]], focus: "June", source: "Sales book" })' })
+  assert.ok(changed, `The run’s script changes the deck: ${text.slice(0, 300)}`)
+  const { slides } = await engine.paint(changed)
+  const chart = slides.flatMap(slide => slide.charts)[0]
+  const title = slides[0]?.texts[0]
+  assert.ok(chart && title)
+  const numbers = chart.series.map(({ name, values }) => ({ name, values: values.map(value => (value ?? 0) + 9) }))
+  const edited = await engine.edit(changed, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: numbers })
+  assert.equal(edited.status, 'saved', `A chart is changed by a script in a thread: ${edited.status === 'refused' ? edited.why : edited.status}`)
+  const after = edited.status === 'saved' ? edited.deck : changed
+  assert.deepEqual((await engine.paint(after)).slides.flatMap(slide => slide.charts)[0]?.series, numbers)
+  const written = await engine.edit(after, { kind: 'text', node: title.node, was: title.text, text: 'Orders rose' })
+  assert.equal(written.status, 'saved')
+  for (const kind of ['pptx', 'pdf'] as const) assert.ok((await engine.file(kind, after)).byteLength > 1000)
+  const [shared, run] = await Promise.all((await childrenNow()).map(async pid => (await readFile(`/proc/${pid}/cmdline`, 'utf8')).includes('--allow-child-process')))
+  assert.deepEqual({ shared, run }, { shared: false, run: true })
 })
 
 test('an answer without the picture that was asked for is noticed, in the engine’s own words', () => {
