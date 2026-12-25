@@ -4,6 +4,7 @@ import { answerLength } from './answer.ts'
 import { headerFields, parseEmail, questionAddress, recipient, withoutQuestionPart } from './email.ts'
 import { mayHide } from './page.ts'
 import { stripQuoted } from '../text.ts'
+import { saysSomething } from './words.ts'
 
 const DOMAIN = 'in.legan.app'
 const ASKED = { subject: 'Re: Client memo', text: 'Legan has a question about ABC-12 (Client memo):\n\nI can shorten the history or drop the annex.\n\nWhich one do you want?\n\nReply to this message with your answer.' }
@@ -58,6 +59,18 @@ test('a mail whose quote cannot be told apart is not an answer', async () => {
   ] as const) assert.equal(await answerOf({ text }), '', name)
 })
 
+test('the lines of a quoted mail are told apart in many languages', async () => {
+  for (const from of ['From', 'Từ', 'Von', 'Van', 'De', 'Da', 'Från', 'Fra', 'Od', 'От', 'Lähettäjä', '差出人', '发件人', '寄件者', '보낸 사람', 'Feladó', 'De la', 'Expeditor', 'Από', 'Dari', 'จาก', 'من', 'Kimden', 'Gönderen', 'מאת', 'Від', 'Šalje', 'Nuo', 'Saatja', '寄件人', '发送人', 'Odesílatel', 'Odosielateľ', 'Absender', 'Avsender']) {
+    assert.equal(await answerOf({ text: `Drop the annex.\n\n${from}: Mai\nWqr: An\nQvx: 15.12.\n\nKeep the logo.` }), 'Drop the annex.', from)
+    assert.equal(await answerOf({ text: `${from}: jutra\nDrop the annex.${QUOTE}` }), `${from}: jutra\nDrop the annex.`, `${from} as the first line of an answer`)
+    assert.equal(await answerOf({ text: `${from}: Jakarta\nKe: Bali\nTanggal: 5 Mei` }), '', `${from} in an answer that is a form`)
+  }
+})
+
+test('a reply that is only a form is still a message', () => {
+  for (const from of ['Dari', 'Kimden', 'Expeditor', 'Absender', '寄件人']) assert.equal(saysSomething({ text: `${from}: Jakarta\nKe: Bali\nTanggal: 5 Mei`, subject: 'Re: Client memo', name: 'An', files: [] }), true, from)
+})
+
 test('the text of an answer is compared with the page of the mail', async () => {
   const styled = (style: string) => page(`Drop the annex. <span style="${style}">Keep the logo.</span>`)
   for (const style of ['display:none', 'display : none !important', 'visibility:hidden', 'opacity:0', 'font-size:0', 'font-size:0px;', 'font-size:1px', 'font-size:0.5pt', 'max-height:0;overflow:hidden', 'width:0px', 'mso-hide:all', 'color:#fff', 'color:#FFFFFF', 'color:white', 'color:rgb(255, 255, 255)', 'color:rgba(0,0,0,0.01)', 'color:transparent', 'text-indent:-9999px', 'position:absolute;left:-9999px', 'clip:rect(0 0 0 0)', 'transform:scale(0)', 'd\\69splay:none', 'display&#58;none', 'dis/**/play:none']) {
@@ -93,6 +106,21 @@ test('a file or a forwarded mail in the mail is not part of the answer', async (
   assert.equal(await answerOf({ more: [file] }), 'Drop the annex.')
   assert.equal(await answerOf({ more: ['Content-Type: text/plain; charset=utf-8\n\nKeep the logo.'] }), '')
   assert.equal(await answerOf({ more: ['Content-Type: message/rfc822\n\nSubject: Logo\n\nKeep the logo.'] }), '')
+})
+
+const alternatives = (...parts: string[]) => `Content-Type: multipart/alternative; boundary=c\n\n${parts.map(part => `--c\n${part}\n`).join('')}--c--`
+
+test('a mail with more than one body, or whose one body is a file, has no answer', async () => {
+  const words = 'Drop the annex.'
+  for (const head of ['Content-Disposition: inline; filename="a.txt"', 'Content-Disposition: attachment', 'Content-Description: a.txt']) assert.equal(await answerOf({ text: null, more: [`Content-Type: text/plain\n${head}\n\n${words}`] }), '', head)
+  assert.equal(await answerOf({ text: null, more: [`Content-Type: text/plain\nContent-Disposition: inline\n\n${words}`] }), words)
+  assert.equal(await answerOf({ text: null, more: [`Content-Type: message/rfc822\nContent-Disposition: inline\n\nSubject: Logo\n\n${words}`] }), '', 'a forwarded mail')
+  const text = `Content-Type: text/plain\n\n${words}`
+  const shown = `Content-Type: text/html\n\n<p>${words}</p><p>${words}</p>`
+  assert.equal(await answerOf({ text: null, more: [alternatives(text, shown)] }), words)
+  assert.equal(await answerOf({ text: null, more: [alternatives(text, shown, text)] }), '', 'three')
+  assert.equal(await answerOf({ text: null, more: [alternatives(text, text)] }), '', 'two texts')
+  assert.equal(await answerOf({ text: null, more: [alternatives(`Content-Type: multipart/mixed; boundary=d\n\n--d\n${text}\n--d\n${shown}\n--d--`)] }), '', 'a text and a page in one form')
 })
 
 test('signs without letters are compared with the page too', async () => {
