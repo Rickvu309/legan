@@ -188,7 +188,7 @@ for (const kind of KINDS) {
     const gone = await c.ask(kind, { hub: { join: 'join-2', name: 'Studio' } })
     assert.deepEqual([gone.reason, gone.error], ['hub_left', 'This computer no longer uses the hub on Studio.'])
     assert.equal((await c.ask(kind, { agent: 'codex' })).reason, 'source_unsupported')
-    assert.deepEqual([c.calls(), hub.saw], [[], []])
+    assert.deepEqual([c.calls().length, hub.saw.length], [0, 0])
     await c.shut()
   })
 
@@ -196,7 +196,7 @@ for (const kind of KINDS) {
     const hub = await standInHub(t)
     const c = await computer(t, { ...hub, network: tailnet({ ...DESKTOP, id: 'nOTHER' }) })
     const end = await c.ask(kind, { prompt: 'await ask(); await wait(60000)' })
-    assert.deepEqual([end.type, end.reason, hub.saw], ['failed', 'hub_off', []])
+    assert.deepEqual([end.type, end.reason, hub.saw.length], ['failed', 'hub_off', 0])
     await c.shut()
   })
 
