@@ -115,12 +115,14 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   return { source: known, label, machine: chosen.machine, lender: null, because, waits: null, ...why }
 }
 
+export const usualFor = <T extends { agent: AgentId }>(agent: AgentId | undefined, ...ways: (T | null | undefined)[]): T | null => ways.find(one => one?.agent === agent) ?? null
+
 function picked({ earlier, setting }: RuleAsk, pick: SourcePick, { places }: RuleFacts): { source: string | null; agent: AgentId | null } {
   if (pick.source) {
     const place = places.find(p => holds(p, pick.source ?? ''))
     return { source: place?.source ?? null, agent: place?.agent ?? null }
   }
-  const usual = [earlier, setting].find(one => one?.agent === pick.agent)?.source ?? null
+  const usual = usualFor<Earlier | SourceSetting>(pick.agent, earlier, setting)?.source ?? null
   const place = places.find(p => usual !== null && holds(p, usual) && (!pick.machine || p.machine === pick.machine))
   return { source: place?.source ?? (pick.machine ? null : usual), agent: pick.agent ?? null }
 }

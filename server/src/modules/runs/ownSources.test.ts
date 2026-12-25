@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AiSource, WorkTargets } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { account, AGENTS, bench, MARK, REPO, type Paired } from './testing/router.ts'
+import { account, AGENTS, bench, MARK, OTHER, REPO, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 type Options = Parameters<typeof bench>[0]
@@ -11,6 +11,7 @@ const KEY = { id: 'src-one', agent: 'claude', name: 'My gateway', kind: 'key', h
 const OUT = AGENTS.map(agent => ({ ...agent, problem: 'signed_out' }))
 
 const valuesOf = (value: unknown): unknown[] => (value && typeof value === 'object' ? Object.values(value).flatMap(valuesOf) : [value])
+const SIGN_IN = `claude/mark/${MARK}`
 const GONE = { type: 'failed', error: 'The key was refused.', reason: 'source_refused' }
 
 const start = async (options: Options = {}) => {
@@ -514,6 +515,138 @@ test('with the router switched off the page offers no address, and a saved choic
   assert.deepEqual(await s.only(), before)
   const { choice } = await s.start()
   assert.deepEqual([choice?.source, choice?.reason], [before.source, 'your_setting'])
+})
+
+const SOURCES_OFF = 'Legan isn’t using AI addresses of your own at the moment, so this work waits for “My gateway”. To run it now, send it again with another AI.'
+type Bench = Awaited<ReturnType<typeof start>>
+
+async function benchUsing(address: 'pick' | 'an earlier run' | 'a saved setting') {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY])
+  const { source } = await s.only()
+  if (address === 'an earlier run') {
+    const before = await s.start({ sessionId: 'ses-own', pick: { source } })
+    const [job] = await s.jobs(desk, [KEY])
+    await s.finish(desk, before.id, job?.leaseToken ?? '')
+  }
+  if (address === 'a saved setting') await s.set({ routes: { chat: { agent: 'claude', source, model: null }, thread: { agent: 'claude', source, model: null } } })
+  const send = (more: Parameters<Bench['start']>[0] = {}) => s.start({ sessionId: 'ses-own', agent: 'claude', machineId: desk.machineId, ...more })
+  return { ...s, desk, source, send, ask: () => send(address === 'pick' ? { pick: { source } } : {}) }
+}
+
+for (const how of ['pick', 'an earlier run', 'a saved setting'] as const) for (const router of [true, false]) for (const ownSources of [true, false]) {
+  const on = router && ownSources
+  test(`ROUTER ${router ? 'on' : 'off'}, OWN_SOURCES ${ownSources ? 'on' : 'off'}: work that ${how} sends to an address ${on ? 'runs there' : 'waits, says why, and runs there once both are on'}`, async () => {
+    const s = await benchUsing(how)
+    Object.assign(s.platform.config, { router, ownSources })
+    const run = await s.ask()
+    assert.deepEqual([run.choice?.source, run.queuedCause, run.queuedReason], [s.source, on ? null : 'source_gone', on ? null : SOURCES_OFF])
+    if (!on) {
+      assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
+      await s.settled()
+      assert.deepEqual([(await s.run(run.id)).state, (await s.run(run.id)).queuedReason], ['queued', SOURCES_OFF])
+      Object.assign(s.platform.config, { router: true, ownSources: true })
+    }
+    assert.deepEqual((await s.jobs(s.desk, [KEY])).map(job => [job.id, job.source, job.model]), [[run.id, 'src-one', 'big-model']])
+  })
+}
+
+for (const how of ['an earlier run', 'a saved setting'] as const) for (const router of [true, false]) test(`ROUTER ${router ? 'on' : 'off'}: a pick means the same where ${how} names an address: the same program stays on the address, and another program or the account itself gets the sign-in`, async () => {
+  const signIns = { accounts: [account('claude', MARK), account('codex', null)] }
+  for (const [pick, onAddress] of [[{ agent: 'claude', model: 'opus' }, true], [{ agent: 'codex' }, false], [{ source: SIGN_IN, model: 'opus' }, false]] as const) {
+    const s = await benchUsing(how)
+    await s.report(s.desk, [KEY], signIns)
+    s.platform.config.router = router
+    const run = await s.send({ pick, agent: 'agent' in pick ? pick.agent : 'claude', model: 'model' in pick ? pick.model : null })
+    const given = (await s.jobs(s.desk, [KEY], signIns)).map(job => [job.id, job.source, job.model])
+    if (!onAddress) assert.deepEqual([run.queuedCause, given], [null, [[run.id, undefined, 'model' in pick ? 'opus' : null]]])
+    else {
+      assert.deepEqual([run.choice?.source, run.queuedReason, given], [s.source, router ? null : SOURCES_OFF, router ? [[run.id, 'src-one', 'big-model']] : []])
+    }
+  }
+})
+
+test('ROUTER on or off: a program picked with a computer that doesn’t hold the address gets the sign-in there, and with the computer that holds it stays on the address', async () => {
+  for (const router of [true, false]) {
+    const s = await benchUsing('a saved setting')
+    const lab = await s.computer('Lab', [account('claude', OTHER)])
+    s.platform.config.router = router
+    const there = await s.send({ sessionId: 'ses-lab', pick: { agent: 'claude', machine: lab.machineId }, machineId: lab.machineId })
+    assert.deepEqual([there.queuedCause, (await s.claim(lab)).map(job => [job.id, job.source])], [null, [[there.id, undefined]]], String(router))
+    const here = await s.send({ sessionId: 'ses-desk', pick: { agent: 'claude', machine: s.desk.machineId } })
+    assert.deepEqual([here.choice?.source, here.queuedReason], [s.source, router ? null : SOURCES_OFF], String(router))
+  }
+})
+
+test('with ROUTER=off a first message from an app that always names a program follows the setting, unless the program is neither the setting’s nor the usual one', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk', [account('claude', MARK), account('codex', null)])
+  const both = [KEY, { ...KEY, id: 'src-two', agent: 'codex', name: 'My other gateway' }]
+  await s.report(desk, both, { accounts: [account('claude', MARK), account('codex', null)] })
+  const sources = Object.fromEntries((await s.rows()).map(row => [row.agent, row.source]))
+  s.platform.config.router = false
+  for (const [usual, set, sent, waits] of [
+    ['claude', 'claude', 'claude', true], ['claude', 'claude', 'codex', false], ['claude', 'codex', 'claude', true], ['claude', 'codex', 'codex', true],
+    ['codex', 'claude', 'codex', true], ['codex', 'codex', 'claude', false],
+  ] as const) {
+    await s.set({ agent: usual, routes: { chat: { agent: set, source: sources[set], model: null } } })
+    const run = await s.start({ agent: sent })
+    assert.deepEqual([run.agent, run.choice?.source, run.queuedCause], waits ? [set, sources[set], 'source_gone'] : [sent, null, null], `${usual} ${set} ${sent}`)
+  }
+  const given = await s.jobs(desk, both, { accounts: [account('claude', MARK), account('codex', null)] })
+  assert.deepEqual(given.map(job => [job.agent, job.source]), [['codex', undefined], ['claude', undefined]])
+})
+
+test('with ROUTER=off a conversation on the sign-in stays there when a setting names an address later', async () => {
+  const s = await benchUsing('a saved setting')
+  s.platform.config.router = false
+  const usual = await s.send({ pick: { source: SIGN_IN } })
+  const [job] = await s.jobs(s.desk, [KEY])
+  await s.finish(s.desk, usual.id, job?.leaseToken ?? '')
+  const next = await s.send()
+  assert.deepEqual((await s.jobs(s.desk, [KEY])).map(({ id, source }) => [id, source]), [[next.id, undefined]])
+})
+
+test('with ROUTER=off the Bot’s conversation waits for the address its setting names, says why, and never answers with the sign-in', async () => {
+  const s = await benchUsing('a saved setting')
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+  s.platform.config.router = false
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'sources_off', computer: 'Desk' })
+  assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
+  s.platform.config.router = true
+  assert.equal(await turns.queue(s.person.accountId, 'turn_1'), null)
+  assert.deepEqual((await s.jobs(s.desk, [KEY])).map(job => job.source), ['src-one'])
+})
+
+test('with ROUTER=off a first build on an address is not offered, and one that is sent anyway ends with a reason and never uses the sign-in', async () => {
+  const s = await benchUsing('pick')
+  const { id } = await s.only()
+  s.platform.config.router = false
+  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.desk.machineId, account: id, repository: REPO, model: null }))
+  assert.match(answer.target === null ? answer.block.text : '', /isn’t using AI addresses of your own at the moment/)
+  const run = await s.runs.start(s.person.accountId, {
+    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
+    work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
+  })
+  assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
+  assert.deepEqual([(await s.run(run.id)).state, (await s.run(run.id)).reason], ['failed', 'account_disconnected'])
+})
+
+test('with ROUTER=off the answer to a build that ran on an address doesn’t go on with the sign-in', async () => {
+  const s = await benchUsing('pick')
+  const { id } = await s.only()
+  const run = await s.runs.start(s.person.accountId, {
+    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
+    work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
+  })
+  const [job] = await s.jobs(s.desk, [KEY])
+  await s.finish(s.desk, run.id, job?.leaseToken ?? '', { type: 'question', question: 'Which one?' })
+  assert.equal((await s.run(run.id)).state, 'waiting_input')
+  s.platform.config.router = false
+  const next = await s.runs.answer(s.person.accountId, run.id, { text: 'The first.' })
+  assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
+  assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).reason], ['failed', 'account_disconnected'])
 })
 
 test('nobody uses a source on somebody else’s computer: a pick is refused, and work of another person that is bound to one ends', async () => {
