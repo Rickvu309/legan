@@ -110,3 +110,20 @@ test('a backend that refuses every change from the real site fails, although it 
   const { site } = await setup(t, { backend: { accepts: () => false } })
   assert.deepEqual(Object.keys(failures(await smoke({ site }))), ['site saves'])
 })
+
+test('the daily limit ends the smoke check in one line, without asking again', async t => {
+  let asked = 0
+  const server = createServer((req, res) => {
+    asked++
+    res.writeHead(429, { 'content-type': 'text/plain' })
+    res.end('error code: 1027')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const site = `http://127.0.0.1:${server.address().port}`
+  const ended = await promisify(execFile)(process.execPath, [join(import.meta.dirname, 'smoke.mjs'), site]).then(r => ({ code: 0, ...r }), e => e)
+  assert.equal(ended.code, 1)
+  assert.match(ended.stdout, /^stopped 127\.0\.0\.1:\d+ answered 429 with Cloudflare's Error 1027: .*\nsent {4}1 request to public addresses: 127\.0\.0\.1:\d+ 1\n$/)
+  assert.equal(asked, 1)
+})

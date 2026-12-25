@@ -13,6 +13,7 @@ const navigation = { current: 'home', items: [{ id: 'home', icon: 'railHome', la
 const title: Ask = { id: 'a', collection: 'issues', record: 'ADV-12', kind: 'changed', mine: { title: 'Draft the pricing copy for April' }, theirs: { title: 'Draft the pricing copy', status: 'todo' } }
 const status: Ask = { id: 'b', collection: 'issues', record: 'ADV-14', kind: 'changed', mine: { status: 'done' }, theirs: { title: 'Collect the bank statements', status: 'canceled' } }
 const taken: Ask = { id: 'c', collection: 'issues', record: 'ADV-31', kind: 'taken', mine: { title: 'Call the auditor', status: 'backlog' }, theirs: { title: 'Book the room' } }
+const reused: Ask = { id: 'i', collection: 'issues', record: 'ADV-32', kind: 'taken', mine: { title: 'Plan the open day', status: 'backlog' }, theirs: null, stays: { issues: ['ADV-33'], documents: 1 } }
 const gone: Ask = { id: 'd', collection: 'projects', record: 'p-9', kind: 'gone', mine: { name: 'Year-end review' }, theirs: null }
 
 const paragraph = 'We compared three suppliers over the last month and asked each for the same three things: a fixed price, a named contact and a date they can hold. '
@@ -119,5 +120,27 @@ export const AnsweringEachCloses: Story = {
     await userEvent.click(dialog.getByRole('button', { name: 'Dismiss: “Year-end review”' }))
     await waitFor(() => expect(page(canvasElement).queryByRole('dialog')).toBeNull())
     await expect(getState().askedChanges).toEqual([])
+  },
+}
+
+export const NewIssueWithSubIssue: Story = {
+  render: () => <Page asks={[taken, reused]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    await waitFor(() => expect(dialog.getByText('ADV-32 was already used. If you discard it, its sub-issue ADV-33 and document will stay.')).toBeVisible())
+    await expect(dialog.getByText('Another issue already uses ADV-31.')).toBeVisible()
+  },
+}
+
+export const AnsweringNewIssuesCloses: Story = {
+  render: () => <Page asks={[taken, reused]} />,
+  play: async ({ canvasElement }) => {
+    update({ issues: [], teams: [] })
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Discard: “Plan the open day”' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Create as new: “Call the auditor”' }))
+    await waitFor(() => expect(page(canvasElement).queryByRole('dialog')).toBeNull())
   },
 }

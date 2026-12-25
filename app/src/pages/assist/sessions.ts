@@ -14,9 +14,9 @@ import { nowIso } from '../../lib/feed.ts'
 import { api, flushDocument, newRequestId, remote } from '../../lib/remote/index.ts'
 import type { createApi } from '../../lib/remote/index.ts'
 import { actions } from '../../shell/actions.ts'
-import { clearStart, elsewhereNow, forgetKept, keptStart, keptStarts, pendingOf, pendingStarts, setElsewhere, setStart, startKey, stopStart, stoppedStart, restartStart, unstopStart } from './pendingWork.ts'
+import { clearStart, elsewhereNow, forgetKept, keptStart, keptStarts, movedStarts, pendingOf, pendingStarts, setElsewhere, setStart, startKey, stopStart, stoppedStart, restartStart, unstopStart } from './pendingWork.ts'
 import { blockLines } from '../workspace/documents/documentBlocks.ts'
-import type { Start } from './pendingWork.ts'
+import type { NewIds, Start } from './pendingWork.ts'
 import { holdWhileSending, sendingNow, watchSending } from './sendLock.ts'
 import { fileGone, filesKey, putBackFiles, savedFiles } from './keptUploads.ts'
 import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
@@ -27,7 +27,7 @@ import { arrived, forgetReply, unsentReply, dropStop, haltReply, keptReplies, ke
 import { goingOn, heldStart, sameWork } from './issueWork.ts'
 import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
-import { both, landAll, newTrip, readByRun, runAfter, saveAll } from './saveBeforeRun.ts'
+import { both, landAll, newTrip, readByRun, runAfter, saveAll, unnumbered } from './saveBeforeRun.ts'
 import type { SaveDocument, Trip } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, splitQuote, withQuote } from './kit/quote.ts'
@@ -270,7 +270,11 @@ export const scriptSaves = (fn: SaveDocument | null): void => { scriptedSaves = 
 
 type RunAsk = Parameters<typeof readByRun>[1] & { factory?: FactoryPlace | null | undefined }
 
+export const issuesMoved = (ids: NewIds): void => update(movedStarts(ids))
+
 function saveForRun(ask: RunAsk, session: AgentSession | null): Promise<unknown> | null {
+  const waiting = unnumbered(getState().askedChanges, ask)
+  if (waiting) return Promise.reject(waiting)
   flushOpenEdits(readByRun(getState(), ask, session).documents.map(d => d.id))
   const { documents, changes } = readByRun(getState(), ask, session)
   const { record } = ask.factory ?? {}

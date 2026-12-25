@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
 import { createBlueprintIn } from './blueprints.ts'
+import { outdated, type Checked } from './caseLinks.ts'
 import { applyChange } from './changes.ts'
 import { body, criteria, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
@@ -13,6 +14,7 @@ import { contentMark } from './mark.ts'
 import { namedFiles, type NamedFile } from './namedFiles.ts'
 import { createRequirementIn } from './requirements.ts'
 import { ORIGIN, notFound } from './store.ts'
+import { createTestCaseIn } from './tests.ts'
 import { createWorkOrderIn } from './workOrders.ts'
 
 export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases', testRun: 'testRuns', feedback: 'feedback', theme: 'feedbackThemes' } as const satisfies Record<FactoryRecordKind, string>
@@ -321,10 +323,23 @@ export function createSuggestionLane(factory: Factory): Lane {
     return sources
   }
 
+  const makeTestCase = async (tx: Tx, accountId: AccountId, { project, title: name, body: text, checks = [], proof, preconditions, steps }: SuggestedRecord & { project: string }): Promise<{ id: string }> => {
+    const found = new Map<string, Checked>()
+    for (const { requirement } of checks) {
+      const record = await store.read(accountId, 'requirements', requirement, tx)
+      if (record) found.set(requirement, record.data)
+    }
+    const problem = outdated(checks, id => found.get(id))
+    if (problem) throw new HttpError(409, 'criterion_changed', problem)
+    const [first, second] = checks.map(({ requirement, criterion }) => ({ requirement, criterion }))
+    return createTestCaseIn(factory, tx, accountId, { project, title: name, body: text, preconditions, steps, ...first, also: second, proof })
+  }
+
   const make = async (tx: Tx, accountId: AccountId, { project, kind }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
     const text = { project, title: record.title, body: record.body }
     if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) })
     if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) })
+    if (kind === 'testCase') return makeTestCase(tx, accountId, { ...record, project })
     return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy })
   }
 
