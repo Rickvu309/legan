@@ -4,7 +4,6 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import vm from 'node:vm'
 import type { saveDraft } from '../drafts.ts'
-import { PRODUCTS } from '../places/products.ts'
 import { LEFT_MARK, TAKEN_PREFIX, keepDrafts, ownerOf, readDrafts, writeDraft } from './drafts.ts'
 import { OWNERS, REST } from './owners.ts'
 import { wipeText } from './device.ts'
@@ -14,6 +13,7 @@ import type { Ask, TakeoverOptions } from './takeover.ts'
 
 const app = new URL('../..', import.meta.url)
 const page = readFileSync(new URL('../site/src/kept.js', new URL('..', app)), 'utf8')
+const { products } = JSON.parse(readFileSync(new URL('../server/src/platform/products.json', new URL('..', app)), 'utf8')) as { products: { key: string; open: boolean }[] }
 const OLD = 'https://legan.app'
 const NEW = 'https://task.legan.app'
 const ME = 'acc-1'
@@ -622,7 +622,7 @@ test('every draft key the type of saveDraft allows has an owner, and the app and
   for (const [first, owner] of Object.entries(WORDS)) assert.equal(ownerOf(`${first}:x`), owner, first)
   for (const [, words] of OWNERS) for (const word of words) assert.ok(Object.hasOwn(WORDS, word), `the list gives ${word} to a product, and no draft starts with it`)
   const owned: readonly (readonly [string, readonly string[]])[] = OWNERS
-  for (const { key, open } of PRODUCTS) if (open && key !== REST && Object.hasOwn(WORDS, key)) assert.ok(owned.find(([app]) => app === key)?.[1].includes(key), `${key} is open and drafts start with ${key}: add it to its drafts in the product list`)
+  for (const { key, open } of products) if (open && key !== REST && Object.hasOwn(WORDS, key)) assert.ok(owned.find(([app]) => app === key)?.[1].includes(key), `${key} is open and drafts start with ${key}: add it to its drafts in the product list`)
 })
 
 test('drafts are written through saveDraft alone, whose type refuses a key without an owner', () => {
