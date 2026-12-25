@@ -20,7 +20,7 @@
 .ws-sp-role:not(.wx-static):hover, .ws-sp-role[aria-expanded=true] { background: var(--hover-raised); color: var(--heading); }
 .ws-sp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border-top: 1px solid var(--separator); }
 .ws-sp-move { gap: 8px; min-width: 0; height: 28px; padding: 0 10px 0 6px; border-radius: var(--r-pill); font-size: var(--text-xs); color: var(--muted); }
-.ws-sp-move > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-sp-move > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .ws-sp-move > .ico:last-child { width: 10px; }
 .ws-sp-move:hover, .ws-sp-move[aria-expanded=true] { background: var(--hover-raised); color: var(--heading); }
 .ws-sp-copy { flex: none; color: var(--muted); }

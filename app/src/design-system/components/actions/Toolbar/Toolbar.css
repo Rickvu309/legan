@@ -36,4 +36,4 @@
 .toolbar-caret { color: var(--caption); }
 .toolbar:is([data-compact]:not([data-measure]), [data-measure=compact]) .toolbar-select.shrinks .toolbar-select-label { display: none; }
 .toolbar:is([data-compact]:not([data-measure]), [data-measure=compact]) .toolbar-select.shrinks { width: auto; }
-.toolbar-folded-value { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.toolbar-folded-value { max-width: 120px; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }

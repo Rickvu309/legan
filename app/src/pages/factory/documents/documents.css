@@ -4,7 +4,7 @@
 .fac-doc-end { display: inline-flex; align-items: center; flex: none; gap: var(--space-4); font: var(--type-caption); color: var(--muted); white-space: nowrap; }
 .fac-doc-private, .fac-doc-who { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 .fac-doc-who { width: 132px; min-width: 0; }
-.fac-doc-who > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.fac-doc-who > span:last-child { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .fac-doc-when { min-width: 64px; text-align: end; font-variant-numeric: tabular-nums; }
 .fac-doc-files { margin-top: var(--space-4); }
 .fac-doc-file { display: flex; align-items: center; gap: var(--space-4); min-height: var(--row-height); margin-inline: var(--panel-gutter); padding-inline: var(--space-3) var(--space-5); border-radius: var(--r-item); }

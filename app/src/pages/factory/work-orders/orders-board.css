@@ -76,7 +76,7 @@
 .btn.wob-plain.wob-switch-tab[aria-pressed=true] { --plain: var(--pressed); --plain-ink: var(--heading); font-weight: var(--weight-medium); }
 .btn.wob-plain.wob-switch-tab[data-verdict=open][data-over] { --plain: var(--selected); box-shadow: inset 0 0 0 1px var(--accent-dot); }
 .btn.wob-plain.wob-switch-tab[data-verdict=refused] { opacity: .45; }
-.wob-switch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wob-switch-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .wob-switch-count { color: var(--caption); font-variant-numeric: tabular-nums; }
 @container wob-board (max-width: 560px) {
   .wob-switch { display: flex; }

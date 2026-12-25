@@ -68,7 +68,7 @@
 .fb-voice { display: grid; gap: var(--space-4); }
 .fb-voice-one { display: grid; gap: var(--space-2); }
 .fb-voice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-width: 0; font-size: var(--text-sm); }
-.fb-voice-title { max-width: calc(100% - 64px); overflow: hidden; font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
+.fb-voice-title { max-width: calc(100% - 64px); min-width: 0; overflow: var(--shorten); font-weight: var(--weight-medium); color: var(--heading); text-overflow: ellipsis; white-space: nowrap; }
 .fb-voice-head:hover .fb-voice-title { text-decoration: underline; }
 .fb-voice-head .type-id { flex: none; color: var(--caption); }
 .fb-voice-words { flex: none; margin-left: auto; font: var(--type-caption); color: var(--caption); }
@@ -81,7 +81,7 @@
 .fb-preview-list li + li { border-top: 1px solid var(--separator); }
 .fb-preview-n { flex: none; min-width: var(--space-5); color: var(--caption); font-variant-numeric: tabular-nums; }
 .fb-preview-text { flex: 1; min-width: 0; overflow: var(--shorten); color: var(--body); text-overflow: ellipsis; white-space: nowrap; }
-.fb-preview-from { flex: 0 1 auto; max-width: 34%; overflow: hidden; color: var(--caption); text-overflow: ellipsis; white-space: nowrap; }
+.fb-preview-from { flex: 0 1 auto; max-width: 34%; min-width: 0; overflow: var(--shorten); color: var(--caption); text-overflow: ellipsis; white-space: nowrap; }
 .fb-preview-list li[data-wrong] .fb-preview-text { color: var(--caption); }
 
 .fb-more { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-4) calc(-1 * var(--space-2)) 0; }
@@ -91,7 +91,7 @@
 @container record-table (max-width: 480px) {
   .fb-table .rt-first:has(> .fb-under) { flex-wrap: wrap; align-content: center; gap: 0 var(--space-3); }
   .fb-table .rt-first:has(> .fb-under) .rt-text { flex: 1 0 calc(100% - 40px); -webkit-line-clamp: 1; }
-  .fb-under { display: block; flex: 1 0 100%; overflow: hidden; font: var(--type-caption); color: var(--caption); text-overflow: ellipsis; white-space: nowrap; }
+  .fb-under { display: block; flex: 1 0 100%; min-width: 0; overflow: var(--shorten); font: var(--type-caption); color: var(--caption); text-overflow: ellipsis; white-space: nowrap; }
 }
 @container fb-record (max-width: 640px) {
   .fb-record { flex-direction: column; }
