@@ -1,5 +1,6 @@
+import { HttpError } from '../../platform/index.ts'
 import type { MachineRepository, TestedText } from '../../../../shared/index.ts'
-import { section } from './prompt.ts'
+import { MAX_PROMPT_CHARS, section } from './prompt.ts'
 
 type AskedCase = TestedText & { key: string }
 
@@ -34,8 +35,14 @@ function caseText({ title, preconditions, steps, criterion, also }: AskedCase): 
   return [title, criteria && `It proves:\n${criteria}`, preconditions.trim() && `Before it starts:\n${preconditions.trim()}`, listed && `Steps:\n${listed}`].filter(Boolean).join('\n\n')
 }
 
-export const testPrompt = (cases: readonly AskedCase[], checks: MachineRepository['checks']): string => [
-  RULES,
-  ...(checks.length ? [section('checks', {}, checks.map(({ command, online }) => `- ${command}${online ? ' (it needs the internet, so don’t choose it)' : ''}`).join('\n'))] : []),
-  ...cases.map((one, i) => section('test-case', { n: i + 1, key: one.key }, caseText(one))),
-].join('\n\n')
+export function testPrompt(cases: readonly AskedCase[], checks: MachineRepository['checks']): string {
+  const listed = cases.map((one, i) => ({ key: one.key, text: section('test-case', { n: i + 1, key: one.key }, caseText(one)) }))
+  const prompt = [
+    RULES,
+    ...(checks.length ? [section('checks', {}, checks.map(({ command, online }) => `- ${command}${online ? ' (it needs the internet, so don’t choose it)' : ''}`).join('\n'))] : []),
+    ...listed.map(({ text }) => text),
+  ].join('\n\n')
+  if (prompt.length <= MAX_PROMPT_CHARS) return prompt
+  const [longest] = listed.toSorted((a, b) => b.text.length - a.text.length)
+  throw new HttpError(422, 'too_much_text', `These test cases are too long for the agent. The longest is ${longest?.key}. Shorten it, or record its result yourself.`)
+}

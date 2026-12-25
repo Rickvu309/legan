@@ -5,7 +5,7 @@ import { NOT_CLEAR, type CheckResult } from './feedback.ts'
 import { firstPart } from './firstPart.ts'
 import type { AttemptInputs } from './workOrders.ts'
 
-const MAX_PROMPT_CHARS = 600_000
+export const MAX_PROMPT_CHARS = 600_000
 
 export type Earlier = { attempt: number; accepted: boolean; summary: string | null; criteria: readonly Criterion[]; verdicts: readonly CriterionVerdict[]; unpassed: readonly CheckResult[]; head: string | null }
 

@@ -216,6 +216,19 @@ test('one press takes twenty cases, says so on the others, and the next press st
   assert.equal(second.work?.action === 'test' && second.work.cases.length, 20)
 })
 
+test('test cases that are too long together are refused with the longest one named, and nothing is stored', async () => {
+  const t = await bench(2)
+  const steps = Array.from({ length: 31 }, (_, i) => ({ id: `s${i}`, action: 'x'.repeat(20_000), expected: '' }))
+  const { body: { testCase } } = await t.call<{ testCase: TestCase }>(t.person, 'POST', '/factory/test-cases', { requestId: 'long', project: 'portal', title: 'Long', requirement: t.requirement.id, criterion: 'c1', steps, proof: 'command' })
+  await t.change({ cases: [...t.cases.map(one => one.id), testCase.id] })
+  const { status, code, message } = await t.act('p1')
+  assert.deepEqual([status, code, message], [422, 'too_much_text', `These test cases are too long for the agent. The longest is ${testCase.key}. Shorten it, or record its result yourself.`])
+  const { rows } = await t.platform.db.query('select 1 from factory_test_jobs')
+  assert.deepEqual([rows.length, await t.now() ?? null, await t.results(), await t.desk.claim([], RUNNER)], [0, null, [], []])
+  assert.equal((await t.record(testCase, 'passed')).status, 200)
+  assert.deepEqual((await t.act('p2')).agentRun?.cases, t.cases.map(one => one.id), 'recording it yourself leaves the others for the agent')
+})
+
 test('it tests only on the computer that built the attempt, with its own Claude Code account, and not while the order is being built', async () => {
   const t = await bench(1)
   const other = await t.computer(t.person, 'Studio')
