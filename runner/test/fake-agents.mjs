@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { RECORDED } from './recorded.mjs'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
@@ -245,7 +246,7 @@ require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 }
 
 export function fakeCodex(dir, programs = dir) {
-  return fakeAgent(programs, 'codex', `${GATE}const fs = require('node:fs')
+  return fakeAgent(programs, 'codex', `${GATE}${RECORDED}const fs = require('node:fs')
 if (process.argv.includes('--version')) gate('codex-version')
 else if (process.argv[2] === 'login') gate('codex-sign-in')
 else if (process.argv.includes('sandbox')) gate('codex-sandbox')
@@ -305,7 +306,7 @@ if (process.argv.includes('sandbox')) {
   fs.writeFileSync(target, 'legan')
   process.exit(0)
 }
-fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? ''), env: process.env }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? ''), ...recorded(process.env, ['NO_PROXY', 'no_proxy']) }) + '\\n')
 let prompt = ''
 const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
 const given = key => { const found = process.argv.find(arg => arg.startsWith(key + '=')); return found && JSON.parse(found.slice(key.length + 1)) }

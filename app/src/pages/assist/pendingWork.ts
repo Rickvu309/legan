@@ -87,3 +87,25 @@ export const restartStart = (id: string, at: string) => (state: StartState): Par
   const { stopping: _stopping, stoppedAt: _stoppedAt, ...stopped } = state.stoppedWork?.[id] ?? {}
   return state.stoppedWork?.[id] ? { pendingWork: withEntry(state.pendingWork, id, { ...stopped, at } as PendingStart), stoppedWork: withEntry(state.stoppedWork, id, null) } : {}
 }
+
+export type NewIds = ReadonlyMap<string, string | null>
+
+function movedInput(input: unknown, ids: NewIds): unknown {
+  const { issueId, sources, ...rest } = input as { issueId?: string | null; sources?: string[] }
+  if (issueId && ids.get(issueId) === null) return null
+  return { ...rest, ...(issueId !== undefined && { issueId: ids.get(issueId ?? '') ?? issueId }), ...(sources && { sources: sources.flatMap(id => (ids.has(id) ? ids.get(id) ?? [] : id)) }) }
+}
+
+export const movedStarts = (ids: NewIds) => (state: StartState): Partial<StartState> => {
+  const moved = (starts: Starts | undefined): Starts => Object.fromEntries(Object.entries(starts ?? {}).flatMap(([id, start]) => {
+    const input = movedInput(start.input ?? {}, ids)
+    return input ? [[id, { ...start, input }]] : []
+  }))
+  const composerDrafts = { ...state.composerDrafts }
+  for (const [id, { input, at, tried }] of Object.entries(keptStarts(state))) {
+    const next = movedInput(input, ids)
+    if (next) composerDrafts[startKey(id)] = keptStart(next, at!, tried)
+    else delete composerDrafts[startKey(id)]
+  }
+  return { pendingWork: moved(state.pendingWork), stoppedWork: moved(state.stoppedWork), composerDrafts }
+}

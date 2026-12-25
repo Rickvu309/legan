@@ -20,6 +20,9 @@ export const STATES = {
 export const agentFault = (agent: ComputerAgent | undefined): 'missing' | 'outdated' | 'sandbox' | null =>
   !agent ? 'missing' : agent.problem === 'outdated' || agent.problem === 'sandbox' ? agent.problem : null
 
+export const runsWithoutSignIn = ({ status, pausedAt, agents }: Pick<Computer, 'status' | 'agents' | 'pausedAt'>, id: AgentId): boolean =>
+  status === 'online' && !pausedAt && agents.some(agent => agent.id === id && (!agent.problem || agent.problem === 'signed_out'))
+
 export function stoppedOn(computer: Pick<Computer, 'status' | 'agents' | 'pausedAt'>, id: AgentId): string | null {
   if (computer.status !== 'online') return STATES.offline.state
   if (computer.pausedAt) return 'Its computer is paused'

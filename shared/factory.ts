@@ -480,11 +480,19 @@ export type FactoryPhase = {
 
 export type TestStep = { id: string; action: string; expected: string }
 
+export type CriterionLink = { requirement: string; criterion: string }
+
+export type ProofKind = 'command' | 'picture' | 'person'
+
+export type CaseCheck = CriterionLink & { text: string }
+
 export type TestCase = FactoryRecord & {
   preconditions: string
   steps: TestStep[]
   requirement: string | null
   criterion: string | null
+  also?: CriterionLink | null
+  proof?: ProofKind
   labels: string[]
 }
 
@@ -492,7 +500,7 @@ export type TestStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'skipped
 
 export type TestFile = { fileId: string; name: string; size: number }
 
-export type TestedText = { title: string; preconditions: string; steps: TestStep[] }
+export type TestedText = { title: string; preconditions: string; steps: TestStep[]; also?: string | null }
 
 export type TestResult = {
   id: string
@@ -560,7 +568,7 @@ export type FactoryComment = {
   createdAt: string
 }
 
-export type FactoryKind = 'requirement' | 'blueprint' | 'workOrder'
+export type FactoryKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase'
 
 export type SuggestionState = 'open' | 'accepted' | 'rejected' | 'withdrawn'
 
@@ -581,6 +589,10 @@ export type SuggestedRecord = {
   blueprintRevision?: number
   outOfScope?: string
   blockedBy?: string[]
+  checks?: CaseCheck[]
+  proof?: ProofKind
+  preconditions?: string
+  steps?: TestStep[]
 }
 
 export type DecideAsk = { suggestion: string; changes?: string[]; seen?: string }

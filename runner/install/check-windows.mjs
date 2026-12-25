@@ -242,7 +242,7 @@ async function main() {
     await step('uninstall removes the task and the runner, leaves no process behind, and keeps the task folders', async () => {
       mkdirSync(join(legan, 'hub'), { recursive: true })
       for (const name of ['hub-use.json', join('hub', 'accounts.json'), 'hub.log']) writeFileSync(join(legan, name), '{}')
-      for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp']) writeFileSync(join(legan, name), 'made-up')
+      for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(legan, name), 'made-up')
       const result = await asUser(work, { command: `call "${launcher}" uninstall` })
       assert.equal(result.status, 0, result.output)
       assert.match(result.output, /Legan is removed from this computer/)

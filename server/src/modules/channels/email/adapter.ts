@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream'
 import PostalMime from 'postal-mime'
-import { HttpError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
+import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
@@ -15,7 +15,7 @@ export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by em
 
 export type EmailAddress = { to: string | null; subject: string | null; lastMessageId: string | null; references: string[] }
 
-type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string> }
+type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string>; closed?: true }
 
 const MAX_ATTACHMENTS = 20
 const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
@@ -174,10 +174,12 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           references: [...thread.address.references].slice(-MAX_REFERENCES),
           replyTo: notice && !thread.workItemId ? `${NOTICE_MAILBOX}@${c.taskEmailDomain}` : await kit.replyAddress(thread.accountId, thread.workItemId),
           files: fit,
+          ...(outgoing.closed && { closed: true }),
           ...(notice && { headers: { 'Auto-Submitted': 'auto-generated', 'List-Unsubscribe': `<${notice.stop.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
         }
-        const { status, payload } = await kit.intent(key, key, thread, first)
-        if (status === 'sent' || status === 'deleted') return status
+        const begun = await kit.intent(key, key, thread, first)
+        const { status, payload } = begun.status === 'sending' ? await kit.again(thread.accountId, key, first) : begun
+        if (status === 'sent' || status === 'deleted' || status === 'unknown') return status
         if (notice && !(await isConnected(thread.accountId, payload.to))) {
           log.info('channels.email_notice_address_gone', { workItemId: thread.workItemId })
           return 'skipped'
@@ -200,7 +202,10 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
             ...(payload.references.length ? { References: payload.references.join(' ') } : {}),
           },
           attachments,
-          idempotencyKey: key,
+          idempotencyKey: payload.closed ? `${key}:closed` : key,
+        }).catch(async (error: unknown) => {
+          if (error instanceof MailError && error.definite) await kit.refused(key)
+          throw error
         })
         await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, emailMessageId: payload.messageId })
         await db.query(
