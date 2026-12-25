@@ -1,8 +1,9 @@
-import type { SyncedKey } from '../../../../shared/index.ts'
+import type { Doc, SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
 import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
-import { ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED } from './keys.ts'
+import { accessOf } from './access.ts'
+import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
@@ -510,7 +511,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const m: Mutation = { mutationId: mutationId(), ...change }
     const strict = STRICT[change.collection]
     const part = baseRev === undefined && undo.baseRev === undefined && !quiet && shown && joins(change) ? { fields: Object.keys(change.data!), issue: String(shown[FOLDS[key] ?? 'id'] ?? change.id), rev: 0 } : null
-    const list = part ? { id: m.mutationId, turn: 0, part, did: { added: [], gone: [], changed: [{ id: change.id, from: { ...shown, id: change.id }, to: { ...shown, ...change.data, id: change.id } }] } } : baseRev === undefined && undo.baseRev === undefined && !quiet && FOLDS[key] && change.op === 'put' && isList(change.data['value']) ? { id: m.mutationId, turn: 0, did: listChange(entriesOf(shown === undefined ? pendingView(k) : shown), change.data['value']) } : null
+    const list = part ? { id: m.mutationId, turn: 0, part, did: { added: [], gone: [], changed: [{ id: change.id, from: { ...startOf(change, shown!), id: change.id }, to: { ...shown, ...change.data, id: change.id } }] } } : baseRev === undefined && undo.baseRev === undefined && !quiet && FOLDS[key] && change.op === 'put' && isList(change.data['value']) ? { id: m.mutationId, turn: 0, did: listChange(entriesOf(shown === undefined ? pendingView(k) : shown), change.data['value']) } : null
     const rebuild = baseRev === undefined && !!strict && change.op === 'put' && prior !== undefined
     const guarded = strict && change.op !== 'delete' && expectedRev(k) > 0 && Object.keys(change.data).some(f => strict.includes(f))
     if (undo.baseRev !== undefined) m.baseRev = undo.baseRev
@@ -522,7 +523,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     index(key, k)
   }
 
-  const joins = ({ op, collection, data }: Change): boolean => op === 'patch' && Object.keys(data).length > 0 && Object.keys(data).every(f => JOINED[collection]?.includes(f))
+  const joins = ({ op, collection, data }: Change): boolean => {
+    const fields = op === 'patch' ? Object.keys(data) : []
+    return fields.some(f => JOINED[collection]?.includes(f)) && fields.every(f => JOINED[collection]!.includes(f) || ALONGSIDE[collection]?.includes(f))
+  }
+
+  const startOf = ({ collection }: Change, shown: Data): Data => (collection === 'documents' ? { ...shown, access: accessOf(shown as Pick<Doc, 'access' | 'owner'>, (store.getState()['session'] as { me: string } | undefined)?.me ?? '') } : shown)
 
   function hold(key: SyncedKey, change: Change): { change: Change | null; fields: Data | null; base?: Data } {
     const strict = STRICT[change.collection]

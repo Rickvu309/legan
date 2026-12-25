@@ -3229,3 +3229,23 @@ test('a write that is refused because the account logged out is not said to be a
   assert.equal(page.saidFull(), 0)
   page.crash()
 })
+
+const PEOPLE = [{ person: 'owner', role: 'Owner' }, { person: 'ann', role: 'Can edit' }, { person: 'bo', role: 'Can edit' }]
+const access = (next: (list: Data[]) => Data[]) => (page: Page) => { setOn(page, 'documents', 'd-1', 'access', next) }
+const adds = (person: string) => access(list => [...list, { person, role: 'Can edit' }])
+const removes = (person: string) => access(list => list.filter(x => x['person'] !== person))
+const lowers = (person: string) => access(list => list.map(x => (x['person'] === person ? { ...x, role: 'Can view' } : x)))
+const lists = (server: Server) => Object.fromEntries((server.get('documents', 'd-1')!['access'] as Data[]).map(x => [x['person'], x['role']]))
+
+test('a page that closes sends every change to who has a document', async () => {
+  const server = seeded()
+  server.theirs('documents', 'd-1', { access: PEOPLE })
+  const page = await openPage(server, makeBrowser())
+  page.net.fates.push('cut')
+  page.change('issues', 'ISS-1', { title: 'New' })
+  await turn(3)
+  for (const act of [removes('ann'), adds('cy'), lowers('bo')]) act(page)
+  void page.client.closing()
+  await turn(10)
+  assert.deepEqual(lists(server), { owner: 'Owner', bo: 'Can view', cy: 'Can edit' })
+})

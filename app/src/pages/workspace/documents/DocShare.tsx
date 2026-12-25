@@ -1,8 +1,9 @@
 import { useState, type ComponentProps } from 'react'
-import type { Doc, DocAccess, Person } from '../../../../../shared/index.ts'
+import type { DocAccess, Person } from '../../../../../shared/index.ts'
 import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, openDialog, toast } from '../../../design-system/index.ts'
 import { patch, useStore } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
+import { accessOf } from '../../../lib/remote/access.ts'
 import { PickButton } from '../kit/pick.tsx'
 import { docUrl, documentPlace, moveItems } from './DocumentActions.tsx'
 import { documentRole, documentTeam } from './documentState.ts'
@@ -18,7 +19,6 @@ type PopoverProps = { id: string; anchor: ComponentProps<typeof Popover>['anchor
 
 type DialogProps = { id: string; onClose: () => void }
 
-export const accessOf = (d: Pick<Doc, 'access' | 'owner'>, me: string): DocAccess[] => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] satisfies DocAccess[] : [])]
 const short = (role: string) => role === 'Can view' ? 'View' : role === 'Can edit' ? 'Edit' : role
 
 function ShareBody({ id }: BodyProps) {

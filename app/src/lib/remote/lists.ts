@@ -1,3 +1,4 @@
+import { accessAfter } from './access.ts'
 import { same } from './records.ts'
 import type { Data } from './records.ts'
 import { isData } from './stored.ts'
@@ -62,7 +63,8 @@ function commented(now: unknown, from: unknown, to: unknown): unknown {
 function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
   const next = { ...now }
   for (const field of new Set([...Object.keys(from), ...Object.keys(to)])) {
-    if (same(from[field], to[field])) continue
+    if (field === 'access') next[field] = accessAfter(now[field], from[field], to[field])
+    if (field === 'access' || same(from[field], to[field])) continue
     if (field === 'replies') next[field] = changedList(repliesOf(now), listChange(repliesOf(from), repliesOf(to)))
     else if (field === 'reactions') next[field] = reacted(now[field], from[field], to[field])
     else if (field === 'comments') next[field] = commented(now[field], from[field], to[field])
