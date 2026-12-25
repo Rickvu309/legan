@@ -1,16 +1,18 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
-import { APP, keepInApp, record, type Choice } from './entries.ts'
+import { APP, holdBack, keepInApp, lockConversation, record, type Choice } from './entries.ts'
 import type { Button, Buttons } from './buttons.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Kind } from './controls.ts'
+import { isClosedNow, madeThen, MOST_BEHIND, notedIn, type Noted } from './hidden.ts'
 import type { Behind } from './needs.ts'
-import type { StopLink, Stops } from './stops.ts'
+import type { StopKind, StopLink, Stops } from './stops.ts'
 import { firstWords } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; open?: string | null }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null }
 
-export type About = { subject: string; kind: Kind | null }
+export type About = { subject: string; kind: StopKind | null }
 
 export type Waiting = { kind: Kind; needId: string; entryId: string | null; about?: Behind }
 
@@ -18,17 +20,19 @@ export type MayGo = (accountId: AccountId, key: string, channel: string, told: r
 
 export type Speak = (spoken: Spoken) => Promise<void>
 
-type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
+type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; behind?: string[] | null; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
 
-export function createVoice(platform: Platform, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>): Voice {
+type CloseUnsent = (tx: Tx, accountId: AccountId, question: string) => Promise<void>
+
+export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
   const { db, clock, outbox, config } = platform
 
   outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[]; notice?: About }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, told = [], notice } }) => {
     if (unasked && !config.bot.notices) return keepInApp(db, accountId, key, clock.now())
-    const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; items: string[] | null; refs: string[] | null; quoted: string[]; asks: boolean }>(
-      `select e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.content->'items' as items, b.refs, jsonb_typeof(e.content->'answers') = 'array' as asks,
+    const { rows } = await db.query<Noted & { id: string; kind: string; at: Date; channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; items: string[] | null; refs: string[] | null; quoted: string[]; asks: boolean }>(
+      `select e.id, e.kind, e.at, ${notedIn('e')}, e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.content->'items' as items, b.refs, (jsonb_typeof(e.content->'answers') = 'array' or e.content ? 'undo') as asks,
          array(select a.text from bot_entries a where a.account_id = e.account_id and e.content->'replies' ? a.id and a.text is not null order by a.at, a.seq) as quoted
        from bot_entries e left join bot_entries b on b.id = e.belongs_to
        where e.account_id = $1 and e.key = $2`,
@@ -37,16 +41,25 @@ export function createVoice(platform: Platform, speak: () => Speak | null, mayGo
     const entry = rows[0]
     if (!entry || entry.channel === APP) return
     if (unasked && !(await mayGo()(accountId, key, entry.channel, told, { items: entry.items, tried: entry.tried }))) return
+    if (!unasked && (await isClosedNow(records, accountId, [{ at: entry.at, ids: [...madeThen(entry), ...(entry.items ?? [])] }]))) {
+      return db.tx(async tx => {
+        await lockConversation(tx, accountId)
+        await holdBack(tx, accountId, key, 'not_readable')
+        if (entry.kind === 'question') await closeUnsent()(tx, accountId, entry.id)
+      })
+    }
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
     await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }) })
   })
 
   return {
-    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, given = [], origin = 'legan', ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
+    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
+      const all = madeFrom && await records.withOrigins(accountId, madeFrom, { tx })
+      const behind = all && all.length > MOST_BEHIND ? [records.unknownOrigin] : all
       const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now() }
       const id = question
-        ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(given.length > 0 && { given }) }, expiresAt: question.expiresAt })
-        : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(given.length > 0 && { given }) } })
+        ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(behind && { behind }), ...(given && { given }) }, expiresAt: question.expiresAt })
+        : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(behind && { behind }), ...(given && { given }) } })
       if (channel === APP) await tx.query('update bot_entries set sent_at = at where id = $1 and sent_at is null', [id])
       else await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }), ...(unasked && { unasked }), ...(told && { told }), ...(notice && { notice }) })
       return id

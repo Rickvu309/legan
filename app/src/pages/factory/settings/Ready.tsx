@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Button, SettingsSection } from '../../../design-system/index.ts'
+import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -16,9 +17,12 @@ const NONE: never[] = []
 const NO_PICKER = ['choose_computer', 'choose_account'] as const
 
 function ownAccount(facts: Facts, machine: string | null): string | null {
-  const options = accountOptions(facts, machine)
+  const usual = facts.answer?.usual?.account
+  const all = accountOptions(facts, machine)
+  if (isHubSource(usual) && all.some(one => one.account.id === usual)) return usual
+  const options = all.filter(one => !isHubSource(one.account.source))
   const here = options.filter(one => one.account.machine === machine)
-  return (here.find(one => one.account.id === facts.answer?.usual?.account) ?? here[0] ?? options.find(one => !one.blocked))?.account.id ?? null
+  return (here.find(one => one.account.id === usual) ?? here[0] ?? options.find(one => !one.blocked))?.account.id ?? null
 }
 
 export function Ready({ project, computer }: { project: string; computer: string | null }) {
@@ -31,7 +35,8 @@ export function Ready({ project, computer }: { project: string; computer: string
   const { checking, retry, ...facts } = useTargetFacts(repository)
   const mayBuild = useMayBuild()
   const usual = facts.answer?.usual ?? usualChoice(facts, repository, null)
-  const choice = computer ? { machine: computer, account: ownAccount(facts, computer), model: null } : { ...usual, account: usual.account ?? ownAccount(facts, usual.machine) }
+  const ruled = isHubSource(usual.account) && usual.machine === computer
+  const choice = computer && !ruled ? { machine: computer, account: ownAccount(facts, computer), model: null } : { ...usual, account: usual.account ?? ownAccount(facts, usual.machine) }
   const known = choice.account || !facts.accounts.length ? facts : { ...facts, accounts: NONE }
   const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, mayBuild)
   const onFix: OnFix = (does, at, part) => {

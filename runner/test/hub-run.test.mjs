@@ -14,13 +14,14 @@ import { fakeAgent } from './fake-agents.mjs'
 import { settingsThatOutrankAKey } from './fake-source.mjs'
 import { WITH_ME, ask, standInProvider } from './hub-provider.mjs'
 import { eventually } from './harness.mjs'
+import { RECORDED, lookFor } from './recorded.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'a session through a hub runs on macOS and Linux' }
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
 const GUIDE = /https:\/\/docs\.legan\.app\/your-computer\/hub/
 
-const PROGRAM = `
+const PROGRAM = `${RECORDED}
   const { appendFileSync, readFileSync } = require('node:fs')
   const { execFileSync } = require('node:child_process')
   const out = process.env.SAW
@@ -28,8 +29,8 @@ const PROGRAM = `
   const file = process.argv[process.argv.indexOf('--settings') + 1]
   const settings = JSON.parse(readFileSync(file, 'utf8'))
   const key = execFileSync('sh', ['-c', settings.apiKeyHelper], { encoding: 'utf8' })
-  say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), env: process.env, tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { say({ signal: name }); if (!process.env.STAYS) process.exit(name === 'SIGINT' ? 7 : 0) })
+  say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), ...recorded(process.env, ['OWN', 'NO_PROXY', 'no_proxy']), tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
   const then = process.env.THEN
   if (then === 'wait') setInterval(() => {}, 1000)
   else if (then === 'signal') process.kill(process.pid, 'SIGKILL')
@@ -88,13 +89,15 @@ test('the program gets its own arguments, folder, input and output, and its exit
 test('the key is in no argument, no environment and no output, and names that outrank it are emptied', POSIX, async t => {
   const w = await laptop(t)
   const theirs = Object.assign({}, ...Object.values(settingsThatOutrankAKey('http://127.0.0.1:9')))
+  const held = lookFor(w.claude, ['lg[jh]_'])
   const { out, err } = await run(w, [], { ...theirs, OWN: 'stays' })
-  const [{ key, args, env, settings, file }] = w.seen()
+  const [{ key, args, env, names, holding, settings, file }] = w.seen()
+  held({ names, holding })
   assert.match(key, /^lgj_/)
-  for (const text of [JSON.stringify(args), JSON.stringify(env), JSON.stringify(settings), out, err]) assert.doesNotMatch(text, /lg[jh]_/)
+  for (const text of [JSON.stringify(args), JSON.stringify(settings), out, err]) assert.doesNotMatch(text, /lg[jh]_/)
   assert.equal(env.OWN, 'stays')
-  for (const name of OUTRANKS_A_KEY) assert.deepEqual([env[name], settings.env[name]], [undefined, ''], name)
-  assert.equal(env.ANTHROPIC_BASE_URL, undefined)
+  for (const name of OUTRANKS_A_KEY) assert.deepEqual([names.includes(name), settings.env[name]], [false, ''], name)
+  assert.ok(!names.includes('ANTHROPIC_BASE_URL'))
   assert.match(settings.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/)
   assert.deepEqual(Object.keys(settings).sort(), ['apiKeyHelper', 'customHeadersHelper', 'disableAgentView', 'env'])
   assert.equal(settings.disableAgentView, true)

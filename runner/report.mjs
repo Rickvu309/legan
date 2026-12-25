@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel'
 import { MODEL } from './agents.mjs'
 import { redact } from './redact.mjs'
 
@@ -16,26 +17,42 @@ const REPOSITORY = /^(?=.{1,200}$)[a-z0-9][a-z0-9.-]*(?::\d{1,5})?(?:\/[\w~-][\w
 
 const text = (max = Infinity) => (value, secrets) => typeof value === 'string' ? redact(value, secrets).slice(0, max) : undefined
 const exact = pattern => (value, secrets) => typeof value === 'string' && pattern.test(value) && !secrets.some(secret => value.toLowerCase().includes(secret.toLowerCase())) ? value : undefined
-const variable = (value, secrets) => {
-  const name = exact(/^[A-Za-z_]\w{0,99}$/)(value, secrets)
+const clean = pattern => (value, secrets) => {
+  const name = exact(pattern)(value, secrets)
   return name && redact(name, secrets) === name ? name : undefined
 }
+const variable = clean(/^[A-Za-z_]\w{0,99}$/)
+const plainKey = clean(/^[A-Za-z]{1,32}$/)
 const flag = value => typeof value === 'boolean' ? value : undefined
 const number = value => Number.isFinite(value) ? value : undefined
-const or = (form, otherwise) => (value, secrets) => form(value, secrets) ?? otherwise
+const or = (form, otherwise) => (...given) => form(...given) ?? otherwise
 const orNull = form => or(form, null)
-const unlessNull = form => (value, secrets) => value === null ? null : form(value, secrets)
-const list = form => (value, secrets) => Array.isArray(value) ? value.map(item => form(item, secrets)).filter(item => item !== undefined) : undefined
-const table = form => (value, secrets) => value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [exact(ID)(key, secrets), form(item, secrets)]).filter(pair => !pair.includes(undefined))) : undefined
-const record = (needed, more = {}) => (value, secrets) => {
+const unlessNull = form => (value, ...given) => value === null ? null : form(value, ...given)
+const list = form => (value, secrets, hear, path = '') => Array.isArray(value) ? value.map(item => form(item, secrets, hear, `${path}[]`)).filter(item => item !== undefined) : undefined
+const table = form => (value, secrets, hear, path = '') => value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [exact(ID)(key, secrets), form(item, secrets, hear, `${path}[]`)]).filter(pair => !pair.includes(undefined))) : undefined
+const record = (needed, more = {}) => (value, secrets, hear, path = '') => {
   if (!value || typeof value !== 'object') return undefined
+  const forms = { ...needed, ...more }
+  const under = name => path ? `${path}.${name}` : name
+  if (hear && !Array.isArray(value)) for (const key of Object.keys(value)) {
+    if (value[key] !== undefined && !Object.hasOwn(forms, key)) try { hear(under(plainKey(key, secrets) ?? 'a field')) } catch {}
+  }
   const fit = {}
-  for (const [name, form] of Object.entries({ ...needed, ...more })) {
-    const item = Object.hasOwn(value, name) ? form(value[name], secrets) : undefined
+  for (const [name, form] of Object.entries(forms)) {
+    const item = Object.hasOwn(value, name) ? form(value[name], secrets, hear, under(name)) : undefined
     if (item !== undefined) fit[name] = item
     else if (Object.hasOwn(needed, name)) return undefined
   }
   return fit
+}
+
+const dropped = channel('legan.report.unnamed')
+const told = new Set()
+export const unnamed = log => path => {
+  dropped.publish(path)
+  if (!log || told.has(path)) return
+  told.add(path)
+  log(`A report goes out without ${path}, because report.mjs doesn't name it.`)
 }
 
 export const repository = record({ key: exact(REPOSITORY), name: text(100) }, {
@@ -63,7 +80,8 @@ export const pollReport = record({}, {
   github: record({ host: exact(HOST), state: exact(WORD) }),
   closes: flag,
   looked: record({ mark: number, agoMs: number }),
-  network: record({ tailscale: exact(WORD), sharing: flag }, { keyExpiresAt: orNull(exact(DATE)), blocksIncoming: orNull(flag), mark: orNull(exact(HEX)) }),
+  network: record({ tailscale: exact(WORD), sharing: flag }, { keyExpiresAt: orNull(exact(DATE)), blocksIncoming: orNull(flag), mark: orNull(exact(HEX)), addresses: list(record({ id: exact(ID), rev: number, on: exact(WORD), open: orNull(flag) })) }),
+  checking: list(exact(ID)),
   running: list(exact(ID)),
   version: exact(VERSION),
 })

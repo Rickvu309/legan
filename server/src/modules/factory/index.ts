@@ -36,7 +36,7 @@ export const factory: Module<FactoryHandle> = {
   start(platform, use) {
     const records = use(workspace)
     records.policy('requirements', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
-    records.policy('blueprints', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved'] })
+    records.policy('blueprints', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
     records.policy('workOrders', {
       owner: 'factory',
       serverCreated: true,
