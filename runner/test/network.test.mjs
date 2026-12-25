@@ -9,6 +9,7 @@ import { proxySwitch } from '../proxy-switch.mjs'
 import { tailnetOf, tailscaleState } from '../tailscale.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { eventually, setup, sleep } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
 
 const KEY = 'a1'.repeat(32)
 const PRIVATE = ['tOWNNETWORK', 'owner@example.com', 'kestrel-net.ts.net', 'phone-of-tuan', 'nPHONE', '203.0.113.9', 'studio-mac', '100.64.1.2']
@@ -21,7 +22,7 @@ const RUNNING = {
 
 function standIn(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-network-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   const command = fakeAgent(dir, 'tailscale', `const { appendFileSync, readFileSync } = require('node:fs')
 const args = process.argv.slice(2).join(' ')
 appendFileSync(${JSON.stringify(join(dir, 'calls'))}, args + '\\n')

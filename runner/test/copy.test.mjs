@@ -10,10 +10,11 @@ import { pathToFileURL } from 'node:url'
 import { COPY_LIMITS, copyNote, copyRepository, filesOf, lookUp, newestCommit } from '../copy.mjs'
 import { secretInRepository } from '../reach.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
+import { REMOVE } from './remove.mjs'
 
 function bench(t, files) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-copy-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   const made = repository(dir, 'app', files)
   const cwd = join(dir, 'task')
   mkdirSync(cwd)

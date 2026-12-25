@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { launch, resolveCommand } from '../launch.mjs'
 import { fakeAgent } from './fake-agents.mjs'
+import { REMOVE } from './remove.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const ECHO = `let input = ''
@@ -16,7 +17,7 @@ const TRICKY = ['a b', '"quoted"', '& echo pwned', '%PATH%', '^caret', 'a|b', '!
 
 function folder(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan launch test '))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   return dir
 }
 
