@@ -141,7 +141,7 @@ export const bot: Module<BotHandle> = {
       lock: lockConversation,
       async hear(tx, accountId, key, route, writtenAt, pressed = null) {
         await lockConversation(tx, accountId)
-        const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null; origin: Origin; content: { files?: EntryFile[] } }>("select id, channel, at, text, origin, content from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
+        const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null; origin: Origin; content: { files?: EntryFile[] }; belongsTo: string | null }>("select id, channel, at, text, origin, content, belongs_to as \"belongsTo\" from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
         const message = rows[0]
         if (!message) return
         if (route === 'work') {

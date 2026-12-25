@@ -227,3 +227,16 @@ test('a document counts as someone else’s until every version of it is judged,
     judging = false
   }
 })
+
+test('a sample is found by its name, says that it is one, and stands after the person’s own work', async t => {
+  const c = await reading(t)
+  const [made] = await c.records.mutate(c.accountId, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'sample-memo', data: { title: 'Second kitchen: client memo', owner: null, pinned: false, visibility: 'Restricted', draft: false, body: [], sample: true, createdAt: new Date(AT.getTime() + 60_000).toISOString() } }])
+  assert.equal(made?.status, 'applied')
+  await c.put('documents', 'd-1', { title: 'Spring order: memo', body: [], createdAt: AT.toISOString() })
+  const turn = await c.turn()
+  const all = await turn.use('find_work', { words: 'memo' })
+  assert.match(all, /^2 found, newest first\. A sample is an example that came with Legan and stands last\. [^\n]*\n<<<[^\n]*\nd-1 \| document \| Spring order: memo\nsample-memo \| sample document \| Second kitchen: client memo\n<<<END/)
+  assert.match(await turn.use('find_work', { words: 'second kitchen' }), /^1 found[^\n]*\n[^\n]*\nsample-memo \| sample document/)
+  assert.doesNotMatch(await turn.use('find_work', { words: 'spring' }), /sample/)
+  assert.match(await turn.use('read_work', { id: 'sample-memo' }), /\nsample-memo \| sample document\nSecond kitchen/)
+})
