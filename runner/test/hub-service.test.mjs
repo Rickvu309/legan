@@ -135,6 +135,19 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(uninstall(computer(t, { platform: system })).calls, '')
   })
 
+  test(`the uninstaller on ${system} removes every key file of Legan and no other file`, POSIX, t => {
+    const files = ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.3456.tmp', 'accounts.json', 'accounts.signed-in']
+    const others = ['accounts.key.old', 'accounts.key.a.1.tmp', 'accounts.shared-key.12.tmp.txt', 'accounts.notes.12.tmp']
+    for (const kept of [others, []]) {
+      const here = computer(t, { platform: system, name })
+      for (const file of [...files, ...kept]) writeFileSync(join(here.home.home, file), 'made-up')
+      const { status, stderr } = uninstall(here, { stop: 'legan_uninstall >&2' })
+      assert.equal(status, 0, stderr)
+      assert.deepEqual(existsSync(here.home.home) ? readdirSync(here.home.home).sort() : [], kept.toSorted())
+      assert.equal(existsSync(here.home.home), kept.length > 0)
+    }
+  })
+
   test(`the uninstaller on ${system} says so when it can’t reach systemd, and knows a hub only by its own two commands`, { skip: POSIX.skip || (system !== 'linux' && 'only systemd can be out of reach') }, async t => {
     const here = computer(t, { platform: system, name })
     await here.make().start()
