@@ -234,10 +234,15 @@ jobs:
           retention-days: 1
 
   server:
+    name: server (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'server')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.lanes).server }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -255,12 +260,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bun-server-
       - run: bun install --frozen-lockfile --cwd server
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+      - if: matrix.part == 'static' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-cache.outputs.cache-primary-key }}
-      - run: node ci/run.mjs server
+      - if: matrix.part != 'static'
+        run: node ci/run.mjs server --shard "${{ matrix.part }}"
+      - run: node ci/run.mjs server:static
+        if: matrix.part == 'static'
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
