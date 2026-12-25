@@ -1,5 +1,5 @@
 import type { BotAnswering, BotState } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -196,7 +196,7 @@ export const bot: Module<BotHandle> = {
           const { before, after, around } = ctx.req.query()
           if ([before, after, around].filter(given => given !== undefined).length > 1) throw new HttpError(400, 'invalid_cursor', 'Send only one place in the conversation.')
           if (around !== undefined) {
-            const page = await readAround(db, accountId, around)
+            const page = await readAround(db, accountId, whole(around))
             if (!page) throw new HttpError(404, 'not_found', 'This message is deleted.')
             return ctx.json(page)
           }

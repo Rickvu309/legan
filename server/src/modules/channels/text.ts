@@ -3,6 +3,8 @@ import EmailReplyParser from 'email-reply-parser'
 export const TELEGRAM_TEXT_LIMIT = 4096
 export const TELEGRAM_CAPTION_LIMIT = 1024
 
+export const cut = (text: string, most: number): string => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')
+
 const oneLine = (text: string) => text.trim().replace(/\s+/g, ' ')
 const QUOTE_HEADER = /^(on .+ wrote:|vào .+ đã viết:|.+ đã viết:|le .+ a écrit :?|-----\s*original message\s*-----)$/i
 
@@ -33,13 +35,13 @@ function shorten(text: string): string {
   if (text.length <= TITLE_LIMIT) return text
   const window = text.slice(0, TITLE_LIMIT)
   const space = window.lastIndexOf(' ')
-  if (space < 0) return window.slice(0, TITLE_LIMIT - 1) + '…'
-  let cut = window.slice(0, space)
-  const clause = Math.max(cut.lastIndexOf(','), cut.lastIndexOf(';'), cut.lastIndexOf(':'))
-  if (clause > TITLE_LIMIT / 2) cut = cut.slice(0, clause)
-  const quote = unclosedQuote(cut)
-  if (quote > 0) cut = cut.slice(0, quote)
-  return cut.replace(DANGLING, '') + '…'
+  if (space < 0) return cut(window, TITLE_LIMIT - 1) + '…'
+  let kept = window.slice(0, space)
+  const clause = Math.max(kept.lastIndexOf(','), kept.lastIndexOf(';'), kept.lastIndexOf(':'))
+  if (clause > TITLE_LIMIT / 2) kept = kept.slice(0, clause)
+  const quote = unclosedQuote(kept)
+  if (quote > 0) kept = kept.slice(0, quote)
+  return kept.replace(DANGLING, '') + '…'
 }
 
 function firstSentence(text: string): string {
@@ -64,8 +66,8 @@ export function chunks(text: string, limit: number = TELEGRAM_TEXT_LIMIT): strin
   let rest = text.trim()
   while (rest.length > limit) {
     const window = rest.slice(0, limit)
-    const cut = Math.max(window.lastIndexOf('\n\n'), window.lastIndexOf('\n'), window.lastIndexOf(' '))
-    const at = cut > limit / 2 ? cut : limit
+    const best = Math.max(window.lastIndexOf('\n\n'), window.lastIndexOf('\n'), window.lastIndexOf(' '))
+    const at = best > limit / 2 ? best : cut(window, limit).length
     out.push(rest.slice(0, at).trimEnd())
     rest = rest.slice(at).trimStart()
   }
@@ -76,7 +78,7 @@ export function chunks(text: string, limit: number = TELEGRAM_TEXT_LIMIT): strin
 export function inputPaths(names: readonly string[]): string[] {
   const taken = new Set<string>()
   return names.map(raw => {
-    const clean = raw.replace(/[\\/\p{Cc}]/gu, '_').replace(/^\.+/, '_').slice(0, 120) || 'file'
+    const clean = cut(raw.replace(/[\\/\p{Cc}]/gu, '_').replace(/^\.+/, '_'), 120) || 'file'
     const dot = clean.lastIndexOf('.')
     const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, '']
     let name = clean
