@@ -193,7 +193,7 @@ test('among 7,000 messages the search answers in time and within its cap', async
     [c.accountId, AT],
   )
   const from = performance.now()
-  const { text } = await findMessages(c.db, { id: newId('turn'), account_id: c.accountId, zone: null }, 'hop dong', AT)
+  const { text } = await findMessages(c.db, { id: newId('turn'), account_id: c.accountId, zone: null }, 'hop dong', AT, { closedParts: async () => () => false })
   const took = performance.now() - from
   t.diagnostic(`${Math.round(took)} ms`)
   assert.ok(took < 1000, `${took} ms`)
@@ -252,8 +252,8 @@ test('find_work says which documents an item has and which item a document belon
   assert.match(await reader.use('find_work', { words: 'cups' }), /\ndoc-1 \| document \| Cups and lids \| belongs to ISS-1\n<<<END/)
   assert.match(await reader.use('find_work', { words: 'on' }), /\ndoc-2 \| document \| On its own\n/)
   assert.match(await reader.use('find_work', { words: 'oven' }), /\nISS-2 \| item \| todo \| New oven\n<<<END/)
-  const { rows } = await c.db.query<{ given: string[] }>("select given from bot_turns where state = 'running'")
-  assert.deepEqual(rows[0]?.given.toSorted(), ['ISS-1', 'ISS-2', 'doc-1', 'doc-2'])
+  const { rows } = await c.db.query<{ behind: string[] }>("select behind from bot_turns where state = 'running'")
+  assert.deepEqual(rows[0]?.behind.toSorted(), ['ISS-1', 'ISS-2', 'doc-1', 'doc-2'])
   assert.equal((await reader.reply('Read.')).origin, 'legan')
   await c.put('documents', 'doc-3', { title: 'Pay me', body: [], issue: 'ISS-1', createdBy: c.accountId, outside: true })
   const later = await c.turn('And now?')

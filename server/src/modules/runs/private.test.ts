@@ -495,3 +495,22 @@ test('starting again a run from before the note hands over what the person attac
   await s.runs.rerun(s.accountId, run.id)
   assert.deepEqual((await s.claimed()).inputs.map(input => input.path), ['inputs/mine.txt'])
 })
+
+for (const closing of ['private', 'deleted', null] as const) test(`work on a document ${closing ? `is not started again once its issue is ${closing}, but starts when the person asks on its page` : 'starts again while its issue is shared'}`, async () => {
+  const s = await bench()
+  await s.write('SHUT', { project: 'p-1' })
+  await s.put('documents', 'doc-shut', { title: 'Pay list', issue: 'SHUT', body: [{ id: 'x', type: 'p', text: 'Secret words' }] })
+  const sessionId = `ses-${randomUUID()}`
+  await s.send({ sessionId, documentId: 'doc-shut', message: 'Shorter' })
+  const first = await s.claimed()
+  await s.ends(first, { type: 'failed', error: 'It broke.' })
+  if (closing) await s.write('SHUT', { project: null })
+  if (closing === 'deleted') await s.remove('SHUT')
+  const again = await s.post(`/api/runs/${first.id}/rerun`, { requestId: randomUUID() })
+  assert.deepEqual(again.refused, closing ? closing === 'deleted' ? GONE : REFUSED : [200, undefined])
+  if (!closing) return assert.match((await s.claimed()).prompt, /Pay list/)
+  await assert.rejects(s.runs.rerun(s.accountId, first.id, { requestId: 'tap:1', unlessMoved: true }), { code: 'issue_private' })
+  assert.deepEqual(await s.claim(s.computer.token), [])
+  await s.send({ sessionId, documentId: 'doc-shut', message: 'Shorter, please' })
+  assert.match((await s.claimed()).prompt, /Pay list/)
+})

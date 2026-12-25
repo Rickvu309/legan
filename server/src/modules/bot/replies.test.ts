@@ -16,11 +16,11 @@ async function replying(t: TestContext) {
     put('issues', id, { team: null, title, description: '', status: 'review', priority: 'none', assignee: null, creator: null, labels: [], project: null, createdAt: AT.toISOString(), ...more })
   const say = (text: string | null, more: object = {}) => {
     c.at(1000)
-    return c.handle.record(c.db, c.accountId, { key: `said:${++n}`, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, at: c.platform.clock.now(), ...more } as Parameters<typeof c.handle.record>[2])
+    return c.handle.record(c.db, c.accountId, { key: `said:${++n}`, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [], behind: [] }, ownOnly: true, at: c.platform.clock.now(), ...more } as Parameters<typeof c.handle.record>[2])
   }
   const talk = (count: number) => c.db.query(
     `insert into bot_entries (id, account_id, key, kind, author, origin, channel, text, content, at, changed_at, own_only)
-     select 'ent_talk' || n, $1, 'talk:' || n, 'message', 'legan', 'legan', 'telegram', 'Small talk ' || n, '{"files": []}', $2::timestamptz + n * interval '1 millisecond', $2, true from generate_series(1, $3) n`,
+     select 'ent_talk' || n, $1, 'talk:' || n, 'message', 'legan', 'legan', 'telegram', 'Small talk ' || n, '{"files": [], "behind": []}', $2::timestamptz + n * interval '1 millisecond', $2, true from generate_series(1, $3) n`,
     [c.accountId, c.platform.clock.now(), count])
   async function turn(text: string, repliesTo?: string, repliesToRef?: string) {
     c.at(1000)
@@ -30,13 +30,13 @@ async function replying(t: TestContext) {
     await c.handle.look()
     const [run] = await computer.poll()
     assert.ok(run, 'nothing was claimed')
-    const { rows } = await c.db.query<{ own_only: boolean; given: string[] }>("select own_only, given from bot_turns where account_id = $1 and state = 'running'", [c.accountId])
+    const { rows } = await c.db.query<{ own_only: boolean; behind: string[] }>("select own_only, behind from bot_turns where account_id = $1 and state = 'running'", [c.accountId])
     const use = async (name: string, args: object): Promise<string> => {
       const res = await c.app.request(run.tools?.path ?? '', { method: 'POST', headers: { authorization: `Bearer ${run.tools?.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
       return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]?.text ?? ''
     }
     const [before = '', now = ''] = run.prompt.split('\n\nAnswer these now.')
-    return { run, message, before, now, prompt: run.prompt, ownOnly: rows[0]?.own_only, given: rows[0]?.given, use }
+    return { run, message, before, now, prompt: run.prompt, ownOnly: rows[0]?.own_only, behind: rows[0]?.behind, use }
   }
   return { ...c, computer, put, item, say, talk, turn }
 }
@@ -72,7 +72,7 @@ test('a message that is no reply says nothing about one', async t => {
 const WORDS_OUT = 'Its words are left out, because they came from someone else.\nThe work it named, in its order:'
 const NAMES = '\n\nThe work it names:\n'
 
-for (const [what, more, shown, own, given] of [
+for (const [what, more, shown, own, behind] of [
   ['nothing', null, undefined, true, []],
   ['an answer about own work', { text: 'VER-1 waits for your review.' }, ['your message', `VER-1 waits for your review.${NAMES}VER-1 | review | Memo: spring order`], true, ['VER-1']],
   ['an answer that also came from someone else’s words', { text: 'MAIL-1 asks for more.', ownOnly: false }, ['your message', `MAIL-1 asks for more.${NAMES}MAIL-1 | review | Terms of a stranger`], false, ['MAIL-1']],
@@ -88,14 +88,14 @@ for (const [what, more, shown, own, given] of [
   c.at(10_000)
   const turn = await c.turn('Make it shorter', to)
   assert.doesNotMatch(turn.prompt, /SECRET/)
-  assert.deepEqual({ shown: /is a reply to:\n<<<MATERIAL \S+ ([^,]*), [^\n]*\n([^]*?)\n<<<END/.exec(turn.now)?.slice(1), own: turn.ownOnly, given: turn.given }, { shown, own, given })
+  assert.deepEqual({ shown: /is a reply to:\n<<<MATERIAL \S+ ([^,]*), [^\n]*\n([^]*?)\n<<<END/.exec(turn.now)?.slice(1), own: turn.ownOnly, behind: turn.behind }, { shown, own, behind })
   assert.equal(turn.now.includes(LEFT_OUT), what === 'a forward')
   assert.equal(/does nothing but agree to one of your messages whose words are left out/.test(turn.now), what === 'an answer with someone else’s words')
 })
 
 for (const old of [false, true]) for (const [what, more] of [
   ['its number', { text: 'SHUT-1 (Salary) waits for you.' }],
-  ['its document', { text: 'The Salary table is ready.', content: { files: [], given: ['pay-1'] } }],
+  ['its document', { text: 'The Salary table is ready.', content: { files: [], behind: ['pay-1'] } }],
   ['a notice about it', { text: 'Salary notes added.', itemId: 'SHUT-1' }],
   ['its card', { text: null, kind: 'card', subkind: 'mail', origin: 'outside', itemId: 'SHUT-1', content: { subject: 'Salary', files: [] } }],
   ['a list that names it', { text: 'Salary first', origin: 'outside', content: { files: [], items: ['SHUT-1', 'OPEN-1', 'pay-1'] } }],
@@ -111,7 +111,7 @@ for (const old of [false, true]) for (const [what, more] of [
   assert.doesNotMatch(turn.prompt, /Salary|SHUT-1|pay-1/)
   if (what === 'a list that names it') assert.match(turn.now, under(turn.message, 'your message', `${WORDS_OUT}\n1\\. OPEN-1 \\| review \\| Lease`))
   else assert.ok(turn.now.includes(`Message ${turn.message} ${LEFT_OUT}`))
-  assert.deepEqual(turn.given, what === 'a list that names it' ? ['OPEN-1'] : [])
+  assert.deepEqual(turn.behind, what === 'a list that names it' ? ['OPEN-1'] : [])
 })
 
 test('a reply to the person’s own message shows it as material, and one to a message of the same turn only names it', async t => {
@@ -167,7 +167,7 @@ test('a reply to an answer that names finished work shows the document of that w
   await doc(c, 'doc-1', ORDER, { issue: 'VER-1' })
   const turn = await c.turn('Make the memo shorter', await c.say('VER-1 is finished.'))
   assert.equal(asked.exec(turn.now)?.[1], `VER-1 is finished.${NAMES}VER-1 | done | Delivery dates for the spring order | has document doc-1 “${ORDER}”`)
-  assert.deepEqual([turn.given?.toSorted(), turn.ownOnly], [['VER-1', 'doc-1'], true])
+  assert.deepEqual([turn.behind?.toSorted(), turn.ownOnly], [['VER-1', 'doc-1'], true])
 })
 
 test('a reply about work with no document of its own names none, also not a sample', async t => {
@@ -176,7 +176,7 @@ test('a reply about work with no document of its own names none, also not a samp
   await c.records.mutate(c.accountId, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'sample-memo', data: { title: 'Client memo', owner: null, pinned: false, visibility: 'Restricted', draft: false, body: [], sample: true, issue: 'VER-2' } }])
   const turn = await c.turn('Make the memo shorter', await c.say('VER-2 is finished.'))
   assert.equal(asked.exec(turn.now)?.[1], `VER-2 is finished.${NAMES}VER-2 | done | Order the lids`)
-  assert.deepEqual(turn.given, ['VER-2'])
+  assert.deepEqual(turn.behind, ['VER-2'])
 })
 
 test('a card and a list of work name at most two documents, the newest first, and count the others', async t => {
@@ -190,7 +190,7 @@ test('a card and a list of work name at most two documents, the newest first, an
   const turn = await c.turn('Make it shorter', list)
   assert.ok(turn.before.includes(`\n${line}\n`), turn.before)
   assert.equal(asked.exec(turn.now)?.[1], `${WORDS_OUT}\n1. ${line}\n2. VER-2 | review | New oven\n3. doc-1 | document | Draft 1 | belongs to VER-1`)
-  assert.deepEqual(turn.given?.toSorted(), ['VER-1', 'VER-2', 'doc-1', 'doc-3', 'doc-4'])
+  assert.deepEqual(turn.behind?.toSorted(), ['VER-1', 'VER-2', 'doc-1', 'doc-3', 'doc-4'])
 })
 
 test('a document that Legan may not read is neither named nor counted with the work it belongs to', async t => {
@@ -200,7 +200,7 @@ test('a document that Legan may not read is neither named nor counted with the w
   await doc(c, 'pay-1', 'Salary table', { issue: 'VER-1', copiedFor: ['SHUT-1'] })
   const turn = await c.turn('Make it shorter', await c.say('VER-1 is finished.'))
   assert.equal(asked.exec(turn.now)?.[1], `VER-1 is finished.${NAMES}VER-1 | done | Spring order`)
-  assert.deepEqual([turn.given, /pay-1|Salary/.test(turn.prompt)], [['VER-1'], false])
+  assert.deepEqual([turn.behind, /pay-1|Salary/.test(turn.prompt)], [['VER-1'], false])
 })
 
 test('with reading turned off, a reply shows the answer and no document', async t => {

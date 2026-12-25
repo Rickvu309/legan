@@ -175,11 +175,11 @@ export async function readOldLinks<L extends Link>(q: Queryable, accountId: Acco
   }))
 }
 
-export async function readPast(q: Queryable, accountId: AccountId, collection: string, id: string, fields: readonly string[]): Promise<Readonly<Record<string, unknown>>[]> {
+export async function readPast(q: Queryable, accountId: AccountId, collection: string, id: string, fields: readonly string[], upTo: number | null = null): Promise<Readonly<Record<string, unknown>>[]> {
   const { rows } = await q.query<{ data: Record<string, unknown> }>(
     `select (select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($4::text[])) as data
-     from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null order by seq`,
-    [accountId, collection, id, fields],
+     from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null and ($5::bigint is null or rev <= $5) order by seq`,
+    [accountId, collection, id, fields, upTo],
   )
   return rows.map(({ data }) => data)
 }

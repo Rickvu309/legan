@@ -840,7 +840,7 @@ export type SlidesReady = (accountId: AccountId, runId: RunId) => Promise<void>
 export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; context?: string | null; inputs?: RunFile[]; check?: string | null; slidesCheck?: string | null; note?: string | null } | null>
 type RunTools = NonNullable<RunSpec['tools']>
 export type ToolsRun = { runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; projectId: string | null; factory: FactoryPlace | null; mode: RunMode; tool: RunTool | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null }
-export type Material = (tx: Tx, run: { accountId: AccountId; runId: RunId; requestId: string }) => Promise<string | null>
+export type Material = (tx: Tx, run: { accountId: AccountId; runId: RunId; requestId: string }) => Promise<{ text: string; given: string[] } | null>
 export type ToolsProvider = (tx: Tx, run: ToolsRun) => Promise<RunTools | null>
 
 export type BuildGate = (tx: Tx, accountId: AccountId) => Promise<{ reason: WorkFailure; error: string } | null>
@@ -902,7 +902,7 @@ const NOT_SHARED = { reason: 'issue_private', text: 'Share it with Legan first.'
 const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Legan can’t work on it.' }
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
 
-type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'factory' | 'chat'>
+type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'factory' | 'chat'>
 
 export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { sessionId?: string | null } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs'>>
 
@@ -918,7 +918,7 @@ export type Store = {
   textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
-  givenTo(accountId: AccountId, runId: RunId): Promise<string[]>
+  givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
@@ -1455,7 +1455,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return asked ? rows.filter(row => row.session_id === asked.session_id && Number(row.n) <= Number(asked.n) && !asked.without.includes(row.id)) : []
   }
 
-  const givenTo = async (accountId: AccountId, runId: RunId): Promise<string[]> => [...new Set(upTo(await givenIn(accountId, [runId]), runId).flatMap(({ given }) => given))]
+  const givenTo: Store['givenTo'] = async (accountId, runIds, { tx } = {}) => {
+    const asked = typeof runIds === 'string' ? [runIds] : runIds
+    const rows = await givenIn(accountId, asked, tx)
+    return [...new Set(asked.flatMap(id => upTo(rows, id)).flatMap(({ given }) => given))]
+  }
 
   async function closedRuns(accountId: AccountId, runIds: readonly string[], { asked = null, tx }: { asked?: string | null; tx?: Tx } = {}): Promise<ReadonlySet<string>> {
     const rows = await givenIn(accountId, runIds, tx)
@@ -1470,11 +1474,17 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return closed.some(({ gone }) => gone) ? DELETED : NOT_SHARED
   }
 
+  async function refusedAgain(accountId: AccountId, { repeats, documentId }: About): Promise<typeof NOT_SHARED | null> {
+    const behind = repeats && documentId ? (await records.closedDocuments(accountId, [documentId])).get(documentId) : undefined
+    return behind ? (await refusedFor(accountId, behind.map(id => ({ id, at: clock.now() })))) ?? NOT_SHARED : null
+  }
+
   async function gather(accountId: AccountId, input: About) {
     const { sourceIds, projectId, factory, earlier } = await sessionContext(accountId, input)
     const chat = input.chat || earlier.some(run => run.mode === 'chat')
-    const [refused, issues, documents, found, talk] = await Promise.all([
+    const [refused, again, issues, documents, found, talk] = await Promise.all([
       refusedFor(accountId, [{ id: input.issueId, at: clock.now() }, ...earlier.map(run => ({ id: run.issue_id, at: run.created_at }))]),
+      refusedAgain(accountId, input),
       records.closedIssues(accountId, sourceIds, { onlyKnown: true }),
       records.closedDocuments(accountId, sourceIds.filter(id => id !== input.documentId)),
       chat ? [] : readRecords(accountId, input, projectId, sourceIds),
@@ -1483,7 +1493,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const hidden = new Set([...issues, ...documents.keys()])
     const read = found.filter(record => record.collection === 'projects' || !hidden.has(record.id))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
-    return { refused, given: sourceIds.filter(id => !hidden.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
+    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
   }
 
   async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
@@ -1872,10 +1882,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await tx.query('savepoint material')
     try {
       const first = row.repeats ? await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]) : row
-      const text = first?.request_id && first.started_by === row.started_by ? await rules.material(tx, { accountId: row.account_id, runId: first.id, requestId: first.request_id }) : null
+      const read = first?.request_id && first.started_by === row.started_by ? await rules.material(tx, { accountId: row.account_id, runId: first.id, requestId: first.request_id }) : null
+      if (read) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, read.given])
       await tx.query('release savepoint material')
       unreadSince.delete(row.id)
-      return { text }
+      return { text: read?.text ?? null }
     } catch {
       await tx.query('rollback to savepoint material')
       logFor(row).warn('runs.material_not_read', {})

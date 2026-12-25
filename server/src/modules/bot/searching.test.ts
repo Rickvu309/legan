@@ -67,7 +67,9 @@ test('a long text is cut to the part around the hit', async t => {
 
 test('what an answer was given to read is in no search and in no export', async t => {
   const c = await searching(t)
-  await c.handle.record(c.db, c.accountId, { ...legan, key: 'said', kind: 'message', text: 'All is well.', content: { files: [], given: ['SEC-9'] } })
+  await c.handle.record(c.db, c.accountId, { ...legan, key: 'said', kind: 'message', text: 'All is well.', content: { files: [], behind: ['SEC-9'] } })
+  await c.db.query(`update bot_entries set content = content || '{"given": ["SEC-9"]}'`)
+  assert.doesNotMatch(JSON.stringify(await c.history()), /SEC-9/)
   const saved = await (await c.app.request('/api/bot/export', { headers: c.headers })).text()
   assert.deepEqual([await c.texts('SEC-9'), await c.texts('well'), saved.includes('SEC-9')], [[], ['All is well.'], false])
 })

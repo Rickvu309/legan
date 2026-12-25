@@ -4,12 +4,14 @@ import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { setup } from './testing/setup.ts'
 
+const BESIDE = { text: 'Beside the request', given: ['SAID-1'] }
+
 test('material is asked for each time a run is sent to its computer or tried again, and the run keeps no copy', async () => {
   const s = await setup()
   const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   await s.poll(token)
-  let material: string | null = 'Beside the request'
+  let material: { text: string; given: string[] } | null = BESIDE
   const asked: (string | null)[] = []
   s.runs.material(async (_tx, run) => {
     asked.push(run.requestId)
@@ -18,6 +20,7 @@ test('material is asked for each time a run is sent to its computer or tried aga
   const { id } = await s.start(accountId, { requestId: 'channels:inb_1' })
   const [first] = await s.claim(token)
   assert.match(first?.prompt ?? '', /Tóm tắt hợp đồng\n\nBeside the request$/)
+  assert.ok((await s.runs.givenTo(accountId, id)).includes('SAID-1'), 'what stands behind the material counts as given')
   assert.deepEqual((await s.platform.db.query("select 1 from runs_runs where strpos(to_jsonb(runs_runs)::text, 'Beside the request') > 0")).rows, [])
   material = null
   s.platform.clock.advance(20_000)
@@ -44,7 +47,7 @@ test('a lookup that fails holds back only its own work, and that work starts onc
   s.runs.material(async (tx, run) => {
     if (run.requestId !== 'channels:inb_1') return null
     if (fails) await tx.query('select 1 / 0')
-    return 'Beside the request'
+    return BESIDE
   })
   const { id } = await s.start(accountId, { requestId: 'channels:inb_1', sessionId: 'ses_1' })
   const other = await s.start(accountId, { requestId: 'other', sessionId: 'ses_2' })
@@ -68,7 +71,7 @@ test('work that somebody else tries again goes without the material', async () =
   const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   await s.poll(token)
-  s.runs.material(async () => 'Beside the request')
+  s.runs.material(async () => BESIDE)
   await s.start(accountId, { requestId: 'channels:inb_1' })
   const [first] = await s.claim(token)
   assert.ok(first)
@@ -87,7 +90,7 @@ test('ten minutes after its lookup first failed, work ends and says what to do; 
   let fails = true
   s.runs.material(async () => {
     if (fails) throw new Error('The lookup failed')
-    return 'Beside the request'
+    return BESIDE
   })
   const stateOf = async (id: RunId) => (await s.runs.get(accountId, id))?.state
   const { id } = await s.start(accountId, { requestId: 'channels:inb_1' })

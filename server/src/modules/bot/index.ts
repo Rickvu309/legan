@@ -16,7 +16,7 @@ import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, loc
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
-import { closedAmong, readNeeds, type NeedsReader } from './needs.ts'
+import { readNeeds, type NeedsReader } from './needs.ts'
 import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
@@ -55,7 +55,7 @@ export type BotHandle = {
   lookAtNotices(): Promise<void>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
-  proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string | null>
+  proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
 }
 
 const LOOK_EVERY_MS = 250
@@ -74,8 +74,8 @@ export const bot: Module<BotHandle> = {
     const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
     const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readable }
-    const buttons = createButtons(platform, () => parts.showChoice ?? null, async (accountId, about) => (await closedAmong(records, accountId, [about]))(about))
-    const voice: Voice = createVoice(platform, () => parts.speak ?? null, () => notices.mayGo, () => stops, buttons)
+    const buttons = createButtons(platform, records, () => parts.showChoice ?? null)
+    const voice: Voice = createVoice(platform, records, () => parts.speak ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
@@ -87,7 +87,7 @@ export const bot: Module<BotHandle> = {
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
     const tools = createTools(platform, work, reader, steps, facts)
-    const turns = createTurns({ ...outside, records, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
+    const turns = createTurns({ ...outside, records, work, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended })
     parts.thinking = chatTurns
     const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
@@ -98,7 +98,7 @@ export const bot: Module<BotHandle> = {
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
     const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => parts.showChoice ?? null, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, speak: () => parts.speak ?? null })
-    const commands = createCommands({ ...outside, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
+    const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
     platform.every(LOOK_EVERY_MS, async () => {

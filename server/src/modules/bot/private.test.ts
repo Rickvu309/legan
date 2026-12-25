@@ -84,7 +84,7 @@ test('a private issue that an answer names is not kept as work it named, and its
     const said = { kind: 'message' as const, channel: 'telegram', content: { files: [] }, refs: [], at: c.platform.clock.now() }
     const ids = [
       await c.handle.record(tx, c.accountId, { ...said, key: 'a', author: 'person', origin: 'outside', text: 'A forward' }),
-      await c.handle.record(tx, c.accountId, { ...said, key: 'b', author: 'legan', origin: 'legan', text: 'Got it. Added to SHUT-1 (Salary review).' }),
+      await c.handle.record(tx, c.accountId, { ...said, key: 'b', author: 'legan', origin: 'legan', text: 'Got it. Added to SHUT-1 (Salary review).', content: { files: [], behind: [] } }),
     ]
     await tx.query("update bot_entries set item_id = 'SHUT-1' where id = any($1)", [ids])
   })
@@ -181,8 +181,8 @@ for (const [how, prepare, words] of [
     await plain.reply('Sunny, next to nothing to do.')
     await c.put('issues', 'SHUT-1', { project: null }, 'patch')
     const shut = await c.turn('And now?')
-    assert.doesNotMatch(shut.run.prompt, /Salary|salary|SHUT-1|Secret/)
-    assert.match(shut.run.prompt, /What is new\?[\s\S]*Sunny/)
+    assert.doesNotMatch(shut.run.prompt, /Salary|salary|SHUT-1|Secret|Sunny/)
+    assert.match(shut.run.prompt, /What is new\?[\s\S]*And the weather\?/)
     const word = how === 'named by its number' ? 'next' : 'salary'
     assert.doesNotMatch(await shut.use('find_messages', { words: word }), /Salary|salary|SHUT-1/)
     assert.ok((await c.history()).some(entry => entry.text === words))
@@ -424,4 +424,314 @@ test('the subject and the file names of a mail are in no prompt and no search', 
   const turn = await c.turn('What is new?')
   assert.doesNotMatch(turn.run.prompt, SECRET)
   assert.match(await turn.use('find_messages', { words: 'salary' }), /^No earlier message/)
+})
+
+const SHARED = { importedPrivate: true, project: 'p-1' }
+
+test('an answer that follows an earlier one goes with what that one was made from, also when it found it by searching', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', { ...SHARED, description: 'Nine' })
+  const first = await c.turn('What does it say?')
+  await first.use('read_work', { id: 'SHUT-1' })
+  await first.reply('The raise is nine.')
+  await (await c.turn('Shorter please')).reply('Nine.')
+  const old = await c.turn('Something else')
+  await old.reply('Fine.')
+  await c.db.query('update bot_entries set apart = true')
+  const search = await c.turn('What was the raise?')
+  assert.doesNotMatch(search.run.prompt, /nine/i)
+  await c.db.query('update bot_entries set apart = false')
+  assert.match(await search.use('find_messages', { words: 'raise' }), /raise is nine/)
+  await c.db.query('update bot_entries set apart = true')
+  await search.reply('It was IX.')
+  await c.db.query('update bot_entries set apart = false')
+  const thanks = await c.turn('Thanks')
+  assert.match(thanks.run.prompt, /raise is nine[\s\S]*Nine\.[\s\S]*It was IX/)
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  await thanks.reply('Welcome.')
+  const shut = await c.turn('And now?')
+  assert.doesNotMatch(shut.run.prompt, /nine|IX/i)
+  assert.match(shut.run.prompt, /What does it say\?[\s\S]*Shorter please/)
+  assert.doesNotMatch(await shut.use('find_messages', { words: 'nine' }), /raise is/)
+})
+
+test('an answer without its own complete list is not given again, and a fixed text is', async t => {
+  const c = await bench(t)
+  const say = (key: string, text: string, content: object) => c.handle.record(c.db, c.accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [], ...content }, ownOnly: true, at: c.platform.clock.now() })
+  await say('old', 'An older answer.', {})
+  await say('old-list', 'Another older answer.', { given: [] })
+  await say('new', 'A newer answer.', { behind: [] })
+  const turn = await c.turn('Go on')
+  assert.match(turn.run.prompt, /A newer answer/)
+  assert.doesNotMatch(turn.run.prompt, /older answer/)
+  const found = await turn.use('find_messages', { words: 'answer' })
+  assert.match(found, /A newer answer/)
+  assert.doesNotMatch(found, /older answer/)
+})
+
+test('what Legan says about an answer that failed goes with what that answer was given', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  const turn = await c.turn('What does it say?')
+  await turn.use('read_work', { id: 'SHUT-1' })
+  assert.equal(await c.report(turn.run, [{ type: 'started' }, { type: 'failed', error: 'The raise of nine is too long.' }]), 200)
+  await c.platform.outbox.drain()
+  const open = await c.turn('Try again')
+  assert.match(open.run.prompt, /I could not answer this\. The raise of nine/)
+  await open.reply('All right.')
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  assert.doesNotMatch((await c.turn('And now?')).run.prompt, /raise of nine/)
+})
+
+test('an answer about an issue does not come back when its number belongs to another one', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  const first = await c.turn('What does it say?')
+  await first.use('read_work', { id: 'SHUT-1' })
+  await first.reply('The raise is nine.')
+  await c.handle.record(c.db, c.accountId, { key: 'card', channel: 'telegram', kind: 'message', author: 'legan', origin: 'outside', itemId: 'SHUT-1', text: 'x', content: { files: [] }, at: c.platform.clock.now() })
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  await c.remove('issues', 'SHUT-1')
+  c.at(1000)
+  await c.item('SHUT-1', 'Lunch')
+  const next = await c.turn('And now?')
+  assert.doesNotMatch(next.run.prompt, /nine|SHUT-1|Lunch/)
+  assert.doesNotMatch(await next.use('find_messages', { words: 'raise' }), /nine/)
+  assert.match(await next.use('read_work', { id: 'SHUT-1' }), /Lunch/)
+  await next.reply('Lunch is at noon.')
+  assert.match((await c.turn('Thanks')).run.prompt, /Lunch is at noon/)
+})
+
+test('an open issue is read without the number of a document that may not be read, and an answer goes with what stands behind Legan’s comments', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  await c.put('documents', 'doc-9', { title: 'Pay memo', issue: 'SHUT-1', body: body('Nine') })
+  await c.item('OPEN-1', 'Lease', { document: 'doc-9' })
+  const { id: run } = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
+  const [spec] = await c.poll()
+  assert.ok(spec)
+  await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
+  await c.records.addActivity(c.accountId, 'server:documents', { mutationId: 'documents:said', id: 'act-1', entry: { issue: 'OPEN-1', kind: 'comment', who: 'legan', text: 'The raise is nine.', at: AT.toISOString(), replies: [], attach: [], run } })
+  const first = await c.turn('What about the lease?')
+  assert.match(await first.use('read_work', { id: 'OPEN-1' }), /Document: doc-9[\s\S]*The raise is nine/)
+  await first.reply('It speaks of nine.')
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  const shut = await c.turn('And now?')
+  assert.doesNotMatch(shut.run.prompt, /of nine/)
+  assert.doesNotMatch(await shut.use('read_work', { id: 'OPEN-1' }), /doc-9|nine/)
+})
+
+test('an answer goes with what a comment by Legan was made from', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  await c.item('OPEN-1', 'Lease')
+  const { id: run } = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
+  const [spec] = await c.poll()
+  assert.ok(spec)
+  await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
+  await c.records.addActivity(c.accountId, 'server:documents', { mutationId: 'documents:said', id: 'act-1', entry: { issue: 'OPEN-1', kind: 'comment', who: 'legan', text: 'The raise is nine.', at: AT.toISOString(), replies: [], attach: [], run } })
+  const first = await c.turn('What about the lease?')
+  assert.match(await first.use('read_work', { id: 'OPEN-1' }), /The raise is nine/)
+  await first.reply('It speaks of nine.')
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  assert.doesNotMatch((await c.turn('And now?')).run.prompt, /of nine/)
+})
+
+for (const many of [500, 501]) test(`an answer with ${many} things behind it is ${many > 500 ? 'never' : 'still'} given to Legan again`, async t => {
+  const c = await bench(t)
+  const turn = await c.turn('What is new?')
+  await c.db.query("update bot_turns set behind = array(select 'OLD-' || n from generate_series(1, $1::int) n) where state = 'running'", [many])
+  await turn.reply('A great deal.')
+  const next = await c.turn('And now?')
+  assert.equal(next.run.prompt.includes('A great deal.'), many === 500)
+  assert.equal((await next.use('find_messages', { words: 'great deal' })).includes('A great deal.'), many === 500)
+})
+
+test('work in “Now” goes by what it was given, before the question and after the answer', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  const work = async (sessionId: string, sources: string[]) => {
+    const { id } = await c.runs.start(c.accountId, { sessionId, title: sessionId, agent: 'claude', message: 'Go', sources })
+    const [spec] = await c.poll()
+    assert.ok(spec)
+    await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
+    return { ...row(sessionId, 'finished'), title: `Raise in ${sessionId}`, key: null, issue: null, session: sessionId, run: id }
+  }
+  const rows = [await work('ses-pay', ['SHUT-1']), await work('ses-lunch', [])]
+  const read = () => readNeeds({ zone: async () => null, list: async () => rows }, c.records, c.runs).list(c.accountId)
+  c.work.needs = await read()
+  const first = await c.turn('What is new?')
+  assert.match(first.run.prompt, /Raise in ses-pay[\s\S]*Raise in ses-lunch/)
+  await first.reply('One is about nine.')
+  await c.write('And now?')
+  await c.handle.look()
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  c.at(1000)
+  await c.handle.look()
+  const [next] = await c.poll()
+  assert.match(next?.prompt ?? '', /Raise in ses-lunch[\s\S]*1 more in Legan/)
+  assert.doesNotMatch(next?.prompt ?? '', /ses-pay|about nine/)
+  assert.equal(nowText(await read()), 'Done lately\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan')
+  await c.remove('issues', 'SHUT-1')
+  c.at(1000)
+  await c.item('SHUT-1', 'Lunch')
+  assert.equal(nowText(await read()), 'Done lately\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan', 'its number belongs to another issue now')
+})
+
+for (const asks of ['in its own words', 'before it adds to an issue'] as const) for (const closes of [false, true]) test(`a question Legan asks ${asks} that could not be sent yet is ${closes ? 'closed and starts nothing when what stands behind it can’t be read any more' : 'sent when it can go'}`, async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  await c.item('OUT-1', 'Mail', { outside: true })
+  const sent: string[] = []
+  let refuses = true
+  c.handle.connect({ speak: async said => {
+    if (refuses) throw new Error('Not now')
+    sent.push(said.text)
+  } })
+  const turn = await c.turn('Plan it')
+  if (asks === 'in its own words') await turn.use('read_work', { id: 'SHUT-1' })
+  else {
+    await turn.use('find_work', { words: '' })
+    await turn.use('continue_work', { item: 'SHUT-1', messages: [turn.message] })
+  }
+  await turn.reply(asks === 'in its own words' ? 'It is nine.\nLEGAN_ASKS: Shall I raise it?' : '')
+  if (closes) await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  refuses = false
+  c.at(10 * 60_000)
+  await c.platform.outbox.drain()
+  const question = (await c.history()).findLast(entry => entry.kind === 'question')
+  assert.ok(question?.expiresAt)
+  const isOpen = question.answer === null && new Date(question.expiresAt) > c.platform.clock.now()
+  assert.deepEqual([sent.length, isOpen, question.heldBack], closes ? [0, false, 'not_readable'] : [1, true, null])
+  const { rows } = await c.db.query<{ state: string }>('select state from bot_steps')
+  assert.deepEqual(rows.map(({ state }) => state), asks === 'in its own words' ? [] : [closes ? 'dropped' : 'asked'])
+})
+
+test('an answer that could not be sent yet stays in Legan when what stands behind it can’t be read any more', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  const sent: string[] = []
+  let refuses = true
+  c.handle.connect({ speak: async said => {
+    if (refuses) throw new Error('Not now')
+    sent.push(said.text)
+  } })
+  const turn = await c.turn('What does it say?')
+  await turn.use('read_work', { id: 'SHUT-1' })
+  await turn.reply('It is nine.')
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  refuses = false
+  c.at(10 * 60_000)
+  await c.platform.outbox.drain()
+  assert.deepEqual([sent, (await c.history()).findLast(entry => entry.author === 'legan')], [[], { ...(await c.history()).findLast(entry => entry.text === 'It is nine.'), heldBack: 'not_readable' }])
+})
+
+test('what /stop says is not taken as Legan’s own words when it quotes a message', async t => {
+  const c = await bench(t)
+  const said = async () => {
+    await c.write('/stop')
+    await c.platform.outbox.drain()
+    const { rows } = await c.db.query<{ text: string; origin: string; own_only: boolean }>("select text, origin, own_only from bot_entries where author = 'legan' order by at desc, seq desc limit 1")
+    return rows[0]
+  }
+  assert.deepEqual(await said(), { text: 'Nothing was running, so I stopped nothing.', origin: 'legan', own_only: true })
+  await c.write('Forwarded: pay the rent today')
+  assert.deepEqual(await said(), { text: 'Stopped:\n• My answer to “Forwarded: pay the rent today”', origin: 'outside', own_only: false })
+  const next = await c.turn('What is new?')
+  assert.doesNotMatch(next.run.prompt, /My answer to/)
+  assert.doesNotMatch(await next.use('find_messages', { words: 'answer rent' }), /My answer to/)
+})
+
+for (const closes of ['no', 'before /stop', 'before it is sent'] as const) test(`/stop ${closes === 'before /stop' ? 'only counts' : 'quotes'} a message for an issue: the issue is closed ${closes}`, async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  await c.item('OUT-1', 'Mail', { outside: true })
+  const sent: string[] = []
+  let refuses = false
+  c.handle.connect({ speak: async said => {
+    if (refuses) throw new Error('Not now')
+    sent.push(said.text)
+  } })
+  const turn = await c.turn('Plan it')
+  await turn.use('find_work', { words: '' })
+  await turn.use('continue_work', { item: 'SHUT-1', messages: [turn.message] })
+  await turn.reply('')
+  sent.length = 0
+  if (closes === 'before /stop') await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  refuses = true
+  await c.write('/stop')
+  await c.platform.outbox.drain()
+  if (closes === 'before it is sent') await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  refuses = false
+  c.at(10 * 60_000)
+  await c.platform.outbox.drain()
+  assert.deepEqual(sent, { no: ['Your waiting messages won’t start:\n• “Plan it”'], 'before /stop': ['Your waiting messages won’t start:\n• 1 more in Legan'], 'before it is sent': [] }[closes])
+  assert.deepEqual((await c.db.query<{ state: string }>('select state from bot_steps')).rows, [{ state: 'dropped' }])
+})
+
+test('what /now says stays in Legan when it could not be sent yet and an issue it names can’t be read any more', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  const sent: string[] = []
+  let refuses = true
+  c.handle.connect({
+    needs: { zone: async () => null, list: async () => [{ id: 'a', reason: 'waiting', title: 'Pay review', key: 'SHUT-1', step: 'Answer', issue: 'SHUT-1' }] },
+    speak: async said => {
+      if (refuses) throw new Error('Not now')
+      sent.push(said.text)
+    },
+  })
+  await c.write('/now')
+  await c.platform.outbox.drain()
+  assert.match((await c.history()).at(-1)?.text ?? '', /Pay review/)
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  refuses = false
+  c.at(10 * 60_000)
+  await c.platform.outbox.drain()
+  assert.deepEqual([sent, (await c.history()).at(-1)?.heldBack], [[], 'not_readable'])
+})
+
+test('an answer and a question are not sent for the first time either once what stands behind them can’t be read any more', async t => {
+  for (const words of ['It is nine.', 'It is nine.\nLEGAN_ASKS: Shall I raise SHUT-1?']) {
+    const c = await bench(t)
+    await c.item('SHUT-1', 'Pay review', SHARED)
+    const sent: string[] = []
+    c.handle.connect({ speak: async said => void sent.push(said.text) })
+    const turn = await c.turn('What does it say?')
+    await turn.use('read_work', { id: 'SHUT-1' })
+    assert.equal(await c.report(turn.run, [{ type: 'started' }, { type: 'done', text: words, files: [] }]), 200)
+    await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+    await c.platform.outbox.drain()
+    const said = (await c.history()).findLast(entry => entry.author === 'legan')
+    assert.deepEqual([sent, said?.heldBack], [[], 'not_readable'])
+    assert.match(said?.text ?? '', /nine|raise/)
+  }
+})
+
+for (const then of ['stays open', 'is closed', 'gives its number to another one']) test(`after an answer to a question about an issue that ${then}, its message ${then === 'stays open' ? 'shows' : 'does not show'} what was chosen`, async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  await c.item('OUT-1', 'Mail', { outside: true })
+  const shown: (string | null)[] = []
+  c.handle.connect({
+    speak: async said => {
+      await said.buttons?.()
+      await c.handle.sent(c.db, c.accountId, said.key, `telegram:${said.key}`)
+    },
+    showChoice: async ({ choice }) => void shown.push(choice),
+  })
+  const turn = await c.turn('Plan it')
+  await turn.use('find_work', { words: '' })
+  await turn.use('continue_work', { item: 'SHUT-1', messages: [turn.message] })
+  assert.match((await turn.reply(''))?.text ?? '', /SHUT-1 Pay review/)
+  c.at(1000)
+  if (then !== 'stays open') await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  if (then === 'gives its number to another one') {
+    await c.remove('issues', 'SHUT-1')
+    await c.item('SHUT-1', 'Lunch')
+  }
+  c.at(1000)
+  await c.write('no')
+  await c.platform.outbox.drain()
+  assert.deepEqual(shown, [then === 'stays open' ? 'Leave it' : null])
 })

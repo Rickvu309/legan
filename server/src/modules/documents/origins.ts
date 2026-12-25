@@ -1,4 +1,4 @@
-import type { AccountId, RunId } from '../../platform/index.ts'
+import type { AccountId, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Policy, WorkspaceHandle } from '../workspace/index.ts'
 
@@ -33,6 +33,12 @@ export const keepsOrigins = (records: Pick<WorkspaceHandle, 'leganMayRead'>): No
   const behind = isShared ? [] : capped([...listOf(before), ...(there?.list ?? []), ...listOf(next), ...(was.issue && was.issue !== is.issue ? [was.issue] : [])].filter(one => one !== id && one !== is.issue))
   const { copiedFor: _sent, ...rest } = next
   return behind.length ? { ...rest, copiedFor: behind } : rest
+}
+
+export async function behindThen(records: Pick<WorkspaceHandle, 'past'>, accountId: AccountId, id: string, rev: number | null, tx: Tx): Promise<string[]> {
+  const then = (await records.past(accountId, 'documents', id, ['issue', 'copiedFor'], { tx, upTo: rev })).at(-1) ?? null
+  const { issue } = placeOf(then)
+  return issue === null ? listOf(then) : [...listOf(then), issue]
 }
 
 export type Behind = (accountId: AccountId, runId: string | null) => Promise<string[]>

@@ -24,21 +24,22 @@ type Turn = { id: string; account_id: AccountId; hash: string; zone: string | nu
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the answer that used them has ended.')
 
-export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'account_id' | 'zone'>, asked: string, now: Date, hidden: Reader['hidden'] = async () => new Set()): Promise<Shown> {
+export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'account_id' | 'zone'>, asked: string, now: Date, reader: Pick<Reader, 'closedParts'>): Promise<Shown> {
   const wanted = wantedIn(asked)
   if (!wanted.length) throw new ToolRefused('Say which words to look for.')
-  const { rows: all } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string; own_only: boolean | null; items: string[] }>(
-    `select author, at, ${SAID_NOW} as text, own_only, array_remove(array_append(array(select jsonb_array_elements_text(coalesce(e.content->'items', '[]') || coalesce(e.content->'given', '[]'))), e.item_id), null) as items from bot_entries e
+  const { rows: all } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string; own_only: boolean | null; items: string[]; behind: string[] | null }>(
+    `select author, at, ${SAID_NOW} as text, own_only, e.content->'behind' as behind, array_remove(array_append(array(select jsonb_array_elements_text(coalesce(e.content->'items', '[]'))), e.item_id), null) as items from bot_entries e
      where account_id = $1 and folded is not null and not apart
        and not exists (select 1 from unnest($2::text[]) as word where strpos(e.folded, word) = 0)
        and not exists (select 1 from bot_turn_entries t where t.entry_id = e.id and t.turn_id = $3)
      order by at desc, seq desc limit $4`,
     [turn.account_id, wanted, turn.id, MESSAGES.rows],
   )
-  const about = new Map(all.filter(row => row.author === 'legan').map(row => [row, [...row.items, ...idsIn(row.text)]]))
-  const shut = await hidden(turn.account_id, [...about.values()].flat())
-  const rows = all.filter(row => !about.get(row)?.some(id => shut.has(id)))
+  const written = all.map(row => ({ row, at: row.at, ids: row.author === 'legan' ? [...(row.behind ?? []), ...row.items, ...idsIn(row.text)] : [] }))
+  const isClosed = await reader.closedParts(turn.account_id, written)
+  const rows = written.filter(one => (one.row.author === 'person' || one.row.behind) && !one.ids.some(id => isClosed(one, id))).map(({ row }) => row)
   const kept: string[] = []
+  const given = new Set<string>()
   let left: number = MESSAGES.tokens - 60
   for (const row of rows) {
     const plain = folded(row.text)
@@ -47,15 +48,16 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
     left -= tokens(said) + 1
     if (left < 0) break
     kept.push(said)
+    for (const id of row.author === 'legan' ? row.behind ?? [] : []) given.add(id)
   }
-  return { outside: false, ownOnly: rows.every(row => row.author === 'person' || row.own_only === true), text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
+  return { outside: false, given: [...given], ownOnly: rows.every(row => row.author === 'person' || row.own_only === true), text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
 }
 
 export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
   async function shown(turn: Turn, reading: Promise<Shown>, readsWords = false): Promise<string> {
     const { text, outside, ownOnly = !outside, given = [] } = await reading
     await db.tx(async (tx: Tx) => {
-      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, given = array(select distinct unnest(given || $6::text[])) where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, given])
+      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, given])
       if (!rowCount) throw closed()
       await tx.query('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at', [turn.account_id, clock.now()])
     })
@@ -105,7 +107,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
     tool('find_messages', 'Find earlier messages of this conversation that have all these words, with or without accents.', {
       reads: true,
       input: z.strictObject({ words }),
-      use: given => shown(turn, findMessages(db, turn, given.words, clock.now(), reader.hidden)),
+      use: given => shown(turn, findMessages(db, turn, given.words, clock.now(), reader)),
     }),
   ]
 
