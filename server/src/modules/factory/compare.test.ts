@@ -102,3 +102,15 @@ test('a suggestion that is named many times is answered each time and read once'
   assert.ok((await decide(1)).answers.every(({ outcome }) => outcome === 'accepted'))
   await same('accepted')
 })
+
+test('a comparison ends whatever ids the paragraphs have', () => {
+  const texts = [
+    [p('x', 'One.'), p('x', 'Two.')], [p('x', 'One.')], [p('x', 'One.'), p('a', 'Between.'), p('x', 'Two.')],
+    [p('x', 'One.'), p('a', 'Between.')], [p('x', 'One.'), p('x', 'One.'), p('x', 'One.')], [],
+  ]
+  for (const before of texts) for (const after of texts) {
+    const changes = diffItems(before, after, old => old || 'fresh')
+    assert.ok(changes.length <= before.length + after.length)
+    if (before === after) assert.deepEqual(changes, [])
+  }
+})
