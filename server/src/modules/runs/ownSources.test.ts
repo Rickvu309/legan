@@ -30,7 +30,7 @@ const start = async (options: Options = {}) => {
 test('a reported source is shown with its name and host, one that can’t be read is left out, and a poll without the field changes nothing', async () => {
   const s = await start()
   const desk = await s.computer('Desk')
-  await s.report(desk, [KEY, { ...KEY, id: 'src-two', host: 'https://ai.example.net/v1?key=made-up' }, { ...KEY, id: 'src-three', agent: 'codex' }, 'nonsense'])
+  await s.report(desk, [KEY, { ...KEY, id: 'src-two', host: 'https://ai.example.net/v1?key=made-up' }, { ...KEY, id: 'src-three', agent: 'another' }, 'nonsense'])
   const row = await s.only()
   assert.deepEqual(row, { id: row.id, machine: desk.machineId, agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: `${row.id}/1`, state: 'ready' })
   await s.report(desk, undefined)
@@ -78,6 +78,25 @@ test('choosing only a program never starts work on a source that costs money, an
   await s.finish(desk, first.id, job?.leaseToken ?? '')
   const next = await s.start({ sessionId: 'ses-own', pick: { agent: 'claude' } })
   assert.deepEqual([next.choice?.source, next.requestedModel], [source, 'big-model'])
+})
+
+test('a source for Codex runs Codex, with a model name that has a slash, and one name for two programs is two sources', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk', [])
+  const signedOut = { accounts: [], agents: OUT }
+  const codex = { ...KEY, agent: 'codex', model: 'open-models/big-model:free' }
+  await s.report(desk, [codex], signedOut)
+  const { source, agent, model } = await s.only()
+  assert.deepEqual([agent, model], ['codex', codex.model])
+  const run = await s.start({ pick: { source } })
+  const [job] = await s.jobs(desk, [codex], signedOut)
+  assert.deepEqual([job?.id, job?.agent, job?.source, job?.model], [run.id, 'codex', 'src-one', codex.model])
+  await s.finish(desk, run.id, job?.leaseToken ?? '')
+  const other = await s.start({ pick: { source, model: 'open-models/small/v2' } })
+  const [second] = await s.jobs(desk, [codex], signedOut)
+  assert.deepEqual([second?.id, second?.model], [other.id, 'open-models/small/v2'])
+  await s.report(desk, [{ ...codex, agent: 'claude' }], signedOut)
+  assert.notEqual((await s.only()).source, source)
 })
 
 test('a chosen source runs on a computer that is signed out, with its own model, and the conversation stays on it', async () => {
@@ -266,6 +285,21 @@ test('a build runs on a source, asks for no grant, and has no way through anothe
   await s.report(desk, [])
   const gone = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
   assert.match(gone.target === null ? gone.block.text : '', /“My gateway” is no longer on Desk/)
+})
+
+test('a build is not offered on a source whose program can’t build on that computer, signed in or not, and a chat still is', async () => {
+  const closed = [AGENTS, OUT].flatMap(agents => [['codex', { commands: false }, agents, /can’t run a build on Desk yet/], ['claude', {}, agents.map(one => ({ ...one, version: '2.1.340' })), /too old to build/]] as const)
+  for (const [agent, more, agents, why] of closed) {
+    const s = await start()
+    const desk = await s.computer('Desk')
+    await s.report(desk, [{ ...KEY, agent }], { agents: [...agents], more })
+    const { id, source } = await s.only()
+    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
+    assert.ok(answer.target === null, agent)
+    assert.match(answer.block.text, why)
+    const { id: chat } = await s.start({ pick: { source } })
+    assert.deepEqual((await s.jobs(desk, [{ ...KEY, agent }], { agents: [...agents], more })).map(job => job.id), [chat], agent)
+  }
 })
 
 test('a build that waits for a source that is gone ends with its name, and holds up no other job', async () => {

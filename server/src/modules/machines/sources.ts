@@ -7,6 +7,7 @@ import type { Computer } from './store.ts'
 
 const WITH_A_TOKEN = new Set(['oauth_token', 'api_key', 'api_key_helper'])
 
+export const OWN_PROVIDER = 'own_provider'
 export const CUSTOM_ADDRESS = 'Custom address'
 
 export const markSchema: z.ZodType<string | null> = z.string().regex(/^[0-9a-f]{64}$/).nullish().catch(null).transform(value => value ?? null)

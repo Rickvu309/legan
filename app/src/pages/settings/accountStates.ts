@@ -28,6 +28,7 @@ const METHODS: Record<string, string> = {
   apikey: 'API key',
   api_key_helper: 'API key from a script',
   third_party: 'Cloud provider',
+  own_provider: 'Own provider in Codex’s settings',
   unread: 'Account Legan can’t read',
 }
 
@@ -100,6 +101,7 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
     if (situation === 'different_sign_in') lines.push(namesPerson(account) ? `Now signed in as ${who}. Connect it if Legan may use it.` : `Now it uses this: ${who}. Connect it if Legan may use it.`)
     else lines.push(who)
     if (!namesPerson(account) && !account.address?.custom) lines.push('If another one replaces it, Legan can’t see such a change.')
+    if (account.method === 'own_provider') lines.push('Legan uses it for documents. To build with Codex, sign in to it.')
     if (through) lines.push(through)
     if (situation === 'expired' && !PEOPLE.has(account.method)) lines.push(`Replace the key or token on ${computer.name}. Legan never asks for it here.`)
     else if (situation === 'expired' || situation === 'signed_out') {

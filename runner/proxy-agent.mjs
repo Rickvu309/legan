@@ -4,11 +4,10 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { buildSignInProblem } from './accounts.mjs'
-import { AGENTS, buildArgs, buildEnv, buildProblem, quiet } from './agents.mjs'
+import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 
-const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
 const PROFILE = [
   '-c', 'default_permissions="legan_proxy"',
   '-c', 'permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",":workspace_roots"={"."="write"}}',

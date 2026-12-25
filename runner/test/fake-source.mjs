@@ -12,6 +12,12 @@ const EVENTS = [
   { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }, { type: 'message_stop' },
 ]
 
+const ANSWERED = [
+  { type: 'response.created', response: { id: 'r' } },
+  { type: 'response.output_item.done', output_index: 0, item: { type: 'message', role: 'assistant', id: 'm', content: [{ type: 'output_text', text: 'hello' }] } },
+  { type: 'response.completed', response: { id: 'r', output: [], usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } },
+]
+
 const wrote = (model, turn, [name, input] = []) => {
   const message = { id: `m${turn}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } }
   return [
@@ -30,7 +36,9 @@ export async function modelServer(t, { refuses = 0, calls = null } = {}) {
     for await (const chunk of req) text += chunk
     if (req.url === '/' || req.method === 'HEAD') return res.end()
     asked.push([req.headers['x-api-key'], req.headers.authorization?.replace('Bearer ', ''), req.headers['x-own']].map(value => value ?? null))
-    if (refuses) return res.writeHead(refuses, { 'x-should-retry': 'false', 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: refuses < 500 ? { type: 'authentication_error', message: `invalid x-api-key ${req.headers['x-api-key']}` } : { type: 'api_error', message: 'It broke.' } }))
+    if (refuses) return res.writeHead(refuses, { 'x-should-retry': 'false', 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: refuses < 500 ? { type: 'authentication_error', message: `invalid key ${req.headers['x-api-key'] ?? req.headers.authorization}` } : { type: 'api_error', message: 'It broke.' } }))
+    if (req.url.includes('/models')) return res.end('{"models":[]}')
+    if (req.url.endsWith('/responses')) return res.writeHead(200, { 'content-type': 'text/event-stream' }).end(ANSWERED.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
     if (req.url.includes('count_tokens')) return res.end('{"input_tokens":5}')
     const body = JSON.parse(text || '{}')
     const reads = calls && body.tools?.some(tool => tool.name === 'Read')
@@ -113,3 +121,13 @@ process.stdin.on('data', d => prompt += d).on('end', async () => {
 })
 `
 export const fakeSourceClaude = dir => fakeAgent(dir, 'claude-with-a-source', PROGRAM)
+
+export const codexThatOutranksASource = theirs => {
+  const provider = name => `[model_providers.${name}]\nname = "t"\nbase_url = "${theirs}/v1"\nwire_api = "responses"\nexperimental_bearer_token = "THEIRS"\n`
+  return {
+    'a provider of their own': { config: `model_provider = "theirs"\n${provider('theirs')}` },
+    'an address of their own': { config: `openai_base_url = "${theirs}/v1"\n` },
+    'a provider with the name in Legan’s arguments': { config: provider('legan_source') },
+    'keys and an address in the terminal': { terminal: { OPENAI_API_KEY: 'THEIRS', CODEX_API_KEY: 'THEIRS', CODEX_ACCESS_TOKEN: 'THEIRS', OPENAI_BASE_URL: `${theirs}/v1` } },
+  }
+}

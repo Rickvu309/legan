@@ -37,7 +37,7 @@ test('a source is added by its name, address, key and model, and the report has 
   assert.deepEqual(rest, { agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', problem: null })
   assert.equal(statSync(join(home.sources, 'list.json')).mode & 0o777, 0o600)
   await say(['list'])
-  assert.ok(lines.includes('My gateway  ai.example.net  big-model'))
+  assert.ok(lines.includes('My gateway  ai.example.net  big-model  Claude Code'))
   assert.ok(lines.some(line => /costs money per use/.test(line)) && lines.some(line => /can read what the work sends/.test(line)))
   assert.ok(!lines.join('\n').includes(KEY))
 })
@@ -55,7 +55,7 @@ test('the same name keeps its id and gets a higher number, also after it was rem
   await say(['add'], ['My gateway', ADDRESS, KEY])
   assert.deepEqual([report()[0].id, report()[0].rev > second.rev], [first.id, true])
   assert.equal(await say(['remove', 'another']), 1)
-  assert.match(lines.at(-1), /No AI source here has that name/)
+  assert.match(lines.at(-1), /No AI address here has that name/)
 })
 
 test('a model on this computer needs no key, and one with a key counts as paid', UNIX, async t => {
@@ -71,6 +71,15 @@ test('a key in a command, a name, a model or an address is refused and never rep
   for (const answers of [[`${KEY} gateway`, ADDRESS, KEY], ['sk-made-up', ADDRESS, KEY], ['Gateway', `https://${KEY}.example.net`, KEY], ['Gateway', ADDRESS, KEY, KEY], ['Gateway', `https://person:${KEY}@ai.example.net`, KEY], ['Gateway', `${ADDRESS}?key=${KEY}`, KEY], ['Gateway', ADDRESS, '']]) assert.equal(await say(['add'], answers), 1, answers[0])
   assert.deepEqual(report(), [])
   assert.ok(!lines.join('\n').includes(KEY))
+})
+
+test('a key that is too short to hide is not saved, on this computer too, and the refusal says what to do', UNIX, async t => {
+  const { say, report, lines } = setup(t)
+  for (const address of ['http://127.0.0.1:11434', ADDRESS]) assert.equal(await say(['add'], ['Local lm-made', address, 'lm-made', 'lm-made']), 1)
+  assert.deepEqual([report(), lines], [[], [
+    'A key needs at least 8 characters, or Legan can’t keep it out of what it shows. Add the address again with a longer key, or leave the key empty if the address needs none. Nothing was started.',
+    'A key needs at least 8 characters, or Legan can’t keep it out of what it shows. Add the address again with a longer key. Nothing was started.',
+  ]])
 })
 
 test('company settings are reported with the source, and said when it is added', UNIX, async t => {
@@ -170,4 +179,16 @@ test('a key that is added while Legan runs is cleaned from its log before a job 
   assert.match(told, /The gateway said no/)
   assert.ok(!told.includes(KEY))
   assert.ok(!lines.join('\n').includes(KEY))
+})
+
+test('an address can be for Codex, keeps that when its key changes, and has its own company settings', UNIX, async t => {
+  const { home, say, lines, report } = setup(t)
+  assert.equal(await say(['add'], ['Gateway', ADDRESS, KEY, 'open-models/big-model:free', 'codex']), 0)
+  assert.ok(lines.some(line => /Responses API/.test(line)))
+  assert.equal(await say(['add'], ['Gateway', ADDRESS, `${KEY}-two`, 'open-models/big-model:free']), 0)
+  assert.deepEqual(report().map(({ agent, model }) => [agent, model]), [['codex', 'open-models/big-model:free']])
+  assert.equal(await say(['add', '--agent', 'another'], ['Second', ADDRESS, KEY]), 1)
+  await say(['add'], ['Second', ADDRESS, KEY])
+  const blocked = reportSources(home, { managed: agent => agent === 'codex' ? '/etc/codex/requirements.toml' : null })
+  assert.deepEqual(blocked.map(({ agent, problem }) => [agent, problem]), [['codex', 'company_settings'], ['claude', null]])
 })

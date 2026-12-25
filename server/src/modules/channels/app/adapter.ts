@@ -18,6 +18,7 @@ export const app = defineChannel<AppPayload, null>({
     repliesByMessage: false,
     repeats: 'files',
     followsItem: () => false,
+    noticeAddress: async () => null,
     chatAddress: async () => null,
     typing: async () => {},
     heard: appHeard,
