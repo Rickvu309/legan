@@ -1,0 +1,382 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { update } from '../../lib/store.ts'
+import type { ProjectsView, Update } from '../../../../shared/index.ts'
+
+const meta = {
+  title: 'Pages/Issue and project, worst case',
+  id: 'pages',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const LONG_PERSON = 'Nguyễn Thị Phương Thảo Trần-Hoàng Bảo Ngọc Minh Châu'
+const LONG_TEAM = 'Phòng Kinh doanh và Chăm sóc khách hàng doanh nghiệp khu vực phía Nam'
+const LONG_INITIATIVE = 'Mở rộng thị trường Đông Nam Á cho dòng sản phẩm mới và các đối tác phân phối'
+const LONG_LABEL = 'Khách hàng doanh nghiệp vừa và nhỏ ưu tiên cao cần duyệt trước quý sau'
+const LONG_DOCUMENT = 'Biên bản nghiệm thu và thanh lý hợp đồng dịch vụ kế toán trọn gói năm 2026'
+const LONG_MILESTONE = 'Hoàn tất đối chiếu công nợ và ký biên bản nghiệm thu với toàn bộ khách hàng'
+const LONG_FILE = 'Bao_cao_tai_chinh_hop_nhat_quy_4_2026_ban_cuoi_da_ky_so_0042_gui_kiem_toan.pdf'
+const LONG_ADDRESS = 'ketoan.congno.khachhang.doanhnghiep@northwindindustriesholdings.example'
+const LONG_LINK = 'https://files.northwind.example/s/9fK2mQ7vXc4LtR8wZb1NpY6hJd3GsA5eUoTiVrCkMnBqWxElPaDfGh'
+const VIETNAMESE_TITLE = 'Đề nghị phê duyệt hồ sơ'
+
+const box = (el: Element): DOMRect => el.getBoundingClientRect()
+
+const words = (el: Element): DOMRect => {
+  const node = [...el.childNodes].find(child => child.nodeType === 3 && child.textContent!.trim())!
+  const range = el.ownerDocument.createRange()
+  range.selectNodeContents(node)
+  return range.getBoundingClientRect()
+}
+
+const leaves = (inner: DOMRect, outer: DOMRect) =>
+  inner.left < outer.left - .5 || inner.right > outer.right + .5 || inner.top < outer.top - .5 || inner.bottom > outer.bottom + .5
+
+const cut = (el: Element) => el.scrollWidth > el.clientWidth + .5
+
+const withText = (root: ParentNode, selector: string, text: string) =>
+  [...root.querySelectorAll<HTMLElement>(selector)].find(el => el.textContent.includes(text))!
+
+const holding = (root: Element, text: string) =>
+  [...root.querySelectorAll<HTMLElement>('*')].find(el => [...el.childNodes].some(child => child.nodeType === 3 && child.textContent === text))!
+
+const longIssue = () => update(s => ({
+  labels: s.labels.map(l => l.id === 'email' ? { ...l, name: LONG_LABEL } : l),
+  issues: s.issues.map(i => i.id === 'ADV-1' ? {
+    ...i, title: LONG_FILE, links: [LONG_FILE],
+    source: { kind: 'email', name: LONG_PERSON, from: LONG_ADDRESS, message: 'in_worst_mail', at: '2026-12-15T09:00:00.000Z' },
+  } : i),
+  activity: {
+    ...s.activity,
+    'ADV-1': [
+      { id: 'wi-e1', kind: 'event', who: 'mv', text: 'added a file', time: 'Jan 5', attach: [LONG_FILE] },
+      { id: 'wi-c1', kind: 'comment', who: 'mv', text: 'Bản quét đã ký.', time: 'Jan 6', attach: [LONG_FILE] },
+    ],
+  },
+}))
+
+export const IssueWorstNames: Story = {
+  ...page('/issue/ADV-1', { setup: longIssue }),
+  name: 'A work item where every name is long',
+}
+
+const ISSUE = 'pages--issue-worst-names'
+const issueAt390 = async (canvasElement: HTMLElement) => {
+  const { doc } = await frameReady(canvasElement, ISSUE, (found: Document) => !!found.querySelector('.iss-label') && !!withText(found, '.actfeed-card', 'Bản quét đã ký.'))
+  await doc.fonts.ready
+  return doc
+}
+
+export const IssueWorstLabel: Story = {
+  ...inFrame(ISSUE, 390, 'A long label at 390px'),
+  name: 'At 390px a long label stays inside its pill and the column',
+  play: async ({ canvasElement }) => {
+    const doc = await issueAt390(canvasElement)
+    const label = withText(doc, '.iss-label', LONG_LABEL)
+    await expect(label, 'the label is shown').toBeTruthy()
+    const faults = [
+      ...(leaves(words(label), box(label)) ? ['the words leave the pill'] : []),
+      ...(box(label).right > box(doc.querySelector('.iss-main')!).right + .5 ? ['the pill leaves the column'] : []),
+    ]
+    await expect(faults).toEqual([])
+  },
+}
+
+export const IssueWorstFiles: Story = {
+  ...inFrame(ISSUE, 390, 'Long file names in the activity at 390px'),
+  name: 'At 390px a long file name in a comment and in an event stays inside its chip and the column',
+  play: async ({ canvasElement }) => {
+    const doc = await issueAt390(canvasElement)
+    const edge = box(doc.querySelector('.iss-main')!).right + .5
+    const chips = [...doc.querySelectorAll('.cm-files .ni-file, .ev-files .ni-file')]
+    await expect(chips, 'one chip in the comment and one in the event').toHaveLength(2)
+    const faults = chips.flatMap(chip => {
+      const place = chip.closest('.cm-files') ? 'comment' : 'event'
+      return [
+        ...(leaves(words(chip), box(chip)) ? [place + ': the name leaves the chip'] : []),
+        ...(box(chip).right > edge ? [place + ': the chip leaves the column'] : []),
+      ]
+    })
+    await expect(faults).toEqual([])
+  },
+}
+
+export const IssueWorstSource: Story = {
+  ...inFrame(ISSUE, 390, 'A long sender address at 390px'),
+  name: 'At 390px a long sender address stays inside the column',
+  play: async ({ canvasElement }) => {
+    const doc = await issueAt390(canvasElement)
+    const from = withText(doc, '.tri-from', LONG_ADDRESS)
+    await expect(from, 'the sender is shown').toBeTruthy()
+    await expect(words(from).right, 'the address ends inside the column').toBeLessThanOrEqual(box(doc.querySelector('.iss-main')!).right + .5)
+  },
+}
+
+export const IssueWorstPreview: Story = {
+  ...inFrame(ISSUE, 390, 'The preview of a long file at 390px'),
+  name: 'At 390px the preview of a file with a long name keeps Close on the screen',
+  play: async ({ canvasElement }) => {
+    const doc = await issueAt390(canvasElement)
+    await userEvent.click(withText(doc, '.iss-links .chip', LONG_FILE))
+    const preview = within(await within(doc.body).findByRole('dialog', { name: LONG_FILE + '.pdf' }))
+    const close = preview.getByRole('button', { name: 'Close' })
+    await expect(box(close).right, 'Close ends inside the screen').toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
+export const NewIssueWorstParent: Story = {
+  ...inFrame(ISSUE, 390, 'A sub-issue of a long title at 390px'),
+  name: 'At 390px New issue keeps the long title of the parent inside the window',
+  play: async ({ canvasElement }) => {
+    const doc = await issueAt390(canvasElement)
+    const frame = within(doc.body)
+    await userEvent.click(frame.getByRole('button', { name: 'Issue options' }))
+    await userEvent.click(await frame.findByRole('menuitem', { name: /^Add sub-issue/ }))
+    const parent = await waitFor(() => {
+      const found = doc.querySelector('.ni-parent')
+      expect(found).toBeTruthy()
+      return found!
+    })
+    await expect(parent, 'it names the parent').toHaveTextContent(LONG_FILE)
+    const range = doc.createRange()
+    range.selectNodeContents(parent)
+    await expect(range.getBoundingClientRect().right, 'the title ends inside its row').toBeLessThanOrEqual(box(parent).right + .5)
+  },
+}
+
+export const IssueWorstBranch: Story = {
+  ...page('/issue/ADV-1', { setup: () => update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, title: VIETNAMESE_TITLE } : i) })) }),
+  name: 'The git branch name of a Vietnamese title keeps every word',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Issue options' }))
+    const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    let copied = ''
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied = text } }, configurable: true })
+    try {
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^Copy/ }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^Copy git branch name/ }))
+      await waitFor(() => expect(copied).not.toBe(''))
+    } finally {
+      if (own) Object.defineProperty(navigator, 'clipboard', own)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
+    await expect(copied.split('/')[1]).toBe('adv-1-de-nghi-phe-duyet-ho-so')
+  },
+}
+
+const GONE = 'person-who-left'
+const longUpdate: Update = {
+  id: 'wp-u1', kind: 'project', target: 'q1-launch', who: 'ln', date: 'Jan 14', health: 'On track', style: 'plain',
+  lines: ['Bản đã ký: ' + LONG_LINK], summary: 'Bản đã ký', links: [{ type: 'doc', id: 'q1-brief' }],
+}
+
+const longProject = () => update(s => {
+  const labels = s.labels.slice(0, 3).map(l => l.id)
+  return {
+    teams: s.teams.map(t => t.id === 'mkt' ? { ...t, name: LONG_TEAM } : t),
+    people: s.people.map(p => p.id === 'ln' ? { ...p, name: LONG_PERSON } : p),
+    initiatives: s.initiatives.map(i => i.id === 'q1-growth' ? { ...i, name: LONG_INITIATIVE } : i),
+    labels: s.labels.map((l, i) => i === 0 ? { ...l, name: LONG_LABEL } : l),
+    documents: s.documents.map(d => d.id === 'q1-brief' ? { ...d, title: LONG_DOCUMENT } : d),
+    projects: s.projects.map(p => p.id === 'q1-launch' ? {
+      ...p, labels,
+      milestones: [{ id: 'wp-m1', name: LONG_MILESTONE, date: 'Jan 15', done: false, count: 3, total: 12 }],
+      comments: [
+        { id: 'wp-c1', who: 'mv', text: LONG_LINK, time: 'Jan 14' },
+        { id: 'wp-c2', who: GONE, text: 'Đã bàn giao hồ sơ.', time: 'Jan 13' },
+      ],
+      activity: [{ id: 'wp-a1', who: 'mv', text: 'linked ' + LONG_FILE, time: 'Jan 12' }],
+    } : p),
+    updates: [longUpdate, { ...longUpdate, id: 'wp-u2', who: GONE, date: 'Jan 13', lines: ['Hồ sơ đã đủ.'], links: [] }],
+  }
+})
+
+export const ProjectWorstNames: Story = {
+  ...page('/project/q1-launch', { setup: longProject }),
+  name: 'A project where every name is long',
+}
+
+export const ProjectWorstActivity: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: longProject }),
+  name: 'The activity of a project with long links and names',
+}
+
+const ACTIVITY = 'pages--project-worst-activity'
+const activityAt390 = async (canvasElement: HTMLElement) => {
+  const { doc } = await frameReady(canvasElement, ACTIVITY, (found: Document) => !!withText(found, '.ws-upd', 'Hồ sơ đã đủ.') && !!withText(found, '.ws-event', LONG_FILE))
+  await doc.fonts.ready
+  return doc
+}
+
+export const ProjectWorstText: Story = {
+  ...inFrame(ACTIVITY, 390, 'Long links in the activity of a project at 390px'),
+  name: 'At 390px a long link in an update, a comment and an event of a project stays inside its card',
+  play: async ({ canvasElement }) => {
+    const doc = await activityAt390(canvasElement)
+    const places: [string, Element, Element][] = [
+      ['update', withText(doc, '.ws-upd:not(.wx-comment) .ws-upd-plain p', LONG_LINK), withText(doc, '.ws-upd:not(.wx-comment)', LONG_LINK)],
+      ['comment', withText(doc, '.wx-comment .ws-upd-plain p', LONG_LINK), withText(doc, '.wx-comment', LONG_LINK)],
+      ['event', withText(doc, '.ws-event > span:last-child', LONG_FILE), doc.querySelector('.ws-updates')!],
+    ]
+    for (const [place, text] of places) await expect(text, 'the ' + place + ' is shown').toBeTruthy()
+    await expect(places.filter(([, text, holder]) => words(text).right > box(holder).right + .5).map(([place]) => place), 'every text ends inside its card').toEqual([])
+  },
+}
+
+export const ProjectWorstUpdateDocument: Story = {
+  ...inFrame(ACTIVITY, 390, 'A long document name under an update at 390px'),
+  name: 'At 390px the long name of a document under a project update stays inside the card',
+  play: async ({ canvasElement }) => {
+    const doc = await activityAt390(canvasElement)
+    const chip = withText(doc, '.ws-upd-chips .ws-lchip', LONG_DOCUMENT)
+    await expect(chip, 'the document is shown').toBeTruthy()
+    await expect(box(chip).right, 'the chip ends inside the card').toBeLessThanOrEqual(box(chip.closest('.ws-upd')!).right + .5)
+  },
+}
+
+export const ProjectWorstMissingPerson: Story = {
+  ...inFrame(ACTIVITY, 390, 'Project updates from a person who is gone'),
+  name: 'A project update and a comment from a person who is no longer listed still say who wrote them',
+  play: async ({ canvasElement }) => {
+    const doc = await activityAt390(canvasElement)
+    const heads = ['Hồ sơ đã đủ.', 'Đã bàn giao hồ sơ.'].map(text => withText(doc, '.ws-upd', text).querySelector('header b')!.textContent.trim())
+    await expect(heads.filter(name => !name), 'no head has an empty name').toEqual([])
+  },
+}
+
+const PROJECT = 'pages--project-worst-names'
+const detailsOpen = async (canvasElement: HTMLElement) => {
+  const { doc } = await frameReady(canvasElement, PROJECT, (found: Document) => !!found.querySelector('[aria-label="Open project details"], [aria-label="Project details"]'))
+  await doc.fonts.ready
+  if (!doc.querySelector('.ws-insp')) await userEvent.click(within(doc.body).getByRole('button', { name: 'Open project details' }))
+  const panel = await waitFor(() => {
+    const found = doc.querySelector('.ws-insp')
+    expect(found).toBeTruthy()
+    return found!
+  })
+  return { doc, panel }
+}
+const tooltipOver = async (doc: Document, el: Element) => {
+  el.scrollIntoView({ block: 'center' })
+  await userEvent.hover(el)
+  return within(doc.body).findByRole('tooltip', {}, { timeout: 2000 })
+}
+
+export const ProjectWorstLabels: Story = {
+  ...inFrame(PROJECT, 1280, 'Three labels in the details of a project'),
+  name: 'Labels cut in the project details are all named in a tooltip',
+  play: async ({ canvasElement }) => {
+    const { doc, panel } = await detailsOpen(canvasElement)
+    const value = panel.querySelector('.ws-plabel')!.closest('.proplist-value')!
+    const names = [...value.querySelectorAll('.ws-plabel')].map(el => el.textContent)
+    await expect(names, 'the project has three labels').toHaveLength(3)
+    await expect(cut(value), 'the labels do not fit').toBe(true)
+    const tip = await tooltipOver(doc, value.closest('.proplist-row')!)
+    for (const name of names) await expect(tip).toHaveTextContent(name)
+  },
+}
+
+export const ProjectWorstMilestone: Story = {
+  ...inFrame(PROJECT, 1280, 'A long milestone in the details of a project'),
+  name: 'A milestone cut in the project details is named in a tooltip',
+  play: async ({ canvasElement }) => {
+    const { doc, panel } = await detailsOpen(canvasElement)
+    const name = withText(panel, '.ws-mname', LONG_MILESTONE)
+    await expect(cut(name), 'the name does not fit').toBe(true)
+    await expect(await tooltipOver(doc, name)).toHaveTextContent(LONG_MILESTONE)
+  },
+}
+
+export const ProjectWorstProgress: Story = {
+  ...inFrame(PROJECT, 1280, 'A long person in the progress of a project'),
+  name: 'A person cut in the project progress is named in a tooltip',
+  play: async ({ canvasElement }) => {
+    const { doc, panel } = await detailsOpen(canvasElement)
+    const name = withText(panel, '.ws-pgroup-name', LONG_PERSON)
+    await expect(cut(name), 'the name does not fit').toBe(true)
+    await expect(await tooltipOver(doc, name)).toHaveTextContent(LONG_PERSON)
+  },
+}
+
+const namesOnly: ProjectsView = {
+  layout: 'list', grouping: 'none', ordering: 'manual', dir: 'asc', closed: 'all', collapsed: {},
+  props: { teams: true, initiatives: true, labels: true },
+}
+
+export const ProjectsWorstColumns: Story = {
+  ...page('/projects', { setup: () => { longProject(); update({ projectsView: namesOnly }) } }),
+  name: 'Projects with the columns Teams, Initiatives and Labels',
+}
+
+const COLUMNS = 'pages--projects-worst-columns'
+export const ProjectsWorstCells: Story = {
+  ...inFrame(COLUMNS, 1280, 'Long names in the columns of the project list'),
+  name: 'A long team, initiative and label in the project list end in an ellipsis inside their cell',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, COLUMNS, (found: Document) => !!found.querySelector('[data-project="q1-launch"]') && !!found.querySelector('.ws-llabels'))
+    await doc.fonts.ready
+    const row = doc.querySelector('[data-project="q1-launch"]')!.closest('tr')!
+    const names = [LONG_TEAM, LONG_INITIATIVE, LONG_LABEL]
+    for (const name of names) await expect(holding(row, name), name + ' is in the row').toBeTruthy()
+    const faults = names.filter(name => {
+      const el = holding(row, name)
+      return doc.defaultView!.getComputedStyle(el).textOverflow !== 'ellipsis' || box(el).right > box(el.closest('td')!).right + .5
+    })
+    await expect(faults).toEqual([])
+  },
+}
+
+export const TeamProjectsWorstNames: Story = {
+  ...page('/team/mkt/projects', { setup: longProject }),
+  name: 'The projects of a team with a long name',
+}
+
+const TEAM = 'pages--team-projects-worst-names'
+const newProjectAt390 = async (canvasElement: HTMLElement) => {
+  const { doc } = await frameReady(canvasElement, TEAM, (found: Document) => !!found.querySelector('[data-project="q1-launch"]'))
+  await doc.fonts.ready
+  const frame = within(doc.body)
+  await userEvent.click(frame.getByRole('button', { name: 'New project' }))
+  return { doc, dialog: await frame.findByRole('dialog', { name: 'New project' }) }
+}
+
+export const NewProjectWorstTeam: Story = {
+  ...inFrame(TEAM, 390, 'New project for a team with a long name at 390px'),
+  name: 'At 390px New project keeps a long team name inside its pill and the window',
+  play: async ({ canvasElement }) => {
+    const { dialog } = await newProjectAt390(canvasElement)
+    const team = dialog.querySelector('.ws-np-team')!
+    await expect(team, 'the team is chosen').toHaveTextContent(LONG_TEAM)
+    const faults = [
+      ...(leaves(words(team), box(team)) ? ['the name leaves the pill'] : []),
+      ...(box(within(dialog).getByRole('button', { name: 'Discard project' })).right > box(dialog).right + .5 ? ['Discard leaves the window'] : []),
+    ]
+    await expect(faults).toEqual([])
+  },
+}
+
+export const NewProjectWorstChips: Story = {
+  ...inFrame(TEAM, 390, 'New project with a long lead and initiative at 390px'),
+  name: 'At 390px New project keeps a long lead and initiative inside the window',
+  play: async ({ canvasElement }) => {
+    const { doc, dialog } = await newProjectAt390(canvasElement)
+    for (const [label, name] of [[/^Lead/, LONG_PERSON], [/^Initiative/, LONG_INITIATIVE]] as const) {
+      await userEvent.click(within(dialog).getByRole('button', { name: label }))
+      const option = await waitFor(() => {
+        const found = withText(doc, '[role^="menuitem"]', name)
+        expect(found).toBeTruthy()
+        return found
+      })
+      await userEvent.click(option)
+      await waitFor(() => expect(withText(dialog, '.ws-pchip', name)).toBeTruthy())
+    }
+    const edge = box(dialog.querySelector('.ws-pchips')!).right + .5
+    await expect([LONG_PERSON, LONG_INITIATIVE].filter(name => box(withText(dialog, '.ws-pchip', name)).right > edge), 'every chip ends inside the form').toEqual([])
+  },
+}
