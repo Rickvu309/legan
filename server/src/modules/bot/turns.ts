@@ -54,7 +54,7 @@ export type Turns = {
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
 
-export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
+export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
 
 const NO = /^(no|nope|no thanks?|no,? thank you|không|khong|ko|thôi|thoi|không cần)[\s.!]*$/iu
 const YES = /^(yes|yes,? please|yep|yeah|ok|okay|sure|please do|có|co|vâng|vang|dạ|ừ|được)[\s.!]*$/iu

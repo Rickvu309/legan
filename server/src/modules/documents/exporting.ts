@@ -27,21 +27,22 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
     else if (block.type === 'doc') refs.set(`${DOCUMENTS_COLLECTION}\n${block.ref}`, { collection: DOCUMENTS_COLLECTION, ref: block.ref })
   }
   const titles = new Map<string, string>()
-  const hidden = new Set<string>()
   let outside = false
-  await Promise.all(
+  const linked = await Promise.all(
     [...refs.entries()].map(async ([key, { collection, ref }]) => {
       const record = await records.get(accountId, collection, ref)
-      const about = !sharedOnly ? null : collection === ISSUES ? record : typeof record?.data?.['issue'] === 'string' ? await records.get(accountId, ISSUES, record.data['issue']) : null
-      if (about?.data && !records.leganMayRead(about.data)) {
-        hidden.add(key)
-        return
-      }
-      const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
-      titles.set(key, title)
-      if (title && record?.data && records.isOutside(record.data)) outside = true
+      const about = collection === ISSUES ? ref : record?.data?.['issue']
+      return { key, record, about: typeof about === 'string' ? about : null }
     }),
   )
+  const closed = sharedOnly ? await records.closedIssues(accountId, linked.flatMap(({ about }) => about ?? [])) : new Set<string>()
+  const hidden = new Set(linked.filter(({ about }) => about && closed.has(about)).map(({ key }) => key))
+  for (const { key, record } of linked) {
+    if (hidden.has(key)) continue
+    const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
+    titles.set(key, title)
+    if (title && record?.data && records.isOutside(record.data)) outside = true
+  }
   const titled = body.map((block): Block => {
     if (block.type === 'issue') {
       if (hidden.has(`${ISSUES}\n${block.ref}`)) return { type: 'p', id: block.id, text: PRIVATE_ISSUE }

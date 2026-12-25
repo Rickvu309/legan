@@ -267,6 +267,21 @@ test('a message that waited for running work is kept and asked about when the is
   assert.deepEqual(await computer.claim(), [])
 })
 
+test('work that ends after its private issue was deleted names nothing of it', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }, { mutationId: 'gone', op: 'delete', collection: 'issues', id: 'ISS-1' }])
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  assert.deepEqual(texts(s), ['Work on one of your issues is done. Open Legan to see it.'])
+})
+
 test('a message whose work has started while its issue became private is not told that nothing started', async t => {
   const s = await setup(t)
   const accountId = await account(s)

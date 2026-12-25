@@ -1,5 +1,6 @@
 import type { SyncedValues, ValueRecord } from '../../../../shared/index.ts'
 import type { AccountId, Db, Queryable } from '../../platform/index.ts'
+import { ISSUES_COLLECTION, leganMayRead } from './work.ts'
 import type { Change, ChangesSince, Origin, Snapshot, WorkspaceRecord } from './index.ts'
 
 type RecordRow = { collection: string; id: string; data: Record<string, unknown> | null; rev: string }
@@ -95,6 +96,37 @@ export async function readList<C extends string>(q: Queryable, accountId: Accoun
     params,
   )
   return rows.map(row => toRecord<C>(row))
+}
+
+export async function readLastData(q: Queryable, accountId: AccountId, collection: string, ids: readonly string[]): Promise<ReadonlyMap<string, Record<string, unknown>>> {
+  if (!ids.length) return new Map()
+  const { rows } = await q.query<{ id: string; data: Record<string, unknown> }>(
+    `select asked.id, last.data from unnest($3::text[]) as asked(id)
+     cross join lateral (
+       select data from workspace_changes where account_id = $1 and collection = $2 and id = asked.id and data is not null order by seq desc limit 1
+     ) as last`,
+    [accountId, collection, ids],
+  )
+  return new Map(rows.map(({ id, data }) => [id, data]))
+}
+
+export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: readonly string[], { onlyKnown = false }: { onlyKnown?: boolean } = {}): Promise<ReadonlySet<string>> {
+  const asked = [...new Set(ids)]
+  if (!asked.length) return new Set()
+  const { rows } = await q.query<{ id: string; deleted: boolean; importedPrivate: unknown; project: unknown }>(
+    `select id, deleted, data -> 'importedPrivate' as "importedPrivate", data -> 'project' as project
+     from workspace_records where account_id = $1 and collection = $2 and id = any($3::text[])`,
+    [accountId, ISSUES_COLLECTION, asked],
+  )
+  const known = new Map(rows.map(row => [row.id, row]))
+  const gone = asked.filter(id => known.get(id)?.deleted ?? true)
+  const last = await readLastData(q, accountId, ISSUES_COLLECTION, gone)
+  const isClosed = (id: string): boolean => {
+    const row = known.get(id)
+    const data = row && !row.deleted ? row : last.get(id)
+    return data ? !leganMayRead(data) : !!row || !onlyKnown
+  }
+  return new Set(asked.filter(isClosed))
 }
 
 export async function readIds(q: Queryable, accountId: AccountId, collection: string): Promise<string[]> {

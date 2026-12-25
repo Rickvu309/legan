@@ -685,3 +685,55 @@ test('an activity entry is written once, and only a write that replaces it moves
   assert.deepEqual(statuses([await write('channels:1', 'ISS-1'), await write('channels:2', 'ISS-2'), await write('channels:3', 'ISS-2', true), await write('channels:3', 'ISS-2', true)]), ['applied', 'conflict', 'applied', 'duplicate'])
   assert.deepEqual((await ws.list<string>(a, 'activity')).map(record => record.data?.['issue']), ['ISS-2'])
 })
+
+test('a living issue says itself whether it is closed to Legan, and a deleted one says what it said last', async () => {
+  const [a, other] = [account(), account()]
+  const shut = { title: 'Pay', importedPrivate: true }
+  const all = ['OPEN-1', 'SHUT-1', 'GONE-1', 'GONE-2', 'BATCH-1', 'BATCH-2', 'PLACED-1']
+  await ws.mutate(a, 'browser', [
+    put('issues', 'OPEN-1', { title: 'Lease' }), put('issues', 'SHUT-1', shut),
+    put('issues', 'GONE-1', { title: 'Tea' }), del('issues', 'GONE-1'),
+    put('issues', 'GONE-2', shut),
+    put('issues', 'BATCH-1', shut), put('issues', 'BATCH-2', { title: 'Tea' }),
+    put('issues', 'PLACED-1', { ...shut, project: 'p-1' }),
+  ])
+  await ws.mutate(a, 'browser', [
+    del('issues', 'GONE-2'), del('issues', 'PLACED-1'),
+    patch('issues', 'BATCH-1', { importedPrivate: false }), del('issues', 'BATCH-1'),
+    patch('issues', 'BATCH-2', { importedPrivate: true }), del('issues', 'BATCH-2'),
+  ])
+  const closed = async (...ids: string[]) => [...(await ws.closedIssues(a, ids))].toSorted()
+  assert.deepEqual(await closed(...all), ['BATCH-2', 'GONE-2', 'SHUT-1'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [del('issues', 'GONE-2')])), ['refused:deleted'])
+  assert.deepEqual(await closed('GONE-2'), ['GONE-2'])
+  await ws.mutate(a, 'browser', [put('issues', 'GONE-2', shut)])
+  assert.deepEqual(await closed('GONE-2'), ['GONE-2'], 'back from an older tab, still private')
+  await ws.mutate(a, 'browser', [patch('issues', 'GONE-2', { importedPrivate: false })])
+  assert.deepEqual(await closed('GONE-2'), [])
+  await ws.mutate(a, 'browser', [del('issues', 'GONE-2')])
+  assert.deepEqual(await closed('GONE-2'), [], 'shared when it was deleted')
+  assert.deepEqual([...(await ws.closedIssues(other, ['GONE-1']))], ['GONE-1'], 'another account knows nothing of it')
+  assert.deepEqual(await closed(), [])
+})
+
+test('an issue is closed to Legan when nothing is left to say otherwise, so its last data must stay in workspace_changes', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('issues', 'GONE-1', { title: 'Tea' }), del('issues', 'GONE-1')])
+  assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1', 'doc-1']))].toSorted(), ['NONE-1', 'doc-1'])
+  assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1', 'doc-1'], { onlyKnown: true }))], [])
+  await platform.db.query("delete from workspace_changes where account_id = $1 and collection = 'issues' and data is not null", [a])
+  assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1']))], ['GONE-1'])
+  assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1'], { onlyKnown: true }))], ['GONE-1'])
+})
+
+test('an issue shared at the moment it is deleted is judged by the share', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true })])
+  let deleting: Promise<MutationResult[]> | undefined
+  await platform.db.tx(async tx => {
+    await ws.mutate(a, 'browser', [patch('issues', 'SHUT-1', { importedPrivate: false })], { tx })
+    deleting = ws.mutate(a, 'browser', [del('issues', 'SHUT-1')])
+  })
+  assert.deepEqual(statuses((await deleting) ?? []), ['applied'])
+  assert.deepEqual([...(await ws.closedIssues(a, ['SHUT-1']))], [])
+})
