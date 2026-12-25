@@ -66,7 +66,7 @@ if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   process.exit(2)
 }
 if (json && (only !== undefined || extra.length)) usage()
-if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
+if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity' || mode === 'runner') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
 if (full && mode !== 'changed') usage()
 if (since !== undefined && mode !== 'all') usage()
@@ -337,7 +337,7 @@ const STEPS = {
     ...serverStatic,
     testsIn('server', atRoot('server:test', 'bun run --cwd server test')),
   ],
-  runner: [cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))],
+  runner: [shard ? atRoot('runner:test', `node ci/runner-tests.mjs ${shard}`) : cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atOnce(
@@ -507,6 +507,7 @@ for (const name of order) {
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
     if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2})/.test(l))) console.log('      ' + line)
+    if (name === 'runner') for (const r of results) for (const line of r.output.split('\n').filter(l => /^Part \d+\/\d+ runs |^ℹ (tests|skipped) /.test(l))) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
   }

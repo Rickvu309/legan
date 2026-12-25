@@ -272,31 +272,46 @@ jobs:
           retention-days: 1
 
   runner:
+    name: runner (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'runner')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - id: content
+        run: |
+          trees=$(git rev-parse HEAD:runner HEAD:shared/router.ts HEAD:app/src/pages/factory/review/OnlineChecks.tsx HEAD:.node-version HEAD:.bun-version HEAD:ci/runner-tests.mjs)
+          echo "hash=$(sha256sum <<< "$trees" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - id: passed
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: runner-passed
+          key: runner-passed-${{ runner.os }}-${{ runner.arch }}-${{ matrix.part }}-of-${{ strategy.job-total }}-${{ steps.content.outputs.hash }}
+      - if: steps.passed.outputs.cache-hit != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - if: steps.passed.outputs.cache-hit != 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
           no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-      - if: hashFiles('runner/bun.lock') != ''
+      - if: steps.passed.outputs.cache-hit != 'true' && hashFiles('runner/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd runner
-      - run: node ci/run.mjs runner
-        env:
-          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
-          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
-      - if: always() && hashFiles('ci-shaky/*') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: node ci/run.mjs runner --shard ${{ matrix.part }}/${{ strategy.job-total }}
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: echo "run $GITHUB_RUN_ID passed this part" > runner-passed
+      - if: steps.passed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          name: shaky-${{ github.job }}-${{ strategy.job-index }}
-          path: ci-shaky
-          retention-days: 1
+          path: runner-passed
+          key: ${{ steps.passed.outputs.cache-primary-key }}
 
   site:
     needs: changes
