@@ -636,6 +636,86 @@ export const FactsFailed: Story = {
   },
 }
 
+const failedWork = (more: object = {}) => entry({ at: at(10, 0), kind: 'notice', subkind: 'failed', itemId: 'EVT-127', text: 'EVT-127 Make the name tags did not finish: The printer is offline.', content: { retry: 'run-EVT-127' }, ...more })
+
+export const TryAgain: Story = {
+  ...show(() => {
+    let notice = failedWork()
+    return {
+      ...scripted(),
+      page: () => Promise.resolve({ entries: [notice], before: null }),
+      again: async () => {
+        await new Promise(done => setTimeout(done, 50))
+        notice = { ...notice, content: {} }
+        return { said: 'All right, I’ll try again.' }
+      },
+    }
+  }),
+  name: 'Try again on failed work',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(within(canvasElement).getByText('All right, I’ll try again.')).toHaveFocus())
+    await waitFor(() => expect(within(canvasElement).queryByRole('button', { name: 'Try again' })).toBeNull())
+  },
+}
+
+export const FailedWork: Story = {
+  ...show(() => scripted({ entries: [failedWork({ at: new Date(at(10, 0).getTime() - 8 * 24 * 60 * 60_000), text: 'EVT-125 Order the chairs did not finish: The shop is closed.', itemId: 'EVT-125' }), failedWork()] })),
+  name: 'Failed work can be tried again for a week',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 2)
+    await expect(within(canvasElement).getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+  },
+}
+
+const PICKED = 'I’ll add the vegetarian lunch to EVT-128 Draft the workshop invite.'
+const picked = () => entry({ at: at(10, 0), text: PICKED, content: { undo: true } })
+
+export const NotThis: Story = {
+  ...show(() => {
+    let entries = [picked()]
+    return {
+      ...scripted(),
+      page: () => Promise.resolve({ entries: [...entries].reverse(), before: null }),
+      undo: () => {
+        entries = [{ ...entries[0]!, content: {} }, entry({ at: at(10, 1), text: 'Stopping: EVT-128 Draft the workshop invite. I took your message off it again. Send it again the way you meant it.' })]
+        return Promise.resolve({ said: 'All right.' })
+      },
+    }
+  }),
+  name: 'Not this, on what Legan picked',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Not this' }))
+    await waitFor(() => expect(within(canvasElement).getByText(/^Stopping: EVT-128/)).toBeVisible())
+    await expect(within(canvasElement).getByText('All right.')).toBeVisible()
+    await expect(within(canvasElement).queryByRole('button', { name: 'Not this' })).toBeNull()
+  },
+}
+
+export const NotThisStays: Story = {
+  ...show(() => ({ ...scripted({ entries: [picked()] }), undo: () => Promise.resolve({ said: 'Other messages of yours are in this work too, so I didn’t stop it. Send /stop to stop everything.' }) })),
+  name: 'Not this, when other messages are in the same work',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Not this' }))
+    await waitFor(() => expect(within(canvasElement).getByText(/^Other messages of yours/)).toBeVisible())
+    await expect(within(canvasElement).getByRole('button', { name: 'Not this' })).toBeVisible()
+  },
+}
+export const NotThisPhone: Story = inFrame('pages-bot--not-this-stays', 390, 'Not this on a phone')
+
+export const NotThisFailed: Story = {
+  ...show(() => ({ ...scripted({ entries: [picked()] }), undo: () => Promise.reject(new TypeError('offline')) })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Not this' }))
+    await expect(await screen.findByText('Couldn’t stop the work')).toBeInTheDocument()
+    await expect(within(canvasElement).getByRole('button', { name: 'Not this' })).toBeInTheDocument()
+  },
+}
+
 export const NoticeMenu: Story = {
   ...show(() => ({ ...scripted({ entries: [entry({ at: at(10, 0), kind: 'notice', subkind: 'finished', text: 'The guest list is ready.' })] }), less: () => Promise.reject(new TypeError('offline')) })),
   play: async ({ canvasElement }) => {

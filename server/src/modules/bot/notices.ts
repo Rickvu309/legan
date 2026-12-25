@@ -282,11 +282,12 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     }
   }
 
-  async function again(accountId: AccountId, entryId: string, startedFrom: string | null = null): Promise<string> {
+  async function again(accountId: AccountId, entryId: string, startedFrom: string | null = null): Promise<string | null> {
     const { rows } = await db.query<{ retry: RunId | null; old: boolean }>("select content->>'retry' as retry, at <= $3 as old from bot_entries where id = $2 and account_id = $1 and kind = 'notice'", [accountId, entryId, after(-AGAIN_FOR_MS)])
-    const retry = rows[0]?.retry
+    if (!rows[0]) return null
+    const { retry, old } = rows[0]
     if (!retry) return NEWER
-    if (rows[0]?.old) return TOO_OLD
+    if (old) return TOO_OLD
     const { said, stays } = await startAgain(accountId, entryId, retry, startedFrom)
     if (stays) return said
     const first = await db.tx(async tx => {
@@ -301,7 +302,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const found = await buttons.linked(token, after(-AGAIN_FOR_MS))
     const owner = found && await identity.account(found.accountId)
     if (!owner) return { title: 'This link no longer works.', text: 'Open the work in Legan instead.' }
-    return { title: await again(found.accountId, found.entryId, owner.email), text: 'You can close this page.' }
+    return { title: (await again(found.accountId, found.entryId, owner.email)) ?? NEWER, text: 'You can close this page.' }
   }
 
   async function together(at: 'morning' | 'evening', accountId: AccountId, local: Local, zone: string | null, slug: string | null): Promise<void> {
@@ -436,7 +437,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   return {
     look,
     mayGo,
-    act: async (accountId, entryId, step) => (step === 'again' ? again(accountId, entryId) : ((await lessOf(accountId, entryId))?.said ?? NEWER)),
+    act: async (accountId, entryId, step) => (step === 'again' ? await again(accountId, entryId) : (await lessOf(accountId, entryId))?.said) ?? NEWER,
     async pause(tx, accountId, wanted) {
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId, { tx })))
     },
@@ -451,6 +452,12 @@ export function createNotices({ platform, identity, work, records, voice, stops,
         const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
         await db.tx(tx => change(tx, accountId, wanted, reachable, zone, clock.now()))
         return ctx.json(await view(accountId))
+      })
+
+      app.post('/bot/notices/:entryId/again', async ctx => {
+        const said = await again(await identity.requireAccount(ctx), ctx.req.param('entryId'))
+        if (said === null) throw new HttpError(404, 'not_found', 'This message is deleted.')
+        return ctx.json({ said })
       })
 
       app.post('/bot/notices/:entryId/less', async ctx => {

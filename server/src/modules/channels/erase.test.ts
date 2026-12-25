@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { Secret, startModules, type AccountId, type ModuleHandle, type Platform } from '../../platform/index.ts'
 import { countAccount, eraseAccount, outboxMessages, ownsAddress, testPlatform, type EraseOptions } from '../../platform/testing/index.ts'
+import { deleteOldText } from './retention.ts'
 import { BOT_TOKEN, fixture, linkBot, MODULES, OTHER_TOKEN, postTo, postUpdate, privateMessage, runner, sendEmail, setup, signIn, TOKEN_KEY, webhookOf, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -14,6 +15,8 @@ const STRANGER = { id: 777, username: 'la' }
 let next = 0
 const mailFrom = (address: string) => NEW.replace('<CAF1a2b3c4d5@', `<e${++next}@`).replace('<an@khachhang.vn>', `<${address}>`)
 
+const away = async () => { throw new Error('the disk is away') }
+
 async function eraser(t: TestContext, s: Setup) {
   const platform = await testPlatform({ database: s.platform.database, start: s.platform.clock.now(), channels: { ...s.platform.config.channels, tokenKey: new Secret(new Uint8Array(TOKEN_KEY)) } })
   t.after(() => platform.close())
@@ -21,7 +24,10 @@ async function eraser(t: TestContext, s: Setup) {
   const own = { db: platform.db, log: platform.log, files: s.platform.files }
   return {
     count: (accountId: AccountId) => countAccount(own, handles, accountId),
-    erase: (accountId: AccountId, options: EraseOptions = {}, stored: Platform['files'] = own.files) => eraseAccount({ ...own, files: stored }, handles, accountId, { settleMs: 0, stopMs: 0, ...options }),
+    erase: (accountId: AccountId, options: EraseOptions = {}, stored: Platform['files'] = own.files) => {
+      Object.assign(platform.files, stored)
+      return eraseAccount({ ...own, files: stored }, handles, accountId, { settleMs: 0, stopMs: 0, ...options })
+    },
     confirms: (accountId: AccountId, address: string) => ownsAddress(own, handles, accountId, createHash('sha256').update(address).digest('hex')),
   }
 }
@@ -132,6 +138,28 @@ test('raw mail goes with its account, except a file that another account’s mai
   assert.deepEqual([own, shared, unowned].map(row => onDisk(s, row?.raw_file_key)), [false, true, false])
   assert.equal((await inbound(s, 'true')).length, 1)
   assert.equal((await inbound(s, `account_id = '${binh.accountId}'`)).length, 1)
+})
+
+test('an account is not erased while the file of its deleted mail can’t be removed, and the next try removes both', async t => {
+  const s = await setup(t)
+  const [an, binh] = [await signIn(s, 'an@khachhang.vn'), await signIn(s, 'binh@khachhang.vn')]
+  for (const { accountId } of [an, binh]) await sendEmail(s, mailFrom(accountId === an.accountId ? 'an@khachhang.vn' : 'binh@khachhang.vn'))
+  const [own, theirs] = await inbound(s, 'true')
+  const { remove } = s.platform.files
+  t.after(() => Object.assign(s.platform.files, { remove }))
+  Object.assign(s.platform.files, { remove: away })
+  await s.platform.db.query("update channels_inbound set status = 'processed'")
+  s.platform.clock.advance(31 * 24 * 60 * 60_000)
+  await deleteOldText(s.platform)
+  await s.platform.outbox.drain()
+  assert.deepEqual([own, theirs].map(row => onDisk(s, row?.raw_file_key)), [true, true])
+
+  const { erase } = await eraser(t, s)
+  await assert.rejects(erase(an.accountId, {}, { ...s.platform.files, remove: away }), /the disk is away/)
+  assert.equal((await inbound(s, `account_id = '${an.accountId}'`)).length, 1, 'nothing is erased yet')
+  await erase(an.accountId, {}, { ...s.platform.files, remove })
+  assert.deepEqual([own, theirs].map(row => onDisk(s, row?.raw_file_key)), [false, true])
+  assert.equal((await inbound(s, 'true')).length, 1)
 })
 
 test('an address the person never proved, or another account owns, erases nothing', async t => {

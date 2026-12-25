@@ -30,6 +30,7 @@ import {
   type EventPage,
   type IncomingEvent,
   type Material,
+  type StartedIn,
   type PromptRules,
   type PromptRulesRun,
   type RunEvent,
@@ -97,6 +98,7 @@ export type RunsHandle = {
   chatTurns(keeper: TurnKeeper): ChatTurns
   material(provider: Material): void
   namedFiles(names: NamedFiles): void
+  startedIn(provider: StartedIn): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
@@ -247,7 +249,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: SESSION_SERVER_FIELDS, undeleted: storedSession })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null, startedIn: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -523,6 +525,10 @@ export const runs: Module<RunsHandle> = {
       material(provider) {
         if (rules.material) throw new Error('runs already has a provider of material')
         rules.material = provider
+      },
+      startedIn(provider) {
+        if (rules.startedIn) throw new Error('runs already knows who tells where a run started')
+        rules.startedIn = provider
       },
       chatTurns(keeper) {
         if (rules.turns) throw new Error('runs already has a keeper of chat turns')

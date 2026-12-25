@@ -613,9 +613,9 @@ function recordData(row: RunRow): Stored<AgentRun> {
   }
 }
 
-type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; limit?: PlanLimit; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true; unchecked?: true; continued?: true; startedFrom?: string; read?: RunRead }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; limit?: PlanLimit; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true; unchecked?: true; continued?: true; startedFrom?: string; startedAgain?: 'mail'; startedIn?: string; read?: RunRead }
 
-function sessionRun(row: RunRow): SessionRun {
+function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionRun {
   const v = view(row)
   return {
     id: v.id,
@@ -639,7 +639,8 @@ function sessionRun(row: RunRow): SessionRun {
     ...(v.notKept && { notKept: true as const }),
     ...(v.unchecked && { unchecked: true as const }),
     ...(row.continued && { continued: true as const }),
-    ...(v.startedFrom && { startedFrom: v.startedFrom }),
+    ...(v.startedFrom && (row.repeats ? { startedAgain: 'mail' as const } : { startedFrom: v.startedFrom })),
+    ...(startedIn && { startedIn }),
     ...(row.read && { read: row.read }),
   }
 }
@@ -907,7 +908,9 @@ export type SlidesReady = (accountId: AccountId, runId: RunId) => Promise<void>
 export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; context?: string | null; inputs?: RunFile[]; check?: string | null; slidesCheck?: string | null; note?: string | null } | null>
 type RunTools = NonNullable<RunSpec['tools']>
 export type ToolsRun = { runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; projectId: string | null; factory: FactoryPlace | null; mode: RunMode; tool: RunTool | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null }
-export type Material = (tx: Tx, run: { accountId: AccountId; runId: RunId; requestId: string }) => Promise<{ text: string; given: string[] } | null>
+type Requested = { accountId: AccountId; runId: RunId; requestId: string }
+export type Material = (tx: Tx, run: Requested) => Promise<{ text: string; given: string[] } | null>
+export type StartedIn = (tx: Tx, run: Requested) => Promise<string | null>
 export type ToolsProvider = (tx: Tx, run: ToolsRun) => Promise<RunTools | null>
 
 export type BuildGate = (tx: Tx, accountId: AccountId) => Promise<{ reason: WorkFailure; error: string } | null>
@@ -1197,7 +1200,7 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
   for (const id of [...new Set(machineIds)].filter(at => at !== null).toSorted()) await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [id])
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; startedIn: StartedIn | null }): Store {
   const { db, clock } = platform
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
   const isHeld = (computer: Parameters<MachinesHandle['holdsWork']>[0] | null | undefined, asked: WorkSpec | null): boolean => !!computer && !!asked && machines.holdsWork(computer, asked)
@@ -1284,8 +1287,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     )
     const current = rows[0] ?? { activities: [], runs: [], plan: null, agent_session_id: null }
     const activities = withRunActivities(current.activities, row.id, folded.activities)
-    const summary = sessionRun(row)
-    const runs = current.runs.some(r => r.id === row.id) ? current.runs.map(r => (r.id === row.id ? summary : r)) : [...current.runs, summary]
+    const known = current.runs.find(r => r.id === row.id)
+    const summary = sessionRun(row, known ? known.startedIn : row.request_id && (await rules.startedIn?.(tx, { accountId: row.account_id, runId: row.id, requestId: row.request_id })))
+    const runs = known ? current.runs.map(r => (r.id === row.id ? summary : r)) : [...current.runs, summary]
     const plan = folded.plan === undefined ? current.plan : folded.plan
     const agentSessionId = row.agent_session_id ?? current.agent_session_id
     await tx.query(

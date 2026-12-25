@@ -168,5 +168,7 @@ export function scripted({ entries = [...talk(48), ...day()], work = needs(), st
     notices: () => Promise.resolve(notices()),
     changeNotices: wanted => Promise.resolve(guess(wanted, notices())),
     less: () => Promise.resolve(),
+    again: () => Promise.resolve({ said: 'All right, I’ll try again.' }),
+    undo: () => Promise.resolve({ said: 'All right.' }),
   }
 }
