@@ -34,6 +34,8 @@ No build with Codex can search the web or use connected apps, and none loads the
 - Newer versions of Codex don't load the repository's own skills there. The agent can still read them as files.
 - A link in the repository's `.agents/skills` or `.codex/skills` must stay inside the repository. If one leads out of it, the build doesn't start.
 
+If Legan on that computer is older, the build waits until it has updated.
+
 Commands, your `--install` command and your checks see only these environment variables of the Legan runner:
 
 - The basics: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ` and the temp folder.

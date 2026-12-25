@@ -4,6 +4,8 @@ export const TRIES_CHECKS_FROM = '0.2.86'
 
 export const CHECKS_BUILDS_FROM = '0.2.111'
 
+export const LENDS_CODEX_FROM = '0.2.121'
+
 const DEFAULT_SITE = 'https://legan.app'
 export const MARKS_FROM = '0.2.41'
 export const HUB_JOBS_FROM = '0.2.82'

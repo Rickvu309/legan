@@ -10,7 +10,7 @@ type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machin
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_left' | 'hub_no_account' | 'hub_unused'
+  | 'account_windows' | 'account_sandbox' | 'account_runner' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_left' | 'hub_no_account' | 'hub_unused'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
 
@@ -95,6 +95,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   hub_no_account: n => ({ says: `${capital(n.hub)} has no account for ${agentName(n)}.`, fix: { text: 'Turn on or add one on the hub’s computer, or choose another account.', action: CHOOSE.account } }),
   hub_unused: n => ({ says: `No Mac or Linux computer uses ${n.hub} now.`, fix: { text: 'Connect one to the hub in Router, or choose another account.', action: CHOOSE.account } }),
   runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: { text: 'It updates by itself when it isn’t working. Or run the command again.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
+  account_runner: n => ({ says: `Legan on ${n.accountComputer} is too old to lend its ${agentName(n)} account to a build.`, fix: { text: 'It updates by itself when it isn’t working. Or run the command again.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: { text: `Install it on ${n.accountComputer} with this command.`, command: AGENTS[n.agent].install } }),
   agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: { text: `Update it on ${n.accountComputer} with this command.`, command: `${AGENTS[n.agent].install}@latest` } }),
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
@@ -117,7 +118,7 @@ export const explain = (reason: TargetReason, names: Partial<TargetNames> = {}):
 
 const ON_COMPUTER: Partial<Record<WorkBlock['reason'], TargetReason>> = { machine_unsupported: 'windows' }
 const ON_ACCOUNT: Partial<Record<WorkBlock['reason'], TargetReason>> = {
-  machine_unsupported: 'account_windows', machine_offline: 'account_unknown', machine_paused: 'account_paused', machine_revoked: 'account_removed', sandbox_unavailable: 'account_sandbox',
+  machine_unsupported: 'account_windows', machine_offline: 'account_unknown', machine_paused: 'account_paused', machine_revoked: 'account_removed', sandbox_unavailable: 'account_sandbox', runner_outdated: 'account_runner',
 }
 
 const known = (reason: string): reason is TargetReason => Object.hasOwn(WORDS, reason)

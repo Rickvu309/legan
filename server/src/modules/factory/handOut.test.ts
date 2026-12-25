@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { test } from 'node:test'
 import type { WorkCheck, WorkSpec } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
+import { CHECKS_BUILDS_FROM, LENDS_CODEX_FROM, oneBefore } from '../machines/testing/install.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
 
 type Bench = Awaited<ReturnType<typeof setupBuilds>>
@@ -100,4 +101,101 @@ for (const router of [false, true]) test(`builds that wait for a newer Legan hol
   }
   const chat = await s.runs.start(accountId, { sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
   assert.equal(only(await s.desk.claim([], OLD)).id, chat.id)
+})
+
+const lent = async (s: Bench) => {
+  const studio = await s.computer(s.person, 'Studio')
+  const signIn = { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'c•••@e•••.com', fingerprint: 'c'.repeat(64), expiresAt: null }
+  const at = (version: string | undefined) => studio.claim([], { version, agents: [{ id: 'codex', name: 'Codex', version: '0.177.3', model: null }], accounts: [signIn], proxy: { address: '100.64.0.9:47810', name: null } })
+  await at(LENDS_CODEX_FROM)
+  const shown = (await s.records.snapshot(s.person.accountId)).records.find(r => r.collection === 'agentAccounts' && r.data?.['machine'] === studio.machineId && r.data['agent'] === 'codex')
+  const made = await s.call<{ account: { id: string } }>(s.person, 'POST', `/machines/${studio.machineId}/accounts`, { agent: 'codex', method: signIn.method, label: signIn.label, person: shown?.data?.['person'] ?? null })
+  assert.equal(made.status, 200)
+  const pressIt = async () => {
+    await s.desk.claim()
+    const { status, body } = await s.press('b1', { account: made.body.account.id, model: null })
+    assert.equal(status, 200, JSON.stringify(body))
+  }
+  return { at, pressIt, account: made.body.account.id }
+}
+
+const LENT: Array<[string, (s: Bench, old: () => Promise<unknown>) => Promise<unknown>, boolean]> = [
+  ['a build in line', async (_, old) => { await old() }, false],
+  ['a build with the person’s answer', async (s, old) => {
+    const run = only(await s.desk.claim())
+    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+    await old()
+    await s.settle(s.runs.answer(s.person.accountId, run.id, { text: 'UTC' }))
+  }, true],
+  ['a build whose hand-out got no answer', async (s, old) => {
+    only(await s.desk.claim())
+    s.platform.clock.advance(5_000)
+    await old()
+    assert.deepEqual(await s.desk.claim(), [])
+  }, true],
+  ['a build that is back in line after its time ran out', async (s, old) => { only(await s.desk.claim()); s.platform.clock.advance(10 * 60_000); await old(); await s.desk.claim(); await s.runs.sweep() }, false],
+]
+
+for (const router of [false, true]) for (const [way, prepare, atOnce] of LENT) test(`${way} waits for the Legan that lends its Codex, ${router ? 'with' : 'without'} the router`, async () => {
+  const s = await setupBuilds({}, { router })
+  const studio = await lent(s)
+  await studio.pressIt()
+  await prepare(s, () => studio.at(oneBefore(LENDS_CODEX_FROM)))
+  const inLine = async () => (await s.records.snapshot(s.person.accountId)).records.filter(r => r.collection === 'agentRuns' && r.data?.['state'] === 'queued').map(r => r.data?.['queuedReason'])
+  const said = ['Legan on “Studio” is too old to lend its Codex account to a build. It updates itself when it is idle, or you can update it there, and the work begins.']
+  if (atOnce) assert.deepEqual(await inLine(), said, 'at once')
+  assert.deepEqual(await s.desk.claim(), [])
+  for (let i = 0; i < 6; i++) await s.runs.sweep()
+  assert.deepEqual(await inLine(), said)
+  await studio.at(undefined)
+  assert.deepEqual(await s.desk.claim(), [], 'no version')
+  await studio.at(LENDS_CODEX_FROM)
+  for (let i = 0; i < 6; i++) await s.runs.sweep()
+  assert.deepEqual(await inLine(), [null])
+  const run = only(await s.desk.claim())
+  assert.equal(run.work?.action === 'build' && !!run.work.proxy, true)
+})
+
+for (const router of [false, true]) test(`a lending computer that is asleep is not called too old, ${router ? 'with' : 'without'} the router`, async () => {
+  const s = await setupBuilds({}, { router })
+  const studio = await lent(s)
+  await studio.pressIt()
+  await studio.at(oneBefore(LENDS_CODEX_FROM))
+  s.platform.clock.advance(10 * 60_000)
+  for (let i = 0; i < 6; i++) await s.runs.sweep()
+  const said = () => s.records.snapshot(s.person.accountId).then(({ records }) => JSON.stringify(records.filter(r => r.collection === 'agentRuns')))
+  assert.doesNotMatch(await said(), /too old/)
+  assert.deepEqual(await s.desk.claim(), [])
+  assert.doesNotMatch(await said(), /too old/)
+  assert.match(await said(), /offline/)
+})
+
+const secondIn = async (s: Bench, work: () => Promise<unknown>): Promise<string[]> => {
+  const { db } = s.platform
+  const { tx, query } = db
+  const inside = new AsyncLocalStorage<true>()
+  const second: string[] = []
+  db.tx = (run => tx.call(db, inner => inside.run(true, () => run(inner)))) as typeof db.tx
+  db.query = ((sql: string, params?: unknown[]) => {
+    if (inside.getStore()) second.push(sql)
+    return query.call(db, sql, params)
+  }) as typeof db.query
+  try {
+    await work()
+  } finally {
+    Object.assign(db, { tx, query })
+  }
+  return second
+}
+
+test('a new build and a poll look at the lending computer without a second connection', async () => {
+  const s = await setupBuilds()
+  const studio = await lent(s)
+  const work: WorkSpec = { action: 'build', order: 'wor_2', key: 'WO-2', attempt: 1, title: 'x', repository: REPO, branch: 'legan/wo-2', from: null, account: studio.account, proxy: null }
+  const begun = await secondIn(s, () => s.runs.start(s.person.accountId, { sessionId: 'wo-2', requestId: 'r2', message: 'Attempt 1', prompt: 'Build it.', agent: 'codex', machineId: s.desk.machineId, work, pick: { source: `${studio.account}/1`, machine: s.desk.machineId } }))
+  assert.deepEqual(begun, [])
+  only(await s.desk.claim())
+  s.platform.clock.advance(5_000)
+  await studio.at(oneBefore(LENDS_CODEX_FROM))
+  assert.deepEqual(await secondIn(s, async () => assert.deepEqual(await s.desk.claim(), [])), [])
 })
