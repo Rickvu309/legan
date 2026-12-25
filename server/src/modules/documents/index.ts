@@ -39,6 +39,7 @@ export type DocumentsHandle = {
 }
 
 const MAX_SAVE_BODY = 2_000_000
+const MAX_VERSION = 2_147_483_647
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/)
@@ -50,7 +51,7 @@ const saveBody = z.object({
   slides: z.unknown().optional(),
   newVersion: z.boolean().optional(),
 })
-const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']) })
+const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']), person: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/) })
 const restoreBody = z.object({ requestId })
 const askBody = z.object({
   requestId,
@@ -71,7 +72,7 @@ function documentParam(c: Context<Env>): string {
 
 function versionParam(c: Context<Env>): number {
   const n = Number(c.req.param('n'))
-  if (!Number.isSafeInteger(n) || n < 1) throw notFound()
+  if (!Number.isInteger(n) || n < 1 || n > MAX_VERSION) throw notFound()
   return n
 }
 
@@ -184,8 +185,8 @@ export const documents: Module<DocumentsHandle> = {
         })
         app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
           const accountId = await accounts.requireAccount(c)
-          const { decision } = answerBody.parse(await c.req.json())
-          return c.json({ proposal: await proposals.answer(accountId, documentParam(c), versionParam(c), c.req.param('proposal'), decision) })
+          const given = answerBody.parse(await c.req.json())
+          return c.json({ proposal: await proposals.answer(accountId, documentParam(c), versionParam(c), c.req.param('proposal'), given) })
         })
         app.post('/documents/:id/ask', async c => {
           const accountId = await accounts.requireAccount(c)

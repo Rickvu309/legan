@@ -21,14 +21,6 @@ export const openTeam = (record: WorkspaceRecord | null): boolean => {
   return !!team && available(team)
 }
 
-export function mayEdit(doc: Readonly<Record<string, unknown>>, person: AccountId): boolean {
-  if (doc['owner'] === person) return true
-  const access = Array.isArray(doc['access']) ? doc['access'].map(obj) : null
-  const shared = access?.find(entry => entry['person'] === person)
-  if (shared) return shared['role'] === 'Owner' || shared['role'] === 'Can edit'
-  return !access && doc['visibility'] !== 'Only you' && doc['draft'] !== true
-}
-
 const available = (t: Team) => !t.archived && (!t.private || t.joined)
 
 export async function documentScope(records: WorkspaceHandle, accountId: AccountId, place: { project: string | null; team: string | null }): Promise<Scope> {
