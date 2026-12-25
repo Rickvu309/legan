@@ -265,7 +265,7 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
 
 test('the a11y count follows how wide the check reads', () => {
   const tag = 'app/src/design-system/Tag.stories.tsx', button = 'app/src/design-system/Button.stories.tsx', page = 'app/src/pages/Page.stories.tsx'
-  withTree({ [tag]: "const ROW = { title: 'Send the reminder' }\nexport default { title: 'Atoms/Data display/Tag' }\nexport const Playground = {}\nexport const Tones = {}\nexport const Dark = {}" }, root => {
+  withTree({ [tag]: "const ROW = { title: 'Send the reminder' }\nexport default { title: 'Molecules/Data display/Tag' }\nexport const Playground = {}\nexport const Tones = {}\nexport const Dark = {}" }, root => {
     const count = width => [tag, button, page].map(file => estimate(root, [file], false, width).a11y)
     assert.deepEqual(count('playground'), [1, 1, 2])
     assert.deepEqual(count('factory'), [3, 1, 2])
