@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import { takeOver, type ZoneShown } from './controls.ts'
 import { edgesOf } from './day.ts'
@@ -10,13 +11,13 @@ export type Sent = {
   forget(tx: Tx, accountId: AccountId, keys: readonly string[] | 'all'): Promise<void>
 }
 
-export type Day = { day: string; zone: string; messages: number; facts: number; closedFacts: number; said: string }
+export type Day = { day: string; zone: string; messages: number; facts: number; closedFacts: number; said: string; seen: string }
 
 export type Removing = {
   one(accountId: AccountId, entryId: string): Promise<string[] | null>
   all(accountId: AccountId): Promise<void>
   onDay(accountId: AccountId, day: string, shown: ZoneShown): Promise<Day>
-  day(accountId: AccountId, day: string, shown: ZoneShown): Promise<Day>
+  day(accountId: AccountId, day: string, shown: ZoneShown, seen?: string): Promise<Day>
 }
 
 type Message = { id: string; key: string }
@@ -25,7 +26,10 @@ type Shown = Message & { subkind: string | null; item_id: string | null; at: Dat
 
 type Counts = Pick<Day, 'messages' | 'facts' | 'closedFacts'>
 
+type Going = { entries: string[]; facts: string[]; closedFacts: string[] }
+
 const NO_DAY = 'That is not a day.'
+const DAY_CHANGED = 'This day has changed since you looked. Look again before you delete it.'
 
 const counted = (n: number, one: string, more: string): string => `${n} ${n === 1 ? one : more}`
 
@@ -45,6 +49,11 @@ function sayDay(day: string, { zone, isAsked }: ZoneShown, { messages, facts, cl
   return `This deletes ${new Intl.ListFormat('en-GB').format(parts)} from ${name}. Work that has already started stays, and so do mails and Telegram messages that were already sent.`
 }
 
+function dayOf(day: string, shown: ZoneShown, going: Going): Day {
+  const counts = countsOf(going)
+  return { day, zone: shown.zone, ...counts, said: sayDay(day, shown, counts), seen: seenIn(going) }
+}
+
 async function messagesOn(db: Queryable, accountId: AccountId, day: string, zone: string, until: Date): Promise<Shown[]> {
   const { from, to } = edgesOf(day, zone)
   const { rows } = await db.query<Shown>(
@@ -56,11 +65,14 @@ async function messagesOn(db: Queryable, accountId: AccountId, day: string, zone
   return rows
 }
 
-async function countsOf(db: Queryable, accountId: AccountId, ids: readonly string[]): Promise<Counts> {
-  const { rows } = await db.query<{ facts: number; closed: number }>('select count(*) filter (where closed_at is null)::int as facts, count(closed_at)::int as closed from bot_facts where account_id = $1 and entry_id = any($2)', [accountId, ids])
-  const { facts = 0, closed = 0 } = rows[0] ?? {}
-  return { messages: ids.length, facts, closedFacts: closed }
+async function goingWith(db: Queryable, accountId: AccountId, entries: string[]): Promise<Going> {
+  const { rows } = await db.query<{ id: string; closed: boolean }>('select id, closed_at is not null as closed from bot_facts where account_id = $1 and entry_id = any($2)', [accountId, entries])
+  return { entries, facts: rows.filter(fact => !fact.closed).map(fact => fact.id), closedFacts: rows.filter(fact => fact.closed).map(fact => fact.id) }
 }
+
+const countsOf = ({ entries, facts, closedFacts }: Going): Counts => ({ messages: entries.length, facts: facts.length, closedFacts: closedFacts.length })
+
+const seenIn = ({ entries, facts, closedFacts }: Going): string => createHash('sha256').update(JSON.stringify([entries, facts, closedFacts].map(ids => ids.toSorted()))).digest('base64url')
 
 async function unlinkedQuotes(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
   const { rows } = await tx.query<{ text: string }>("select text from bot_entries where account_id = $1 and id = any($2) and author = 'person' and text <> ''", [accountId, ids])
@@ -93,20 +105,20 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
     return { about, gone: await withReplies(tx, accountId, [...wanted, ...(await unlinkedQuotes(tx, accountId, wanted))], about) }
   }
 
-  async function takeWithReplies(tx: Tx, accountId: AccountId, messages: readonly Message[]): Promise<{ ids: string[]; counts: Counts }> {
+  async function takeWithReplies(tx: Tx, accountId: AccountId, messages: readonly Message[]): Promise<Going> {
     const { about, gone } = await withTheirReplies(tx, accountId, messages)
     const ids = gone.map(entry => entry.id)
     await turns.closeAsked(tx, accountId, ids)
     await takeOver(tx, accountId, { entryIds: ids })
-    const counts = await countsOf(tx, accountId, ids)
+    const going = await goingWith(tx, accountId, ids)
     const { rows } = await tx.query<{ id: string }>('delete from bot_entries where account_id = $1 and id = any($2) returning id', [accountId, ids])
     await sent()?.forget(tx, accountId, [...new Set([...messages.map(message => message.key), ...about, ...gone.map(entry => entry.key)])])
-    return { ids: rows.map(row => row.id), counts: { ...counts, messages: rows.length } }
+    return { ...going, entries: rows.map(row => row.id) }
   }
 
-  async function takeDay(tx: Tx, accountId: AccountId, day: string, zone: string): Promise<{ ended: string[]; counts: Counts }> {
+  async function takeDay(tx: Tx, accountId: AccountId, day: string, zone: string): Promise<{ ended: string[]; gone: Going }> {
     const ended: string[] = []
-    const counts: Counts = { messages: 0, facts: 0, closedFacts: 0 }
+    const gone: Going = { entries: [], facts: [], closedFacts: [] }
     const taken: Shown[] = []
     let until: Date | null = null
     for (;;) {
@@ -115,32 +127,36 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
       const entries = await messagesOn(tx, accountId, day, zone, until)
       if (!entries.length) break
       ended.push(...(await turns.without(tx, accountId, entries.map(entry => entry.id))))
-      const gone = await takeWithReplies(tx, accountId, entries)
-      counts.messages += gone.counts.messages
-      counts.facts += gone.counts.facts
-      counts.closedFacts += gone.counts.closedFacts
+      const now = await takeWithReplies(tx, accountId, entries)
+      gone.entries.push(...now.entries)
+      gone.facts.push(...now.facts)
+      gone.closedFacts.push(...now.closedFacts)
       taken.push(...entries)
     }
     await leaveCards(tx, accountId, taken)
-    return { ended, counts }
+    return { ended, gone }
   }
 
   return {
     async onDay(accountId, day, shown) {
       if (!isDay(day)) throw new HttpError(400, 'invalid_day', NO_DAY)
-      const counts = await db.tx(async tx => {
+      const going = await db.tx(async tx => {
         const { gone } = await withTheirReplies(tx, accountId, await messagesOn(tx, accountId, day, shown.zone, clock.now()))
-        return countsOf(tx, accountId, gone.map(entry => entry.id))
+        return goingWith(tx, accountId, gone.map(entry => entry.id))
       })
-      return { day, zone: shown.zone, ...counts, said: sayDay(day, shown, counts) }
+      return dayOf(day, shown, going)
     },
 
-    async day(accountId, day, shown) {
+    async day(accountId, day, shown, seen) {
       if (!isDay(day)) throw new HttpError(400, 'invalid_day', NO_DAY)
-      const { ended, counts } = await db.tx(tx => takeDay(tx, accountId, day, shown.zone))
+      const { ended, gone } = await db.tx(async tx => {
+        const taken = await takeDay(tx, accountId, day, shown.zone)
+        if (seen !== undefined && seenIn(taken.gone) !== seen) throw new HttpError(409, 'day_changed', DAY_CHANGED)
+        return taken
+      })
       await stopped(accountId, ended)
-      log.info('bot.day_deleted', { accountId, messages: counts.messages, stopped: ended.length })
-      return { day, zone: shown.zone, ...counts, said: sayDay(day, shown, counts) }
+      log.info('bot.day_deleted', { accountId, messages: gone.entries.length, stopped: ended.length })
+      return dayOf(day, shown, gone)
     },
 
     async one(accountId, entryId) {
@@ -150,7 +166,7 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
         const entry = rows[0]
         if (!entry) return null
         ended.push(...(await turns.restart(tx, accountId, entry.at)))
-        const { ids: gone } = await takeWithReplies(tx, accountId, [entry])
+        const { entries: gone } = await takeWithReplies(tx, accountId, [entry])
         if (!gone.includes(entryId)) return null
         await leaveCards(tx, accountId, [entry])
         return { ended, gone }

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Need } from '../../../../shared/index.ts'
-import { Button, Callout, Icon, IconButton, Panel, SidePane, Spinner, Stack, Text } from '../../design-system/index.ts'
+import { Button, Callout, Icon, IconButton, Panel, SidePane, Spinner, Stack, Text, toast, useHotkey } from '../../design-system/index.ts'
 import { navigate, useRoute } from '../../lib/router.ts'
 import { getState, subscribe } from '../../lib/store.ts'
 import type { Source } from './conversation.ts'
 import { Conversation } from './Conversation.tsx'
+import { Find } from './Find.tsx'
 import { removeConversation } from './removing.tsx'
 import { addressOf, paneAt, type Pane } from './pane.ts'
 import { saidIn } from './controls.ts'
@@ -65,6 +66,8 @@ export const LoadFailed = ({ retry }: { retry: () => void }) => (
   </Stack>
 )
 
+const TITLES: Record<Pane, string> = { work: 'All work', settings: 'Bot settings', search: 'Search' }
+
 export function Bot({ source }: { source: Source }) {
   const { store, loaded } = useConversation(source)
   const { needs, failed } = useNeeds(source)
@@ -72,18 +75,33 @@ export function Bot({ source }: { source: Source }) {
   const setPane = (next: Pane | null) => navigate(addressOf(next), { replace: !next })
   const now = useNow()
   const rows = useMemo(() => needs && nowRows(needs), [needs])
+  const isReady = loaded.status === 'ready'
+  const page = useRef<HTMLDivElement>(null)
+  useHotkey('/', () => {
+    const field = page.current?.querySelector<HTMLInputElement>('.bot-find input')
+    if (field) field.focus()
+    else setPane('search')
+  }, { enabled: isReady, within: page })
+  const find = async (id: string, isBeside: boolean) => {
+    if (!isBeside) setPane(null)
+    const done = await store.find(id)
+    if (done !== 'shown') toast(done === 'gone' ? 'This message is deleted' : 'Couldn’t open this message', { tone: 'error' })
+  }
+  const button = (id: Pane, icon: string, label: string) => <IconButton icon={icon} label={label} aria-expanded={pane === id} onClick={() => setPane(pane === id ? null : id)} />
   return (
-    <div className="bot">
+    <div ref={page} className="bot">
       <Panel title={<><Icon name="agent" /><Text as="h1" weight="medium">Bot</Text></>} bodyClassName="bot-body"
-        actions={loaded.status === 'ready' && <IconButton icon="gear" label="Bot settings" aria-expanded={pane === 'settings'} onClick={() => setPane(pane === 'settings' ? null : 'settings')} />}>
+        actions={isReady && <>{button('search', 'search', 'Search messages')}{button('settings', 'gear', 'Bot settings')}</>}>
         {loaded.status === 'loading' ? <Stack padding={8} align="center"><Spinner label="Loading Bot" /></Stack>
           : loaded.status === 'failed' ? <LoadFailed retry={() => void store.retry()} /> : <>
             <Now rows={rows} failed={failed} all={() => setPane('work')} />
             <Conversation loaded={loaded} store={store} source={source} needs={needs} now={now} settings={() => setPane('settings')} />
           </>}
       </Panel>
-      {pane && <SidePane id="bot" initial={432} title={pane === 'work' ? 'All work' : 'Bot settings'} onClose={() => setPane(null)}>
-        {pane === 'work' ? <AllWork rows={rows ?? []} /> : <Settings source={source} said={saidIn(loaded.entries)} on={loaded.state?.on ?? false} clear={loaded.state?.on && loaded.entries.length ? () => void removeConversation(source, store) : null} />}
+      {pane && <SidePane id="bot" initial={432} title={TITLES[pane]} onClose={() => setPane(null)}>
+        {pane === 'work' ? <AllWork rows={rows ?? []} />
+          : pane === 'search' ? <Find source={source} picked={loaded.found?.id ?? null} now={now} open={(id, isBeside) => void find(id, isBeside)} />
+            : <Settings source={source} said={saidIn(loaded.entries)} on={loaded.state?.on ?? false} clear={loaded.entries.length ? () => void removeConversation(source, store) : null} />}
       </SidePane>}
     </div>
   )
