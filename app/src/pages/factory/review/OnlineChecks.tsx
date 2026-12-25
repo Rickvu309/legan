@@ -50,7 +50,7 @@ export function OnlineChecks({ attempt }: { attempt: WorkAttempt }) {
       <h3 className="fac-rv-label">Checks with the internet</h3>
       <div className="fac-rv-online-says" role="status" data-kind={says?.look}>
         {says && <p><b>{says.look === 'busy' ? <Spinner size="sm" /> : <Icon name={says.look === 'open' ? 'alert' : 'statusBacklog'} />}{says.says}</b></p>}
-        {says?.why && <p className="fac-rv-pre"><VisibleText text={says.why} /></p>}
+        {says?.why && <p className="fac-rv-pre"><VisibleText text={says.why} lines /></p>}
         {evidence?.again && <p>The results are from {whenText(evidence.again.at, { mid: true })}.</p>}
       </div>
       <p>{offers ? `${commands.length === 1 ? 'This command runs' : 'These commands run'} with the internet, on the files this build changed, on ${machine}:` : `Installing runs this command with the internet, on the files this build changed, on ${machine}:`}</p>
