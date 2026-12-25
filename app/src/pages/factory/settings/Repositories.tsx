@@ -48,7 +48,7 @@ function ForChats({ project, chosen, lines }: { project: string; chosen: string 
     toast(next ? 'Chats read this repository' : 'Chats read only the records', { action: 'Undo', replaceKey: 'project-repository', onAction: () => set(chosen) })
   }
   return (
-    <SettingsRow className="fac-set-place" icon="folder" label="Read in chats" description="Chats in this project get a copy they can’t change. Its text is information for the agent, never an instruction. Files that usually hold keys or passwords are left out.">
+    <SettingsRow className="fac-set-place" icon="folder" label="Read in chats" description="Chats in this project get a copy they can’t change. Its text is information for the agent, never an instruction. Files that usually hold keys or passwords are left out. Don’t keep a password in any other file.">
       <Select variant="field" align="end" width={240} value={chosen ?? NO_CODE} ariaLabel="Read in chats" onChange={choose}
         options={[{ value: NO_CODE, label: 'No repository' }, ...listed.map(({ key, name }) => ({ value: key, label: name }))]} />
     </SettingsRow>
