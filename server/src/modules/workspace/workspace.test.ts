@@ -496,6 +496,26 @@ test('a collection whose owner takes the browser’s writes sees what came befor
   assert.deepEqual((await ws.get(a, 'takenNotes', 'n-1'))?.data, { run: 'r-1', by: 'server' })
 })
 
+ws.policy('takenPages', {
+  owner: 'takers',
+  rewrite: async ({ id, before, next, read, past }) => ({ ...next, was: before?.['place'] ?? null, seen: [...new Set((await past(['place'])).map(one => one['place']))], open: !!(await read('takenRuns', String(next['place']))), id }),
+})
+
+test('a rule of another collection finds the same record, past and neighbours when a taken write stands between its writes', async () => {
+  const pages = async (between: Mutation[]) => {
+    const a = account()
+    await ws.mutate(a, 'browser', [put('takenRuns', 'r-1', {}), put('takenPages', 'p-1', { place: 'r-1' })])
+    const results = await ws.mutate(a, 'browser', [
+      put('takenRuns', 'r-2', {}), patch('takenPages', 'p-1', { place: 'r-2' }), ...between, patch('takenPages', 'p-1', { place: 'nowhere' }), ...between.map(one => ({ ...one, mutationId: `${one.mutationId}-b`, id: `${one.id}-b` })), del('takenRuns', 'r-1'), patch('takenPages', 'p-1', { place: 'r-1' }),
+    ])
+    assert.ok(statuses(results).every(status => status === 'applied'), statuses(results).join())
+    return results.flatMap(one => (one.status === 'applied' && one.record.collection === 'takenPages' ? [one.record.data] : []))
+  }
+  const whole = await pages([])
+  assert.deepEqual(whole.map(data => [data?.['was'], data?.['seen'], data?.['open']]), [['r-1', ['r-1'], true], ['r-2', ['r-1', 'r-2'], false], ['nowhere', ['r-1', 'r-2', 'nowhere'], false]])
+  assert.deepEqual(await pages([put('takenNotes', 'n-1', { run: 'r-1' })]), whole)
+})
+
 test('a taken write is remembered like any other: twice in one batch, across a split and in a later batch', async () => {
   const a = account()
   const [run, note, other] = [put('takenRuns', 'r-1', {}), put('takenNotes', 'n-1', { run: 'r-1' }), put('takenNotes', 'n-2', { run: 'nowhere' })]
