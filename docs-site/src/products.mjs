@@ -12,9 +12,11 @@ export const PRODUCTS = [
     "icon": "checkCircle",
     "line": "Track issues, projects and documents.",
     "address": "https://task.legan.app",
+    "nextAddress": "https://office.legan.app",
     "open": true,
     "pages": "*",
     "home": "",
+    "drafts": "*",
     "oldAddresses": [],
     "stage": "Beta",
     "note": null,
@@ -38,9 +40,15 @@ export const PRODUCTS = [
       "theme"
     ],
     "home": "/factory",
+    "drafts": [
+      "factory",
+      "factory-chat",
+      "attempt"
+    ],
     "oldAddresses": [],
     "stage": "Beta",
     "note": "Building is by invitation for now.",
+    "nextAddress": null,
     "parts": []
   },
   {
@@ -56,6 +64,7 @@ export const PRODUCTS = [
       "router"
     ],
     "home": "/router",
+    "drafts": [],
     "oldAddresses": [],
     "stage": "Beta",
     "parts": [
@@ -66,6 +75,7 @@ export const PRODUCTS = [
         "setting": "HUB"
       }
     ],
+    "nextAddress": null,
     "note": null
   },
   {
@@ -73,7 +83,7 @@ export const PRODUCTS = [
     "minor": true,
     "name": "Bot",
     "line": "Send Legan work by email or Telegram, and get the result back there.",
-    "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards, and notices can come by mail. Ask what is waiting, start work in your own words, hear when it is done.",
+    "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.",
     "setting": "BOT_THREAD",
     "address": "https://bot.legan.app",
     "open": false,
@@ -81,8 +91,10 @@ export const PRODUCTS = [
       "bot"
     ],
     "home": "/bot",
+    "drafts": [],
     "oldAddresses": [],
     "stage": "Beta",
+    "nextAddress": null,
     "note": null,
     "parts": []
   }

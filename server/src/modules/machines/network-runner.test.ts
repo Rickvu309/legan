@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { serve } from '@hono/node-server'
+import type { AddressStates, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
+import type { Module } from '../../platform/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { machines, setPollHold } from './index.ts'
+
+const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
+const SECRET = 'made-up-key-for-a-test'
+const PRIVATE = ['tOWNNETWORK', 'owner@example.com', 'kestrel-net', 'phone-of-tuan', '203.0.113.9', SECRET]
+
+test('two real runners and the real server give the right reason for sharing off, Tailscale stopped, two networks, a hub that is off and Legan stopped, and check an address after a press', async t => {
+  const probe: Module = {
+    name: 'probe',
+    migrations: NO_MIGRATIONS,
+    start(_platform, use) {
+      const handle = use(machines)
+      handle.workSwitch(async () => null)
+      handle.buildGate(async () => null)
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, machines, probe], { loopbackProxies: true, hub: { mode: 'on' } })
+  setPollHold(platform, 300)
+  const polls: { named: string[]; given: string[] }[] = []
+  const named = () => polls.filter(poll => poll.named.length)
+  const fetch = async (request: Request) => {
+    if (new URL(request.url).pathname !== '/api/runner/poll') return app.fetch(request)
+    const { checking = [] } = (await request.clone().json()) as { checking?: string[] }
+    const response = await app.fetch(request)
+    const { commands = [] } = (await response.clone().json()) as { commands?: { check?: string }[] }
+    polls.push({ named: checking, given: commands.flatMap(({ check }) => check ?? []) })
+    return response
+  }
+  const server = serve({ fetch, port: 0, hostname: '127.0.0.1' })
+  await once(server, 'listening')
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const dir = mkdtempSync(join(tmpdir(), 'legan-network-'))
+  const children = new Set<ReturnType<typeof spawn>>()
+  const stop = async (child: ReturnType<typeof spawn>) => {
+    if (!children.has(child)) return
+    const closed = once(child, 'close')
+    child.kill('SIGTERM')
+    await closed
+  }
+  t.after(async () => {
+    await Promise.all([...children].map(stop))
+    if ('closeAllConnections' in server) server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+    await platform.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const browser = await testSignIn(app, platform)
+  let output = ''
+
+  async function computer(name: string, address: string) {
+    const own = join(dir, name)
+    mkdirSync(own)
+    const program = (file: string, script: string) => {
+      writeFileSync(join(own, file), `#!${process.execPath}\n${script}`)
+      chmodSync(join(own, file), 0o755)
+      return join(own, file)
+    }
+    const status = join(own, 'status.json')
+    const claude = program('claude', `if (process.argv.includes('--version')) console.log('2.1.347 (Claude Code)')
+else if (process.argv[3] === 'status') console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'minh.tran@example.com', subscriptionType: 'max', loginExpiresAt: null }))`)
+    const tailscale = program('tailscale', `const [action, , ip] = process.argv.slice(2)
+if (action === 'whois') console.log(JSON.stringify({ Node: { StableID: 'device-' + ip, User: 7, Addresses: [ip + '/32'], AllowedIPs: [ip + '/32'] } }))
+else console.log(action === 'get' ? 'false' : require('node:fs').readFileSync(${JSON.stringify(status)}, 'utf8'))`)
+    const says = (BackendState: string, network = 'tOWNNETWORK') => writeFileSync(status, JSON.stringify({
+      BackendState, MagicDNSSuffix: 'kestrel-net.ts.net', Self: { HostName: name, TailscaleIPs: [address], CurAddr: '203.0.113.9:41641', KeyExpiry: '2099-01-01T00:00:00Z' },
+      CurrentTailnet: { Name: 'owner@example.com', StableID: network }, Peer: { one: { HostName: 'phone-of-tuan' } },
+    }))
+    says('Running')
+    const legan = (...args: string[]) => {
+      const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(own, 'none'), LEGAN_TAILSCALE: tailscale }, stdio: ['ignore', 'pipe', 'pipe'] })
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => (output += String(chunk)))
+      children.add(child)
+      child.on('close', () => children.delete(child))
+      return child
+    }
+    const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
+    assert.equal((await once(legan('pair', code, '--server', url, '--name', name), 'close'))[0], 0, output)
+    const { machineId } = JSON.parse(readFileSync(join(own, 'home/runner.json'), 'utf8')) as { machineId: string }
+    let running = legan('start')
+    return {
+      machineId, says, legan, home: join(own, 'home'),
+      stop: () => stop(running),
+      async again() {
+        await stop(running)
+        running = legan('start')
+      },
+    }
+  }
+
+  const [laptop, desktop] = [await computer('Laptop', '127.0.0.1'), await computer('Desktop', '127.0.0.2')]
+  const page = async () => (await (await app.request(`/api/machines/${laptop.machineId}/others`, { headers: browser.headers })).json()) as OtherComputers
+  const line = async (): Promise<OtherComputer | undefined> => (await page()).others[0]
+  const hubLine = async () => (await page()).hub
+  const reaches = async (reason: OtherReason | null, on: OtherComputer['on'], read: () => Promise<OtherComputer | null | undefined> = line) => {
+    let last: OtherComputer | null | undefined
+    for (const end = Date.now() + 90_000; Date.now() < end; await new Promise(ok => setTimeout(ok, 100))) {
+      last = await read()
+      if (last?.reason !== reason || last.on !== on) continue
+      return t.diagnostic(`${last.reason ?? 'none'}: ${last.text}`)
+    }
+    throw new Error(`Expected ${reason}, the page says ${last?.reason}: ${last?.text}. The runners said: ${output}`)
+  }
+
+  async function checks() {
+    const heard: string[] = []
+    const model = createServer(async (req, res) => {
+      heard.push(JSON.stringify([req.method, req.url, req.headers]))
+      for (const end = Date.now() + 4000; named().length < 2 && Date.now() < end;) await new Promise(ok => setTimeout(ok, 50))
+      res.writeHead(401).end()
+    })
+    model.listen(0, '127.0.0.1')
+    await once(model, 'listening')
+    t.after(() => model.close())
+    const host = `127.0.0.1:${(model.address() as AddressInfo).port}`
+    mkdirSync(join(laptop.home, 'sources'), { recursive: true })
+    writeFileSync(join(laptop.home, 'sources/list.json'), JSON.stringify({ 'src-one': { agent: 'claude', name: 'Small model', address: `http://${host}/v1`, key: SECRET, model: null, rev: 1 } }))
+    await laptop.again()
+    const until = async (state?: string) => {
+      for (const end = Date.now() + 40_000; Date.now() < end; await new Promise(ok => setTimeout(ok, 100))) {
+        const res = await app.request(`/api/machines/${laptop.machineId}/addresses`, { headers: browser.headers })
+        const [found] = ((await res.json()) as AddressStates).addresses
+        if (found && found.check?.state === state) return found
+      }
+      throw new Error(`The page never said ${state}. The runners said: ${output}`)
+    }
+    const { source } = await until()
+    assert.deepEqual(heard, [])
+    assert.equal((await app.request(`/api/machines/${laptop.machineId}/sources/${source}/check`, { method: 'POST', headers: browser.headers })).status, 202)
+    const { check } = await until('answers')
+    assert.equal(check?.text, `A server answers Laptop at ${host}. Legan sent it no key, so it doesn’t know if yours works.`)
+    assert.deepEqual(heard, [JSON.stringify(['GET', '/v1', { host, connection: 'close' }])])
+    assert.ok(named().length >= 2, 'the polls of a computer name the check it is doing')
+    assert.deepEqual(named().flatMap(poll => poll.given), [], 'a check that a poll names is not given out again')
+    t.diagnostic(`checked: ${check?.state}`)
+  }
+
+  async function hub() {
+    const folder = join(desktop.home, 'hub')
+    const port = 24_000 + Math.floor(Math.random() * 8000)
+    const settings = (on: boolean) => writeFileSync(join(folder, 'hub.json'), JSON.stringify({ on, port }))
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'accounts.json'), JSON.stringify({ accounts: [{ id: 'one', kind: 'key', label: 'Work key', form: 'anthropic', address: 'https://api.example.com', key: SECRET, models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z' }] }))
+    const turnOn = () => {
+      settings(true)
+      return desktop.legan('hub', 'service')
+    }
+    const service = turnOn()
+    let status = 0
+    for (const end = Date.now() + 40_000; status !== 200 && Date.now() < end; await new Promise(ok => setTimeout(ok, 200))) {
+      status = (await app.request(`/api/machines/${laptop.machineId}/hub`, { method: 'PUT', headers: { ...browser.headers, 'content-type': 'application/json' }, body: JSON.stringify({ hub: desktop.machineId }) })).status
+    }
+    assert.equal(status, 200, output)
+    await reaches(null, null, hubLine)
+    const closed = once(service, 'close')
+    settings(false)
+    assert.equal((await closed)[0], 0, output)
+    await reaches('hub_off', 'other', hubLine)
+    const again = turnOn()
+    await reaches(null, null, hubLine)
+    await stop(again)
+    await reaches('hub_off', 'other', hubLine)
+  }
+
+  await reaches('sharing_off', 'other')
+  assert.equal((await once(desktop.legan('proxy', 'on'), 'close'))[0], 0, output)
+  await reaches(null, null)
+  await checks()
+  await hub()
+  desktop.says('Running', 'tOTHERNETWORK')
+  await desktop.again()
+  await reaches('two_networks', 'both')
+  desktop.says('Stopped')
+  await desktop.again()
+  await reaches('tailscale_stopped', 'other')
+  desktop.says('Running')
+  await desktop.again()
+  await reaches(null, null)
+  await desktop.stop()
+  platform.clock.advance(60_000)
+  await reaches('offline', 'other')
+
+  const stored = JSON.stringify([(await platform.db.query('select * from machines_networks')).rows, (await platform.db.query('select * from machines_sources')).rows, (await platform.db.query('select * from machines_address_checks')).rows, await line()])
+  assert.match(stored, /"mark":"[0-9a-f]{64}"/)
+  for (const secret of PRIVATE) for (const text of [stored, output]) assert.equal(text.split(secret).length, 1, secret)
+})

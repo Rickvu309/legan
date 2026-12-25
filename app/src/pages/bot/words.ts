@@ -13,12 +13,15 @@ const HELD: Partial<Record<string, string>> = {
   kind_off: 'you turned off these notices',
   not_connected: 'it isn’t connected',
   mail_not_ready: 'mail isn’t ready yet',
-  morning_only: 'it comes in the morning message',
+  morning_only: 'it comes in the morning',
   paused: 'notices are paused',
   quiet_hours: 'quiet hours',
   daily_limit: 'the daily limit is reached',
   no_longer_true: 'it was no longer true',
+  moved: 'you chose another place for notices',
+  too_late: 'it was too late',
   refused: 'it wasn’t accepted',
+  not_readable: 'I can’t open what it was about',
 }
 
 const DAY_MS = 86_400_000
@@ -31,6 +34,7 @@ export const noticeWhy = (entry: Pick<BotEntry, 'subkind'>): string | null => KI
 export function heldWhy({ heldBack, channel }: Pick<BotEntry, 'heldBack' | 'channel'>): string | null {
   if (!heldBack) return null
   const name = channelName(channel)
+  if (heldBack === 'lost_contact') return `This may not have ${name ? `reached ${name}` : 'arrived'}: I lost contact while sending.`
   const why = HELD[heldBack]
   return `Not sent${name ? ` to ${name}` : ''}${why ? `: ${why}` : ''}.`
 }
@@ -43,8 +47,22 @@ export function dayOf(value: string, now: Date): string {
   if (days === 0) return 'Today'
   if (days === 1) return 'Yesterday'
   if (days > 1 && days < 7) return at.toLocaleDateString('en-US', { weekday: 'long' })
+  return dateOf(value, now)
+}
+
+export function localDay(value: string): string {
+  const at = new Date(value)
+  return [String(at.getFullYear()).padStart(4, '0'), ...[at.getMonth() + 1, at.getDate()].map(part => String(part).padStart(2, '0'))].join('-')
+}
+
+export const dateOf = (value: string, now: Date): string => {
+  const at = new Date(value)
   return at.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() && { year: 'numeric' }) })
 }
+
+export const pausedUntil = (at: string): string => `Until ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
+
+export const placeOf = (zone: string): string => (zone.split('/').at(-1) ?? zone).replaceAll('_', ' ')
 
 export const sameDay = (a: string, b: string): boolean => startOf(new Date(a)) === startOf(new Date(b))
 

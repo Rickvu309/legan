@@ -3,7 +3,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { newTests, rulesOf, touchedBy } from '../facts.mjs'
-import { FIX, UNIX, builder } from './builder.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
 import { commit, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
 
@@ -15,7 +15,7 @@ const steps = (b, task) => b.backend.events(task.id).filter(e => e.type === 'ste
 test('a check that failed on the code from before says so, and one that passed there fails since this build', UNIX, async t => {
   const b = await builder(t, { files, checks: ['test -e never', 'grep -q "a - b" src/sum.js', 'true'] })
   const task = b.order(FIX)
-  const { evidence } = await b.last(task)
+  const { evidence } = await b.last(task, SLOW_BUILD)
   assert.deepEqual(evidence.checks.map(({ status, before }) => [status, before]), [['failed', 'failed'], ['failed', 'passed'], ['passed', undefined]])
   assert.equal(evidence.without, undefined, 'the comparison needs every check to pass')
   const labels = steps(b, task)
@@ -77,6 +77,47 @@ test('what could not be measured says so, and the build is still done', UNIX, as
   assert.deepEqual([evidence.checks[1].before, evidence.checks[1].beforeNote], ['not_run', 'The checks took too long to run once more.'])
 })
 
+test('a run without the change that has no time left is not run, and says nothing about the tests', UNIX, async t => {
+  const b = await builder(t, { files, checks: ['sleep 1.8', 'grep -q "a + b" src/sum.js || sleep 60'], buildCheckMs: 4500 })
+  const { evidence } = await b.last(b.order(`${NEW}; ${FIX}`), SLOW_BUILD)
+  assert.deepEqual([evidence.checks.map(({ status }) => status), evidence.without], [['passed', 'passed'], { result: 'not_run', log: null, note: 'The checks took too long to run once more.' }])
+})
+
+function breaksAt(breaking) {
+  let problem = null
+  let ran = 0
+  const contained = (command, place) => {
+    if (command.startsWith('git ') || !command.includes('# check')) return plainly.contained(command, place)
+    if (++ran !== breaking) return plainly.contained(command, place)
+    problem = 'It is gone.'
+    return plainly.contained('echo "bwrap: No permissions to create a new namespace" >&2; exit 1', place)
+  }
+  return { sandbox: { problem: async () => problem, contained }, ran: () => ran }
+}
+
+const GONE = /^The safety sandbox stopped working on this computer while the checks ran\. It is gone\./
+
+test('once the sandbox is gone no extra run starts, and the facts say so', UNIX, async t => {
+  const { sandbox, ran } = breaksAt(2)
+  const b = await builder(t, { files, checks: ['false # check', 'true # check'], sandbox })
+  const { evidence } = await b.last(b.order(`${NEW}; ${FIX}`))
+  assert.deepEqual(evidence.checks.map(({ status, before }) => [status, before]), [['failed', 'not_run'], ['not_run', undefined]])
+  assert.match(evidence.checks[0].beforeNote, GONE)
+  assert.deepEqual([evidence.without, ran()], [undefined, 2])
+})
+
+test('a sandbox that goes away during an extra run gives no result for that run', UNIX, async t => {
+  const first = await builder(t, { files, checks: ['false # check'], sandbox: breaksAt(2).sandbox })
+  const before = (await first.last(first.order(FIX))).evidence.checks[0]
+  assert.deepEqual([before.status, before.before], ['failed', 'not_run'])
+  assert.match(before.beforeNote, GONE)
+
+  const second = await builder(t, { files, checks: [`${ALL} # check`, 'true # check'], sandbox: breaksAt(4).sandbox })
+  const { checks, without } = (await second.last(second.order(`${NEW}; ${FIX}`))).evidence
+  assert.deepEqual([checks.map(({ status }) => status), without.result, without.log], [['passed', 'passed'], 'not_run', null])
+  assert.match(without.note, GONE)
+})
+
 test('after a restart the checks run again, and nothing is run a second time on other code', UNIX, async t => {
   const b = await builder(t, { files, checks: [`test -e "$GO" || { touch "$GO.checking"; sleep 60; }; ${ALL}`] })
   process.env.GO = join(b.dir, 'go')
@@ -88,6 +129,12 @@ test('after a restart the checks run again, and nothing is run a second time on 
   b.start()
   const { evidence } = await b.last(task)
   assert.deepEqual([evidence.checks[0].status, evidence.without.result, evidence.without.note], ['passed', 'not_run', 'Legan restarted during the checks, so it didn’t run them once more.'])
+})
+
+test('a file that the install command names decides what the checks run', UNIX, async t => {
+  const b = await builder(t, { files: { ...files, 'setup.sh': 'true\n' }, checks: [ALL], install: 'sh setup.sh' })
+  const { evidence } = await b.last(b.order(`${NEW}; fs.writeFileSync('setup.sh', 'exit 0\\n'); ${FIX}`))
+  assert.deepEqual(evidence.touched.filter(({ how }) => how === 'decides'), [{ path: 'setup.sh', how: 'decides' }])
 })
 
 test('the extra runs leave no copies behind', UNIX, async t => {

@@ -54,13 +54,16 @@ export type NewIssue = {
 
 export type Write<T> = { mutationId: string; id: string } & T
 
-export const activityAdded = (write: Write<{ entry: ActivityEntry }>): Mutation<'activity'> => {
+export const activityAdded = (write: Write<{ entry: ActivityEntry; replaces?: boolean }>): Mutation<'activity'> => {
   checkSource(write.entry.source)
-  return { mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'put', baseRev: 0, data: write.entry }
+  return { mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'put', ...(!write.replaces && { baseRev: 0 }), data: write.entry }
 }
 
 export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation<'activity'> =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'patch', data: { session: write.session, run: write.run, unsent: null } })
+
+export const activityRemoved = (write: Write<{ baseRev: number }>): Mutation<'activity'> =>
+  ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'delete', baseRev: write.baseRev })
 
 export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation<'issues'> => {
   checkSource(write.issue.source)
@@ -81,6 +84,8 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
 
 export const isOutside = (data: Readonly<Record<string, unknown>>): boolean =>
   data['outside'] === true || (data['outside'] !== false && objectOf(data['source']) !== null)
+
+export const leganMayRead = (issue: Readonly<Record<string, unknown>>): boolean => !issue['importedPrivate'] || !!issue['project']
 
 export type { RunOutcome }
 
@@ -146,6 +151,7 @@ export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation<'inbo
 export type Issue = {
   id: string
   title: string | null
+  description: string | null
   status: string | null
   team: string | null
   project: string | null
@@ -159,6 +165,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : null)
 export const issueOf = (id: string, data: DataOf<'issues'>): Issue => ({
   id,
   title: text(data['title']),
+  description: text(data['description']),
   status: text(data['status']),
   team: text(data['team']),
   project: text(data['project']),

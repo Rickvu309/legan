@@ -82,6 +82,17 @@ export const ComputerReady: Story = {
   },
 }
 
+export const ComputerOwnFolder: Story = {
+  ...shows({ agents: [{ ...STUDIO.agents[0]!, settings: 'too_wide' }, STUDIO.agents[1]!] }),
+  name: 'A folder in Claude Code’s own settings stops documents and chats, and the row says so',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(rowOf(run, 'Claude Code')).toHaveTextContent('Documents and chats don’t start, because its own settings add a folder. To see which, run ~/.legan/bin/legan status there.')
+    await expect(rowOf(run, 'Claude Code')).not.toHaveTextContent('Ready for documents and chats')
+    await expect(rowOf(run, 'Codex')).toHaveTextContent('Ready for documents and chats.')
+  },
+}
+
 export const ComputerWithAccount: Story = {
   ...page(PATH, { setup: () => update({ computers: [STUDIO], agentAccounts: [account('agac_claude', ID), { ...account('agac_codex', ID), agent: 'codex', state: 'expired' }] }) }),
   name: 'One computer, one account connected and one expired',
@@ -423,7 +434,7 @@ export const ComputersList: Story = {
     await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Codex only')
     await expect(rowOf(may, 'Change your own working folder')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Read files outside the repository during a build')).toHaveTextContent('Blocked')
-    await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only checks you allowed on that computer')
+    await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only your install command can. Checks you allowed to use it wait for your yes after the build.')
     await expect(rowOf(may, 'Open files outside the issue’s folder')).toHaveTextContent(`A document or chat you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`)
     await expect(c.queryByText('Not allowed in the beta')).toBeNull()
     await expect(c.getByRole('link', { name: /^Studio Mac/ })).toHaveAttribute('href', expect.stringMatching(/\/router\/computer\/mach_studio$/))
@@ -476,10 +487,13 @@ const mayDo = (builds: boolean, reach: string): Story => ({
     await expect(row).toHaveTextContent(reach)
     await expect(row).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Run commands for documents and chats')).toHaveTextContent('Claude Code can’t. Codex can, inside the issue’s folder and with no network.')
+    if (builds) await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only your install command can. Checks you allowed to use it wait for your yes after the build.')
   },
 })
 
 export const WhatLeganMayDo: Story = { ...mayDo(true, `A document or chat you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`), name: 'What Legan may do' }
+
+export const WhatLeganMayDoOnAPhone: Story = { ...inFrame('pages--what-legan-may-do', 390, 'What Legan may do on a phone'), name: 'What Legan may do, 390 px' }
 
 export const WhatLeganMayDoWithoutFactory: Story = { ...mayDo(false, `Work you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`), name: 'What Legan may do, the software factory is off' }
 

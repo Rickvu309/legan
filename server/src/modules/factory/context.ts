@@ -7,6 +7,7 @@ import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Revisions } from './revisions.ts'
+import type { Results } from './results.ts'
 import type { FactoryStore } from './store.ts'
 import type { SwitchReader } from './switch.ts'
 import type { Orders } from './workOrders.ts'
@@ -21,6 +22,7 @@ export type Factory = {
   runs: RunsHandle
   store: FactoryStore
   revisions: Revisions
+  results: Results
   orders: Orders
   attempts: Attempts
   buildGate: SwitchReader

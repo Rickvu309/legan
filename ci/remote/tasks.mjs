@@ -1,16 +1,15 @@
 import { checkTargets } from '../proof/targets.mjs'
 import { GROUPS } from '../journeys-lane.mjs'
+import { LANE_TASKS, LIMITS } from './lanes.mjs'
 import { publicSite, siteRefusal } from './site.mjs'
 
-export const WORKFLOW = 'remote.yml'
-export const LANE_TASKS = ['static', 'ui', 'storybook', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys', 'factory']
 export const VERIFY_TASKS = ['journey', 'drive']
 export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench', 'proof']
-export const STORY_TASKS = ['stories', 'a11y', 'parity']
 
 const BROWSER = new Set(['ui', 'stories', 'a11y', 'parity', 'cli', 'site', 'docs', 'journeys', 'journey', 'drive', 'bench', 'proof'])
 const INSTALLS = {
-  server: ['server', 'runner'],
+  server: ['server'],
+  runner: ['runner'],
   site: ['site', 'server'],
   docs: ['docs-site'],
   image: ['.railway'],
@@ -31,8 +30,6 @@ const OPTION_KEYS = {
   bench: ['rounds', 'issues'],
   proof: ['targets'],
 }
-
-export const LIMITS = { only: 200, files: 20, steps: 80, step: 400, rounds: [1, 30], issues: [0, 20000], shards: 12 }
 
 const SERVER_TEST = /^(?:server\/)?(src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.test\.ts)$/
 const CONTROL = /[\u0000-\u001f\u007f]/

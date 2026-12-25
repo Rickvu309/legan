@@ -6,6 +6,7 @@ import { approvalOf } from './approval.ts'
 import { written } from './blueprints.ts'
 import { comesToNothing } from './fix.ts'
 import { markOf, revisionId } from './revisions.ts'
+import { inOrder, notUndone, standingOf } from './standing.ts'
 import { factoryOn } from './switch.ts'
 
 export type Known = {
@@ -30,7 +31,7 @@ const FIELDS = {
   guidanceNotes: ['project', 'text', 'order', 'attempt', 'state', 'at'],
   testCases: ['project', 'key', 'title', 'archivedAt'],
   testRuns: ['project', 'key', 'title', 'cases', 'completedAt', 'createdAt', 'archivedAt'],
-  testResults: ['project', 'run', 'case', 'status', 'workOrder', 'after', 'recordedAt', 'at'],
+  testResults: ['project', 'run', 'case', 'status', 'workOrder', 'after', 'undoes', 'recordedAt', 'at', 'agent'],
   feedback: ['project', 'key', 'title', 'status', 'theme', 'receivedAt', 'createdAt', 'archivedAt'],
   feedbackThemes: ['project', 'key', 'title', 'status', 'archivedAt'],
 } as const
@@ -207,37 +208,25 @@ const proposalRows = (place: Place): Row[] => [...place.proposals.values()].filt
   return order && record ? [{ id: one.id, reason: 'waiting', title: record.title, key: record.key, path: reviewPath(place, order, one.attempt), step: 'Decide on the change', since: one.at }] : []
 })
 
-function newestFirst(a: TestResult, b: TestResult): number {
-  if (a.at && b.at) return b.at.localeCompare(a.at) || b.id.localeCompare(a.id)
-  if (a.at || b.at) return a.at ? 1 : -1
-  return b.recordedAt.localeCompare(a.recordedAt) || b.id.localeCompare(a.id)
-}
-
-function currentResults(list: readonly TestResult[]): TestResult[] {
-  const current: TestResult[] = []
-  const seen = new Set<string>()
-  let left = list.toSorted(newestFirst)
-  while (left.length) {
-    const replaced = new Set(left.flatMap(one => one.after ?? []))
-    const next = left.find(one => !replaced.has(one.id)) ?? left[0]!
-    left = left.filter(one => one !== next)
-    if (seen.has(next.run)) continue
-    seen.add(next.run)
-    if (next.status !== 'untested') current.push(next)
-  }
-  return current
+function currentResults(list: readonly TestResult[], runs: Place['testRuns']): { results: TestResult[]; toConfirm: TestResult[] } {
+  const counted = notUndone(inOrder(list)).filter(one => !runs.get(one.run)?.archivedAt)
+  const standing = [...Map.groupBy(counted, one => one.run).values()].map(standingOf)
+  return { results: standing.flatMap(one => one.result ?? []).toSorted((a, b) => counted.indexOf(a) - counted.indexOf(b)), toConfirm: standing.flatMap(one => one.toConfirm ?? []) }
 }
 
 const testedAt = (result: TestResult): string => result.at ?? result.recordedAt
+
+const isOpen = (run: TestRun | undefined): run is TestRun => !!run && !run.archivedAt && !run.completedAt
 
 function testRows(place: Place): Row[] {
   const { project, orders, testCases, testRuns, testResults } = place
   const results = [...testResults.values()]
   const failures = results.filter(one => one.status === 'failed')
-  const current = [...Map.groupBy(results, one => one.case)].flatMap(([id, list]) => {
+  const standing = [...Map.groupBy(results, one => one.case)].flatMap(([id, list]) => {
     const testCase = testCases.get(id)
-    return testCase && !testCase.archivedAt && list.some(one => one.status === 'failed') ? [currentResults(list)] : []
+    return testCase && !testCase.archivedAt && list.some(one => one.status === 'failed' || one.agent) ? [currentResults(list, testRuns)] : []
   })
+  const current = standing.map(one => one.results)
   const isFixed = ({ workOrder }: TestResult): boolean => {
     const fix = workOrder ? orders.get(workOrder) : undefined
     return !!fix && !comesToNothing(fix)
@@ -250,6 +239,16 @@ function testRows(place: Place): Row[] {
     return [{ id: `${id}:${fact}`, reason: 'failed', title: run.title, key: run.key, path: recordPath('testRun', run.key), step: `Look at ${many(here.length, 'failed test', 'failed tests')}`, since: testedAt(newest(here, testedAt)!) }]
   })
 
+  const waiting = standing.flatMap(one => one.toConfirm).flatMap(one => {
+    const run = testRuns.get(one.run)
+    return isOpen(run) ? [{ run, one }] : []
+  })
+  const [pass] = waiting
+  const confirmRows: Row[] = pass ? [{
+    id: `confirm:${newest(waiting, ({ one }) => testedAt(one))!.one.id}`, reason: 'waiting', count: waiting.length, title: many(waiting.length, 'pass to confirm', 'passes to confirm'), key: null, step: 'Look and confirm',
+    since: testedAt(newest(waiting, ({ one }) => testedAt(one))!.one), path: waiting.every(({ run }) => run === pass.run) ? recordPath('testRun', pass.run.key) : listPath('testRun', project),
+  }] : []
+
   const mergedFix = (one: TestResult) => {
     const fix = one.workOrder ? orders.get(one.workOrder) : undefined
     const delivery = pullOf(place, fix)
@@ -257,13 +256,13 @@ function testRows(place: Place): Row[] {
   }
   const ready = current.flat().flatMap(one => {
     const run = testRuns.get(one.run)
-    const merged = one.status === 'failed' && run && !run.archivedAt && !run.completedAt ? mergedFix(one) : undefined
+    const merged = one.status === 'failed' && isOpen(run) ? mergedFix(one) : undefined
     return run && merged ? [{ run, at: changedAt(merged.fix) }] : []
   })
   const [first] = ready
-  if (!first) return failedRows
+  if (!first) return [...failedRows, ...confirmRows]
   const fact = newest(failures.flatMap(one => mergedFix(one)?.delivery ?? []), one => one.startedAt)!.id
-  return [...failedRows, {
+  return [...failedRows, ...confirmRows, {
     id: `test-again:${fact}`, reason: 'waiting', count: ready.length, title: `${many(ready.length, 'test case is', 'test cases are')} ready to test again`, key: null, step: 'Test again', since: newest(ready, one => one.at)!.at,
     path: ready.every(one => one.run === first.run) ? recordPath('testRun', first.run.key) : listPath('testRun', project),
   }]

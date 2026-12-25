@@ -1,6 +1,6 @@
 sign-in
 move off
-note A tab at the old address holds a change and document text that Legan has not saved, because its network is down
+note A tab at legan.app holds a change and document text that Legan has not saved, because its network is down
 go /issues
 drawn
 click button New issue
@@ -23,15 +23,15 @@ offline
 press Enter
 type Warm up the grinder.
 tab A
-unsent old has Warm up the grinder.
+unsent site has Warm up the grinder.
 offline
 fill textbox Title = Clean both grinders
 press Enter
-unsent old has Clean both grinders
-note The new address starts while both tabs are open, and leaves that work to them
+unsent site has Clean both grinders
+note The task app's address starts while both tabs are open, and leaves that work to them
 move on
 tab C
-address new
+address task
 open /login
 mail-later
 sign-in-here
@@ -42,19 +42,19 @@ url /document/
 drawn
 see Turn on the lights.
 see-no Warm up the grinder.
-unsent old has Warm up the grinder.
-unsent old has Clean both grinders
+unsent site has Warm up the grinder.
+unsent site has Clean both grinders
 note Back on the network, each tab sends its own work, once
 tab B
 still-open
 online
 server documents has Warm up the grinder.
-unsent old has no Warm up the grinder.
+unsent site has no Warm up the grinder.
 tab A
 still-open
 online
 server issues has once Clean both grinders
-unsent old has no Clean both grinders
+unsent site has no Clean both grinders
 tab C
 reload
 drawn
@@ -66,7 +66,7 @@ server-down
 press Enter
 type Fill the water tank.
 tab C
-unsent old has Fill the water tank.
+unsent site has Fill the water tank.
 close-tab A
 close-tab B
 server-up
@@ -75,5 +75,5 @@ reload
 drawn
 see-once Fill the water tank.
 server documents has Fill the water tank.
-unsent old has no Fill the water tank.
+unsent site has no Fill the water tank.
 shot document-with-all-lines

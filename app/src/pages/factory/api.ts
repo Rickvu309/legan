@@ -8,9 +8,10 @@ import { freeze, missing, nextKey, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
 import { linkProblem } from './work-orders/relations.ts'
-import { fixTestResult } from './tests/standIn.ts'
+import { fixTestResult, recordTestResult } from './tests/standIn.ts'
 import { addFeedback, addTheme, linkWork, workTextOf } from './feedback/standIn.ts'
-import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
+import { checkAttempt, decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
+import { tryChecks } from './target/standIn.ts'
 import { decideSuggestions, undoSuggestions } from './suggest/standIn.ts'
 import { nowISO } from './kit/clock.ts'
 
@@ -64,6 +65,13 @@ function createSuggested(kind: FactoryKind, { project, record }: FactorySuggesti
   const at = nowISO()
   const { title = '', body = [], criteria = [], requirements = [], blueprint, outOfScope = '' } = record ?? {}
   const base = { project, title, body, createdAt: at, updatedAt: at }
+  if (kind === 'testCase') {
+    const { checks = [], proof, preconditions = '', steps = [] } = record ?? {}
+    const [first, second] = checks.map(one => ({ requirement: one.requirement, criterion: one.criterion }))
+    const made = { ...base, id: uid('tcs'), key: nextKey('TC', getState().testCases), preconditions, steps, requirement: first?.requirement ?? null, criterion: first?.criterion ?? null, ...(second && { also: second }), ...(proof && { proof }), labels: [] }
+    insert('testCases', made)
+    return made
+  }
   const spec = { ...base, section: 'features' as const, revision: null, revisionMark: null }
   if (kind === 'requirement') {
     const made = { ...spec, id: uid('rqm'), key: nextKey('REQ', getState().requirements), criteria }
@@ -145,6 +153,7 @@ const standIns = {
   createTestRun: ({ requestId, cases, ...input }) => once(requestId, () => made('testRuns', 'trn', 'TR', {
     attempt: null, completedAt: null, ...input, cases: [...new Set(cases as string[])],
   }) as TestRun),
+  recordTestResult: result => once(`test-result:${result.id}`, () => recordTestResult(result)),
   fixTestResult: (id, input) => once(input.requestId, () => fixTestResult(id, input, (words, blueprint) => made('workOrders', 'wor', 'WO', { ...words, pins: blueprint ? approvedPins(blueprint) : null }) as WorkOrder)),
   createFeedback: ({ requestId, ...input }) => once(requestId, () => addFeedback(input)),
   addManyFeedback: ({ requestId, project, theme, items }) => once(requestId, () => (items as Record<string, unknown>[]).map(item => addFeedback({ ...item, project, theme: theme ?? null }))),
@@ -164,6 +173,8 @@ const standIns = {
   decideGuidance: (id, decision, { requestId }) => once(requestId, () => decideGuidance(id, decision)),
   pullRequestText: id => once(uid('read'), () => pullRequestText(id)),
   deliverAttempt: (id, { requestId }) => once(requestId, () => deliver(id)),
+  checkAttempt: (id, { requestId, install }) => once(requestId, () => checkAttempt(id, !!install)),
+  tryChecks: ({ requestId, machine, repository }) => once(requestId, () => tryChecks(machine, repository)),
   refreshDelivery: (id, { requestId }) => once(requestId, () => refresh(id)),
 } satisfies Partial<FactoryApi>
 

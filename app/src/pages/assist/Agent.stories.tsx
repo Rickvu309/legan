@@ -71,6 +71,7 @@ export const AgentOneOnline: Story = {
     const agents = await section(canvasElement, 'Ready to work')
     await expect(agents.getAllByText('Ready')).toHaveLength(2)
     await expect(agents.getAllByText('On Studio Mac')).toHaveLength(2)
+    await expect(within(canvasElement).getByText('When you assign work, Legan reads the items you link.')).toBeVisible()
   },
 }
 

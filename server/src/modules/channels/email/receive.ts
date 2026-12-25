@@ -1,10 +1,12 @@
-import type { AccountId, Platform, Tx } from '../../../platform/index.ts'
+import { HttpError, newId, whole, type AccountId, type InboundId, type Platform, type Tx } from '../../../platform/index.ts'
 import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
-import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
+import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
 import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
+import { TELL_TOPIC, type Tell } from '../tell.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { emailHeard } from './heard.ts'
+import { readMail } from './large.ts'
 import { lockRawFile, RAW_MAIL_FOLDER, storeInbound, type Decision, type Stored } from '../store.ts'
 
 export type EmailPayload = {
@@ -16,10 +18,10 @@ const held = (reason: Decision['reason'], accountId: AccountId | null = null): D
 
 function headerMessageId(fields: readonly HeaderField[]): string | null {
   const value = fields.find(field => field.name === 'message-id')?.value ?? ''
-  return /<[^<>\s]{1,500}>/.exec(value)?.[0] ?? null
+  return /<[^<>\s]{1,500}>/.exec(whole(value))?.[0] ?? null
 }
 
-type Effect = (tx: Tx) => Promise<void>
+type Effect = (tx: Tx, inboundId: InboundId) => Promise<void>
 
 const STRANGER_EVERY_MS = 24 * 60 * 60_000
 
@@ -44,7 +46,7 @@ function answerStranger(platform: Platform, address: string, now: Date): Effect 
        on conflict (address) do update set replied_at = excluded.replied_at where channels_stranger_replies.replied_at <= $3`,
       [address, now, new Date(now.getTime() - STRANGER_EVERY_MS)],
     )
-    if (rowCount) await platform.outbox.add(tx, STRANGER_TOPIC, `${address}:${now.getTime()}`, { address } satisfies Stranger)
+    if (rowCount) await platform.outbox.add(tx, STRANGER_TOPIC, newId('stranger', now.getTime()), { address } satisfies Stranger)
   }
 }
 
@@ -93,6 +95,21 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
   }
   if (parsed.automatic.length) return { decision: { status: 'ignored', reason: 'automatic', accountId, kind: 'automatic', continuesItemId: null } }
 
+  const answers = parsed.inReplyTo.length ? parsed.inReplyTo : parsed.references
+  const startsNothing = (told: (inboundId: InboundId) => string): { decision: Decision; effect: Effect } => ({
+    decision: { status: 'ignored', reason: 'answers_notice', accountId, kind: 'reply', continuesItemId: null },
+    effect: (t, inboundId) => platform.outbox.add(t, TELL_TOPIC, `answers_notice:${told(inboundId)}`, { accountId, inboundId, what: 'answers_notice' } satisfies Tell),
+  })
+  const ownNotice = async () => (await tx.query<{ id: string }>(
+    "select email_message_id as id from channels_outbound where account_id = $1 and channel = 'email' and work_item_id is null and email_message_id = any($2) order by created_at desc limit 1",
+    [accountId, answers],
+  )).rows[0]?.id
+  if (to.kind === 'notice') {
+    const known = await ownNotice()
+    const answered = answers.at(-1)
+    return startsNothing(inboundId => known ?? `${accountId}:${answered ? sha256(answered) : inboundId}`)
+  }
+
   let continuesItemId: string | null = null
   if (to.kind === 'reply') {
     const token = await tx.query<{ work_item_id: string }>('select work_item_id from channels_reply_tokens where token = $1 and account_id = $2', [to.token, accountId])
@@ -106,6 +123,8 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
       [accountId, threadIds],
     )
     continuesItemId = sent.rows[0]?.work_item_id ?? null
+    const notice = continuesItemId === null ? await ownNotice() : undefined
+    if (notice) return startsNothing(() => notice)
   }
   const text = parsed.text.trim()
   const content = Boolean(text) || parsed.attachmentCount > 0 || (continuesItemId === null && Boolean(parsed.subject.trim()))
@@ -121,8 +140,9 @@ export async function receiveEmail(platform: Platform, conversation: BotHandle, 
   let parsed: ParsedEmail | null = null
   if (!tooLarge) {
     try {
-      parsed = await parseEmail(body, fields)
-    } catch {
+      parsed = await readMail(body, fields)
+    } catch (error) {
+      if (error instanceof HttpError) throw error
       parsed = null
     }
   }
@@ -135,7 +155,7 @@ export async function receiveEmail(platform: Platform, conversation: BotHandle, 
     if (!result.stored) return result
     await lockRawFile(tx, rawFileKey)
     await platform.files.put(rawFileKey, body)
-    if (effect) await effect(tx)
+    if (effect) await effect(tx, result.id)
     return result
   })
 }

@@ -8,7 +8,7 @@ import { HOME_VIEWS } from '../../shell/sidebarItems.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
-import { Page, TextField, setIn, initialsOf } from './kit.tsx'
+import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
 import { Sessions } from './sessions.tsx'
 
 function useMe() {
@@ -93,6 +93,7 @@ export function Notifications() {
           {T('agentInput', 'Agent needs input', 'An agent stopped to ask you a question.')}
           {available('localSettings') && T('connectionLost', 'Connection lost', 'A paused draft needs you to sign in again.')}
           {available('localSettings') && T('emailSent', 'Email sent', 'When Gmail accepts an approved message.')}
+          {available('conversation') && <SettingsRow label="Notices from Legan" description="Choose what Legan writes to you about, when and where." to="/bot?open=settings"><Val>Bot settings</Val><Go /></SettingsRow>}
         </SettingsCard>
       </SettingsSection>
       {available('localSettings') && <>

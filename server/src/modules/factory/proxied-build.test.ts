@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
-import type { AgentAccount, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentAccount, CheckTry, WorkSpec } from '../../../../shared/index.ts'
 import { type AccountId, type MachineId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
@@ -27,7 +27,7 @@ const CLAUDE = `const fs = require('node:fs')
 const path = require('node:path')
 if (process.argv.includes('--version')) { console.log('2.1.400 (Claude Code)'); process.exit(0) }
 const who = path.join(__dirname, 'signed-in.json')
-if (process.argv[2] === 'auth') { const status = fs.readFileSync(who, 'utf8'); console.log(status); process.exit(JSON.parse(status).loggedIn ? 0 : 1) }
+if (process.argv.includes('auth')) { const status = fs.readFileSync(who, 'utf8'); console.log(status); process.exit(JSON.parse(status).loggedIn ? 0 : 1) }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync(path.join(__dirname, 'pid'), String(process.pid))
@@ -186,7 +186,7 @@ async function setup(t: TestContext) {
     return Number(await until(() => existsSync(join(tools, 'pid')) && readFileSync(join(tools, 'pid'), 'utf8'), 'the agent to start', () => output))
   }
   const agentGone = (pid: number) => until(() => !alive(pid), 'the agent to end', () => output)
-  return { app, owner, computers, runner, laptop, mac, macRunner, folder, id, get, build, ended, agentStarted, agentGone, signedIn, person, connect, account: found.id, output: () => output }
+  return { app, platform, owner, records, computers, runner, laptop, mac, macRunner, folder, id, get, build, ended, agentStarted, agentGone, signedIn, person, connect, account: found.id, output: () => output }
 }
 
 const POSIX = { skip: process.platform === 'win32', timeout: 150_000 }
@@ -253,4 +253,19 @@ test('a proxy that is off, or a computer that vanishes, fails with its own reaso
   assert.match(await s.mac.cli('proxy', 'off'), /The proxy is off/)
   await until(async () => !(await s.get('mac'))?.proxy, 'the proxy to be gone', s.output)
   await assert.rejects(s.build('Fix the sum.'), { code: 'cannot_start', message: /Run \S*legan proxy on there/ })
+})
+
+test('a computer without Claude Code tries the checks of its repository on the newest commit, and the result is kept', POSIX, async t => {
+  const s = await setup(t)
+  const pressed = await s.app.request('/api/factory/checks', { method: 'POST', headers: { ...s.owner.headers, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 't1', machine: s.id('laptop'), repository: KEY }) })
+  assert.equal(pressed.status, 200, await pressed.clone().text())
+  const { tried } = await pressed.json() as { tried: CheckTry }
+  const kept = await until(async () => {
+    await s.platform.outbox.drain()
+    const found = await s.records.get(s.owner.accountId, 'checkTries', tried.id)
+    return found?.data?.state !== 'running' && found?.data
+  }, 'the result', s.output)
+  assert.deepEqual([kept.state, kept.error, kept.install], ['done', null, null], s.output())
+  assert.equal(kept.commit, execFileSync('git', ['rev-parse', 'main'], { cwd: s.folder, encoding: 'utf8' }).trim())
+  assert.deepEqual(kept.checks.map(({ command, status, exitCode }) => [command, status, exitCode]), [['grep "a + b" src/sum.js', 'failed', 1]])
 })

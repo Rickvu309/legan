@@ -47,6 +47,33 @@ export const Ordinary: Story = { ...story(() => showReview({ attempts: [attempt(
 
 export const Worst: Story = { ...story(worst), name: 'Worst case' }
 
+const LINES = [
+  'Clients now get one email three days before an invoice is due.',
+  '',
+  'What changed:',
+  '- The job runs every hour and claims each reminder in a new table.',
+  '- Paid and void\u200B invoices are skipped.',
+  '\t- An invoice paid on the same day is skipped, too.',
+  '- Hai bài kiểm tra mới cho hóa đơn đã thanh toán.',
+  'Lint still fails on a line that this work order didn’t touch.',
+].join('\r\n')
+
+export const SummaryOfSeveralLines: Story = {
+  ...story(() => showReview({ attempts: [attempt(1, { summary: LINES })] })),
+  name: 'A summary keeps its lines and still shows a hidden character',
+  play: async ({ canvasElement }) => {
+    const said = within(await within(canvasElement).findByRole('region', { name: 'What it did' }))
+    const text = said.getByText(/^Clients now get one email/)
+    await expect(text.textContent).not.toMatch(/\\x0A|\\r/)
+    await expect(text.textContent!.split('\n')).toHaveLength(7)
+    await expect(said.getByText('\\u200B')).toBeVisible()
+    await userEvent.click(said.getByRole('button', { name: 'Show all' }))
+    await waitFor(() => expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight + 1))
+  },
+}
+
+export const SummaryOfSeveralLinesDark: Story = { ...SummaryOfSeveralLines, name: 'A summary of several lines, dark', globals: { theme: 'dark' } }
+
 export const Second: Story = { ...story(second), name: 'Second attempt' }
 
 export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'No result came back' }

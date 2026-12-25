@@ -9,16 +9,21 @@ export const SAY_TOPIC = 'channels.telegram.say'
 
 const SAY = {
   linked: 'Linked. Send a message here and Legan makes it a new task. While Legan works on a task or waits for your answer, your next messages add to it. To add to an earlier task, reply to a Legan message about it. To start a new task at any time, begin with /new.',
-  unlinked: 'This bot is not linked to Legan yet. If it is yours, open Settings in Legan and press the Start link there.',
+  unlinked: 'This bot is not linked to Legan yet. If it is yours, open Bot settings in Legan, choose Telegram and press the Start link there.',
   private: 'This bot is private. It only works for the person who connected it to Legan.',
   armed: 'Send your request in the next message and Legan starts a new task.',
 }
 
-export type Say = { accountId: AccountId; botId: number; chatId: number; what: keyof typeof SAY | Unsupported; replyTo?: number | null }
+export type Say = { accountId: AccountId; botId: number; chatId: number; what: keyof typeof SAY | Unsupported; conversation?: true; replyTo?: number | null }
 
 const MAX_SAY_ATTEMPTS = 5
 
-const textOf = (what: Say['what']): string => (what in SAY ? SAY[what as keyof typeof SAY] : cannotUse(what as Unsupported))
+const LINKED_TO_CONVERSATION = 'Linked. This chat is your conversation with Legan, the same one as in the app. Ask a question or send a request. To add to an issue, reply to a Legan message about it. To always start a new issue, begin with /new and your request.'
+
+const textOf = ({ what, conversation }: Say): string => {
+  if (what === 'linked' && conversation) return LINKED_TO_CONVERSATION
+  return what in SAY ? SAY[what as keyof typeof SAY] : cannotUse(what as Unsupported)
+}
 
 export function answerInChat(platform: Platform, bots: Bots, conversation: BotHandle): void {
   platform.outbox.on<Say>(SAY_TOPIC, async message => {
@@ -27,10 +32,11 @@ export function answerInChat(platform: Platform, bots: Bots, conversation: BotHa
     if (!bot || bot.botId !== botId) return
     const key = `channels:say:${message.key}`
     const linked = bot.chatId === chatId
+    const text = textOf(message.payload)
     const repliesTo = replyTo ? [telegramRef(botId, chatId, replyTo)] : []
-    if (linked) await conversation.record(platform.db, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: textOf(what), content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() })
+    if (linked) await conversation.record(platform.db, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() })
     try {
-      const messageId = await bot.api.sendMessage(chatId, textOf(what), replyTo ?? null)
+      const messageId = await bot.api.sendMessage(chatId, text, replyTo ?? null)
       if (linked) await conversation.sent(platform.db, accountId, key, telegramRef(botId, chatId, messageId))
     } catch (error) {
       const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429

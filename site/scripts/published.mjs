@@ -1,8 +1,8 @@
-export const PUBLISHED = { home: false, legal: true, hub: true }
+export const PUBLISHED = { home: false, legal: true, hub: true, notices: true, conversation: false, mailNotices: true, sources: false, dailyNote: true, mailTryAgain: true, telegramButtons: true }
 
 export const EVERYTHING = Object.fromEntries(Object.keys(PUBLISHED).map(name => [name, true]))
 
-const HELD_PART = /<(section|span) data-when="(\w+)"([^>]*)>([\s\S]*?)<\/\1>/g
+const HELD_PART = /<(section|span|p) data-when="(\w+)"([^>]*)>([\s\S]*?)<\/\1>/g
 const GAP = /\[[A-Z][A-Z0-9 -]*: [^\]]*\]/g
 
 export const markGaps = html => html.replace(GAP, '<mark>$&</mark>')
@@ -18,7 +18,7 @@ export function pagesFor(pages, published, { draft = false } = {}) {
   }
   const openParts = html => {
     const kept = html.replace(HELD_PART, (_, tag, name, rest, inside) => (open(name) ? `<${tag}${rest}>${inside}</${tag}>` : ''))
-    if (kept.includes('data-when')) throw new Error('Only a section or a span can wait with data-when="name", written first')
+    if (kept.includes('data-when')) throw new Error('Only a section, a paragraph or a span can wait with data-when="name", written first')
     return kept
   }
   const shown = pages

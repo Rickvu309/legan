@@ -25,6 +25,8 @@ Most problems show up in **Settings**, **Router** or on the issue itself, in Leg
 2. Check that the computer is online. In a hotel or an office, open a browser on it and sign in to the network if it asks. The runner then reconnects by itself and continues its work.
 3. If it still shows **Offline**, start the runner again on that computer with `~/.legan/bin/legan restart` on macOS and Linux, or `%USERPROFILE%\.legan\bin\legan.cmd restart` on Windows.
 4. If that does not help, copy a fresh command from **Settings**, **Router**, **Add computer** and run it again. This keeps your task folders.
+
+If a Linux computer goes offline each time you log out of it, run `sudo loginctl enable-linger "$USER"` on it. See [A rented machine](/your-computer/rented-machine#if-it-goes-offline-when-you-log-out).
 </Accordion>
 
 <Accordion title="The runner says this computer was disconnected">
@@ -35,7 +37,7 @@ Someone removed the computer in **Router**, so the runner stopped and does not s
 The terminal says which step stopped. Run the same command again first. Common messages:
 
 - **missing its connection code**: copy the whole command from the app, not part of it.
-- **without sudo** or **not opened as administrator**: open a normal terminal or PowerShell window and run it as yourself.
+- **without sudo** or **not opened as administrator**: open a normal terminal or PowerShell window and run it as yourself. If you only have root, [make a normal user first](/your-computer/rented-machine#set-it-up).
 - **This command has expired or was used already**: each command works once, for 10 minutes. Copy a fresh one from **Add computer**.
 
 If it stops at the same step again, send the message to Legan support.
@@ -75,7 +77,8 @@ Common causes:
 - **is not installed on this computer**: install the agent, or switch the **Default agent**.
 - **Another run is still working in this session's folder**: wait for it to finish, then run again.
 - **Couldn't get the input files** or **Couldn't send the result files**: the files kept failing on their way, although the computer could reach Legan. Check whether something on its network blocks files, then run again.
-- An error from Claude Code or Codex itself, such as a usage limit on your plan: fix it in the agent, then run again.
+- **Stopped at your plan's limit**: the work says when the limit resets. Select **Try again** after that, or select **Send to another account** and pick one of your other accounts. Legan never moves the work by itself.
+- Another error from Claude Code or Codex itself: fix it in the agent, then run again.
 </Accordion>
 
 <Accordion title="The result was not applied">
@@ -85,7 +88,7 @@ If the document was deleted while Legan worked, Legan attaches its file to the i
 </Accordion>
 
 <Accordion title="An email or Telegram message did not become work">
-For email, open **Settings**, **Integrations**, **Email** and look under **Held mail**. It lists mail Legan held back in the last 7 days, and why. Select **Allow this sender** for someone you know. See [Email](/channels/email#mail-that-does-not-become-work).
+For email, open **Bot**, **Bot settings**, **Email** and look under **Held mail**. It lists mail Legan held back in the last 7 days, and why. Select **Allow this sender** for someone you know. See [Email](/channels/email#mail-that-does-not-become-work).
 
 For Telegram, check that the **Telegram** page shows **Connected**. If it waits for **Start**, select **Start in Telegram** and press **Start** in the chat. See [Telegram](/channels/telegram).
 </Accordion>

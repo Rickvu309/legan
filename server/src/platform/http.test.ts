@@ -63,6 +63,13 @@ test('every error answers with the envelope and a request id', async t => {
   assert.match(String(logged['requestId']), /^req_/)
 })
 
+test('an address with a character that no id has names nothing', async t => {
+  const { app } = await setup(t)
+  const res = await app.request('/api/notes/large%00')
+  assert.deepEqual([res.status, ((await res.json()) as { error: { code: string } }).error.code], [404, 'not_found'])
+  assert.equal((await app.request('/api/notes/large?from=%00')).status, 200)
+})
+
 test('a request id is returned on success too and matches the log line', async t => {
   const { app, platform } = await setup(t)
   const response = await app.request('/api/notes', json({ title: 'Plan' }))

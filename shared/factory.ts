@@ -34,11 +34,16 @@ export type Requirement = FactoryRecord & TreePlace<RequirementSection> & {
   revisionMark: string | null
 }
 
+export type FileMark = 'there' | 'new' | 'not_found'
+
+export type FilesRead = { repository: string; commit: string; files: { path: string; mark: FileMark }[] }
+
 export type Blueprint = FactoryRecord & TreePlace<BlueprintSection> & {
   requirements: string[]
   revision: number | null
   revisionMark: string | null
   approved: ApprovedRevision | null
+  read?: FilesRead
 }
 
 export type SpecRevision = {
@@ -101,6 +106,10 @@ type Planning = {
   order?: number
 }
 
+export type OrderSource = { attempt: string; finding: number }
+
+export type KnownCases = { cases: string[]; how: 'included' | 'read' }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -114,6 +123,8 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestAttempt: string | null
   acceptedAttempt: string | null
   latestDelivery: string | null
+  from?: OrderSource | null
+  tests?: KnownCases
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -128,11 +139,23 @@ export type WorkCheck = {
   reason?: string
   before?: 'failed' | 'passed' | 'not_run'
   beforeNote?: string
+  online?: true
+  waits?: true
 }
 
 export type TouchedFile = { path: string; how: 'added' | 'changed' | 'deleted' | 'switched_off' | 'decides' }
 
 export type WithoutChange = { result: 'fail' | 'pass' | 'none' | 'not_run'; log: string | null; note?: string }
+
+export type SaidPlace = { path: string; found: boolean; words?: string }
+
+export type SaidCriterion = { id: string; claim: 'done' | 'not_done' | 'not_sure'; places: SaidPlace[] }
+
+export type SaidDecision = { chose: string; instead: string; why: string; path: SaidPlace | null }
+
+export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; differs: string[]; notRun: string[]; missing: string[]; alsoFound: string[] }
+
+export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
 
 export type ChangedFile = {
   path: string
@@ -156,6 +179,18 @@ export type WorkEvidence = {
   touched?: TouchedFile[]
   without?: WithoutChange
   packages?: { changed: string[] }
+  again?: { at: string; install: WorkCheck | null }
+}
+
+export type ShownChecks = { checks: { command: string; online: boolean }[]; install: string | null }
+
+export type CheckPress = {
+  run: string
+  at: string
+  state: 'running' | 'done' | 'failed'
+  install: boolean
+  reason: WorkFailure | string | null
+  error: string | null
 }
 
 export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
@@ -191,6 +226,17 @@ export type WorkSpec =
     body: string
     pullRequest: number | null
   }
+  | {
+    action: 'checks'
+    order: string | null
+    key: string | null
+    attempt: number | null
+    repository: string
+    commit: string | null
+    install: boolean
+    online: boolean
+    shown?: ShownChecks
+  }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
@@ -202,6 +248,9 @@ export type WorkFailure =
   | 'grant_refused'
   | 'account_expired'
   | 'not_your_source'
+  | 'source_missing'
+  | 'source_refused'
+  | 'source_managed'
   | 'account_signed_out'
   | 'account_changed'
   | 'account_disconnected'
@@ -217,7 +266,7 @@ export type WorkFailure =
   | 'runner_outdated'
   | 'agent_missing'
   | 'agent_outdated'
-  | 'agent_settings'
+  | 'agent_signed_out'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'
@@ -231,6 +280,7 @@ export type WorkFailure =
   | 'sandbox_unavailable'
   | 'no_changes'
   | 'patch_refused'
+  | 'change_holds_key'
   | 'push_refused'
   | 'gh_missing'
   | 'gh_signed_out'
@@ -238,6 +288,7 @@ export type WorkFailure =
   | 'pull_request_closed'
   | 'branch_moved'
   | 'commit_missing'
+  | 'checks_changed'
   | 'not_github'
   | 'github_unreachable'
 
@@ -262,11 +313,13 @@ export type WorkAttempt = {
   answers?: WorkAnswer[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
+  said?: WorkSaid
   summary: string | null
   error: string | null
   reason: WorkFailure | string | null
   limit?: PlanLimit | null
   review: string | null
+  press?: CheckPress
   startedAt: string
   endedAt: string | null
 }
@@ -351,6 +404,22 @@ export type WorkDelivery = {
   endedAt: string | null
 }
 
+export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }
+
+export type CheckTry = {
+  id: string
+  machine: string
+  repository: string
+  run: string
+  state: 'running' | 'done' | 'failed'
+  reason: WorkFailure | string | null
+  error: string | null
+  commit: string | null
+  at: string
+  install: WorkCheck | null
+  checks: WorkCheck[]
+}
+
 export type MachineRepository = {
   key: string
   name: string
@@ -358,11 +427,39 @@ export type MachineRepository = {
   host: 'github' | 'other'
   install?: string
   tests?: string[]
+  env?: string[]
   checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }
 
 export type MachineProxy = { address: string; name: string | null }
+
+export type NetworkFacts = {
+  tailscale: 'running' | 'missing' | 'stopped' | 'signed_out' | 'needs_approval' | 'unreadable'
+  keyExpiresAt: string | null
+  blocksIncoming: boolean | null
+  mark: string | null
+  sharing: boolean
+  addresses?: AddressPlace[]
+}
+
+export type AddressPlace = { id: string; rev: number; on: 'this' | 'device' | 'none' | 'unknown' | 'network'; open: boolean | null }
+
+export type AddressCheck = { state: 'checking' | 'answers' | 'fails' | 'late'; text: string; at: string | null }
+
+export type AddressState = { source: string; text: string | null; warning: string | null; mayCheck: boolean; check: AddressCheck | null }
+
+export type AddressStates = { addresses: AddressState[] }
+
+export type OtherReason =
+  | 'not_open' | 'windows' | 'offline' | 'paused' | 'runner_outdated' | 'not_reported'
+  | 'tailscale_missing' | 'tailscale_stopped' | 'tailscale_key_expired' | 'tailscale_signed_out' | 'tailscale_needs_approval' | 'tailscale_unreadable'
+  | 'blocks_incoming' | 'sharing_off' | 'no_address' | 'no_account' | 'two_networks'
+  | 'hub_off' | 'hub_removed' | 'hub_refused' | 'hub_waiting' | 'hub_no_account'
+
+export type OtherComputer = { id: string; name: string; seenAt: string | null; reason: OtherReason | null; on: 'this' | 'other' | 'both' | null; text: string; warning: string | null }
+
+export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
 
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 
@@ -397,6 +494,10 @@ export type AgentAccount = {
   expiresAt: string | null
 }
 
+export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string }
+
+export type PlansLeft = { plans: { source: string; windows: PlanWindow[] }[] }
+
 export type FactoryRecordKind = SpecKind | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
 
 export type FactoryLink = { kind: FactoryRecordKind; id: string }
@@ -413,11 +514,19 @@ export type FactoryPhase = {
 
 export type TestStep = { id: string; action: string; expected: string }
 
+export type CriterionLink = { requirement: string; criterion: string }
+
+export type ProofKind = 'command' | 'picture' | 'person'
+
+export type CaseCheck = CriterionLink & { text: string }
+
 export type TestCase = FactoryRecord & {
   preconditions: string
   steps: TestStep[]
   requirement: string | null
   criterion: string | null
+  also?: CriterionLink | null
+  proof?: ProofKind
   labels: string[]
 }
 
@@ -425,7 +534,9 @@ export type TestStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'skipped
 
 export type TestFile = { fileId: string; name: string; size: number }
 
-export type TestedText = { title: string; preconditions: string; steps: TestStep[] }
+export type TestedText = { title: string; preconditions: string; steps: TestStep[]; criterion?: string | null; also?: string | null }
+
+export type AgentCheck = { run: string; command: string; expected: string; exitCode: number | null; log: string | null; durationMs: number | null }
 
 export type TestResult = {
   id: string
@@ -439,6 +550,9 @@ export type TestResult = {
   tested: TestedText
   workOrder?: string | null
   after?: string[]
+  undoes?: string
+  agent?: AgentCheck
+  confirms?: string
   recordedAt: string
   at?: string
   by?: string
@@ -447,6 +561,7 @@ export type TestResult = {
 export type TestRun = FactoryRecord & {
   cases: string[]
   attempt: string | null
+  workOrder?: string | null
   completedAt: string | null
   completedBy?: string | null
 }
@@ -493,7 +608,7 @@ export type FactoryComment = {
   createdAt: string
 }
 
-export type FactoryKind = 'requirement' | 'blueprint' | 'workOrder'
+export type FactoryKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase'
 
 export type SuggestionState = 'open' | 'accepted' | 'rejected' | 'withdrawn'
 
@@ -514,6 +629,10 @@ export type SuggestedRecord = {
   blueprintRevision?: number
   outOfScope?: string
   blockedBy?: string[]
+  checks?: CaseCheck[]
+  proof?: ProofKind
+  preconditions?: string
+  steps?: TestStep[]
 }
 
 export type DecideAsk = { suggestion: string; changes?: string[]; seen?: string }
@@ -538,6 +657,8 @@ export type FactorySuggestion = {
   state: SuggestionState
   changes: SuggestedChange[]
   record: SuggestedRecord | null
+  tests?: KnownCases
+  read?: FilesRead
   made: string | null
   at: string
   updatedAt: string

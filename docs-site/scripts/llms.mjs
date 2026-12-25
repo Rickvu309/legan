@@ -160,13 +160,13 @@ export function llmsText(tree, origin) {
   return lines.join('\n').trimEnd() + '\n'
 }
 
-export async function writeLlms({ dist, tree, contentDir, origin }) {
+export async function writeLlms({ dist, tree, contentDir, origin, open }) {
   const convert = await loadConverter()
   const order = sections(tree).flatMap(({ groups }) => groups.flatMap(group => group.pages))
   const documents = new Map()
   for (const page of order) {
     const source = readFileSync(join(contentDir, page.file), 'utf8')
-    const markdown = pageMarkdown(page, convert(source, { origin }))
+    const markdown = pageMarkdown(page, convert(source, { origin, open }))
     documents.set(page.url, markdown)
     const file = join(dist, markdownPath(page.url))
     mkdirSync(dirname(file), { recursive: true })

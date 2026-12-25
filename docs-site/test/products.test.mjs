@@ -51,7 +51,13 @@ for (const [when, note] of [['is there', 'Open to a few people for now.'], ['is 
 test('the pages say what a reader must know before they rely on it', () => {
   const said = [
     ['software-factory/use-an-account-on-another-computer', "Tailscale's free plan is for non-commercial use."],
-    ['resources/new-address', "In Safari, logging out of one app doesn't clear text you left at the other app's address."],
+    ['resources/new-address', "If the other app doesn't answer, if you log out on the page to choose a product, or if you use another browser, that browser can keep them until you clear its data."],
+    ['software-factory/work-with-the-agent', 'choose the repository for **Read in chats**.'],
+    ['software-factory/work-with-the-agent', 'The line under the answer names the repository and the commit it could read.'],
+    ['software-factory/review-and-accept', "Everything under **Says the agent** is the agent's own words, and Legan hasn't checked them. They prove nothing by themselves, never count as passed, and never fill in your mark."],
+    ['software-factory/review-and-accept', 'The agent changed these files but named them nowhere. Look at them first'],
+    ['software-factory/review-and-accept', "A passed check doesn't judge a criterion for you"],
+    ...['software-factory/index', 'software-factory/use-an-account-on-another-computer'].map(name => [name, 'Building is by invitation for now.']),
     ...['index', 'software-factory/index', 'your-computer/install', 'your-computer/claude-code-and-codex', 'channels/email', 'channels/telegram'].map(name => [name, 'Drafting in the Factory and the newest decks need Claude Code.']),
   ]
   assert.deepEqual(said.filter(([name, sentence]) => !page(name).includes(sentence)), [])
@@ -76,4 +82,9 @@ test('the page on how the products fit is built from the steps in the product li
   const hub = products.flatMap(product => product.parts ?? []).find(part => part.key === 'hub')
   assert.match(markdown, new RegExp(`^\\| ${hub.name} +\\| ${hub.stage} +\\|`, 'm'))
   for (const { name, stage, note } of [...products, hub]) assert.ok(mdxToMarkdown(page('how-it-works/stages')).includes(`- ${name}: ${stage}${note ? ` ${note}` : ''}\n`), name)
+})
+
+test('the pages keep the words for each thing a computer tells Legan', () => {
+  const told = JSON.parse(readFileSync(join(import.meta.dirname, '../../server/src/modules/machines/told.json'), 'utf8'))
+  assert.deepEqual(Object.values(told).flatMap(({ page: name, says }) => Object.values(says).filter(words => !page(name).includes(words)).map(words => [name, words])), [])
 })

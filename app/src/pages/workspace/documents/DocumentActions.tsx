@@ -11,7 +11,7 @@ import { firstRevision, timeNow, todayShort } from './documentDates.ts'
 import { deleteDocument } from './Doc.tsx'
 import { canShowHistory } from './DocumentSurface.tsx'
 import { openShareDialog } from './DocShare.tsx'
-import { duplicateDeck, isDeck } from './deckModel.ts'
+import { duplicateDeck, isDeck, issuesBehind } from './deckModel.ts'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.tsx'
 import { canEditDocument, canLinkFromHome, documentLocationChange, documentTeam } from './documentState.ts'
 import { available } from '../../../lib/available.ts'
@@ -94,7 +94,7 @@ export function duplicateDocument(id: string): ReturnType<typeof toast> | void {
     duplicateDeck(doc, { id: nid, title, place: { visibility: 'Restricted', draft: true, team: undefined, project: undefined, access: undefined, ...touch() } })
     return toast('Deck duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
   }
-  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, ...(doc.outside && { outside: true }), body: cloneBlocks(doc.body || []), ...firstRevision(me, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
+  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, ...(doc.outside && { outside: true }), ...issuesBehind(doc), body: cloneBlocks(doc.body || []), ...firstRevision(me, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
   toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
 }
 

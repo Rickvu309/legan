@@ -28,7 +28,7 @@ const busyProject = () => {
   const orders = workOrders.filter(one => ['WO-9', 'WO-13'].includes(one.key))
   const ids = orders.map(one => one.id)
   update({
-    workOrders: orders, workAttempts: workAttempts.filter(one => ids.includes(one.order)), agentRuns: agentRuns.filter(one => ids.includes(one.work!.order)),
+    workOrders: orders, workAttempts: workAttempts.filter(one => ids.includes(one.order)), agentRuns: agentRuns.filter(one => ids.includes(one.work!.order!)),
     agentSessions: [chat('done', 'Which requirements have no blueprint?', 'done', {}), chat('asks', LONG, 'waiting_input', { type: 'elicitation', body: 'Count from the due date or from the first reminder?' })],
   })
 }

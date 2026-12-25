@@ -5,11 +5,14 @@ import { homedir, hostname, tmpdir, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { ownEnv } from './git.mjs'
-import { endTree, launch, resolveCommand } from './launch.mjs'
-import { leganHere } from './command.mjs'
-import { installOf, secretFiles, secretNames } from './reach.mjs'
+import { codexPrints } from './codex-app.mjs'
+import { drained, keep, resolveCommand } from './launch.mjs'
+import { CODEX_SYSTEM, closedNames, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
+import { NAMES_OF_A_SOURCE } from './source.mjs'
+import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
+import { hiding, redact } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { newer } from './update.mjs'
 
@@ -45,20 +48,22 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
 }
 
 const CODEX_PROFILE = 'legan_document'
-const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', ...CODEX_CLOSED]
+const CODEX_NO_SKILLS = ['skills.include_instructions=false']
 const CODEX_NO_WEB = ['web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']
 
 const settings = list => list.flatMap(setting => ['-c', setting])
 
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null }) {
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   return [
     'exec', ...(sessionId ? ['resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
     ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
-    ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
+    ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(source?.codex() ?? [])]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
 
@@ -123,20 +128,13 @@ function grantedPath(written) {
 }
 
 export function personalGrants(settings = personalSettings()) {
-  const permissions = settings.permissions ?? {}
-  const sandbox = settings.sandbox ?? {}
-  const added = list(permissions.additionalDirectories)
-  const written = [
-    ...list(sandbox.filesystem?.allowWrite), ...added,
-    ...list(permissions.allow).map(rule => /^(?:Edit|Write|MultiEdit|NotebookEdit)\((.+)\)$/.exec(rule)?.[1]).filter(Boolean),
-  ]
-  const paths = [...new Set(written.map(grantedPath).filter(Boolean))]
+  const added = list(settings.permissions?.additionalDirectories)
   const work = resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
   const around = from => from.find(path => path === '/' || work === path || work.startsWith(`${path}/`)) ?? null
   const folders = [...new Set(added.map(grantedPath).filter(Boolean))]
   const loose = process.platform === 'win32' ? added[0] : added.find(folder => !grantedPath(folder))
   const unheld = loose === undefined ? around(folders) : loose || '""'
-  return { paths, commands: list(sandbox.excludedCommands), added: folders, unheld, tooWide: unheld ?? around(paths) ?? list(sandbox.network?.allowUnixSockets).find(Boolean) ?? null }
+  return { added: folders, unheld }
 }
 
 function inFolder(granted, alsoDeny = []) {
@@ -156,29 +154,32 @@ export function runProblem({ agent, version, cwd, grants, chat = false }) {
   return folder ? `Your own ${name} settings on this computer add the folder ${folder}, and Legan can't keep its work out of it. Remove it from ~/.claude/settings.json and start the work again.` : null
 }
 
+export const WITHOUT_OWN_SETTINGS = ['--setting-sources', '']
+
 export function buildProblem({ agent, version, commands }) {
   const refused = (error, reason = 'sandbox_unavailable') => ({ error, reason })
   const { name } = AGENTS[agent]
   if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS.')
   if (agent === 'codex') return commands ? null : refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
   if (!version || newer(OLDEST_BUILDER, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${OLDEST_BUILDER} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
-  return personalGrants().tooWide ? refused(`Your own ${name} settings on this computer give it access outside the build folder. Run ${leganHere()} status there to see which one, then remove it.`) : null
+  return null
 }
 
-function claudeSettings(commands, reads, alsoDeny) {
-  const grants = personalGrants()
+const NO_SITES = ['WebFetch(domain:*)']
+
+function claudeSettings(commands, reads, alsoDeny, names, source) {
   return {
     disableAllHooks: true,
-    permissions: inFolder(grants.paths, [...grants.commands.map(command => `Bash(${command})`), ...alsoDeny]),
+    permissions: inFolder([], [...NO_SITES, ...alsoDeny]),
     ...(commands && {
       sandbox: {
         enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
         enableWeakerNestedSandbox: false, enableWeakerNetworkIsolation: false, allowNestedUserNamespaces: false, allowAppleEvents: false,
-        filesystem: { disabled: false, allowRead: reads, denyWrite: grants.paths },
+        filesystem: { disabled: false, allowRead: reads },
         credentials: {
           preset: 'standard',
           files: secretFiles().map(path => ({ path, mode: 'deny' })),
-          envVars: secretNames().map(name => ({ name, mode: 'deny' })),
+          envVars: [...new Set([...closedNames(names, buildEnv('claude', process.env, source)), ...(source ? NAMES_OF_A_SOURCE : [])])].map(name => ({ name, mode: 'deny' })),
         },
         network: { strictAllowlist: true, allowAllUnixSockets: false },
       },
@@ -189,12 +190,12 @@ function claudeSettings(commands, reads, alsoDeny) {
 const toml = value => typeof value === 'string' ? JSON.stringify(value) : `{${Object.entries(value).map(([key, inner]) => `${JSON.stringify(key)}=${toml(inner)}`).join(',')}}`
 
 function codexProfile(name, reads, own) {
-  const system = ['/usr', '/opt', '/nix'].filter(path => existsSync(path))
+  const system = CODEX_SYSTEM.filter(path => existsSync(path))
   const files = { ':minimal': 'read', ...Object.fromEntries([...system, ...reads].map(path => [path, 'read'])), ...own }
   return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
 
-const PACKAGE_HOMES = {
+export const PACKAGE_HOMES = {
   GOPATH: 'go', CARGO_HOME: '.cargo', GRADLE_USER_HOME: '.gradle', NUGET_PACKAGES: '.nuget/packages', COMPOSER_HOME: '.composer', BUNDLE_USER_HOME: '.bundle', PUB_CACHE: '.pub-cache', MIX_HOME: '.mix', HEX_HOME: '.hex',
 }
 
@@ -202,73 +203,75 @@ export const packageEnv = home => home ? {
   XDG_CACHE_HOME: join(home, '.cache'), GOCACHE: join(home, '.cache/go-build'), ...Object.fromEntries(Object.entries(PACKAGE_HOMES).map(([name, folder]) => [name, join(home, folder)]).filter(([, folder]) => existsSync(folder))),
 } : {}
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], packages = null, source }) {
+export const codexBuild = ({ model, folder, profile, own }) => [
+  'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"']),
+  ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_SKILLS, ...CODEX_NO_WEB, ...own]), ...(model ? ['-m', model] : []), '-',
+]
+
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder }) {
+  const open = [...names, ...Object.keys(packageEnv(packages))]
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
-    return [
-      'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="core"', 'features.apps=false']),
-      ...settings([...Object.entries(packageEnv(packages)).map(([name, folder]) => `shell_environment_policy.set.${name}=${JSON.stringify(folder)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : [])]),
-      ...(model ? ['-m', model] : []), '-',
-    ]
+    return codexBuild({
+      model, folder, profile: codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }),
+      own: [
+        'shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open])])}`, ...(source?.codex() ?? []),
+        ...Object.entries(packageEnv(packages)).map(([name, home]) => `shell_environment_policy.set.${name}=${JSON.stringify(home)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : []),
+      ],
+    })
   }
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
-    '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', '--setting-sources', 'user',
-    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
+    '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', ...WITHOUT_OWN_SETTINGS,
+    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny, open, source), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
 }
 
-export const buildEnv = (agent, env = process.env, source = null) => ({ ...ownEnv(source ? source.env(env) : env), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
+export const buildEnv = (agent, env = process.env, source = null) => ({ ...namedEnv(ownEnv(source ? source.env(env) : env)), ...AGENTS[agent].envOf?.(), ...(agent === 'claude' && { CLAUDE_CODE_SAFE_MODE: '1' }) })
 
-export function localAgent({ commands, sandboxed, killGraceMs, source, onSpawn = () => {}, refusalIn = () => null }) {
-  return ({ agent, model, prompt, cwd, reads = [], packages = null, temp, signal, onLine, onStderr }) => new Promise((ok, no) => {
+export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, refusalIn = () => null }) {
+  return async ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, secrets = [], onLine, onStderr }) => {
     const { name, stopSignal } = AGENTS[agent]
+    const folder = await realpath(cwd)
     signal.throwIfAborted()
-    const launched = launch(commands[agent], buildArgs({ agent, model, commands: sandboxed, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source }), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) } })
-    if (!launched) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const { child, identity } = launched
-    const stop = () => endTree(child, killGraceMs, stopSignal)
+    const found = resolveCommand(commands[agent])
+    if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
+    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder })
+    const kept = keep({ file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
     let stderr = ''
-    signal.addEventListener('abort', stop, { once: true })
-    child.once('error', error => no(new Error(`Couldn't start ${name}: ${error.message}`)))
+    signal.addEventListener('abort', kept.stop, { once: true })
     let refused = null
-    createInterface({ input: child.stdout }).on('line', line => {
+    createInterface({ input: kept.child.stdout }).on('line', line => {
       if (refused) return
       refused = refusalIn(line)
-      if (refused) return stop()
-      if (source?.refuses(line)) stop()
+      if (refused) return kept.stop()
+      if (source?.refuses(line)) kept.stop()
       onLine(line)
     })
-    child.stderr.on('data', chunk => {
-      stderr = (stderr + chunk).slice(-2000)
+    kept.child.stderr.on('data', chunk => {
+      stderr = hiding(kept.child, secrets).tail(chunk, 2000)
       onStderr(String(chunk))
     })
-    child.stdin.on('error', () => {})
-    if (child.pid) {
-      source?.usedBy(child.pid)
-      onSpawn(child, identity)
-    }
-    child.stdin.end(prompt)
-    child.once('close', (code, killedBy) => {
-      signal.removeEventListener('abort', stop)
-      if (refused) return no(Object.assign(new Error(refused.error), { reason: refused.reason }))
-      ok({ code, signal: killedBy, stderr })
-    })
-  })
+    kept.child.stdin.end(prompt)
+    const { code, signal: killedBy, error, left } = await drained(kept)
+    signal.removeEventListener('abort', kept.stop)
+    if (refused) throw Object.assign(new Error(refused.error), { reason: refused.reason })
+    if (error) throw new Error(`Couldn't start ${name}: ${error}`)
+    return { code, signal: killedBy, stderr, left }
+  }
 }
 
 const SIGNED_OUT = /"loggedIn"\s*:\s*false|not logged in|not signed in/i
 
-const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
+export const MODEL = /^(?=.{1,100}$)[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]*)*$/i
 const MODEL_LIST_MS = 5000
 const MAX_MODELS = 50
 const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i
 
-export function invalidRun(run) {
+export function invalidRun(run, secrets) {
   if (!Object.hasOwn(AGENTS, run.agent)) return 'Legan runs work with Claude Code or Codex.'
-  if (run.model != null && !(typeof run.model === 'string' && MODEL.test(run.model))) return `"${String(run.model).slice(0, 40)}" is not a model name.`
+  if (run.model != null && !(typeof run.model === 'string' && MODEL.test(run.model))) return `"${redact(String(run.model), secrets).slice(0, 40)}" is not a model name.`
   if (run.resumeSessionId != null && !(typeof run.resumeSessionId === 'string' && SESSION_ID.test(run.resumeSessionId))) return 'The session to resume has an id that is not valid.'
   if (typeof run.prompt !== 'string' || !run.prompt.trim()) return 'The run has no request.'
   return null
@@ -291,26 +294,27 @@ export async function probeAgents(commands, scratch) {
     ])
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
-    const problem = signedOut ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
-    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().tooWide && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
+    const ownProvider = signedOut && id === 'codex' && await usesOwnProvider(commands[id], scratch)
+    const problem = signedOut && ownProvider === false ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
+    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(!sandbox.ok && { noSandbox: true }), ...(ownProvider !== false && { ownProvider }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().unheld && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
 }
 
 export async function withModels(commands, agents, scratch, { timeout = MODEL_LIST_MS, signal } = {}) {
   return Promise.all(agents.map(async ({ models: _old, ...agent }) => {
-    const models = await modelsOf(commands[agent.id], AGENTS[agent.id], scratch, timeout, signal)
+    const models = agent.ownProvider ? [] : await modelsOf(commands[agent.id], AGENTS[agent.id], scratch, timeout, signal)
     return { ...agent, ...(models.length && { models }) }
   }))
 }
 
 async function modelsOf(command, { modelList, signInCheck }, scratch, timeout, signal) {
   if (!modelList) return []
-  const [list, signIn] = await Promise.all([quiet(command, modelList, scratch, timeout, signal), quiet(command, signInCheck, scratch, timeout, signal)])
-  if (list.failed) return []
+  const [list, signIn] = await Promise.all([codexPrints(command, modelList, scratch, { answerMs: timeout, signal }), quiet(command, signInCheck, scratch, timeout, signal)])
+  if (list === null) return []
   const withKey = /api key/i.test(signIn.stdout + signIn.stderr)
   try {
-    const { models } = JSON.parse(list.stdout)
+    const { models } = JSON.parse(list)
     return models.filter(m => m?.visibility === 'list' && typeof m.slug === 'string' && MODEL.test(m.slug) && !(withKey && m.supported_in_api === false)).map(m => m.slug).slice(0, MAX_MODELS)
   } catch {
     return []

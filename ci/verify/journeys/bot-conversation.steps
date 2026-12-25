@@ -1,0 +1,53 @@
+sign-in bot
+go /workbench
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+note A person writes in Bot and reads the answer while it is still being written
+go /bot
+drawn
+see Hi, I’m Legan.
+click textbox Message Legan
+type {stand-in:until-told} When does the oat milk come?
+press Enter
+see When does the oat milk come?
+see This is the first half of the answer.
+see-no This is the second half.
+see Writing…
+shot half-an-answer
+agent-finish
+see This is the first half of the answer. This is the second half.
+see-no Writing…
+note A mail becomes a card, and the card follows the work without a reload
+email Order paper cups = {stand-in:until-told} Write a short list of the paper cups we need for April.
+in region Conversation: find link ~Order paper cups
+in region Conversation: find link ~, Working
+shot card-working
+agent-finish
+in region Conversation: find link ~, Finished
+in region Conversation: find-no link ~, Working
+wait run settled done
+shot card-finished
+note The same conversation is there after a reload, and on a second device
+reload
+drawn
+see-once When does the oat milk come?
+see-once This is the first half of the answer. This is the second half.
+in region Conversation: find link ~, Finished
+tab B in another browser
+open /login
+mail-later
+sign-in-here
+go /bot
+drawn
+see-once When does the oat milk come?
+see-once This is the first half of the answer. This is the second half.
+in region Conversation: find link ~, Finished
+reload
+drawn
+see-once When does the oat milk come?
+see-once This is the first half of the answer. This is the second half.
+in region Conversation: find link ~, Finished
+shot second-device

@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -6,6 +7,7 @@ import { claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem
 import { createEnding } from '../limits.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
+import { codexTokens } from '../tokens.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
 
 const STREAMS = ['textDelta', 'writeDelta']
@@ -20,11 +22,34 @@ test('every recorded fixture replays to the same events as the original parsers'
   }
   assert.deepEqual(golden['write-and-read.jsonl'].map(e => e.type), ['started', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
   assert.equal(golden['write-and-read.jsonl'][1].label, 'Wrote note.md')
-  assert.deepEqual(golden['codex-answer.jsonl'].at(-1).tokens, { input: 57398, output: 334 })
+  assert.deepEqual(golden['codex-answer.jsonl'].at(-1).tokens, { total: { '': { fresh: 5269, cached: 52129, written: 0, output: 334 } } })
   assert.equal(golden['codex-write-blocked.jsonl'].at(-1).reason, 'sandbox')
   assert.deepEqual(golden['codex-reasoning.jsonl'].map(e => e.type), ['started', 'text', 'text', 'text', 'done'])
   assert.match(golden['codex-reasoning.jsonl'][1].text, /Counting text manually/)
   assert.deepEqual(golden['codex-document.jsonl'].map(e => e.type), ['started', 'text', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
+})
+
+test('a turn reports the running total of its conversation for each model, also when it was stopped', () => {
+  const of = (name, model) => golden[name].flatMap(({ tokens }) => (tokens ? [Object.values(tokens.total[model])] : []))
+  assert.deepEqual(of('continued.jsonl', 'claude-haiku-5-5'), [[2, 0, 2604, 4], [6, 2603, 2622, 9], [10, 5224, 2641, 20], [14, 7864, 2670, 822], [18, 10533, 3698, 826]])
+  assert.deepEqual(golden['continued.jsonl'].map(({ type, tokens }) => [type, tokens.turn && Object.values(tokens.turn)]), [['done', [2, 0, 2604, 4]], ['done', [4, 2603, 18, 5]], ['done', [4, 2621, 19, 11]], ['failed', undefined], ['done', [4, 2669, 1028, 4]]])
+  assert.deepEqual(of('codex-continued.jsonl', ''), [[900, 100, 0, 10], [2700, 300, 0, 30], [9000, 1000, 0, 100], [13500, 1500, 0, 150]])
+  assert.deepEqual([...of('codex-answer.jsonl', ''), ...of('codex-resume.jsonl', '')], [[5269, 52129, 0, 334], [5425, 66858, 0, 374]])
+})
+
+test('Codex counts what it reads from and writes to a cache inside its input, and names the model that was asked for', () => {
+  const tokens = usage => codexTokens(usage, 'gpt-6-luna').tokens.total
+  assert.deepEqual(tokens({ input_tokens: 1000, cached_input_tokens: 100, cache_write_input_tokens: 50, output_tokens: 10 }), { 'gpt-6-luna': { fresh: 850, cached: 100, written: 50, output: 10 } })
+  assert.deepEqual(tokens({ input_tokens: 1000, cached_input_tokens: 700, cache_write_input_tokens: 900, output_tokens: 10 }), { 'gpt-6-luna': { fresh: 0, cached: 700, written: 900, output: 10 } })
+  assert.deepEqual(tokens({ input_tokens: 8, output_tokens: 2 }), { 'gpt-6-luna': { fresh: 8, cached: 0, written: 0, output: 2 } })
+})
+
+test('a program that reports no count, or one that is no count, has none', () => {
+  const claude = modelUsage => createStreamParser({ cwd: FIXTURE_CWD })(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', modelUsage }))[0]
+  const codex = usage => createCodexParser({ cwd: FIXTURE_CWD })(JSON.stringify({ type: 'turn.completed', usage }))[0]
+  const sound = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 1, cacheCreationInputTokens: 1 }
+  const ended = [undefined, null, 'many', 7, {}, { haiku: null }, { haiku: 'many' }, { haiku: { ...sound, outputTokens: undefined } }, { haiku: { ...sound, inputTokens: -1 } }, { haiku: sound, opus: { ...sound, outputTokens: 1.5 } }].map(claude)
+  for (const event of [...ended, ...[undefined, null, 'many', 7, {}, { input_tokens: 'many', output_tokens: 2 }].map(codex)]) assert.deepEqual([event.type, 'tokens' in event], ['done', false])
 })
 
 const TASK = '/home/user/.legan/tasks/task-1'
@@ -87,14 +112,24 @@ test('pieces after the first wait 250 ms or 4 KB, and the end of a block sends t
     sent.push(...stream(event).flatMap(parse).filter(e => e.type === 'textDelta').map(e => [at, e.text]))
   }
   feed(start(0, { type: 'text', text: '' }), 0)
-  feed(said(0, 'Hel'), 0)
-  feed(said(0, 'lo'), 100)
+  feed(said(0, 'Hen'), 0)
+  feed(said(0, 'ce'), 100)
   feed(said(0, ', wor'), 249)
   feed(said(0, 'ld'), 250)
   feed(said(0, 'x'.repeat(4096)), 260)
   feed(said(0, '!'), 270)
   feed({ type: 'content_block_stop', index: 0 }, 280)
   assert.deepEqual(sent.map(([at, text]) => [at, text.length]), [[0, 3], [250, 9], [260, 4096], [280, 1]])
+})
+
+test('a piece that ends in “l” holds back that letter, which can begin a key of a hub, until the next piece or the end of the block', () => {
+  let clock = 0
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => clock })
+  const sent = [start(0, { type: 'text', text: '' }), said(0, 'Hel'), said(0, 'lo to all'), { type: 'content_block_stop', index: 0 }].map(event => {
+    clock += 250
+    return stream(event).flatMap(parse).filter(e => e.type === 'textDelta').map(e => e.text).join('')
+  })
+  assert.deepEqual(sent, ['', 'He', 'llo to al', 'l'])
 })
 
 test('the task folder is taken out of a reply even when its path is split across chunks', () => {

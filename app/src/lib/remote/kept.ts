@@ -3,6 +3,7 @@ import type { AppState } from '../store.ts'
 import type { EnqueueOptions, Mutation, Outcome, PendingEntry } from './client.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
 import { ASKED } from './keys.ts'
+import { belongsTo, groupOf, isKeptIssue, isNewIssue, namedIn, renumbered, staying, withoutIssue } from './newIssues.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { FORMAT, KEPT_PREFIX, isData, isKept } from './stored.ts'
 import type { AskKind, AskedChange, KeptChange } from './stored.ts'
@@ -25,6 +26,7 @@ export type Queue = {
   remember(id: string): void
   markDirty(key: SyncedKey): void
   setServer(record: ServerRecord): boolean
+  pendingView(k: string): Data | null
   enqueue(key: SyncedKey, change: Change, options?: EnqueueOptions): void
   flush(): void
   landed(): void
@@ -50,6 +52,8 @@ export type KeptOptions = {
   delay?: number
   later?: (fn: () => void, ms: number) => () => void
 }
+
+export type NewNumber = string | ((team: string | null, from: string) => string)
 
 export type Keeper = ReturnType<typeof keepChanges>
 
@@ -110,6 +114,7 @@ const inPlaceOf = (next: KeptChange, last: KeptChange): KeptChange => ({ ...next
 
 const asked = (kept: KeptChange): boolean => kept.collection in ASKED
 
+const THERE = 'there'
 const WRITTEN_WITH_MS = 1000
 
 const writtenWith = (note: KeptChange, change: KeptChange): boolean => NOTES.includes(note.collection) && change.op === 'patch' && (note.record === change.record || note.data['issue'] === change.record) && Math.abs(note.at - change.at) < WRITTEN_WITH_MS
@@ -141,30 +146,51 @@ function newKeys(fn: (key: string) => void) {
 }
 
 export function keepChanges(queue: Queue, { storage, account, locks = null, tell = () => {}, tab = crypto.getRandomValues(new Uint32Array(3)).join('-'), watch = newKeys, delay = 300, later = laterTimer }: KeptOptions) {
-  const { server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: send, landed, keyOf, rk, same } = queue
+  const { server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, pendingView, enqueue, flush: send, landed, keyOf, rk, same } = queue
   const prefix = `${KEPT_PREFIX}${account}.`
   const mine = prefix + tab
   const items = new Map<PendingEntry, KeptChange | null>()
   const over = new Set<PendingEntry>()
+  const times = new WeakMap<PendingEntry, number>()
   let written = ''
   let cancel: (() => void) | null = null
   let stopped = false
   let release: (() => void) | null = null
   const asks: KeptChange[] = []
 
-  function itemOf(entry: PendingEntry): KeptChange | null {
-    const known = items.get(entry)
-    if (known !== undefined) return known
-    let before = entry.made ? entry.made.over : server.get(entry.rk)?.deleted ? null : server.get(entry.rk)?.data ?? null
-    if (!entry.made) for (const e of pendingByRk.get(entry.rk) ?? []) {
+  function beforeOf(entry: PendingEntry): Data | null {
+    let before = isNewIssue(entry) ? null : entry.made ? entry.made.over : server.get(entry.rk)?.deleted ? null : server.get(entry.rk)?.data ?? null
+    if (!entry.made && !isNewIssue(entry)) for (const e of pendingByRk.get(entry.rk) ?? []) {
       if (e === entry) break
       before = e.m.op === 'delete' ? null : e.m.op === 'put' ? e.m.data : before && { ...before, ...e.m.data }
     }
+    return before
+  }
+
+  function itemOf(entry: PendingEntry): KeptChange | null {
+    const known = items.get(entry)
+    if (known !== undefined) return known
+    const before = beforeOf(entry)
     const { mutationId, op, collection, id, data } = entry.m
     const change = { op, collection, id, data } as Change
-    const item = !entry.quiet && change.op !== 'delete' && keeps(change, !before) ? keepOf(mutationId, entry.made?.at ?? now(), change, before) : null
+    const item = entry.back ? collection in ASKED ? { ...keepOf(mutationId, entry.made?.at ?? now(), change as Change & { op: 'put' }, before), rev: entry.m.baseRev! } : null : !entry.quiet && change.op !== 'delete' && keeps(change, !before) ? keepOf(mutationId, entry.made?.at ?? now(), change, before) : null
     items.set(entry, item)
     return item
+  }
+
+  function leftOf(entry: PendingEntry, item: KeptChange): KeptChange {
+    if (!isList(item.collection)) return item
+    const all = pendingByRk.get(entry.rk) ?? []
+    const gone = new Set(all.slice(all.indexOf(entry) + 1).flatMap(e => e.gone ?? []))
+    return gone.size ? { ...item, data: { value: itemsOf(item.data).filter(one => !gone.has(String(one['id']))) } } : item
+  }
+
+  const saysNothing = (item: KeptChange): boolean => isList(item.collection) && !itemsOf(item.data).length
+
+  function wholeOf(entry: PendingEntry): KeptChange {
+    const { mutationId, collection, id, data } = entry.m
+    const op = isNewIssue(entry) || (entry.m.op === 'put' && collection !== 'issues') ? 'put' : 'patch'
+    return leftOf(entry, itemOf(entry) ?? keepOf(mutationId, times.get(entry) ?? now(), { op, collection, id, data: data! }, beforeOf(entry)))
   }
 
   function read(key: string): KeptChange[] {
@@ -191,9 +217,11 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
 
   function waiting(): KeptChange[] {
     let list: KeptChange[] = []
+    const fresh = new Set(pending.filter(isNewIssue).map(e => e.rk))
     for (const e of pending) {
+      if (e.m.op === 'delete' && fresh.has(e.rk)) list = withoutIssue(list, e.m.id)
       if (e.m.op === 'delete') list = list.filter(item => !((item.collection === e.m.collection && item.record === e.m.id) || (NOTES.includes(item.collection) && (item.record === e.m.id || item.data['issue'] === e.m.id))))
-      else if (!over.has(e)) for (const item of [itemOf(e) ?? []].flat()) {
+      else if (!over.has(e)) for (const item of [itemOf(e) ?? []].flat().map(one => leftOf(e, one)).filter(one => !saysNothing(one))) {
         const last = list.findLastIndex(one => one.collection === item.collection && one.record === item.record)
         if (last >= 0 && replaces(item, list[last]!)) list.push(inPlaceOf(item, list.splice(last, 1)[0]!))
         else list.push(item)
@@ -214,7 +242,12 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     if (!stopped && !cancel) cancel = later(save, delay)
   }
 
-  const say = () => tell(asks.map(item => ({ id: item.id, collection: item.collection, record: item.record, kind: item.ask!, mine: item.data, theirs: server.get(rk(item.collection, item.record))?.data ?? null })))
+  function copyOf(item: KeptChange): Data | null {
+    const copy = server.get(rk(item.collection, item.record))
+    return copy && !copy.deleted ? copy.data : null
+  }
+
+  const say = () => tell(asks.map(item => ({ id: item.id, collection: item.collection, record: item.record, kind: item.ask!, mine: item.data, theirs: copyOf(item), ...(item.ask === 'taken' && isKeptIssue(item) && item.follow && { stays: staying(item.follow, item.record) }) })))
 
   const history = new Map<string, { at: number; value: unknown }[]>()
   const madeOf = (k: string, field: string) => history.get(`${k}\n${field}`) ?? []
@@ -229,11 +262,19 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
 
   const newerEdit = (item: KeptChange, field: string): boolean => madeOf(rk(item.collection, item.record), field).some(one => one.at > item.at)
 
+  const newest = (issue: string, list: readonly KeptChange[]): KeptChange[] => list.flatMap(item => {
+    const isMine = item.collection === 'issues' && (item.record === issue || list.some(one => isKeptIssue(one) && one.record === item.record))
+    const data = item.op === 'patch' && !isMine ? Object.fromEntries(Object.entries(item.data).filter(([f]) => !newerEdit(item, f))) : item.data
+    return Object.keys(data).length ? [{ ...item, data }] : []
+  })
+
   const fits = (item: KeptChange, field: string, copy: Data): boolean => [item.from, ...item.own ?? []].some(known => same(short(copy[field]), short(known[field]))) || same(copy[field], item.data[field]) || madeOf(rk(item.collection, item.record), field).some(one => one.at < item.at && same(one.value, copy[field]))
+
+  const joined = (item: KeptChange, list: Data | null): Data => ({ value: [...itemsOf(list), ...without(itemsOf(item.data), itemsOf(list))] })
 
   function toSend(item: KeptChange, record: ServerRecord | undefined): { data: Data; baseRev: number } {
     const copy = record && !record.deleted ? record.data : null
-    if (isList(item.collection)) return { data: { value: [...itemsOf(copy), ...without(itemsOf(item.data), itemsOf(copy))] }, baseRev: record?.rev ?? 0 }
+    if (isList(item.collection)) return { data: joined(item, copy), baseRev: record?.rev ?? 0 }
     if (isNew(item) || !record || !copy) return { data: item.data, baseRev: 0 }
     return { data: item.data, baseRev: fieldsOf(item).every(f => fits(item, f, copy)) ? record.rev : 0 }
   }
@@ -248,8 +289,16 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     say()
   }
 
+  function inUse(item: KeptChange): boolean {
+    const k = rk(item.collection, item.record)
+    const copy = server.get(k)
+    return (!!copy && !copy.deleted) || (pendingByRk.get(k) ?? []).some(isNewIssue)
+  }
+
   function adopt(list: KeptChange[]) {
     const keys = new Set<SyncedKey>()
+    const here = (id: string): boolean => !list.some(item => isKeptIssue(item) && item.record === id) && (pendingByRk.get(rk('issues', id)) ?? []).some(isNewIssue)
+    const apart = new Map(list.filter(item => !item.ask && isKeptIssue(item) && inUse(item)).map(item => [item.record, item.id]))
     for (const item of list) {
       const key = keyOf(item.collection, item.record)
       const k = rk(item.collection, item.record)
@@ -260,13 +309,15 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
         ask(item, item.ask ?? 'old')
         continue
       }
-      if (item.op === 'patch') made(k, Object.fromEntries(fieldsOf(item).map(f => [f, item.data[f]])), item.at)
-      const left = item.op === 'patch' ? fieldsOf(item).filter(f => !newerEdit(item, f)) : []
+      const own = Object.fromEntries(namedIn({ collection: item.collection, id: item.record, data: item.data }).flatMap(id => (apart.has(id) ? [[id, apart.get(id)!]] : here(id) ? [[id, THERE]] : [])))
+      const isOther = item.record in own
+      if (item.op === 'patch' && !isOther) made(k, Object.fromEntries(fieldsOf(item).map(f => [f, item.data[f]])), item.at)
+      const left = item.op === 'patch' ? fieldsOf(item).filter(f => isOther || !newerEdit(item, f)) : []
       const beaten = item.op === 'patch' && !left.length
-      const data = item.op === 'patch' && !beaten ? Object.fromEntries(Object.entries(item.data).filter(([f]) => !newerEdit(item, f))) : item.data
-      const m = { mutationId: sentId(item), op: item.op, collection: item.collection, id: item.record, data: beaten ? {} : isList(item.collection) ? toSend(item, server.get(k)).data : data } as Mutation
+      const data = item.op === 'patch' && !beaten && !isOther ? Object.fromEntries(Object.entries(item.data).filter(([f]) => !newerEdit(item, f))) : item.data
+      const m = { mutationId: sentId(item), op: item.op, collection: item.collection, id: item.record, data: beaten ? {} : isList(item.collection) ? joined(item, pendingView(k)) : data, ...(item.rev !== undefined && { baseRev: item.rev }) } as Mutation
       remember(m.mutationId)
-      const entry = { m, rk: k, key, quiet: true, sent: false, parked: false, tries: 0, again: true }
+      const entry: PendingEntry = { m, rk: k, key, quiet: true, sent: false, parked: false, tries: 0, ...(item.rev === undefined ? { again: true } : { back: true }), ...(Object.keys(own).length > 0 && { apart: own }) }
       items.set(entry, { ...item, data })
       if (beaten) over.add(entry)
       addPending(entry)
@@ -315,9 +366,9 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return list
   }
 
-  function deletedAfter(entry: PendingEntry): boolean {
+  function deletedAfter(entry: PendingEntry, gone = true): boolean {
     const list = pendingByRk.get(entry.rk) ?? []
-    return list.slice(list.indexOf(entry) + 1).some(e => e.m.op === 'delete')
+    return list.slice(list.indexOf(entry) + 1).some(e => e.m.op === 'delete' || (gone && e.back))
   }
 
   function takeRest(entry: PendingEntry): KeptChange[] {
@@ -326,9 +377,65 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return rest.flatMap(e => (e.m.op === 'patch' ? [{ id: e.m.mutationId, turn: 0, at: now(), op: e.m.op, collection: e.m.collection, record: e.m.id, data: e.m.data, from: {} }] : []))
   }
 
+  function askNumber(entry: PendingEntry, item: KeptChange, end: () => void) {
+    const { deleted, entries, follow } = groupOf(entry, pending.filter(e => !over.has(e)), wholeOf)
+    for (const e of entries) {
+      dropPending(e)
+      markDirty(e.key)
+    }
+    end()
+    if (!deleted) ask({ ...item, ...(follow.length && { follow }) }, 'taken')
+    else if (follow.length) carryOn(withoutIssue(follow, item.record))
+  }
+
+  function withoutIt(issue: PendingEntry) {
+    const { id } = issue.m
+    if (!isNewIssue(issue)) return
+    for (const e of [...pending]) {
+      if (e === issue || e.sent || e.m.op === 'delete' || !namedIn(e.m).includes(id) || !belongsTo(e, issue)) continue
+      const item = itemOf(e)
+      const [left] = withoutIssue([wholeOf(e)], id)
+      markDirty(e.key)
+      if (!left) {
+        dropPending(e)
+        continue
+      }
+      if (item) items.set(e, left)
+      e.m = { ...e.m, data: left.data }
+      if (e.m.from) e.m.from = Object.fromEntries(Object.entries(e.m.from).filter(([f]) => f in left.data))
+    }
+  }
+
+  function carryOn(list: readonly KeptChange[]) {
+    for (const x of list) {
+      const key = keyOf(x.collection, x.record)
+      if (!key) continue
+      const k = rk(x.collection, x.record)
+      const change = { op: x.op, collection: x.collection, id: x.record, data: isList(x.collection) ? joined(x, pendingView(k)) : x.data } as Change
+      enqueue(key, change, isKeptIssue(x) ? { baseRev: 0 } : {})
+      markDirty(key)
+    }
+    save()
+    send()
+  }
+
+  function wordsFirst(issue: PendingEntry) {
+    if (!issue.apart?.[issue.m.id]) return
+    const list = pendingByRk.get(rk(LIST, issue.m.id)) ?? []
+    const known = itemsOf(server.get(rk(LIST, issue.m.id))?.data)
+    for (const [i, e] of list.entries()) {
+      if (e.apart || e.sent || e.m.op !== 'put') continue
+      const kept = list.slice(0, i).flatMap(one => (one.apart && belongsTo(one, issue) ? itemsOf(itemOf(one)?.data) : []))
+      const all = itemsOf(e.m.data)
+      const later = without(all, known)
+      e.m = { ...e.m, data: { value: [...without(all, later), ...without(kept, all), ...later] } }
+    }
+  }
+
   function settleAgain(entry: PendingEntry, outcome: Outcome, past = false) {
     const item = itemOf(entry)!
     const end = (applied = false) => {
+      if (applied) wordsFirst(entry)
       dropPending(entry, applied)
       markDirty(entry.key)
     }
@@ -354,20 +461,22 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     const live = copy && !copy.deleted ? copy.data : null
     if (outcome.status === 'refused') {
       const gone = GONE.includes(outcome.reason ?? '')
+      const deleted = deletedAfter(entry, gone)
       end()
-      if (asked(item)) ask(item, gone ? 'gone' : 'refused')
+      if (asked(item) && !deleted) ask(item, gone ? 'gone' : 'refused')
       return
     }
     if (isList(item.collection)) return entry.tries < REFITS ? nextTurn(entry, item.data) : end()
     if (isNew(item)) {
       if (live && same(live, item.data)) return end(true)
+      if (isKeptIssue(item)) return askNumber(entry, item, end)
       const deleted = deletedAfter(entry)
       const follow = [...takeAlong(entry, other => about(other, item.record)), ...takeRest(entry)]
       end()
       if (asked(item) && !deleted) ask({ ...item, ...(follow.length && { follow }) }, 'taken')
       return
     }
-    if (deletedAfter(entry)) return end()
+    if (deletedAfter(entry, !live)) return end()
     if (!live) {
       end()
       return ask(item, 'gone')
@@ -382,30 +491,29 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     if (open.length) ask({ ...item, ...(follow.length && { follow }), id: `${item.id}.ask`, data: Object.fromEntries(open.map(f => [f, item.data[f]])) }, 'changed')
   }
 
-  function answer(id: string, use: boolean, record?: string) {
+  function answer(id: string, use: boolean, record?: NewNumber) {
     const at = asks.findIndex(a => a.id === id)
     if (at < 0) return
     const [item] = asks.splice(at, 1) as [KeptChange]
     note()
     say()
+    const taken = item.ask === 'taken' && isKeptIssue(item)
+    if (!use && taken) return carryOn(withoutIssue(item.follow ?? [], item.record))
     if (!use || item.ask === 'gone' || item.ask === 'refused') return
-    const list = [item, ...(item.follow ?? [])].map(x => (record ? renamed(x, item.record, record) : x))
-    for (const x of list) {
-      const key = keyOf(x.collection, x.record)
-      if (!key) continue
-      const change = { op: x.op, collection: x.collection, id: x.record, data: isList(x.collection) ? toSend(x, server.get(rk(x.collection, x.record))).data : x.data } as Change
-      enqueue(key, change)
-      markDirty(key)
-    }
-    send()
+    const all = [item, ...(item.follow ?? [])]
+    if (taken && typeof record === 'function') return carryOn(renumbered(all, record))
+    const list = all.map(x => (typeof record === 'string' ? renamed(x, item.record, record) : x))
+    carryOn(list)
   }
 
   function seen() {
     for (const e of pending) {
       if (items.has(e)) continue
       const item = itemOf(e)
-      if (!e.quiet && e.m.op === 'patch') made(e.rk, e.m.data, item?.at ?? e.made?.at ?? now())
+      times.set(e, item?.at ?? e.made?.at ?? now())
+      if (!e.quiet && e.m.op === 'patch') made(e.rk, e.m.data, times.get(e)!)
     }
+    for (const one of asks) if (one.ask === 'taken' && one.follow) one.follow = newest(one.record, one.follow)
     for (const e of items.keys()) if (!pendingIds.has(e.m.mutationId)) { items.delete(e); over.delete(e) }
     note()
   }
@@ -462,8 +570,9 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       settleAgain(entry, outcome)
     },
     answer,
+    withoutIt,
     turnedDown(entry: PendingEntry, item = itemOf(entry)) {
-      if (entry.again && item && !over.has(entry) && asked(item)) ask(item, 'refused')
+      if (item && !over.has(entry) && asked(item) && !deletedAfter(entry)) ask(item, 'refused')
     },
     stop() {
       save()

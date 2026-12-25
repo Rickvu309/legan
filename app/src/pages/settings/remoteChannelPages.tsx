@@ -10,12 +10,11 @@ import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.tsx'
 import { CHANNELS, EMAIL } from './channels.ts'
 import { useDates } from './dates.ts'
 import {
-  TELEGRAM_RULE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
+  channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramRule, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.ts'
 import type { ChannelsState, HeldMail as HeldItem, RemoteBot, RemoteSender } from './remoteChannels.ts'
 import './channels.css'
 
-const CRUMB = { to: '/settings/connections', label: 'Integrations' }
 const WAIT_FOR_START = 4000
 
 type Kind = keyof Channels
@@ -208,7 +207,7 @@ export function RemoteEmail() {
   const view = emailView(current.state)
   const sub = !current.state ? null : view.available ? status(true, 'Ready') : status(false, 'Not available')
   return (
-    <Page crumbs={CRUMB} {...brand('email')} docs="email" sub={sub}>
+    <Page {...brand('email')} docs="email" sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Email" /> : <>
           <SettingsSection className="s-section" title="Requests">
@@ -341,6 +340,7 @@ function Steps({ view }: { view: StepsView }) {
 
 export function RemoteTelegram() {
   const team = useTriageTeam()
+  const conversation = useStore(s => s.conversation)
   const peek = useSyncExternalStore(subscribe, snapshot)
   const current = useChannels({ waitForStart: telegramView(peek.state).step === 'start' })
   const view = telegramView(current.state)
@@ -351,13 +351,13 @@ export function RemoteTelegram() {
     : view.step === 'start' ? status(false, `Waiting for Start in @${view.bot.username}`)
     : status(false, 'Not connected')
   return (
-    <Page crumbs={CRUMB} {...brand('telegram')} docs="telegram" sub={sub}>
+    <Page {...brand('telegram')} docs="telegram" sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Telegram" /> : view.step === 'linked' ? <>
           <SettingsSection className="s-section" title="Requests">
             <SettingsCard flush>
               <SettingsRow label="Bot" description={`Send work to this bot in Telegram. Only you can use it. Requests land in ${landsIn(team)}.`}><Val strong>@{view.bot.username}</Val></SettingsRow>
-              <SettingsRow label="Messages" description={TELEGRAM_RULE} />
+              <SettingsRow label="Messages" description={telegramRule(conversation)} />
             </SettingsCard>
           </SettingsSection>
           <SettingsSection className="s-section" title="Connection">

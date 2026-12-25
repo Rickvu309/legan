@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { once } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { Refused, Revoked, Unreachable } from '../api.mjs'
+import { legan } from '../home.mjs'
+import { saying } from './fake-agents.mjs'
+import { eventually, setup as bench } from './harness.mjs'
+import { askOn, reportSources, sourceCommand } from '../own-sources.mjs'
+
+const UNIX = { skip: process.platform === 'win32' && 'a source with a key is for Linux and macOS' }
+const KEY = 'made-up-key-of-a-person'
+const ADDRESS = 'https://ai.example.net/v1'
+const managed = () => null
+
+function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-own-sources-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = legan(dir)
+  home.writeConfig({ server: 'https://legan.test', machineId: 'mach_1', name: 'Desk', token: 'made-up-device-token' })
+  const lines = []
+  let seconds = 1_800_000_000
+  const say = (args, answers = [], over = {}) => sourceCommand(home, args, { print: line => lines.push(line), api: { me: async () => ({ sources: true }) }, managed, now: () => seconds * 1000, terminal: () => ({ ask: async () => answers.shift() ?? '', close() {} }), ...over })
+  return { dir, home, lines, say, later: () => { seconds += 60 }, report: () => reportSources(home, { managed }) }
+}
+
+test('a source is added by its name, address, key and model, and the report has only the host of it', UNIX, async t => {
+  const { home, lines, say, report } = setup(t)
+  assert.equal(await say(['add'], ['My gateway', ADDRESS, KEY, 'big-model']), 0)
+  const [{ id, rev, ...rest }] = report()
+  assert.match(id, /^src-[0-9a-f]{16}$/)
+  assert.equal(rev, 1_800_000_000)
+  assert.deepEqual(rest, { agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', problem: null })
+  assert.equal(statSync(join(home.sources, 'list.json')).mode & 0o777, 0o600)
+  await say(['list'])
+  assert.ok(lines.includes('My gateway  ai.example.net  big-model  Claude Code'))
+  assert.ok(lines.some(line => /costs money per use/.test(line)) && lines.some(line => /can read what the work sends/.test(line)))
+  assert.ok(!lines.join('\n').includes(KEY))
+})
+
+test('the same name keeps its id and gets a higher number, also after it was removed', UNIX, async t => {
+  const { say, later, report, lines } = setup(t)
+  await say(['add'], ['My gateway', ADDRESS, KEY])
+  const [first] = report()
+  await say(['add'], ['my gateway', ADDRESS, `${KEY}-two`])
+  const [second] = report()
+  assert.deepEqual([second.id, second.rev > first.rev], [first.id, true])
+  assert.equal(await say(['remove', 'My', 'gateway']), 0)
+  assert.deepEqual(report(), [])
+  later()
+  await say(['add'], ['My gateway', ADDRESS, KEY])
+  assert.deepEqual([report()[0].id, report()[0].rev > second.rev], [first.id, true])
+  assert.equal(await say(['remove', 'another']), 1)
+  assert.match(lines.at(-1), /No AI address here has that name/)
+})
+
+test('a model on this computer needs no key, and one with a key counts as paid', UNIX, async t => {
+  const { say, report } = setup(t)
+  await say(['add'], ['Local', 'http://127.0.0.1:11434', ''])
+  await say(['add'], ['Local with a key', 'http://localhost:4000', KEY])
+  assert.deepEqual(report().map(({ name, kind }) => [name, kind]), [['Local', 'local'], ['Local with a key', 'key']])
+})
+
+test('a key in a command, a name, a model or an address is refused and never repeated', UNIX, async t => {
+  const { say, report, lines } = setup(t)
+  for (const args of [['add', KEY], ['add', '--key', KEY], ['add', `--key=${KEY}`]]) assert.equal(await say(args), 64)
+  for (const answers of [[`${KEY} gateway`, ADDRESS, KEY], ['sk-made-up', ADDRESS, KEY], ['Gateway', `https://${KEY}.example.net`, KEY], ['Gateway', ADDRESS, KEY, KEY], ['Gateway', `https://person:${KEY}@ai.example.net`, KEY], ['Gateway', `${ADDRESS}?key=${KEY}`, KEY], ['Gateway', ADDRESS, '']]) assert.equal(await say(['add'], answers), 1, answers[0])
+  assert.deepEqual(report(), [])
+  assert.ok(!lines.join('\n').includes(KEY))
+})
+
+test('a key that is too short to hide is not saved, on this computer too, and the refusal says what to do', UNIX, async t => {
+  const { say, report, lines } = setup(t)
+  for (const address of ['http://127.0.0.1:11434', ADDRESS]) assert.equal(await say(['add'], ['Local lm-made', address, 'lm-made', 'lm-made']), 1)
+  assert.deepEqual([report(), lines], [[], [
+    'A key needs at least 8 characters, or Legan can’t keep it out of what it shows. Add the address again with a longer key, or leave the key empty if the address needs none. Nothing was started.',
+    'A key needs at least 8 characters, or Legan can’t keep it out of what it shows. Add the address again with a longer key. Nothing was started.',
+  ]])
+})
+
+test('company settings are reported with the source, and said when it is added', UNIX, async t => {
+  const { home, say, lines } = setup(t)
+  await say(['add'], ['My gateway', ADDRESS, KEY], { managed: () => '/etc/company.json' })
+  assert.match(lines.at(-1), /Company settings on this computer/)
+  assert.equal(reportSources(home, { managed: () => '/etc/company.json' })[0].problem, 'company_settings')
+})
+
+test('the real command reads the key from its input and prints it nowhere', UNIX, async t => {
+  const ctx = await bench(t, { backend: { me: { sources: true } } })
+  const run = spawn(process.execPath, [join(import.meta.dirname, '../cli.mjs'), 'source', 'add', '--name', 'My gateway'], { env: { PATH: process.env.PATH, HOME: ctx.dir, LEGAN_HOME: ctx.home.home, LEGAN_SETUP: '1' } })
+  let said = ''
+  for (const stream of [run.stdout, run.stderr]) stream.on('data', chunk => { said += chunk })
+  run.stdin.end(`${ADDRESS}\n${KEY}\n\n`)
+  assert.equal((await once(run, 'close'))[0], 0, said)
+  assert.ok(!said.includes(KEY))
+  assert.ok(readFileSync(ctx.home.sourceList, 'utf8').includes(KEY))
+})
+
+test('no address is asked for or saved unless Legan says that they are open, and the list and the removal still work', UNIX, async t => {
+  const { home, say, lines } = setup(t)
+  const failing = error => async () => { throw error }
+  for (const [me, words] of [
+    [async () => ({ sources: false }), /AI addresses are not open for this workspace yet, so nothing was added/], [async () => ({}), /are not open for this workspace yet/],
+    [failing(new Unreachable('offline')), /Couldn’t reach Legan/], [failing(new Revoked('gone')), /no longer accepts this computer/], [failing(new Refused(500, 'internal', 'Not now.')), /refused to add an address: Not now/],
+  ]) {
+    assert.equal(await say(['add'], [], { api: { me }, terminal: () => assert.fail('it asked') }), 1)
+    assert.match(lines.at(-1), words)
+  }
+  home.writeConfig({ server: 'https://legan.test' })
+  assert.equal(await say(['add'], [], { terminal: () => assert.fail('it asked') }), 1)
+  assert.match(lines.at(-1), /not connected to Legan yet/)
+  assert.equal(existsSync(home.sourceList), false)
+  home.writeConfig({ server: 'https://legan.test', token: 'made-up-device-token' })
+  assert.equal(await say(['add'], ['My gateway', ADDRESS, KEY]), 0)
+  const closed = { api: { me: async () => assert.fail('it asked Legan') } }
+  assert.equal(await say(['list'], [], closed), 0)
+  assert.equal(await say(['remove', 'My', 'gateway'], [], closed), 0)
+})
+
+test('the runner tells Legan about a saved address only while Legan says that they are open', UNIX, async t => {
+  const me = { sources: false }
+  const ctx = await bench(t, { backend: { me, holdMs: 50 } })
+  ctx.home.writeSources({ 'src-0123456789abcdef': { agent: 'claude', name: 'My gateway', address: ADDRESS, key: KEY, model: null, rev: 1 } })
+  ctx.start({ managed: () => null })
+  const machine = () => ctx.backend.machines.get(ctx.config.machineId)
+  const quiet = () => machine().sourcesHeld === true && machine().sources === undefined
+  await eventually(() => machine().polls > 2, 'three polls')
+  assert.ok(quiet())
+  assert.equal(machine().named, undefined)
+  me.sources = true
+  await eventually(() => machine().sources?.[0]?.name === 'My gateway', 'the address to be told')
+  for (const over of [() => { me.sources = false }, () => { delete me.sources }]) {
+    over()
+    await eventually(quiet, 'the address to be told no more')
+    me.sources = true
+    await eventually(() => machine().sources?.length, 'the address to be told again')
+  }
+})
+
+test('a key that was typed can’t be brought back at the next question', UNIX, async () => {
+  const [input, output] = [Object.assign(new PassThrough(), { isTTY: true }), new PassThrough()]
+  let shown = ''
+  output.on('data', chunk => { shown += chunk })
+  const { ask, close } = askOn(input, output)
+  const key = ask('Key: ', { secret: true })
+  input.write(`${KEY}\r`)
+  assert.equal(await key, KEY)
+  const model = ask('Model: ')
+  input.write('\x1b[A')
+  input.write('\r')
+  assert.equal(await model, '')
+  close()
+  assert.ok(!shown.includes(KEY))
+})
+
+test('settings of a company that can’t be read never stop the computer from asking for work', UNIX, async t => {
+  const ctx = await bench(t)
+  ctx.home.writeSources({ 'src-0123456789abcdef': { agent: 'claude', name: 'My gateway', address: ADDRESS, key: KEY, model: null, rev: 1 } })
+  const asked = []
+  ctx.start({ managed: () => { asked.push(1); throw Object.assign(new Error('EACCES'), { code: 'EACCES' }) } })
+  await eventually(() => asked.length && ctx.backend.machines.get(ctx.config.machineId).polls > 0, 'a poll')
+})
+
+test('a key that is added while Legan runs is cleaned from its log before a job uses it', UNIX, async t => {
+  const ctx = await bench(t)
+  const { lines } = ctx.start({ managed: () => null })
+  const polls = () => ctx.backend.machines.get(ctx.config.machineId).polls
+  await eventually(() => polls() > 0, 'a poll')
+  ctx.home.writeSources({ 'src-0123456789abcdef': { agent: 'claude', name: 'My gateway', address: ADDRESS, key: KEY, model: null, rev: 1 } })
+  const before = polls()
+  await eventually(() => polls() > before + 1, 'the next polls')
+  const run = ctx.backend.queueRun({ prompt: saying([], { code: 1, stderr: `The gateway said no to ${KEY}.` }) })
+  await eventually(() => ctx.backend.events(run.id).some(({ type }) => type === 'failed'), 'the run to end')
+  const told = JSON.stringify(ctx.backend.events(run.id))
+  assert.match(told, /The gateway said no/)
+  assert.ok(!told.includes(KEY))
+  assert.ok(!lines.join('\n').includes(KEY))
+})
+
+test('an address can be for Codex, keeps that when its key changes, and has its own company settings', UNIX, async t => {
+  const { home, say, lines, report } = setup(t)
+  assert.equal(await say(['add'], ['Gateway', ADDRESS, KEY, 'open-models/big-model:free', 'codex']), 0)
+  assert.ok(lines.some(line => /Responses API/.test(line)))
+  assert.equal(await say(['add'], ['Gateway', ADDRESS, `${KEY}-two`, 'open-models/big-model:free']), 0)
+  assert.deepEqual(report().map(({ agent, model }) => [agent, model]), [['codex', 'open-models/big-model:free']])
+  assert.equal(await say(['add', '--agent', 'another'], ['Second', ADDRESS, KEY]), 1)
+  await say(['add'], ['Second', ADDRESS, KEY])
+  const blocked = reportSources(home, { managed: agent => agent === 'codex' ? '/etc/codex/requirements.toml' : null })
+  assert.deepEqual(blocked.map(({ agent, problem }) => [agent, problem]), [['codex', 'company_settings'], ['claude', null]])
+})
+
+test('the key of an added address is known as a stored value, also to a runner that already works', UNIX, async t => {
+  const { home, config, start } = await bench(t, { managed })
+  const { runner } = start()
+  await eventually(() => runner.secrets.includes(config.token), 'the runner to start')
+  const own = readFileSync(join(home.home, 'accounts.key'), 'utf8')
+  assert.deepEqual(home.secrets(), [config.token, own])
+  const answers = ['My gateway', ADDRESS, KEY]
+  assert.equal(await sourceCommand(home, ['add'], { print() {}, api: { me: async () => ({ sources: true }) }, managed, terminal: () => ({ ask: async () => answers.shift() ?? '', close() {} }) }), 0)
+  assert.deepEqual(home.secrets(), [config.token, own, KEY])
+  await eventually(() => runner.secrets.includes(KEY), 'the runner to know the key')
+})

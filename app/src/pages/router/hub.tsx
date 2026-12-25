@@ -4,16 +4,16 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, Inline, SettingsCard, Setti
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { STOPPING, accountLine, callerRows, hubView, useLabel, type CallerAction, type CallerRow, type HubView } from './hubFacts.ts'
+import { STOPPING, accountLine, callerRows, hubView, kindsUsing, servesLegan, useLabel, type CallerAction, type CallerRow, type HubView } from './hubFacts.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
-import { thisWeek, weekLine } from './hubTokens.ts'
+import { GROUPINGS, HUB_WORDS, thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { ROUTER, hubPath } from './moved.ts'
 
 const NO_COMPUTERS: Computer[] = []
 const NO_HUBS: Hub[] = []
 
-const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. For work with other people, Tailscale asks for a paid plan.'
+const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
 
 type Mark = NonNullable<CallerRow['mark']>
 
@@ -142,12 +142,21 @@ function Callers({ hub, name }: { hub: Hub; name: string }) {
   const hubs = useStore(s => s.hubs) ?? NO_HUBS
   const rows = callerRows(hub, hubs, computers)
   return (
-    <SettingsSection className="s-section" title="Computers" description="Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account.">
+    <SettingsSection className="s-section" title="Computers" description="Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer.">
       <SettingsCard flush>
         {rows.map(row => <CallerLine key={row.machine} hub={hub} name={name} row={row} />)}
         {!rows.length && <SettingsRow label="No other computer yet" description="Add another computer in Router, and it shows here." />}
       </SettingsCard>
     </SettingsSection>
+  )
+}
+
+function UsedFor({ id }: { id: string }) {
+  const kinds = useStore(s => kindsUsing(id, s.computer?.routes))
+  return kinds && (
+    <SettingsCard flush>
+      <SettingsRow className="pc-row" to={ROUTER} label="What goes where" description={`Set to use this hub: ${kinds}.`}><Icon name="chevronRight" /></SettingsRow>
+    </SettingsCard>
   )
 }
 
@@ -164,6 +173,7 @@ function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boole
               <State tone={account.on && online ? 'review' : 'neutral'} label={account.on ? 'On' : 'Off'} />
             </SettingsRow>
           ))}
+          {!hub.accounts.some(servesLegan) && <SettingsRow className="pc-row" label="No account for Claude Code" description="Legan can’t send work through this hub until you turn one on or add one." />}
         </SettingsCard>
       )}
       {adding && (
@@ -204,10 +214,11 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
         <SettingsCard flush>
           <SettingsRow className="pc-row" label="What goes through this computer" description={TRUST} />
         </SettingsCard>
+        <UsedFor id={id} />
       </SettingsSection>
       <Callers hub={hub} name={name} />
       <Accounts hub={hub} name={name} online={state === 'online'} />
-      <Tokens key={current} hub={id} current={current} now={now} />
+      <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={now} description="This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
     </SettingsPage>
   )
 }

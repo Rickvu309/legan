@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { recordPass } from '../checked.mjs'
 import { checksOf, MAX_REFRESHES, run } from './land.mjs'
 import { overlap, specifiers, targets } from './land/overlap.mjs'
+import { runCheck } from './land/pull.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-land-test-'))
@@ -20,10 +21,47 @@ const rules = JSON.parse(fs.readFileSync(process.env.FAKE_GH_RULES, 'utf8'))
 const usedFile = process.env.FAKE_GH_RULES + '.used'
 const used = fs.existsSync(usedFile) ? JSON.parse(fs.readFileSync(usedFile, 'utf8')) : []
 const joined = args.join(' ')
-const at = rules.findIndex((r, i) => joined.startsWith(r.args) && !(r.once && used.includes(i)))
+const route = args[0] === 'api' && !args.includes('-X') ? args[1].replace('repos/{owner}/{repo}/', '') : ''
+const read = /^pulls\\?state=\\w+&head=\\{owner\\}%3A/.test(route) ? 'list' : /^pulls\\/\\d+$/.test(route) ? 'view' : ''
+const checksOf = route.match(/^(?:commits\\/(\\w+)\\/(check-runs|status)\\?|actions\\/(runs)\\?head_sha=(\\w+)&)/)
+const at = rules.findIndex((r, i) => (r.read ? r.read === read : joined.startsWith(r.args)) && !(r.once && used.includes(i)))
+const seenFile = process.env.FAKE_GH_RULES + '.seen'
+const HEAD = 'a'.repeat(40)
+const rest = v => ({
+  node_id: v.id, number: v.number, html_url: v.url, title: v.title,
+  state: v.state === 'OPEN' || !v.state ? 'open' : 'closed', merged_at: v.state === 'MERGED' ? '2026-12-18T11:00:00Z' : null,
+  base: { ref: v.baseRefName ?? 'main' }, head: { ref: v.headRefName ?? 'feat/land', sha: v.headRefOid === undefined ? HEAD : v.headRefOid },
+  auto_merge: v.autoMergeRequest ?? null,
+})
+if (checksOf && at === -1) {
+  const seen = JSON.parse(fs.readFileSync(seenFile, 'utf8'))
+  if ((checksOf[1] ?? checksOf[4]) !== seen.head) { process.stderr.write('gh: No commit found for SHA (HTTP 422)\\n'); process.exit(1) }
+  const page = Number(route.match(/[?&]page=(\\d+)/)[1])
+  const part = list => list.slice((page - 1) * 100, page * 100)
+  const lower = value => value ? value.toLowerCase() : null
+  const only = route.match(/[?&]check_name=([^&]+)/)?.[1]
+  const runs = seen.rollup.filter(c => c.__typename === 'CheckRun' && (!only || c.name === decodeURIComponent(only)))
+  const names = [...new Set(runs.map(c => c.workflowName).filter(Boolean))]
+  const body = JSON.stringify(checksOf[2] === 'check-runs'
+    ? { check_runs: part(runs.map(c => ({ name: c.name, status: lower(c.status), conclusion: lower(c.conclusion), started_at: c.startedAt, details_url: c.detailsUrl, check_suite: { id: names.indexOf(c.workflowName) + 1 } }))) }
+    : checksOf[2] === 'status'
+      ? { statuses: part(seen.rollup.filter(c => c.__typename === 'StatusContext').map(c => ({ context: c.context, state: lower(c.state), target_url: c.targetUrl }))) }
+      : { workflow_runs: part(names.map((name, i) => ({ name, check_suite_id: i + 1, event: name === 'remote' ? 'workflow_dispatch' : 'pull_request' }))) })
+  const etag = '"' + require('node:crypto').createHash('sha1').update(route + body).digest('hex') + '"'
+  const same = args.includes('If-None-Match: ' + etag)
+  if (same) fs.appendFileSync(process.env.FAKE_GH_LOG + '.free', route + '\\n')
+  process.stdout.write('HTTP/2.0 ' + (same ? '304 Not Modified' : '200 OK') + '\\r\\nEtag: ' + etag + '\\r\\n\\r\\n' + (same ? '' : body))
+  process.exit(same ? 1 : 0)
+}
 if (at === -1) { process.stderr.write('fake gh has no rule for: ' + joined + '\\n'); process.exit(9) }
 const rule = rules[at]
 if (rule.once) fs.writeFileSync(usedFile, JSON.stringify([...used, at]))
+if (rule.read && !rule.status) {
+  const said = JSON.parse(rule.run ? require('node:child_process').execSync(rule.run, { encoding: 'utf8', shell: '/bin/sh' }) : rule.stdout)
+  if (read === 'view') fs.writeFileSync(seenFile, JSON.stringify({ head: rest(said).head.sha, rollup: said.statusCheckRollup ?? [] }))
+  process.stdout.write(JSON.stringify(read === 'list' ? said.map(rest) : { ...rest(said), mergeable_state: (said.mergeStateStatus ?? 'unknown').toLowerCase() }))
+  process.exit(0)
+}
 if (rule.stdoutFile) process.stdout.write(fs.readFileSync(rule.stdoutFile, 'utf8'))
 if (rule.run) process.stdout.write(require('node:child_process').execSync(rule.run, { encoding: 'utf8', shell: '/bin/sh' }))
 process.stdout.write((rule.stdout ?? '').replace(/RESET_IN_(\\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds)))
@@ -84,10 +122,10 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
     STUB_RUN_LOG: join(dir, 'run.log'),
     LEGAN_LAND_POLL_MS: '1',
   }
-  const land = async (argv, extra = {}, { follow = false } = {}) => {
+  const land = async (argv, extra = {}, { follow = false, limits, pace } = {}) => {
     if (!follow && !argv.includes('--status')) argv = [...argv, '--no-wait']
     const lines = []
-    const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work }
+    const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work, limits, pace }
     const code = await run(argv, io)
     return { code, lines, text: lines.join('\n') }
   }
@@ -99,9 +137,11 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
   return { dir, remote, work, git, land, ghCalls, changedRuns, bodyChecks, remoteHead, body: join(dir, 'body.md'), rulesFile, env }
 }
 
-const NO_PR = { args: 'pr list', stdout: '[]' }
-const OPENED = { args: 'pr create', stdout: 'https://github.com/o/r/pull/7\n' }
-const MERGE = { args: 'pr merge 7 --auto --squash', stdout: '' }
+const NO_PR = { read: 'list', stdout: '[]' }
+const OPEN_PR = { read: 'list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) }
+const CREATE = 'api repos/{owner}/{repo}/pulls -f'
+const OPENED = { args: CREATE, stdout: '{"number":7,"url":"https://github.com/o/r/pull/7"}\n' }
+const ODD = { args: CREATE, status: 1, stderr: 'gh: Server Error (HTTP 502)\n' }
 
 test('land refuses on main and touches nothing', async () => {
   const s = setup()
@@ -143,45 +183,29 @@ test('land runs ci/pr-body.mjs on the body file and pushes nothing when it fails
 })
 
 test('land runs changed, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
-  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const s = setup({ rules: [NO_PR, OPENED] })
   const r = await s.land(['--body-file', s.body])
   assert.equal(r.code, 0, r.text)
   assert.deepEqual(s.changedRuns(), ['changed'])
   assert.equal(s.remoteHead('feat/land'), s.git('rev-parse', 'HEAD'))
   assert.equal(s.git('rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feat/land')
   const calls = s.ghCalls()
-  assert.deepEqual(calls[1], ['pr', 'create', '--base', 'main', '--head', 'feat/land', '--title', 'feat(ci): land a pull request with one command', '--body-file', s.body])
+  assert.deepEqual(calls[1].slice(0, 10), ['api', 'repos/{owner}/{repo}/pulls', '-f', 'title=feat(ci): land a pull request with one command', '-f', 'head=feat/land', '-f', 'base=main', '-F', `body=@${s.body}`])
   assert.ok(calls.flat().every(a => a !== '--admin' && a !== '--auto'))
   assert.equal(r.lines.at(-1), 'Opened https://github.com/o/r/pull/7. Follow it to the merge in the background: node ci/dev.mjs land --follow')
 })
 
 test('a second land on the same branch pushes and reports without opening a second PR', async () => {
-  const s = setup({ rules: [{ args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) }, MERGE] })
+  const s = setup({ rules: [OPEN_PR] })
   writeFileSync(join(s.work, 'thing.txt'), 'two\n')
   s.git('commit', '-q', '-am', 'second')
   const r = await s.land([])
   assert.equal(r.code, 0, r.text)
   assert.equal(s.remoteHead('feat/land'), s.git('rev-parse', 'HEAD'))
-  assert.ok(!s.ghCalls().some(c => c[1] === 'create'))
+  assert.equal(creates(s).length, 0)
   assert.match(r.text, /#7 is already open/)
   assert.match(r.lines.at(-1), /^Updated https:\/\/github\.com\/o\/r\/pull\/7\./)
   assert.ok(!s.ghCalls().some(c => c.includes('PATCH')))
-})
-
-test('when gh pr create fails with a GraphQL error, land opens the PR through the REST API', async () => {
-  const s = setup({
-    rules: [
-      NO_PR,
-      { args: 'pr create', status: 1, stderr: 'GraphQL: Something went wrong while executing your query. (createPullRequest)\n' },
-      { args: 'api repos/{owner}/{repo}/pulls', stdout: '{"number":7,"url":"https://github.com/o/r/pull/7"}\n' },
-      MERGE,
-    ],
-  })
-  const r = await s.land(['--body-file', s.body])
-  assert.equal(r.code, 0, r.text)
-  const rest = s.ghCalls().find(c => c[0] === 'api')
-  assert.deepEqual(rest.slice(0, 10), ['api', 'repos/{owner}/{repo}/pulls', '-f', 'title=feat(ci): land a pull request with one command', '-f', 'head=feat/land', '-f', 'base=main', '-F', `body=@${s.body}`])
-  assert.match(r.text, /through the REST API/)
 })
 
 test('a failing changed run stops land before anything is pushed', async () => {
@@ -194,7 +218,7 @@ test('a failing changed run stops land before anything is pushed', async () => {
 })
 
 test('--checked skips changed only when it names the passing run of the files HEAD holds', async () => {
-  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const s = setup({ rules: [NO_PR, OPENED] })
   writeFileSync(join(s.work, 'thing.txt'), 'checked\n')
   const id = recordPass(s.work)
   s.git('commit', '-q', '-am', 'feat(ci): checked change')
@@ -212,7 +236,7 @@ test('--checked skips changed only when it names the passing run of the files HE
 })
 
 test('land never force-pushes: a remote branch with other commits stops it', async () => {
-  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const s = setup({ rules: [NO_PR, OPENED] })
   s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
   const before = s.remoteHead('feat/land')
   s.git('commit', '-q', '--amend', '-m', 'feat(ci): rewritten')
@@ -223,14 +247,15 @@ test('land never force-pushes: a remote branch with other commits stops it', asy
 })
 
 const view = (state, rollup, extra = {}) => ({
-  args: 'pr view',
+  read: 'view',
   stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', title: 'feat(ci): land', state, mergeStateStatus: 'CLEAN', autoMergeRequest: { mergeMethod: 'SQUASH' }, statusCheckRollup: rollup, ...extra }),
 })
+const entries = checks => checks.map(c => runCheck({ name: c.name, status: c.status.toLowerCase(), conclusion: c.conclusion?.toLowerCase() ?? null, started_at: c.startedAt, details_url: c.detailsUrl }, c.workflowName))
 const check = (name, conclusion, job, status = 'COMPLETED') => ({ __typename: 'CheckRun', name, status, conclusion, startedAt: '2026-12-18T10:00:00Z', detailsUrl: `https://github.com/o/r/actions/runs/1/job/${job}` })
 
 test('--status keeps the newest run of a check that ran twice', async () => {
   const old = { ...check('server', 'FAILURE', 1), startedAt: '2026-12-18T09:00:00Z' }
-  const s = setup({ rules: [view('OPEN', [old, check('server', 'SUCCESS', 2), check('ci', 'SUCCESS', 3)])] })
+  const s = setup({ rules: [OPEN_PR, view('OPEN', [old, check('server', 'SUCCESS', 2), check('ci', 'SUCCESS', 3)])] })
   const r = await s.land(['--status'])
   assert.equal(r.code, 1)
   assert.match(r.text, /pass {2}server/)
@@ -240,12 +265,12 @@ test('--status keeps the newest run of a check that ran twice', async () => {
 test('a queued run of a check, which has no start time yet, counts as its newest run', () => {
   const done = check('ci', 'SUCCESS', 1)
   const queued = { ...check('ci', null, 2, 'QUEUED'), startedAt: null }
-  assert.deepEqual(checksOf([done, queued]).map(c => c.state), ['wait'])
-  assert.deepEqual(checksOf([queued, done]).map(c => c.state), ['wait'])
+  assert.deepEqual(checksOf(entries([done, queued])).map(c => c.state), ['wait'])
+  assert.deepEqual(checksOf(entries([queued, done])).map(c => c.state), ['wait'])
 })
 
 test('--status waits while the ci check has not started, even when every fast check passed', async () => {
-  const s = setup({ rules: [view('OPEN', [check('CodeQL', 'SUCCESS', 1), check('title', 'SUCCESS', 2)])] })
+  const s = setup({ rules: [OPEN_PR, view('OPEN', [check('CodeQL', 'SUCCESS', 1), check('title', 'SUCCESS', 2)])] })
   const r = await s.land(['--status'])
   assert.equal(r.code, 0)
   assert.match(r.lines.at(-1), /^Waiting on the checks/)
@@ -254,6 +279,7 @@ test('--status waits while the ci check has not started, even when every fast ch
 test('--status --wait follows until merged and exits 0', async () => {
   const s = setup({
     rules: [
+      OPEN_PR,
       { ...view('OPEN', [check('server', null, 1, 'IN_PROGRESS')]), once: true },
       view('MERGED', [check('server', 'SUCCESS', 1)]),
     ],
@@ -267,6 +293,7 @@ test('--status --wait follows until merged and exits 0', async () => {
 test('--status --wait stops at the first red check and exits 1', async () => {
   const s = setup({
     rules: [
+      OPEN_PR,
       { ...view('OPEN', [check('site', null, 1, 'QUEUED')]), once: true },
       view('OPEN', [check('site', 'FAILURE', 154326802310)]),
       { args: 'api repos/{owner}/{repo}/actions/jobs/154326802310/logs', stdoutFile: join(fixtures, 'site-check.txt') },
@@ -314,11 +341,11 @@ function onGitHub(s, { rival = '' } = {}) {
   writeFileSync(view, GITHUB_VIEW)
   writeFileSync(update, GITHUB_UPDATE)
   writeFileSync(s.rulesFile, JSON.stringify([
-    { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
-    { args: 'pr view 7', run: `node ${view} ${s.remote} ${merged}` },
+    OPEN_PR,
+    { read: 'view', run: `node ${view} ${s.remote} ${merged}` },
     { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: '[]' },
     { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `sh ${update} ${s.remote} '${rival}'` },
-    { args: 'pr merge 7 --squash --match-head-commit', run: `touch ${merged}` },
+    { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/merge', run: `touch ${merged}` },
   ]))
   s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
 }
@@ -335,7 +362,11 @@ function mainGains(s, file, subject) {
   return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: other, encoding: 'utf8' }).trim()
 }
 
-const mergeCall = s => s.ghCalls().find(c => c[0] === 'pr' && c[1] === 'merge')
+const creates = s => s.ghCalls().filter(c => c[1] === 'repos/{owner}/{repo}/pulls')
+const updates = s => s.ghCalls().filter(c => c[3]?.endsWith('/update-branch'))
+const merges = s => s.ghCalls().filter(c => c[3]?.endsWith('/merge'))
+const mergeCall = s => merges(s)[0]
+const squashOf = head => ['api', '-X', 'PUT', 'repos/{owner}/{repo}/pulls/7/merge', '-f', `sha=${head}`, '-f', 'merge_method=squash', '--silent']
 
 const HOME = { file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace', content: "import { Work } from '../work/Work.jsx'\nimport { Rival } from '../work/Rival.jsx'\n" }
 
@@ -352,7 +383,7 @@ test('when main gains a commit that a changed file imports, land updates the bra
   const head = s.remoteHead('feat/land')
   assert.notEqual(head, first)
   assert.equal(execFileSync('git', ['--git-dir', s.remote, 'merge-base', '--is-ancestor', rival, head]).length, 0)
-  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+  assert.deepEqual(mergeCall(s), squashOf(head))
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
@@ -370,8 +401,8 @@ test('a commit on main that shares only a hub with the PR, a lane, a story loade
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 0, r.text)
   assert.ok(!r.lines.some(l => l.startsWith('update  ')))
-  assert.ok(!s.ghCalls().some(c => c.includes('PUT')))
-  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', first])
+  assert.equal(updates(s).length, 0)
+  assert.deepEqual(mergeCall(s), squashOf(first))
 })
 
 test('after its one update, land merges the green head even when main gains another overlapping commit', async () => {
@@ -382,11 +413,11 @@ test('after its one update, land merges the green head even when main gains anot
   assert.equal(r.code, 0, r.text)
   assert.equal(MAX_REFRESHES, 1)
   assert.equal(r.lines.filter(l => l.startsWith('update  ')).length, 1, r.text)
-  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
+  assert.equal(updates(s).length, 1)
   const head = s.remoteHead('feat/land')
   assert.equal(execFileSync('git', ['--git-dir', s.remote, 'merge-base', '--is-ancestor', rival, head]).length, 0)
   assert.ok(r.lines.some(l => /^merge {3}squashed [0-9a-f]{7}: green, after its one update onto main/.test(l)), r.text)
-  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+  assert.deepEqual(mergeCall(s), squashOf(head))
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
@@ -406,8 +437,8 @@ fi
 node ${view} ${s.remote} ${join(s.dir, 'merged')}
 `)
   const rules = JSON.parse(readFileSync(s.rulesFile, 'utf8')).map(rule =>
-    rule.args === 'pr view 7' ? { ...rule, run: `sh ${late}` }
-      : rule.args.endsWith('/update-branch') ? { ...rule, run: `touch ${pending}` }
+    rule.read === 'view' ? { ...rule, run: `sh ${late}` }
+      : rule.args?.endsWith('/update-branch') ? { ...rule, run: `touch ${pending}` }
         : rule)
   writeFileSync(s.rulesFile, JSON.stringify(rules))
   const first = s.git('rev-parse', 'HEAD')
@@ -417,8 +448,8 @@ node ${view} ${s.remote} ${join(s.dir, 'merged')}
   assert.ok(r.lines.includes(`wait    GitHub is still updating the branch from ${first.slice(0, 7)}`), r.text)
   const head = s.remoteHead('feat/land')
   assert.notEqual(head, first)
-  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
-  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+  assert.equal(updates(s).length, 1)
+  assert.deepEqual(mergeCall(s), squashOf(head))
 })
 
 test('land never updates the branch while checks are pending, and updates once the run is green', async () => {
@@ -432,8 +463,8 @@ test('land never updates the branch while checks are pending, and updates once t
   const updated = r.lines.findIndex(l => l.startsWith('update  '))
   assert.ok(waited.length && updated > waited.at(-1), r.text)
   assert.match(r.lines[updated], new RegExp(`^update {2}CI is green on ${first.slice(0, 7)}, and main gained `))
-  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
-  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', s.remoteHead('feat/land')])
+  assert.equal(updates(s).length, 1)
+  assert.deepEqual(mergeCall(s), squashOf(s.remoteHead('feat/land')))
 })
 
 function fetchBlocked(s, { freedAfterFirstView }) {
@@ -453,7 +484,7 @@ test('a fetch that fails because another checkout is fetching is tried again, an
   const waits = r.lines.filter(l => l.startsWith('wait    git fetch failed'))
   assert.equal(waits.length, 1)
   assert.match(waits[0], /another checkout fetching at the same moment \(.*main.*\); trying again \(1\/5\)$/)
-  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', s.git('rev-parse', 'HEAD')])
+  assert.deepEqual(mergeCall(s), squashOf(s.git('rev-parse', 'HEAD')))
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
@@ -468,7 +499,7 @@ test('a fetch that fails five times in a row stops land without merging and says
 })
 
 test('land turns GitHub auto-merge off, so GitHub never merges a head that missed a same-area commit', async () => {
-  const s = setup({ rules: [{ args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', autoMergeRequest: { mergeMethod: 'SQUASH' } }]) }, { args: 'pr merge 7 --disable-auto', stdout: '' }] })
+  const s = setup({ rules: [{ read: 'list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', autoMergeRequest: { mergeMethod: 'SQUASH' } }]) }, { args: 'pr merge 7 --disable-auto', stdout: '' }] })
   const r = await s.land([])
   assert.equal(r.code, 0, r.text)
   assert.deepEqual(s.ghCalls().at(-1), ['pr', 'merge', '7', '--disable-auto'])
@@ -487,9 +518,8 @@ function onQueue(s, rules, { base = '' } = {}) {
   const view = join(s.dir, 'view.mjs')
   writeFileSync(view, GITHUB_VIEW)
   writeFileSync(s.rulesFile, JSON.stringify([
-    { args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', headRefOid: s.git('rev-parse', 'HEAD') }) },
-    { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
-    { args: 'pr view 7', run: `node ${view} ${s.remote} ${join(s.dir, 'never')} ${base}` },
+    OPEN_PR,
+    { read: 'view', run: `node ${view} ${s.remote} ${join(s.dir, 'never')} ${base}` },
     ...rules,
   ]))
   s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
@@ -512,7 +542,7 @@ test('with a merge queue on main, land hands the green PR to the queue, never up
   mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 0, r.text)
-  assert.ok(!s.ghCalls().some(c => c.includes('PUT') || (c[0] === 'pr' && c[1] === 'merge')))
+  assert.ok(!s.ghCalls().some(c => c.includes('PUT')))
   assert.ok(!r.lines.some(l => l.startsWith('update  ')))
   const enqueue = s.ghCalls().find(c => c.includes('id=PR_7'))
   assert.deepEqual(enqueue.slice(0, 6), ['api', 'graphql', '-f', 'id=PR_7', '-f', `head=${head}`])
@@ -564,11 +594,11 @@ test('a PR stacked on another branch is never merged: land names its base and ho
   const s = setup()
   onQueue(s, [
     { args: 'api repos/{owner}/{repo}/rules/branches/feat%2Fbase', stdout: '[]' },
-    { args: 'pr merge 7 --squash --match-head-commit', stdout: '' },
+    { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/merge', stdout: '' },
   ], { base: 'feat/base' })
   const r = await s.land(['--follow'], {}, { follow: true })
   assert.equal(r.code, 1, r.text)
-  assert.ok(!s.ghCalls().some(c => (c[0] === 'pr' && c[1] === 'merge') || c.includes('PUT') || c[1] === 'graphql'))
+  assert.ok(!s.ghCalls().some(c => c.includes('PUT') || c[1] === 'graphql'))
   assert.equal(r.lines.at(-1), '#7 is stacked on feat/base, not main, so land does not merge it: that would squash it into feat/base. Land feat/base first, then point #7 at main with gh api -X PATCH "repos/{owner}/{repo}/pulls/7" -f base=main and land again.')
 })
 
@@ -584,7 +614,7 @@ test('a queue switched on while land follows is used for the merge instead of a 
   ])
   const r = await s.land(['--follow'], {}, { follow: true })
   assert.equal(r.code, 0, r.text)
-  assert.ok(!s.ghCalls().some(c => c[0] === 'pr' && c[1] === 'merge'))
+  assert.equal(merges(s).length, 0)
   assert.match(r.lines.at(-1), /^Merged #7 through the merge queue/)
 })
 
@@ -640,13 +670,13 @@ function redOnMain(s, mainRuns) {
   writeFileSync(update, GITHUB_UPDATE)
   writeFileSync(red, '')
   writeFileSync(s.rulesFile, JSON.stringify([
-    { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
-    { args: 'pr view 7', run: `node ${view} ${s.remote} ${merged} ${red}` },
+    OPEN_PR,
+    { read: 'view', run: `node ${view} ${s.remote} ${merged} ${red}` },
     { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: '[]' },
     { args: 'api repos/{owner}/{repo}/actions/jobs/5/logs', stdout: NOT_YOURS_LOG },
     ...mainRuns.map(stdout => ({ args: 'api repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main', once: true, stdout })),
     { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `rm ${red} && sh ${update} ${s.remote} ''` },
-    { args: 'pr merge 7 --squash --match-head-commit', run: `touch ${merged}` },
+    { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/merge', run: `touch ${merged}` },
   ]))
   s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
 }
@@ -659,8 +689,8 @@ test('a PR red only on failures main also has waits for main, refreshes the bran
   assert.equal(r.code, 0, r.text)
   assert.ok(r.lines.includes("main    not this change's failure: every failing test also fails on main at a8bbe4f. Waiting for main to turn green (1/2, up to 60 min)"), r.text)
   assert.ok(r.lines.includes("update  main is green at b1c2d3e; updating the branch so a fresh ci run tests it with main's fix"), r.text)
-  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
-  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', s.remoteHead('feat/land')])
+  assert.equal(updates(s).length, 1)
+  assert.deepEqual(mergeCall(s), squashOf(s.remoteHead('feat/land')))
 })
 
 test('land stops red and says so when main stays red past the wait', async () => {
@@ -669,7 +699,7 @@ test('land stops red and says so when main stays red past the wait', async () =>
   const r = await s.land([], { LEGAN_LAND_MAIN_WAIT_MS: '1' }, { follow: true })
   assert.equal(r.code, 1)
   assert.equal(r.lines.at(-1), 'main stayed red for 0 min. The failure is not this change\'s: run node ci/dev.mjs land again once main is green.')
-  assert.ok(!s.ghCalls().some(c => c.includes('PUT')))
+  assert.equal(updates(s).length, 0)
   assert.ok(r.lines.includes('--- compared with main'))
 })
 
@@ -727,7 +757,7 @@ test('land waits while the ci run has not started on the head, and merges only o
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 0, r.text)
   assert.ok(r.lines.some(l => /^wait {4}the ci run on [0-9a-f]{7} has not started yet$/.test(l)), r.text)
-  assert.equal(s.ghCalls().filter(c => c[0] === 'pr' && c[1] === 'merge').length, 1)
+  assert.equal(merges(s).length, 1)
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
@@ -747,7 +777,7 @@ const FAST = [
   job('Analyze (javascript-typescript)', 'COMPLETED', 'SUCCESS', 'CodeQL'),
   job('CodeQL', 'COMPLETED', 'SUCCESS', ''),
 ]
-const RUN_JOBS = ['changes', 'comments', 'title', 'pr-body', 'static', 'storybook', 'cli-unit', 'server', 'image', 'journeys (documents)', 'journeys (inbox)']
+const RUN_JOBS = ['changes', 'comments', 'title', 'pr-body', 'static', 'storybook', 'cli-unit', 'server', 'runner', 'image', 'journeys (documents)', 'journeys (inbox)']
 const RUN_BUSY = ['ui', 'site', 'journeys (acceptance)', 'stories (1/6)', 'a11y (1/5)', 'parity (1/3)']
 const running = [...FAST, ...RUN_JOBS.map(n => job(n, 'COMPLETED', 'SUCCESS')), ...RUN_BUSY.map(n => job(n, 'IN_PROGRESS', null)), job('install (${{ matrix.os }})', 'COMPLETED', 'SKIPPED')]
 const allPassed = [...FAST, ...[...RUN_JOBS, ...RUN_BUSY].map(n => job(n, 'COMPLETED', 'SUCCESS')), job('install (${{ matrix.os }})', 'COMPLETED', 'SKIPPED')]
@@ -782,7 +812,7 @@ test('while ci workflow jobs run and the ci job has no check yet, land says CI i
   assert.equal(r.code, 0, r.text)
   assert.ok(r.lines.some(l => /^wait {4}CI is running on [0-9a-f]{7}$/.test(l)), r.text)
   assert.ok(!r.lines.some(l => /has not started/.test(l)), r.text)
-  assert.equal(s.ghCalls().filter(c => c[0] === 'pr' && c[1] === 'merge').length, 1)
+  assert.equal(merges(s).length, 1)
   assert.equal(r.lines.at(-1), 'Merged #7.')
 })
 
@@ -792,11 +822,11 @@ test('when every other job passed and the ci job is queued with no start time, l
   const r = await s.land([], { LEGAN_LAND_CHECK_START_MS: '0' }, { follow: true })
   assert.equal(r.code, 0, r.text)
   assert.ok(r.lines.some(l => /^wait {4}CI is running on [0-9a-f]{7}$/.test(l)), r.text)
-  assert.equal(s.ghCalls().filter(c => c[0] === 'pr' && c[1] === 'merge').length, 1)
+  assert.equal(merges(s).length, 1)
 })
 
 test('after a rerun of failed jobs, the earlier attempt\'s failed ci check reads as waiting, not red', async () => {
-  const picked = checksOf(rerunning)
+  const picked = checksOf(entries(rerunning))
   assert.equal(picked.find(c => c.name === 'ci').state, 'wait')
   assert.equal(picked.find(c => c.name === 'stories (1/6)').state, 'wait')
   assert.deepEqual(picked.filter(c => c.state === 'fail'), [])
@@ -806,6 +836,59 @@ test('after a rerun of failed jobs, the earlier attempt\'s failed ci check reads
   assert.equal(r.code, 0, r.text)
   assert.ok(!r.lines.some(l => l.startsWith('Red')), r.text)
   assert.equal(r.lines.at(-1), 'Merged #7.')
+})
+
+const ciAfter = (seconds, { from, to }) => [
+  ...FAST,
+  ...Array.from({ length: 44 }, (_, i) => seconds * 1000 >= (i + 1) * 13000 ? job(`lane ${i}`, 'COMPLETED', 'SUCCESS') : job(`lane ${i}`, 'IN_PROGRESS', null)),
+  ...(seconds < from ? [] : [job('ci', ...(seconds < to ? ['IN_PROGRESS', null] : ['COMPLETED', 'SUCCESS']), 'ci', '2026-12-19T15:52:22Z')]),
+]
+
+function tenMinutesOfCi(s, verdict = { from: 580, to: 600 }) {
+  const rollup = join(s.dir, 'rollup-now.json')
+  const [list, view, ...rest] = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
+  writeFileSync(s.rulesFile, JSON.stringify([list, { ...view, run: `${view.run} '' ${rollup}` }, ...rest]))
+  const at = { now: Date.now(), began: Date.now(), head: s.remoteHead('feat/land') }
+  const show = () => {
+    const head = s.remoteHead('feat/land')
+    if (head !== at.head) Object.assign(at, { head, began: at.now })
+    const shape = ciAfter((at.now - at.began) / 1000, verdict)
+    writeFileSync(rollup, JSON.stringify(shape))
+    if (existsSync(`${s.rulesFile}.seen`)) writeFileSync(`${s.rulesFile}.seen`, JSON.stringify({ head, rollup: shape }))
+  }
+  show()
+  return { at, pace: { clock: () => at.now, pause: async ms => { at.now += ms; show() } } }
+}
+
+const spent = s => {
+  const free = `${s.env.FAKE_GH_LOG}.free`
+  const sent = s.ghCalls().length
+  return { sent, counted: sent - (existsSync(free) ? readFileSync(free, 'utf8').trim().split('\n').length : 0) }
+}
+
+test('a landing whose ci takes ten minutes stays within 40 requests to GitHub, merges within a minute of the verdict, and one more ten-minute run after an update stays within 70', async () => {
+  for (const { newer, most } of [{ newer: false, most: 40 }, { newer: true, most: 70 }]) {
+    const s = setup(HOME)
+    onGitHub(s)
+    if (newer) mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
+    const { at, pace } = tenMinutesOfCi(s)
+    const r = await s.land(['--follow'], { LEGAN_LAND_POLL_MS: '' }, { follow: true, pace })
+    assert.equal(r.code, 0, r.text)
+    assert.equal(updates(s).length, newer ? 1 : 0)
+    const { sent, counted } = spent(s)
+    assert.ok(sent <= most, `${sent} requests, ${counted} counted`)
+    assert.ok(at.now - at.began <= 660000, `${at.now - at.began} ms`)
+  }
+})
+
+test('when land looks while the ci job itself runs, it still merges within a minute of that job\'s end', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  const { at, pace } = tenMinutesOfCi(s, { from: 600, to: 630 })
+  const r = await s.land(['--follow'], { LEGAN_LAND_POLL_MS: '' }, { follow: true, pace })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(at.now - at.began >= 630000, `${at.now - at.began} ms`)
+  assert.ok(at.now - at.began <= 690000, `${at.now - at.began} ms`)
 })
 
 const LIMITED = (args, seconds, extra = {}) => ({
@@ -880,7 +963,7 @@ rm -rf "$tmp"
   assert.ok(r.lines.some(l => /^update {2}CI is green on [0-9a-f]{7}, and main gained [0-9a-f]{7} perf\(app\): main moved during the wait/.test(l)), r.text)
   const head = s.remoteHead('feat/land')
   assert.notEqual(head, first)
-  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+  assert.deepEqual(mergeCall(s), squashOf(head))
 })
 
 test('the rules read fails closed on an empty or unexpected answer, and reads a list that comes after a header block', async () => {
@@ -906,17 +989,20 @@ test('the rules read fails closed on an empty or unexpected answer, and reads a 
   assert.match(r.lines.at(-1), /^Merged #7 through the merge queue/)
 })
 
-test('a GraphQL error from gh pr create looks for an open PR before it tries the REST API', async () => {
-  const open = { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) }
-  const s = setup({ rules: [{ ...NO_PR, once: true }, { args: 'pr create', status: 1, stderr: 'GraphQL: Something went wrong while executing your query. (createPullRequest)\n' }, open] })
+test('when GitHub answers the creation with an error, land takes the pull request that opened all the same, and says so when none did', async () => {
+  const s = setup({ rules: [{ ...NO_PR, once: true }, ODD, OPEN_PR] })
   const r = await s.land(['--body-file', s.body])
   assert.equal(r.code, 0, r.text)
-  assert.ok(!s.ghCalls().some(c => c[0] === 'api' && c[1] === 'repos/{owner}/{repo}/pulls'))
-  assert.match(r.text, /opened #7 through gh pr create, found open after a GraphQL error/)
+  assert.equal(creates(s).length, 1)
+  assert.match(r.text, /opened #7 through the REST API, found open after an error/)
+  const none = setup({ rules: [NO_PR, ODD] })
+  const n = await none.land(['--body-file', none.body])
+  assert.equal(n.code, 1, n.text)
+  assert.equal(n.lines.at(-1), 'GitHub did not open the pull request: gh: Server Error (HTTP 502)')
 })
 
 test('--status on a green PR stops on the limit cap instead of reading the queue as empty', async () => {
-  const s = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)]), { args: 'api graphql -F number=7', status: 1, stdout: LIMITED_HEAD(70 * 60), stderr: 'gh: API rate limit exceeded (HTTP 403)\n' }] })
+  const s = setup({ rules: [OPEN_PR, view('OPEN', [check('ci', 'SUCCESS', 1)]), RULES(true), { args: 'api graphql -F number=7', status: 1, stdout: LIMITED_HEAD(70 * 60), stderr: 'gh: API rate limit exceeded (HTTP 403)\n' }] })
   const r = await s.land(['--status'])
   assert.equal(r.code, 2, r.text)
   assert.match(r.text, /GitHub's API limit is reached until \d\d:\d\d:\d\dZ, past the 65 min this command waits for it/)
@@ -927,31 +1013,25 @@ const AGAIN = /Run the same command again after \d\d:\d\d UTC\.$/
 const limitedRule = (args, extra = {}) => ({ args, once: true, status: 1, stdout: LIMITED_HEAD(2), stderr: 'gh: API rate limit exceeded (HTTP 403)\n', ...extra })
 
 test('a write other than squash or update that meets the limit is not sent again: land stops at once and says what was and was not done', async () => {
-  const create = setup({ rules: [NO_PR, limitedRule('pr create'), OPENED] })
+  const create = setup({ rules: [NO_PR, limitedRule(CREATE), OPENED] })
   const c = await create.land(['--body-file', create.body])
   assert.equal(c.code, 2, c.text)
   assert.match(c.lines.at(-1), /^Pushed [0-9a-f]{7} to feat\/land\. Opening its pull request met GitHub's API limit, so whether it opened is unknown; nothing else was done\. Run the same command again after \d\d:\d\d UTC\. A second run finds an open pull request for feat\/land and does not open another\.$/)
-  assert.equal(create.ghCalls().filter(c => c[1] === 'create').length, 1)
+  assert.equal(creates(create).length, 1)
   assert.equal(create.remoteHead('feat/land'), create.git('rev-parse', 'HEAD'))
-  const open = { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) }
-  const edit = setup({ rules: [open, limitedRule('api -X PATCH repos/{owner}/{repo}/pulls/7'), { args: 'api -X PATCH', stdout: '' }, MERGE] })
+  const open = OPEN_PR
+  const edit = setup({ rules: [open, limitedRule('api -X PATCH repos/{owner}/{repo}/pulls/7'), { args: 'api -X PATCH', stdout: '' }] })
   const e = await edit.land(['--body-file', edit.body])
   assert.equal(e.code, 2, e.text)
   assert.match(e.lines.at(-1), /^Pushed [0-9a-f]{7} to #7\. The edit of its body met GitHub's API limit, so whether it applied is unknown\. land stopped there\. /)
   assert.match(e.lines.at(-1), AGAIN)
   assert.equal(edit.ghCalls().filter(c => c.includes('PATCH')).length, 1)
-  const q = setup()
-  const head = q.git('rev-parse', 'HEAD')
-  onQueue(q, [RULES(true), queueView('OPEN', null), limitedRule(`api graphql -f id=PR_7 -f head=${head}`), enqueued(q, head)])
-  const r = await q.land([], {}, { follow: true })
-  assert.equal(r.code, 2, r.text)
-  assert.match(r.lines.at(-1), /^#7 is green at [0-9a-f]{7}\. Handing it to the merge queue met GitHub's API limit, so whether it is queued is unknown\. land stopped there\. /)
-  assert.equal(q.ghCalls().filter(c => c.includes('id=PR_7')).length, 1)
 })
 
-const AUTO_ON = { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', autoMergeRequest: { mergeMethod: 'SQUASH' } }]) }
+const ALREADY = 'GraphQL: API rate limit already exceeded for user ID 1.\n'
+const AUTO_ON = { read: 'list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', autoMergeRequest: { mergeMethod: 'SQUASH' } }]) }
 
-test('land pushes before it turns auto-merge off, as main does: a refused push leaves the PR alone, and a limit on turning it off says auto-merge may still be on', async () => {
+test('land pushes before it turns auto-merge off, as main does: a refused push leaves the PR alone, and a limit past the cap on turning it off says auto-merge may still be on', async () => {
   const refused = setup({ rules: [AUTO_ON, { args: 'pr merge 7 --disable-auto', stdout: '' }] })
   refused.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
   refused.git('commit', '-q', '--amend', '-m', 'feat(ci): rewritten')
@@ -959,14 +1039,12 @@ test('land pushes before it turns auto-merge off, as main does: a refused push l
   assert.equal(no.code, 1, no.text)
   assert.match(no.text, /land never force-pushes/)
   assert.ok(!refused.ghCalls().some(c => c.includes('--disable-auto')))
-  const s = setup({ rules: [AUTO_ON, limitedRule('pr merge 7 --disable-auto'), { args: 'pr merge 7 --disable-auto', stdout: '' }] })
+  const s = setup({ rules: [AUTO_ON, { args: 'pr merge 7 --disable-auto', status: 1, stderr: ALREADY }, { args: 'api rate_limit', stdout: `RESET_IN_${70 * 60}` }] })
   const head = s.git('rev-parse', 'HEAD')
   const r = await s.land([])
   assert.equal(r.code, 2, r.text)
   assert.equal(s.remoteHead('feat/land'), head)
-  assert.match(r.lines.at(-1), new RegExp(`^Pushed ${head.slice(0, 7)} to #7\\. Turning auto-merge off met GitHub's API limit\\. ${MAY_BE_ON} Or run the same command again after \\d\\d:\\d\\d UTC\\.$`))
-  assert.doesNotMatch(r.text, /still ON/)
-  assert.equal(s.ghCalls().filter(c => c.includes('--disable-auto')).length, 1)
+  assert.match(r.lines.at(-1), new RegExp(`^Pushed ${head.slice(0, 7)} to #7\\. Turning auto-merge off met GitHub's API limit\\. ${MAY_BE_ON} GitHub's API limit is reached until \\d\\d:\\d\\d:\\d\\dZ, past the 65 min`))
   const edit = setup({ rules: [AUTO_ON, limitedRule('api -X PATCH repos/{owner}/{repo}/pulls/7'), { args: 'pr merge 7 --disable-auto', stdout: '' }] })
   const e = await edit.land(['--body-file', edit.body])
   assert.equal(e.code, 2, e.text)
@@ -979,7 +1057,7 @@ const MAY_BE_ON = 'Auto-merge may still be on for #7: check it with gh pr view 7
 const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
 
 test('land pushes the commit it checked, never HEAD: a commit made between the check and the push does not reach origin', async () => {
-  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const s = setup({ rules: [NO_PR, OPENED] })
   const checked = s.git('rev-parse', 'HEAD')
   const shim = join(s.dir, 'shim')
   mkdirSync(shim)
@@ -996,7 +1074,7 @@ exec "${realGit}" "$@"
 })
 
 test('a push that lands while local tracking cannot be set says so and does not fail the land', async () => {
-  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const s = setup({ rules: [NO_PR, OPENED] })
   const checked = s.git('rev-parse', 'HEAD')
   const shim = join(s.dir, 'shim')
   mkdirSync(shim)
@@ -1009,7 +1087,7 @@ test('a push that lands while local tracking cannot be set says so and does not 
 })
 
 test('land stops before the push when HEAD moved during the checks, and names both commits', async () => {
-  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const s = setup({ rules: [NO_PR, OPENED] })
   writeFileSync(join(s.work, 'ci/run.mjs'), `import { execFileSync } from 'node:child_process'\nexecFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'during'])\n`)
   s.git('commit', '-q', '-am', 'feat(ci): a check that commits')
   const before = s.git('rev-parse', 'HEAD')
@@ -1022,16 +1100,16 @@ test('land stops before the push when HEAD moved during the checks, and names bo
 })
 
 test('land stops when it cannot read the commit HEAD points at, and --follow stops when the PR gives no head commit to trust', async () => {
-  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const s = setup({ rules: [NO_PR, OPENED] })
   s.git('switch', '-q', '--orphan', 'feat/empty')
   const r = await s.land(['--body-file', s.body])
   assert.equal(r.code, 1, r.text)
   assert.match(r.lines.at(-1), /^Could not read the commit HEAD points at/)
   assert.equal(s.ghCalls().length, 0)
-  const f = setup({ rules: [{ args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7' }) }] })
+  const f = setup({ rules: [OPEN_PR, { read: 'view', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', headRefOid: null }) }] })
   const followed = await f.land(['--follow'], {}, { follow: true })
   assert.equal(followed.code, 1, followed.text)
-  assert.match(followed.lines.at(-1), /^gh pr view gave no head commit for #7, so land has none to trust and does not merge it/)
+  assert.match(followed.lines.at(-1), /^GitHub gave no head commit for #7, so land has none to trust and does not merge it/)
   assert.equal(mergeCall(f), undefined)
 })
 
@@ -1067,7 +1145,7 @@ test('a push to the PR while land follows stops it, with or without any limit, a
   onGitHub(plain)
   const stranger = join(plain.dir, 'stranger.sh')
   writeFileSync(stranger, STRANGER)
-  limitFirst(plain, { args: 'pr view 7', once: true, run: `sh ${stranger} ${plain.remote} && node ${join(plain.dir, 'view.mjs')} ${plain.remote} ${join(plain.dir, 'merged')}` })
+  limitFirst(plain, { read: 'view', once: true, run: `sh ${stranger} ${plain.remote} && node ${join(plain.dir, 'view.mjs')} ${plain.remote} ${join(plain.dir, 'merged')}` })
   const first = plain.git('rev-parse', 'HEAD')
   const r = await plain.land([], {}, { follow: true })
   assert.equal(r.code, 1, r.text)
@@ -1080,8 +1158,8 @@ test('a push to the PR while land follows stops it, with or without any limit, a
   const rules = JSON.parse(readFileSync(waited.rulesFile, 'utf8'))
   writeFileSync(waited.rulesFile, JSON.stringify([
     { ...NO_PR, once: true },
-    { args: 'pr create', status: 1, stderr: 'GraphQL: Something went wrong while executing your query. (createPullRequest)\n' },
-    limitedRule('pr list', { run: `sh ${script} ${waited.remote}` }),
+    ODD,
+    limitedRule('', { read: 'list', run: `sh ${script} ${waited.remote}` }),
     ...rules,
   ]))
   waited.git('push', '-q', 'origin', '--delete', 'feat/land')
@@ -1097,9 +1175,111 @@ test('a squash that meets the limit goes back to the top, and a head land did no
   onGitHub(s)
   const stranger = join(s.dir, 'stranger.sh')
   writeFileSync(stranger, STRANGER)
-  limitFirst(s, LIMITED('pr merge 7 --squash', 2, { run: `sh ${stranger} ${s.remote}` }))
+  limitFirst(s, LIMITED('api -X PUT repos/{owner}/{repo}/pulls/7/merge', 2, { run: `sh ${stranger} ${s.remote}` }))
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 1, r.text)
   assert.match(r.lines.at(-1), /^#7's head is [0-9a-f]{7}, not [0-9a-f]{7}, the commit land checked/)
-  assert.equal(s.ghCalls().filter(c => c[0] === 'pr' && c[1] === 'merge').length, 1)
+  assert.equal(merges(s).length, 1)
+})
+
+const RESET_AT = Date.parse('2026-12-24T21:36:04Z')
+const fakeClock = () => {
+  const at = { now: RESET_AT - 19 * 60000, pauses: [] }
+  return { at, limits: { clock: () => at.now, pause: async ms => { at.pauses.push(ms); at.now += ms }, jitter: () => 0 } }
+}
+const RESET_ANSWER = { args: 'api rate_limit --jq .resources.graphql', stdout: `${RESET_AT / 1000}\n` }
+const WAITED = "GitHub's API limit is reached. Waiting until 21:36:04Z."
+const SPENT = { args: 'api graphql', status: 1, stdout: '{"errors":[{"type":"RATE_LIMIT","message":"API rate limit already exceeded for user ID 1."}]}', stderr: 'gh: API rate limit already exceeded for user ID 1.\n' }
+
+test('with every GraphQL call answering "rate limit", land opens the pull request, follows it, merges it and reads its status', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  s.git('push', '-q', 'origin', '--delete', 'feat/land')
+  limitFirst(s, OPENED)
+  limitFirst(s, { ...NO_PR, once: true })
+  limitFirst(s, SPENT)
+  limitFirst(s, { args: 'pr ', status: 1, stderr: ALREADY })
+  const { at, limits } = fakeClock()
+  const r = await s.land(['--body-file', s.body], {}, { follow: true, limits })
+  assert.equal(r.code, 0, r.text)
+  assert.match(r.text, /opened #7 through the REST API/)
+  assert.deepEqual(mergeCall(s), squashOf(s.git('rev-parse', 'HEAD')))
+  assert.equal(r.lines.at(-1), 'Merged #7.')
+  rmSync(join(s.dir, 'merged'))
+  const shown = await s.land(['--status'], {}, { limits })
+  assert.match(shown.lines.at(-1), /^Every check passed\. Run node ci\/dev\.mjs land --follow/)
+  assert.deepEqual(at.pauses, [])
+  assert.deepEqual(s.ghCalls().filter(c => c[0] === 'pr' || c[1] === 'graphql'), [])
+})
+
+test('a head that moves right before the merge is refused by its sha, read again, and never merged', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  const first = s.git('rev-parse', 'HEAD')
+  const stranger = join(s.dir, 'stranger.sh')
+  writeFileSync(stranger, STRANGER)
+  limitFirst(s, { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/merge', once: true, run: `sh ${stranger} ${s.remote}`, status: 1, stderr: 'gh: Head branch was modified. Review and try the merge again. (HTTP 409)\n' })
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 1, r.text)
+  assert.ok(r.lines.includes('merge   refused (gh: Head branch was modified. Review and try the merge again. (HTTP 409)); checking main again'), r.text)
+  assert.match(r.lines.at(-1), new RegExp(`^#7's head is ${s.remoteHead('feat/land').slice(0, 7)}, not ${first.slice(0, 7)}, the commit land checked`))
+  assert.deepEqual(merges(s), [squashOf(first)])
+})
+
+test('a pull request that the rules of main block is refused before any merge call, as gh pr merge refuses it', async () => {
+  for (const [state, why] of [['BLOCKED', 'the base branch policy prohibits the merge'], ['BEHIND', 'the head branch is not up to date with the base branch']]) {
+    const s = setup(HOME)
+    onGitHub(s)
+    const view = join(s.dir, 'view.mjs')
+    writeFileSync(view, readFileSync(view, 'utf8').replace("mergeStateStatus: 'CLEAN'", `mergeStateStatus: '${state}'`))
+    const r = await s.land([], {}, { follow: true })
+    assert.equal(r.code, 1, r.text)
+    assert.equal(r.lines.at(-1), `GitHub refused the merge 3 times: Pull request #7 is not mergeable: ${why}.`)
+    assert.equal(merges(s).length, 0)
+  }
+})
+
+test('turning auto-merge off waits for the reset of the GraphQL limit and tries again, unless the pull request no longer has it on', async () => {
+  const still = JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', autoMergeRequest: { mergeMethod: 'SQUASH' } })
+  for (const [stdout, tries] of [[still, 2], [JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }), 1]]) {
+    const s = setup({ rules: [AUTO_ON, { args: 'pr merge 7 --disable-auto', once: true, status: 1, stderr: ALREADY }, { args: 'pr merge 7 --disable-auto', stdout: '' }, RESET_ANSWER, { read: 'view', stdout }] })
+    const { at, limits } = fakeClock()
+    const r = await s.land([], {}, { limits })
+    assert.equal(r.code, 0, r.text)
+    assert.deepEqual(at.pauses, [19 * 60000])
+    assert.equal(r.lines.filter(l => l === WAITED).length, 1, r.text)
+    assert.equal(s.ghCalls().filter(c => c.includes('--disable-auto')).length, tries)
+    assert.match(r.text, /turned GitHub auto-merge off/)
+  }
+})
+
+test('the merge queue calls wait for the reset of the GraphQL limit; after a wait on the hand-over land reads the queue again before it hands over', async () => {
+  const s = setup()
+  const head = s.git('rev-parse', 'HEAD')
+  const handOver = enqueued(s, head)
+  onQueue(s, [RULES(true), queueView('OPEN', null), { ...SPENT, args: handOver.args, once: true }, { ...SPENT, args: 'api graphql -F number=7', once: true }, queueView('OPEN', null), queueView('OPEN', null), handOver, queueView('MERGED', null), RESET_ANSWER])
+  const { at, limits } = fakeClock()
+  const r = await s.land([], {}, { follow: true, limits })
+  assert.equal(r.code, 0, r.text)
+  assert.equal(at.pauses[0], 19 * 60000)
+  assert.ok(r.lines.includes(WAITED), r.text)
+  assert.equal(s.ghCalls().filter(c => c.includes('id=PR_7')).length, 2)
+  assert.match(r.lines.at(-1), /^Merged #7 through the merge queue/)
+})
+
+test('checks past the first hundred count, a commit status counts, a run started by hand does not, and a pull request is found by number, address or branch', async () => {
+  const many = Array.from({ length: 130 }, (_, i) => check(`job ${i}`, i === 120 ? 'FAILURE' : 'SUCCESS', ''))
+  const red = setup({ rules: [OPEN_PR, view('OPEN', [...many, check('ci', 'SUCCESS', 1)])] })
+  assert.match((await red.land(['--status'])).lines.at(-1), /^Red: job 120\./)
+  const status = { __typename: 'StatusContext', context: 'deploy', state: 'ERROR', targetUrl: 'https://example.com' }
+  for (const target of ['7', '#7', 'https://github.com/o/r/pull/7', 'feat/land']) {
+    const s = setup({ rules: [OPEN_PR, view('OPEN', [status, check('ci', 'SUCCESS', 1)])] })
+    assert.match((await s.land(['--status', '--pr', target])).lines.at(-1), /^Red: deploy\./, target)
+  }
+  const side = setup({ rules: [OPEN_PR, view('OPEN', [{ ...check('remote proof', 'FAILURE', 2), workflowName: 'remote' }, check('ci', 'SUCCESS', 1)])] })
+  const beside = await side.land(['--status'])
+  assert.match(beside.lines.at(-1), /^Every check passed\./)
+  assert.doesNotMatch(beside.text, /remote proof/)
+  const none = setup({ rules: [NO_PR, { read: 'view', status: 1, stderr: 'gh: Not Found (HTTP 404)\n' }] })
+  for (const target of ['8', 'feat/none']) assert.equal((await none.land(['--status', '--pr', target])).lines.at(-1), `No pull request for ${target}. Open one: node ci/dev.mjs land`)
 })

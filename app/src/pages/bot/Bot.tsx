@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Need } from '../../../../shared/index.ts'
-import { ActionMenu, Button, Callout, Icon, Panel, SidePane, Spinner, Stack, Text } from '../../design-system/index.ts'
+import { Button, Callout, Icon, IconButton, Panel, SidePane, Spinner, Stack, Text, toast, useHotkey } from '../../design-system/index.ts'
+import { navigate, useRoute } from '../../lib/router.ts'
 import { getState, subscribe } from '../../lib/store.ts'
-import { createConversation, type Source } from './conversation.ts'
+import type { Source } from './conversation.ts'
 import { Conversation } from './Conversation.tsx'
+import { Find } from './Find.tsx'
 import { removeConversation } from './removing.tsx'
+import { addressOf, paneAt, type Pane } from './pane.ts'
+import { saidIn } from './controls.ts'
+import { Settings } from './Settings.tsx'
 import { AllWork, Now } from './Work.tsx'
+import { useConversation, useNow } from './useConversation.ts'
 import { nowRows, workChanged } from './work.ts'
 import './bot.css'
 
 const WORK_EVERY_MS = 5000
-const MINUTE_MS = 60_000
 
 function useNeeds(source: Source): { needs: Need[] | null; failed: boolean } {
   const [read, setRead] = useState<{ needs: Need[] | null; failed: boolean }>({ needs: null, failed: false })
@@ -53,50 +58,51 @@ function useNeeds(source: Source): { needs: Need[] | null; failed: boolean } {
   return read
 }
 
-function useNow(): Date {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), MINUTE_MS)
-    return () => clearInterval(timer)
-  }, [])
-  return now
-}
+export const LoadFailed = ({ retry }: { retry: () => void }) => (
+  <Stack className="bot-column bot-error">
+    <Callout role="alert" tone="error" title="Couldn’t load Bot">
+      <Stack align="start">Check your connection and try again.<Button size="sm" onClick={retry}>Try again</Button></Stack>
+    </Callout>
+  </Stack>
+)
+
+const TITLES: Record<Pane, string> = { work: 'All work', settings: 'Bot settings', search: 'Search' }
 
 export function Bot({ source }: { source: Source }) {
-  const store = useMemo(() => createConversation(source), [source])
-  const loaded = useSyncExternalStore(store.subscribe, store.get)
+  const { store, loaded } = useConversation(source)
   const { needs, failed } = useNeeds(source)
-  const [all, setAll] = useState(false)
+  const pane = paneAt(useRoute().query)
+  const setPane = (next: Pane | null) => navigate(addressOf(next), { replace: !next })
   const now = useNow()
   const rows = useMemo(() => needs && nowRows(needs), [needs])
-  useEffect(() => store.start(), [store])
-  useEffect(() => {
-    let computers = getState().computers
-    return subscribe(() => {
-      const next = getState().computers
-      if (next !== computers) void store.readState()
-      computers = next
-    }) as () => void
-  }, [store])
+  const isReady = loaded.status === 'ready'
+  const page = useRef<HTMLDivElement>(null)
+  useHotkey('/', () => {
+    const field = page.current?.querySelector<HTMLInputElement>('.bot-find input')
+    if (field) field.focus()
+    else setPane('search')
+  }, { enabled: isReady, within: page })
+  const find = async (id: string, isBeside: boolean) => {
+    if (!isBeside) setPane(null)
+    const done = await store.find(id)
+    if (done !== 'shown') toast(done === 'gone' ? 'This message is deleted' : 'Couldn’t open this message', { tone: 'error' })
+  }
+  const button = (id: Pane, icon: string, label: string) => <IconButton icon={icon} label={label} aria-expanded={pane === id} onClick={() => setPane(pane === id ? null : id)} />
   return (
-    <div className="bot">
+    <div ref={page} className="bot">
       <Panel title={<><Icon name="agent" /><Text as="h1" weight="medium">Bot</Text></>} bodyClassName="bot-body"
-        actions={loaded.state?.on && loaded.entries.length > 0 && <ActionMenu label="Conversation actions" align="end" items={[
-          { id: 'delete', label: 'Delete conversation', icon: 'trash', danger: true, onSelect: () => void removeConversation(source, store) },
-        ]} />}>
+        actions={isReady && <>{button('search', 'search', 'Search messages')}{button('settings', 'gear', 'Bot settings')}</>}>
         {loaded.status === 'loading' ? <Stack padding={8} align="center"><Spinner label="Loading Bot" /></Stack>
-          : loaded.status === 'failed' ? (
-            <Stack className="bot-column bot-error">
-              <Callout role="alert" tone="error" title="Couldn’t load Bot">
-                <Stack align="start">Check your connection and try again.<Button size="sm" onClick={() => void store.retry()}>Try again</Button></Stack>
-              </Callout>
-            </Stack>
-          ) : <>
-            <Now rows={rows} failed={failed} all={() => setAll(true)} />
-            <Conversation loaded={loaded} store={store} source={source} needs={needs} now={now} />
+          : loaded.status === 'failed' ? <LoadFailed retry={() => void store.retry()} /> : <>
+            <Now rows={rows} failed={failed} all={() => setPane('work')} />
+            <Conversation loaded={loaded} store={store} source={source} needs={needs} now={now} settings={() => setPane('settings')} />
           </>}
       </Panel>
-      {all && <SidePane id="bot" initial={432} title="Now" onClose={() => setAll(false)}><AllWork rows={rows ?? []} /></SidePane>}
+      {pane && <SidePane id="bot" initial={432} title={TITLES[pane]} onClose={() => setPane(null)}>
+        {pane === 'work' ? <AllWork rows={rows ?? []} />
+          : pane === 'search' ? <Find source={source} picked={loaded.found?.id ?? null} now={now} open={(id, isBeside) => void find(id, isBeside)} />
+            : <Settings source={source} said={saidIn(loaded.entries)} on={loaded.state?.on ?? false} clear={loaded.entries.length ? () => void removeConversation(source, store) : null} />}
+      </SidePane>}
     </div>
   )
 }

@@ -27,6 +27,9 @@ const GET_GOING: Record<Exclude<QueuedCause, 'computer_full'>, string> = {
   still_held: 'Stop it and send it again',
 }
 
+export const waitsForComputer = (run: Latest | undefined): (Fact & { id: string }) | null =>
+  run?.state === 'queued' && run.queuedCause && run.queuedCause !== 'computer_full' ? { id: `waiting:${run.id}:computer`, reason: 'waiting', step: GET_GOING[run.queuedCause], since: run.createdAt } : null
+
 function factOf(run: Latest): Fact {
   const ended = run.endedAt ?? run.lostAt ?? run.createdAt
   const failed = (step: string): Fact => ({ reason: 'failed', step, since: ended })
@@ -42,10 +45,7 @@ function factOf(run: Latest): Fact {
     case 'stopped':
       return failed('Start it again')
     case 'queued':
-      if (run.queuedCause === 'computer_full') return { reason: 'working', step: 'Waiting for its turn', since: run.createdAt }
-      return run.queuedCause
-        ? { id: `waiting:${run.id}:computer`, reason: 'waiting', step: GET_GOING[run.queuedCause], since: run.createdAt }
-        : { reason: 'working', step: 'Starting', since: run.createdAt }
+      return waitsForComputer(run) ?? { reason: 'working', step: run.queuedCause ? 'Waiting for its turn' : 'Starting', since: run.createdAt }
     case 'running':
     case 'stopping':
       return { reason: 'working', step: run.state === 'running' ? 'Working' : 'Stopping', since: run.claimedAt ?? run.createdAt }
@@ -57,7 +57,7 @@ const stoppedByPerson = (run: Latest): boolean => (run.state === 'stopped' && !r
 const LEAVES_WHEN_OPENED: ReadonlySet<NeedReason> = new Set(['finished', 'failed'])
 
 function runNeed(run: Latest, session: Session, issue: Item | undefined): Need[] {
-  if (stoppedByPerson(run)) return []
+  if (stoppedByPerson(run) || (run.issueGone && !issue)) return []
   const { id, reason, step, since } = factOf(run)
   const closed = !!session.doneAt || !!session.archivedAt || CLOSED.has(issue?.status)
   if (reason !== 'working' && closed) return []
@@ -99,10 +99,10 @@ export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, acco
   return { latest, sessions, settings }
 }
 
-export const officeNeeds = (records: WorkspaceHandle, clock: Clock) => async (accountId: AccountId, { latest, sessions, settings }: Awaited<ReturnType<typeof readKnown>>): Promise<Need[]> => {
+export const officeNeeds = (records: WorkspaceHandle, clock: Clock) => async (accountId: AccountId, { latest, sessions, settings }: Awaited<ReturnType<typeof readKnown>>, zone: string | null): Promise<Need[]> => {
   const sessionOf = new Map(sessions.map(one => [one.id, one.data as Session]))
   const issueOf = new Map((await records.list(accountId, 'issues', { fields: ISSUE_FIELDS })).map(one => [one.id, one.data as Item]))
-  const calendar = calendarIn(zoneOf(zoneIn(settings)), clock.now())
+  const calendar = calendarIn(zone ?? zoneOf(zoneIn(settings)), clock.now())
   return [
     ...latest.filter(run => !run.order && !run.factory).flatMap(run => {
       const session = sessionOf.get(run.sessionId)

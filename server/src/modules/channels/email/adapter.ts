@@ -1,23 +1,23 @@
 import type { Readable } from 'node:stream'
-import PostalMime from 'postal-mime'
-import { HttpError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
+import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
-import { replySubject, stripQuoted, titleFrom } from '../text.ts'
-import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
+import { replySubject, titleFrom } from '../text.ts'
+import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX, questionAddress, withoutQuestionPart } from './email.ts'
+import { answerLength } from './answer.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
+import { readFiles, withoutQuote } from './large.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
-import { quotesLegan, saysSomething } from './words.ts'
+import { quotesLegan, saysSomething, withoutForwardLine } from './words.ts'
 
 export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by email', fromAddress: true }
 
 export type EmailAddress = { to: string | null; subject: string | null; lastMessageId: string | null; references: string[] }
 
-type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files'] }
+type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string>; closed?: true }
 
-const MAX_ATTACHMENTS = 20
 const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
 const MAX_REFERENCES = 20
 
@@ -52,12 +52,25 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
       return rowCount > 0 || quotesLegan(text, c.taskEmailDomain)
     }
 
+    const isConnected = async (accountId: AccountId, address: string): Promise<boolean> =>
+      (await db.query('select 1 from channels_email_senders where account_id = $1 and address = $2 and verified_at is not null', [accountId, address])).rowCount > 0
+
     return {
       confirmsEveryMessage: false,
       chats: false,
       repliesByMessage: true,
       chatAddress: async () => null,
       typing: async () => {},
+      showChoice: async () => {},
+
+      async noticeAddress(accountId) {
+        const own = normalizeAddress((await lookup.account(accountId))?.email ?? '')
+        const { rows } = await db.query<{ address: string }>(
+          'select address from channels_email_senders where account_id = $1 and verified_at is not null order by (address = $2) is true desc, created_at, address limit 1',
+          [accountId, own],
+        )
+        return rows[0] ? { to: rows[0].address, subject: null, lastMessageId: null, references: [] } : null
+      },
       repeats: 'always',
       followsItem: columns => columns.emailTo !== null,
 
@@ -79,21 +92,17 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       async read(claim) {
         const parsed = claim.payload.parsed
-        const raw = parsed?.text ?? ''
+        const raw = withoutQuestionPart(parsed?.text ?? '', c.taskEmailDomain)
         const from = parsed?.from?.address ?? ''
         const name = parsed?.from?.name || null
-        const text = (await answersLegan(claim)) ? stripQuoted(raw) : raw.trim()
+        const asSent = (await answersLegan(claim)) ? await withoutQuote(raw, error => log.warn('channels.reply_not_split', { inboundId: claim.id, error: error instanceof Error ? error.message : String(error) })) : raw.trim()
         const notes: string[] = []
         const attachments: Attachment[] = []
         if (parsed?.attachments.length) {
           const bytes = await kit.bytesOf(await openRawEmail(platform, id, claim.accountId, claim.id))
-          const mail = await PostalMime.parse(bytes, { attachmentEncoding: 'arraybuffer' })
-          const kept = mail.attachments.filter(a => !(a.disposition === 'inline' && a.contentId && !a.filename))
-          for (const [index, attachment] of kept.slice(0, MAX_ATTACHMENTS).entries()) {
-            const body = typeof attachment.content === 'string' ? Buffer.from(attachment.content) : new Uint8Array(attachment.content)
-            attachments.push({ name: attachment.filename || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}` })
-          }
-          if (kept.length > MAX_ATTACHMENTS) notes.push(`Only the first ${MAX_ATTACHMENTS} attachments were kept.`)
+          const { files, total } = await readFiles(bytes)
+          for (const [index, { filename, body }] of files.entries()) attachments.push({ name: whole(filename ?? '') || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}` })
+          if (total > files.length) notes.push(`Only the first ${files.length} attachments were kept.`)
         }
         return {
           notes,
@@ -101,7 +110,8 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
             channel: id,
             from,
             name,
-            text,
+            text: withoutForwardLine(asSent),
+            asSent,
             subject: parsed?.subject ?? null,
             origin: 'outside',
             at: claim.receivedAt,
@@ -117,12 +127,26 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         }
       },
 
+      async answers({ accountId, inboundId, keys, text }) {
+        const { rows } = await db.query<{ payload: EmailPayload; question: Partial<EmailOut> }>(
+          `select i.payload, s.payload as question from channels_inbound i join channels_sends s
+             on s.account_id = i.account_id and s.channel = i.channel and s.key = any($4) and s.status = 'sent' and lower(s.payload->>'replyTo') = lower(i.payload#>>'{envelope,to}')
+           where i.id = $1 and i.account_id = $2 and i.channel = $3 and i.raw_file_key is not null and i.text_deleted_at is null and s.text_deleted_at is null`,
+          [inboundId, accountId, id, keys],
+        )
+        const { payload, question } = rows[0] ?? {}
+        const from = payload?.parsed?.from?.address
+        if (!payload?.parsed || !from || !question?.text || from !== normalizeAddress(question.to ?? '') || !(await isConnected(accountId, from))) return 0
+        const bytes = await openRawEmail(platform, id, accountId, inboundId as InboundId).then(kit.bytesOf).catch(() => null)
+        return bytes === null ? 0 : answerLength(payload.parsed, bytes, text, { subject: question.subject ?? '', text: question.text }, c.taskEmailDomain)
+      },
+
       continues: async () => NEW_REQUEST,
 
       columns: a => ({ ...NO_THREAD, emailTo: a.to, emailSubject: a.subject, emailLastMessageId: a.lastMessageId, emailReferences: a.references }),
       address: row => ({ to: row.emailTo, subject: row.emailSubject, lastMessageId: row.emailLastMessageId, references: row.emailReferences }),
 
-      about: payload => titleFrom(payload.parsed?.subject ?? null, payload.parsed?.text ?? '', '') || null,
+      about: payload => titleFrom(payload.parsed?.subject ?? null, withoutForwardLine(payload.parsed?.text ?? ''), '') || null,
 
       told: ({ parsed }) => mailCard({ to: parsed?.from?.address ?? null, subject: parsed?.subject ?? null, lastMessageId: parsed?.messageId ?? null }, []),
 
@@ -145,23 +169,32 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       async send(key, thread, outgoing) {
         const to = thread.address.to
+        const { notice } = outgoing
         if (!c.taskEmailFrom || !to) {
           log.warn('channels.email_reply_unconfigured', { workItemId: thread.workItemId })
           return 'skipped'
         }
+        const replyTo = notice && !thread.workItemId ? `${NOTICE_MAILBOX}@${c.taskEmailDomain}` : await kit.replyAddress(thread.accountId, thread.workItemId)
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, MAIL_RAW_BUDGET, false)
         const first: EmailOut = {
           to,
-          subject: replySubject(thread.address.subject),
-          text: outgoing.text + kit.tooLarge(left),
+          subject: notice?.subject ?? replySubject(thread.address.subject),
+          text: outgoing.text + kit.tooLarge(left) + (notice ? `\n\n${notice.stop.label}: ${notice.stop.url}` : ''),
           messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
           inReplyTo: thread.address.lastMessageId,
           references: [...thread.address.references].slice(-MAX_REFERENCES),
-          replyTo: await kit.replyAddress(thread.accountId, thread.workItemId),
+          replyTo: outgoing.asks ? questionAddress(replyTo) : replyTo,
           files: fit,
+          ...(outgoing.closed && { closed: true }),
+          ...(notice && { headers: { 'Auto-Submitted': 'auto-generated', 'List-Unsubscribe': `<${notice.stop.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
         }
-        const { status, payload } = await kit.intent(key, thread, first)
-        if (status === 'sent') return 'sent'
+        const begun = await kit.intent(key, key, thread, first)
+        const { status, payload } = begun.status === 'sending' ? await kit.again(thread.accountId, key, first) : begun
+        if (status === 'sent' || status === 'deleted' || status === 'unknown') return status
+        if (notice && !(await isConnected(thread.accountId, payload.to))) {
+          log.info('channels.email_notice_address_gone', { workItemId: thread.workItemId })
+          return 'skipped'
+        }
         const attachments = []
         for (const file of payload.files) {
           const opened = await stored.open(thread.accountId, file.fileId)
@@ -174,12 +207,16 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           text: payload.text,
           replyTo: payload.replyTo,
           headers: {
+            ...payload.headers,
             'Message-ID': payload.messageId,
             ...(payload.inReplyTo ? { 'In-Reply-To': payload.inReplyTo } : {}),
             ...(payload.references.length ? { References: payload.references.join(' ') } : {}),
           },
           attachments,
-          idempotencyKey: key,
+          idempotencyKey: payload.closed ? `${key}:closed` : key,
+        }).catch(async (error: unknown) => {
+          if (error instanceof MailError && error.definite) await kit.refused(key)
+          throw error
         })
         await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, emailMessageId: payload.messageId })
         await db.query(

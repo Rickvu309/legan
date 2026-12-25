@@ -13,7 +13,7 @@ Building is by invitation for now.
 ## Before you start
 
 - Both computers run macOS or Linux, with [the runner](/your-computer/install) on them.
-- Both are signed in to the same [Tailscale](https://tailscale.com) network and can reach each other. Tailscale's free plan is for non-commercial use.
+- Both are signed in to the same [Tailscale](https://tailscale.com) network and can reach each other. Tailscale's free plan is for non-commercial use. A team that uses it for work needs a paid one.
 - The account is [connected in Legan](/software-factory/get-a-computer-ready#connect-an-account).
 
 ## Turn it on
@@ -35,6 +35,8 @@ On the work order, under **Build with**, choose the computer that has the code, 
 </Steps>
 
 In **Settings**, **Computers**, the computer's page shows **Shared** under **Use its accounts from your other computers**.
+
+On the page of the computer with your code, **Accounts on your other computers** has a line for each other computer. It says that its accounts can be used, or the one thing that is in the way and on which computer. Legan takes this from what each computer last reported. It can't see a firewall or a rule in Tailscale that blocks the way.
 
 ## What happens in a build
 

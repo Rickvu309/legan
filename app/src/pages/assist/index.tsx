@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { canStartWork, canUseTools, markSeen, startWork, stopWork } from './sessions.ts'
+import { canStartWork, canUseTools, issuesMoved, markSeen, startWork, stopWork } from './sessions.ts'
 import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.ts'
 import { actions } from '../../shell/actions.ts'
 import { navigate, useRoute } from '../../lib/router.ts'
@@ -12,6 +12,7 @@ import { Workbench } from './Workbench.tsx'
 import { Agent } from './Agent.tsx'
 import { Search } from './Search.tsx'
 import { AgentPanel, ProjectChat, openAgentPanel } from './AgentPanel.tsx'
+import { readConversation, useConversationAtStart } from './readConversation.ts'
 import { ProjectResults } from './ProjectResults.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
 import { PickAccountLine, PickModelChip } from './work/ModelChip.tsx'
@@ -31,11 +32,13 @@ export const routes = [
 actions.canUseTools = canUseTools
 actions.startWork = startWork as NonNullable<typeof actions.startWork>
 actions.canStartWork = canStartWork
+actions.issuesMoved = issuesMoved
 actions.stopWork = stopWork
 actions.markSeen = markSeen
 actions.canMakeDeckFrom = canMakeDeckFrom
 actions.makeDeckFrom = makeDeckFrom as NonNullable<typeof actions.makeDeckFrom>
 actions.askLegan = openAgentPanel
+actions.readConversation = readConversation
 actions.ProjectChat = ProjectChat
 actions.ProjectResults = ProjectResults
 actions.ModelChip = PickModelChip as NonNullable<typeof actions.ModelChip>
@@ -47,6 +50,7 @@ actions.SessionBody = SessionBody
 export function Host() {
   const [cmd, setCmd] = useState(false)
   const { path } = useRoute()
+  useConversationAtStart()
   useEffect(() => {
     actions.commandMenu = () => setCmd(true)
     return () => { actions.commandMenu = null }

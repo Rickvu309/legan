@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { hiding } from './redact.mjs'
 
 const FOLDER = /^[a-z0-9][a-z0-9._-]{0,127}$/i
 export const validFolder = folder => typeof folder === 'string' && FOLDER.test(folder) && !folder.includes('..')
@@ -60,13 +61,13 @@ const touchedAt = stat => Math.max(stat.mtimeMs, stat.ctimeMs)
 const trusted = (entry, stat) => sameStat(entry, stat) && touchedAt(stat) < entry.hashedAt - RACY_MS
 const unlessGone = error => { if (error.code !== 'ENOENT') throw error; return null }
 
-async function listFiles(dir) {
+async function listFiles(dir, skip) {
   const found = []
   let seen = 0
   async function walk(path, depth) {
     const entries = await readdir(path, { withFileTypes: true }).catch(() => [])
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.name.startsWith('.') || seen >= MAX_FILES) continue
+      if (entry.name.startsWith('.') || seen >= MAX_FILES || (depth === 0 && entry.name === skip)) continue
       const full = join(path, entry.name)
       if (entry.isDirectory() && depth < MAX_DEPTH) await walk(full, depth + 1)
       if (!entry.isFile()) continue
@@ -94,11 +95,11 @@ async function shaOf(file, cache) {
   return sha
 }
 
-export async function changedFiles(dir, known = {}, cache = {}) {
+export async function changedFiles(dir, known = {}, cache = {}, skip = null) {
   const changed = []
   const skipped = []
   const next = {}
-  for (const file of await listFiles(dir)) {
+  for (const file of await listFiles(dir, skip)) {
     if (file.stat.size > MAX_FILE) { skipped.push(file.path); continue }
     const sha = await shaOf(file, cache).catch(unlessGone)
     if (sha === null) continue
@@ -122,7 +123,10 @@ export async function copyDraft(dir, report) {
   return { path: report ? REPORT_FILE : DECK_CHECK_FILE.slice(1), full, sha: sha256(bytes) }
 }
 
-export const checkReply = async (dir, marker = CHECK_FILE) => (await readFile(join(dir, marker), 'utf8').catch(() => '')).trim().split('\n')[0].slice(0, 1000)
+export async function checkReply(dir, marker = CHECK_FILE, secrets = []) {
+  const { push, end } = hiding({}, secrets)
+  return (push(await readFile(join(dir, marker), 'utf8').catch(() => '')) + end()).trim().split('\n')[0].slice(0, 1000)
+}
 
 export async function inOrder(items, limit, work, signal) {
   const results = Array.from({ length: items.length })

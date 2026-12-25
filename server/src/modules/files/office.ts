@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import yauzl from 'yauzl'
-import { TEXT_LIMITS, cleanText, type TextLine } from './text.ts'
+import { CUT, HELD_CHARS, TEXT_LIMITS, cleanText, linesOf, type Cut, type ReadLine } from './text.ts'
 
 export const ZIP_LIMITS = { entries: 5000, entryBytes: 64 * 1024 * 1024, totalBytes: 192 * 1024 * 1024 }
 
@@ -52,6 +52,9 @@ function openZip(bytes: Uint8Array): Promise<Zip> {
 
 type Token = { tag: string; close: boolean; selfClose: boolean; attrs: string } | { text: string }
 
+const PIECE = 1_000_000
+const ATTR_CHARS = 65_536
+
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 
 function decode(text: string): string {
@@ -62,57 +65,168 @@ function decode(text: string): string {
   })
 }
 
+function* pieces(text: string): Generator<string> {
+  let from = 0
+  while (text.length - from > PIECE) {
+    const entity = text.lastIndexOf('&', from + PIECE - 1)
+    const end = entity > from ? entity : from + PIECE
+    yield text.slice(from, end)
+    from = end
+  }
+  yield text.slice(from)
+}
+
+function tagEnds(xml: string): (from: number) => number {
+  let closable: Uint8Array | null = null
+  const fromTheEnd = () => {
+    const known = new Uint8Array(xml.length + 1)
+    let inDouble = 0
+    let inSingle = 0
+    for (let at = xml.length - 1; at >= 0; at--) {
+      const code = xml.charCodeAt(at)
+      const after = known[at + 1] ?? 0
+      known[at] = code === CLOSE ? 1 : code === DOUBLE ? inDouble : code === SINGLE ? inSingle : after
+      if (code === DOUBLE) inDouble = after
+      if (code === SINGLE) inSingle = after
+    }
+    return known
+  }
+  return from => {
+    if (closable && !closable[from]) return -1
+    for (let at = from; at >= 0 && at < xml.length; at++) {
+      const code = xml.charCodeAt(at)
+      if (code === CLOSE) return at
+      if (code !== DOUBLE && code !== SINGLE) continue
+      at = xml.indexOf(code === DOUBLE ? '"' : "'", at + 1)
+      if (at < 0) break
+    }
+    closable = fromTheEnd()
+    return -1
+  }
+}
+
+const CLOSE = 62
+const DOUBLE = 34
+const SINGLE = 39
+const SECTIONS = [{ start: '<![CDATA[', end: ']]>', text: true }, { start: '<!--', end: '-->', text: false }, { start: '<?', end: '?>', text: false }]
+
 function* tokens(xml: string): Generator<Token> {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('xml_dtd_refused')
-  const pattern = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([A-Za-z_][\w.:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|([^<]+)/g
-  for (const m of xml.matchAll(pattern)) {
-    if (m[1] !== undefined) yield { text: m[1] }
-    else if (m[3] !== undefined) yield { tag: m[3], close: m[2] === '/', selfClose: m[5] === '/', attrs: m[4] ?? '' }
-    else if (m[6] !== undefined) yield { text: decode(m[6]) }
+  const endOf = tagEnds(xml)
+  const open = new Set(SECTIONS)
+  const name = /<(\/?)([A-Za-z_][\w.:-]*)/y
+  for (let at = 0; at < xml.length;) {
+    if (xml[at] !== '<') {
+      const next = xml.indexOf('<', at)
+      const end = next < 0 ? xml.length : next
+      for (const text of pieces(xml.slice(at, end))) yield { text: decode(text) }
+      at = end
+      continue
+    }
+    name.lastIndex = at
+    const mark = xml[at + 1]
+    const special = mark === '!' || mark === '?'
+    const tag = special ? null : name.exec(xml)
+    if (tag) {
+      const from = name.lastIndex
+      const end = endOf(from)
+      if (end >= 0) {
+        const selfClose = end > from && xml[end - 1] === '/'
+        yield { tag: tag[2] ?? '', close: tag[1] === '/', selfClose, attrs: xml.slice(from, selfClose ? end - 1 : end) }
+        at = end + 1
+        continue
+      }
+    }
+    const section = !special ? undefined : SECTIONS.find(({ start }) => xml.startsWith(start, at))
+    if (section && open.has(section)) {
+      const from = at + section.start.length
+      const end = xml.indexOf(section.end, from)
+      if (end >= 0) {
+        if (section.text) for (const text of pieces(xml.slice(from, end))) yield { text }
+        at = end + section.end.length
+        continue
+      }
+      open.delete(section)
+    }
+    at++
   }
 }
 
 function attr(attrs: string, name: string): string | undefined {
-  for (const m of attrs.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (m[1] === name) return decode(m[2] ?? m[3] ?? '')
+  for (const m of attrs.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (m[1] === name) return decode((m[2] ?? m[3] ?? '').slice(0, ATTR_CHARS))
   return undefined
 }
 
-function paragraphs(xml: string, ns: 'w' | 'a'): string[] {
-  const out: string[] = []
+function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | Cut> {
   const stack: string[] = []
   const rows: string[][] = []
+  let held = 0
   let inText = false
   const p = `${ns}:p`
   const t = `${ns}:t`
-  const emit = (line: string) => {
+  const add = (text: string) => {
+    stack[stack.length - 1] += text
+    held += text.length
+  }
+  function* emit(line: string) {
     const cells = rows.at(-1)
-    if (cells?.length) cells[cells.length - 1] = [cells.at(-1), line.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ')
-    else out.push(line)
+    if (cells?.length) {
+      const before = cells.at(-1) ?? ''
+      const text = line.replace(/\s+/g, ' ').trim()
+      if (!text) return
+      cells[cells.length - 1] = before ? `${before} ${text}` : text
+      held += text.length + (before ? 1 : 0)
+    }
+    else yield* linesOf(line, false)
   }
   for (const token of tokens(xml)) {
+    if (held > HELD_CHARS) {
+      yield* linesOf(stack.at(-1) ?? '', false)
+      yield CUT
+      return
+    }
     if ('text' in token) {
-      if (inText && stack.length) stack[stack.length - 1] += token.text
+      if (inText && stack.length) add(token.text)
       continue
     }
     if (token.tag === p) {
       if (token.selfClose) continue
-      if (!token.close) stack.push('')
-      else if (stack.length) emit(stack.pop() ?? '')
+      if (!token.close) {
+        stack.push('')
+        held++
+      } else if (stack.length) {
+        const line = stack.pop() ?? ''
+        held -= line.length + 1
+        yield* emit(line)
+      }
     } else if (token.tag === `${ns}:tr` && !token.selfClose) {
-      if (!token.close) rows.push([])
-      else if (rows.length) emit((rows.pop() ?? []).join('\t'))
+      if (!token.close) {
+        rows.push([])
+        held++
+      } else if (rows.length) {
+        const cells = rows.pop() ?? []
+        const line = cells.join('\t')
+        held -= line.length + (cells.length ? 2 : 1)
+        yield* emit(line)
+      }
     } else if (token.tag === `${ns}:tc` && !token.close && rows.length) {
       rows.at(-1)?.push('')
+      held++
     } else if (token.tag === t) {
       inText = !token.close && !token.selfClose
     } else if (stack.length && !token.close && (token.tag === `${ns}:tab` || token.tag === 'w:tab')) {
-      stack[stack.length - 1] += ' '
+      add(' ')
     } else if (stack.length && !token.close && (token.tag === `${ns}:br` || token.tag === 'w:cr')) {
-      stack[stack.length - 1] += '\n'
+      add('\n')
     }
   }
-  return out.flatMap(line => line.split('\n'))
 }
+
+function* textLines(xml: string, ns: 'w' | 'a', slide?: number): Generator<ReadLine> {
+  for (const text of paragraphs(xml, ns)) yield typeof text !== 'string' ? text : slide === undefined ? { text } : { text, slide }
+}
+
+const PART_REFERENCES = 100_000
 
 function relationships(xml: string, from: string): Map<string, string> {
   const map = new Map<string, string>()
@@ -121,6 +235,7 @@ function relationships(xml: string, from: string): Map<string, string> {
     const id = attr(token.attrs, 'Id')
     const target = attr(token.attrs, 'Target')
     if (!id || !target || attr(token.attrs, 'TargetMode') === 'External') continue
+    if (map.size >= PART_REFERENCES) break
     map.set(id, target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(posix.dirname(from), target)))
   }
   return map
@@ -131,6 +246,8 @@ function relsPath(part: string): string {
 }
 
 const byNumber = (a: string, b: string) => Number(/(\d+)\.xml$/.exec(a)?.[1] ?? 0) - Number(/(\d+)\.xml$/.exec(b)?.[1] ?? 0)
+
+const SHEET_NAME = 200
 
 async function orderedParts(zip: Zip, main: string, listTag: string, itemTag: string, fallback: RegExp): Promise<Array<{ part: string; name?: string }>> {
   if (zip.has(main) && zip.has(relsPath(main))) {
@@ -143,7 +260,8 @@ async function orderedParts(zip: Zip, main: string, listTag: string, itemTag: st
       else if (inList && token.tag === itemTag && !token.close) {
         const part = rels.get(attr(token.attrs, 'r:id') ?? '')
         const name = attr(token.attrs, 'name')
-        if (part && zip.has(part)) parts.push(name === undefined ? { part } : { part, name })
+        if (part && zip.has(part)) parts.push(name === undefined ? { part } : { part, name: name.slice(0, SHEET_NAME).toWellFormed() })
+        if (parts.length >= ZIP_LIMITS.entries) return parts
       }
     }
     if (parts.length) return parts
@@ -151,22 +269,22 @@ async function orderedParts(zip: Zip, main: string, listTag: string, itemTag: st
   return zip.names().filter(name => fallback.test(name)).toSorted(byNumber).map(part => ({ part }))
 }
 
-export async function docxLines(bytes: Uint8Array): Promise<TextLine[]> {
+export async function* docxLines(bytes: Uint8Array): AsyncGenerator<Iterable<ReadLine>> {
   const zip = await openZip(bytes)
   if (!zip.has('word/document.xml')) throw new Error('docx_missing_document')
-  return paragraphs(await zip.read('word/document.xml'), 'w').map(text => ({ text }))
+  yield textLines(await zip.read('word/document.xml'), 'w')
 }
 
-export async function pptxLines(bytes: Uint8Array): Promise<TextLine[]> {
+export async function* pptxLines(bytes: Uint8Array): AsyncGenerator<Iterable<ReadLine>> {
   const zip = await openZip(bytes)
   if (!zip.has('ppt/presentation.xml')) throw new Error('pptx_missing_presentation')
   const slides = await orderedParts(zip, 'ppt/presentation.xml', 'p:sldIdLst', 'p:sldId', /^ppt\/slides\/slide\d+\.xml$/)
-  const lines: TextLine[] = []
-  for (const [index, { part }] of slides.entries()) {
-    for (const text of paragraphs(await zip.read(part), 'a')) lines.push({ text, slide: index + 1 })
-  }
-  return lines
+  for (const [index, { part }] of slides.entries()) yield textLines(await zip.read(part), 'a', index + 1)
 }
+
+const SHARED_STRINGS = 4_000_000
+const CELL_FORMATS = 100_000
+const room = (text: string, more: string) => (text.length > HELD_CHARS ? text : text + more)
 
 function sharedStrings(xml: string): string[] {
   const out: string[] = []
@@ -175,10 +293,11 @@ function sharedStrings(xml: string): string[] {
   let phonetic = false
   for (const token of tokens(xml)) {
     if ('text' in token) {
-      if (current !== null && inText && !phonetic) current += token.text
+      if (current !== null && inText && !phonetic) current = room(current, token.text)
       continue
     }
     if (token.tag === 'si') {
+      if (out.length >= SHARED_STRINGS) throw new Error('xlsx_too_many_strings')
       if (token.selfClose) out.push('')
       else if (!token.close) current = ''
       else {
@@ -208,7 +327,7 @@ const BUILT_IN_FORMATS = new Map<number, Shown>([
 function shownBy(formatCode: string): Shown | null {
   const code = (formatCode.replace(/"[^"]*"|[\\_*]./gsu, '').split(';')[0] ?? '').toLowerCase()
   if (/\[(?:h+|m+|s+)\]/.test(code)) return null
-  const fields = code.replace(/\[[^\]]*\]|am\/pm|a\/p/g, '').replace(/s\.0+/g, 's')
+  const fields = code.replace(/\[[^[\]]*\]|am\/pm|a\/p/g, '').replace(/s\.0+/g, 's')
   if (/[#?0]/.test(fields)) return null
   const clock = fields.includes('h')
   const date = /[yd]|mmm/.test(fields) || (fields.includes('m') && !clock && !fields.includes('s'))
@@ -223,8 +342,8 @@ function cellFormats(xml: string): (Shown | null)[] {
     if ('text' in token) continue
     if (token.tag === 'cellXfs') inCells = !token.close && !token.selfClose
     else if (token.close) continue
-    else if (token.tag === 'numFmt') custom.set(Number(attr(token.attrs, 'numFmtId')), shownBy(attr(token.attrs, 'formatCode') ?? ''))
-    else if (inCells && token.tag === 'xf') {
+    else if (token.tag === 'numFmt' && custom.size < CELL_FORMATS) custom.set(Number(attr(token.attrs, 'numFmtId')), shownBy(attr(token.attrs, 'formatCode') ?? ''))
+    else if (inCells && token.tag === 'xf' && formats.length < CELL_FORMATS) {
       const id = Number(attr(token.attrs, 'numFmtId') ?? 0)
       formats.push(custom.get(id) ?? (custom.has(id) ? null : BUILT_IN_FORMATS.get(id) ?? null))
     }
@@ -270,7 +389,7 @@ function columnOf(reference: string | undefined): number | null {
   return column <= LAST_COLUMN ? column : null
 }
 
-function sheetRows(xml: string, book: Workbook, room: { chars: number; lines: number }): SheetRow[] {
+function sheetRows(xml: string, book: Workbook, left: { chars: number; lines: number }): { rows: SheetRow[]; tooWide: boolean } {
   const rows: SheetRow[] = []
   let row: SheetRow | null = null
   let column = 0
@@ -280,9 +399,10 @@ function sheetRows(xml: string, book: Workbook, room: { chars: number; lines: nu
   let capture = false
   let rowCount = 0
   let chars = 0
+  let tooWide = false
   for (const token of tokens(xml)) {
     if ('text' in token) {
-      if (capture && value !== null) value += token.text
+      if (capture && value !== null) value = room(value, token.text)
       continue
     }
     if (token.tag === 'row') {
@@ -293,7 +413,7 @@ function sheetRows(xml: string, book: Workbook, room: { chars: number; lines: nu
         if (token.selfClose) row = null
       } else if (row) {
         if (row.last) rows.push(row)
-        if (chars > room.chars || rows.length > room.lines) return rows
+        if (chars > left.chars || rows.length > left.lines) return { rows, tooWide }
         row = null
       }
     } else if (token.tag === 'c') {
@@ -302,12 +422,14 @@ function sheetRows(xml: string, book: Workbook, room: { chars: number; lines: nu
         type = attr(token.attrs, 't') ?? 'n'
         style = Number(attr(token.attrs, 's') ?? 0)
         value = token.selfClose ? null : ''
-      } else if (row && value !== null) {
+      } else if (row && value !== null && column > LAST_COLUMN) tooWide = true
+      else if (row && value !== null) {
         const text = cleanText(cellText(value, type, style, book)).replaceAll('\t', ' ')
         if (text) {
           row.cells.set(column, text)
           chars += text.length
           row.last = Math.max(row.last, column)
+          if (chars > left.chars) return { rows: [...rows, row], tooWide }
         }
         value = null
       }
@@ -315,10 +437,10 @@ function sheetRows(xml: string, book: Workbook, room: { chars: number; lines: nu
       capture = !token.close && !token.selfClose
     }
   }
-  return rows
+  return { rows, tooWide }
 }
 
-export async function xlsxLines(bytes: Uint8Array): Promise<TextLine[]> {
+export async function* xlsxLines(bytes: Uint8Array): AsyncGenerator<Iterable<ReadLine>> {
   const zip = await openZip(bytes)
   if (!zip.has('xl/workbook.xml')) throw new Error('xlsx_missing_workbook')
   const book: Workbook = {
@@ -327,25 +449,35 @@ export async function xlsxLines(bytes: Uint8Array): Promise<TextLine[]> {
     from1904: startsIn1904(await zip.read('xl/workbook.xml')),
   }
   const sheets = await orderedParts(zip, 'xl/workbook.xml', 'sheets', 'sheet', /^xl\/worksheets\/sheet\d+\.xml$/)
-  const lines: TextLine[] = []
   let chars = 0
+  let count = 0
+  let cut = false
   for (const [index, { part, name }] of sheets.entries()) {
     const sheet = name ?? `Sheet${index + 1}`
-    const rows = sheetRows(await zip.read(part), book, { chars: TEXT_LIMITS.chars - chars, lines: TEXT_LIMITS.lines - lines.length })
+    const { rows, tooWide } = sheetRows(await zip.read(part), book, { chars: TEXT_LIMITS.chars - chars, lines: TEXT_LIMITS.lines - count })
+    cut ||= tooWide
     const filled = new Set<number>()
     for (const { cells } of rows) for (const column of cells.keys()) filled.add(column)
     const used = [...filled].toSorted((a, b) => a - b)
-    for (const { row, cells, last } of rows) {
-      let text = ''
-      for (const column of used) {
-        if (column > last) break
-        text += cells.get(column) ?? ''
-        if (column < last) text += '\t'
+    const lines = function* (): Generator<ReadLine> {
+      for (const { row, cells, last } of rows) {
+        let text = ''
+        for (const column of used) {
+          if (column > last) break
+          text += cells.get(column) ?? ''
+          if (column < last) text += '\t'
+        }
+        chars += text.length
+        count++
+        yield { text, sheet, row }
+        if (chars > TEXT_LIMITS.chars || count > TEXT_LIMITS.lines) return
       }
-      lines.push({ text, sheet, row })
-      chars += text.length
-      if (chars > TEXT_LIMITS.chars || lines.length > TEXT_LIMITS.lines) return lines
+    }
+    yield lines()
+    if (chars > TEXT_LIMITS.chars || count > TEXT_LIMITS.lines) {
+      yield [CUT]
+      return
     }
   }
-  return lines
+  if (cut) yield [CUT]
 }

@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildArgs, buildEnv, buildProblem, personalGrants } from '../agents.mjs'
+import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
-import { alive } from '../home.mjs'
+import { runCheck } from '../checks.mjs'
 import { repo } from '../repos.mjs'
-import { linuxFix } from '../sandbox.mjs'
-import { parseChanges } from '../work.mjs'
-import { FIX, UNIX, builder, editOnly, plainly } from './builder.mjs'
+import { contained, linuxFix } from '../sandbox.mjs'
+import { build, parseChanges } from '../work.mjs'
+import { TOKENS, FIX, SLOW_BUILD, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, put, run } from './git-fixture.mjs'
-import { WIDE, eventually, killsMiss, setup, types, withEnv } from './harness.mjs'
+import { alive, WIDE, eventually, hasPid, keeperMisses, pidIn, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
@@ -24,7 +25,7 @@ test('a build starts from the remote, commits on its own branch, and returns the
   put(b.folder, { 'README.md': '# Half an edit\n', 'draft.txt': 'untracked\n' })
   const before = stateOf(b.folder)
   const task = b.order(`${FIX}`)
-  const done = await b.last(task)
+  const done = await b.last(task, SLOW_BUILD)
 
   assert.equal(done.type, 'done', JSON.stringify(done))
   assert.deepEqual(stateOf(b.folder), before, 'the checkout, its branch, worktrees and settings are as they were')
@@ -59,6 +60,47 @@ test('a second attempt starts from the first one’s files, and is one commit on
   assert.equal(run(b.folder, 'rev-parse', first.branch), first.head)
   const unknown = await b.last(b.order(FIX, { attempt: 3, from: 'a'.repeat(40) }))
   assert.equal(unknown.reason, 'commit_missing')
+})
+
+test('a build has only the commits it needs, and a second attempt can still save and show its work', UNIX, async t => {
+  const b = await builder(t, { checks: ['git log --all --format=%H; git cat-file --batch-all-objects --batch-check'] })
+  const older = b.first
+  const base = commit(b.folder, { 'big.txt': `${'line\n'.repeat(500)}` }, 'Second')
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  run(b.folder, 'checkout', '-qb', 'aside')
+  const aside = commit(b.folder, { 'aside.txt': 'kept here\n' }, 'Aside')
+  put(b.folder, { 'README.md': '# Set aside\n' })
+  run(b.folder, 'stash')
+  const stash = run(b.folder, 'rev-parse', 'refs/stash')
+  run(b.folder, 'checkout', '-q', 'main')
+  const LIST = "fs.writeFileSync('has.txt', git('cat-file', '--batch-all-objects', '--batch-check')); fs.writeFileSync('log.txt', git('log', '--all', '--format=%H'));"
+  const hashes = (text, kind) => text.split('\n').map(line => line.split(' ')).filter(([, type]) => type === kind).map(([hash]) => hash).toSorted()
+  const at = (head, name) => run(b.folder, 'show', `${head}:${name}`)
+
+  const first = (await b.last(b.order(`${LIST} ${FIX}`))).evidence
+  assert.deepEqual(hashes(at(first.head, 'has.txt'), 'commit'), [base])
+  assert.equal(at(first.head, 'log.txt'), base)
+  assert.deepEqual(hashes(b.fileOf(first.checks[0].log), 'commit'), [base, first.head].toSorted())
+
+  const second = (await b.last(b.order(`${LIST} fs.writeFileSync('more.js', 'x\\n'); done('More.')`, { attempt: 2, from: first.head }))).evidence
+  assert.deepEqual(hashes(at(second.head, 'has.txt'), 'commit'), [base, first.head].toSorted())
+  assert.equal(second.base, base)
+  assert.deepEqual(second.files.map(file => file.path), ['has.txt', 'log.txt', 'more.js', 'src/sum.js'])
+  assert.match(b.fileOf(second.patch), /\+export const sum = \(a, b\) => a \+ b/)
+  for (const text of [at(first.head, 'has.txt'), at(second.head, 'has.txt'), b.fileOf(second.checks[0].log)]) for (const other of [older, aside, stash]) assert.ok(!text.includes(other))
+  assert.equal(run(b.folder, 'rev-list', '--count', second.head), '3', 'the owner’s history is whole')
+  assert.equal(existsSync(join(b.folder, '.git/shallow')), false)
+})
+
+test('a repository in a folder with an odd name, and a worktree of it, are copied the same way', UNIX, async t => {
+  const b = await builder(t)
+  const folder = join(b.dir, 'odd: "nämn"')
+  run(b.folder, 'worktree', 'add', '-q', '-b', 'beside', folder)
+  assert.equal(await repo(b.home, ['remove', b.key], () => {}), 0)
+  assert.equal(await repo(b.home, ['add', folder], () => {}), 0)
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.equal(run(folder, 'rev-parse', done.evidence.branch), done.evidence.head)
 })
 
 test('the same attempt given out twice never moves the first one’s branch or folder', UNIX, async t => {
@@ -100,7 +142,7 @@ test('an agent that changes nothing, or only commits nothing new, ends as no_cha
   assert.equal(failed.type, 'failed')
   assert.equal(failed.reason, 'no_changes')
   assert.match(failed.error, /finished without changing a file\. It said: It already works\./)
-  assert.equal(failed.costUsd, 0.002)
+  assert.deepEqual([failed.costUsd, failed.tokens], [0.002, TOKENS])
   assert.equal(run(b.folder, 'branch', '--list', 'legan/*'), '')
 })
 
@@ -190,18 +232,119 @@ test('a stop ends the agent, or the check that is running, and keeps what was do
   const b = await builder(t, { checks: [`echo $$ > ../check.pid; sleep 60`] })
   const early = b.order("fs.writeFileSync('half.js', 'x\\n'); fs.writeFileSync('../agent.pid', String(process.pid)); wait()")
   const at = id => join(b.home.work, id)
-  await eventually(() => existsSync(join(at(early.id), 'agent.pid')), 'the agent')
+  await eventually(() => hasPid(join(at(early.id), 'agent.pid')), 'the agent')
   b.backend.askStop(early.id)
   assert.equal((await b.last(early)).type, 'stopped')
   assert.ok(existsSync(join(at(early.id), 'code/half.js')))
-  await eventually(() => !alive(Number(readFileSync(join(at(early.id), 'agent.pid'), 'utf8'))), 'the agent to end')
+  await eventually(() => !alive(pidIn(join(at(early.id), 'agent.pid'))), 'the agent to end')
 
   const late = b.order(FIX, { attempt: 2 })
-  await eventually(() => existsSync(join(at(late.id), 'check.pid')), 'the check')
+  await eventually(() => hasPid(join(at(late.id), 'check.pid')), 'the check')
   b.backend.askStop(late.id)
   assert.equal((await b.last(late)).type, 'stopped')
-  await eventually(() => !alive(Number(readFileSync(join(at(late.id), 'check.pid'), 'utf8'))), 'the check to end')
+  await eventually(() => !alive(pidIn(join(at(late.id), 'check.pid'))), 'the check to end')
   assert.match(run(b.folder, 'show', '--stat', 'legan/wo-1-attempt-2'), /src\/sum\.js/, 'the saved work stays on its branch')
+})
+
+const WRITES = `while :; do echo x >> "$WHERE"; sleep 0.1; done`
+const leaves = "require('node:child_process').spawn('/bin/sh', ['-c', " + JSON.stringify(WRITES) + "], { detached: true, stdio: 'ignore', env: { ...process.env, WHERE: process.cwd() + '/../written' } }).unref(); "
+const still = async file => {
+  const size = statSync(file).size
+  await new Promise(ok => setTimeout(ok, 500))
+  return statSync(file).size === size
+}
+
+test('what an agent started has ended when its build is reported as stopped, too slow or done', UNIX, async t => {
+  const b = await builder(t, { buildMs: 3000 })
+  const written = id => join(b.home.work, id, 'written')
+  const stopped = b.order(leaves + 'wait()')
+  await eventually(() => existsSync(written(stopped.id)), 'the first line')
+  b.backend.askStop(stopped.id)
+  assert.equal((await b.last(stopped)).type, 'stopped')
+  assert.ok(await still(written(stopped.id)), 'after a stop')
+
+  const slow = b.order(leaves + 'wait()', { attempt: 2 })
+  assert.equal((await b.last(slow)).reason, 'timed_out')
+  assert.ok(await still(written(slow.id)), 'after the time limit')
+
+  const done = b.order(leaves + `setTimeout(() => { ${FIX} }, 300)`, { attempt: 3 })
+  assert.equal((await b.last(done)).type, 'done')
+  assert.ok(await still(written(done.id)), 'after a normal end')
+})
+
+test('a check ends when its command does, even when something it started still holds the output', UNIX, async t => {
+  const holds = `"${process.execPath}" -e "require('node:child_process').spawn('sleep', ['60'], { detached: true, stdio: 'inherit' }).unref()"; echo ready`
+  const b = await builder(t, { checks: [holds], buildCheckMs: 20000 })
+  const { evidence } = await b.last(b.order(FIX))
+  assert.equal(evidence.checks[0].status, 'passed')
+  assert.match(b.fileOf(evidence.checks[0].log), /ready/)
+})
+
+for (const [what, ending, given] of [
+  ['the install command', 'stop', command => ({ install: command })],
+  ['a check', 'stop', command => ({ checks: [command] })],
+  ['a check', 'time limit', command => ({ checks: [command], buildCheckMs: 2500 })],
+]) {
+  test(`a ${ending} during ${what} also ends a command that starts at the same moment`, UNIX, async t => {
+    const late = keeperMisses(t)
+    const b = await builder(t, given(late.command))
+    const order = b.order(FIX)
+    await eventually(late.begun, what)
+    if (ending === 'stop') b.backend.askStop(order.id)
+    const { type, evidence } = await b.last(order)
+    assert.deepEqual([type, evidence?.checks[0].status], ending === 'stop' ? ['stopped', undefined] : ['done', 'timed_out'])
+    assert.ok(late.pids().length >= 2)
+    assert.deepEqual(late.pids().filter(alive), [])
+    assert.ok(!b.lines.some(line => line.includes('could not be ended')), b.lines.join('\n'))
+  })
+}
+
+test('work ends without a command that can not be ended, and the log says how many are left', UNIX, async t => {
+  const late = keeperMisses(t, { always: true })
+  const b = await builder(t, { checks: [late.command] })
+  const order = b.order(FIX)
+  await eventually(late.begun, 'the check')
+  const asked = performance.now()
+  b.backend.askStop(order.id)
+  assert.equal((await b.last(order)).type, 'stopped')
+  assert.ok(performance.now() - asked < 15000)
+  assert.deepEqual(late.pids().map(alive), [true])
+  assert.equal(b.lines.filter(line => line === `run ${order.id}: 1 of the processes that this build started could not be ended.`).length, 1, b.lines.join('\n'))
+})
+
+test('checks that lose their sandbox halfway are not run, and the ones that passed keep their result', UNIX, async t => {
+  let problem = null
+  const sandbox = { problem: async () => problem, contained: (command, place) => command === 'second' ? (problem = 'It is gone.', plainly.contained('echo "bwrap: No permissions to create a new namespace" >&2; exit 1', place)) : plainly.contained(command, place) }
+  const b = await builder(t, { checks: ['true', 'second', 'echo third'], sandbox })
+  const { evidence } = await b.last(b.order(FIX))
+  assert.deepEqual(evidence.checks.map(({ status, exitCode }) => [status, exitCode]), [['passed', 0], ['not_run', null], ['not_run', null]])
+  for (const check of evidence.checks.slice(1)) assert.match(check.reason, /safety sandbox stopped working on this computer while the checks ran\. It is gone\./)
+
+  const c = await builder(t, { checks: ['echo "bwrap: made up" >&2; exit 1'] })
+  assert.equal((await c.last(c.order(FIX))).evidence.checks[0].status, 'failed', 'a check that only says so has failed')
+})
+
+test('no check runs beside something that could not be ended, and each one says why', UNIX, async t => {
+  const b = await builder(t, { checks: ['echo one > ../ran-one', 'echo two > ../ran-two'] })
+  const lines = []
+  const built = async (id, agentLeft, checkLeft) => {
+    const { evidence } = await build({ action: 'build', order: id, key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: b.key, from: null }, {
+      id, home: b.home, repo: b.home.readRepos()[0], blocked: null, signal: new AbortController().signal, checkMs: 20000, limitMs: 20000, contained: plainly.contained,
+      agent: 'claude', model: null, prompt: 'Fix it', agentEnded: () => null, emit: () => {}, onAgent: () => {}, onSpent: () => {}, onDone: () => {}, onBuilt: () => {}, log: line => lines.push(line), send: async () => ({ fileId: 'f' }),
+      runAgent: async ({ cwd, onLine }) => {
+        writeFileSync(join(cwd, 'src/sum.js'), 'export const sum = (a, b) => a + b\n')
+        onLine(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed.' }))
+        return { code: 0, signal: null, stderr: '', left: agentLeft }
+      },
+      runCommand: async (...given) => ({ ...await runCheck(...given), left: checkLeft }),
+    })
+    for (const check of evidence.checks) assert.ok(!('left' in check) && !('noSandbox' in check), 'what only the runner needs is not sent')
+    return evidence.checks.map(({ status, reason }) => [status, /could not be ended, so no check runs beside it/.test(reason)])
+  }
+  assert.deepEqual(await built('agent-left', 2, 0), [['not_run', true], ['not_run', true]])
+  assert.deepEqual(await built('check-left', 0, 1), [['passed', false], ['not_run', true]])
+  assert.deepEqual(await built('none-left', 0, 0), [['passed', false], ['passed', false]])
+  assert.equal(lines.filter(line => /could not be ended/.test(line)).length, 2)
 })
 
 const LINGERS = `echo $$ > ../command.pid; "${process.execPath}" -e "require('node:child_process').spawn('sleep', ['1'], { detached: true, stdio: 'inherit' }).unref()"; touch ../lingers; sleep 60`
@@ -211,7 +354,7 @@ for (const [what, options] of [['the install command', { install: LINGERS }], ['
     const b = await builder(t, options)
     const lingering = async attempt => {
       const order = b.order(FIX, { attempt })
-      await eventually(() => b.runner.busy().length && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'lingers'))), what)
+      await eventually(() => b.runner.busy().length && existsSync(b.home.work) && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'lingers'))), what)
       return order
     }
     const stopped = await lingering(1)
@@ -230,41 +373,12 @@ for (const [what, options] of [['the install command', { install: LINGERS }], ['
   })
 }
 
-const STARTS = 'touch ../started; sleep 40'
-const SOON = 15000
-
-for (const [what, options, ending] of [['the install command', { install: STARTS }, 'stop'], ['a check', { checks: [STARTS] }, 'stop'], ['a check', { checks: [STARTS], buildCheckMs: 1500 }, 'time limit']]) {
-  test(`a ${ending} during ${what} also ends a command that starts at the same moment`, UNIX, async t => {
-    const b = await builder(t, options)
-    const kills = killsMiss(t)
-    const order = b.order(FIX)
-    await eventually(() => existsSync(b.home.work) && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'started'))), what)
-    if (ending === 'stop') b.backend.askStop(order.id)
-    await eventually(() => ['stopped', 'done'].includes(b.backend.events(order.id).at(-1)?.type), 'the work to end', SOON)
-    const { type, evidence } = b.backend.events(order.id).at(-1)
-    assert.deepEqual([type, evidence?.checks[0].status], ending === 'stop' ? ['stopped', undefined] : ['done', 'timed_out'])
-    await eventually(() => !kills.left().length, 'every command to end')
-    assert.equal(kills.late(), false, 'nothing is ended after its group was gone')
-    assert.ok(!b.lines.some(line => line.includes('could not be stopped')), b.lines.join('\n'))
-  })
-}
-
-test('work ends without a command that can not be stopped, and the log says so', UNIX, async t => {
-  const b = await builder(t, { checks: [STARTS] })
-  killsMiss(t, { always: true })
-  const order = b.order(FIX)
-  await eventually(() => existsSync(join(b.home.work, order.id, 'started')), 'the check')
-  b.backend.askStop(order.id)
-  await eventually(() => b.backend.events(order.id).at(-1)?.type === 'stopped', 'the work to end', SOON)
-  assert.equal(b.lines.filter(line => line === `run ${order.id}: a command could not be stopped in 5 seconds, so the work goes on without waiting for it.`).length, 1, b.lines.join('\n'))
-})
-
 test('a log that can not be written still ends the check, and the build says so', UNIX, async t => {
   const b = await builder(t, { checks: ['mkdir ../out/check-1.log && exit 3', 'exit 0'] })
   const { type, evidence } = await b.last(b.order(FIX))
   assert.equal(type, 'done')
   assert.deepEqual(evidence.checks.map(({ status, exitCode, log, reason }) => [status, exitCode, !!log, reason]), [
-    ['failed', 3, false, "This check's log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
+    ['failed', 3, false, "Its log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
   ])
   const c = await builder(t, { install: 'mkdir ../out/install.log && exit 3' })
   const failed = await c.last(c.order(FIX))
@@ -284,15 +398,15 @@ test('an agent or a check that takes too long is stopped and reported as such', 
 test('a lost lease ends the agent, and a runner that restarts reports the build as cut off', UNIX, async t => {
   const b = await builder(t)
   const wait = "fs.writeFileSync('../agent.pid', String(process.pid)); wait()"
-  const pidOf = id => Number(readFileSync(join(b.home.work, id, 'agent.pid'), 'utf8'))
+  const pidOf = id => pidIn(join(b.home.work, id, 'agent.pid'))
   const lost = b.order(wait)
-  await eventually(() => existsSync(join(b.home.work, lost.id, 'agent.pid')), 'the agent')
+  await eventually(() => hasPid(join(b.home.work, lost.id, 'agent.pid')), 'the agent')
   b.backend.loseLease(lost.id)
   await eventually(() => !alive(pidOf(lost.id)), 'the agent to end')
   assert.ok(!types(b.backend.events(lost.id)).some(type => ['done', 'failed', 'stopped'].includes(type)))
 
   const cut = b.order(wait, { attempt: 2 })
-  await eventually(() => existsSync(join(b.home.work, cut.id, 'agent.pid')), 'the agent')
+  await eventually(() => hasPid(join(b.home.work, cut.id, 'agent.pid')), 'the agent')
   await b.runner.close()
   assert.equal(alive(pidOf(cut.id)), false)
   b.start()
@@ -356,9 +470,11 @@ test('the folder of a build that still waits for the server is never tidied away
 
 const KEY = `ghp_${'a1B2'.repeat(9)}`
 
+const REPORT = [`Fixed sum with ${KEY}.`, '```legan', `{"criteria":[{"n":1,"claim":"done","places":["src/sum.js"]}],"alsoFound":["${KEY} is in the open"]}`, '```'].join('\\n')
+
 async function cutInTheChecks(t) {
   const b = await builder(t, { checks: ['test -e "$GO" || { touch ../checking; sleep 60; }'], sandbox: { ...plainly, contained: (command, place) => plainly.contained(command, { ...place, env: { ...place.env, GO: join(b.dir, 'go') } }) } })
-  const task = b.order(`fs.appendFileSync('../../../agent-runs', 'x'); ${FIX.replace('Fixed sum.', `Fixed sum with ${KEY}.`)}`)
+  const task = b.order(`fs.appendFileSync('../../../agent-runs', 'x'); ${FIX.replace('Fixed sum.', REPORT)}`)
   await eventually(() => existsSync(join(b.home.work, task.id, 'checking')), 'the check')
   await b.runner.close()
   writeFileSync(join(b.dir, 'go'), '')
@@ -367,6 +483,29 @@ async function cutInTheChecks(t) {
   return { ...b, task, journals, journal: join(journals, name) }
 }
 
+test('a build that is stopped while its checks run again after a restart still reports what the program counted', UNIX, async t => {
+  const b = await cutInTheChecks(t)
+  rmSync(join(b.dir, 'go'))
+  const checking = () => readdirSync(b.home.work).map(name => join(b.home.work, name, 'checking')).filter(existsSync)
+  for (const mark of checking()) rmSync(mark)
+  b.start()
+  await eventually(() => checking().length, 'the check to run again')
+  b.backend.askStop(b.task.id)
+  const { type, tokens } = await b.last(b.task)
+  assert.deepEqual([type, tokens], ['stopped', TOKENS])
+})
+
+test('a build that was stopped, or that asks a question, reports what the program counted', UNIX, async t => {
+  const b = await builder(t)
+  const stopped = b.order("process.on('SIGINT', () => { done('Fixed sum.'); setTimeout(() => process.exit(0), 100) }); say('Working.'); wait()")
+  await b.backend.until(() => b.backend.events(stopped.id).some(e => e.type === 'text'), 20_000, 'the first words')
+  b.backend.askStop(stopped.id)
+  const { type, tokens, costUsd } = await b.last(stopped)
+  assert.deepEqual([type, tokens, costUsd], ['stopped', TOKENS, 0.002])
+  const asked = await b.last(b.order("done('LEGAN_QUESTION: Which sum?')", { attempt: 2 }))
+  assert.deepEqual([asked.type, asked.tokens], ['question', TOKENS])
+})
+
 test('a restart during the checks runs them again and the build arrives as finished', UNIX, async t => {
   const b = await cutInTheChecks(t)
   const kept = readFileSync(b.journal, 'utf8')
@@ -374,6 +513,8 @@ test('a restart during the checks runs them again and the build arrives as finis
   b.start()
   const done = await b.last(b.task)
   assert.deepEqual([done.type, done.text, done.costUsd], ['done', 'Fixed sum with [redacted].', 0.002], JSON.stringify(done))
+  assert.deepEqual([done.tokens, 'tokens' in done.evidence], [TOKENS, false])
+  assert.deepEqual([done.said.criteria, done.said.alsoFound], [[{ n: 1, claim: 'done', places: [{ path: 'src/sum.js', found: true }] }], ['[redacted] is in the open']])
   assert.equal(done.evidence.head, run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'))
   assert.deepEqual([done.evidence.base, done.evidence.checks[0].status], [b.first, 'passed'])
   assert.deepEqual(done.evidence.files.map(file => file.path), ['src/sum.js'])
@@ -487,13 +628,15 @@ test('build folders older than the limit are removed, and newer ones stay', UNIX
   assert.ok(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'), 'its commit stays')
 })
 
-test('the arguments hold Claude Code to its folder, whatever the person’s own settings allow', UNIX, t => {
+test('the arguments hold Claude Code to its folder and leave the person’s own settings out', UNIX, async () => {
   const settings = args => JSON.parse(args[args.indexOf('--settings') + 1])
   const edit = buildArgs({ agent: 'claude', model: 'haiku' })
   assert.equal(edit[edit.indexOf('--tools') + 1], 'Read,Write,Edit,Glob,Grep,TodoWrite')
   assert.ok(!edit.includes('--allowedTools') && !edit.includes('--resume'))
-  assert.equal(edit[edit.indexOf('--setting-sources') + 1], 'user')
+  assert.equal(edit[edit.indexOf('--setting-sources') + 1], '')
+  assert.ok(edit.includes('--strict-mcp-config'))
   assert.deepEqual(settings(edit).permissions.blockWritesOutsideWorkingDirectories, true)
+  assert.deepEqual(settings(edit).permissions.deny, ['WebFetch(domain:*)'])
   assert.equal(settings(edit).sandbox, undefined)
   const { sandbox } = settings(buildArgs({ agent: 'claude', model: 'haiku', commands: true, reads: ['/opt/tool'] }))
   assert.deepEqual(sandbox.filesystem.allowRead, ['/opt/tool'])
@@ -506,27 +649,70 @@ test('the arguments hold Claude Code to its folder, whatever the person’s own 
   assert.ok(!codex.includes('--sandbox'), 'an older sandbox setting would switch the profile off')
   assert.ok(!codex.some(arg => /":root"|"~"/.test(arg)), 'the profile opens neither the whole disk nor the home folder')
   assert.ok(codex.includes('permissions.legan_build.network.enabled=false'))
-  assert.ok(codex.includes('--ignore-user-config'))
-  assert.ok(codex.includes('features.apps=false'), 'a build is offered no connected service')
+  for (const wanted of ['--ignore-user-config', 'features.apps=false', 'web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(codex.includes(wanted), wanted)
   assert.throws(() => buildArgs({ agent: 'codex', model: null }), { reason: 'sandbox_unavailable' })
 
-  const own = { permissions: { allow: ['Edit(~/notes/**)', 'Bash(ls)', 'Edit(src/**)'], additionalDirectories: ['/data/shared'] }, sandbox: { excludedCommands: ['docker *'], filesystem: { allowWrite: ['/data/*/cache'] } } }
-  const grants = personalGrants(own)
-  assert.deepEqual(grants.commands, ['docker *'])
-  assert.deepEqual(grants.paths, ['/data', '/data/shared', join(process.env.HOME, 'notes')])
-  assert.equal(grants.tooWide, null)
-  assert.deepEqual([grants.added, grants.unheld], [['/data/shared'], null])
-  assert.equal(personalGrants({ permissions: { additionalDirectories: ['../docs'] } }).tooWide, '../docs')
-  assert.equal(personalGrants({ sandbox: { network: { allowUnixSockets: ['', '/var/run/docker.sock'] } } }).tooWide, '/var/run/docker.sock')
-  assert.equal(personalGrants({ sandbox: { filesystem: { allowWrite: ['~'] } } }).tooWide, process.env.HOME)
-  assert.equal(personalGrants({ sandbox: { network: { allowUnixSockets: ['/var/run/docker.sock'] } } }).tooWide, '/var/run/docker.sock')
+  assert.equal((await buildProblem({ agent: 'claude', version: '2.1.340', commands: false })).reason, 'agent_outdated')
+  assert.equal((await buildProblem({ agent: 'codex', version: '0.177.3', commands: false })).reason, 'sandbox_unavailable')
+})
 
-  const dir = process.env.CLAUDE_CONFIG_DIR
-  t.after(() => dir === undefined ? delete process.env.CLAUDE_CONFIG_DIR : process.env.CLAUDE_CONFIG_DIR = dir)
-  process.env.CLAUDE_CONFIG_DIR = import.meta.dirname
-  assert.equal(buildProblem({ agent: 'claude', version: '2.1.340', commands: false }).reason, 'agent_outdated')
-  assert.equal(buildProblem({ agent: 'claude', version: '2.1.341', commands: false }), null)
-  assert.equal(buildProblem({ agent: 'codex', version: '0.177.3', commands: false }).reason, 'sandbox_unavailable')
+test('a Codex build doesn’t use the settings a repository brings', UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-codex-build-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const codex = join(dir, 'codex')
+  writeFileSync(codex, `#!${process.execPath}\nprocess.stdin.resume().on('end', () => console.log(JSON.stringify(process.argv.slice(2))))\n`, { mode: 0o755 })
+  mkdirSync(join(dir, 'code'))
+  symlinkSync(join(dir, 'code'), join(dir, 'link'))
+  const lines = []
+  const start = localAgent({ commands: { codex }, sandboxed: true, killGraceMs: 1000, onKept() {} })
+  const { code } = await start({ agent: 'codex', model: null, prompt: 'Go.', cwd: join(dir, 'link'), signal: AbortSignal.timeout(20_000), onLine: line => lines.push(line), onStderr() {} })
+  assert.equal(code, 0)
+  const args = JSON.parse(lines[0])
+  assert.deepEqual(args.filter(arg => arg.startsWith('projects=')), [`projects={${JSON.stringify(realpathSync(join(dir, 'code')))}={"trust_level"="untrusted"}}`])
+})
+
+test('commands and checks see the variables on Legan’s list and the ones the owner named, and no others', UNIX, async t => {
+  const planted = { JAVA_HOME: '/opt/java', LC_ALL: 'C.UTF-8', SHOP_HOST: 'db.test', SHOP_REGION: 'eu', SHOP_TOKEN: 'planted', 'BASH_FUNC_x%%': '() { :; }' }
+  const before = { ...process.env }
+  t.after(() => { for (const name of Object.keys(planted)) if (Object.hasOwn(before, name)) process.env[name] = before[name]; else delete process.env[name] })
+  Object.assign(process.env, planted)
+  const seen = env => Object.keys(planted).filter(name => name in env)
+  const open = ['JAVA_HOME', 'LC_ALL', 'SHOP_HOST']
+
+  const places = []
+  const b = await builder(t, { install: 'true', checks: ['true'], sandbox: { ...plainly, contained: (command, place) => { places.push(place); return plainly.contained(command, place) } } })
+  b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, env: ['SHOP_HOST'] })))
+  const task = b.order(`fs.writeFileSync(${JSON.stringify(join(b.dir, 'args.json'))}, JSON.stringify(process.argv)); fs.writeFileSync(${JSON.stringify(join(b.dir, 'env.json'))}, JSON.stringify(Object.keys(process.env))); ${FIX}`)
+  const done = await b.last(task)
+  assert.equal(done.type, 'done', done.error)
+  assert.deepEqual(places.filter(({ online }) => online !== undefined).map(({ names, online }) => [names, online]), [[['SHOP_HOST'], true], [['SHOP_HOST'], false]])
+  const place = { folder: b.dir, temp: b.dir, ownHome: b.dir }
+  for (const online of [true, false]) assert.deepEqual(seen(contained('true', { ...place, online, names: ['SHOP_HOST'] }).env), open)
+  assert.deepEqual(seen(contained('true', place).env), ['JAVA_HOME', 'LC_ALL'])
+
+  const kept = name => JSON.parse(readFileSync(join(b.dir, name), 'utf8'))
+  const args = kept('args.json')
+  const hidden = JSON.parse(args[args.indexOf('--settings') + 1]).sandbox.credentials.envVars.map(({ name }) => name)
+  assert.deepEqual(['JAVA_HOME', 'LC_ALL', 'SHOP_HOST', 'SHOP_REGION', 'SHOP_TOKEN', 'PATH', 'HOME'].filter(name => hidden.includes(name)), ['SHOP_REGION', 'SHOP_TOKEN'])
+  assert.deepEqual(kept('env.json').filter(name => name.startsWith('CLAUDE_') && !hidden.includes(name)), [], 'what Legan adds for the agent is not for its commands')
+  assert.ok(!hidden.some(name => name.includes('%')) && !kept('env.json').includes('BASH_FUNC_x%%'))
+
+  const codex = buildArgs({ agent: 'codex', model: null, commands: true, names: ['SHOP_HOST'] })
+  const only = JSON.parse(codex.find(arg => arg.startsWith('shell_environment_policy.include_only=')).split('=')[1])
+  assert.deepEqual(Object.keys(planted).filter(name => only.includes(name)), open)
+})
+
+test('a build needs a sign-in that works without the person’s own settings, and says so before anything is installed', UNIX, async t => {
+  const b = await builder(t, { install: 'touch ../installed' })
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', done.error)
+  process.env.LEGAN_FAKE_SETTINGS_ONLY = '1'
+  t.after(() => { delete process.env.LEGAN_FAKE_SETTINGS_ONLY })
+  const order = b.order(FIX, { attempt: 2 })
+  const failed = await b.last(order)
+  assert.deepEqual([failed.type, failed.reason], ['failed', 'agent_signed_out'])
+  assert.match(failed.error, /^Claude Code isn't signed in for builds on this computer\. .*account login claude$/)
+  assert.ok(!existsSync(join(b.home.work, order.id, 'code')), 'no copy was made')
 })
 
 test('added, deleted, renamed and binary files are all listed', () => {
@@ -581,8 +767,8 @@ test('an update waits until the agent of a lost build has really ended', UNIX, a
   const b = await builder(t, { killGraceMs: 1500 })
   const task = b.order("for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => {}); fs.writeFileSync('../agent.pid', String(process.pid)); wait()")
   const file = join(b.home.work, task.id, 'agent.pid')
-  await eventually(() => existsSync(file), 'the agent')
-  const pid = Number(readFileSync(file, 'utf8'))
+  await eventually(() => hasPid(file), 'the agent')
+  const pid = pidIn(file)
   const update = await offerUpdate(t, b)
   b.backend.loseLease(task.id)
   assert.ok(await update.waitsFor(/\(ending\)/))
@@ -592,10 +778,9 @@ test('an update waits until the agent of a lost build has really ended', UNIX, a
 
 test('the agent of a build gets the same Claude Code settings in its environment as a document run', UNIX, async t => {
   const b = await builder(t)
-  const task = b.order(`fs.writeFileSync('../env.json', JSON.stringify(process.env)); ${FIX}`)
+  const task = b.order(`fs.writeFileSync('../env.json', JSON.stringify([process.env.CLAUDE_CODE_SAFE_MODE, process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING])); ${FIX}`)
   await b.last(task)
-  const env = JSON.parse(readFileSync(join(b.home.work, task.id, 'env.json'), 'utf8'))
-  assert.deepEqual([env.CLAUDE_CODE_SAFE_MODE, env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING], ['1', '1'])
+  assert.deepEqual(JSON.parse(readFileSync(join(b.home.work, task.id, 'env.json'), 'utf8')), ['1', '1'])
 })
 
 test('the first start after an update polls within seconds, though it does not know yet what a build can do here', async t => {

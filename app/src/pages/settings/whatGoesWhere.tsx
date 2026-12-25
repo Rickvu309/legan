@@ -1,16 +1,19 @@
-import type { AgentAccount, Computer, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
-import { useStore } from '../../lib/store.ts'
+import { useEffect } from 'react'
+import type { Computer, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
+import { useAccounts, type Account } from '../../lib/accounts/accounts.ts'
+import { available } from '../../lib/available.ts'
+import { getState, useStore } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
 import { AGENTS, modelName, modelsOf, recordAgents, setComputer } from '../../lib/agent/computer.ts'
 import { Select, SettingsCard, SettingsRow, SettingsSection, toast } from '../../design-system/index.ts'
 import { fieldPick } from './computers.tsx'
 import { OWN_MODEL, settingOf, withRoute } from './savedRoutes.ts'
-import { DEFAULT, WORK_ROWS, accountOf, choosable, defaultChoices, lineOf, optionsFor, routeOf, valueOf, type Choosable, type WorkRow } from './workRoutes.ts'
+import { DEFAULT, WORK_ROWS, accountOf, defaultChoices, lineOf, optionsFor, routeOf, valueOf, type WorkRow } from './workRoutes.ts'
 
 const NO_COMPUTERS: Computer[] = []
-const NO_ACCOUNTS: AgentAccount[] = []
 
-function ModelChoice({ row, route, account, save }: { row: WorkRow; route: SourceSetting; account: Choosable; save: (setting: SourceSetting) => void }) {
-  const offered = modelsOf({ agents: recordAgents(account.held[0]!.computer) }, account.agent)
+function ModelChoice({ row, route, account, save }: { row: WorkRow; route: SourceSetting; account: Account; save: (setting: SourceSetting) => void }) {
+  const offered = modelsOf({ agents: recordAgents(account.computer) }, account.agent)
   const own = { value: OWN_MODEL, label: `${AGENTS[account.agent].label} default` }
   const value = route.model ?? OWN_MODEL
   const known = offered.some(model => model.value === OWN_MODEL) ? offered : [own, ...offered]
@@ -21,7 +24,7 @@ function ModelChoice({ row, route, account, save }: { row: WorkRow; route: Sourc
   )
 }
 
-function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComputer; accounts: readonly Choosable[] }) {
+function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComputer; accounts: readonly Account[] }) {
   const route = routeOf(row, computer.routes)
   const account = accountOf(route, accounts)
   const save = (setting: SourceSetting | null) => {
@@ -30,13 +33,13 @@ function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComp
   }
   const choose = (value: string) => {
     const next = accounts.find(one => one.source === value)
-    save(next ? settingOf(next, computer.models?.[next.agent]) : null)
+    save(next ? settingOf(next, next.ownModel ? null : computer.models?.[next.agent]) : null)
   }
   return (
     <SettingsRow className="pc-goes" data-part={`work:${row.kind}`} label={row.label} description={lineOf(row, route, accounts)}>
       <Select {...fieldPick} value={valueOf(route)} ariaLabel={row.label} width={320} options={optionsFor(row, route, accounts, computer.agent)}
         onChange={value => { if (value === DEFAULT || accounts.some(one => one.source === value)) choose(value) }} />
-      {route && account && <ModelChoice row={row} route={route} account={account} save={save} />}
+      {route && account && !account.ownModel && <ModelChoice row={row} route={route} account={account} save={save} />}
     </SettingsRow>
   )
 }
@@ -51,13 +54,14 @@ function DefaultComputerRow({ chosen, computers }: NonNullable<ReturnType<typeof
 }
 
 export function WhatGoesWhere() {
-  const list = useStore(s => s.computers) ?? NO_COMPUTERS
-  const signIns = useStore(s => s.agentAccounts)
+  useEffect(() => { if (available('conversation') && getState().conversation === undefined) void actions.readConversation?.() }, [])
+  const arrived = useStore(s => s.computers)
+  const list = arrived ?? NO_COMPUTERS
   const computer = useStore(s => s.computer)
   const rows = useStore(s => WORK_ROWS.filter(row => row.shown?.(s) ?? true).map(row => row.kind).join())
-  const accounts = choosable(list, signIns ?? NO_ACCOUNTS)
+  const accounts = useAccounts()
   const kinds = WORK_ROWS.filter(row => rows.split(',').includes(row.kind))
-  const several = !!signIns && (accounts.length > 1 || kinds.some(row => routeOf(row, computer.routes)))
+  const several = !!arrived && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address') || kinds.some(row => routeOf(row, computer.routes)))
   const defaults = defaultChoices(computer, list)
   if (!several && !defaults) return null
   return (

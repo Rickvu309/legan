@@ -157,6 +157,8 @@ test('Telegram: only plain typed text is the person’s own', () => {
   assert.equal(origin({ text: 'Hello' }), 'own')
   assert.equal(origin({ text: 'See example.com', entities: [{ type: 'url', offset: 4, length: 11 }], link_preview_options: { is_disabled: true } }), 'own')
   assert.equal(origin({ text: 'Shorter', reply_to_message: { message_id: 5 } }), 'own')
+  assert.equal(origin({ text: 'Bold', entities: [{ type: 'bold', offset: 0, length: 4 }] }), 'own')
+  for (const type of ['blockquote', 'expandable_blockquote']) for (const length of [2, 5]) assert.equal(origin({ text: 'Hello', entities: [{ type, offset: 0, length }] }), 'outside', type)
   const file = { file_id: 'f', file_unique_id: 'u' }
   const outside: Array<Record<string, unknown>> = [
     { forward_origin: { type: 'hidden_user' } }, { external_reply: {} }, { quote: { text: 'x' } }, { via_bot: { id: 1 } }, { is_automatic_forward: true }, { story: {} }, { a_field_of_tomorrow: 1 }, { document: file }, { photo: [file] },
@@ -165,7 +167,7 @@ test('Telegram: only plain typed text is the person’s own', () => {
   assert.equal(origin({ caption: 'Hello', document: file }), 'outside')
 })
 
-test('a message with no item goes out on both channels, and a reply to it is not lost', async t => {
+test('a message with no item goes out on both channels: a reply on Telegram starts work, one by mail only gets told how to', async t => {
   const { s, accountId, history } = await person(t)
   await onTelegram(s, accountId)
   const say = async (channel: string, address: unknown) => {
@@ -187,7 +189,9 @@ test('a message with no item goes out on both channels, and a reply to it is not
   const telegram = entries.find(e => e.text === 'A reply on Telegram')
   const mail = entries.find(e => e.author === 'person' && e.channel === 'email')
   assert.deepEqual([telegram?.belongsTo, telegram?.itemId], [id(e => e.text === 'Hello on telegram'), 'ISS-1'])
-  assert.deepEqual([mail?.belongsTo, mail?.itemId], [id(e => e.author === 'legan' && e.channel === 'email' && e.itemId === null), 'ISS-2'])
+  assert.deepEqual([mail?.belongsTo, mail?.itemId], [id(e => e.author === 'legan' && e.channel === 'email' && e.itemId === null), null])
+  assert.deepEqual((await s.records.list(accountId, 'issues')).map(issue => issue.id), ['ISS-1'])
+  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /so I started nothing\. To start work, send a new mail to task@in\.legan\.app/)
 })
 
 test('a message finished with no item is finished, once', async t => {

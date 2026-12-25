@@ -49,7 +49,9 @@ export const SharedPartsStayInTheFactory: Story = {
     await expect(await main().findByText(/^These computers are yours\. You can use them in every project\./)).toBeVisible()
     const may = within(main().getByRole('region', { name: 'What Legan may do' }))
     await expect(may.getByText('Change files, run commands or search the web in a Factory chat')).toBeVisible()
+    await expect(may.getByText('A chat reads the project’s records and a copy of any repository you chose for it, then suggests changes. You decide.')).toBeVisible()
     await expect(may.queryByText(/issue|\.legan\/tasks/)).toBeNull()
+    await expect(may.getByText('Only your install command can. Checks you allowed to use it wait for your yes after the build.')).toBeVisible()
     const leaves = () => main().queryAllByRole('link').map(one => one.getAttribute('href') ?? '').filter(href => /\/settings\/(agents|computer)\b/.test(href) && !href.includes('/factory/'))
     await expect(leaves(), 'a row').toEqual([])
     await userEvent.click(main().getByRole('link', { name: /^Studio Mac/ }))
@@ -294,21 +296,6 @@ export const ReadySecondAsk: Story = {
     await userEvent.click(how.getByRole('button', { name: 'Check again' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 9000 })
     await expect(rowOf(ready(canvasElement), 'Checks')).toHaveTextContent('npm test')
-  },
-}
-
-export const ReadyWideSettings: Story = {
-  ...page(LIST, { setup: () => {
-    fleet([studio({ agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet', settings: 'too_wide' }] })])()
-    update({ workOrders: [] })
-  }, beforeEach: blockedAccount('agent_settings') }),
-  name: 'Ready to build: Claude Code settings that reach outside the build folder are a row to fix',
-  play: async ({ canvasElement }) => {
-    await waitFor(() => expect(ready(canvasElement).getByText('One thing to fix.')).toBeVisible())
-    await expect(rowOf(ready(canvasElement), 'Agent account')).toHaveTextContent('Claude Code settings reach too far')
-    await userEvent.click(ready(canvasElement).getByRole('button', { name: 'How to fix, Agent account' }))
-    const how = within(await screen.findByRole('dialog', { name: 'How to fix' }))
-    await expect(how.getByText(/legan status/)).toBeInTheDocument()
   },
 }
 

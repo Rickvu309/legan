@@ -25,3 +25,18 @@ export const DOCS_HEADERS = {
 export const IMMUTABLE = 'public, max-age=31536000, immutable'
 export const REVALIDATE = 'public, max-age=0, must-revalidate'
 export const SHORT = 'public, max-age=3600'
+
+const FREE_CACHE = [
+  ['/assets/*', IMMUTABLE],
+  ['/fonts/*', IMMUTABLE],
+  ['/pagefind/*', REVALIDATE],
+  ['/pagefind/*.pf_meta', IMMUTABLE],
+  ['/pagefind/filter/*', IMMUTABLE],
+  ['/pagefind/fragment/*', IMMUTABLE],
+  ['/pagefind/index/*', IMMUTABLE],
+  ['/shots/*', SHORT],
+]
+
+export const FREE_FILES = FREE_CACHE.map(([pattern]) => pattern)
+
+export const HEADER_RULES = [['/*', DOCS_HEADERS], ...FREE_CACHE.map(([pattern, cache]) => [pattern, { 'cache-control': cache }])]

@@ -1,18 +1,13 @@
-import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
-import { AGENTS, buildArgs, buildEnv, buildProblem, quiet } from './agents.mjs'
-import { alive } from './home.mjs'
-import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
+import { buildSignInProblem } from './accounts.mjs'
+import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
+import { keep, resolveCommand } from './launch.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 
-const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
-const KEEPER = fileURLToPath(new URL('./proxy-keeper.mjs', import.meta.url))
 const PROFILE = [
   '-c', 'default_permissions="legan_proxy"',
   '-c', 'permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",":workspace_roots"={"."="write"}}',
@@ -21,20 +16,16 @@ const PROFILE = [
 
 export const validModel = model => model === null || (typeof model === 'string' && MODEL.test(model))
 
-const ARGS = {
-  claude: model => buildArgs({ agent: 'claude', model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)'] }),
-  codex: model => [
-    'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...PROFILE,
-    '-c', 'approval_policy="never"', '-c', 'shell_environment_policy.inherit="core"', '-c', 'model_reasoning_summary="detailed"', ...(model ? ['-m', model] : []), '-',
-  ],
-}
+export const lentArgs = ({ agent, model, folder }) => agent === 'codex'
+  ? codexBuild({ model, folder, profile: PROFILE, own: ['shell_environment_policy.inherit="core"'] })
+  : buildArgs({ agent, model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)'] })
 
 const unsafe = message => new ProxyFailure('sandbox_unavailable', message)
 
-async function claudeHolds(command) {
+async function claudeHolds(command, { home, signIn }) {
   const version = (await quiet(command, ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
   if (!version) throw new ProxyFailure('agent_missing', 'Claude Code isn’t installed on the computer with the account.')
-  const problem = buildProblem({ agent: 'claude', version, commands: false })
+  const problem = buildProblem({ agent: 'claude', version, commands: false }) ?? await buildSignInProblem({ command, home, sent: signIn })
   if (problem) throw new ProxyFailure(problem.reason, `On the computer with the account: ${problem.error}`)
 }
 
@@ -54,30 +45,28 @@ async function codexHolds(command, { home, work }) {
 
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
 
-export async function startAgent({ agent, model, prompt, work, home, commands, signal, stallMs }) {
-  await HOLDS[agent](commands[agent], { home, work })
+export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, onKept }) {
+  await HOLDS[agent](commands[agent], { home, work, signIn })
+  const folder = await realpath(work)
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)
   const found = resolveCommand(commands[agent])
   if (!found) throw missing()
-  const child = spawn(process.execPath, [KEEPER, found.file, ...found.prefix, ...ARGS[agent](model)], { cwd: work, stdio: ['pipe', 'pipe', 'pipe', 'pipe'], env: buildEnv(agent), detached: !WINDOWS, windowsHide: true, shell: false })
-  const exited = new Promise(ok => {
-    child.once('error', () => ok({ code: null, signal: null }))
-    child.once('exit', (code, by) => ok({ code, signal: by }))
-  })
-  if (!child.pid) {
-    await exited
-    throw missing()
-  }
-  for (const pipe of [child.stdin, child.stdio[3]]) pipe.on('error', () => {})
+  const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder })], cwd: work, env: buildEnv(agent), stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
+  const { child, stop } = kept
   child.stdin.end(prompt)
-  return { pid: child.pid, exited, out: reading(child.stdout, exited, stallMs), err: reading(child.stderr, exited, stallMs) }
+  const exited = kept.ended.then(({ code, signal, error }) => {
+    if (error) throw missing()
+    return { code, signal }
+  })
+  exited.catch(() => {})
+  return { stop, exited, out: reading(child.stdout, exited, stallMs), err: reading(child.stderr, exited, stallMs) }
 }
 
 async function* reading(stream, exited, stallMs) {
   let since = null
   let over = false
-  exited.finally(() => {
+  exited.catch(() => {}).finally(() => {
     over = true
     since &&= Date.now()
     const watch = setInterval(() => { if (since && Date.now() - since >= stallMs) stream.destroy() }, stallMs / 4)
@@ -96,49 +85,4 @@ async function* reading(stream, exited, stallMs) {
   } catch (error) {
     if (!over) throw error
   }
-}
-
-const groupAlive = pid => {
-  try {
-    process.kill(-pid, 0)
-    return true
-  } catch (error) {
-    return error.code === 'EPERM'
-  }
-}
-
-async function descendants(pid) {
-  const children = new Map()
-  for (const line of (await quiet('ps', ['-A', '-o', 'pid=,ppid='])).stdout.split('\n')) {
-    const [own, parent] = line.trim().split(/\s+/).map(Number)
-    if (own) children.set(parent, [...(children.get(parent) ?? []), own])
-  }
-  const found = []
-  for (const queue = [pid]; queue.length;) {
-    const next = children.get(queue.pop()) ?? []
-    found.push(...next)
-    queue.push(...next)
-  }
-  return found
-}
-
-export async function endGroup(pid, graceMs) {
-  if (WINDOWS) return killTree(pid)
-  const family = await descendants(pid)
-  const left = () => family.filter(alive)
-  const send = signal => {
-    if (groupAlive(pid)) try { process.kill(-pid, signal) } catch {}
-    for (const one of left()) try { process.kill(one, signal) } catch {}
-  }
-  send('SIGTERM')
-  for (const end = Date.now() + graceMs; Date.now() < end && (groupAlive(pid) || left().length);) await sleep(50)
-  send('SIGKILL')
-}
-
-export const startedAt = async pid => (await quiet('ps', ['-o', 'lstart=', '-p', String(pid)])).stdout.trim() || null
-
-export async function endLeftover({ pid, started }, graceMs) {
-  if (!Number.isInteger(pid) || pid <= 1 || WINDOWS || !groupAlive(pid)) return
-  if (alive(pid) && await startedAt(pid) !== started) return
-  await endGroup(pid, graceMs)
 }

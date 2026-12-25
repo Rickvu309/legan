@@ -1,7 +1,12 @@
 import { z } from 'zod'
 import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import { cut } from '../../platform/index.ts'
 import { readableAccounts } from './accounts.ts'
+import { readableLeft } from './left.ts'
+import { modelName } from './model-name.ts'
+import { readableSources } from './own-sources.ts'
 import { withMinimum } from './minimum.ts'
+import { readableNetwork } from './network.ts'
 
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
@@ -17,10 +22,10 @@ const agentSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   name: text(80),
   version: text(40),
-  model: z.string().max(64).nullable().optional().transform(value => value ?? null),
+  model: modelName.nullable().catch(null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
-  models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
+  models: z.array(modelName).max(50).optional().catch(undefined),
 }).transform(({ models, settings, ...agent }) => withMinimum({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
@@ -35,9 +40,10 @@ const repoSchema = z.object({
   host: z.enum(['github', 'other']).catch('other'),
   install: text(500).optional().catch(undefined),
   tests: z.array(text(200)).max(10).optional().catch(undefined),
+  env: z.array(z.string().regex(/^[a-z_][a-z0-9_]{0,99}$/i)).max(50).optional().catch(undefined),
   checks: z.array(checkSchema).max(MAX_CHECKS).optional().transform(value => value ?? []),
-  problem: z.string().optional().transform(value => value === undefined ? undefined : readable(value) ? value.trim().slice(0, 300) || 'Something is wrong with it.' : 'Something is wrong with it.'),
-}).transform(({ problem, install, tests, ...repo }): MachineRepository => ({ ...repo, ...(install && { install }), ...(tests?.length && { tests }), ...(problem && { problem }) }))
+  problem: z.string().optional().transform(value => value === undefined ? undefined : readable(value) ? cut(value.trim(), 300) || 'Something is wrong with it.' : 'Something is wrong with it.'),
+}).transform(({ problem, install, tests, env, ...repo }): MachineRepository => ({ ...repo, ...(install && { install }), ...(tests?.length && { tests }), ...(env?.length && { env }), ...(problem && { problem }) }))
 
 function readableRepos(value: unknown): MachineRepository[] | null {
   if (!Array.isArray(value)) return null
@@ -68,13 +74,20 @@ export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
+  stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),
+  looking: z.boolean().optional().catch(undefined),
   version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
   closes: z.boolean().optional().catch(false).transform(value => value === true),
   accounts: z.unknown().optional().transform(readableAccounts),
+  sources: z.unknown().optional().transform(readableSources),
+  sourcesHeld: z.literal(true).optional().catch(undefined),
+  left: z.unknown().optional().transform(readableLeft),
   github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
   hub: z.unknown().optional(),
+  checking: z.array(z.string().max(64)).max(200).optional().catch(undefined).transform(value => value ?? []),
+  network: z.unknown().optional().transform(readableNetwork),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 

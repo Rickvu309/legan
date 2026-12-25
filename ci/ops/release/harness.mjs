@@ -4,7 +4,10 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { addressesOf, nameOf } from '../../products.mjs'
+import { answerWithin } from './platform.mjs'
 
+answerWithin.ms = 120_000
 process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'legan-ops-tests-'))
 process.on('exit', () => rmSync(process.env.TMPDIR, { recursive: true, force: true }))
 
@@ -31,6 +34,10 @@ async function main() {
     return finish(0)
   }
   if (name === 'npx') {
+    if (args.includes('auth')) {
+      process.stdout.write(config.token ? JSON.stringify({ type: 'oauth', token: config.token }) : 'You are not authenticated.\n')
+      return finish(config.token ? 0 : 1)
+    }
     if (args.includes('secret') && args.includes('list')) {
       if (config.secretListFails) return finish(1)
       process.stdout.write(await (await control('/secrets')).text())
@@ -53,6 +60,7 @@ async function main() {
   }
   if (name === 'npm' || name === 'bun') {
     if (name === 'bun' && args[0] === '--version') return finish(0)
+    if (config.serverInstallFails && args.join(' ') === 'install --frozen-lockfile --cwd server') return finish(1)
     if (args.join(' ') === '--prefix site run build' || args.join(' ') === 'run --cwd site build') {
       if (config.siteBuildFails) return finish(1)
       const { mkdirSync, writeFileSync } = require('node:fs')
@@ -63,9 +71,13 @@ async function main() {
     }
     if (args.join(' ') === '--prefix site run deploy' || args.join(' ') === 'run --cwd site deploy') {
       if (config.siteDeployFails) return finish(1)
+      if (config.carryStops) {
+        process.stdout.write('Not carried from ' + config.site + ': /version.json answered ' + config.carryStops + '. Nothing was uploaded\nAsked ' + config.site + ' 1 times\n')
+        return finish(1)
+      }
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
       const runner = config.staleManifest ? '0.0.0' : JSON.parse(readFileSync('runner/package.json', 'utf8')).version
-      process.stdout.write('Carried 3 files (12 KB) from 0123456; 40 hashed files in this release\n')
+      process.stdout.write('Carried 3 files (12 KB) from 0123456; 40 hashed files in this release\nAsked ' + config.site + ' 1 times\n')
       const head = git('rev-parse', 'HEAD')
       const stamp = new Date().toISOString()
       const files = { '/assets/app/Old-0123abcd.js': '2026-12-17T08:00:00.000Z', ['/assets/app/App-' + head.slice(0, 8) + '.js']: stamp, ['/assets/app/App-' + head.slice(8, 16) + '.css']: stamp }
@@ -127,9 +139,11 @@ const body = req => new Promise(resolve => {
 
 const HANDS_OVER = '/api/auth/handover/begin'
 const ISSUES = '/api/auth/handover/issue'
+const PLACES = ['site', 'task', 'factory', 'room', 'before', 'next']
+const OTHERS = ['factory', 'room']
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], asked: 0, careless: null, limitAfter: Infinity, used: 1200, counted: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, onceAsked: null, withoutSwitch: null, lapseAt: 0, staleAt: 0, nextSays: null, keptGone: false, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -158,24 +172,51 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
   const turns = {}
   const moveTo = json => {
     state.secrets[json.name] = json.value
+    if (json.name === 'NEXT_ADDRESS') state.switching = { to: json.value, answers: 0 }
     if (json.name !== 'TASK_MOVE') return
     state.mixed = true
     state.answers = 0
     state.next = json.value
   }
-  const serve = place => async (req, res) => {
-    const second = place === 'task'
-    const third = place === 'factory'
+  let isLapsed = false
+  const isObeyed = () => isLapsed || state.site?.commit !== state.withoutSwitch
+  const role = place => {
+    if (place !== 'task' && place !== 'next') return place
+    if (state.switching && ++state.switching.answers > mixedAnswers) Object.assign(state, { switch: state.switching.to, switching: null })
+    const isOn = (state.switching && state.switching.answers % 2 ? state.switching.to : state.switch) === 'on' && isObeyed()
+    return (place === 'next') === isOn ? 'task' : 'before'
+  }
+  const serve = at => async (req, res) => {
+    isLapsed = at === 'task' && req.url === '/' && state.lapseAt > 0 && state.site?.commit === state.withoutSwitch && --state.lapseAt === 0
+    if (isLapsed) state.controls.push('lapse')
+    const place = role(at)
+    const main = () => origins[state.switch === 'on' && isObeyed() ? 'next' : 'task']
+    const isMain = place === 'task'
+    const isOther = OTHERS.includes(place)
+    const isBefore = place === 'before'
     const { pathname: path, searchParams: asked } = new URL(req.url, 'http://site')
-    if ((second && !state.taskUp) || (third && !state.factoryUp) || (!second && !third && !state.siteUp && !path.startsWith('/__control/'))) return req.socket.destroy()
+    if (!state[`${at}Up`] && !path.startsWith('/__control/')) return req.socket.destroy()
+    if (!path.startsWith('/__control/') && ++state.asked > state.limitAfter) {
+      res.writeHead(429, { 'content-type': 'text/plain' })
+      return res.end('error code: 1027')
+    }
+    const isPage = !/^\/(api|install|runner|assets|__control)/.test(path)
+    if (isPage && (state.broken === 'everything' || (state.broken && state.broken === state.site?.commit && path !== '/version.json'))) return send(res, 500, {})
+    if (isPage && state.flaky && ++state.flaky % 2) return send(res, 500, {})
+    if (at === 'next' && isPage && state.nextSays) return send(res, state.nextSays, {})
+    if (at === 'task' && path === '/kept' && state.keptGone) return send(res, 404, {})
     if (state.redirects.includes(path)) {
-      res.writeHead(302, { location: origins.task + req.url })
+      res.writeHead(302, { location: main() + req.url })
       return res.end()
     }
     if (path.startsWith('/__control/')) {
       const what = path.slice('/__control/'.length)
       const json = await body(req)
-      if (what === 'secrets') return send(res, 200, Object.keys(state.secrets).map(name => ({ name, type: 'secret_text' })))
+      if (what === 'secrets') {
+        const names = Object.keys(state.secrets)
+        Object.assign(state, state.onceAsked)
+        return send(res, 200, names.map(name => ({ name, type: 'secret_text' })))
+      }
       if (what !== 'deployments' && what !== 'deployment') state.controls.push(what)
       if (what === 'variable' && json.name === 'LEGAN_VERSION') state.pending = json.value
       if (what === 'variable' && ['TASK_ORIGIN', 'FACTORY_ORIGIN'].includes(json.name)) state.accepts = [...new Set([origins.site, ...(state.accepts ?? []), json.value])]
@@ -215,6 +256,10 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') state.writes.push(`${req.method} ${path}`)
     if (path === '/version.json' && staleEvery && state.previousSite && ++state.versionAnswers % staleEvery === 0) return send(res, 200, { ...state.previousSite, history: [] })
+    if (path === '/version.json' && state.staleAt > 0 && state.previousSite && --state.staleAt === 0) {
+      state.controls.push('stale')
+      return send(res, 200, { ...state.previousSite, history: [] })
+    }
     if (path === '/version.json') return state.site ? send(res, 200, { ...state.site, files: state.siteFiles, history: state.siteHistory }) : send(res, 404, {})
     if (path.startsWith('/assets/')) {
       state.fileRequests.push(path)
@@ -226,10 +271,11 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
     if (path === '/api/edge-probe') {
       if (Date.now() < state.downUntil) return send(res, 503, { error: { code: 'unavailable' } })
-      const accepted = state.accepts ?? [origins.site, origins.task, origins.factory]
+      if (state.careless === at) return send(res, 404, { error: { code: 'not_found' } })
+      const accepted = state.accepts ?? Object.values(origins)
       return accepted.includes(req.headers.origin) ? send(res, 404, { error: { code: 'not_found' } }) : send(res, 403, { error: { code: 'origin_refused' } })
     }
-    if ((second || (third && state.move === 'split' && !state.mixed)) && path === '/') {
+    if ((isMain || (isOther && state.move === 'split' && !state.mixed)) && path === '/') {
       res.writeHead(302, { location: '/login' })
       return res.end()
     }
@@ -239,12 +285,12 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     const now = !state.mixed ? state.move : turn % 2 === 0 ? state.next ?? 'on' : state.next ? state.move : 'never'
     if (path === '/kept') {
       const used = now !== 'never'
-      res.writeHead(used ? 200 : 404, { 'content-type': 'text/html', ...(used ? { 'content-security-policy': `default-src 'none'; frame-ancestors ${state.framedBy ?? (second ? origins.site : origins.task)}` } : {}) })
+      res.writeHead(used ? 200 : 404, { 'content-type': 'text/html', ...(used ? { 'content-security-policy': `default-src 'none'; frame-ancestors ${state.framedBy ?? (isMain ? [origins.site, ...(state.switch === 'back' ? [origins.next] : [])].join(' ') : main())}` } : {}) })
       return res.end()
     }
     if (now === 'split') {
-      const to = (second || third) && path === '/login' && !asked.has('here') ? HANDS_OVER
-        : (second || third) && path === HANDS_OVER ? (state.handsOver ? `${origins.site}${ISSUES}?app=${place}&challenge=c` : '/login?here')
+      const to = (isMain || isOther) && path === '/login' && !asked.has('here') ? HANDS_OVER
+        : (isMain || isOther) && path === HANDS_OVER ? (state.handsOver ? `${origins.site}${ISSUES}?app=${nameOf(origins[at])}&challenge=c` : '/login?here')
         : place === 'site' && path === ISSUES ? `/login?app=${asked.get('app')}`
         : null
       if (to) {
@@ -252,29 +298,33 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
         return res.end()
       }
     }
-    const inFactory = /^\/[^/]+\/factory(\/|$)/.test(path)
-    const lives = now !== 'split' ? (third || (place === 'site' && now === 'on') ? 'task' : place) : path === '/login' ? place : inFactory ? 'factory' : 'task'
-    if (lives !== place && !/^\/(api|install|runner)/.test(path) && (path !== '/' || (third && now !== 'split'))) {
-      res.writeHead(302, { location: origins[lives] + req.url })
+    const word = OTHERS.find(one => path.split('/')[2] === one)
+    const lives = now !== 'split' ? (isOther || isBefore || (place === 'site' && now === 'on') ? 'task' : place) : path === '/login' && !isBefore ? place : word ?? 'task'
+    if (lives !== place && !/^\/(api|install|runner)/.test(path) && (path !== '/' || isBefore || (isOther && now !== 'split'))) {
+      res.writeHead(302, { location: (lives === 'task' ? main() : origins[lives]) + req.url })
       return res.end()
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     res.end('<!doctype html><title>Legan</title>')
   }
-  const siteServer = await listen(serve('site'))
-  const taskServer = await listen(serve('task'))
-  const factoryServer = await listen(serve('factory'))
-  origins.site = siteServer.origin
-  origins.task = taskServer.origin
-  origins.factory = factoryServer.origin
+  const servers = await Promise.all(PLACES.map(place => listen(serve(place))))
+  PLACES.forEach((place, i) => { origins[place] = servers[i].origin })
   const backendServer = await listen((req, res) => {
     const path = new URL(req.url, 'http://backend').pathname
     if (path === '/api/health') return health(res)
     send(res, 404, { error: { code: 'not_found' } })
   })
-  return { state, seed, site: siteServer.origin, task: taskServer.origin, factory: factoryServer.origin, backend: backendServer.origin, close: () => {
+  const cloudflare = await listen(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer stand-in-token') return send(res, 403, { errors: [{ message: 'no' }] })
+    if (req.url === '/accounts') return send(res, 200, { result: [{ id: 'one' }] })
+    const { variables } = await body(req)
+    state.counted.push(variables)
+    if (state.used === null) return send(res, 200, { data: null, errors: [{ message: 'no analytics' }] })
+    send(res, 200, { data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ dimensions: { scriptName: 'legan-web' }, sum: { requests: state.used - 200 } }, { dimensions: { scriptName: 'another-project' }, sum: { requests: 200 } }] }] } } })
+  })
+  return { state, seed, ...origins, backend: backendServer.origin, cloudflare: cloudflare.origin, close: () => {
     for (const timer of timers) clearTimeout(timer)
-    return Promise.all([siteServer.close(), taskServer.close(), factoryServer.close(), backendServer.close()])
+    return Promise.all([...servers, backendServer, cloudflare].map(server => server.close()))
   } }
 }
 
@@ -289,6 +339,25 @@ export const MOVED = platform => ({
   'server/src/platform/config.ts': 'export const names = ["TASK_ORIGIN", "FACTORY_ORIGIN"]\n',
   'server/src/modules/identity/signInRule.ts': "export const HEADER = 'x-legan-sign-in'\nexport const EVENT = 'identity.family_unclear'\n",
 })
+
+const APPS = [
+  { key: 'task', name: 'Task', pages: '*' }, { key: 'factory', name: 'Factory', pages: ['factory'] }, { key: 'room', name: 'Room', pages: ['room'] },
+]
+
+export function listed(platform, { open = ['task', 'factory', 'room'], before = true, next = 'none' } = {}) {
+  const products = APPS.map(app => ({ ...app, address: platform[app.key], open: open.includes(app.key), oldAddresses: app.key === 'task' && before ? [platform.before] : [] }))
+  const [task] = products
+  if (next === 'known') task.nextAddress = platform.next
+  if (next === 'main') Object.assign(task, { address: platform.next, oldAddresses: [platform.task, ...task.oldAddresses] })
+  const answers = products.filter(product => product.open).flatMap(product => addressesOf(product))
+  return {
+    ...MOVED(platform),
+    'site/wrangler.jsonc': JSON.stringify({ routes: answers.map(origin => ({ pattern: new URL(origin).host, custom_domain: true })), vars: { BACKEND_ORIGIN: platform.backend } }),
+    'site/worker/addresses.js': `import { PRODUCTS } from '../products.js'\nexport const split = env => env.TASK_MOVE && env.SPLIT_SINCE${next === 'none' ? '' : ' && env.NEXT_ADDRESS'}\n`,
+    'server/src/platform/products.json': JSON.stringify({ site: platform.site, onForEveryone: {}, products }),
+    'server/src/platform/config.ts': "import list from './products.json' with { type: 'json' }\n",
+  }
+}
 
 export function makeRepo({ backendOrigin }) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-ops-repo-'))
@@ -330,7 +399,7 @@ export function fakeTools(platform, { ci = 'success', railway = true, wrangler =
   const bin = mkdtempSync(join(tmpdir(), 'legan-ops-bin-'))
   const log = join(bin, 'calls.jsonl')
   writeFileSync(log, '')
-  writeFileSync(join(bin, 'fake.json'), JSON.stringify({ log, control: platform.site + '/__control', ci, railway, wrangler, ...rest }))
+  writeFileSync(join(bin, 'fake.json'), JSON.stringify({ log, control: platform.site + '/__control', site: platform.site, ci, railway, wrangler, ...rest }))
   for (const name of ['railway', 'npx', 'npm', ...(bun ? ['bun'] : []), 'gh']) {
     writeFileSync(join(bin, name), FAKE)
     chmodSync(join(bin, name), 0o755)

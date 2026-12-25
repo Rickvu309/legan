@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
+import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
-import { BOT_TOKEN, fixture, linkBot, OTHER_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
+import { BOT_TOKEN, CLAUDE, fixture, linkBot, OTHER_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
@@ -343,7 +344,8 @@ test('Telegram: a question and its answer, and a file sent in the chat reaches t
   await drain(s)
   const asked = s.telegramCalls.at(-1)
   assert.match(String(asked?.body['text']), /Bản tóm tắt dài bao nhiêu\?/)
-  await postUpdate(s, privateMessage(an, { text: 'Một trang', reply_to_message: { message_id: 9002 } }, 602))
+  const { rows } = await s.platform.db.query<{ id: string }>('select max(telegram_message_id) as id from channels_outbound')
+  await postUpdate(s, privateMessage(an, { text: 'Một trang', reply_to_message: { message_id: Number(rows[0]?.id) } }, 602))
   await s.handle.processNext()
   const [answer] = await computer.claim()
   const answered = await run(s, accountId, answer?.id ?? '')
@@ -456,6 +458,47 @@ test('the program and model chosen in Settings do the work, and Claude Code does
   assert.deepEqual(by, [['claude', 'claude-opus-5-6', 'queued'], ['codex', 'gpt-5-codex', 'queued']])
 })
 
+const mailOf = (n: number) => `From: An <an@khachhang.vn>\r\nTo: task@in.legan.app\r\nSubject: Summary ${n}\r\nMessage-ID: <summary-${n}@khachhang.vn>\r\nAuthentication-Results: mx.cloudflare.net; dkim=pass header.d=khachhang.vn; dmarc=pass header.from=khachhang.vn\r\nContent-Type: text/plain\r\n\r\nDraft summary ${n}\r\n`
+const signedInTo = (program: string, mark: string) => ({ agent: program, method: program === 'claude' ? 'claude.ai' : 'chatgpt', plan: null, label: 'm•••@e•••.com', fingerprint: mark, mark, address: null, expiresAt: null })
+const CHANNELS: [name: string, agent: 'claude' | 'codex', send: (s: Setup, n: number) => Response | Promise<Response>][] = [
+  ['mail', 'claude', (s, n) => sendEmail(s, mailOf(n))],
+  ['Telegram message', 'codex', (s, n) => postUpdate(s, privateMessage(an, { text: `/new Draft summary ${n}` }, 300 + n))],
+]
+for (const [name, agent, send] of CHANNELS) test(`a ${name} goes to the default program on the default computer, and to the account set for Mail and Telegram once there is one, and keeps why`, async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const marks = { claude: 'c'.repeat(64), codex: 'e'.repeat(64), other: 'd'.repeat(64) }
+  const computer = async (claude: string) => {
+    const { machineId, token } = await runner(s, accountId)
+    const agents = [CLAUDE, { id: 'codex', name: 'Codex', version: '0.177.3' }]
+    const claim = async () => {
+      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agents, running: [], version: LATEST_RUNNER_VERSION, accounts: [signedInTo('claude', claude), signedInTo('codex', marks.codex)] }) })
+      return ((await res.json()) as { commands: { run?: { id: string } }[] }).commands.map(command => command.run?.id)
+    }
+    await claim()
+    return { machineId, claim }
+  }
+  const [desk, laptop, studio] = [await computer(marks.claude), await computer(marks.claude), await computer(marks.other)]
+  const settings = { agent, models: {}, machine: laptop.machineId }
+  const sent = async (n: number, data: object) => {
+    await s.records.mutate(accountId, 'browser', [{ mutationId: `set-${n}`, collection: 'settings', id: 'computer', op: 'put', data: { ...settings, ...data } }])
+    const before = new Set((await s.records.list(accountId, 'agentRuns')).map(made => made.id))
+    assert.equal((await send(s, n)).status < 300, true)
+    while (await s.handle.processNext()) {}
+    const [made, ...more] = (await s.records.list(accountId, 'agentRuns')).filter(({ id }) => !before.has(id))
+    assert.ok(made && !more.length)
+    return run(s, accountId, made.id)
+  }
+  const usual = await sent(1, {})
+  assert.deepEqual([usual.agent, usual.choice], [agent, { kind: 'message', source: `${agent}/mark/${marks[agent]}`, label: 'm•••@e•••.com', reason: 'default_agent', computer: 'your_default' }])
+  assert.deepEqual([await desk.claim(), await studio.claim(), await laptop.claim()], [[], [], [usual.id]])
+  const source = `claude/mark/${marks.other}`
+  const set = await sent(2, { routes: { chat: { agent: 'claude', source: `claude/mark/${marks.claude}`, model: null }, message: { agent: 'claude', source, model: 'opus' } } })
+  assert.deepEqual([set.agent, set.requestedModel, set.choice], ['claude', 'opus', { kind: 'message', source, label: 'm•••@e•••.com', reason: 'your_setting', computer: 'same_source' }])
+  assert.deepEqual([await desk.claim(), await studio.claim()], [[], [set.id]])
+})
+
 test('the worker loop picks up an accepted message without being asked', async t => {
   const s = await setup(t, { worker: true })
   const accountId = await signedIn(s)
@@ -495,4 +538,113 @@ test('Telegram: a run that edits the report and makes a deck sends the text, the
   assert.equal(s.telegramCalls[0]?.body['text'], 'Đã thêm và làm slide.\n\nAttached: Báo cáo tháng 12.docx, Tháng 12.pptx.')
   assert.match(s.telegramCalls[1]?.raw.toString('utf8') ?? '', /filename="[^"]*\.docx"/)
   assert.match(s.telegramCalls[2]?.raw.toString('utf8') ?? '', /filename="[^"]*\.pptx"/)
+})
+
+const PARTS = 'I would cut these three parts:\n\n1. The history\n2. The price list\n3. The annex'
+
+async function makePrivate(s: Setup, accountId: AccountId) {
+  const [item] = await s.records.list(accountId, 'issues')
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: item?.id ?? '', data: { importedPrivate: true } }])
+  s.runs.textAbove = async () => assert.fail('The text above the question was read.')
+}
+
+async function asksByEmail(s: Setup, accountId: AccountId, above: string, question: string, hidden = false) {
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  const [spec] = await computer.claim()
+  if (hidden) await makePrivate(s, accountId)
+  await computer.ask(spec!, question, above)
+  await drain(s)
+  return s.platform.mail.sent.at(-1)?.text ?? ''
+}
+
+test('email: what Legan wrote above its question arrives with it, in full, once and without the marker', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const long = `${PARTS}\n\n${'More about the parts. '.repeat(400).trim()}`
+  const text = await asksByEmail(s, accountId, long, 'Is that fine?')
+  assert.ok(text.includes(`:\n\n${long}\n\nIs that fine?\n\nReply to this message`), text.slice(0, 400))
+  assert.equal(text.split('Is that fine?').length, 2)
+  assert.doesNotMatch(text, /LEGAN_QUESTION/)
+})
+
+test('email: a question about a private issue arrives as the fixed words, and the text above it is not read', async t => {
+  const s = await setup(t)
+  const text = await asksByEmail(s, await signedIn(s), PARTS, 'Is that fine?', true)
+  assert.match(text, /^Work on one of your issues needs you\. Open Legan to see it\./)
+  assert.doesNotMatch(text, /The price list|Is that fine/)
+})
+
+async function asksOnTelegram(t: Parameters<typeof setup>[0], question: string, above?: string, hidden = false) {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Shorten the report' }, 651))
+  await s.handle.processNext()
+  await drain(s)
+  const [spec] = await computer.claim()
+  if (hidden) await makePrivate(s, accountId)
+  s.telegramCalls.length = 0
+  await computer.ask(spec!, question, above)
+  await drain(s)
+  return s.telegramCalls.filter(call => call.method === 'sendMessage').map(call => String(call.body['text']))
+}
+
+test('Telegram: what Legan wrote above its question arrives with it, once and without the marker', async t => {
+  const texts = await asksOnTelegram(t, 'Is that fine?', PARTS)
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0]?.includes(`:\n\n${PARTS}\n\nIs that fine?\n\nSend a message here`) || texts[0]?.includes(`:\n\n${PARTS}\n\nIs that fine?\n\nReply to this message`), texts[0])
+  assert.doesNotMatch(texts[0] ?? '', /LEGAN_QUESTION/)
+})
+
+test('a question that Legan also wrote as its last sentence arrives once, on Telegram and by email', async t => {
+  const above = `${PARTS}\n\n**Is that fine?**`
+  const [onTelegram = ''] = await asksOnTelegram(t, 'Is that fine?', above)
+  const s = await setup(t)
+  for (const text of [onTelegram, await asksByEmail(s, await signedIn(s), above, 'Is that fine?')]) {
+    assert.ok(text.includes(`:\n\n${PARTS}\n\nIs that fine?\n\n`), text)
+    assert.equal(text.split('Is that fine?').length, 2)
+  }
+})
+
+test('Telegram: a question about a private issue arrives as the fixed words, and the text above it is not read', async t => {
+  assert.deepEqual(await asksOnTelegram(t, 'Is that fine?', PARTS, true), ['Work on one of your issues needs you. Open Legan to see it.'])
+})
+
+test('Telegram: a long text above a question is shortened to one message, and the question arrives whole', async t => {
+  const question = `Is that fine${', or not'.repeat(100)}?`
+  const texts = await asksOnTelegram(t, question, `The first words. ${'More about the parts. '.repeat(400)}The last words.`)
+  assert.equal(texts.length, 1)
+  const [text = ''] = texts
+  assert.ok(text.length <= 4096 && text.length > 3900, String(text.length))
+  assert.ok(text.includes(`The last words.\n\n${question}`))
+  assert.match(text, /Legan wrote more above this question\. Open ISS-1 \(Shorten the report\) in Legan to read it\.\n\n…/)
+  assert.doesNotMatch(text, /The first words/)
+})
+
+test('Telegram: a question that fills a message by itself still arrives whole', async t => {
+  const question = `Is that fine${', or not'.repeat(600)}?`
+  const texts = await asksOnTelegram(t, question, PARTS)
+  assert.ok(texts.join(' ').replace(/\s+/g, ' ').includes(question))
+  assert.doesNotMatch(texts.join(' '), /The price list/)
+})
+
+test('Telegram: a note says Legan wrote more when no text fits above the question', async t => {
+  const question = `Is that fine${', or not'.repeat(500)}`.slice(0, 3_750) + '?'
+  const texts = await asksOnTelegram(t, question, 'More about the parts. '.repeat(50))
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0]?.includes(`Legan wrote more above this question. Open ISS-1 (Shorten the report) in Legan to read it.\n\n${question}`), texts[0]?.slice(0, 300))
+  assert.doesNotMatch(texts[0] ?? '', /More about the parts/)
+})
+
+test('Telegram: a question that only just fits in one message is not split by a note about the text above it', async t => {
+  const question = `Is that fine${', or not'.repeat(500)}`.slice(0, 3_949) + '?'
+  const texts = await asksOnTelegram(t, question, PARTS)
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0]?.includes(question))
+  assert.doesNotMatch(texts[0] ?? '', /wrote more above|The price list/)
 })

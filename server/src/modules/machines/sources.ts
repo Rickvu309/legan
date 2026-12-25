@@ -7,6 +7,7 @@ import type { Computer } from './store.ts'
 
 const WITH_A_TOKEN = new Set(['oauth_token', 'api_key', 'api_key_helper'])
 
+export const OWN_PROVIDER = 'own_provider'
 export const CUSTOM_ADDRESS = 'Custom address'
 
 export const markSchema: z.ZodType<string | null> = z.string().regex(/^[0-9a-f]{64}$/).nullish().catch(null).transform(value => value ?? null)
@@ -29,7 +30,7 @@ export type SignInFacts = { id: string; version: number; machine: string; agent:
 
 const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected' }
 
-const computerState = (computer: Computer): SourceComputer['state'] => (computer.pausedAt ? 'paused' : computer.status === 'online' ? 'ready' : 'offline')
+export const computerState = (computer: Computer): SourceComputer['state'] => (computer.pausedAt ? 'paused' : computer.status === 'online' ? 'ready' : 'offline')
 
 export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'>, refusal: WorkFailure | null): SourceState {
   const state = computerState(computer)

@@ -1,9 +1,8 @@
-import { fork } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit } from 'legan-deck-engine'
 import type { Log } from '../../platform/index.ts'
-import { groupMemoryMb, killGroup, sandboxFlags } from './sandbox.ts'
+import { groupMemoryMb, killGroup, startConfined } from './sandbox.ts'
 
 export type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit }
 
@@ -48,7 +47,6 @@ const SHARED_IDLE_MS = 5 * 60_000
 const SLOT_WAIT_MS = 90_000
 const LONG_WAIT_MS = 2_000
 const MEMORY_CHECK_MS = 500
-const IO_THREADS = 2
 
 export type EngineCall = {
   runId: string
@@ -82,7 +80,7 @@ type Waiting = { resolve: (reply: EngineReply) => void; timer: NodeJS.Timeout }
 
 function createLane({ heapMb, memoryMb, jobMs, idleMs }: Limits, on: { rest: () => void; gone: (reason: string, peakMb: number) => void }): Lane {
   const waiting = new Map<number, Waiting>()
-  const worker = fork(ENGINE, [], { detached: true, env: { UV_THREADPOOL_SIZE: String(IO_THREADS) }, execArgv: sandboxFlags(heapMb), serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+  const worker = startConfined(ENGINE, [], heapMb)
   if (worker.pid) writeFile(`/proc/${worker.pid}/oom_score_adj`, '1000').catch(() => null)
   let count = 0
   let ended = false

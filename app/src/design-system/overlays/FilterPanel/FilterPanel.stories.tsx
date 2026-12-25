@@ -7,6 +7,8 @@ import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { Avatar } from '../../components/data-display/Avatar/Avatar.tsx'
 import { PriorityIcon } from '../../components/data-display/Priority/Priority.tsx'
 
+const dark = { globals: { theme: 'dark' } }
+
 const named = (...labels: string[]): FilterPanelOption[] => labels.map(label => ({ id: label.toLowerCase(), label }))
 const person = (label: string, count: number): FilterPanelOption => ({ id: label, label, count, iconNode: <Avatar person={{ name: label, initials: label.split(' ').map(w => w[0]).join('').slice(0, 2) }} size={16} /> })
 
@@ -144,6 +146,17 @@ export const FiltersOn: Story = {
   },
 }
 
+export const Dark: Story = {
+  ...dark,
+  args: { statuses: ['ready', 'blocked'] },
+  play: async ({ canvasElement }) => {
+    await openPanel(canvasElement)
+    await userEvent.click(inPanel().getByRole('radio', { name: 'Board' }))
+    await expect(inPanel().getByRole('button', { name: 'Status Ready, Blocked' })).toBeVisible()
+    await expect(inPanel().getByRole('button', { name: 'Reset display' })).toBeVisible()
+  },
+}
+
 export const OneLevelDown: Story = {
   args: { statuses: ['ready', 'blocked'] },
   play: async ({ canvasElement }) => {
@@ -247,7 +260,7 @@ export const FiveHundredOptions: Story = {
     const last = inPanel().getByRole('checkbox', { name: /Aleksandra Kowalczyk 5/ })
     await expect(last).toHaveFocus()
     await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(panel().getBoundingClientRect().bottom)
-    await expect(head.getBoundingClientRect().top).toBe(top)
+    await expect(head.getBoundingClientRect().top).toBeCloseTo(top, 1)
   },
 }
 

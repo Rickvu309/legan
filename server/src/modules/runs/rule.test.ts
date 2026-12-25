@@ -327,6 +327,19 @@ test('the hub is taken by itself only when the program has no sign-in, or only o
   }
 })
 
+const address = (over: Partial<SourcePlace> = {}) => place({ source: 'asrc_1/1', own: 'asrc_1/1', label: 'My gateway', custom: { kind: 'key', model: 'big-model' }, ...over })
+
+test('an address with a key is never taken by itself: not before the hub, not when every sign-in is turned off, and not when it is the only one', () => {
+  for (const kind of KINDS) {
+    const at = (...places: SourcePlace[]) => decide(ask(kind, { setting: untouched }), facts(...places))
+    for (const places of [[place()], [place(), hub()], [place(off), hub()], [hub()], [place(off)]]) assert.deepEqual(at(address(), ...places), at(...places), kind)
+    const alone = at(address())
+    assert.equal(alone.waits?.state, 'only_by_choice', kind)
+    assert.equal('source' in alone ? alone.source ?? null : null, null, kind)
+  }
+  assert.deepEqual(sourceOf(decide(ask('chat', { setting: untouched, pick: { source: 'asrc_1/1' } }), facts(address(), hub()))), ['asrc_1/1', null])
+})
+
 const joined = (laptop: Partial<SourcePlace> = {}): RuleFacts => ({ ...facts(place(), hub(laptop), hub(hubOnStudio)), computers: [...computers, computer('studio', 'Studio')] })
 
 test('a setting for the hub sends work to any computer that joined it, the default one first', () => {
@@ -395,4 +408,17 @@ test('a conversation on a computer whose sign-in the person turned off goes thro
   assert.deepEqual(sourceOf(chat({ earlier }, place(off), hub())), sourceOf(chat({}, place(off), hub())))
   assert.deepEqual(told(chat({ earlier }, place(off))), { source: CLAUDE, model: 'opus', machine: null, reason: 'continues', because: null, waits: { state: 'disconnected', computer: 'Laptop' } })
   assert.deepEqual(chat({ earlier }, place(off), onB(), hub()), chat({ earlier }, place(off), onB()))
+})
+
+const modelAt = (kind: AiKind, over: Partial<RuleAsk>) => { const found = decide(ask(kind, over), facts(address())); return 'model' in found && found.model }
+
+test('a chat may use another model than the address’s own only when it is picked with the address', () => {
+  assert.equal(modelAt('chat', { pick: { source: 'asrc_1/1', model: 'opus' } }), 'opus')
+  const unnamed: SourceSetting = { agent: 'claude', source: 'asrc_1/1', model: null }
+  assert.equal(modelAt('chat', { setting: unnamed, pick: { agent: 'claude', model: 'opus' } }), 'big-model')
+})
+
+test('a build on an address uses its own model, by a pick or by the setting', () => {
+  const asked = { source: 'asrc_1/1', model: 'opus' }
+  assert.deepEqual([modelAt('build', { pick: asked }), modelAt('build', { setting: { agent: 'claude', ...asked } })], ['big-model', 'big-model'])
 })

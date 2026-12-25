@@ -7,12 +7,15 @@ import { failingLines } from '../failing-lines.mjs'
 import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
 import { newerOverlapping } from './land/overlap.mjs'
-import { againAfter, conditionalReader, limitGuard, pacer, splitResponse } from './poll.mjs'
+import { pullReader } from './land/pull.mjs'
+import { againAfter, conditionalReader, limitGuard, limitOf, pacer, splitResponse } from './poll.mjs'
 
 export const summary = 'Check, push, open the PR, and merge it: through the merge queue when its base has one, else once green, after at most one update for a newer main commit that touches its files; --follow only follows, --status only reads'
 
 const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] [--no-wait] | land --follow [--pr <n>] | land --status [--wait] [--pr <n>] [--json]'
 const QUEUE = { usual: 180000 }
+const CI = { usual: 330000, far: 60000 }
+const LOOKS_PER_ROUND = 4
 export const MAX_REFRESHES = 1
 export const REQUIRED_CHECK = 'ci'
 const CHECK_START_MS = 10 * 60 * 1000
@@ -25,7 +28,7 @@ const RERUN_GRACE_MS = 10 * 60 * 1000
 const UPDATE_APPLY_MS = 10 * 60 * 1000
 const MAIN_RUNS = 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100'
 
-class Stop extends Error {
+export class Stop extends Error {
   constructor(code, line) {
     super(line)
     this.code = code
@@ -42,36 +45,34 @@ const exec = (io, cwd, cmd, args) => {
 const firstLine = text => text.trim().split('\n').find(Boolean) ?? ''
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 
-function tools(io) {
+export function tools(io) {
   const where = exec(io, io.cwd, 'git', ['rev-parse', '--show-toplevel'])
   if (!where.ok) throw new Stop(2, 'Run this inside a Legan checkout.')
   const root = where.stdout.trim()
   const git = (...args) => exec(io, root, 'git', args)
+  const clock = io.limits?.clock ?? Date.now
+  const resetOf = args => {
+    const resource = args[0] === 'pr' || args[1] === 'graphql' ? 'graphql' : 'core'
+    return Number(exec(io, root, 'gh', ['api', 'rate_limit', '--jq', `.resources.${resource} | select(.remaining == 0) | .reset`]).stdout) * 1000
+  }
   const call = args => {
     const r = exec(io, root, 'gh', args)
     if (!r.ok && /gh auth login|not logged in/i.test(r.stderr)) throw new Stop(2, 'gh is not signed in. Run gh auth login.')
-    return r
+    return limitOf(r, clock())?.until === null ? { ...r, reset: resetOf(args) } : r
   }
-  const guard = limitGuard({ say: line => io.err(line), stop: line => { throw new LimitStop(2, line) } })
+  const guard = limitGuard({ say: line => io.err(line), stop: line => { throw new LimitStop(2, line) }, ...io.limits })
   const gh = (...args) => guard.again(() => call(args))
   gh.once = (...args) => guard.once(() => call(args))
   gh.single = (...args) => guard.single(() => call(args))
   gh.waits = guard.waits
-  return { root, git, gh }
+  return { root, git, gh, hub: pullReader(gh, line => { throw new Stop(1, line) }) }
 }
-
 
 const branchOf = git => {
   const branch = git('symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim()
   if (!branch) throw new Stop(1, 'HEAD is detached. Check out your branch first.')
   if (branch === 'main') throw new Stop(1, 'You are on main. Land from a branch: git switch -c <branch>.')
   return branch
-}
-
-const openPull = async (gh, branch) => {
-  const r = await gh('pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url,title,autoMergeRequest', '--limit', '1')
-  if (!r.ok) throw new Stop(2, `Could not list pull requests: ${firstLine(r.stderr)}`)
-  return JSON.parse(r.stdout || '[]')[0] ?? null
 }
 
 const runChanged = (io, root) => new Promise(done => {
@@ -92,26 +93,40 @@ const runChanged = (io, root) => new Promise(done => {
 
 const limitedLine = (r, done, unknown) => `${done} ${unknown} land stopped there. ${againAfter(r.until)}`
 
-const createPull = async (gh, { branch, title, bodyFile, pushed }) => {
-  const opened = `Pushed ${pushed} to ${branch}. Opening its pull request met GitHub's API limit, so whether it opened is unknown; nothing else was done.`
-  const rerun = `A second run finds an open pull request for ${branch} and does not open another.`
-  const made = await gh.single('pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body-file', bodyFile)
-  if (made.limited) throw new Stop(2, `${opened} ${againAfter(made.until)} ${rerun}`)
-  if (made.ok) {
-    const url = firstLine(made.stdout)
-    return { url, number: Number(url.match(/\/pull\/(\d+)/)?.[1]), via: 'gh pr create' }
+const createPull = async (hub, { branch, title, bodyFile, pushed }) => {
+  const made = await hub.create({ branch, title, bodyFile })
+  if (made.limited) throw new Stop(2, `Pushed ${pushed} to ${branch}. Opening its pull request met GitHub's API limit, so whether it opened is unknown; nothing else was done. ${againAfter(made.until)} A second run finds an open pull request for ${branch} and does not open another.`)
+  if (made.ok) return { ...made.pull, via: 'the REST API' }
+  const open = await hub.open(branch)
+  if (!open) throw new Stop(1, `GitHub did not open the pull request: ${firstLine(made.stderr)}`)
+  return { ...open, via: 'the REST API, found open after an error' }
+}
+
+const turnAutoMergeOff = async (gh, hub, number) => {
+  for (;;) {
+    const off = await gh.once('pr', 'merge', String(number), '--disable-auto')
+    if (!off.limited) return off
+    const pull = await hub.pull(number)
+    if (pull?.state !== 'OPEN' || !pull.autoMergeRequest) return { ok: true }
   }
-  if (!/graphql/i.test(made.stderr)) throw new Stop(1, `gh pr create failed: ${firstLine(made.stderr)}`)
-  const open = await openPull(gh, branch)
-  if (open) return { url: open.url, number: open.number, via: 'gh pr create, found open after a GraphQL error' }
-  const rest = await gh.single('api', 'repos/{owner}/{repo}/pulls', '-f', `title=${title}`, '-f', `head=${branch}`, '-f', 'base=main', '-F', `body=@${bodyFile}`, '--jq', '{number: .number, url: .html_url}')
-  if (rest.limited) throw new Stop(2, `${opened} ${againAfter(rest.until)} ${rerun}`)
-  if (!rest.ok) throw new Stop(1, `gh pr create failed with a GraphQL error, and the REST call failed too: ${firstLine(rest.stderr)}`)
-  return { ...JSON.parse(rest.stdout), via: 'the REST API, after gh pr create failed with a GraphQL error' }
+}
+
+const NOT_MERGEABLE = {
+  BLOCKED: 'the base branch policy prohibits the merge',
+  BEHIND: 'the head branch is not up to date with the base branch',
+  DIRTY: 'the merge commit cannot be cleanly created',
+}
+
+const squash = async (gh, hub, number, head) => {
+  const waits = gh.waits()
+  const why = NOT_MERGEABLE[(await hub.pull(number))?.mergeStateStatus]
+  if (gh.waits() !== waits) return { limited: true }
+  if (why) return { ok: false, stderr: `Pull request #${number} is not mergeable: ${why}.` }
+  return gh.once('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/merge`, '-f', `sha=${head}`, '-f', 'merge_method=squash', '--silent')
 }
 
 async function land(values, io) {
-  const { root, git, gh } = tools(io)
+  const { root, git, gh, hub } = tools(io)
   const branch = branchOf(git)
   const dirty = git('status', '--porcelain').stdout.split('\n').filter(Boolean)
   if (dirty.length) throw new Stop(1, `Commit or remove ${dirty.length} uncommitted path${dirty.length === 1 ? '' : 's'} first: ${dirty.slice(0, 5).map(l => l.slice(3)).join(', ')}${dirty.length > 5 ? ', …' : ''}`)
@@ -119,7 +134,7 @@ async function land(values, io) {
   const read = git('rev-parse', '--verify', 'HEAD^{commit}')
   const checked = read.stdout.trim()
   if (!read.ok || !SHA.test(checked)) throw new Stop(1, `Could not read the commit HEAD points at (${firstLine(read.stderr) || 'no answer'}), so land has nothing to check or push.`)
-  const pull = await openPull(gh, branch)
+  const pull = await hub.open(branch)
   let title = values.title
   if (pull) io.out(`pr      #${pull.number} is already open: ${pull.url}`)
   else {
@@ -168,40 +183,38 @@ async function land(values, io) {
   io.out(`push    ${/Everything up-to-date/.test(pushed.stderr) ? 'origin already had this commit' : `pushed ${checked.slice(0, 7)}`}`)
   if (untracked) io.out(`track   ${checked.slice(0, 7)} is published on origin/${branch}, but local tracking of it may be incomplete: ${firstLine(untracked.stderr) || 'git config failed'}`)
   const mayBeOn = number => `Auto-merge may still be on for #${number}: check it with gh pr view ${number} --json state,headRefOid,autoMergeRequest before acting, and if it is on, turn it off with gh pr merge ${number} --disable-auto.`
-  const target = pull ?? await createPull(gh, { branch, title, bodyFile, pushed: checked.slice(0, 7) })
+  const target = pull ?? await createPull(hub, { branch, title, bodyFile, pushed: checked.slice(0, 7) })
   if (!pull) io.out(`pr      opened #${target.number} through ${target.via}`)
   else if (title || bodyFile) {
     const what = [title && 'title', bodyFile && 'body'].filter(Boolean).join(' and ')
-    const fields = [...(title ? ['-f', `title=${title}`] : []), ...(bodyFile ? ['-F', `body=@${bodyFile}`] : [])]
-    const edit = await gh.single('api', '-X', 'PATCH', `repos/{owner}/{repo}/pulls/${pull.number}`, ...fields, '--silent')
+    const edit = await hub.change(pull.number, { title, bodyFile })
     if (edit.limited) throw new Stop(2, limitedLine(edit, `Pushed ${checked.slice(0, 7)} to #${pull.number}.${pull.autoMergeRequest ? ` ${mayBeOn(pull.number)}` : ''}`, `The edit of its ${what} met GitHub's API limit, so whether it applied is unknown.`))
     if (!edit.ok) throw new Stop(1, `Pushed, but the ${what} did not update: ${firstLine(edit.stderr)}`)
     io.out(`pr      updated the ${what} of #${pull.number}`)
   }
   if (pull?.autoMergeRequest) {
-    const off = await gh.single('pr', 'merge', String(target.number), '--disable-auto')
-    if (off.limited) throw new Stop(2, `Pushed ${checked.slice(0, 7)} to #${target.number}. Turning auto-merge off met GitHub's API limit. ${mayBeOn(target.number)} Or r${againAfter(off.until).slice(1)}`)
+    const off = await turnAutoMergeOff(gh, hub, target.number).catch(error => {
+      if (!(error instanceof LimitStop)) throw error
+      throw new LimitStop(2, `Pushed ${checked.slice(0, 7)} to #${target.number}. Turning auto-merge off met GitHub's API limit. ${mayBeOn(target.number)} ${error.message}`)
+    })
     if (!off.ok) throw new Stop(1, `Could not turn GitHub auto-merge off: ${firstLine(off.stderr)}. ${target.url}`)
     io.out('merge   turned GitHub auto-merge off: land merges only after CI is green and, at most once, after updating for a newer main commit that touches the same files')
   }
   if (values['no-wait']) return { code: 0, line: `${pull ? 'Updated' : 'Opened'} ${target.url}. Follow it to the merge in the background: node ci/dev.mjs land --follow` }
-  return follow(io, { root, git, gh }, target.number, checked)
+  return follow(io, { git, gh, hub }, target.number, checked)
 }
 
 async function followOnly(values, io) {
-  const { root, git, gh } = tools(io)
+  const { git, gh, hub } = tools(io)
   const target = values.pr ?? branchOf(git)
-  const r = await gh('pr', 'view', target, '--json', 'number,url,headRefOid')
-  if (!r.ok) throw new Stop(1, /no pull requests? found/i.test(r.stderr) ? `No pull request for ${target}. Open one: node ci/dev.mjs land --no-wait` : `gh pr view failed: ${firstLine(r.stderr)}`)
-  const pull = JSON.parse(r.stdout)
-  if (!SHA.test(pull.headRefOid ?? '')) throw new Stop(1, `gh pr view gave no head commit for #${pull.number}, so land has none to trust and does not merge it. Run node ci/dev.mjs land --follow --pr ${pull.number} again.`)
+  const pull = await hub.find(target)
+  if (!pull) throw new Stop(1, `No pull request for ${target}. Open one: node ci/dev.mjs land --no-wait`)
+  if (!SHA.test(pull.headRefOid ?? '')) throw new Stop(1, `GitHub gave no head commit for #${pull.number}, so land has none to trust and does not merge it. Run node ci/dev.mjs land --follow --pr ${pull.number} again.`)
   io.out(`pr      following #${pull.number}: ${pull.url}`)
-  return follow(io, { root, git, gh }, pull.number, pull.headRefOid)
+  return follow(io, { git, gh, hub }, pull.number, pull.headRefOid)
 }
 
 const stackedLine = pull => `#${pull.number} is stacked on ${pull.baseRefName}, not main, so land does not merge it: that would squash it into ${pull.baseRefName}. Land ${pull.baseRefName} first, then point #${pull.number} at main with gh api -X PATCH "repos/{owner}/{repo}/pulls/${pull.number}" -f base=main and land again.`
-
-const FOLLOW_FIELDS = 'id,number,url,title,state,baseRefName,headRefName,headRefOid,mergeStateStatus,statusCheckRollup'
 
 export async function queueOn(gh, base) {
   const r = await gh('api', `repos/{owner}/{repo}/rules/branches/${encodeURIComponent(base)}`, '-i')
@@ -252,8 +265,8 @@ async function queued(io, gh, pull, head, { waits }) {
   let since = state.entry?.enqueuedAt
   if (state.state === 'OPEN' && !state.entry) {
     if (gh.waits() !== waits) return { again: true }
-    const r = await gh.single('api', 'graphql', '-f', `id=${pull.id}`, '-f', `head=${head}`, '-f', `query=${ENQUEUE}`)
-    if (r.limited) throw new Stop(2, limitedLine(r, `#${number} is green at ${head.slice(0, 7)}.`, 'Handing it to the merge queue met GitHub\'s API limit, so whether it is queued is unknown.'))
+    const r = await gh.once('api', 'graphql', '-f', `id=${pull.id}`, '-f', `head=${head}`, '-f', `query=${ENQUEUE}`)
+    if (r.limited) return { again: true }
     if (!r.ok) throw new Stop(1, `GitHub would not queue #${number}: ${firstLine(r.stderr)}. Run node ci/dev.mjs land --follow again.`)
     const entry = JSON.parse(r.stdout).data.enqueuePullRequest.mergeQueueEntry
     since = entry?.enqueuedAt ?? new Date().toISOString()
@@ -315,8 +328,16 @@ async function mainGreen(gh, { pause, limit, clock = Date.now }) {
   }
 }
 
-async function follow(io, { git, gh }, number, first) {
-  const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS })
+async function untilVerdict(hub, head, known, wait) {
+  for (let look = 1; look < LOOKS_PER_ROUND; look++) {
+    await wait()
+    if ((await hub.finished(head, REQUIRED_CHECK)).some(url => url !== known)) return
+  }
+  await wait()
+}
+
+async function follow(io, { git, gh, hub }, number, first) {
+  const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS, ...io.pace })
   const read = (...args) => git(...args).stdout.trim()
   let refreshes = 0
   let refusals = 0
@@ -331,8 +352,9 @@ async function follow(io, { git, gh }, number, first) {
   let rerunUntil = 0
   let unstarted = { head: null, since: 0 }
   let applying = { head: null, since: 0 }
+  let running = { head: null, wait }
   const knob = io.env.LEGAN_LAND_POLL_MS
-  const mainPause = pacer({ near: MAIN_POLL_MS, late: MAIN_POLL_MS, knob })
+  const mainPause = pacer({ near: MAIN_POLL_MS, late: MAIN_POLL_MS, knob, ...io.pace })
   const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
   let trusted = first
   let asked = null
@@ -345,10 +367,8 @@ async function follow(io, { git, gh }, number, first) {
   }
   for (;;) {
     const waits = gh.waits()
-    const viewed = await gh('pr', 'view', String(number), '--json', FOLLOW_FIELDS)
-    if (!viewed.ok) throw new Stop(1, `gh pr view failed: ${firstLine(viewed.stderr)}`)
-    const pull = JSON.parse(viewed.stdout)
-    pull.baseRefName ??= 'main'
+    const pull = await hub.pull(number)
+    if (!pull) throw new Stop(1, `GitHub has no pull request #${number}.`)
     if (pull.state === 'MERGED') return { code: 0, line: `Merged #${number}.` }
     if (pull.state === 'CLOSED') return { code: 1, line: `#${number} was closed without merging.` }
     if (pull.baseRefName !== 'main') return { code: 1, line: stackedLine(pull) }
@@ -381,7 +401,7 @@ async function follow(io, { git, gh }, number, first) {
       await wait()
       continue
     }
-    const checks = checksOf(pull.statusCheckRollup)
+    const checks = checksOf(await hub.checks(head))
     if (checks.some(c => c.state === 'fail')) {
       if (Date.now() < rerunUntil) {
         say(`wait    main is green again on the commit it failed on; waiting for red-main to rerun the failed jobs of ${head.slice(0, 7)}`)
@@ -423,7 +443,10 @@ async function follow(io, { git, gh }, number, first) {
     unstarted = { head: null, since: 0 }
     if (checks.some(c => c.state === 'wait') || !checks.some(c => c.name === REQUIRED_CHECK)) {
       say(`wait    CI is running on ${head.slice(0, 7)}`)
-      await wait()
+      const verdict = checks.find(c => c.name === REQUIRED_CHECK)
+      if (running.head !== head) running = { head, wait: pacer({ ...CI, knob, ...io.pace }) }
+      if (!verdict || verdict.state === 'wait') await untilVerdict(hub, head, verdict?.stale ? verdict.url : null, running.wait)
+      else await wait()
       continue
     }
     const queueNow = queue || await queueOn(gh, pull.baseRefName)
@@ -449,7 +472,7 @@ async function follow(io, { git, gh }, number, first) {
       if (!result.again) return result
       continue
     }
-    const merged = await gh.once('pr', 'merge', String(number), '--squash', '--match-head-commit', head)
+    const merged = await squash(gh, hub, number, head)
     if (merged.limited) continue
     if (merged.ok) {
       io.out(`merge   squashed ${head.slice(0, 7)}: green, ${refreshes ? 'after its one update onto main; land does not update again for later commits' : 'and no newer commit on main changes or imports its files'}`)
@@ -462,18 +485,9 @@ async function follow(io, { git, gh }, number, first) {
   }
 }
 
-const FIELDS = 'number,url,title,state,baseRefName,mergeStateStatus,statusCheckRollup'
-
-const checkState = c => {
-  if (c.__typename === 'StatusContext') return { name: c.context, state: { SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail' }[c.state] ?? 'wait', url: c.targetUrl }
-  if (c.status !== 'COMPLETED') return { name: c.name, workflow: c.workflowName, state: 'wait', url: c.detailsUrl, started: c.startedAt }
-  const state = ['SUCCESS', 'NEUTRAL'].includes(c.conclusion) ? 'pass' : ['SKIPPED'].includes(c.conclusion) ? 'skip' : 'fail'
-  return { name: c.name, workflow: c.workflowName, state, url: c.detailsUrl, started: c.startedAt }
-}
-
-export function checksOf(rollup) {
+export function checksOf(entries) {
   const latest = new Map()
-  for (const check of (rollup ?? []).map(checkState)) {
+  for (const check of entries) {
     const known = latest.get(check.name)
     if (!known || (check.started ?? '\uffff') >= (known.started ?? '\uffff')) latest.set(check.name, check)
   }
@@ -514,9 +528,9 @@ export async function mainNoteOf(gh, checks) {
   return log?.ok ? noteOfLog(log.stdout) : null
 }
 
-const queueEntryOf = async (gh, number) => {
+const queueEntryOf = async (gh, pull) => {
   try {
-    return (await queueState(gh, number)).entry
+    return await queueOn(gh, pull.baseRefName) ? (await queueState(gh, pull.number)).entry : null
   } catch (error) {
     if (error instanceof LimitStop) throw error
     return null
@@ -531,7 +545,7 @@ function verdictOf(pull, checks, entry = null) {
   if (pull.mergeStateStatus === 'DIRTY') return { code: 1, done: true, line: 'It conflicts with main. Run git fetch origin && git rebase origin/main, resolve, then git push --force-with-lease.' }
   if (count('wait') || !checks.some(c => c.name === REQUIRED_CHECK)) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
   if (entry) return { code: 0, done: false, line: `Every check passed, and #${pull.number} is in the merge queue at position ${entry.position}: ${QUEUE_WORDS[entry.state] ?? entry.state.toLowerCase()}. Follow it: node ci/dev.mjs land --follow` }
-  if ((pull.baseRefName ?? 'main') !== 'main') return { code: 1, done: true, line: stackedLine(pull) }
+  if (pull.baseRefName !== 'main') return { code: 1, done: true, line: stackedLine(pull) }
   return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land --follow to merge it, after one update if main gained a commit that touches its files.' }
 }
 
@@ -553,17 +567,16 @@ function report(io, values, pull, checks, verdict, failures, shaky = []) {
 }
 
 async function status(values, io) {
-  const { git, gh } = tools(io)
+  const { git, gh, hub } = tools(io)
   const target = values.pr ?? branchOf(git)
   const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS })
   let last = ''
   for (;;) {
-    const r = await gh('pr', 'view', target, '--json', FIELDS)
-    if (!r.ok) throw new Stop(1, /no pull requests? found/i.test(r.stderr) ? `No pull request for ${target}. Open one: node ci/dev.mjs land` : `gh pr view failed: ${firstLine(r.stderr)}`)
-    const pull = JSON.parse(r.stdout)
-    const checks = checksOf(pull.statusCheckRollup)
+    const pull = await hub.find(target)
+    if (!pull) throw new Stop(1, `No pull request for ${target}. Open one: node ci/dev.mjs land`)
+    const checks = checksOf(await hub.checks(pull.headRefOid))
     const passed = pull.state === 'OPEN' && pull.mergeStateStatus !== 'DIRTY' && checks.length > 0 && checks.every(c => c.state === 'pass' || c.state === 'skip')
-    const verdict = verdictOf(pull, checks, passed ? await queueEntryOf(gh, pull.number) : null)
+    const verdict = verdictOf(pull, checks, passed ? await queueEntryOf(gh, pull) : null)
     if (!values.wait || verdict.done) {
       const note = checks.some(c => c.state === 'fail') ? await mainNoteOf(gh, checks) : null
       const told = note?.mark ? { ...verdict, line: `Red, and not this change's failure: every failing test also fails on main at ${note.mark}. node ci/dev.mjs land --follow waits for main to turn green and updates the branch.` } : verdict

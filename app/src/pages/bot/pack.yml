@@ -5,8 +5,10 @@ public: [index.tsx]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/places
   - app/src/lib/remote
   - app/src/lib/uploads
   - app/src/pages/assist/kit
+  - app/src/shell
   - shared
 max_public_names: 1

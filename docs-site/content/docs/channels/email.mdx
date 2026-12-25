@@ -8,11 +8,11 @@ Send work to Legan from any mail app. Write to `task@in.legan.app` from an addre
 
 ## Find your address
 
-Open **Settings**, then **Integrations**, then **Email**. The **Address** row shows where to send requests. Select the copy button to copy it.
+Open **Bot**, then **Bot settings**. Under **Connections**, select **Email**. The **Address** row shows where to send requests. Select the copy button to copy it.
 
 Everyone sends to the same address. Legan tells requests apart by who sent them, so only mail from your **Allowed senders** becomes your work.
 
-<Screenshot story="pages-remote-email--held-mail" alt="The Email settings page with the address, allowed senders and held mail" />
+<Screenshot story="pages-remote-email--held-mail" alt="The Email page with the address, allowed senders and held mail" />
 
 ## Choose who may send
 
@@ -58,7 +58,7 @@ When the work finishes, Legan replies in the same email thread. It does so too w
 | What happened | What the reply says |
 | --- | --- |
 | The work is done | Legan's answer, with the files it made attached. A document or deck comes as a Word or PowerPoint file. After a ready-made tool, the reply also lists up to three points to check before you send the file. |
-| Legan needs more detail | Its question. Reply to the email with your answer. |
+| Legan needs more detail | What Legan wrote before its question, then the question. Reply to the email with your answer. |
 | The work could not finish | What went wrong. Reply to try again. |
 | The work was stopped | That it stopped. Reply to start it again. |
 
@@ -74,6 +74,39 @@ If Legan is still working when you reply, your message is saved on the issue, an
 
 To start a separate piece of work, send a new email instead of a reply.
 
+<When open="mailNotices">
+
+## Get notices by email
+
+Legan can write first when work needs you, is finished or has failed, and in the morning when something is due. To get this by email, open **Bot**, then **Bot settings**, and set **Where notices go** to **Email**. Until you choose, notices go to your [Telegram bot](/channels/telegram#notices), or stay in Legan if you have none. If you connect a bot later, they go there until you choose **Email** again.
+
+The emails go to the address you sign in with. If you removed that address from **Allowed senders**, they go to the oldest one still allowed.
+
+From 9 PM to 7 AM no notice comes, and you get at most 6 single notices a day. What waited comes in one morning email at 8 AM, or when your quiet hours end if that is later. After the daily limit, the rest comes in an evening email at 6 PM, or the next morning if it is later than that. Until you choose a time zone, these times are UTC. You can change all of this in **Bot settings**, and pause notices there.
+
+If a notice asks you to reply, answer that email and the work goes on. The morning and evening emails only tell you what is waiting: a reply to them starts nothing.
+
+<When open="mailTryAgain">
+
+An email about one piece of failed work also has the link **Try it again**, but not for work in the Factory or on a private issue. Open the link and select **Try again** on the page. Legan then starts the work once more on your computer. The link works for 7 days. Anyone who has the email can use it, so don't forward it. After 7 days, open the work in Legan. If the issue has become private, share it with Legan first.
+
+</When>
+
+You can stop notices without signing in. Use the unsubscribe button in your mail app, or open the link at the end of the email and confirm.
+
+- **From a notice about one piece of work:** Legan turns off that kind of notice, by email and everywhere else.
+- **From a morning or evening email:** Legan sends no more notices by email. What is waiting still shows in Legan.
+
+<When open="dailyNote">
+
+With **Daily note** on, the note comes by email too. A reply to it starts nothing, and its unsubscribe link turns off only the note.
+
+</When>
+
+You can turn them on again in **Bot settings**.
+
+</When>
+
 ## Mail that does not become work
 
 Legan holds some mail back instead of making an issue:
@@ -87,7 +120,7 @@ Held mail from the last 7 days is listed under **Held mail** on the **Email** pa
 Out-of-office replies and other automatic mail are ignored, and Legan never answers them. When an unknown address writes to `task@in.legan.app`, Legan answers it at most once a day to say the address must be added first. If a rule in your mailbox passes on mail that was sent to you, its sender gets no answer.
 
 <Callout tone="neutral" title="Your agent still runs on your computer">
-Email only carries the request and the result. The work itself runs with Claude Code or Codex on your own computer. Drafting in the Factory and the newest decks need Claude Code. See [What runs where](/your-computer/what-runs-where).
+Email only carries the request and the result. Work that comes by email runs with Claude Code on your own computer. If only Codex is ready there, it waits for Claude Code. Drafting in the Factory and the newest decks need Claude Code. See [What runs where](/your-computer/what-runs-where).
 </Callout>
 
 ## See also

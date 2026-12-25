@@ -1,4 +1,4 @@
-import type { BotNews, BotPage, BotState, Need } from '../../../../shared/index.ts'
+import type { BotDay, BotFact, BotFound, BotNews, BotNotices, BotPage, BotState, Need } from '../../../../shared/index.ts'
 import { api, followRun } from '../../lib/remote/index.ts'
 import type { Source } from './conversation.ts'
 import { written } from './words.ts'
@@ -7,6 +7,11 @@ const get = <T>(path: string) => api().request<T>('GET', path)
 
 export const server: Source = {
   page: before => get<BotPage>(`/bot/history${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+  around: entry => get<BotPage>(`/bot/history?around=${encodeURIComponent(entry)}`),
+  newer: after => get<BotPage>(`/bot/history?after=${encodeURIComponent(after)}`),
+  search: (words, before) => api().request<BotFound>('POST', '/bot/search', { json: { words, before } }),
+  day: (day, zone) => get<BotDay>(`/bot/days/${encodeURIComponent(day)}?zone=${encodeURIComponent(zone)}`),
+  removeDay: ({ day, zone, seen }) => api().request('DELETE', `/bot/days/${encodeURIComponent(day)}?${new URLSearchParams({ zone, seen })}`),
   state: () => get<BotState>('/bot/state'),
   needs: async () => (await get<{ needs: Need[] }>('/needs')).needs,
   follow: (account, { read, news }) => api().stream(`/bot/stream?account=${encodeURIComponent(account)}`, { read, news: data => news(data as BotNews) }),
@@ -17,7 +22,11 @@ export const server: Source = {
   },
   send: message => api().request<{ stored: boolean }>('POST', '/channels/app/messages', { json: message }),
   stop: turn => api().request<void>('POST', `/bot/turns/${encodeURIComponent(turn)}/stop`),
-  remove: entry => api().request<void>('DELETE', `/bot/entries/${encodeURIComponent(entry)}`),
+  remove: async entry => (await api().request<{ deleted: string[] } | null | undefined>('DELETE', `/bot/entries/${encodeURIComponent(entry)}`))?.deleted ?? [],
   removeAll: () => api().request<void>('DELETE', '/bot/entries'),
-  remembered: async () => (await get<{ count: number }>('/bot/facts')).count,
+  notices: () => get<BotNotices>('/bot/notices'),
+  changeNotices: wanted => api().request<BotNotices>('PATCH', '/bot/notices', { json: wanted }),
+  less: entry => api().request('POST', `/bot/notices/${encodeURIComponent(entry)}/less`),
+  facts: async () => (await get<{ facts: BotFact[] }>('/bot/facts')).facts,
+  forgetFact: id => api().request('DELETE', `/bot/facts/${encodeURIComponent(id)}`),
 }

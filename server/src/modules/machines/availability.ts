@@ -1,5 +1,6 @@
-import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
-import { isBehind } from './install.ts'
+import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { CHECKS_BUILDS_FROM, isBehind, TRIES_CHECKS_FROM } from './install.ts'
+import { OWN_PROVIDER } from './sources.ts'
 import type { Computer } from './store.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
@@ -17,7 +18,7 @@ const blocked = (block: WorkBlock): WorkAvailability => ({ block, warning: null 
 const REMOVED = onComputer('machine_revoked', 'The computer chosen for this work was removed from Legan. Choose another one, or add it again.')
 const NO_ACCOUNT = onAccount('account_disconnected', 'The account chosen for this work is no longer in Legan. Choose another account.')
 
-function computerBlock(computer: Computer, about: WorkBlock['about']): WorkBlock | null {
+export function computerBlock(computer: Computer, about: WorkBlock['about']): WorkBlock | null {
   const say = (reason: WorkFailure, text: string): WorkBlock => ({ reason, about, text })
   if (/^windows\b/i.test(computer.os)) return say('machine_unsupported', `${computer.name} runs Windows, and builds need macOS or Linux. Choose a Mac or a Linux computer.`)
   if (computer.pausedAt) return say('machine_paused', `${computer.name} is paused, so it takes no new work. Resume it in Settings, Computers.`)
@@ -25,7 +26,7 @@ function computerBlock(computer: Computer, about: WorkBlock['about']): WorkBlock
   return null
 }
 
-function repositoryBlock(computer: Computer, repository: string | null): WorkBlock | null {
+export function repositoryBlock(computer: Computer, repository: string | null): WorkBlock | null {
   if (!computer.repos) return onComputer('runner_outdated', `${computer.name} has an older Legan that can’t build yet. Run the command from Settings, Computers on it again.`)
   if (!repository) return null
   const found = computer.repos.find(repo => repo.key === repository)
@@ -33,10 +34,20 @@ function repositoryBlock(computer: Computer, repository: string | null): WorkBlo
   return found.problem ? onComputer('repo_missing', `${repository} on ${computer.name} can’t be used. ${found.problem}`, found.problem) : null
 }
 
-function accountStateBlock({ agent, state }: AgentAccount, computer: Computer): WorkBlock | null {
+const holdsBuild = ({ repos, runnerVersion }: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, repository: string | null): boolean =>
+  !!repos?.find(repo => repo.key === repository)?.checks.some(check => check.online) && isBehind(runnerVersion ?? '0.0.0', CHECKS_BUILDS_FROM)
+
+export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean => work.action === 'build'
+  ? holdsBuild(computer, work.repository)
+  : work.action === 'checks' && isBehind(computer.runnerVersion ?? '0.0.0', work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
+
+export const buildBlock = (computer: Computer, repository: string | null): WorkBlock | null => repositoryBlock(computer, repository)
+  ?? (holdsBuild(computer, repository) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to build a repository with an online check. It updates itself when it is idle, or you can update it there.`) : null)
+
+function accountStateBlock({ agent, state, method }: AgentAccount, computer: Computer): WorkBlock | null {
   const label = AGENT_NAMES[agent]
   switch (state) {
-    case 'ready': return null
+    case 'ready': return method === OWN_PROVIDER ? onAccount('account_signed_out', `${label} on ${computer.name} uses a provider of its own, and Legan uses that for documents only. To build with it, run ${LEGAN} account login ${agent} there.`) : null
     case 'expired': return onAccount('account_expired', `The ${label} sign-in on ${computer.name} has expired. Run ${LEGAN} account login ${agent} there.`)
     case 'signed_out': return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${agent} there.`)
     case 'changed': return onAccount('account_changed', `A different person signed in to ${label} on ${computer.name}. Connect it again if builds may use the new sign-in.`)
@@ -45,19 +56,20 @@ function accountStateBlock({ agent, state }: AgentAccount, computer: Computer): 
   }
 }
 
-function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
+export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const label = AGENT_NAMES[id]
   const agent = computer.agents.find(a => a.id === id)
   if (!agent || agent.problem === 'missing') return onAccount('agent_missing', `${label} isn’t installed on ${computer.name}. Install it there.`)
   const tooOld = id === 'claude' && !agent.problem && isBehind(agent.version, OLDEST_BUILDER)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
-  if (agent.settings) return onAccount('agent_settings', `The ${label} settings on ${computer.name} give it access outside the build folder, so Legan doesn’t build with it. Run ${LEGAN} status there to see which setting.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }
 
-function warningFor(computer: Computer, agentComputer: Computer): string | null {
+export const needingNoSignIn = (computer: Computer): Computer => ({ ...computer, agents: computer.agents.map(agent => (agent.problem === 'signed_out' ? { ...agent, problem: undefined } : agent)) })
+
+export function warningFor(computer: Computer, agentComputer: Computer): string | null {
   const elsewhere = agentComputer.id !== computer.id
   if (computer.commands === false) return elsewhere
     ? `${computer.name} can’t run commands, so your checks will show as not run.`
@@ -69,7 +81,7 @@ function warningFor(computer: Computer, agentComputer: Computer): string | null 
 
 export function workAvailability({ computer, repository, account, accountComputer }: WorkAsk): WorkAvailability {
   if (!computer) return blocked(REMOVED)
-  const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+  const here = computerBlock(computer, 'computer') ?? buildBlock(computer, repository)
   if (here) return blocked(here)
   if (!account || !accountComputer) return blocked(NO_ACCOUNT)
   const elsewhere = accountComputer.id !== computer.id
@@ -77,6 +89,14 @@ export function workAvailability({ computer, repository, account, accountCompute
   if (there) return blocked(there)
   if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run ${LEGAN} proxy on there.`))
   return { block: null, warning: warningFor(computer, accountComputer) }
+}
+
+export function checksBlock(computer: Computer | null, repository: string, built = false): WorkBlock | null {
+  if (!computer) return REMOVED
+  const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+  if (block) return block
+  if (built && computer.commands === false) return onComputer('sandbox_unavailable', `${computer.name} can’t run commands, so it can’t run your checks.`)
+  return isBehind(computer.runnerVersion ?? '0.0.0', built ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to ${built ? 'run these' : 'try the'} checks. It updates itself when it is idle, so try again later.`) : null
 }
 
 export function targetFor(ask: TargetAsk, computers: readonly Computer[], account: AgentAccount | null): TargetAnswer {
@@ -105,15 +125,15 @@ type Joined = { name: string } | null
 function hubBlock(computer: Computer, place: SourcePlace | null, joined: Joined = null): WorkBlock | null {
   if (!place?.hub && joined) return onAccount('hub_no_account', `The hub on ${joined.name} has no account that this program can use. Add one there, or turn one on, then try again.`)
   if (!place?.hub) return onAccount('hub_left', `${computer.name} doesn’t use this hub now. Connect it to the hub in Settings, Computers, or choose another account.`)
-  const program = agentBlock(place.agent, computer)
-  if (program && program.reason !== 'account_signed_out') return program
+  const program = agentBlock(place.agent, needingNoSignIn(computer))
+  if (program) return program
   if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. It updates itself when it is idle.`)
   return place.state === 'hub_off' ? onAccount('hub_off', `The hub on ${place.hub} doesn’t answer. Check that its computer is awake and the hub is on, then try again.`) : null
 }
 
 function hubAvailability(computer: Computer | null, repository: string | null, place: SourcePlace | null, joined: Joined = null): WorkAvailability {
   if (!computer) return blocked(REMOVED)
-  const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository) ?? hubBlock(computer, place, joined)
+  const block = computerBlock(computer, 'computer') ?? buildBlock(computer, repository) ?? hubBlock(computer, place, joined)
   return block ? blocked(block) : { block: null, warning: warningFor(computer, computer) }
 }
 
@@ -152,7 +172,7 @@ export function workTargets(computers: readonly Computer[], accounts: readonly A
   return {
     repository,
     computers: computers.map((computer): TargetComputer => {
-      const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+      const block = computerBlock(computer, 'computer') ?? buildBlock(computer, repository)
       return {
         id: computer.id,
         block,

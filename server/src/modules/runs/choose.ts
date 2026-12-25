@@ -1,21 +1,22 @@
 import { z } from 'zod'
 import { HttpError } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
-import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind } from '../../../../shared/index.ts'
-import { decide, mayUse, placeFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
-import { defaultComputer, settingFor } from './setting.ts'
-import { AGENT_NAMES, saysWaiting } from './waits.ts'
+import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
+import { modelName } from '../machines/index.ts'
+import { decide, mayUse, placeFor, usualFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
+import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
+import { AGENT_NAMES, isAddress, saysWaiting } from './waits.ts'
 
-export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string> }
+export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string>; held: (machine: string | null, work: WorkSpec | null) => boolean }
 
-export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean }
+export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
 const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected', 'runner_outdated', 'hub_off'])
 
 const program = z.enum(['claude', 'codex'])
-const rest = { model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish(), machine: z.string().min(1).max(100).nullish() }
+const rest = { model: modelName.nullish(), machine: z.string().min(1).max(100).nullish() }
 const pickSchema = z.union([z.object({ source: z.string().min(1).max(200), ...rest }), z.object({ agent: program, ...rest })])
 
 export const readPick = (value: unknown): SourcePick | null => (value === undefined || value === null ? null : pickSchema.parse(value))
@@ -45,8 +46,9 @@ const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Kn
 
 export type Look = Placed & { waiting: { cause: QueuedCause; text: string } | null }
 
-export function placeAgain(kind: WorkKind, bound: Bound, starter: string, known: Known, modes = false): Look {
-  const placed = placeFor(bound, factsFor(kind, starter, known, modes))
+export function placeAgain(kind: WorkKind, bound: Bound, starter: string, known: Known, { modes = false, label = null }: { modes?: boolean; label?: string | null } = {}): Look {
+  const now = placeFor(bound, factsFor(kind, starter, known, modes))
+  const placed = isAddress(now.source) && now.label === null && now.waits && label !== null ? { ...now, label, waits: { ...now.waits, name: label } } : now
   return { ...placed, waiting: says(kind, bound, placed, known) }
 }
 
@@ -56,7 +58,7 @@ function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decisi
   const own = known.computers.filter(c => mayUse(c, asked.starter))
   const near = own.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
   const agent = picked[0]?.agent ?? asked.pick?.agent ?? settingFor(asked.kind, known.settings, asked.outside).agent
-  const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near)
+  const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near && !p.custom)
   const account = accountAt(usable.find(p => p.machine === near) ?? usable[0])
   const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? source, computers: known.computers })
   const text = said?.text ?? `${AGENT_NAMES[agent]} can’t start this now.`
@@ -70,8 +72,34 @@ const signInAt = (known: Known, source: string | null, machine: string | null): 
 
 export type Choice = Chosen & { waiting: Look['waiting']; account: string | null }
 
+const names = (source: string | null | undefined): boolean => isAddress(source ?? null) || isHubKey(source)
+
+function keepsModel({ pick, earlier }: Asked, known: Known): SourcePick | null {
+  if (!pick || pick.model !== undefined) return pick ?? null
+  if (names(pick.source)) return { ...pick, model: null }
+  const agent = known.places.find(place => place.source === pick.source || place.own === pick.source)?.agent
+  const keeps = !agent || (agent === earlier?.agent && !names(earlier.source))
+  return { ...pick, model: keeps ? earlier?.model ?? null : defaultAgent(known.settings, agent).model }
+}
+
+const OF_PLACE: ReadonlySet<WaitsFor['state']> = new Set(['no_repository', 'no_place', 'offline', 'paused'])
+
+function waitsAt({ source, waits, bound }: Chosen, { kind, starter, modes, repository }: Asked & { repository: string }, known: Known): string | null {
+  const { places, home } = factsFor(kind, starter, known, modes)
+  const holds = new Set(known.computers.filter(c => mayUse(c, starter) && c.repositories.includes(repository)).map(c => c.id))
+  const same = places.filter(p => p.source === source && p.state === waits?.state && p.machineName === waits.computer && holds.has(p.machine) && (bound?.only ?? p.machine) === p.machine)
+  return (same.find(p => p.machine === home) ?? same[0])?.machine ?? null
+}
+
 function decided(asked: Asked, known: Known): Decision {
-  return decide({ ...asked, setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, asked.starter, known, asked.modes))
+  const look = (repository: string | null | undefined) => decide({ ...asked, ...(asked.byHand && { pick: keepsModel(asked, known) }), repository, setting: settingFor(asked.kind, known.settings, asked.outside) }, factsFor(asked.kind, asked.starter, known, asked.modes))
+  const there = look(asked.repository)
+  if (asked.kind !== 'factory_chat' || !asked.repository) return there
+  if (!('refused' in there) && !there.waits) return { ...there, bound: there.bound && { ...there.bound, repository: null, prefer: there.machine } }
+  const anywhere = look(null)
+  if ('refused' in there || 'refused' in anywhere || !anywhere.waits || !there.waits || OF_PLACE.has(there.waits.state)) return anywhere
+  const near = waitsAt(there, { ...asked, repository: asked.repository }, known)
+  return near && anywhere.bound && !anywhere.bound.prefer ? { ...anywhere, waits: there.waits, bound: { ...anywhere.bound, prefer: near } } : anywhere
 }
 
 export function choose(asked: Asked, known: Known): Choice {
@@ -81,6 +109,14 @@ export function choose(asked: Asked, known: Known): Choice {
     throw new HttpError(reason === 'cannot_start' ? 409 : reason === 'not_your_source' ? 403 : 422, reason, text)
   }
   return { ...decision, account: signInAt(known, decision.source, decision.lender ?? decision.machine), waiting: decision.bound && says(asked.kind, decision.bound, decision, known) }
+}
+
+export function namesItsOwn({ kind, pick = null, agent = null }: { kind: WorkKind; pick?: SourcePick | null; agent?: Bound['agent'] | null }, settings: unknown, latest: (Pick<Earlier, 'source' | 'agent'> & { bound: Bound | null }) | null = null): boolean {
+  if (pick?.source) return names(pick.source)
+  const setting = settingFor(kind, settings)
+  const usual = [setting.agent, defaultAgent(settings).agent, null]
+  const decides = pick ? usualFor<Pick<Earlier, 'source' | 'agent'>>(pick.agent, latest, setting) : latest ? usualFor(agent ?? latest.agent, latest) : usual.includes(agent) ? setting : null
+  return names(decides?.source) && !(decides === latest && latest?.bound?.hubBecause)
 }
 
 export function answerFor(asked: Asked, known: Known): SourceAnswer {

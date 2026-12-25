@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { migrate, type AccountId } from '../../platform/index.ts'
@@ -9,7 +9,7 @@ import { testPlatform } from '../../platform/testing/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { ALBUM_AFTER_RESTART_MS, ALBUM_QUIET_MS, CLAIM_LEASE_MS, MAX_CLAIM_ATTEMPTS } from './queue.ts'
 import { TELL_TOPIC, type Tell } from './tell.ts'
-import { fixture, linkBot, postTo, postUpdate, privateMessage, runner, sendEmail, setup, signIn, webhookOf, type Setup, type TelegramUser } from './testing/support.ts'
+import { BOT_TOKEN, fixture, linkBot, postTo, postUpdate, privateMessage, runner, sendEmail, setup, signIn, webhookOf, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
@@ -197,9 +197,9 @@ test('Telegram: a message that fails five times is answered once, by name, and n
   assert.equal((await issues(s, accountId)).length, 0)
 })
 
-test('email: a message that fails five times is answered once, in its own thread', async t => {
+test('email: a message that fails five times is answered once, in its own thread, and an answer to that makes work', async t => {
   const s = await setup(t)
-  await ready(s)
+  const { accountId } = await ready(s)
   await sendEmail(s, NEW)
   await s.platform.db.query("update channels_inbound set attempts = $1 where channel = 'email'", [MAX_CLAIM_ATTEMPTS])
   for (let i = 0; i < 3; i++) await work(s)
@@ -207,6 +207,11 @@ test('email: a message that fails five times is answered once, in its own thread
     ['an@khachhang.vn', 'Legan <task@in.legan.app>', 'Re: Rà soát hợp đồng thuê nhà trước thứ Sáu', 'I could not read your message about “Rà soát hợp đồng thuê nhà trước thứ Sáu”. Please send it again.', '<CAF1a2b3c4d5@mail.khachhang.vn>'],
   ])
   assert.deepEqual(await statuses(s), ['failed'])
+  const [told] = s.platform.mail.sent
+  const ids = `In-Reply-To: ${told?.headers?.['Message-ID'] ?? '<told@in.legan.app>'}\r\nReferences: ${told?.headers?.['References']}`
+  await sendEmail(s, NEW.replace(/^Message-ID: .*$/m, `Message-ID: <again@mail.khachhang.vn>\r\n${ids}`))
+  await work(s)
+  assert.equal((await issues(s, accountId)).length, 1)
 })
 
 test('above the hourly limit messages wait, the person is told once on each channel, and they start when the hour frees up', async t => {
@@ -318,13 +323,54 @@ test('Telegram: when it says how long to wait, the answer goes out after that ti
   assert.equal(texts(s).length, 2, 'one refused, one sent')
 })
 
+const albums = async (s: Setup) => (await s.platform.db.query<{ album: string | null }>("select album from channels_inbound where kind <> 'start' order by seq")).rows.map(row => row.album)
+
+test('Telegram: an album sent before its chat was linked is one request once Telegram sends it again', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await s.handle.connectTelegram(accountId, BOT_TOKEN)
+  const sent = [photo(1, { caption: 'So sánh hai hóa đơn này' }), photo(2)]
+  for (const update of sent) await postUpdate(s, update)
+  assert.deepEqual(await statuses(s), ['held', 'held'])
+  assert.deepEqual(await albums(s), [null, null])
+  await linkBot(s, accountId, an)
+  for (const update of sent) await postUpdate(s, update)
+  assert.equal(new Set(await albums(s)).size, 1)
+  assert.match((await albums(s))[0] ?? '', /album-1$/)
+  s.platform.clock.advance(ALBUM_QUIET_MS)
+  await work(s)
+  assert.deepEqual((await issues(s, accountId)).map(i => i.data?.['title']), ['So sánh hai hóa đơn này'])
+  assert.deepEqual(fetched(s), ['P1', 'P2'])
+})
+
+test('the album of a row without an account is emptied by the migration, and nothing else changes', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const all = new URL('./migrations/', import.meta.url)
+  const dir = mkdtempSync(join(tmpdir(), 'legan-channels-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  cpSync(all, dir, { recursive: true, filter: from => !from.endsWith('013_album_without_account.sql') })
+  await migrate(platform.db, [{ name: 'channels', migrations: pathToFileURL(`${dir}/`) }])
+  await platform.db.query(
+    `insert into channels_inbound (id, channel, source_id, account_id, status, reason, kind, payload, received_at, album)
+     values ('linked', 'telegram', 'a', 'acct', 'processed', null, 'document', '{"chatId": 1}', now(), '9:1:g'),
+            ('stranger', 'telegram', 'b', null, 'held', 'unknown_sender', 'document', '{"chatId": 2}', now(), '9:2:g'),
+            ('single', 'telegram', 'c', null, 'held', 'unknown_sender', 'text', '{"chatId": 3}', now(), null)`,
+  )
+  const rows = async () => (await platform.db.query<{ id: string; album: string | null }>('select * from channels_inbound order by id')).rows
+  const before = await rows()
+  await migrate(platform.db, [{ name: 'channels', migrations: all }])
+  assert.deepEqual(await rows(), before.map(row => (row.id === 'stranger' ? { ...row, album: null } : row)))
+  assert.deepEqual((await rows()).map(row => row.album), ['9:1:g', null, null])
+})
+
 test('a message that had already failed five times before this version is closed without a word', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())
   const all = new URL('./migrations/', import.meta.url)
   const dir = mkdtempSync(join(tmpdir(), 'legan-channels-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  cpSync(all, dir, { recursive: true, filter: from => !from.endsWith('010_whole_messages.sql') })
+  cpSync(all, dir, { recursive: true, filter: from => !/\/\d+_[^/]*\.sql$/.test(from) || basename(from) < '010' })
   await migrate(platform.db, [{ name: 'channels', migrations: pathToFileURL(`${dir}/`) }])
   await platform.db.query(
     `insert into channels_inbound (id, channel, source_id, account_id, status, kind, payload, received_at, attempts)

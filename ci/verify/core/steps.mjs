@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { addressesOf, nameOf, readList } from '../../products.mjs'
 import { REMOTE } from '../factory/bench.mjs'
 import { TOOLS } from '../factory/state.mjs'
 import { noteProblem } from './annotate.mjs'
@@ -7,26 +8,31 @@ import { ROLES } from './roles.mjs'
 
 export const journeysDir = join(import.meta.dirname, '..', 'journeys')
 
+export const PLACES = ['site', ...readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf)]
+const AT = PLACES.join('|')
+
 export const GRAMMAR = [
   ['sign-in [email]', 'a new account through /login: email, the code from the captured mail, and a workspace name'],
   ['sign-in builder', 'the same, for a new account that is on the server’s list of workspaces that may build'],
+  ['sign-in bot', 'the same, for a new account that is on the server’s list of workspaces that have the conversation in Bot'],
   ['open <path>', 'a path on the site, such as /login or /<slug>/workbench, or {link}, the link that copy-link, mail-link or telegram-link kept'],
   ['tab <name>', 'work in that browser tab from now on, and open it when it is new; the tab before it goes to the background, hidden from its page; the drive starts in tab A, and every tab shares one signed-in browser'],
   ['tab <name> in another browser', 'the same for a new tab in a browser of its own, which starts signed out and shares nothing with the others'],
   ['close-tab <name>', 'close that tab, as a person does; it must not be the tab in use'],
   ['still-open', 'the page in this tab is the one the drive last opened there: it was not loaded again and the browser did not leave it'],
-  ['address old|new|factory', 'on a stack with every address, use that one from now on for open, go, sign-in and the server steps; the drive starts at the old one'],
-  ['move on|split|off', 'on a stack with two addresses, turn the move to the new address on, split the apps so that the old one offers both and each has its own address, or turn it off, as node ci/ops.mjs move does, while everything keeps running; a journey with this step gets such a stack'],
+  [`address ${AT}`, 'on a stack with every address, use that one from now on for open, go, sign-in and the server steps: site is legan.app, and the others go by the first word of the address, such as task, office or factory; the drive starts at site'],
+  ['move on|split|off', 'on a stack with two addresses, turn the move from the site to the address of the main app on, split the apps so that each has its own address and the site offers them all, or turn it off, as node ci/ops.mjs move does, while everything keeps running; a journey with this step gets such a stack'],
+  ['move next on|back', 'on such a stack in the split, lead the address of the main app to its next address, or undo that, as node ci/ops.mjs move next does; back before on is what next ready does'],
   ['sign-in-here [email]', 'sign in again to that account, or to the last signed-in one, on the login page that is open, with the code from a new mail, stay where that leads and use the address of that page from now on'],
   ['session-expires', 'the browser loses its session at the address in use, as when it ran out; nothing else that it stores changes'],
   ['kept-page held|answers', 'on a stack with two addresses, hold back every answer of /kept, or let it answer again, for text that comes along late'],
   ['mail-later [email]', 'let the limits on sign-in mail to that address, or to the signed-in one, pass, as an hour later'],
-  ['signed-out old|new|factory', 'the browser holds no session for that address, and the server refuses the last one it held there'],
-  ['unsent old|new|factory has [no] <words>', 'the unsent text that this browser stores for that address, of any account, holds the words or does not'],
-  ['workspace-copy old|new|factory has [no] <words>', 'the same for the copy of the workspace that this browser stores for that address'],
+  [`signed-out ${AT}`, 'the browser holds no session for that address, and the server refuses the last one it held there'],
+  [`unsent ${AT} has [no] <words>`, 'the unsent text that this browser stores for that address, of any account, holds the words or does not'],
+  [`workspace-copy ${AT} has [no] <words>`, 'the same for the copy of the workspace that this browser stores for that address'],
   ['copy-link', 'copy the address of the page into {link}, as a person who sends it to someone'],
-  ['mail-link <subject> at old|new|factory', 'wait until a new mail to the signed-in address has those words in its subject and links only to that address of Legan, and copy its link into {link}'],
-  ['telegram-link <words> at old|new|factory', 'the same for a new bot message holding the words'],
+  [`mail-link <subject> at ${AT}`, 'wait until a new mail to the signed-in address has those words in its subject and links only to that address of Legan, and copy its link into {link}'],
+  [`telegram-link <words> at ${AT}`, 'the same for a new bot message holding the words'],
   ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
   ['reload', 'reload the page'],
   ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
@@ -50,7 +56,7 @@ export const GRAMMAR = [
   ['see <text>', 'wait until the page text holds it'],
   ['see-once <text>', 'wait until the page text holds it exactly once'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
-  ['url <text>', 'wait until the address holds it; {old}, {new} and {factory} are the addresses of the stack, and {path} is the path of {link}'],
+  ['url <text>', 'wait until the address holds it; {site}, {task}, {factory} and so on are the addresses of the stack, and {path} is the path of {link}'],
   ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not; \\n in the text is a new line'],
   ['server [new] <collection> has [no|once] <words>', "wait until the server copy has a live record in that collection holding the words, or none, or exactly one, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
@@ -72,7 +78,7 @@ export const GRAMMAR = [
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
-  ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish'],
+  ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish; in a chat it has written the first half of its answer by then'],
   ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in and no repository'],
   ['second-computer stop|start|proxy-on|proxy-off|sign-in', 'kill the second computer, start it again, or run legan proxy on, legan proxy off or legan account login claude on it'],
   ['agents-ran <n> here, <n> there', 'wait until the coding stand-in was started exactly that many times on the connected computer and on the second one, since the first page of this drive'],
@@ -162,19 +168,21 @@ const oneOf = (verb, words) => rest => {
 }
 
 const linkAt = verb => rest => {
-  const found = /^(.+) at (old|new|factory)$/.exec(rest)
-  if (!found) refuse(`"${verb} ${rest}" reads as ${verb} <words> at old|new|factory, such as ${verb} Sign in at new`)
+  const found = new RegExp(`^(.+) at (${AT})$`).exec(rest)
+  if (!found) refuse(`"${verb} ${rest}" reads as ${verb} <words> at ${AT}, such as ${verb} Sign in at task`)
   return { words: found[1], at: found[2] }
 }
 
 const storedAt = verb => rest => {
-  const found = /^(old|new|factory) has (no )?(.+)$/.exec(rest)
-  if (!found) refuse(`"${verb} ${rest}" reads as ${verb} old|new|factory has [no] <words>, such as ${verb} old has no Oat milk`)
+  const found = new RegExp(`^(${AT}) has (no )?(.+)$`).exec(rest)
+  if (!found) refuse(`"${verb} ${rest}" reads as ${verb} ${AT} has [no] <words>, such as ${verb} site has no Oat milk`)
   return { at: found[1], absent: Boolean(found[2]), words: found[3] }
 }
 
+const LISTS = ['builder', 'bot']
+
 const PARSERS = {
-  'sign-in': rest => (rest === 'builder' ? { email: null, builder: true } : { email: rest || null }),
+  'sign-in': rest => (LISTS.includes(rest) ? { email: null, list: rest } : { email: rest || null }),
   open: rest => {
     if (rest !== '{link}' && !rest.startsWith('/')) refuse(`"open ${rest}" needs a path that starts with /, or {link}`)
     return { path: rest }
@@ -191,11 +199,11 @@ const PARSERS = {
   'still-open': bare('still-open'),
   'session-expires': bare('session-expires'),
   'kept-page': rest => ({ held: oneOf('kept-page', ['held', 'answers'])(rest) === 'held' }),
-  address: rest => ({ at: oneOf('address', ['old', 'new', 'factory'])(rest) }),
-  move: rest => ({ to: oneOf('move', ['on', 'split', 'off'])(rest) }),
+  address: rest => ({ at: oneOf('address', PLACES)(rest) }),
+  move: rest => (rest.startsWith('next ') ? { next: oneOf('move next', ['on', 'back'])(rest.slice('next '.length)) } : { to: oneOf('move', ['on', 'split', 'off'])(rest) }),
   'sign-in-here': rest => ({ email: rest || null }),
   'mail-later': rest => ({ email: rest || null }),
-  'signed-out': rest => ({ at: oneOf('signed-out', ['old', 'new', 'factory'])(rest) }),
+  'signed-out': rest => ({ at: oneOf('signed-out', PLACES)(rest) }),
   unsent: storedAt('unsent'),
   'workspace-copy': storedAt('workspace-copy'),
   'copy-link': bare('copy-link'),

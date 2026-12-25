@@ -1,27 +1,29 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { alive, legan } from '../home.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { repo } from '../repos.mjs'
+import { SLOW_BUILD } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, pair, setup } from './harness.mjs'
+import { eventually, hasPid, pair, pidIn, setup } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
 const PERSON = { loggedIn: true, authMethod: 'claude.ai', email: 'tuan@kestrel.example', subscriptionType: 'max' }
-const agentAt = pid => `
+const agentAt = (pid, person = PERSON) => `
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
-if (process.argv[2] === 'auth') { console.log(${JSON.stringify(JSON.stringify(PERSON))}); process.exit(0) }
+if (process.argv.includes('auth')) { console.log(${JSON.stringify(JSON.stringify(person))}); process.exit(0) }
 const fs = require('node:fs')
 const out = m => console.log(JSON.stringify(m))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync(${JSON.stringify(pid)}, String(process.pid))
   out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' })
+  out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.7 } })
   if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
   const go = prompt.split('[until ')[1]?.split(']')[0]
   while (go && !fs.existsSync(go)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
@@ -42,8 +44,8 @@ async function place(t, options = {}) {
     target: ctx.config.machineId, folder: 'wo-1', prompt, model: 'haiku',
     work: { action: 'build', order: 'wo1', key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: source.key, from: null, account: 'acc_1', proxy },
   })
-  const last = async run => {
-    await ctx.backend.settled(run.id)
+  const last = async (run, ms) => {
+    await ctx.backend.settled(run.id, ms)
     return ctx.backend.events(run.id).at(-1)
   }
   const machine = (id = ctx.config.machineId) => ctx.backend.machines.get(id)
@@ -54,7 +56,7 @@ async function place(t, options = {}) {
 const PROOF = 'p'.repeat(43)
 const allow = ({ step, signedIn }) => step === 'open' ? { proof: PROOF, address: null, computer: 'This one' } : step === 'redeem' && signedIn ? { run: 'run_1', agent: 'claude', proof: PROOF } : { ok: true }
 
-async function twoComputers(t) {
+async function twoComputers(t, own) {
   const b = await place(t)
   const home = legan(join(b.dir, 'account-home'))
   const { machineId } = await pair(b.backend, home)
@@ -62,7 +64,7 @@ async function twoComputers(t) {
   const { createApi } = await import('../api.mjs')
   const lender = b.start({ home, api: createApi(home.readConfig()), commands: { claude: b.claude, codex: join(b.dir, 'none') } })
   await b.backend.until(() => b.machine(machineId).proxy, 30000, 'the proxy address')
-  b.start({ commands: { claude: join(b.dir, 'none'), codex: join(b.dir, 'none') } })
+  b.start({ commands: { claude: own ? fakeAgent(b.dir, 'own', agentAt(b.pid, own)) : join(b.dir, 'none'), codex: join(b.dir, 'none') } })
   b.backend.grants.answer = asked => asked.step === 'open' ? { proof: PROOF, address: b.machine(machineId).proxy.address, computer: 'Mac mini' } : allow(asked)
   const proxy = { machine: machineId, address: b.machine(machineId).proxy.address, grant: `lgg_${'a'.repeat(43)}` }
   return { ...b, lender, lenderHome: home, accountMachine: () => b.machine(machineId), proxy }
@@ -95,21 +97,21 @@ test('a build with the account on this computer runs only after Legan allows it,
   assert.deepEqual([b.machine().proxy, b.machine().runsCommands], [null, true])
   b.backend.grants.answer = allow
   const here = { machine: b.config.machineId, address: null, grant: `lgg_${'a'.repeat(43)}` }
-  const done = await b.last(b.order('Fix it', here))
+  const done = await b.last(b.order('Fix it', here), SLOW_BUILD)
   assert.equal(done.type, 'done', JSON.stringify(done))
   const { signedIn } = b.backend.grants.asked.find(({ step }) => step === 'redeem')
   assert.deepEqual(signedIn.map(({ agent, method }) => [agent, method]), [['claude', 'claude.ai']])
   assert.ok(!JSON.stringify(b.backend.grants.asked).includes('tuan@'))
   await b.backend.until(() => b.steps().includes('finish'), 30000, 'the end of the session')
 
-  const refused = await b.last(b.order('[refused]', here))
+  const refused = await b.last(b.order('[refused]', here), SLOW_BUILD)
   assert.equal(refused.reason, 'account_expired')
   assert.match(refused.error, /legan account login claude/)
   await b.backend.until(() => Date.parse(b.machine().accounts[0]?.expiresAt) <= Date.now(), 30000, 'the expiry in the poll')
 
   writeFileSync(b.pid, '')
   b.backend.grants.refuse.redeem = ['account_disconnected', 'This account is no longer connected.']
-  const denied = await b.last(b.order('Fix it', here))
+  const denied = await b.last(b.order('Fix it', here), SLOW_BUILD)
   assert.deepEqual([denied.reason, denied.error], ['account_disconnected', 'This account is no longer connected.'])
   assert.equal(readFileSync(b.pid, 'utf8'), '', 'the agent never started')
 })
@@ -127,11 +129,23 @@ test('a computer with no agent builds with the account on another one, and its o
   await b.backend.until(() => Date.parse(b.accountMachine().accounts[0]?.expiresAt) <= Date.now(), 30000, 'the expiry on the account computer')
 })
 
+test('a build on a borrowed account changes nothing about the account of the computer that builds', UNIX, async t => {
+  const b = await twoComputers(t, { loggedIn: true, authMethod: 'claude.ai', email: 'mai@kestrel.example', subscriptionType: 'pro' })
+  await b.backend.until(() => b.machine().accounts?.length, 30000, 'the account of the computer that builds')
+  const [own] = b.machine().accounts
+  assert.equal((await b.last(b.order('Fix it', b.proxy))).type, 'done')
+  assert.equal((await b.last(b.order('[refused]', b.proxy))).reason, 'account_expired')
+  await b.backend.until(() => b.accountMachine().left[0]?.used === 70 && Date.parse(b.accountMachine().accounts[0]?.expiresAt) <= Date.now(), 30000, 'both on the account computer')
+  const { polls } = b.machine()
+  await b.backend.until(() => b.machine().polls > polls + 1, 30000, 'more polls')
+  assert.deepEqual([b.machine().accounts, b.machine().left], [[own], []])
+})
+
 test('a stop here, and a revoked account computer, each end the agent over there', UNIX, async t => {
   const b = await twoComputers(t)
   const started = async () => {
-    await eventually(() => existsSync(b.pid) && readFileSync(b.pid, 'utf8'), 'the agent on the other computer')
-    return Number(readFileSync(b.pid, 'utf8'))
+    await eventually(() => hasPid(b.pid), 'the agent on the other computer')
+    return pidIn(b.pid)
   }
   const stopped = b.order('[wait]', b.proxy)
   const first = await started()
@@ -175,7 +189,7 @@ test('an update of the computer with the account waits for the build that uses i
   const b = await twoComputers(t)
   const go = join(b.dir, 'go')
   const run = b.order(`[until ${go}]`, b.proxy)
-  await eventually(() => existsSync(b.pid) && readFileSync(b.pid, 'utf8'), 'the agent on the other computer')
+  await eventually(() => hasPid(b.pid), 'the agent on the other computer')
   assert.equal(b.lender.runner.runs.size, 0, 'it has no run of its own')
   const update = await offerUpdate(t, { dir: b.dir, home: b.lenderHome, config: b.lenderHome.readConfig(), runner: b.lender.runner })
   assert.ok(await update.waitsFor(/using an account here/))

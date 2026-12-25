@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { findRun, run as liveDev, targetOf, verdictOf } from '../dev/live.mjs'
 import { LOCAL_ONLY, parseSteps, readSteps } from './core/steps.mjs'
 import { familyTag } from './core/session.mjs'
-import { addressOf, checkAccount, filesHolding, signedLinkSteps, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
+import { addressOf, checkAccount, filesHolding, ownSteps, signedLinkSteps, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
 
 const [WORKSPACE_SLUG, HYPHEN_SLUG] = WORKSPACE_SLUGS
 
@@ -190,7 +190,24 @@ test('the workflow runs only on a manual dispatch, and only the main site job se
   assert.ok(!/https?:\/\/(?!legan\.app)/.test(WORKFLOW.replace(/description: .*/g, '')))
 })
 
+test('live names the daily limit once, asks nothing again, and says how many requests it sent', async t => {
+  const asked = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    asked.push(String(url))
+    return new Response('error code: 1027', { status: 429 })
+  })
+  const { io, lines } = ioOf()
+  assert.equal(await run(['links'], io), 1)
+  const first = asked.length
+  assert.ok(first <= 6, `${first} requests, all sent before the first answer`)
+  assert.equal(lines.filter(line => /Error 1027/.test(line)).length, 1)
+  assert.ok(lines.some(line => line.startsWith(`sent    ${first} request`)), lines.join('\n'))
+  assert.equal(await run(['links'], io), 1)
+  assert.equal(asked.length, first)
+})
+
 test('the step summary names the verdict and the failing lines', () => {
+  assert.match(summaryMarkdown({ verdict: 'passed', target: 'site', line: 'Fine.', sent: '12 requests to public addresses' }), /Fine\.\n\nIt sent 12 requests to public addresses\./)
   const text = summaryMarkdown({ verdict: 'failed', target: 'site', line: 'A step failed.', failing: ['FAIL drawn'], passed: 3, total: 4 })
   assert.match(text, /### live site: failed\n\nA step failed\.\n\n3 of 4 steps passed\.\n\n```\nFAIL drawn\n```/)
 })
@@ -216,25 +233,44 @@ test('the launcher runs the site check only from main', async () => {
   assert.match(lines.join('\n'), /only from main/)
 })
 
-test('the walk goes where people are: legan.app before the move, the new address after it, and never guesses while it changes', () => {
-  const task = 'https://task.legan.app'
-  const [on, off, changing] = ['on', 'back', 'changing'].map(state => ({ state, detail: '' }))
-  assert.deepEqual(addressOf(undefined, { move: off, task }), { site: 'https://legan.app' })
-  assert.deepEqual(addressOf('auto', { move: on, task }), { site: task })
-  assert.match(addressOf('auto', { move: changing, task }).problem, /changing/)
-  assert.deepEqual(addressOf('task.legan.app', { move: off, task }), { site: task })
-  assert.match(addressOf('legan.app', { move: on, task }).problem, /walk that address/)
-  const split = { state: 'split', detail: '' }
-  assert.deepEqual(addressOf('auto', { move: split, task }), { site: task })
-  assert.match(addressOf('legan.app', { move: split, task }).problem, /only offers the apps/)
-  assert.match(addressOf('https://evil.example', { move: on, task }).problem, /--address is auto or legan\.app or task\.legan\.app/)
+const APPS = [
+  { key: 'task', name: 'Task', main: true, link: '/previous-release/issues?from=old-link', address: 'https://task.legan.app', old: [] },
+  { key: 'factory', name: 'Factory', main: false, link: '/previous-release/factory?from=old-link', address: 'https://factory.legan.app', old: [] },
+  { key: 'room', name: 'Room', main: false, link: '/previous-release/room?from=old-link', address: 'https://room.legan.app', old: [] },
+]
+const [TASK, FACTORY, ROOM] = APPS
+
+test('the walk goes where people are: the site before the move, the main app after it, an app by its name, and never a guess while it changes', () => {
+  const [on, off, split, changing] = ['on', 'back', 'split', 'changing'].map(state => ({ state, detail: '' }))
+  const at = (asked, move) => addressOf(asked, { move, apps: APPS })
+  assert.deepEqual(at(undefined, off), { site: 'https://legan.app', app: TASK })
+  for (const move of [on, split]) assert.deepEqual(at('auto', move), { site: TASK.address, app: TASK })
+  assert.match(at('auto', changing).problem, /changing/)
+  assert.deepEqual(at('task', off), { site: TASK.address, app: TASK })
+  assert.match(at('site', on).problem, /walk task$/)
+  assert.match(at('site', split).problem, /only offers the apps: walk task/)
+  for (const app of [FACTORY, ROOM]) {
+    assert.deepEqual(at(app.key, split), { site: app.address, app })
+    assert.match(at(app.key, on).problem, /has its own address only in the split/)
+  }
+  for (const wrong of ['https://evil.example', 'old', 'new']) assert.match(at(wrong, on).problem, /--address is auto or site or task or factory or room$/)
 })
 
-test('the signed-in link is opened at legan.app and must land at the address people use', () => {
-  const at = move => signedLinkSteps({ site: 'https://legan.app', task: 'https://task.legan.app', factory: 'https://factory.legan.app', move, slug: WORKSPACE_SLUG })
+test('the workflow takes any app of the list by name, and the launcher offers the open ones', async () => {
+  assert.match(WORKFLOW, /\n {6}address:\n(?: {8}.*\n)*? {8}type: string\n {8}default: auto\n/)
+  const { lines, io } = ioOf()
+  assert.equal(await liveDev(['--help'], io), 0)
+  assert.match(lines.join('\n'), /--address auto\|site\|task\|factory\]/)
+  assert.doesNotMatch(lines.join('\n'), /router|bot/)
+})
+
+test('the signed-in link is opened at legan.app and must land at the address people use, and in the split at every app', () => {
+  const at = move => signedLinkSteps({ site: 'https://legan.app', apps: APPS, move, slug: WORKSPACE_SLUG })
   assert.deepEqual(at('on'), ['open /legancicheck/issues?from=old-link', 'url https://task.legan.app/legancicheck/issues', 'drawn'])
   assert.equal(at('back')[1], 'url https://legan.app/legancicheck/issues')
   assert.equal(parseSteps(at('on')).length, 3)
-  assert.deepEqual(at('split'), [...at('on'), 'open /legancicheck/factory', 'url https://factory.legan.app/legancicheck/factory', 'drawn', 'open /legancicheck?choose', 'url https://legan.app/legancicheck', 'find link ~Task', 'find link ~Factory'])
-  assert.equal(parseSteps(at('split')).length, 10)
+  const opens = app => [`open /legancicheck/${app.key}`, `url ${app.address}/legancicheck/${app.key}`, 'drawn']
+  assert.deepEqual(at('split'), [...at('on'), ...opens(FACTORY), ...opens(ROOM), 'open /legancicheck?choose', 'url https://legan.app/legancicheck', 'find link ~Task', 'find link ~Factory', 'find link ~Room'])
+  assert.deepEqual(ownSteps(ROOM, WORKSPACE_SLUG), [...opens(ROOM), 'shot room'])
+  for (const steps of [at('split'), ownSteps(ROOM, WORKSPACE_SLUG)]) assert.equal(parseSteps(steps).length, steps.length)
 })

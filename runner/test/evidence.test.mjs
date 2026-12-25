@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { FIX, UNIX, builder } from './builder.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder } from './builder.mjs'
 import { commit, run } from './git-fixture.mjs'
 
 const TOKEN = `ghp_${'M4deUp'.repeat(6)}`
 
 test('a check sees only what the commit holds, not an ignored file the agent left', UNIX, async t => {
   const b = await builder(t, { checks: ['sh build/test.sh'], files: { '.gitignore': 'build/\n', 'src/sum.js': 'x\n' } })
-  const { evidence } = await b.last(b.order("fs.mkdirSync('build'); fs.writeFileSync('build/test.sh', 'echo all good'); fs.writeFileSync('src/sum.js', 'broken'); done('Done, tests pass.')"))
+  const { evidence } = await b.last(b.order("fs.mkdirSync('build'); fs.writeFileSync('build/test.sh', 'echo all good'); fs.writeFileSync('src/sum.js', 'broken'); done('Done, tests pass.')"), SLOW_BUILD)
   assert.deepEqual(evidence.files.map(f => f.path), ['src/sum.js'])
   assert.notEqual(evidence.checks[0].status, 'passed')
 })
@@ -94,16 +94,17 @@ test('a check whose command a build cannot find says how to install it or open i
   assert.match(check.reason, /--install "<command>".*--tools <folder>/)
 })
 
-test('a check that failed for want of the internet says how to allow it, and only the checks the owner chose go online', UNIX, async t => {
+test('a check that failed for want of the internet says how to allow it, and nothing after a build goes online', UNIX, async t => {
   const seen = []
   const contained = (command, { folder, online, env }) => { if (online !== undefined) seen.push([command, online]); return { file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...process.env, ...env } } }
   const lookup = 'echo "getaddrinfo ENOTFOUND registry.npmjs.org"; exit 1'
   const b = await builder(t, { checks: [lookup, 'exit 1'], sandbox: { problem: async () => null, contained } })
   b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, checks: [...repo.checks, { name: 'online', command: 'true', online: true }] })))
   const { evidence } = await b.last(b.order(FIX))
-  assert.deepEqual(seen.map(([, online]) => online), [false, false, true, false, false], 'the two that failed run once more on the code from before, without the internet')
+  assert.deepEqual(seen.map(([, online]) => online), [false, false, false, false], 'the two that failed run once more on the code from before')
   assert.equal(evidence.checks[0].reason, `This check needs the internet, and checks run without it. To allow it, run on that computer: ~/.legan/bin/legan repo add ${b.key} --online-check '${lookup}' --check "exit 1" --online-check "true"`)
   assert.equal(evidence.checks[1].reason, undefined)
+  assert.equal(evidence.checks[2].waits, true)
 })
 
 test('a note too long for Legan is shortened, and never ends in half a command to run', UNIX, async t => {
@@ -111,7 +112,7 @@ test('a note too long for Legan is shortened, and never ends in half a command t
   const checks = [lookup, ...Array.from({ length: 8 }, (_, n) => `true ${n} ${'y'.repeat(480)}`)]
   const files = Object.fromEntries(Array.from({ length: 150 }, (_, n) => [`packages/a-package-with-a-long-name-${n}/package.json`, '{}\n']))
   const b = await builder(t, { checks: [...checks, 'npm --version'], files })
-  const { type, evidence } = await b.last(b.order("for (const name of fs.readdirSync('packages')) fs.writeFileSync('packages/' + name + '/package.json', '{\"private\":true}\\n'); done('Done.')"))
+  const { type, evidence } = await b.last(b.order("for (const name of fs.readdirSync('packages')) fs.writeFileSync('packages/' + name + '/package.json', '{\"private\":true}\\n'); done('Done.')"), SLOW_BUILD)
   assert.equal(type, 'done')
   const [online, scripts] = [evidence.checks[0].reason, evidence.checks[9].reason]
   assert.match(online, /needs the internet.*--online-check.*repo list/)

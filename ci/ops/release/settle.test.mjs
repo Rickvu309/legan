@@ -14,10 +14,11 @@ const FILES = {
   '/assets/app/Shell-cccccccc.css': '2026-12-18T10:00:00.000Z',
 }
 
-async function fakeSite(t, { commitAt, fileAt = () => true }) {
+async function fakeSite(t, { commitAt, fileAt = () => true, pageForFiles = false }) {
   const state = { round: 0, files: [], sockets: new Set() }
   const server = createServer((req, res) => {
     state.sockets.add(req.socket)
+    state.asked = (state.asked ?? 0) + 1
     const path = new URL(req.url, 'http://site').pathname
     if (path === '/version.json') {
       state.round++
@@ -30,8 +31,8 @@ async function fakeSite(t, { commitAt, fileAt = () => true }) {
       return res.end('<!doctype html>')
     }
     state.files.push(path)
-    if (FILES[path] && fileAt(state.round, path)) {
-      res.writeHead(200, { 'content-type': 'text/javascript' })
+    if (FILES[path] && fileAt(state.files.length, path)) {
+      res.writeHead(200, { 'content-type': pageForFiles ? 'text/html' : 'text/javascript' })
       return res.end('export {}')
     }
     res.writeHead(404)
@@ -61,51 +62,66 @@ test('the newest stamp in the files map names the new release, spread across it'
 })
 
 test('one new answer is not enough: old, mixed, then new settles only after a full run, and counts what it saw', async t => {
-  const pattern = ['old', 'old', 'old', 'new', 'old', 'new', 'new', 'old']
+  const pattern = ['old', 'old', 'new', 'old', 'new', 'new']
   const site = await fakeSite(t, {
     commitAt: round => (pattern[round - 1] ?? 'new') === 'new' ? NEW : OLD,
-    fileAt: (round, path) => path !== GROUP || round >= 11,
+    fileAt: asked => asked !== 3,
   })
   const { now, pause } = clock()
   const out = collect()
-  const result = await settleSite({ io: out.io, siteUrl: site.url, sha: NEW, waitMs: 600_000, answers: 12, gapMs: 5000, files: 6, now, pause })
+  const result = await settleSite({ io: out.io, siteUrl: site.url, sha: NEW, waitMs: 600_000, answers: 6, gapMs: 5000, files: 6, now, pause })
   assert.equal(result.ok, true, out.lines.join('\n'))
-  assert.equal(result.rounds, 22)
+  assert.equal(result.rounds, 15)
   assert.equal(result.firstNewMs, 15_000)
-  assert.equal(result.elapsedMs, 105_000)
-  assert.equal(result.oldAfterNew, 2)
-  assert.deepEqual([...result.old], [['c6178af', 5]])
-  assert.deepEqual([...result.missing], [[`${GROUP} 404`, 5]])
+  assert.equal(result.oldAfterNew, 1)
+  assert.deepEqual([...result.old], [['c6178af', 3]])
+  assert.equal([...result.missing.values()].reduce((a, b) => a + b, 0), 1)
   assert.deepEqual(out.lines, [
-    'ok      the site settled on a55f410 after 105s: 12 answers in a row over 55s, 3 new hashed files answered 200 each time; first new answer after 15s; saw 5 old answers (c6178af x5), 2 after the first new one, 5 missing file answers',
+    'ok      the site settled on a55f410 after 410s: 6 answers in a row over 200s, 3 of them from 3 new hashed files; first new answer after 15s; saw 3 old answers (c6178af x3), 1 after the first new one, 1 missing file answer',
   ])
-  assert.ok(site.state.files.includes(GROUP))
   assert.ok(!site.state.files.includes('/assets/app/Kept-aaaaaaaa.js'), 'files carried from older releases are not the sample')
 })
 
-test('every check opens a new connection, so one warm connection cannot stand for the whole edge', async t => {
+test('a healthy site settles in seven requests: one a round, the version and a new file in turn, and the page once', async t => {
   const site = await fakeSite(t, { commitAt: () => NEW })
   const { now, pause } = clock()
-  const result = await settleSite({ io: collect().io, siteUrl: site.url, sha: NEW, waitMs: 60_000, answers: 3, gapMs: 1000, files: 1, now, pause })
+  const result = await settleSite({ io: collect().io, siteUrl: site.url, sha: NEW, waitMs: 600_000, now, pause })
   assert.equal(result.ok, true)
-  assert.equal(result.rounds, 3)
-  assert.equal(site.state.sockets.size, 9)
+  assert.equal(site.state.asked, 7)
+  assert.equal(site.state.round, 3)
+  assert.equal(new Set(site.state.files).size, 3)
+  assert.equal(result.elapsedMs, 115_000, 'the answers span about two minutes')
+  assert.equal(site.state.sockets.size, 7, 'every request opens a new connection, so one warm connection cannot stand for the whole edge')
+})
+
+test('each address asks for other files, so together they see more of the release', async t => {
+  const site = await fakeSite(t, { commitAt: () => NEW })
+  for (const turn of [0, 1]) {
+    const { now, pause } = clock()
+    await settleSite({ io: collect().io, siteUrl: site.url, sha: NEW, waitMs: 600_000, answers: 2, turn, now, pause })
+  }
+  assert.equal(new Set(site.state.files).size, 2)
+})
+
+test('a file that answers with a page is missing, whatever its status', async t => {
+  const site = await fakeSite(t, { commitAt: () => NEW, pageForFiles: true })
+  const { now, pause } = clock()
+  const out = collect()
+  const result = await settleSite({ io: out.io, siteUrl: site.url, sha: NEW, waitMs: 20_000, answers: 3, gapMs: 5000, now, pause })
+  assert.equal(result.ok, false)
+  assert.match(out.lines[1], /missing files .* answered a page x/)
 })
 
 test('a site that keeps flapping never settles and the failure shows the mixed answers', async t => {
-  const site = await fakeSite(t, {
-    commitAt: round => (round % 4 === 0 ? OLD : NEW),
-    fileAt: (round, path) => path !== GROUP || round % 3 !== 0,
-  })
+  const site = await fakeSite(t, { commitAt: round => (round % 2 === 0 ? OLD : NEW), fileAt: asked => asked % 3 !== 0 })
   const { now, pause } = clock()
   const out = collect()
-  const result = await settleSite({ io: out.io, siteUrl: site.url, sha: NEW, waitMs: 60_000, answers: 5, gapMs: 5000, files: 6, now, pause })
+  const result = await settleSite({ io: out.io, siteUrl: site.url, sha: NEW, waitMs: 600_000, answers: 5, gapMs: 5000, files: 6, now, pause })
   assert.equal(result.ok, false)
-  assert.deepEqual(out.lines, [
-    'failed  the site did not settle on a55f410 within 60s: longest run 2 of 5 answers',
-    '  old answers     c6178af x3, 3 after the first new one at 0s',
-    `  missing files   ${GROUP} 404 x3`,
-  ])
+  assert.match(out.lines[0], /^failed {2}the site did not settle on a55f410 within 600s: longest run 2 of 5 answers$/)
+  assert.match(out.lines[1], /^ {2}old answers {5}c6178af x\d, \d after the first new one at 0s$/)
+  assert.match(out.lines[2], /^ {2}missing files {3}\/assets\/app\/\S+ 404 x\d/)
+  assert.ok(site.state.asked <= 20, `${site.state.asked} requests in ten minutes`)
 })
 
 test('a site that never answers the new commit says so', async t => {
@@ -114,7 +130,7 @@ test('a site that never answers the new commit says so', async t => {
   const out = collect()
   const result = await settleSite({ io: out.io, siteUrl: site.url, sha: NEW, waitMs: 20_000, answers: 3, gapMs: 5000, files: 6, now, pause })
   assert.equal(result.ok, false)
-  assert.deepEqual(out.lines.slice(1), ['  old answers     c6178af x4, never the new commit'])
+  assert.deepEqual(out.lines.slice(1), ['  old answers     c6178af x3, never the new commit'])
   assert.deepEqual(site.state.files, [])
 })
 
@@ -132,7 +148,7 @@ test('a second address opens at its own /login, and landing files, which it does
       res.writeHead(302, { location: '/login' })
       return res.end()
     }
-    res.writeHead(req.url.startsWith('/landing') ? 404 : 200, { 'content-type': 'text/html' })
+    res.writeHead(req.url.startsWith('/landing') ? 404 : 200, { 'content-type': req.url.startsWith('/assets') ? 'text/javascript' : 'text/html' })
     res.end()
   })
   server.listen(0, '127.0.0.1')
@@ -140,8 +156,8 @@ test('a second address opens at its own /login, and landing files, which it does
   t.after(() => new Promise(resolve => server.close(resolve)))
   let at = 0
   const out = collect()
-  const result = await settleSite({ io: out.io, siteUrl: `http://127.0.0.1:${server.address().port}`, name: 'the new address', task: true, sha: NEW, waitMs: 60_000, answers: 3, gapMs: 1000, files: 6, now: () => at, pause: async ms => { at += ms; ready = at >= 4000 } })
+  const result = await settleSite({ io: out.io, siteUrl: `http://127.0.0.1:${server.address().port}`, name: 'the new address', app: true, sha: NEW, waitMs: 60_000, answers: 3, gapMs: 1000, files: 6, now: () => at, pause: async ms => { at += ms; ready = at >= 4000 } })
   assert.equal(result.ok, true, out.lines.join('\n'))
-  assert.equal(result.rounds, 7)
+  assert.equal(result.rounds, 6)
   assert.ok(!asked.some(path => path.startsWith('/landing')))
 })

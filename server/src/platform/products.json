@@ -18,9 +18,11 @@
       "icon": "checkCircle",
       "line": "Track issues, projects and documents.",
       "address": "https://task.legan.app",
+      "nextAddress": "https://office.legan.app",
       "open": true,
       "pages": "*",
       "home": "",
+      "drafts": "*",
       "oldAddresses": [],
       "stage": "Beta"
     },
@@ -33,6 +35,7 @@
       "open": true,
       "pages": ["factory", "requirement", "blueprint", "work-order", "test-case", "test-run", "feedback", "theme"],
       "home": "/factory",
+      "drafts": ["factory", "factory-chat", "attempt"],
       "oldAddresses": [],
       "stage": "Beta",
       "note": "Building is by invitation for now."
@@ -48,6 +51,7 @@
       "open": false,
       "pages": ["router"],
       "home": "/router",
+      "drafts": [],
       "oldAddresses": [],
       "stage": "Beta",
       "parts": [
@@ -59,12 +63,13 @@
       "minor": true,
       "name": "Bot",
       "line": "Send Legan work by email or Telegram, and get the result back there.",
-      "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards, and notices can come by mail. Ask what is waiting, start work in your own words, hear when it is done.",
+      "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.",
       "setting": "BOT_THREAD",
       "address": "https://bot.legan.app",
       "open": false,
       "pages": ["bot"],
       "home": "/bot",
+      "drafts": [],
       "oldAddresses": [],
       "stage": "Beta"
     }

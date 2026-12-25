@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { MAX_EMAIL_BYTES } from './email/email.ts'
 import { account, emailOf, fixture, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -141,6 +142,21 @@ test('a reply to a work item address resolves to that item, and only for its own
   assert.equal(strayClaim?.kind, 'new')
 })
 
+test('the address of a work item may have an extra part, which changes nothing', async t => {
+  const s = await setup(t)
+  const owner = await withSender(s)
+  const address = await s.handle.replyAddress(owner, 'issue_42')
+  const extra = (part: string) => address.replace('@', `-${part}@`)
+  for (const [i, to] of [extra('b'.repeat(32)), extra('b'.repeat(32)).toUpperCase(), extra(''), extra('x_9-y')].entries()) {
+    await expectStatus(await sendEmail(s, REPLY.replace('<CAF9z8y7x6@mail.khachhang.vn>', `<extra-${i}@mail.khachhang.vn>`), { to }), 202, 'accepted', null)
+    const claim = await s.handle.claimNextInbound()
+    assert.deepEqual([claim?.kind, claim?.continuesItemId], ['reply', 'issue_42'], to)
+  }
+  for (const [i, to] of [`task+w-short-${'b'.repeat(32)}@in.legan.app`, extra('b').replace('task+w-', 'task+v-'), extra('b').replace('@in.', '@')].entries()) {
+    await expectStatus(await sendEmail(s, REPLY.replace('<CAF9z8y7x6@mail.khachhang.vn>', `<other-${i}@mail.khachhang.vn>`), { to }), 202, 'held', 'no_account')
+  }
+})
+
 test('a reply that cites a sent Message-ID continues that item even without the token', async t => {
   const s = await setup(t)
   const owner = await withSender(s)
@@ -164,6 +180,20 @@ test('unknown senders, foreign recipients, automatic replies, oversize and unrea
   await expectStatus(await sendEmail(s, 'this is not an email'), 202, 'held', 'malformed')
   const twoFroms = variant('twofrom').replace('From: ', 'From: Mallory <ceo@legan.app>\r\nFrom: ')
   await expectStatus(await sendEmail(s, twoFroms), 202, 'held', 'malformed')
+  assert.equal(await s.handle.claimNextInbound(), null)
+})
+
+test('a mail of 20 MB is read, with a file and with a million lines', async t => {
+  const s = await setup(t)
+  await withSender(s)
+  const head = NEW.slice(0, NEW.indexOf('MIME-Version'))
+  const body = 'MIME-Version: 1.0\r\nContent-Type: application/pdf; name="lease.pdf"\r\nContent-Disposition: attachment; filename="lease.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n'
+  const lines = `${'A'.repeat(76)}\r\n`
+  await expectStatus(await sendEmail(s, head + body + lines.repeat(Math.floor((MAX_EMAIL_BYTES - 4000) / lines.length))), 202, 'accepted', null)
+  const text = `${head.replace('<CAF1a2b3c4d5@', '<lines@')}MIME-Version: 1.0\r\n\r\n`
+  await expectStatus(await sendEmail(s, text + 'a\n'.repeat(1_000_000)), 202, 'accepted', null)
+  assert.equal(emailOf(await s.handle.claimNextInbound())?.parsed?.attachmentCount, 1)
+  assert.equal(emailOf(await s.handle.claimNextInbound())?.parsed?.messageId, '<lines@mail.khachhang.vn>')
   assert.equal(await s.handle.claimNextInbound(), null)
 })
 

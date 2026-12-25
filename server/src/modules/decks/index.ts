@@ -10,9 +10,9 @@ import { asksForDeck } from './wants.ts'
 export { asksForDeck, DECK_FONT }
 export type { DeckFile }
 
-type DeckDraft = { deck: DeckFile; rev: number; complete: boolean }
+type DeckDraft = { deck: DeckFile; rev: number; complete: boolean; beganEmpty: boolean }
 type DeckTarget = { deck: DeckFile | null; title: string }
-type TargetRun = Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
+type TargetRun = { runId: string } & Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
 
 export type DecksHandle = {
   on: boolean
@@ -132,9 +132,9 @@ export const decks: Module<DecksHandle> = {
       const token = `deck_${randomBytes(32).toString('base64url')}`
       const now = clock.now()
       await tx.query(
-        `insert into decks_drafts (run_id, account_id, session_id, document_id, title, token_hash, deck, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+        `insert into decks_drafts (run_id, account_id, session_id, document_id, title, token_hash, deck, began_empty, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
          on conflict (run_id) do update set token_hash = excluded.token_hash, complete_rev = null, updated_at = excluded.updated_at`,
-        [run.runId, run.accountId, run.sessionId, run.documentId, wanted.title, sha256(token), wanted.deck && JSON.stringify(wanted.deck), now],
+        [run.runId, run.accountId, run.sessionId, run.documentId, wanted.title, sha256(token), wanted.deck && JSON.stringify(wanted.deck), wanted.deck === null, now],
       )
       engine.close(run.runId)
       engine.warm(run.runId)
@@ -166,11 +166,12 @@ export const decks: Module<DecksHandle> = {
     }
 
     const unfinished = async (row: DraftRow): Promise<DeckFile | null> => {
-      const { rows } = await db.query<{ deck: DeckFile }>(
-        'select deck from decks_drafts where account_id = $1 and session_id = $2 and run_id <> $3 and document_id is not distinct from $4 and rev > 0 and not kept order by updated_at desc limit 1',
+      const { rows } = await db.query<{ run_id: string; deck: DeckFile }>(
+        'select run_id, deck from decks_drafts where account_id = $1 and session_id = $2 and run_id <> $3 and document_id is not distinct from $4 and rev > 0 and not kept and began_empty order by updated_at desc limit 5',
         [row.account_id, row.session_id, row.run_id, row.document_id],
       )
-      return rows[0]?.deck ?? null
+      const shut = await agentRuns.closedRuns(row.account_id, rows.map(begun => begun.run_id), { asked: row.document_id })
+      return rows.find(begun => !shut.has(begun.run_id))?.deck ?? null
     }
 
     const save = (row: DraftRow, tokenHash: string, deck: string): Promise<'saved' | 'closed' | 'behind'> => db.tx(async tx => {
@@ -232,7 +233,7 @@ export const decks: Module<DecksHandle> = {
     }
 
     const draft: DecksHandle['draft'] = async (accountId, runId) => {
-      const { rows } = await db.query<{ deck: DeckFile; rev: number; complete: boolean }>('select deck, rev, complete_rev is not null as complete from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
+      const { rows } = await db.query<{ deck: DeckFile; rev: number; complete: boolean; beganEmpty: boolean }>('select deck, rev, complete_rev is not null as complete, began_empty as "beganEmpty" from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
       return rows[0] ?? null
     }
 

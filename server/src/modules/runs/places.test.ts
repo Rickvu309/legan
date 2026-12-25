@@ -5,6 +5,8 @@ import { setPollHold } from '../machines/index.ts'
 import { account, bench, MARK, REPO, type Paired } from './testing/router.ts'
 import { newAccount, setup } from './testing/setup.ts'
 
+const CHECKS = { action: 'checks', order: null, key: null, attempt: null, repository: REPO, commit: null, install: true, online: true } as WorkSpec
+
 type Bench = Awaited<ReturnType<typeof bench>>
 
 const five = async (s: Bench) => {
@@ -165,6 +167,24 @@ test('a build that uses another computer’s account counts on both, so the thir
   assert.deepEqual((await beat(laptop, [String(builds[0]?.id)])).flatMap(command => command.type === 'run' ? [command.run.id] : []), [builds[2]?.id])
 })
 
+for (const again of [false, true]) test(`a lent build that waits ${again ? 'starts when sharing was turned off and is on again' : 'ends with the reason when sharing was turned off'} by the time its place is free`, async () => {
+  const s = await bench()
+  const [desk, laptop] = [await s.computer('Desk', [account('claude', null)]), await s.computer('Laptop', [])]
+  const share = (on: boolean) => s.poll(desk, undefined, [], undefined, { proxy: on ? { address: '100.64.0.9:47810', name: null } : null })
+  await share(true)
+  const builds = [await buildOn(s, laptop, desk, 1), await buildOn(s, laptop, desk, 2), await buildOn(s, laptop, desk, 3)]
+  const waiting = builds[2]!
+  assert.equal(waiting.queuedReason, 'Waiting for “Laptop”. This is next.')
+  const [first, second] = await s.claim(laptop)
+  await share(false)
+  if (again) await share(true)
+  await s.finish(laptop, first!.id, first!.leaseToken, { type: 'failed', error: 'No.' })
+  const given = (await s.poll(laptop, undefined, [second!.id])).flatMap(command => command.type === 'run' ? [command.run.id] : [])
+  const { state, reason, error } = await s.run(waiting.id)
+  assert.deepEqual([given, state, reason], again ? [[waiting.id], 'running', null] : [[], 'failed', 'proxy_off'])
+  if (!again) assert.match(error ?? '', /^The proxy is off on Desk\. Run .* proxy on there, then run the work order again\.$/)
+})
+
 test('a run that lost contact keeps its place only while its computer still lists it, and its late finish is taken when the computer is full', async () => {
   const s = await bench()
   const laptop = await s.computer('Laptop')
@@ -273,4 +293,33 @@ test('with 1 at once, work whose lookup fails stays queued without a place, and 
   assert.deepEqual(await s.poll(laptop, undefined, [next.id]), [], 'the place is taken')
   await s.finish(laptop, next.id, started?.leaseToken ?? '')
   assert.deepEqual((await s.claim(laptop)).map(run => run.id), [unread.id])
+})
+
+test('a try of the checks waits in line on a full computer and starts when a place is free, and a delivery does not wait for it', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  const [first, second] = [await s.start(), await s.start()]
+  const given = await s.claim(laptop)
+  assert.equal(given.length, 2)
+  const tried = await s.start({ sessionId: 'checks', machineId: laptop.machineId, work: CHECKS })
+  assert.deepEqual([tried.state, tried.queuedCause, tried.queuedReason], ['queued', 'computer_full', 'Waiting for “Laptop”. This is next.'])
+  const deliver = { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1', base: 'a'.repeat(40), head: 'b'.repeat(40), title: 'Add it', body: '', pullRequest: null } as WorkSpec
+  const delivery = await s.start({ sessionId: 'wo', machineId: laptop.machineId, work: deliver })
+  const taken = async (running: string[]) => (await s.poll(laptop, undefined, running)).flatMap(command => command.type === 'run' ? [command.run.id] : [])
+  assert.deepEqual(await taken([first.id, second.id]), [delivery.id])
+  await s.finish(laptop, first.id, given.find(run => run.id === first.id)?.leaseToken ?? '')
+  assert.deepEqual(await taken([second.id, delivery.id]), [tried.id])
+  assert.match((await s.start()).queuedReason ?? '', /^Waiting for “Laptop”/, 'the try holds the place')
+})
+
+test('nothing about a try of the checks is kept as a session, however it ends', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  const kept = async () => (await s.platform.db.query('select session_id from runs_sessions where session_id = $1', ['checks'])).rows
+  const tried = await s.start({ sessionId: 'checks', machineId: laptop.machineId, work: CHECKS })
+  const [given] = await s.claim(laptop)
+  assert.equal(given?.id, tried.id)
+  await s.finish(laptop, tried.id, given?.leaseToken ?? '')
+  assert.ok((await s.run(tried.id)).endedAt)
+  assert.deepEqual(await kept(), [])
 })

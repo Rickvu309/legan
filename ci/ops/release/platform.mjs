@@ -2,6 +2,10 @@ import { spawn } from 'node:child_process'
 import { closeSync, mkdtempSync, openSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DailyLimit, send } from './budget.mjs'
+import { runProgram } from './run.mjs'
+
+export { runProgram }
 
 export const RAILWAY = { project: '47929477-d4e1-42a9-98ef-73442ccab8e7', environment: 'production', service: 'api' }
 export const RAILWAY_TARGET = ['--project', RAILWAY.project, '--environment', RAILWAY.environment, '--service', RAILWAY.service]
@@ -14,27 +18,6 @@ export function siteConfig(root) {
   const backend = JSON.parse(readFileSync(join(root, 'site/wrangler.jsonc'), 'utf8')).vars?.BACKEND_ORIGIN
   if (!wrangler || !backend) throw new Error('site/package.json names no pinned wrangler or site/wrangler.jsonc has no BACKEND_ORIGIN')
   return { wrangler, backend }
-}
-
-export function runProgram(command, args, { cwd, env, timeout, log, input }) {
-  return new Promise(resolve => {
-    const fd = log ? openSync(log, 'a', 0o600) : 'ignore'
-    let stdout = ''
-    const child = spawn(command, args, { cwd, env, stdio: [input === undefined ? 'ignore' : 'pipe', log ? fd : 'pipe', log ? fd : 'pipe'] })
-    if (input !== undefined) {
-      child.stdin.on('error', () => {})
-      child.stdin.end(input)
-    }
-    if (!log) child.stdout.on('data', chunk => { stdout += chunk })
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeout)
-    const done = result => {
-      clearTimeout(timer)
-      if (log) closeSync(fd)
-      resolve({ ...result, stdout })
-    }
-    child.on('error', error => done({ code: null, missing: error.code === 'ENOENT', reason: error.code }))
-    child.on('close', (code, signal) => done(signal === 'SIGKILL' ? { code: null, reason: `no answer within ${Math.round(timeout / 1000)}s` } : { code }))
-  })
 }
 
 export function startProgram(command, args, { cwd, env, log }) {
@@ -67,23 +50,35 @@ export async function signedIn(tool, { root, env, wrangler }) {
   return null
 }
 
-export async function ask(base, path, { timeout = 15_000, init = {} } = {}) {
+export const answerWithin = { ms: 15_000 }
+
+const keyOf = (url, { method = 'GET', headers } = {}) => `${method} ${url} ${headers?.origin ?? ''}`
+
+export function ask(base, path, { timeout = answerWithin.ms, init = {}, once = null } = {}) {
+  const url = new URL(path, base)
+  if (!once) return answer(url, timeout, init)
+  const key = keyOf(url, init)
+  if (!once.has(key)) once.set(key, answer(url, timeout, init))
+  return once.get(key)
+}
+
+async function answer(url, timeout, init) {
   try {
-    const res = await fetch(new URL(path, base), { redirect: 'manual', signal: AbortSignal.timeout(timeout), ...init })
-    const text = await res.text()
+    const { res, text } = await send(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout), ...init })
     let json = null
     try {
       json = JSON.parse(text)
     } catch {}
     const to = res.headers.get('location')
-    return { status: res.status, type: res.headers.get('content-type') ?? '', json, headers: res.headers, location: to && URL.canParse(to, base) ? new URL(to, base).href : null }
+    return { status: res.status, type: res.headers.get('content-type') ?? '', json, text, headers: res.headers, location: to && URL.canParse(to, url) ? new URL(to, url).href : null }
   } catch (error) {
-    return { status: 0, type: '', json: null, failure: error.cause?.code ?? error.name }
+    if (error instanceof DailyLimit) throw error
+    return { status: 0, type: '', json: null, text: '', failure: error.cause?.code ?? error.cause?.errors?.[0]?.code ?? error.name }
   }
 }
 
-export async function readLive(site) {
-  const [stamp, health] = await Promise.all([ask(site, '/version.json'), ask(site, '/api/health')])
+export async function readLive(site, options) {
+  const [stamp, health] = await Promise.all([ask(site, '/version.json', options), ask(site, '/api/health', options)])
   return {
     site: stamp.status === 200 && typeof stamp.json?.commit === 'string'
       ? { commit: stamp.json.commit, dirty: stamp.json.dirty === true, history: Array.isArray(stamp.json.history) ? stamp.json.history.map(entry => entry?.commit).filter(commit => typeof commit === 'string') : null }

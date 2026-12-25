@@ -66,3 +66,17 @@ test('a computer counts as removed only once the list is here', () => {
   assert.equal(placeOf('gone', { synced: false, list: [] }), null)
   assert.equal(placeOf(null, { synced: true, list }), null)
 })
+
+test('a job that went through a hub names the hub and the computer', () => {
+  const through = (more: Partial<RunChoice> = {}) => whyOf({ agent: 'claude', choice: choice({ source: 'claude/hub/desktop', label: 'the hub on Desktop', ...more }) }, { name: 'Laptop' })
+  assert.deepEqual(through(), { what: 'Claude Code, through the hub on Desktop, on Laptop.', why: 'You set this hub for documents and decks. The computer was your default.' })
+  assert.equal(through({ reason: 'sent_by_hand', computer: 'same_source' }).why, 'You sent it to this hub. The computer uses this hub.')
+  assert.equal(whyOf({ agent: 'claude', choice: choice({ source: 'claude/hub/desktop', label: 'the hub on Desktop' }) }, null).what, 'Claude Code, through the hub on Desktop.')
+})
+
+test('a job that took a hub nobody named says why, also when nothing else is known about it', () => {
+  const why = (more: Partial<RunChoice>) => whyOf({ agent: 'claude', choice: choice({ source: 'claude/hub/desktop', label: 'the hub on Desktop', hubBecause: 'no_sign_in_there', ...more }) }, { name: 'Laptop' }).why
+  assert.equal(why({ reason: 'picked', computer: 'picked' }), 'Laptop had no connected Claude Code account, so the hub was used. You chose the computer.')
+  assert.equal(why({ reason: null, computer: null }), 'Laptop had no connected Claude Code account, so the hub was used.')
+  assert.equal(why({ reason: 'default_agent', computer: 'your_default', hubBecause: 'no_sign_in' }), 'None of your computers had a connected Claude Code account, so the hub was used. The computer was your default.')
+})

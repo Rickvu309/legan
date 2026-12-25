@@ -1,13 +1,15 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { RECORDED } from './recorded.mjs'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
+const NODE = process.execPath
 
 export function fakeAgent(dir, name, script) {
   if (!WINDOWS) {
     const bin = join(dir, name)
-    writeFileSync(bin, `#!${process.execPath}\n${script}`)
+    writeFileSync(bin, `#!${NODE}\n${script}`)
     chmodSync(bin, 0o755)
     return bin
   }
@@ -39,12 +41,12 @@ const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
 export function fakeClaude(dir) {
   return fakeAgent(dir, 'claude', `${GATE}const fs = require('node:fs')
 if (process.argv.includes('--version')) gate('claude-version')
-if (process.argv[2] === 'auth') gate('claude-sign-in')
+if (process.argv.includes('auth')) gate('claude-sign-in')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 const planted = ${JSON.stringify(join(dir, 'claude.account.json'))}
 if (process.argv[2] === 'auth' && process.argv[3] === 'login') { fs.appendFileSync(${JSON.stringify(join(dir, 'claude.logins'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n'); process.exit(Number(process.env.LEGAN_FAKE_LOGIN_EXIT ?? 0)) }
-if (process.argv[2] === 'auth' && fs.existsSync(planted)) { const { stderr, garbage, ...status } = JSON.parse(fs.readFileSync(planted, 'utf8')); if (stderr) console.error(stderr); console.log(garbage ?? JSON.stringify(status)); process.exit(status.loggedIn ? 0 : 1) }
-if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
+if (process.argv.includes('auth') && fs.existsSync(planted)) { const { stderr, garbage, ...status } = JSON.parse(fs.readFileSync(planted, 'utf8')); if (stderr) console.error(stderr); console.log(garbage ?? JSON.stringify(status)); process.exit(status.loggedIn ? 0 : 1) }
+if (process.argv.includes('auth')) { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null, noMemory: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null, tools: { url: process.env.LEGAN_TOOLS_URL ?? null, token: process.env.LEGAN_TOOLS_TOKEN ?? null } }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
@@ -60,6 +62,11 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     process.stderr.write(${goneWords('missing-session', 'stderr.txt')})
     process.exitCode = 1; return
   }
+  if (prompt.includes('[leaves]')) {
+    const left = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true })
+    fs.writeFileSync('left.pid', String(left.pid))
+    left.unref()
+  }
   if (prompt.includes('[wait]')) {
     if (prompt.includes('[ignore-term]')) for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => {})
     if (prompt.includes('[grandchild]')) {
@@ -69,13 +76,14 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     }
     init(); say('Working on it.'); setInterval(() => {}, 1000); return
   }
+  const cut = last => process.on('SIGINT', () => {
+    if (last) result(last)
+    else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: { haiku: { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 11, cacheCreationInputTokens: 13 } } })
+    setTimeout(() => process.exit(0), 300)
+  })
   if (prompt.includes('[interrupt')) {
     fs.writeFileSync('half.md', '# Half\\n')
-    process.on('SIGINT', () => {
-      if (prompt.includes('[interrupt-done]')) result('Wrote half.md.')
-      else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02 })
-      setTimeout(() => process.exit(0), 300)
-    })
+    cut(prompt.includes('[interrupt-done]') && 'Wrote half.md.')
     init(); say('Working.'); setInterval(() => {}, 1000); return
   }
   if (prompt.includes('[ask-linger]')) {
@@ -87,7 +95,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     const event = e => out({ type: 'stream_event', event: e })
     event({ type: 'message_start', message: { model: 'claude-haiku-5-5', role: 'assistant', content: [] } })
     event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_stream', name: 'Write', input: {} } })
-    for (const partial_json of ['{"file_', 'path": ' + JSON.stringify(require('node:path').join(process.cwd(), 'report.md')), ', "content": "# Re']) event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
+    for (const partial_json of ['{"file_', 'path": ' + JSON.stringify(require('node:path').join(process.cwd(), 'report.md')), ', "content": "# Rep']) event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
     setInterval(() => {}, 1000); return
   }
   if (prompt.includes('[streamed]')) {
@@ -127,10 +135,11 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
       out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
     }
     fs.writeFileSync('notes.md', 'mine\\n')
+    if (prompt.includes('[cut')) cut(prompt.includes('[cut-done]') && 'Here is the report.')
     init(); stream({ type: 'message_start', message: {} })
     const begin = (id, name, index) => {
       stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name: 'Write', input: {} } })
-      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: process.cwd() + '/' + name, content: 'The re' }).slice(0, -2) } })
+      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: process.cwd() + '/' + name, content: 'The rep' }).slice(0, -2) } })
     }
     if (prompt.includes('[both-at-once]')) {
       fs.writeFileSync('report.md', '# Dr'); begin('w1', 'report.md', 0); begin('c1', '.legan-check.md', 1)
@@ -170,7 +179,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
       if (prompt.includes('[crash]')) process.exit(1)
       if (!prompt.includes('[finish]')) return setInterval(() => {}, 1000)
       fs.writeFileSync('report.md', '# Checked\\n'); result('Here is the report.')
-      if (prompt.includes('[linger]')) setTimeout(() => process.exit(0), 900)
+      if (prompt.includes('[linger]')) setTimeout(() => process.exit(0), 3100)
     }
     setTimeout(checked, 400)
     if (prompt.includes('[linger]')) setInterval(() => {}, 1000)
@@ -238,8 +247,8 @@ require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)
 }
 
-export function fakeCodex(dir) {
-  return fakeAgent(dir, 'codex', `${GATE}const fs = require('node:fs')
+export function fakeCodex(dir, programs = dir) {
+  return fakeAgent(programs, 'codex', `${GATE}${RECORDED}const fs = require('node:fs')
 if (process.argv.includes('--version')) gate('codex-version')
 else if (process.argv[2] === 'login') gate('codex-sign-in')
 else if (process.argv.includes('sandbox')) gate('codex-sandbox')
@@ -257,7 +266,10 @@ if (process.argv[2] === 'debug') {
 }
 const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
 const limits = ${JSON.stringify(join(dir, 'codex.limits.json'))}
+const quiet = ${JSON.stringify(join(dir, 'codex.silences'))}
 if (process.argv[2] === 'app-server') {
+  const silences = Number(fs.existsSync(quiet) && fs.readFileSync(quiet, 'utf8'))
+  if (silences > 0) { fs.writeFileSync(quiet, String(silences - 1)); process.exit(2) }
   if (!fs.existsSync(planted) && !fs.existsSync(limits)) process.exit(2)
   const { stderr, ...result } = fs.existsSync(planted) ? JSON.parse(fs.readFileSync(planted, 'utf8')) : {}
   if (stderr) console.error(stderr)
@@ -275,6 +287,8 @@ if (process.argv[2] === 'app-server') {
   })
   return
 }
+const status = ${JSON.stringify(join(dir, 'codex.status.txt'))}
+if (process.argv[2] === 'login' && fs.existsSync(status)) { console.error(fs.readFileSync(status, 'utf8')); process.exit(fs.existsSync(${JSON.stringify(join(dir, 'codex.signed-out'))}) ? 1 : 0) }
 if (process.argv[2] === 'login' && process.env.LEGAN_FAKE_API_KEY) { console.log('API key configured'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(process.env.LEGAN_FAKE_SIGNED_OUT ? 'Not logged in' : 'Logged in using ChatGPT'); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 if (process.argv.includes('mcp')) {
@@ -294,10 +308,33 @@ if (process.argv.includes('sandbox')) {
   fs.writeFileSync(target, 'legan')
   process.exit(0)
 }
-fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? '') }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? ''), ...recorded(process.env, ['NO_PROXY', 'no_proxy']) }) + '\\n')
 let prompt = ''
 const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
+const given = key => { const found = process.argv.find(arg => arg.startsWith(key + '=')); return found && JSON.parse(found.slice(key.length + 1)) }
+async function askSource(provider) {
+  const own = key => given('model_providers.' + provider + '.' + key)
+  const key = require('node:child_process').execFileSync(own('auth.command'), own('auth.args'), { encoding: 'utf8' })
+  const out = event => console.log(JSON.stringify(event))
+  out({ type: 'thread.started', thread_id: '01a27d0b-9e00-7483-9b3b-68167cd22470' })
+  const answer = await fetch(own('base_url') + '/responses', { method: 'POST', headers: { authorization: 'Bearer ' + key }, body: '{}' })
+  const text = await answer.text()
+  if (answer.status >= 500) {
+    out({ type: 'turn.failed', error: { message: 'unexpected status ' + answer.status } })
+    process.exitCode = 1
+    return
+  }
+  if (!answer.ok) {
+    out({ type: 'error', message: 'Reconnecting... 1/5 (unexpected status ' + answer.status + ' Refused: ' + text + ')' })
+    return setInterval(() => {}, 1000)
+  }
+  if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
+  if (fs.existsSync('src/sum.js')) fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n')
+  out({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'It is ' + key } })
+  out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
+}
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  if (given('model_provider')) return askSource(given('model_provider'))
   ${SAY}
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
@@ -313,3 +350,34 @@ export const calls = (dir, agent = 'claude') => {
   const file = join(dir, `${agent}.calls`)
   return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : []
 }
+
+const PERSON_BELOW = { loggedIn: true, authMethod: 'claude.ai', email: 'minh.tran@example.com', orgId: 'org-1', subscriptionType: 'max' }
+export const SIGN_IN_NAMES = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'AWS_PROFILE', 'CODEX_API_KEY']
+
+export const SIGN_IN_BY_SETTINGS = `
+if (process.argv.includes('auth') && process.env.LEGAN_FAKE_BELOW) {
+  const { existsSync, readFileSync } = require('node:fs')
+  const file = require('node:path').join(process.env.CLAUDE_CONFIG_DIR, 'settings.json')
+  const own = !process.argv.includes('--setting-sources') && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+  const env = { ...process.env, ...own.env }
+  const method = env.CLAUDE_CODE_USE_BEDROCK ? 'third_party' : env.ANTHROPIC_AUTH_TOKEN ? 'oauth_token' : env.ANTHROPIC_API_KEY ? 'api_key' : own.apiKeyHelper ? 'api_key_helper' : env.CLAUDE_CODE_OAUTH_TOKEN ? 'oauth_token' : null
+  console.log(method ? JSON.stringify({ loggedIn: true, authMethod: method }) : process.env.LEGAN_FAKE_BELOW)
+  process.exit(0)
+}`
+
+export const signInBelow = JSON.stringify(PERSON_BELOW)
+export const OWN_SIGN_INS = [
+  ['a cloud provider', { env: { CLAUDE_CODE_USE_BEDROCK: '1' } }, 'third_party'],
+  ['a token', { env: { CLAUDE_CODE_OAUTH_TOKEN: 'PLANTED-token' } }, 'oauth_token'],
+  ['another address for the same account', { env: { ANTHROPIC_BASE_URL: 'https://ai.example.net/team' } }, 'claude.ai'],
+  ['a script', { apiKeyHelper: 'echo PLANTED' }, 'api_key_helper'],
+  ['an address with its token', { env: { ANTHROPIC_BASE_URL: 'https://ai.example.net/team', ANTHROPIC_AUTH_TOKEN: 'PLANTED-token' } }, 'oauth_token'],
+  ['another token than the computer has', { env: { CLAUDE_CODE_OAUTH_TOKEN: 'PLANTED-token' } }, 'oauth_token', { CLAUDE_CODE_OAUTH_TOKEN: 'PLANTED-below' }],
+  ['another profile of the cloud provider', { env: { AWS_PROFILE: 'team' } }, 'third_party', { CLAUDE_CODE_USE_BEDROCK: '1' }],
+]
+export const SAME_SIGN_INS = [
+  ['no sign-in there', {}, 'claude.ai'],
+  ['the same token', { env: { CLAUDE_CODE_OAUTH_TOKEN: 'PLANTED-token' } }, 'oauth_token', { CLAUDE_CODE_OAUTH_TOKEN: 'PLANTED-token' }],
+  ['the same address', { env: { ANTHROPIC_BASE_URL: 'https://ai.example.net/team/' } }, 'claude.ai', { ANTHROPIC_BASE_URL: 'https://ai.example.net/team' }],
+  ['the same cloud provider', { env: { CLAUDE_CODE_USE_BEDROCK: 'true', AWS_REGION: 'eu-west-1' } }, 'third_party', { CLAUDE_CODE_USE_BEDROCK: '1' }],
+]

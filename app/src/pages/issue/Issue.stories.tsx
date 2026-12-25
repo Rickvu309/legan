@@ -445,6 +445,27 @@ export const BuildOpensIssueSession: Story = {
 
 export const BuildOpensIssueSessionDark: Story = { ...page('/issue/ADV-1', { setup: withIssueSession }), name: 'Open chat in place of Build, dark', globals: { theme: 'dark' } }
 
+const ASKED_ABOVE = 'I would send the alert email on one of these dates:\n\n1. January 13, a week before the launch\n2. January 20, on launch day'
+const ASKED = 'Which date should the alert email use?'
+
+export const IssueQuestionWithTextAbove: Story = {
+  ...page('/issue/ADV-1', { setup: () => {
+    serverSends('waiting_input', '2026-12-15T09:01:00.000Z')
+    update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'ses-story-haiku' ? { ...x, activities: [x.activities[0]!, { id: 'run-story-haiku:text-1', runId: 'run-story-haiku', at: '2026-12-15T09:01:00.000Z', type: 'response', body: ASKED_ABOVE }, ...x.activities.slice(1)] } : x) }))
+  } }),
+  name: 'Question with the text Legan wrote above it',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Open chat' }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
+    const last = await panel.findByText(/January 20, on launch day/)
+    const question = await panel.findByText(ASKED)
+    await waitFor(() => expect(question).toBeVisible())
+    expect(last).toBeVisible()
+    before(last, question)
+    expect(panel.queryByText(/LEGAN_QUESTION/)).toBeNull()
+  },
+}
+
 export const AgentWithoutSession: Story = {
   ...page('/issue/ADV-1'),
   name: 'Agent on an issue with no session',

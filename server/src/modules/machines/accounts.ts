@@ -7,7 +7,8 @@ import { HttpError, newId, parseId, type AccountId, type Env, type Id, type Mach
 import type { RunSpec } from './index.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
-import { addressSchema, CUSTOM_ADDRESS, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
+import { reportedTime } from './reported-time.ts'
+import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
@@ -30,6 +31,7 @@ const LABELS: Record<string, string> = {
   api_key: 'API key',
   api_key_helper: 'API key from a script',
   third_party: 'Cloud provider',
+  [OWN_PROVIDER]: 'Own provider in Codex’s settings',
   other: 'Another sign-in method',
   [UNREAD]: 'Account Legan can’t read',
 }
@@ -46,7 +48,7 @@ const accountSchema = z
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullable().catch(null),
     mark: markSchema,
     address: addressSchema,
-    expiresAt: z.iso.datetime().nullable(),
+    expiresAt: reportedTime.nullable(),
     refused: z.boolean().optional().catch(undefined),
   })
   .transform(({ label, ...reported }): Detected => {
@@ -318,7 +320,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
       return rows.flatMap(row => {
         const facts = row.connected ?? row.detected
-        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), buildRefusal: REFUSALS[stateOf(row)] ?? null }] : []
+        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), buildRefusal: REFUSALS[stateOf(row)] ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
       })
     },
     async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {

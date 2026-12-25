@@ -142,6 +142,26 @@ test('/stop finds a run that took a Telegram message together with a later mail'
   assert.deepEqual(texts(s), ['Stopped:\n• ISS-1 Write a memo'])
 })
 
+for (const [waits, gone] of [[false, false], [true, false], [false, true]] as const) {
+  test(`/stop only counts work on a private issue that it ${waits ? 'keeps from starting' : 'stops'}${gone ? ', also once the issue is deleted' : ''}`, async t => {
+    const { s, accountId, computer, write, mail, claim } = await atWork(t)
+    const first = await claim()
+    if (waits) {
+      await computer.finish(first, 'The memo.')
+      await settleAll(s)
+      const { rows: sent } = await s.platform.db.query<{ id: string }>('select max(telegram_message_id) as id from channels_outbound')
+      await mail('Now translate it')
+      await claim()
+      await write('Make it shorter', { reply_to_message: { message_id: Number(sent[0]?.id) } })
+    }
+    const shut = await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }, ...(gone ? [{ mutationId: 'gone', op: 'delete' as const, collection: 'issues', id: 'ISS-1' }] : [])])
+    assert.ok(shut.every(result => result.status === 'applied'))
+    s.telegramCalls.length = 0
+    await write('/stop')
+    assert.deepEqual(texts(s), [`${waits ? 'Your waiting messages won’t start:' : 'Stopped:'}\n• 1 more in Legan`])
+  })
+}
+
 const FIRST_RECEIPT = 9005
 
 async function person(t: TestContext, thread?: 'on') {

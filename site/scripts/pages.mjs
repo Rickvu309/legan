@@ -92,7 +92,7 @@ export function writeShared(dist, { fonts, immutable = [] }) {
   for (const { name, bytes } of fonts) writeFileSync(join(dist, 'fonts', name), bytes)
   copyFileSync(join(system, 'fonts/Inter-OFL.txt'), join(dist, 'fonts/Inter-OFL.txt'))
   writeFileSync(join(dist, 'favicon.svg'), favicon)
-  writeFileSync(join(dist, '_headers'), `${['/fonts/*', ...immutable].map(path => `${path}\n  Cache-Control: public, max-age=31536000, immutable`).join('\n')}
+  writeFileSync(join(dist, '_headers'), `${[...fonts.map(({ url }) => url), ...immutable].map(path => `${path}\n  Cache-Control: public, max-age=31536000, immutable`).join('\n')}
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

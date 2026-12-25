@@ -8,7 +8,8 @@ import { leganCommand } from '../../lib/agent/fixes.ts'
 import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog, setIn } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { accountView, connectRefusal, disconnectRefusal, noAccountView, type Help } from './accountStates.ts'
+import { accountView, connectRefusal, disconnectRefusal, noAccountView, type Help } from '../../lib/accounts/accountStates.ts'
+import { OwnSources } from './ownSources.tsx'
 import './computer.css'
 
 type Answered = { over: AgentAccount; now: AgentAccount }
@@ -122,13 +123,16 @@ export function ComputerAccounts({ computer }: DetailProps) {
   const accounts = useStore(s => s.agentAccounts)
   const own = accounts?.filter(a => a.machine === computer.id) ?? []
   return (
-    <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. The sign-in stays on this computer.">
-      {own.length > 0 && <AllOn accounts={accounts!} />}
-      <SettingsCard flush>
-        {own.length === 0
-          ? <NoAccount computer={computer} />
-          : AGENT_IDS.map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
-      </SettingsCard>
-    </DetailSection>
+    <>
+      <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. The sign-in stays on this computer.">
+        {own.length > 0 && <AllOn accounts={accounts!} />}
+        <SettingsCard flush>
+          {own.length === 0
+            ? <NoAccount computer={computer} />
+            : AGENT_IDS.map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
+        </SettingsCard>
+      </DetailSection>
+      <OwnSources computer={computer} />
+    </>
   )
 }

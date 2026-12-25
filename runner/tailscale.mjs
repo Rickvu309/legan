@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { BlockList, isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { quiet } from './agents.mjs'
+import { resolveCommand } from './launch.mjs'
 
 const STAND_IN = process.env.LEGAN_TAILSCALE || null
 const APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
@@ -28,7 +30,7 @@ export function tailnetOf(server, standIn = STAND_IN) {
   const allowed = address => onTailnet(address) || (local && loopback.check(plainAddress(address)))
   const held = local ? () => true : heldHere
   const command = standIn ? { command: standIn } : {}
-  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command) }
+  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), funnel: () => funnel(command), state: () => tailscaleState(command) }
 }
 
 const installed = () => (process.platform === 'darwin' && existsSync(APP) ? APP : 'tailscale')
@@ -47,6 +49,41 @@ export async function tailscaleAddress({ command = installed(), held = heldHere,
   if (status?.BackendState !== 'Running' || !Array.isArray(status.Self?.TailscaleIPs)) return null
   const own = status.Self.TailscaleIPs.map(plainAddress).filter(address => allowed(address) && held(address))
   return own.find(address => isIP(address) === 4) ?? own[0] ?? null
+}
+
+function read(command, args, patienceMs) {
+  return new Promise(ok => {
+    const resolved = resolveCommand(command)
+    if (!resolved) return ok({ failed: true, missing: true, stdout: '', stderr: '' })
+    const child = execFile(resolved.file, [...resolved.prefix, ...args], { timeout: patienceMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => ok({ failed: !!error, missing: error?.code === 'ENOENT', stdout: String(stdout), stderr: String(stderr) }))
+    child.stdin?.end()
+  })
+}
+
+const NOT_RUNNING = /failed to connect|not running|to be running|isn.t running|is stopped/i
+const STATES = { Running: 'running', Stopped: 'stopped', NoState: 'stopped', Starting: 'stopped', NeedsLogin: 'signed_out', NeedsMachineAuth: 'needs_approval' }
+const nothing = tailscale => ({ tailscale, keyExpiresAt: null, blocksIncoming: null, network: null })
+
+export async function tailscaleState({ command = installed(), patienceMs = ASK_MS } = {}) {
+  const { failed, missing, stdout, stderr } = await read(command, ['status', '--json', '--peers=false'], patienceMs)
+  if (missing) return nothing('missing')
+  if (failed) return nothing(NOT_RUNNING.test(stderr) ? 'stopped' : 'unreadable')
+  let status
+  try {
+    status = JSON.parse(stdout)
+  } catch {
+    return nothing('unreadable')
+  }
+  const tailscale = STATES[status?.BackendState] ?? 'unreadable'
+  const expires = Date.parse(status?.Self?.KeyExpiry ?? '')
+  const shields = tailscale === 'running' ? (await read(command, ['get', 'shields-up'], patienceMs)).stdout.trim() : ''
+  const network = status?.CurrentTailnet?.StableID
+  return {
+    tailscale,
+    keyExpiresAt: expires > 0 ? new Date(expires).toISOString() : null,
+    blocksIncoming: { true: true, false: false }[shields] ?? null,
+    network: typeof network === 'string' && network ? network : null,
+  }
 }
 
 const bare = network => plainAddress(network).replace(/^([\d.]+)\/32$|^([\da-f:]+)\/128$/, '$1$2')
@@ -85,10 +122,28 @@ export async function devices({ command = installed() } = {}) {
     id: String(device.ID),
     user: String(device.UserID),
     name: String(device.DNSName ?? '').split('.')[0] || String(device.HostName ?? ''),
+    dns: String(device.DNSName ?? '').replace(/\.$/, '').toLowerCase(),
     addresses: list(device.TailscaleIPs),
     tagged: list(device.Tags).length > 0,
     self: device === status.Self,
   }))
+}
+
+const portAt = place => Number(/:(\d+)(?:\/|$)/.exec(place)?.[1]) || (place.startsWith('http:') ? 80 : 443)
+
+export async function funnel({ command = installed() } = {}) {
+  const status = await ask(command, ['funnel', 'status', '--json'])
+  const ports = new Set()
+  const behind = new Set()
+  for (const { AllowFunnel = {}, Web = {}, TCP = {} } of [status ?? {}, ...Object.values(status?.Foreground ?? {})]) {
+    for (const place of Object.keys(AllowFunnel ?? {}).filter(key => AllowFunnel[key] === true)) {
+      const port = portAt(place)
+      ports.add(port)
+      const targets = [...Object.values(Web?.[place]?.Handlers ?? {}).map(handler => handler?.Proxy), TCP?.[port]?.TCPForward]
+      for (const target of targets) if (target) behind.add(portAt(String(target)))
+    }
+  }
+  return { ports, behind }
 }
 
 export const withPort = (address, port) => `${isIP(address) === 6 ? `[${address}]` : address}:${port}`

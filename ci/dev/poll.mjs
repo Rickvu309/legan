@@ -24,7 +24,7 @@ export function knobOf(knob) {
   return Number.isFinite(ms) && ms > 0 ? Math.min(KNOB_MAX_MS, Math.max(KNOB_MIN_MS, ms)) : null
 }
 
-export function pacer({ knob, since = Date.now(), clock = Date.now, pause = sleep, ...plan }) {
+export function pacer({ knob, clock = Date.now, since = clock(), pause = sleep, ...plan }) {
   const fixed = knobOf(knob)
   return () => pause(fixed ?? delayAfter(clock() - since, plan))
 }
@@ -78,9 +78,10 @@ function retryAt(value, now) {
   return within(Date.parse(text), now)
 }
 
-const LIMIT_WORDS = /API rate limit exceeded|secondary rate limit|rate limit(ed)? (exceeded|reached)|RATE_LIMITED/i
+const LIMIT_WORDS = /API rate limit (already )?exceeded|secondary rate limit|rate limit(ed)? (exceeded|reached)|RATE_LIMITED/i
+const LIMIT_TYPE = /"type"\s*:\s*"RATE_LIMIT(ED)?"/
 
-export function limitOf({ ok, stdout = '', stderr = '' }, now = Date.now()) {
+export function limitOf({ ok, stdout = '', stderr = '', reset }, now = Date.now()) {
   if (ok) return null
   const head = headOf(stdout) ?? ''
   const status = Number(head.match(/^HTTP\/[\d.]+ (\d{3})/)?.[1] ?? stderr.match(/\(HTTP (\d{3})\)/)?.[1] ?? 0)
@@ -88,7 +89,7 @@ export function limitOf({ ok, stdout = '', stderr = '' }, now = Date.now()) {
   const after = retryAt(headerOf(head, 'retry-after'), now)
   if (after) return { until: after }
   if (headerOf(head, 'x-ratelimit-remaining') === '0') return { until: within(Number(headerOf(head, 'x-ratelimit-reset')) * 1000, now) }
-  if (status === 429 || LIMIT_WORDS.test(stderr)) return { until: null }
+  if (status === 429 || LIMIT_WORDS.test(stderr) || LIMIT_TYPE.test(stdout)) return { until: within(reset, now) }
   return null
 }
 

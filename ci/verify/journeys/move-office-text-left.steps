@@ -1,0 +1,54 @@
+sign-in bea@verify-legan.test
+sign-in ann@verify-legan.test
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the beans
+click button Create issue
+find-no dialog New issue
+click button Count the beans
+url /issue/
+drawn
+copy-link
+move on
+move split
+address task
+go /issues
+url {site}/login?app=task
+mail-later
+sign-in-here ann@verify-legan.test
+address task
+url {task}/
+drawn
+open {link}
+url {task}{path}
+drawn
+fill textbox Leave a comment… = Ask the roaster on Monday
+unsent task has Ask the roaster on Monday
+note After the switch the page that shows text left at task. opens there, and its sign-in comes back there
+move next on
+session-expires
+open /app/unsent
+url {task}/app/unsent
+click link Log in
+find list Text left here
+see Ask the roaster on Monday
+url {task}/app/unsent
+unsent task has Ask the roaster on Monday
+shot text-left-at-the-old-address
+note Signed out everywhere, one sign-in at legan.app leads back to the same page, and another account in this browser sees none of it
+session-expires
+address site
+session-expires
+address task
+reload
+click link Log in
+url {site}/login?app=task
+mail-later bea@verify-legan.test
+sign-in-here bea@verify-legan.test
+address task
+url {task}/app/unsent
+see Nothing you typed at
+see-no Ask the roaster on Monday
+unsent task has Ask the roaster on Monday

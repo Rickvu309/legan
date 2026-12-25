@@ -1,5 +1,6 @@
 import type { SyncedValues, ValueRecord } from '../../../../shared/index.ts'
 import type { AccountId, Db, Queryable } from '../../platform/index.ts'
+import { ISSUES_COLLECTION, leganMayRead } from './work.ts'
 import type { Change, ChangesSince, Origin, Snapshot, WorkspaceRecord } from './index.ts'
 
 type RecordRow = { collection: string; id: string; data: Record<string, unknown> | null; rev: string }
@@ -28,9 +29,15 @@ export async function readSnapshot(db: Db, accountId: AccountId): Promise<Snapsh
       'select collection, id, data, rev from workspace_records where account_id = $1 and not deleted order by collection, id',
       [accountId],
     )
+    const numbers = await tx.query<{ key: string; last: string }>(
+      `select substring(id from '^(.+)-[0-9]+$') as key, max(substring(id from '-([0-9]+)$')::bigint) as last
+       from workspace_records where account_id = $1 and collection = $2 and id ~ '^.+-[0-9]{1,15}$' group by 1`,
+      [accountId, ISSUES_COLLECTION],
+    )
     return {
       seq: Number(latest.rows[0]?.seq ?? 0),
       records: rows.map(row => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false })),
+      numbers: Object.fromEntries(numbers.rows.map(row => [row.key, Number(row.last)])),
     }
   })
 }
@@ -95,6 +102,187 @@ export async function readList<C extends string>(q: Queryable, accountId: Accoun
     params,
   )
   return rows.map(row => toRecord<C>(row))
+}
+
+export async function readLastData(q: Queryable, accountId: AccountId, collection: string, ids: readonly string[]): Promise<ReadonlyMap<string, Record<string, unknown>>> {
+  if (!ids.length) return new Map()
+  const { rows } = await q.query<{ id: string; data: Record<string, unknown> }>(
+    `select asked.id, last.data from unnest($3::text[]) as asked(id)
+     cross join lateral (
+       select data from workspace_changes where account_id = $1 and collection = $2 and id = asked.id and data is not null order by seq desc limit 1
+     ) as last`,
+    [accountId, collection, ids],
+  )
+  return new Map(rows.map(({ id, data }) => [id, data]))
+}
+
+export const UNKNOWN_ORIGIN = 'unknown'
+
+async function hadPrivateIssue(q: Queryable, accountId: AccountId): Promise<boolean> {
+  const { rowCount } = await q.query("select 1 from workspace_changes where account_id = $1 and collection = 'issues' and coalesce(data ->> 'importedPrivate', 'false') <> 'false' limit 1", [accountId])
+  return !!rowCount
+}
+
+export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: readonly string[], { onlyKnown = false, onlyGone = false }: { onlyKnown?: boolean; onlyGone?: boolean } = {}): Promise<ReadonlySet<string>> {
+  const asked = [...new Set(ids)]
+  if (!asked.length) return new Set()
+  const { rows } = await q.query<{ id: string; deleted: boolean; importedPrivate: unknown; project: unknown }>(
+    `select id, deleted, data -> 'importedPrivate' as "importedPrivate", data -> 'project' as project
+     from workspace_records where account_id = $1 and collection = $2 and id = any($3::text[])`,
+    [accountId, ISSUES_COLLECTION, asked],
+  )
+  const known = new Map(rows.map(row => [row.id, row]))
+  const gone = asked.filter(id => known.get(id)?.deleted ?? true)
+  const last = await readLastData(q, accountId, ISSUES_COLLECTION, gone)
+  const isClosed = (id: string): boolean => {
+    const row = known.get(id)
+    const data = row && !row.deleted ? row : last.get(id)
+    return data ? !leganMayRead(data) : !!row || !onlyKnown
+  }
+  const mayBePrivate = !onlyKnown && asked.includes(UNKNOWN_ORIGIN) && (await hadPrivateIssue(q, accountId))
+  return new Set((onlyGone ? gone : asked).filter(id => (id === UNKNOWN_ORIGIN ? mayBePrivate : isClosed(id))))
+}
+
+type MadeAgain = { id: string; seq: number; at: Date; last: Record<string, unknown> | null }
+
+export async function readMadeAgain(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<MadeAgain[]> {
+  const { rows } = await q.query<{ id: string; seq: string; at: Date; last: Record<string, unknown> | null }>(
+    `select gone.id, next.seq, next.created_at as at, before.data as last from workspace_changes as gone
+     left join lateral (
+       select data from workspace_changes where account_id = $1 and collection = $2 and id = gone.id and seq < gone.seq and data is not null order by seq desc limit 1
+     ) as before on true
+     join lateral (
+       select data, seq, created_at from workspace_changes where account_id = $1 and collection = $2 and id = gone.id and seq > gone.seq and data is not null order by seq limit 1
+     ) as next on true
+     where gone.account_id = $1 and gone.collection = $2 and gone.id = any($3::text[]) and gone.data is null
+       and before.data - 'outside' is distinct from next.data - 'outside'`,
+    [accountId, ISSUES_COLLECTION, ids],
+  )
+  return rows.map(row => ({ ...row, seq: Number(row.seq) }))
+}
+
+const readGivenAgain = async (q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<MadeAgain[]> =>
+  (await readMadeAgain(q, accountId, ids)).filter(({ last }) => !last || !leganMayRead(last))
+
+export type Link = { id: string; issue: string }
+
+const isLinked = ({ issue, copiedFor }: { issue: unknown; copiedFor: unknown }, id: string): boolean => issue === id || (Array.isArray(copiedFor) && copiedFor.includes(id))
+
+export async function readOldLinks<L extends Link>(q: Queryable, accountId: AccountId, collection: string, links: readonly L[]): Promise<ReadonlySet<L>> {
+  const again = links.length ? await readGivenAgain(q, accountId, [...new Set(links.map(({ issue }) => issue))]) : []
+  const asked = links.filter(({ issue }) => again.some(({ id }) => id === issue))
+  if (!asked.length) return new Set()
+  const { rows } = await q.query<{ id: string; seq: string; issue: unknown; copiedFor: unknown }>(
+    `select id, seq, data -> 'issue' as issue, data -> 'copiedFor' as "copiedFor" from workspace_changes
+     where account_id = $1 and collection = $2 and id = any($3::text[]) and data is not null order by seq`,
+    [accountId, collection, [...new Set(asked.map(({ id }) => id))]],
+  )
+  const history = Map.groupBy(rows, ({ id }) => id)
+  return new Set(asked.filter(link => {
+    const changes = history.get(link.id) ?? []
+    return again.some(({ id, seq }) => {
+      if (id !== link.issue) return false
+      const then = changes.findLastIndex(change => Number(change.seq) < seq)
+      return then >= 0 && changes.slice(then).every(change => isLinked(change, id))
+    })
+  }))
+}
+
+export async function readPast(q: Queryable, accountId: AccountId, collection: string, id: string, fields: readonly string[], upTo: number | null = null): Promise<Readonly<Record<string, unknown>>[]> {
+  const { rows } = await q.query<{ data: Record<string, unknown> }>(
+    `select (select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($4::text[])) as data
+     from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null and ($5::bigint is null or rev <= $5) order by seq`,
+    [accountId, collection, id, fields, upTo],
+  )
+  return rows.map(({ data }) => data)
+}
+
+export async function readKnown(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
+  if (!ids.length) return []
+  const { rows } = await q.query<{ id: string }>(
+    `select distinct id from workspace_records where account_id = $1 and collection in ($2, 'documents') and id = any($3::text[])`,
+    [accountId, ISSUES_COLLECTION, ids],
+  )
+  return [...rows.map(({ id }) => id), ...ids.filter(id => id === UNKNOWN_ORIGIN).slice(0, 1)]
+}
+
+async function readHolders(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<Link[]> {
+  if (!documentIds.length) return []
+  const { rows } = await q.query<{ id: string; issue: string }>(
+    `select issue.last ->> 'document' as id, issue.id as issue from (
+       select r.id, case when r.deleted then (select c.data from workspace_changes c where c.account_id = $1 and c.collection = $2 and c.id = r.id and c.data is not null order by c.seq desc limit 1) else r.data end as last
+       from workspace_records r where r.account_id = $1 and r.collection = $2
+     ) as issue where issue.last ->> 'document' = any($3::text[])`,
+    [accountId, ISSUES_COLLECTION, documentIds],
+  )
+  return rows
+}
+
+async function readBehind(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<Map<string, string[]>> {
+  const { rows } = await q.query<{ id: string; deleted: boolean; issue: unknown; project: unknown; copiedFor: unknown }>(
+    `select id, deleted, data -> 'issue' as issue, data -> 'project' as project, data -> 'copiedFor' as "copiedFor"
+     from workspace_records where account_id = $1 and collection = 'documents' and id = any($2::text[])`,
+    [accountId, ids],
+  )
+  const last = await readLastData(q, accountId, 'documents', rows.filter(row => row.deleted).map(row => row.id))
+  const documents = rows.map(row => ({ id: row.id, ...(last.get(row.id) ?? row) }) as { id: string; issue?: unknown; project?: unknown; copiedFor?: unknown })
+  const held = Map.groupBy(await readHolders(q, accountId, documents.filter(({ issue, project }) => !issue && !project).map(({ id }) => id)), ({ id }) => id)
+  return new Map(documents.map(({ id, issue, copiedFor }) => [id, [issue, ...(Array.isArray(copiedFor) ? copiedFor : []), ...(held.get(id) ?? []).map(holder => holder.issue)].filter((one): one is string => typeof one === 'string' && one !== '')]))
+}
+
+async function readAllBehind(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<{ behind: Map<string, string[]>; links: Link[]; old: ReadonlySet<Link> }> {
+  const behind = new Map<string, string[]>()
+  const seen = new Set<string>()
+  for (let next = [...new Set(ids)]; next.length; next = [...new Set([...behind.values()].flat())].filter(id => !seen.has(id))) {
+    for (const id of next) seen.add(id)
+    for (const [id, about] of await readBehind(q, accountId, next)) behind.set(id, about)
+  }
+  const links = [...behind].flatMap(([id, about]) => about.filter(one => !behind.has(one)).map(issue => ({ id, issue })))
+  return { behind, links, old: await readOldLinks(q, accountId, 'documents', links) }
+}
+
+export async function readOrigins(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
+  if (!ids.length) return []
+  const { behind, old } = await readAllBehind(q, accountId, ids)
+  return [...new Set([...ids, ...[...behind.values()].flat(), ...(old.size ? [UNKNOWN_ORIGIN] : [])])]
+}
+
+export async function readClosedDocuments(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<ReadonlyMap<string, string[]>> {
+  const { behind, links, old } = await readAllBehind(q, accountId, ids)
+  const closed = await readClosedIssues(q, accountId, links.map(({ issue }) => issue))
+  const shut = new Map([...Map.groupBy(links.filter(link => closed.has(link.issue) || old.has(link)), ({ id }) => id)].map(([id, about]) => [id, about.map(({ issue }) => issue)]))
+  for (let grew = true; grew;) {
+    grew = false
+    for (const [id, about] of behind) {
+      if (shut.has(id) || !about.some(one => shut.has(one))) continue
+      shut.set(id, about.filter(one => shut.has(one)))
+      grew = true
+    }
+  }
+  return new Map(ids.flatMap(id => (shut.has(id) ? [[id, shut.get(id) ?? []]] : [])))
+}
+
+export type Ref = { id: string; at: Date }
+
+export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: AccountId, refs: readonly R[]): Promise<(R & { gone: boolean; again: boolean })[]> {
+  const ids = [...new Set(refs.map(({ id }) => id))]
+  if (!ids.length) return []
+  const mayBePrivate = ids.includes(UNKNOWN_ORIGIN) && (await hadPrivateIssue(q, accountId))
+  const [issues, gone, documents, again] = [
+    await readClosedIssues(q, accountId, ids, { onlyKnown: true }),
+    await readClosedIssues(q, accountId, ids, { onlyKnown: true, onlyGone: true }),
+    await readClosedDocuments(q, accountId, ids),
+    await readGivenAgain(q, accountId, ids),
+  ]
+  return refs.flatMap(ref => {
+    const isOld = again.some(({ id, at }) => id === ref.id && ref.at < at)
+    return isOld || (ref.id === UNKNOWN_ORIGIN && mayBePrivate) || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || gone.has(ref.id), again: isOld }] : []
+  })
+}
+
+export async function readIds(q: Queryable, accountId: AccountId, collection: string): Promise<string[]> {
+  const { rows } = await q.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2', [accountId, collection])
+  return rows.map(row => row.id)
 }
 
 export type ValueRow<K extends keyof SyncedValues> = { id: K; data: ValueRecord<K> | null; rev: number }

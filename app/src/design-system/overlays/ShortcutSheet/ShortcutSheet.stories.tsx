@@ -98,3 +98,54 @@ export const PanelMode: Story = {
     await expect(opener).toHaveFocus()
   },
 }
+
+function OpensLater({ onClose, fresh, ...args }: ShortcutSheetProps & { fresh: boolean }) {
+  const [open, setOpen] = useState(false)
+  const close = () => { setOpen(false); onClose?.() }
+  return (
+    <>
+      <Button onClick={() => setTimeout(() => setOpen(true), 0)}>Open later</Button>
+      {(open || !fresh) && <ShortcutSheet {...args} open={open} onClose={close} />}
+    </>
+  )
+}
+
+const typeOnFocus = (text: string) => new Promise<void>(resolve => {
+  document.addEventListener('focusin', function hear({ target }) {
+    if (!(target instanceof HTMLInputElement)) return
+    document.removeEventListener('focusin', hear)
+    queueMicrotask(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(target, text)
+      target.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }))
+      resolve()
+    })
+  })
+})
+
+export const TypedAtOnce: Story = {
+  name: 'What is typed as soon as the search has focus stays',
+  args: { inline: false },
+  render: args => <OpensLater {...args} fresh={false} />,
+  play: async ({ canvasElement }) => {
+    const opener = within(canvasElement).getByRole('button', { name: 'Open later' })
+    const typed = typeOnFocus('inbox')
+    await userEvent.click(opener)
+    await typed
+    await new Promise(resolve => setTimeout(resolve, 50))
+    let panel = within(screen.getByRole('dialog', { name: 'Keyboard shortcuts' }))
+    await expect(panel.getByRole('searchbox', { name: 'Search shortcuts' })).toHaveValue('inbox')
+    await expect(panel.getAllByRole('listitem')).toHaveLength(1)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument())
+    await userEvent.click(opener)
+    panel = within(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' }))
+    await expect(panel.getByRole('searchbox', { name: 'Search shortcuts' })).toHaveValue('')
+    await expect(panel.getByText('Bold')).toBeInTheDocument()
+  },
+}
+
+export const TypedAtOnceWhenAdded: Story = {
+  ...TypedAtOnce,
+  name: 'What is typed at once stays in a sheet that is added as it opens',
+  render: args => <OpensLater {...args} fresh />,
+}

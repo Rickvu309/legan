@@ -34,12 +34,14 @@ export function safeName(name: string): string {
   return stem + ext
 }
 
+export const INPUT_FOLDER = 'inputs/'
+
 export function inputPath(name: string, taken: Set<string>): string {
   const clean = safeName(name)
   const dot = clean.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, '']
   for (let n = 1; ; n++) {
-    const path = `inputs/${n === 1 ? clean : `${stem} (${n})${ext}`}`
+    const path = `${INPUT_FOLDER}${n === 1 ? clean : `${stem} (${n})${ext}`}`
     if (!taken.has(path)) {
       taken.add(path)
       return path

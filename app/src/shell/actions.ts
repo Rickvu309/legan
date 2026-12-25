@@ -5,6 +5,8 @@ import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
 import type { AgentId, Label } from '../../../shared/index.ts'
 
+type Typed = NonNullable<NonNullable<AppState['agentPanel']>['typed']>
+
 type AgentContext = NonNullable<AppState['workDraft']>
 
 type Popover = ReturnType<typeof usePopover>
@@ -41,7 +43,7 @@ type Finding = {
 
 type PopoverMenu = (popover: Popover) => ReactNode
 
-type NewIssueOptions = Partial<Pick<Issue, 'team' | 'status' | 'priority' | 'assignee' | 'labels' | 'project' | 'parent' | 'title' | 'description' | 'outside'>> & {
+type NewIssueOptions = Partial<Pick<Issue, 'team' | 'status' | 'priority' | 'assignee' | 'labels' | 'project' | 'parent' | 'title' | 'description' | 'outside' | 'importedPrivate'>> & {
   due?: string | null
   mode?: 'issue' | 'chat' | 'action'
 }
@@ -122,10 +124,13 @@ type Actions = {
   stopWork: ((sessionId: string) => unknown) | null
   markSeen: ((sessionId: string) => void) | null
   canStartWork: (() => boolean) | null
+  issuesMoved: ((ids: ReadonlyMap<string, string | null>) => void) | null
   canUseTools: (() => boolean) | null
   canMakeDeckFrom: ((doc: Doc, state: AppState) => boolean) | null
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
   askLegan: ((prompt?: string, context?: AgentContext) => unknown) | null
+  Conversation: ComponentType<{ typed: Typed | null; onOff: () => void }> | null
+  readConversation: (() => Promise<boolean | null>) | null
   addComputer: (() => void) | null
   editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
@@ -163,10 +168,13 @@ export const actions: Actions = {
   stopWork: null,
   markSeen: null,
   canStartWork: null,
+  issuesMoved: null,
   canUseTools: null,
   canMakeDeckFrom: null,
   makeDeckFrom: null,
   askLegan: null,
+  Conversation: null,
+  readConversation: null,
   addComputer: null,
   editLabel: null,
   Computers: null,

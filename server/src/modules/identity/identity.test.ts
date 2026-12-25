@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Hono } from 'hono'
-import { HttpError, type Env, type Module } from '../../platform/index.ts'
+import { HttpError, type Env, type MailMessage, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN, testApp, type TestPlatform } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from './index.ts'
 
@@ -64,6 +64,19 @@ function assertCleared(response: Response) {
 
 async function errorCode(response: Response) {
   return ((await response.json()) as { error: { code: string } }).error.code
+}
+
+function holdMail(platform: TestPlatform & { mail: { send(message: MailMessage): Promise<void> } }) {
+  const send = platform.mail.send
+  const reached = Promise.withResolvers<void>()
+  const answer = Promise.withResolvers<void>()
+  platform.mail.send = async message => {
+    platform.mail.send = send
+    await send(message)
+    reached.resolve()
+    await answer.promise
+  }
+  return { reached: reached.promise, answer: () => answer.resolve(), fail: () => answer.reject(new Error('no answer in 10000 ms')) }
 }
 
 const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0')
@@ -273,19 +286,151 @@ test('one client address gets at most 10 emails a minute and 50 an hour', async 
   assert.ok(!JSON.stringify(platform.logs).includes('203.0.113.7'))
 })
 
-test('a failed send answers 503, leaves no live code, and does not count against the limit', async t => {
+test('a failed send answers 503, opens no code, counts for the limits, and leaves the code before it working', async t => {
   const { app, platform } = await setup(t)
-  const send = platform.mail.send
-  platform.mail.send = async () => {
-    throw new Error('provider down')
-  }
-  const failed = await start(app, 'down@example.com')
+  const ip = { 'x-legan-client-ip': '203.0.113.9' }
+  assert.equal((await start(app, 'down@example.com', ip)).status, 204)
+  const before = lastMail(platform, 'down@example.com')
+  platform.clock.advance(MINUTE)
+  const held = holdMail(platform)
+  const starting = start(app, 'down@example.com', ip)
+  await held.reached
+  held.fail()
+  const failed = await starting
   assert.equal(failed.status, 503)
   assert.equal(await errorCode(failed), 'mail_failed')
-  const rows = await platform.db.query(`select count(*)::int as n from identity_sign_ins`)
-  assert.equal(rows.rows[0]?.['n'], 0)
-  platform.mail.send = send
-  assert.equal((await start(app, 'down@example.com')).status, 204)
+  const unsent = lastMail(platform, 'down@example.com')
+  assert.notEqual(unsent.token, before.token)
+  assert.equal(await errorCode(await post(app, '/api/auth/link', { token: unsent.token })), 'auth_code_invalid')
+  assert.equal(await errorCode(await post(app, '/api/auth/verify', { token: unsent.token })), 'auth_code_invalid')
+
+  const soon = await start(app, 'down@example.com', ip)
+  assert.equal(soon.status, 429)
+  assert.equal(soon.headers.get('retry-after'), '60')
+  for (let i = 0; i < 9; i++) assert.equal((await start(app, `down${i}@example.com`, ip)).status, 204)
+  assert.equal((await start(app, 'down9@example.com', ip)).status, 429)
+
+  assert.equal((await post(app, '/api/auth/verify', { email: 'down@example.com', code: before.code })).status, 200)
+  platform.clock.advance(MINUTE)
+  assert.equal((await start(app, 'down@example.com', ip)).status, 204)
+})
+
+test('until its email is sent, a new code is not checked: wrong codes spend the tries of the code before it, and the new one gets all five', async t => {
+  const { app, platform } = await setup(t)
+  const to = 'held@example.com'
+  await start(app, to)
+  const before = lastMail(platform, to)
+  platform.clock.advance(MINUTE)
+  const held = holdMail(platform)
+  const starting = start(app, to)
+  await held.reached
+  const next = lastMail(platform, to)
+  const neither = Array.from({ length: 3 }, (_, i) => String(i).padStart(6, '0')).find(code => code !== before.code && code !== next.code) ?? ''
+  assert.equal(await errorCode(await post(app, '/api/auth/link', { token: next.token })), 'auth_code_invalid')
+  assert.equal(await errorCode(await post(app, '/api/auth/verify', { token: next.token })), 'auth_code_invalid')
+  const guess = async () => errorCode(await post(app, '/api/auth/verify', { email: to, code: neither }))
+  for (let i = 0; i < 4; i++) assert.equal(await guess(), 'auth_code_invalid')
+  assert.equal(await guess(), 'auth_too_many_tries')
+  held.answer()
+  assert.equal((await starting).status, 204)
+
+  assert.equal(await errorCode(await post(app, '/api/auth/verify', { token: before.token })), 'auth_code_invalid')
+  for (let i = 0; i < 4; i++) assert.equal(await guess(), 'auth_code_invalid')
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: next.code })).status, 200)
+})
+
+test('the code before still signs in while the next email is being sent', async t => {
+  const { app, platform } = await setup(t)
+  const to = 'waiting@example.com'
+  await start(app, to)
+  const before = lastMail(platform, to)
+  platform.clock.advance(MINUTE)
+  const held = holdMail(platform)
+  const starting = start(app, to)
+  await held.reached
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: before.code })).status, 200)
+  held.answer()
+  assert.equal((await starting).status, 204)
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: lastMail(platform, to).code })).status, 200)
+})
+
+test('an email whose answer comes after a newer one was sent opens nothing, and the newer one keeps working', async t => {
+  const { app, platform } = await setup(t)
+  const to = 'order@example.com'
+  const held = holdMail(platform)
+  const slow = start(app, to)
+  await held.reached
+  const older = lastMail(platform, to)
+  platform.clock.advance(MINUTE)
+  assert.equal((await start(app, to)).status, 204)
+  const newer = lastMail(platform, to)
+  held.answer()
+  assert.equal((await slow).status, 204)
+  assert.equal(await errorCode(await post(app, '/api/auth/verify', { token: older.token })), 'auth_code_invalid')
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: newer.code })).status, 200)
+})
+
+test('an email whose answer comes after a newer one failed still opens its code', async t => {
+  const { app, platform } = await setup(t)
+  const to = 'slow@example.com'
+  const slow = holdMail(platform)
+  const starting = start(app, to)
+  await slow.reached
+  const older = lastMail(platform, to)
+  platform.clock.advance(MINUTE)
+  const failing = holdMail(platform)
+  const newer = start(app, to)
+  await failing.reached
+  failing.fail()
+  assert.equal((await newer).status, 503)
+  slow.answer()
+  assert.equal((await starting).status, 204)
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: older.code })).status, 200)
+})
+
+test('a clean-up that fails is logged, and the email is sent and its code works', async t => {
+  const { app, platform } = await setup(t)
+  const to = 'tidy@example.com'
+  await platform.db.query(`create function refuse_delete() returns trigger language plpgsql as $$ begin raise exception 'no delete'; end $$`)
+  await platform.db.query(`create trigger refuse_delete before delete on identity_sign_ins for each statement execute function refuse_delete()`)
+  assert.equal((await start(app, to)).status, 204)
+  assert.ok(platform.logs.some(line => line['event'] === 'identity.clean_up_failed'))
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: lastMail(platform, to).code })).status, 200)
+})
+
+test('two starts for one address at the same moment send one email, and its code works', async t => {
+  const { app, platform } = await setup(t)
+  const to = 'both@example.com'
+  const answers = await Promise.all([start(app, to), start(app, to)])
+  assert.deepEqual(answers.map(res => res.status).toSorted(), [204, 429])
+  assert.equal(platform.mail.sent.length, 1)
+  assert.equal((await post(app, '/api/auth/verify', { email: to, code: lastMail(platform, to).code })).status, 200)
+})
+
+test('a refused start writes nothing, and the next one that is sent cleans up', async t => {
+  const { app, platform } = await setup(t)
+  const { accountId } = await testSignIn(app, platform, 'old@example.com')
+  await platform.db.query(`update identity_sign_ins set created_at = created_at - interval '2 days'`)
+  await platform.db.query(`update identity_sessions set expires_at = created_at`)
+  await platform.db.query(
+    `insert into identity_handovers (token_hash, account_id, source_hash, target, challenge, created_at, expires_at)
+     select '\\x01', account_id, token_hash, 'task', '\\x02', created_at, created_at from identity_sessions where account_id = $1`,
+    [accountId],
+  )
+  const tables = ['identity_sign_ins', 'identity_sessions', 'identity_handovers']
+  const stored = async () => Promise.all(tables.map(async table => (await platform.db.query(`select xmin::text, * from ${table} order by created_at`)).rows))
+  const ip = { 'x-legan-client-ip': '203.0.113.10' }
+  const now = platform.clock.now()
+  await platform.db.query(
+    `insert into identity_sign_ins (id, email, code_hash, token_hash, created_at, expires_at) values ('signin_recent', 'again@example.com', '\\x01', '\\x02', $1, $2)`,
+    [now, new Date(now.getTime() + MINUTE)],
+  )
+  const before = await stored()
+  assert.deepEqual(before.map(rows => rows.length), [2, 1, 1])
+  assert.equal((await start(app, 'again@example.com', ip)).status, 429)
+  assert.deepEqual(await stored(), before)
+  assert.equal((await start(app, 'fresh@example.com', ip)).status, 204)
+  assert.deepEqual((await stored()).map(rows => rows.length), [2, 0, 0])
 })
 
 test('sign-out ends the session at once and clears the cookie', async t => {

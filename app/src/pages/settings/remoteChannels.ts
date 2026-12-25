@@ -41,7 +41,11 @@ export const telegramSteps = (bot: RemoteBot | null): [Step, Step, Step] => [
   { label: '3. Start the chat', description: TELEGRAM_STEPS[2], done: Boolean(bot?.linked) },
 ]
 
-export const TELEGRAM_RULE = 'Reply to a Legan message to add to that task. Any other message adds to your newest task while Legan works on it or waits for your answer, and otherwise starts a new task. Begin with /new to always start a new task.'
+const TELEGRAM_RULE = 'Reply to a Legan message to add to that task. Any other message adds to your newest task while Legan works on it or waits for your answer, and otherwise starts a new task. Begin with /new to always start a new task.'
+
+const CONVERSATION_RULE = 'Ask a question or send a request. Reply to a Legan message about an issue to add to it. Begin with /new to always start a new issue.'
+
+export const telegramRule = (conversation: boolean | undefined): string => (conversation ? CONVERSATION_RULE : TELEGRAM_RULE)
 
 export const HELD_REASON = {
   unknown_sender: 'Sender is not on your allowed list',

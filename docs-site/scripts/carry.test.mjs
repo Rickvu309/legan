@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import worker from '../worker/index.js'
-import { KEEP_MS, PAGES, carry } from './carry.mjs'
+import { KEEP_MS, carry, hashedFiles } from './carry.mjs'
 
 const NOW = Date.parse('2026-12-22T06:00:00Z')
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' }
@@ -41,24 +41,39 @@ const release = tag => ({
   [`/assets/search-${tag}3333333.js`]: 'export {}',
   [`/fonts/Inter-${tag}2222222.woff2`]: 'font',
   '/404.html': '<!doctype html><title>Page not found</title>',
+  '/_headers': `/*\n  x-release: ${tag}\n`,
   '/version.json': JSON.stringify({ commit: tag.repeat(40) }),
 })
 
-test('the docs carry reads the docs pages', () => {
-  assert.ok(PAGES.includes('/'))
-  assert.ok(PAGES.every(page => page === '/' || (page.startsWith('/') && !page.endsWith('/'))))
-})
+const DOCS = 'https://docs.legan.app'
+const newStore = () => mkdtempSync(join(tmpdir(), 'legan-docs-store-'))
+const missing = async () => new Response('', { status: 404 })
+
+function counting(fetch, answers = {}) {
+  const asked = []
+  return { asked, fetch: (input, init) => {
+    const { pathname } = new URL(input)
+    asked.push(pathname)
+    return answers[pathname]?.() ?? fetch(input, init)
+  } }
+}
 
 test('a deploy keeps the hashed files the live release still uses', async t => {
   const old = folder(release('a'))
   const next = folder(release('b'))
-  t.after(() => [old, next].forEach(dir => rmSync(dir, { recursive: true, force: true })))
-  const result = await carry({ from: 'https://docs.legan.app', dist: next, now: NOW, fetch: live(old) })
+  const store = newStore()
+  await carry({ from: DOCS, dist: old, store, now: NOW, fetch: missing })
+  t.after(() => [old, next, store].forEach(dir => rmSync(dir, { recursive: true, force: true })))
+  const site = counting(live(old))
+  const result = await carry({ from: DOCS, dist: next, store, now: NOW, fetch: site.fetch })
+  assert.deepEqual(site.asked, ['/version.json'], 'every file comes from this computer')
   for (const path of ['/assets/docs-a0000000.css', '/assets/docs-a1111111.js', '/assets/search-a3333333.js', '/fonts/Inter-a2222222.woff2']) {
     assert.ok(existsSync(join(next, path)), path)
     assert.ok(result.record[path], path)
   }
   assert.equal(result.files, 4)
+  assert.equal(readFileSync(join(next, '_headers'), 'utf8'), '/*\n  x-release: b\n')
+  assert.ok(!Object.keys(result.record).includes('/_headers'))
   const version = JSON.parse(readFileSync(join(next, 'version.json'), 'utf8'))
   assert.equal(version.commit, 'b'.repeat(40))
   assert.deepEqual(version.history, [{ commit: 'a'.repeat(40), replaced: new Date(NOW).toISOString() }])
@@ -80,9 +95,11 @@ test('a deploy keeps the previous search index for a day, then lets it go', asyn
   const dists = ['a', 'b', 'c'].map(tag => folder({ ...release(tag), ...search(tag) }))
   t.after(() => dists.forEach(dir => rmSync(dir, { recursive: true, force: true })))
   const [a, b, c] = dists
-  await carry({ from: 'https://docs.legan.app', dist: a, now: NOW, fetch: async () => new Response('', { status: 404 }) })
+  const store = newStore()
+  t.after(() => rmSync(store, { recursive: true, force: true }))
+  await carry({ from: DOCS, store, dist: a, now: NOW, fetch: missing })
 
-  const kept = await carry({ from: 'https://docs.legan.app', dist: b, now: NOW + 60 * 60 * 1000, fetch: live(a) })
+  const kept = await carry({ from: DOCS, store, dist: b, now: NOW + 60 * 60 * 1000, fetch: live(a) })
   for (const path of searchFiles('a')) {
     assert.equal(readFileSync(join(b, path), 'utf8'), search('a')[path], path)
     assert.equal(kept.record[path], new Date(NOW).toISOString(), path)
@@ -92,10 +109,47 @@ test('a deploy keeps the previous search index for a day, then lets it go', asyn
   assert.equal(readFileSync(join(b, '/pagefind/pagefind.js'), 'utf8'), search('b')['/pagefind/pagefind.js'])
   assert.equal(kept.files, 4 + searchFiles('a').length)
 
-  const later = await carry({ from: 'https://docs.legan.app', dist: c, now: NOW + KEEP_MS + 1000, fetch: live(b) })
+  const later = await carry({ from: DOCS, store, dist: c, now: NOW + KEEP_MS + 1000, fetch: live(b) })
   for (const path of searchFiles('a')) {
     assert.ok(!existsSync(join(c, path)), path)
     assert.equal(later.record[path], undefined, path)
   }
   for (const path of searchFiles('b')) assert.equal(readFileSync(join(c, path), 'utf8'), search('b')[path], path)
+})
+
+test('a computer without a copy fetches each file once and says so', async t => {
+  const [old, next] = ['a', 'b'].map(tag => folder({ ...release(tag), ...search(tag) }))
+  const stores = [newStore(), newStore()]
+  t.after(() => [old, next, ...stores].forEach(dir => rmSync(dir, { recursive: true, force: true })))
+  await carry({ from: DOCS, dist: old, store: stores[0], now: NOW, fetch: missing })
+  const site = counting(live(old))
+  const said = []
+  const own = hashedFiles(next)
+  const { asked } = await carry({ from: DOCS, dist: next, store: stores[1], now: NOW, fetch: site.fetch, say: line => said.push(line) })
+  assert.deepEqual([...site.asked].sort(), ['/version.json', ...hashedFiles(old).filter(path => !own.includes(path))].sort())
+  assert.equal(asked, site.asked.length)
+  assert.match(said[0], /8 fetched from https:\/\/docs\.legan\.app because this computer had no copy/)
+})
+
+test('an answer 429 or 5xx, or none, stops the carry at that request, so the upload after it never runs', async t => {
+  const old = folder(release('a'))
+  const store = newStore()
+  t.after(() => [old, store].forEach(dir => rmSync(dir, { recursive: true, force: true })))
+  await carry({ from: DOCS, dist: old, store, now: NOW, fetch: missing })
+  const file = '/assets/docs-a0000000.css'
+  for (const [answers, why, asked, from = newStore()] of [
+    [{ '/version.json': () => new Response('error code: 1027', { status: 429 }) }, /\/version\.json answered 429, Cloudflare's Error 1027: the daily limit is used up$/, 1],
+    [{ [file]: () => new Response('', { status: 503 }) }, /answered 503$/, 2],
+    [{ [file]: () => { throw new TypeError('fetch failed') } }, /did not answer \(fetch failed\)$/, 2],
+    [{ '/version.json': missing }, /\/version\.json answered 404, although a release from this computer is live$/, 1, store],
+    [{ '/version.json': () => Response.json({ commit: 'a'.repeat(40) }) }, /\/version\.json names no files, although a release from this computer is live$/, 1, store],
+    [{ '/version.json': () => Response.json(null) }, /\/version\.json names no files, although a release from this computer is live$/, 1, store],
+  ]) {
+    const next = folder(release('b'))
+    const site = counting(live(old), answers)
+    await assert.rejects(carry({ from: DOCS, dist: next, store: from, now: NOW, fetch: site.fetch }), error => why.test(error.message) && error.asked === asked)
+    assert.equal(site.asked.length, asked)
+    assert.equal(JSON.parse(readFileSync(join(next, 'version.json'), 'utf8')).files, undefined)
+    rmSync(next, { recursive: true, force: true })
+  }
 })

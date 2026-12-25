@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { newId, type AccountId, type ChannelsConfig, type InboundId, type Platform, type Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
+import { isInChat, lookAtQuiet } from './late.ts'
 import type { Claim, OutboundColumns } from './channel.ts'
 import { base32Token } from './crypto.ts'
 import type { ChannelsHandle } from './index.ts'
@@ -11,6 +12,7 @@ import { TELL_TOPIC, type Tell } from './tell.ts'
 export const CLAIM_LEASE_MS: number = 60_000
 export const MAX_CLAIM_ATTEMPTS: number = 5
 export const ALBUM_QUIET_MS: number = 2_000
+export const ANSWERED_WITHIN_MS: number = 24 * 60 * 60_000
 export const ALBUM_AFTER_RESTART_MS: number = 20_000
 const HOUR_MS = 60 * 60_000
 
@@ -76,6 +78,9 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
              select i.id from channels_inbound i
              where i.status = 'accepted' and i.joined_to is null and i.attempts < $7 and (i.claimed_until is null or i.claimed_until <= $6)
                and (i.attempts > 0 or i.account_id not in (${FULL_ACCOUNTS}))
+               and not (i.kind = 'text' and i.received_at > $8 and exists (
+                 select 1 from channels_inbound w
+                 where w.account_id = i.account_id and w.channel = i.channel and w.payload->>'chatId' = i.payload->>'chatId' and w.waits_for is not null and w.wordless and w.received_at > $11))
                and (i.album is null or ((i.received_at >= $9 or $6 >= $10) and not exists (
                  select 1 from channels_inbound o
                  where o.account_id = i.account_id and o.album = i.album
@@ -85,6 +90,7 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
           [
             ...fullFor('work', now), token, new Date(now.getTime() + CLAIM_LEASE_MS), now, MAX_CLAIM_ATTEMPTS,
             new Date(now.getTime() - ALBUM_QUIET_MS), startedAt, new Date(startedAt.getTime() + ALBUM_AFTER_RESTART_MS),
+            new Date(now.getTime() - ANSWERED_WITHIN_MS),
           ],
         )
         const row = rows[0]
@@ -113,15 +119,16 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
            where id = $1 and status = 'accepted' and claim_token = $2`,
           [claim.id, claim.claimToken, workItemId, clock.now()],
         )
-        if (!rowCount) return false
+        if (!rowCount && !(await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is not null', [claim.id])).rowCount) return false
         const joined = await tx.query<{ id: string }>(
           `update channels_inbound set status = case when status = 'accepted' then 'processed' else status end, work_item_id = case when status = 'accepted' then $2 else work_item_id end,
              processed_at = case when status = 'accepted' then $3 else processed_at end
            where joined_to = $1 returning id`,
           [claim.id, workItemId, clock.now()],
         )
+        if (isInChat(claim.payload)) await lookAtQuiet(platform, tx, claim.accountId)
         if (workItemId) await conversation.place(tx, claim.accountId, [claim.id, ...joined.rows.map(row => row.id)], workItemId)
-        return true
+        return rowCount + joined.rows.length > 0
       })
       if (finished) return true
       const done = await db.query('select 1 from channels_inbound where id = $1 and status = $2 and work_item_id is not distinct from $3', [claim.id, 'processed', workItemId])
@@ -131,14 +138,15 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
     async tellStuck(): Promise<void> {
       const now = clock.now()
       await db.tx(async tx => {
-        const failed = await tx.query<Stuck>(
+        const failed = await tx.query<Stuck & { payload: unknown }>(
           `update channels_inbound set status = 'failed', processed_at = $1, claim_token = null, claimed_until = null
            where status = 'accepted' and joined_to is null and attempts >= $2 and (claimed_until is null or claimed_until <= $1)
-           returning id, account_id`,
+           returning id, account_id, payload`,
           [now, MAX_CLAIM_ATTEMPTS],
         )
         if (failed.rowCount) await tx.query("update channels_inbound set status = 'failed', processed_at = $2 where joined_to = any($1) and status = 'accepted'", [failed.rows.map(r => r.id), now])
         await tell(tx, failed.rows, 'failed')
+        for (const accountId of new Set(failed.rows.flatMap(row => (isInChat(row.payload) ? [row.account_id] : [])))) await lookAtQuiet(platform, tx, accountId)
         const waiting = await tx.query<Stuck>(
           `update channels_inbound set limit_told_at = $4 where id in (
              select distinct on (i.account_id, i.channel) i.id from channels_inbound i

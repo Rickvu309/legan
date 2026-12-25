@@ -28,8 +28,8 @@ export async function stackUp({ port, build = true, claude = null, model = null,
     if (existsSync(statePath(run))) {
       const state = readState(run)
       if (state.ready) {
-        proof(run, `# Legan verify run ${run}\n\n- Commit ${state.commit}${state.ref ? ' (a --ref stack)' : ''}, up at ${state.startedAt}, agent ${state.agent}${state.model ? ` capped at --model ${state.model}` : ''}, site ${state.site}${state.task ? ` and ${state.task}` : ''}`)
-        return { run, site: state.site, task: state.task ?? null, commit: state.commit, agent: state.agent, model: state.model ?? null, evidence: state.evidence, seconds: Math.round((Date.now() - started) / 1000) }
+        proof(run, `# Legan verify run ${run}\n\n- Commit ${state.commit}${state.ref ? ' (a --ref stack)' : ''}, up at ${state.startedAt}, agent ${state.agent}${state.model ? ` capped at --model ${state.model}` : ''}, site ${state.site}${Object.values(state.apps ?? {}).map(address => ` and ${address}`).join('')}`)
+        return { run, site: state.site, apps: state.apps ?? null, commit: state.commit, agent: state.agent, model: state.model ?? null, evidence: state.evidence, seconds: Math.round((Date.now() - started) / 1000) }
       }
       if (state.failed) throw new Error(`stack up failed: ${state.failed}\nlog: ${join(work, 'stack.log')}\nthen run: node ci/verify.mjs stack down ${run}`)
     }

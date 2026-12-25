@@ -1,5 +1,6 @@
-import type { AgentAccount, AgentRun, AgentSession, Block, Computer, RunState, SessionActivity, WorkAttempt, WorkCheck, WorkEvidence, WorkOrder, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AgentSession, Block, Computer, Hub, RunState, SessionActivity, WorkAttempt, WorkCheck, WorkEvidence, WorkOrder, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
+import { standIn as targets } from '../target/standIn.ts'
 
 export const ORDER = 'wor-1'
 const PROJECT = 'invoices'
@@ -78,9 +79,9 @@ function told({ n, run: id, state, startedAt, endedAt, target }: WorkAttempt, { 
   }
 }
 
-export type Scene = { stage: WorkOrderStage; attempts?: WorkAttempt[]; reviews?: WorkReview[]; steps?: Record<string, Steps>; order?: Partial<WorkOrder>; computers?: Partial<Computer>; accounts?: Partial<AgentAccount> }
+export type Scene = { stage: WorkOrderStage; attempts?: WorkAttempt[]; reviews?: WorkReview[]; steps?: Record<string, Steps>; order?: Partial<WorkOrder>; computers?: Partial<Computer>; accounts?: Partial<AgentAccount>; hubs?: Hub[] }
 
-export function show({ stage, attempts = [], reviews = [], steps = {}, order = {}, computers = {}, accounts = {} }: Scene): void {
+export function show({ stage, attempts = [], reviews = [], steps = {}, order = {}, computers = {}, accounts = {}, hubs = [] }: Scene): void {
   const stories = attempts.map(one => told(one, steps[one.run]))
   const last = attempts.at(-1)
   const made: WorkOrder = {
@@ -93,6 +94,20 @@ export function show({ stage, attempts = [], reviews = [], steps = {}, order = {
   }
   update(s => ({
     workOrders: [made], workAttempts: attempts, workReviews: reviews, workDeliveries: [], agentRuns: stories.map(one => one.run), agentSessions: [...s.agentSessions.filter(one => one.id !== SESSION), ...(attempts.length ? [session] : [])],
-    computers: [{ ...computer('studio', 'Studio Mac', 'macOS 16.2'), ...computers }, computer('desk', 'Workstation', 'Ubuntu 24.04')], agentAccounts: [account('a-studio', 'studio'), { ...account('a-desk', 'desk'), ...accounts }],
+    computers: [{ ...computer('studio', 'Studio Mac', 'macOS 16.2'), ...computers }, computer('desk', 'Workstation', 'Ubuntu 24.04')], agentAccounts: [account('a-studio', 'studio'), { ...account('a-desk', 'desk'), ...accounts }], hubs,
   }))
 }
+
+const answersNow = targets.answer
+
+export function slowAnswers(): () => void {
+  let arrive = () => {}
+  const wait = new Promise<void>(resolve => { arrive = resolve })
+  targets.answer = async repository => {
+    await wait
+    return answersNow(repository)
+  }
+  return arrive
+}
+
+export const answersAtOnce = (): void => { targets.answer = answersNow }

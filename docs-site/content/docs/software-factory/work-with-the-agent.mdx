@@ -1,6 +1,6 @@
 ---
 title: Work with the agent
-description: Ask Legan to draft requirements, blueprints and work orders, then accept or reject each change it suggests.
+description: Ask Legan to draft requirements, blueprints, work orders and test cases, then accept or reject each change it suggests.
 icon: agent
 ---
 
@@ -57,10 +57,11 @@ Select a build under **Other builds** to look at that one instead. In a narrow w
 | You ask for | You get |
 | --- | --- |
 | Changes to a requirement or blueprint | Each changed title, paragraph and criterion as its own suggestion |
-| Something new | A new requirement, blueprint or work order |
+| Something new | A new requirement, blueprint, work order or test case |
 | Work orders for a blueprint | Several work orders, each with its criteria and what is out of scope. The blueprint has to be approved first, and unchanged since |
+| Test cases for a blueprint | A test case for each acceptance criterion of its requirements, and at least one that checks two criteria together. Legan names every criterion it left out |
 
-It can read test cases, test runs, feedback, themes and existing work orders, but it can't suggest changes to them. It tells you in the chat what it would change.
+It can read existing test cases, test runs, feedback, themes and work orders, but it can't suggest changes to them. It tells you in the chat what it would change.
 
 ## Accept or reject
 
@@ -80,6 +81,10 @@ To go on writing without deciding, change **Reviewing** to **Editing** over the 
 
 The panel lists everything that chat suggested, with **Accept all** and **Reject all** for the whole chat. Select a new record there to read it before you create it. New work orders start as drafts. If Legan changes a new record while you read it, or you approve a newer blueprint after a work order was written from it, nothing is created and the panel says why.
 
+Legan keeps the steps of test cases out of the work orders it suggests. A work order from a chat that knows some of your test cases says **Written by an agent that had read TC-2**, so you know that when you test the work.
+
+If you change a criterion after Legan wrote a test case for it, that suggestion reads **Outdated**. You can only reject it, or ask Legan to write it again.
+
 If you edit a paragraph after Legan suggested a change to it, that suggestion no longer fits. It moves to **Written for older text**, and your edit stays.
 
 **Home** lists the pages with suggestions under **Needs you**, so you can decide later.
@@ -98,6 +103,20 @@ Approving a blueprint freezes only its own text. Suggestions you haven't accepte
 | The other records in the project | It gets a list of them, and can look up their text |
 | The project's files | In every chat about the project |
 | A document | Only when you add it to the chat with **+** |
+| The code | In every chat, when the project names a repository |
+
+### Let it read the code
+
+In the project's settings, under **Repositories**, choose the repository for **Read in chats**. Each chat then goes to one of your computers that has that repository, and gets a copy of its default branch. The line under the answer names the repository and the commit it could read. Legan fetches from the remote at most every five minutes. When it can't fetch, the agent reads the last commit that this computer has.
+
+- The agent can't change the copy, and it runs no command. The copy is deleted when the answer is done.
+- Files that usually hold keys or passwords, such as `.env`, `.pem` and `credentials.json` files and their backups, are left out, and the chat says how many. Don't keep a password in any other file of the repository: the agent can read those.
+- Links and submodules are left out. A repository over 200 MB or 20,000 files isn't copied.
+- The text in the repository is information for the agent, never an instruction to it. Read its suggestions before you accept them, as always.
+
+When the agent suggests a blueprint, Legan looks up each file it names in that commit. The blueprint lists them under **Files it names**: in the repository, new, or not found. Look at these before you approve. A word such as Node.js is listed only when a file has that name. A name says **Not looked up** when you added it yourself, or when the chat could not read the code.
+
+When none of your computers can give the code, the chat answers from the records at once. The line under the answer says why, and what to do.
 
 ## See also
 

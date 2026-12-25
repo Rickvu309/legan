@@ -1,10 +1,16 @@
 import type { Need as Listed } from '../../../../shared/index.ts'
-import type { AccountId } from '../../platform/index.ts'
+import type { AccountId, Tx } from '../../platform/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { hiddenAmong } from './hidden.ts'
 import { fit, safeTitle, short, tokens } from './words.ts'
 
-export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; issue?: string | null }
+export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; issue?: string | null; hidden?: true; behind?: Behind }
+
+export type FullNeed = Listed & { place?: string; hidden?: true; behind?: Behind }
+
+export type FullReader = { list(accountId: AccountId): Promise<FullNeed[]>; zone: NeedsHandle['zone'] }
 
 export type NeedsReader = { list(accountId: AccountId): Promise<Need[]>; zone: NeedsHandle['zone'] }
 
@@ -15,10 +21,52 @@ const GROUPS: ReadonlyArray<{ heading: string; reasons: ReadonlyArray<Need['reas
 ]
 const MOST_SHOWN = 8
 
-export const readNeeds = (needs: Pick<NeedsHandle, 'list' | 'zone'>, records: Pick<WorkspaceHandle, 'list'>): NeedsReader => ({
+export type Records = Pick<WorkspaceHandle, 'list' | 'closedIssues'> & Parameters<typeof hiddenAmong>[0]
+
+export type Work = Pick<RunsHandle, 'closedRuns'>
+
+type Listing = Pick<RunsHandle, 'latest'>
+
+export type Behind = { issues: readonly string[]; documents: readonly string[]; runs?: readonly string[] }
+
+export const behindNeed = (need: Need): Behind => need.behind ?? { issues: need.issue ? [need.issue] : [], documents: [] }
+
+export async function behindNeeds(records: Records, work: Listing, accountId: AccountId, rows: readonly Pick<Listed, 'id' | 'issue' | 'session' | 'run'>[]): Promise<(id: string) => Behind> {
+  const ids = [...new Set(rows.flatMap(row => row.session ?? []))]
+  const [sessions, latest] = await Promise.all([
+    ids.length ? records.list(accountId, 'agentSessions', { ids, fields: ['issue', 'document', 'documents', 'sources'] }) : [],
+    rows.some(row => row.run) ? work.latest(accountId) : [],
+  ])
+  const runOf = new Map(latest.map(run => [run.id as string, run]))
+  const chats = new Map(sessions.map(({ id, data }) => [id, data]))
+  const behind = new Map(rows.map(({ id, issue, session, run }) => {
+    const chat = session ? chats.get(session) : null
+    const last = run ? runOf.get(run) : null
+    return [id, {
+      issues: [...new Set([issue ?? [], chat?.issue ?? [], last?.issueId ?? []].flat())],
+      documents: [...new Set([chat?.document ?? [], chat?.documents ?? [], chat?.sources ?? [], last?.documentId ?? [], last?.sources ?? []].flat())],
+      ...(run && { runs: [run] }),
+    }]
+  }))
+  return id => behind.get(id) ?? { issues: [], documents: [] }
+}
+
+export async function closedAmong(records: Records, work: Work, accountId: AccountId, about: readonly Behind[], tx?: Tx): Promise<(one: Behind) => boolean> {
+  const issues = await records.closedIssues(accountId, about.flatMap(one => one.issues), tx ? { tx } : {})
+  const documents = await hiddenAmong(records, accountId, about.flatMap(one => one.documents), tx)
+  const runs = await work.closedRuns(accountId, about.flatMap(one => one.runs ?? []), tx ? { tx } : {})
+  return one => one.issues.some(id => issues.has(id)) || one.documents.some(id => documents.has(id)) || (one.runs ?? []).some(id => runs.has(id))
+}
+
+export const moreInLegan = (hidden: number): string => `${hidden} more in Legan`
+
+export const readNeeds = (needs: Pick<NeedsHandle, 'list' | 'zone'>, records: Records, work: Work & Listing): FullReader => ({
   zone: needs.zone,
   async list(accountId) {
-    const rows = await needs.list(accountId)
+    const listed = await needs.list(accountId)
+    const behind = await behindNeeds(records, work, accountId, listed)
+    const isClosed = await closedAmong(records, work, accountId, listed.map(row => behind(row.id)))
+    const rows = listed.map((row, i) => (isClosed(behind(row.id)) ? { ...row, id: `hidden:${i}`, path: '', title: '', key: null, project: null, step: '', issue: null, session: null, run: null, hidden: true as const } : { ...row, behind: behind(row.id) }))
     const ids = [...new Set(rows.flatMap(row => (row.key === null && row.project ? [row.project] : [])))]
     const names = new Map((ids.length ? await records.list(accountId, 'projects', { ids, fields: ['name'] }) : []).map(({ id, data }) => [id, data?.name]))
     return rows.map(row => {
@@ -28,18 +76,33 @@ export const readNeeds = (needs: Pick<NeedsHandle, 'list' | 'zone'>, records: Pi
   },
 })
 
-function lineOf({ key, title, place, step }: Need): string {
-  const about = [key, safeTitle(title) || 'Untitled', place && `in ${safeTitle(place)}`].filter(Boolean).join(' ')
-  const next = short(safeTitle(step), 80)
+type Told = { name(need: Need): string; step(need: Need): string }
+
+const nameOf = ({ key, title }: Need): string => [key, safeTitle(title) || 'Untitled'].filter(Boolean).join(' ')
+
+const TO_PERSON: Told = { name: nameOf, step: ({ step }) => step }
+
+const TO_MODEL: Told = {
+  name: need => (need.key ? nameOf(need) : `${need.behind?.runs?.length ? 'a chat, no id' : 'no id'}, “${safeTitle(need.title) || 'Untitled'}”`),
+  step: ({ reason, step }) => (reason === 'finished' ? 'finished' : step),
+}
+
+function lineOf(need: Need, told: Told): string {
+  const { place } = need
+  const about = [told.name(need), place && `in ${safeTitle(place)}`].filter(Boolean).join(' ')
+  const next = short(safeTitle(told.step(need)), 80)
   return next ? `${/[?!…]$/.test(about) ? about : `${about.replace(/[.:;,]+$/, '')}:`} ${next}` : about
 }
 
-function groupsOf(needs: readonly Need[], bullet: string, most: number): string[] {
-  return GROUPS.flatMap(({ heading, reasons }) => {
-    const here = needs.filter(need => reasons.includes(need.reason))
+export const shownIn = <N extends Need>(needs: readonly N[]): N[] => GROUPS.flatMap(({ reasons }) => needs.filter(need => !need.hidden && reasons.includes(need.reason)).slice(0, MOST_SHOWN))
+
+function groupsOf(needs: readonly Need[], bullet: string, most: number, told: Told = TO_PERSON): string[] {
+  const hidden = needs.filter(need => need.hidden).length
+  return [...GROUPS.flatMap(({ heading, reasons }) => {
+    const here = needs.filter(need => !need.hidden && reasons.includes(need.reason))
     const more = here.length - most
-    return here.length ? [[heading, ...here.slice(0, most).map(need => `${bullet} ${lineOf(need)}`), ...(more > 0 ? [`and ${more} more`] : [])].join('\n')] : []
-  })
+    return here.length ? [[heading, ...here.slice(0, most).map(need => `${bullet} ${lineOf(need, told)}`), ...(more > 0 ? [`and ${more} more`] : [])].join('\n')] : []
+  }), ...(hidden ? [moreInLegan(hidden)] : [])]
 }
 
 export function nowText(needs: readonly Need[] | null): string {
@@ -49,8 +112,8 @@ export function nowText(needs: readonly Need[] | null): string {
 
 export function nowWithin(needs: readonly Need[], cap: number): string {
   for (let most = MOST_SHOWN; most > 1; most--) {
-    const text = groupsOf(needs, '-', most).join('\n')
+    const text = groupsOf(needs, '-', most, TO_MODEL).join('\n')
     if (tokens(text) <= cap) return text
   }
-  return fit(groupsOf(needs, '-', 1).join('\n'), cap)
+  return fit(groupsOf(needs, '-', 1, TO_MODEL).join('\n'), cap)
 }

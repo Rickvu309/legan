@@ -1,6 +1,8 @@
-import type { AgentSession, BotEntry, BotState, Issue, Need, NeedReason, SessionActivity } from '../../../../../shared/index.ts'
+import type { AgentSession, BotDay, BotEntry, BotFact, BotNotices, BotState, Issue, Need, NeedReason, SessionActivity } from '../../../../../shared/index.ts'
 import { createSession } from '../../../lib/agent/agentSession.ts'
+import { guess } from '../controls.ts'
 import type { Source } from '../conversation.ts'
+import { localDay } from '../words.ts'
 import type { WorkState } from '../work.ts'
 
 export const NOW = new Date(2026, 4, 21, 10, 32)
@@ -110,13 +112,48 @@ export function sessionOf({ id, title, state }: Made): AgentSession {
 
 export const issueOf = ({ id, title, state }: Made): Issue => ({ id, team: 'evt', title, status: state === 'Finished' ? 'done' : 'in-progress', priority: 'none', assignee: null, creator: null, labels: [], project: null })
 
+export const notices = (more: Partial<BotNotices> = {}): BotNotices => ({
+  kinds: { needs_you: 'at_once', finished: 'at_once', failed: 'at_once', due: 'morning' },
+  quiet: { from: '21:00', to: '07:00' }, dailyLimit: 6, note: null, noteTakesOver: false, pause: null, destination: 'telegram', connected: { email: true, telegram: true }, carries: { email: false, telegram: true },
+  zone: { own: null, workspace: 'Europe/London', used: 'Europe/London' }, ...more,
+})
+
+export const facts = (): BotFact[] => [
+  'The studio closes at 8 PM on Fridays.',
+  'Mira books the caterer.',
+  'We never order more than 60 chairs, because the garden house can’t hold more and the studio charges for each one that is brought back unused.',
+].map((text, i) => ({ id: `fact-${i}`, text, savedAt: on(16 + i, 10, 0).toISOString() }))
+
 export function scripted({ entries = [...talk(48), ...day()], work = needs(), state = { account: 'story', on: true, until: null, answering: null }, size = 40 }: { entries?: BotEntry[]; work?: Need[]; state?: BotState; size?: number } = {}): Source {
-  const newest = [...entries].reverse()
+  let newest = [...entries].reverse()
+  const place = (from: number, to: number) => ({ entries: newest.slice(Math.max(0, from), to), before: to < newest.length ? String(to) : null, after: from > 0 ? String(from) : null })
+  const onDay = (day: string) => newest.filter(one => localDay(one.at) === day)
   return {
     page: before => {
       const from = before ? Number(before) : 0
       const to = from + size
       return Promise.resolve({ entries: newest.slice(from, to), before: to < newest.length ? String(to) : null })
+    },
+    around: id => {
+      const at = newest.findIndex(one => one.id === id)
+      return at < 0 ? Promise.reject(Object.assign(new Error('This message is deleted.'), { status: 404 })) : Promise.resolve(place(at - Math.floor(size / 2), at + Math.ceil(size / 2)))
+    },
+    newer: after => Promise.resolve(place(Number(after) - size, Number(after))),
+    search: (words, before) => {
+      const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      const from = Number(before ?? 0)
+      const found = newest.filter(({ text }) => text && plain(text).includes(plain(words)))
+      const hits = found.slice(from, from + size).map(({ id, at, kind, subkind, author, origin, channel, itemId, text }) => ({ id, at, kind, subkind, author, origin, channel, itemId, text: text ?? '' }))
+      return Promise.resolve({ hits, before: from + size < found.length ? String(from + size) : null })
+    },
+    day: (day, zone) => {
+      const messages = onDay(day).length
+      return Promise.resolve({ day, zone, messages, said: `This deletes ${messages} messages (my replies included) from ${day}.`, seen: String(messages) } satisfies BotDay)
+    },
+    removeDay: ({ day }) => {
+      const gone = new Set(onDay(day))
+      newest = newest.filter(one => !gone.has(one))
+      return Promise.resolve()
     },
     state: () => Promise.resolve(state),
     needs: () => Promise.resolve(work),
@@ -124,8 +161,12 @@ export function scripted({ entries = [...talk(48), ...day()], work = needs(), st
     write: () => () => {},
     send: () => Promise.resolve({ stored: true }),
     stop: () => Promise.resolve(),
-    remove: () => Promise.resolve(),
+    remove: id => Promise.resolve([id]),
     removeAll: () => Promise.resolve(),
-    remembered: () => Promise.resolve(0),
+    facts: () => Promise.resolve([]),
+    forgetFact: () => Promise.resolve(),
+    notices: () => Promise.resolve(notices()),
+    changeNotices: wanted => Promise.resolve(guess(wanted, notices())),
+    less: () => Promise.resolve(),
   }
 }

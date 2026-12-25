@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
@@ -19,6 +20,7 @@ import { createOutbox } from '../outbox.ts'
 
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
+export { inThisOrder } from './holding.ts'
 export { assertLinearWork } from './work.ts'
 export { countAccount, eraseAccount, keptTables, ownsAddress, type EraseOptions } from '../erase.ts'
 
@@ -217,7 +219,9 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; hub?: Partial<Config['hub']> }
+const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
+
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -243,7 +247,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     s.made.set(database, 1)
   } else if (s.made.has(database)) s.made.set(database, (s.made.get(database) ?? 0) + 1)
 
-  const apps = Object.fromEntries(Object.entries({ task: options.taskOrigin, factory: options.factoryOrigin }).filter((one): one is [string, string] => one[1] !== undefined))
+  const apps = Object.fromEntries(Object.entries({ task: options.taskOrigin, factory: options.factoryOrigin, office: options.officeOrigin }).filter((one): one is [string, string] => one[1] !== undefined))
   const builders = new Set<string>()
   const windowsTries = new Set<string>()
   const config: Config = {
@@ -254,6 +258,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
     apps,
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
+    ...options.addresses,
     factoryBuilders: builders,
     windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
@@ -268,12 +273,14 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       taskEmailDomain: 'in.legan.app',
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',
+      telegramButtons: false,
       worker: false,
       perHour: { work: 20, chat: 60 },
       ...options.channels,
     },
     router: options.router ?? true,
-    bot: { thread: 'off', accounts: new Set(), ...options.bot },
+    bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
+    ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
     s3: null,
@@ -284,7 +291,14 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   const logs: Array<Record<string, unknown>> = []
   const log = createLog({ level: 'debug', now: clock.now, write: line => void logs.push(JSON.parse(line) as Record<string, unknown>) })
   const db = createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS })
-  const outbox = createOutbox({ db, clock, log })
+  const real = createOutbox({ db, clock, log })
+  const outbox: typeof real = {
+    ...real,
+    add(tx, topic, key, payload) {
+      assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
+      return real.add(tx, topic, key, payload)
+    },
+  }
   const shutdown = new AbortController()
   let closed = false
   return {

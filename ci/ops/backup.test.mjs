@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import days from '../../site/src/copy-days.json' with { type: 'json' }
@@ -11,6 +11,7 @@ import { CONTENT_MARK, DUMP, world } from './data/fixtures/world.mjs'
 const DAY = 86_400_000
 const ago = days => stamp(new Date(Date.now() - days * DAY))
 const PG_BACKUP = join(import.meta.dirname, '../../.railway/pg-backup.sh')
+const seconds = (days = 0) => String(Math.floor((Date.now() + days * DAY) / 1000))
 const copies = w => readdirSync(w.out).sort()
 
 function dumpHere(w, days, suffix = '') {
@@ -40,7 +41,8 @@ test('backup db copies the dump, compares the hash and keeps it owner-only', asy
   assert.deepEqual(w.calls()[1], ['volume', 'files', '--volume', 'postgres-volume', 'download', `/legan-backups/${DUMP}`, join(w.out, `${DUMP}.partial`)])
   assert.equal(w.calls()[0].slice(0, 4).join(' '), 'ssh --service postgres --')
   const script = Buffer.from(/^echo (\S+) /.exec(w.calls()[0][4])[1], 'base64').toString()
-  assert.ok(script.startsWith(`KEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${KEEP_DAYS.legan}\nset -eu\n`))
+  assert.ok(Math.abs(Number(/^CLOCK=(\d+)\n/.exec(script)[1]) - Date.now() / 1000) < 60)
+  assert.ok(script.replace(/^.*\n/, '').startsWith(`KEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${KEEP_DAYS.legan}\nLAST_COPY_DAYS=${days.databaseCopyDays - 2}\nset -eu\n`))
   assert.doesNotMatch(w.text(), new RegExp(CONTENT_MARK))
 })
 
@@ -230,6 +232,227 @@ test('backup check names every copy older than the promise, also beside fresh on
   assert.deepEqual(copies(w), before)
 })
 
+test('the newest good copy of each kind stays until day 28 while new ones fail, one run before the promise ends', async t => {
+  const w = world()
+  t.after(w.cleanup)
+  w.put('ssh-backup.txt', 'pg_dump: error\n')
+  w.put('ssh-rows.txt', 'psql: error\n')
+  const made = Date.UTC(2026, 0, 1, 19, 30, 30)
+  t.mock.timers.enable({ apis: ['Date'], now: made })
+  dumpHere(w, 1)
+  filesHere(w, 1)
+  const dump = dumpHere(w, 0)
+  const files = filesHere(w, 0)
+  dumpHere(w, -0.5, '.mismatch')
+  filesHere(w, -0.5, { manifest: false })
+  const at = async (day, what) => {
+    t.mock.timers.setTime(made + day * DAY - 20_000)
+    await run([what], w.io)
+    return copies(w)
+  }
+  for (const what of ['db', 'files']) assert.deepEqual(await at(28, what), [dump, files, `${files}.manifest.json`].sort(), what)
+  assert.deepEqual(await at(29, 'db'), [])
+})
+
+test('two clocks more than a day apart stop every deletion here, and no files copy gets a wrong time in its name', async t => {
+  for (const [what, line] of [['db', 'ssh-backup.txt'], ['files', 'ssh-rows.txt']]) for (const apart of [-30, 30]) {
+    const w = world()
+    t.after(w.cleanup)
+    const answer = readFileSync(join(w.dir, 'railway', line), 'utf8')
+    const old = [dumpHere(w, 40), filesHere(w, 40)]
+    w.put(line, `volume clock ${seconds(apart)}\n${what === 'db' ? '' : answer}`)
+    assert.equal(await run([what], w.io), 1)
+    assert.deepEqual(copies(w), [...old, `${old[1]}.manifest.json`].sort())
+    assert.match(w.text(), /failed +delete +nothing was deleted: the clock of this computer says 20\S+Z, the server’s 20\S+Z/)
+    w.put(line, `volume clock ${seconds(-0.9)} oldest none\n${answer}`)
+    assert.equal(await run([what], w.io), 0, w.text())
+    assert.equal(old.some(name => copies(w).includes(name)), false)
+  }
+})
+
+test('a copy dated in the future is never the newest and never deleted, everything else goes by age, and run and check fail', async t => {
+  for (const what of ['db', 'files']) {
+    const w = world()
+    t.after(w.cleanup)
+    w.put('ssh-backup.txt', `volume clock ${seconds()} oldest none\npg_dump: error\n`)
+    w.put('ssh-rows.txt', `volume clock ${seconds()}\npsql: error\n`)
+    dumpHere(w, 40)
+    filesHere(w, 40)
+    const last = [dumpHere(w, 26), filesHere(w, 26)]
+    const ahead = [dumpHere(w, -2), filesHere(w, -2)]
+    const erased = JSON.stringify({ version: 1, accounts: { acct_1: { startedAt: new Date(0).toISOString(), erasedAt: new Date(0).toISOString() } } })
+    writeFileSync(join(w.out, 'erased.json'), erased)
+    assert.equal(await run([what], w.io), 1)
+    assert.deepEqual(copies(w), ['erased.json', ...last, ...ahead, `${last[1]}.manifest.json`, `${ahead[1]}.manifest.json`].sort())
+    for (const name of ahead) assert.match(w.text(), new RegExp(`failed +date +${name} is dated in the future`))
+    assert.equal(readFileSync(join(w.out, 'erased.json'), 'utf8'), erased, 'nobody knows whether that copy is from before the erasure')
+  }
+
+  const w = world()
+  t.after(w.cleanup)
+  dumpHere(w, 1)
+  filesHere(w, 1)
+  const ahead = dumpHere(w, -2)
+  for (const what of ['db', 'files']) {
+    assert.equal(await run([what], w.io), 3, 'the copy is good, so the timer must not repeat the run')
+    assert.match(w.lines.at(-1), /\. 1 copy has a wrong date$/)
+  }
+  w.lines.length = 0
+  assert.equal(await run(['check'], w.io), 1)
+  assert.match(w.text(), /ok +db +legan-/)
+  assert.match(w.text(), new RegExp(`failed +date +${ahead} is dated in the future`))
+  assert.match(w.lines.at(-1), /, 1 with a wrong date$/)
+})
+
+for (const what of ['db', 'files']) test(`backup ${what} still deletes by age when the railway program is missing`, async t => {
+  const w = world()
+  t.after(w.cleanup)
+  rmSync(join(w.dir, 'bin/railway'))
+  w.env.PATH = join(w.dir, 'bin')
+  dumpHere(w, 40)
+  filesHere(w, 40)
+  const kept = [dumpHere(w, 1), filesHere(w, 1)]
+  assert.equal(await run([what], w.io), 2)
+  assert.match(w.lines.at(-1), /The railway CLI is not on PATH/)
+  assert.deepEqual(copies(w), [...kept, `${kept[1]}.manifest.json`].sort())
+})
+
+test('a copy dated on no real day is named, never deleted, and never hides the last good one', async t => {
+  const w = world()
+  t.after(w.cleanup)
+  w.put('ssh-backup.txt', `volume clock ${seconds()} oldest legan-20200199T000000Z.dump\npg_dump: error\n`)
+  const [older, last] = [dumpHere(w, 27), dumpHere(w, 26)]
+  const wrong = ['legan-20200199T000000Z.dump', 'legan-20209901T000000Z.dump']
+  for (const name of wrong) writeFileSync(join(w.out, name), 'dump')
+  assert.equal(await run(['db'], w.io), 1)
+  assert.deepEqual(copies(w), [...wrong, last].sort())
+  assert.ok(!copies(w).includes(older))
+  for (const what of ['db', 'check']) {
+    w.lines.length = 0
+    assert.equal(await run([what], w.io), 1)
+    for (const name of wrong) assert.match(w.text(), new RegExp(`failed +date +${name} is dated in the future or on no real day, so nobody knows its age`))
+  }
+})
+
+test('backup check counts accounts listed longer than the promise, names none, and fails', async t => {
+  const w = world()
+  t.after(w.cleanup)
+  dumpHere(w, 1)
+  filesHere(w, 1)
+  const at = days => new Date(Date.now() - days * DAY).toISOString()
+  const list = accounts => writeFileSync(join(w.out, 'erased.json'), JSON.stringify({ version: 1, accounts }))
+  list({ acct_1: { startedAt: at(31), erasedAt: at(29.9) }, acct_2: { rehearsedAt: at(29.9) }, acct_3: { startedAt: at(29.9) } })
+  assert.equal(await run(['check'], w.io), 0, w.text())
+  list({ acct_1: { startedAt: at(33), erasedAt: at(30.1) }, acct_2: { rehearsedAt: at(31.1) }, acct_3: { startedAt: at(32.1) }, acct_4: { rehearsedAt: at(1) } })
+  w.lines.length = 0
+  assert.equal(await run(['check'], w.io), 1)
+  assert.match(w.text(), /failed +erased +3 of the accounts in the list of erased accounts have been there longer than the 30 days we promise, the longest for 32 days/)
+  assert.match(w.lines.at(-1), /, 3 erased accounts listed longer than we promise$/)
+  assert.doesNotMatch(w.text(), /acct_/)
+  list({ acct_1: { startedAt: at(2), erasedAt: 'soon' }, acct_2: {}, acct_3: { rehearsedAt: at(1) } })
+  w.lines.length = 0
+  assert.equal(await run(['check'], w.io), 1)
+  assert.match(w.text(), /failed +erased +2 of the accounts in the list of erased accounts have no readable time/)
+  assert.match(w.lines.at(-1), /, 2 erased accounts listed without a readable time$/)
+  assert.doesNotMatch(w.text(), /acct_/)
+})
+
+test('a damaged list of erased accounts stops the run before anything is asked, copied or deleted, and stays as it is', async t => {
+  for (const damaged of ['{"version":1,"acc', '{"version":1,"accounts":null}', '{"version":1,"accounts":[]}', '{"version":1,"accounts":{"acct_1":null}}', 'null', '']) for (const what of ['db', 'files']) {
+    const w = world()
+    t.after(w.cleanup)
+    const old = dumpHere(w, 40)
+    writeFileSync(join(w.out, 'erased.json'), damaged)
+    assert.equal(await run([what], w.io), 2)
+    assert.match(w.lines.at(-1), /erased\.json, is damaged or of an unknown version\. Nothing was copied or deleted/)
+    assert.deepEqual(copies(w), ['erased.json', old])
+    assert.equal(readFileSync(join(w.out, 'erased.json'), 'utf8'), damaged)
+    assert.throws(() => w.calls(), 'the server was not asked')
+  }
+})
+
+function volumeOf(t, names, pgDump = 'exit 0') {
+  const w = world()
+  t.after(w.cleanup)
+  const [folder, bin] = [join(w.dir, 'pg/legan-backups'), join(w.dir, 'pg-bin')]
+  mkdirSync(folder, { recursive: true })
+  mkdirSync(bin)
+  for (const name of names) writeFileSync(join(folder, name), name)
+  writeFileSync(join(bin, 'pg_dump'), `#!/bin/sh\nfor a; do case "$a" in --file=*) echo half > "\${a#--file=}";; esac; done\n${pgDump}\n`, { mode: 0o755 })
+  return {
+    there: () => readdirSync(folder).sort(),
+    go: limits => spawnSync('sh', [PG_BACKUP], { env: { PATH: `${bin}:/usr/bin:/bin`, RAILWAY_VOLUME_MOUNT_PATH: join(w.dir, 'pg'), ...limits }, encoding: 'utf8' }),
+  }
+}
+const LIMITS = { KEEP: '7', KEEP_DAYS: '25', LAST_COPY_DAYS: '28', CLOCK: seconds() }
+const dumpOf = days => `legan-${ago(days)}.dump`
+
+test('the volume spares its newest good dump until day 28 while new ones fail', t => {
+  const [older, newest, aside] = [dumpOf(27), dumpOf(26), `${dumpOf(25.5)}.partial`]
+  const spared = volumeOf(t, [older, newest, aside], 'exit 1')
+  assert.equal(spared.go(LIMITS).status, 1)
+  assert.deepEqual(spared.there(), [newest])
+  const over = volumeOf(t, [dumpOf(28.1)], 'exit 1')
+  assert.equal(over.go(LIMITS).status, 1)
+  assert.deepEqual(over.there(), [])
+})
+
+test('the oldest dump the volume names can be one that was cut off or set aside', t => {
+  for (const suffix of ['.partial', '.mismatch']) {
+    const oldest = `${dumpOf(20)}${suffix}`
+    const said = volumeOf(t, [oldest, dumpOf(10)], 'exit 1').go(LIMITS)
+    assert.match(said.stdout, new RegExp(`^volume clock \\d+ oldest ${oldest}$`, 'm'))
+  }
+})
+
+test('a dump dated in the future is never the newest on the volume and never deleted, and the run here fails', async t => {
+  const [oldest, late, last, ahead] = [dumpOf(40), dumpOf(27), dumpOf(26), dumpOf(-2)]
+  const failing = volumeOf(t, [oldest, late, last, ahead], 'exit 1')
+  const said = failing.go(LIMITS)
+  assert.equal(said.status, 1)
+  assert.deepEqual(failing.there(), [last, ahead])
+  assert.match(said.stdout, new RegExp(`^volume ahead ${ahead}\\nvolume clock \\d+ oldest ${last}$`, 'm'))
+  const working = volumeOf(t, [last, ahead])
+  assert.equal(working.go({ ...LIMITS, KEEP: '1' }).status, 0)
+  assert.equal(working.there().length, 2)
+  assert.ok(working.there().includes(ahead) && !working.there().includes(last), 'the new dump takes the one place')
+
+  const w = world()
+  t.after(w.cleanup)
+  w.put('ssh-backup.txt', `volume ahead ${ahead}\n${readFileSync(join(w.dir, 'railway/ssh-backup.txt'), 'utf8')}`)
+  assert.equal(await run(['db'], w.io), 3)
+  assert.match(w.text(), new RegExp(`failed +date +${ahead} on the volume is dated in the future`))
+})
+
+test('the volume script dumps and deletes nothing when its clock and the caller’s are more than a day apart', t => {
+  const names = [dumpOf(40), dumpOf(1)].sort()
+  for (const apart of [-2, 2]) {
+    const volume = volumeOf(t, names)
+    const said = volume.go({ ...LIMITS, CLOCK: seconds(apart) })
+    assert.equal(said.status, 3)
+    assert.match(said.stdout, /^volume clock \d+\n$/)
+    assert.match(said.stderr, /Nothing was dumped or deleted/)
+    assert.deepEqual(volume.there(), names)
+  }
+  const volume = volumeOf(t, names)
+  const { CLOCK, ...without } = LIMITS
+  assert.ok(CLOCK)
+  assert.notEqual(volume.go(without).status, 0)
+  assert.deepEqual(volume.there(), names)
+  assert.equal(volume.go({ ...LIMITS, CLOCK: seconds(0.9) }).status, 0)
+})
+
+test('limits that are not whole numbers of at least 1 stop the volume script before it deletes or dumps', t => {
+  const names = [dumpOf(1), dumpOf(40)].sort()
+  for (const name of Object.keys(LIMITS)) for (const wrong of ['0', '-1', '1.5', 'x', '7 days', '007']) {
+    const volume = volumeOf(t, names)
+    const said = volume.go({ ...LIMITS, [name]: wrong })
+    assert.equal(said.status, 2, `${name}=${wrong}`)
+    assert.match(said.stderr, /whole numbers of at least 1/)
+    assert.deepEqual(volume.there(), names)
+  }
+})
+
 test('pg-backup.sh deletes dumps by age on the volume and keeps good ones when the dump fails', t => {
   const w = world()
   t.after(w.cleanup)
@@ -246,7 +469,7 @@ test('pg-backup.sh deletes dumps by age on the volume and keeps good ones when t
   const twoDaysAgo = new Date(Date.now() - 2 * DAY)
   utimesSync(join(folder, leftover), twoDaysAgo, twoDaysAgo)
   const dump = body => writeFileSync(join(bin, 'pg_dump'), `#!/bin/sh\nfor a; do case "$a" in --file=*) f=\${a#--file=};; esac; done\necho half > "$f"\n${body}\n`, { mode: 0o755 })
-  const go = (keep, limit = { KEEP_DAYS: String(KEEP_DAYS.legan) }) => spawnSync('sh', [PG_BACKUP], { env: { PATH: `${bin}:/usr/bin:/bin`, RAILWAY_VOLUME_MOUNT_PATH: volume, KEEP: keep, ...limit }, encoding: 'utf8' })
+  const go = (keep, limit = { KEEP_DAYS: String(KEEP_DAYS.legan) }) => spawnSync('sh', [PG_BACKUP], { env: { PATH: `${bin}:/usr/bin:/bin`, RAILWAY_VOLUME_MOUNT_PATH: volume, KEEP: keep, CLOCK: seconds(), ...limit }, encoding: 'utf8' })
 
   dump('exit 1')
   const unlimited = go('1', {})
@@ -262,12 +485,13 @@ test('pg-backup.sh deletes dumps by age on the volume and keeps good ones when t
   const left = readdirSync(folder).sort()
   assert.equal(left.length, 2)
   assert.equal(left[0], newer)
-  assert.match(made.stdout, new RegExp(`^backup /legan-backups/${left[1]} sha256 [0-9a-f]{64} bytes 5\\n$`))
+  assert.match(made.stdout, new RegExp(`^volume clock \\d+ oldest ${good}\\nbackup /legan-backups/${left[1]} sha256 [0-9a-f]{64} bytes 5\\n$`))
 })
 
 test('the timer files name commands and paths that exist', () => {
   const read = name => readFileSync(join(import.meta.dirname, 'timer', name), 'utf8')
   assert.match(read('legan-backup@.service'), /^ExecStart=\/usr\/bin\/env node ci\/ops\.mjs backup %i$/m)
+  assert.match(read('legan-backup@.service'), /^RestartPreventExitStatus=3$/m)
   assert.match(read('legan-backup@.timer'), /^OnCalendar=\*-\*-\* \d\d:\d\d:00 UTC$/m)
 })
 

@@ -45,3 +45,65 @@ test('written text with no step, and a step cut off before its result, end hones
   const events = stored({ type: 'started' }, { type: 'writeDelta', id: 'toolu_9', text: 'orphan' }, { type: 'step', id: 'toolu_2', tool: 'Write', label: 'Writing half.md', detail: '' }, { type: 'stepDone', id: 'toolu_2', ok: false }, { type: 'done', text: 'Done.' })
   assert.deepEqual(view(events, 'done'), [[`${RUN}:toolu_2`, 'action', '', 'failed'], [`${RUN}-end`, 'response', 'Done.', undefined]])
 })
+
+const ASKS = 'I would cut two parts:\n\n1. The history\n2. The annex\n\nLEGAN_QUESTION: Is that fine?'
+const ABOVE = 'I would cut two parts:\n\n1. The history\n2. The annex'
+const words = (events: StoredEvent[], state = 'running') => foldRun(RUN, state, null, events).activities.map(a => [a.type, a.body])
+
+test('the text above a question is shown once as Legan’s words, then the question once', () => {
+  for (const id of [{}, { id: 'text-1' }]) {
+    const events = stored({ type: 'started' }, { type: 'text', text: 'Reading.' }, { type: 'text', ...id, text: ASKS }, { type: 'question', text: 'Is that fine?' })
+    assert.deepEqual(words(events, 'waiting_input'), [['thought', 'Reading.'], ['response', ABOVE], ['elicitation', 'Is that fine?']])
+  }
+  const alone = stored({ type: 'started' }, { type: 'text', text: 'Reading.' }, { type: 'text', text: 'LEGAN_QUESTION: Is that fine?' }, { type: 'question', text: 'Is that fine?' })
+  assert.deepEqual(words(alone, 'waiting_input'), [['thought', 'Reading.'], ['elicitation', 'Is that fine?']])
+  const twice = stored({ type: 'started' }, { type: 'text', text: ASKS.replace('LEGAN', 'Is that fine?\n\nLEGAN') }, { type: 'question', text: 'Is that fine?' })
+  assert.deepEqual(words(twice, 'waiting_input'), [['response', ABOVE], ['elicitation', 'Is that fine?']])
+  const choices = stored({ type: 'started' }, { type: 'text', text: `${ASKS} || Yes || No` }, { type: 'question', text: 'Is that fine?', choices: ['Yes', 'No'] })
+  assert.deepEqual(words(choices, 'waiting_input'), [['response', ABOVE], ['elicitation', 'Is that fine?']])
+})
+
+test('a run that ends without its question shows the words it wrote and never the marker', () => {
+  assert.deepEqual(words(stored({ type: 'started' }, { type: 'text', text: ASKS }, { type: 'stopped' }), 'stopped')[0], ['thought', `${ABOVE}\n\nIs that fine?`])
+})
+
+test('the marker never shows while its line streams in, wherever the text is cut', () => {
+  for (let at = 1; at <= ASKS.length; at++) {
+    const [[, body = ''] = []] = words(stored({ type: 'started' }, { type: 'textDelta', id: 'text-1', text: ASKS.slice(0, at) }))
+    assert.doesNotMatch(body, /LEGAN|(?:^|\n)(?:L|LE|LEG|LEGA)$/, String(at))
+    assert.ok(`${ABOVE}\n\nIs that fine?`.startsWith(body.trimEnd()), body)
+  }
+})
+
+test('the marker word inside a line, or in what the person wrote, stays as it is', () => {
+  const quoted = 'The file says “LEGAN_QUESTION: none” on line 3.'
+  assert.deepEqual(words(stored({ type: 'started' }, { type: 'text', text: quoted })), [['thought', quoted]])
+})
+
+test('a line that says there is no question shows nothing, wherever its text is cut', () => {
+  for (const none of ['LEGAN_QUESTION: none', '**LEGAN_QUESTION: None.**', 'LEGAN_QUESTION: (không có câu hỏi)', 'LEGAN_QUESTION:']) {
+    for (let at = 1; at <= none.length; at++) {
+      assert.deepEqual(words(stored({ type: 'started' }, { type: 'textDelta', id: 't1', text: none.slice(0, at) })), [], none.slice(0, at))
+      assert.deepEqual(words(stored({ type: 'started' }, { type: 'textDelta', id: 't1', text: `Ready.\n\n${none.slice(0, at)}` })).map(([type, body]) => [type, body?.trim()]), [['thought', 'Ready.']], none.slice(0, at))
+    }
+    assert.deepEqual(words(stored({ type: 'started' }, { type: 'text', text: none }, { type: 'done', text: 'Ready.' }), 'done'), [['response', 'Ready.']])
+  }
+  assert.deepEqual(words(stored({ type: 'started' }, { type: 'text', text: 'LEGAN_QUESTION: None of them?' })), [['thought', 'None of them?']])
+})
+
+test('a run stopped while its question waited keeps the text above the question among its steps', () => {
+  const events = stored({ type: 'started' }, { type: 'text', text: ASKS }, { type: 'question', text: 'Is that fine?' })
+  assert.deepEqual(words(events, 'stopped'), [['thought', ABOVE], ['elicitation', 'Is that fine?']])
+})
+
+test('a run that is over keeps every character it wrote, also one that could begin a question', () => {
+  for (const last of ['*', '_', '`', '**', '-', 'L', 'LEGAN', 'LEGAN_QUESTION']) {
+    const text = `Ready.\n${last}`
+    const written = [{ type: 'started' }, { type: 'text', text }]
+    for (const [end, state] of [['failed', 'failed'], ['stopped', 'stopped'], [null, 'stopped'], [null, 'lost']] as const) {
+      assert.deepEqual(words(stored(...written, ...(end ? [{ type: end }] : [])), state)[0], ['thought', text], `${state} ${last}`)
+    }
+    assert.deepEqual(words(stored(...written)), [['thought', 'Ready.\n']], last)
+    assert.deepEqual(words(stored({ type: 'started' }, { type: 'done', text }), 'done'), [['response', text]], last)
+  }
+})

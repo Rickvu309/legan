@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, Computer, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, Computer, Hub, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
 import { readinessOf } from './readiness.ts'
 import { readTarget, type Choice, type Facts } from './target.ts'
 
@@ -23,7 +23,7 @@ function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN
 }
 
 const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing'] as const
-const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'agent_settings', 'sandbox_unavailable', 'proxy_off'] as const
+const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off'] as const
 
 test('a row says to fix something exactly when the server refuses the build', () => {
   const cases: Case[] = [
@@ -77,7 +77,7 @@ test('a fix that is made on a computer names that computer, so it can be asked t
   const fixOf = (found: ReturnType<typeof read>, id: string) => found.rows.find(one => one.id === id)?.fix
   const made = [
     ...(['signed_out', 'no_cli'] as const).map(state => fixOf(read({ computer: { github: { host: 'github.com', state } } }), 'github')),
-    ...(['agent_missing', 'agent_outdated', 'agent_settings', 'account_signed_out'] as const).map(block => fixOf(read({ block, about: 'account' }), 'account')),
+    ...(['agent_missing', 'agent_outdated', 'account_signed_out'] as const).map(block => fixOf(read({ block, about: 'account' }), 'account')),
     fixOf(read({ computer: { repos: [held({ checks: [] })] } }), 'checks'), fixOf(read({ block: 'repo_missing', computer: { repos: [] } }), 'repository'),
   ]
   for (const fix of made) {
@@ -91,12 +91,6 @@ test('a Windows computer gets no command to run there, because Legan starts no w
   assert.equal(says, 'One thing to fix.')
   assert.deepEqual(rows.map(one => [one.id, one.state, one.fix?.command]), [['computer', 'fix', undefined], ['account', 'good', undefined], ['repository', 'waiting', undefined], ['checks', 'waiting', undefined], ['github', 'waiting', undefined]])
   assert.equal(rows[0]!.fix?.does, 'choose_computer')
-})
-
-test('settings that stop a build are a row to fix, with the command that names them there', () => {
-  const found = read({ block: 'agent_settings', about: 'account' })
-  assert.deepEqual([found.fixes, found.value('account')], [['account'], 'Claude Code settings reach too far'])
-  assert.match(found.rows.find(one => one.id === 'account')?.fix?.command ?? '', /legan status$/)
 })
 
 test('the list never says that a check passed, because none has run', () => {
@@ -148,4 +142,29 @@ test('nothing is called ready or broken before the server has answered, or when 
 test('a person who may not build reads that first, then what is left to set up', () => {
   for (const one of [{}, { computer: { repos: [held({ checks: [] })] } }]) assert.equal(read({ ...one, mayBuild: false }).says, 'Building isn’t open for your account yet. Everything it needs is set up.')
   assert.equal(read({ block: 'machine_paused', mayBuild: false }).says, 'Building isn’t open for your account yet. One thing to fix before then.')
+})
+
+test('the setup names a hub, and says when it doesn’t answer or can’t be used', () => {
+  const HUB = 'claude/hub/m9'
+  const through = account({ id: HUB, source: HUB, method: 'hub', label: 'the hub on Desktop' })
+  const row = (reason: string | null) => {
+    const one = { block: reason ? { reason: reason as WorkBlock['reason'], about: 'account' as const, text: 'No.' } : null, warning: null }
+    const answer: WorkTargets = { repository: REPO, computers: [{ id: 'm1', block: null, warning: null, accounts: { [HUB]: one } }], accounts: { [HUB]: one } }
+    return read({ choice: { ...CHOSEN, account: HUB }, facts: { accounts: [through], answer } }).rows.find(found => found.id === 'account')!
+  }
+  assert.deepEqual([row(null).state, row(null).value], ['good', 'Claude Code, through the hub on Desktop'])
+  assert.deepEqual([row('hub_off').state, row('hub_off').value, row('hub_off').fix?.command], ['fix', 'Its hub doesn’t answer', '~/.legan/bin/legan hub on'])
+  assert.match(row('hub_left').fix?.text ?? '', /^Studio Mac doesn’t use the hub on Desktop now\. Connect Studio Mac to the hub in Router/)
+  assert.match(row('hub_no_account').fix?.text ?? '', /^The hub on Desktop has no account for Claude Code\. Turn on or add one/)
+})
+
+test('the setup says what a hub costs, before what Legan can’t see', () => {
+  const HUB = 'claude/hub/m9'
+  const through = account({ id: HUB, source: HUB, method: 'hub', label: 'the hub on Desktop' })
+  const hub: Hub = { id: 'm9', machine: 'm9', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: 'm1', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
+  const free = { block: null, warning: null }
+  const answer: WorkTargets = { repository: REPO, computers: [{ id: 'm1', ...free, accounts: { [HUB]: free } }], accounts: { [HUB]: free } }
+  const note = (hubBecause?: 'no_sign_in') => read({ choice: { ...CHOSEN, account: HUB, ...(hubBecause && { hubBecause }) }, facts: { computers: [studio(), studio({ id: 'm9', name: 'Desktop' })], accounts: [through], hubs: [hub], answer } }).note
+  assert.match(note()!, /^The hub on Desktop uses an API key, so your provider charges per use\. /)
+  assert.match(note('no_sign_in')!, /^None of your computers has a connected Claude Code account, so this runs through the hub on Desktop\. It uses an API key, so your provider charges per use\. /)
 })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { startSite } from './site.mjs'
 
-const worker = { fetch: async (request, env) => Response.json({ host: new URL(request.url).host, task: env.TASK_ORIGIN ?? null, move: env.TASK_MOVE ?? null }) }
+const worker = { fetch: async (request, env) => Response.json({ host: new URL(request.url).host, task: env.TASK_ORIGIN ?? null, move: env.TASK_MOVE ?? null, ...(env.NEXT_ADDRESS && { next: env.NEXT_ADDRESS }) }) }
 const read = origin => fetch(origin).then(answer => answer.json())
 
 test('one address is the default, and its Worker gets no setting of the move', async t => {
@@ -10,7 +10,7 @@ test('one address is the default, and its Worker gets no setting of the move', a
   t.after(site.close)
   assert.equal(site.origin, `http://localhost:${site.port}`)
   assert.equal(site.computers, site.origin)
-  assert.equal(site.task, undefined)
+  assert.equal(site.apps, undefined)
   assert.deepEqual(await read(site.origin), { host: `localhost:${site.port}`, task: null, move: null })
 })
 
@@ -31,14 +31,19 @@ test('two addresses reach one Worker, and the move turns on and off while it run
   t.after(site.close)
   const now = () => read(site.computers)
   assert.equal(site.origin, `http://legan.localhost:${site.port}`)
-  assert.equal(site.task, `http://task.legan.localhost:${site.port}`)
-  assert.deepEqual(await now(), { host: `localhost:${site.port}`, task: site.task, move: null })
+  assert.equal(site.apps.task, `http://task.legan.localhost:${site.port}`)
+  assert.deepEqual(await now(), { host: `localhost:${site.port}`, task: site.apps.task, move: null })
   assert.equal(site.move('off'), 'never', 'turning off a move that never was leaves no trace')
   assert.equal((await now()).move, null)
   site.move('on')
   assert.equal((await now()).move, 'on')
   site.move('split')
   assert.equal((await now()).move, 'split')
+  assert.equal(site.apps.office, `http://office.legan.localhost:${site.port}`)
+  for (const next of ['on', 'back']) {
+    site.moveNext(next)
+    assert.deepEqual([(await now()).move, (await now()).next], ['split', next])
+  }
   site.move('off')
   assert.equal((await now()).move, 'back')
 })

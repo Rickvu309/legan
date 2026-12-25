@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react'
 import './icons.ts'
 import './settings.css'
 import { ROWS } from './search.ts'
-import { Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system/index.ts'
+import { Crumbs, Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system/index.ts'
 import { HelpMenu } from '../../shell/HelpMenu.tsx'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.ts'
@@ -23,6 +23,7 @@ import { OneComputer } from './oneComputer.tsx'
 import { ComputersPlace } from './computerFacts.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Email, Telegram } from './channelPages.tsx'
+import { channelPath, movedChannel } from './moved.ts'
 import { FeedingChannels } from './remoteChannelPages.tsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.tsx'
 export { ImportWorker as Host } from './importing.tsx'
@@ -84,8 +85,8 @@ const NAV: NavGroup[] = [
   { group: 'Integrations', items: [
     { id: 'connections', label: 'Integrations', icon: 'sConn', to: '/settings/connections', words: 'connections drive calendar outlook zoom dropbox' },
     { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail', words: 'mail mailbox reconnect disconnect' },
-    { id: 'email', label: 'Email', icon: 'mail', to: '/settings/connections/email', words: 'requests forward triage allowed senders test message' },
-    { id: 'telegram', label: 'Telegram', icon: 'telegram', to: '/settings/connections/telegram', words: 'requests chat bot code triage test message' },
+    { id: 'email', label: 'Email', icon: 'mail', to: channelPath('email'), words: 'requests forward triage allowed senders test message' },
+    { id: 'telegram', label: 'Telegram', icon: 'telegram', to: channelPath('telegram'), words: 'requests chat bot code triage test message' },
   ] },
   { group: 'Administration', items: [
     { id: 'general', label: 'Workspace', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
@@ -104,7 +105,7 @@ function activeNav(section: string | undefined, id: string | undefined): string 
   if (!section) return 'overview'
   if (section === 'workspace') return 'general'
   if (section === 'audit') return 'security'
-  if (section === 'connections') return id && ['gmail', 'email', 'telegram'].includes(id) ? id : 'connections'
+  if (section === 'connections') return id === 'gmail' ? id : 'connections'
   if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
   if (section === 'teams' && id) return 'team-' + id
   return section
@@ -231,7 +232,7 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
     case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
     case 'labels': return <Labels />
     case 'templates': return id ? <EditTemplate id={id} type={query['type']} /> : <Templates />
-    case 'connections': return id === 'gmail' ? <Gmail /> : id === 'email' ? <Email /> : id === 'telegram' ? <Telegram /> : <Connections />
+    case 'connections': return id === 'gmail' ? <Gmail /> : <Connections />
     case 'agents': return id === 'legan' ? <AgentSetup /> : <Agents />
     case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
@@ -265,7 +266,21 @@ function Settings({ params, query, path }: RouteProps) {
   )
 }
 
+const channelPage = (name: string, Channel: typeof Email) => function ChannelPage() {
+  useHotkey('escape', () => navigate('/bot'))
+  return <Panel title={<Crumbs items={[{ label: 'Bot', to: '/bot' }, { label: name }]} />} bodyClassName="s-panel"><Channel /></Panel>
+}
+
+function MovedChannel() {
+  useLayoutEffect(() => navigate(movedChannel(getRoute().raw, location.hash), { replace: true }), [])
+  return <Panel title="Bot" aria-busy="true" />
+}
+
 export const routes = [
+  { path: '/bot/email', area: 'home', layout: 'bot', Component: channelPage('Email', Email) },
+  { path: '/bot/telegram', area: 'home', layout: 'bot', Component: channelPage('Telegram', Telegram) },
+  { path: '/settings/connections/email', area: 'home', layout: 'home', Component: MovedChannel },
+  { path: '/settings/connections/telegram', area: 'home', layout: 'home', Component: MovedChannel },
   { path: '/settings', area: 'settings', layout: 'bare', Component: Settings },
   { path: '/settings/:section', area: 'settings', layout: 'bare', Component: Settings },
   { path: '/settings/:section/:id', area: 'settings', layout: 'bare', Component: Settings },

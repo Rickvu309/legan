@@ -3,18 +3,24 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
-import { AGENTS, personalSettings, quiet } from './agents.mjs'
+import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
+import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
-import { launch, resolveCommand } from './launch.mjs'
-import { codexLimits, limitOf } from './limits.mjs'
+import { codexAsker, usesOwnProvider } from './codex-app.mjs'
+import { resolveCommand } from './launch.mjs'
+import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
+import { conversationGone } from './stream-json.mjs'
 
 const READ_MS = 10_000
+const LENT_TURN_MS = 45_000
 const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
+const LEFT_AGAIN_MS = 5 * 60_000
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
+const UNASKED = { state: 'unclear' }
+export const unasked = name => `Legan couldn’t ask ${name} on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.`
 
 const METHODS = {
   'claude.ai': { label: 'Claude account', person: true },
@@ -23,10 +29,12 @@ const METHODS = {
   api_key: { label: 'API key' },
   api_key_helper: { label: 'API key from a script' },
   third_party: { label: 'Cloud provider' },
+  own_provider: { label: 'Own provider in Codex’s settings' },
   other: { label: 'Another sign-in method' },
 }
 const KEYS = new Set(['api_key', 'api_key_helper'])
-const CODEX_METHODS = { chatgpt: 'chatgpt', apiKey: 'api_key', amazonBedrock: 'third_party' }
+const CODEX_METHODS = { chatgpt: 'chatgpt', apiKey: 'api_key', amazonBedrock: 'third_party', gcp: 'third_party' }
+const CODEX_WORDS = [[/bedrock/i, 'third_party'], [/chatgpt/i, 'chatgpt'], [/api key/i, 'api_key']]
 const SIGN_IN = { claude: ['auth', 'login'], codex: ['login'] }
 
 const REFUSED = {
@@ -59,7 +67,7 @@ const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 const usable = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)
 
 function keyOf(home) {
-  const file = join(home.home, 'accounts.key')
+  const file = join(home.home, OWN_KEY)
   const read = () => {
     try { return readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
   }
@@ -96,6 +104,21 @@ export function claudeAddress(settings = personalSettings(), env = process.env) 
   return { host: url.host, here: ON_THIS_COMPUTER.test(url.hostname), full: `${url.origin}${url.pathname}`.replace(/\/+$/, ''), carries: method => Boolean(keys[method]) }
 }
 
+const PARTS_OF = {
+  oauth_token: /^(?:ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)$/,
+  api_key: /^ANTHROPIC_API_KEY$/,
+  third_party: /^(?!.*REGION)(?:AWS_|GOOGLE_|GCLOUD_|AZURE_|CLAUDE_CODE_(?:USE|SKIP)_|ANTHROPIC_(?:AWS|BEDROCK|VERTEX|FOUNDRY)_)/,
+}
+const plain = value => String(value ?? '').trim().replace(/^(?:true|yes|on)$/i, '1').replace(/^(?:0|false|no|off)$/i, '')
+
+function ownSettingsDecide(method) {
+  const own = personalSettings()
+  if (method === 'third_party') {
+    if (own.awsCredentialExport) return true
+  } else if (claudeAddress(own)?.full !== claudeAddress({})?.full) return true
+  return Object.entries(own.env ?? {}).some(([name, value]) => PARTS_OF[method]?.test(name) && plain(value) !== plain(process.env[name]))
+}
+
 function signedIn(home, agent, { method, email, organization, plan, expiresAt }, { key = null, address = null } = {}) {
   const known = Object.hasOwn(METHODS, method) ? method : 'other'
   const { label, person } = METHODS[known]
@@ -115,64 +138,52 @@ function signedIn(home, agent, { method, email, organization, plan, expiresAt },
   }
 }
 
-async function readClaude(command, home, key) {
-  const { stdout } = await quiet(command, AGENTS.claude.signInCheck, home.tasks, READ_MS)
+async function readClaude(command, home, key, { build }) {
+  const { stdout } = await quiet(command, [...(build ? WITHOUT_OWN_SETTINGS : []), ...AGENTS.claude.signInCheck], home.tasks, READ_MS)
   const status = parsed(stdout)
   if (typeof status?.loggedIn !== 'boolean') return UNCLEAR
   if (!status.loggedIn) return OUT
-  return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: claudeAddress() })
+  return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: build ? claudeAddress({}) : claudeAddress() })
 }
 
-async function askCodex(command, cwd, method, params) {
-  const started = launch(command, ['app-server'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] })
-  if (!started) return null
-  const { child } = started
-  const ended = new AbortController()
-  const timer = setTimeout(() => ended.abort(), READ_MS)
-  child.on('error', () => ended.abort())
-  child.on('close', () => ended.abort())
-  child.stdin.on('error', () => {})
-  const say = message => child.stdin.write(`${JSON.stringify(message)}\n`)
-  const answer = new Promise(ok => {
-    ended.signal.addEventListener('abort', () => ok(null), { once: true })
-    createInterface({ input: child.stdout }).on('line', line => {
-      const message = parsed(line)
-      if (message?.id === 1) {
-        say({ method: 'initialized' })
-        say({ id: 2, method, params })
-      } else if (message?.id === 2) ok(message.result ?? null)
-    })
-  })
-  say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'legan', version: '1' } } })
-  try {
-    return await answer
-  } finally {
-    clearTimeout(timer)
-    child.kill()
-  }
-}
-
-async function readCodex(command, home, key) {
+async function readCodex(command, home, key, { learnLeft, times }) {
   if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
   const said = stdout + stderr
-  if (failed) return /not logged in/i.test(said) ? OUT : UNCLEAR
-  const answer = await askCodex(command, home.tasks, 'account/read', { refreshToken: false })
-  if (answer?.account) return signedIn(home, 'codex', { method: CODEX_METHODS[answer.account.type], email: answer.account.email, plan: answer.account.planType }, { key })
-  return signedIn(home, 'codex', { method: /chatgpt/i.test(said) ? 'chatgpt' : /api key/i.test(said) ? 'api_key' : 'other' })
+  if (failed) {
+    if (!/not logged in/i.test(said)) return UNCLEAR
+    const own = await usesOwnProvider(command, home.tasks, times)
+    return own === null ? UNASKED : own ? signedIn(home, 'codex', { method: 'own_provider' }) : OUT
+  }
+  const answers = await codexAsker(times)(command, home.tasks, ['account/read', { refreshToken: false }], ...(learnLeft ? [['account/rateLimits/read']] : []))
+  if (!answers) return UNASKED
+  const [answer, limits] = answers
+  const { type, email, planType } = answer?.account ?? {}
+  const method = Object.hasOwn(CODEX_METHODS, type ?? '') ? CODEX_METHODS[type] : CODEX_WORDS.find(([word]) => word.test(said))?.[1]
+  if (!answer && !method) return UNCLEAR
+  return { ...signedIn(home, 'codex', { method, email, plan: planType }, { key }), ...(!answer && { methodOnly: true }), ...(answer && limits && { limits: codexLimits(limits) }) }
 }
 
 const READERS = { claude: readClaude, codex: readCodex }
 
-export async function readAccount(agent, { command, home, key = null }) {
+export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false, ...times }) {
   mkdirSync(home.tasks, { recursive: true })
-  return command && READERS[agent] ? READERS[agent](command, home, key) : OUT
+  return command && READERS[agent] ? READERS[agent](command, home, key, { build, learnLeft, times }) : OUT
 }
 
-export async function readLimits(agent, { command, home }) {
+const names = ({ state, account }) => state === 'out' || (state === 'in' && (!METHODS[account.method].person || account.fingerprint !== null))
+
+async function readTwice(agent, where) {
+  const first = await readAccount(agent, where)
+  if (names(first) || first === UNASKED) return first
+  const second = await readAccount(agent, { ...where, turnMs: READ_MS })
+  return second.state === 'unclear' ? first : second
+}
+
+export async function readLimits(agent, { command, home, signal }) {
   if (agent !== 'codex' || !command || process.env.CODEX_API_KEY) return null
   mkdirSync(home.tasks, { recursive: true })
-  const answer = await askCodex(command, home.tasks, 'account/rateLimits/read')
+  const [answer] = await codexAsker({ signal })(command, home.tasks, ['account/rateLimits/read']) ?? []
   return answer && codexLimits(answer)
 }
 
@@ -180,7 +191,7 @@ export const limitNow = (agent, where) => readLimits(agent, where).then(limitOf,
 
 const markFile = home => join(home.home, 'accounts.signed-in')
 const stateFile = home => join(home.home, 'accounts.json')
-const sharedKeyFile = home => join(home.home, 'accounts.shared-key')
+const sharedKeyFile = home => join(home.home, SHARED_KEY)
 
 export function markSignedIn(home) {
   home.ensure()
@@ -202,7 +213,7 @@ function writePrivate(home, file, value) {
   renameSync(temp, file)
 }
 
-function savedSharedKey(home) {
+export function savedSharedKey(home) {
   try {
     const { machineId, key } = JSON.parse(readFileSync(sharedKeyFile(home), 'utf8'))
     return usable(key) && machineId === home.readConfig()?.machineId ? key : null
@@ -214,25 +225,32 @@ function savedSharedKey(home) {
 const renewed = (before, after) => after !== null && Date.parse(after) > Date.parse(before ?? 0)
 const sameSignIn = (a, b) => a.method === b.method && a.fingerprint === b.fingerprint && a.address?.host === b.address?.host && !renewed(a.expiresAt, b.expiresAt)
 
+const stillKnown = (kept, marked) => !kept?.cleared && !kept?.forgot && (kept?.named ?? 0) === marked
+
 export function follow(kept, seen, marked) {
   if (seen.state === 'unclear') return kept
   const refused = kept?.refusedAt && Date.parse(kept.refusedAt) >= marked
-  if (seen.state === 'out') return refused ? { ...kept, cleared: true } : null
-  return refused && !kept.cleared && sameSignIn(kept.account, seen.account) ? kept : { account: seen.account }
+  if (seen.state === 'out') return refused ? { ...kept, cleared: true } : { forgot: true }
+  const known = seen.methodOnly && stillKnown(kept, marked) && kept?.account?.method === seen.account.method
+  const account = known ? kept.account : seen.account
+  const named = names(seen) ? marked : kept?.named
+  const forgot = (kept?.cleared || kept?.forgot) && !names(seen)
+  const stays = refused && !kept.cleared && sameSignIn(kept.account, account)
+  return { ...(stays ? { account: kept.account, refusedAt: kept.refusedAt } : { account }), ...(named && { named }), ...(forgot && { forgot }) }
 }
 
 const pastDate = ({ expiresAt }) => expiresAt !== null && Date.parse(expiresAt) <= Date.now()
 function shown(kept) {
-  if (!kept) return null
+  if (!kept?.account) return null
   const refused = !!kept.refusedAt && !pastDate(kept.account)
   return { ...kept.account, ...(refused && { expiresAt: kept.refusedAt }), refused }
 }
 
 export async function signedInNow(agent, { command, home }) {
-  const seen = await readAccount(agent, { command, home })
+  const seen = await readTwice(agent, { command, home, turnMs: LENT_TURN_MS })
   if (seen.state !== 'in') return null
-  const { method, fingerprint, expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
-  return { method, fingerprint, expiresAt }
+  const { expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
+  return { method: seen.account.method, fingerprint: seen.account.fingerprint, expiresAt }
 }
 
 const agree = (sent, seen) => !sent || !seen || sent === seen
@@ -240,6 +258,19 @@ const agree = (sent, seen) => !sent || !seen || sent === seen
 function signInDiffers(sent, seen) {
   if (sent.method !== seen.method || !agree(sent.fingerprint, seen.fingerprint) || !agree(sent.mark, seen.mark)) return true
   return sent.address !== undefined && sent.address !== (seen.address?.custom ? seen.address.host : null)
+}
+
+export async function buildSignInProblem({ command, home, sent }) {
+  const wanted = async () => {
+    if (sent?.method) return sent
+    const { account } = await readAccount('claude', { command, home })
+    return account && { method: account.method, fingerprint: account.fingerprint }
+  }
+  const [asked, seen] = await Promise.all([wanted(), readAccount('claude', { command, home, build: true })])
+  const refused = (as, fix) => ({ reason: 'agent_signed_out', error: `Claude Code isn't signed in for builds on this computer${as}. A build doesn't load your own Claude Code settings, so a key, a sign-in script or a model address that is only there doesn't count. ${fix}` })
+  if (seen.state === 'out') return refused('', `To sign in, run this on that computer: ${ANYWHERE} account login claude`)
+  if (!ownSettingsDecide(asked?.method) && !(asked && seen.state === 'in' && signInDiffers(asked, seen.account))) return null
+  return refused(' as the account this work was sent to', 'Set the same names in the environment that starts the Legan runner, or take them out of those settings and connect the sign-in that is left in Legan (Router).')
 }
 
 export function keyDiffers(agent, method, line) {
@@ -253,15 +284,36 @@ export function keyDiffers(agent, method, line) {
     : 'Claude Code started without the API key this work was sent to, so Legan stopped it. Nothing else was tried. Set the key again on this computer, then try again.' }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {} }) {
+const ANSWERS = new Set(['assistant', 'stream_event', 'result'])
+
+export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
+  if (!source && !hub) return line => keyDiffers(agent, signIn?.method, line)
+  if (agent !== 'claude') return () => null
+  const wrong = { reason: 'account_changed', error: `Claude Code didn’t start with the key of ${hub ? `the hub on ${hub.name}` : 'the AI address this work was sent to'}, so Legan stopped it. Nothing else was tried. Look for another key or sign-in in the Claude Code settings of this computer and remove it, then try again.` }
+  let named = false
+  return line => {
+    if (named && !line.includes('"init"')) return null
+    const said = parsed(line)
+    if (said?.type === 'system' && said.subtype === 'init') {
+      named = said.apiKeySource === 'apiKeyHelper'
+      return named ? null : wrong
+    }
+    if (named || !ANSWERS.has(said?.type)) return null
+    return said.type === 'result' && said.is_error === true && conversationGone(resumeSessionId, line) ? null : wrong
+  }
+}
+
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now }) {
+  try { keyOf(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = 0
-  let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && Object.hasOwn(METHODS, k?.account?.method ?? '')))
-  if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, { ...k, account: { ...k.account, mark: null } }]))
+  let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.forgot === true)))
+  if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, k.account ? { ...k, account: { ...k.account, mark: null } } : k]))
   let marked = markedAt(home)
   let checking = null
   let doubted = false
   let settled = false
+  const left = {}
 
   const report = () => {
     const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
@@ -276,6 +328,25 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     if (JSON.stringify(report()) !== before) onChange()
   }
 
+  function used(agent, reading) {
+    const { method, fingerprint, address } = kept[agent]?.account ?? {}
+    if (!fingerprint || !METHODS[method]?.person || address?.custom) return
+    const now = clock()
+    const before = left[agent]?.fingerprint === fingerprint ? left[agent].windows : {}
+    const news = windowsUsed(reading).filter(({ window, ...said }) => {
+      const { at, ...was } = before[window] ?? {}
+      return at === undefined || now - at >= LEFT_AGAIN_MS || was.used !== said.used || was.resetsAt !== said.resetsAt
+    })
+    if (!news.length) return
+    left[agent] = { fingerprint, windows: { ...before, ...Object.fromEntries(news.map(({ window, ...said }) => [window, { ...said, at: now }])) } }
+    onChange()
+  }
+
+  function hears(agent) {
+    const began = kept[agent]?.account?.fingerprint
+    return reading => { if (kept[agent]?.account?.fingerprint === began) used(agent, reading) }
+  }
+
   async function learnKey() {
     if (key) return
     askedKey = Date.now()
@@ -286,6 +357,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     }
     key = answer.accountsKey
     writePrivate(home, sharedKeyFile(home), { machineId: home.readConfig()?.machineId, key })
+    onKey()
   }
 
   async function checkAll() {
@@ -293,8 +365,9 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     marked = markedAt(home)
     doubted = false
     const began = kept
-    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await readAccount(agent, { command: commands[agent], home, key })]))
+    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
+    for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
   }
 
   function check() {
@@ -311,13 +384,28 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   return {
     report,
+    hears,
+    left: () => Object.entries(left).flatMap(([agent, { fingerprint, windows }]) =>
+      kept[agent]?.account?.fingerprint === fingerprint ? Object.entries(windows).map(([window, said]) => ({ agent, window, ...said })) : []),
     check,
-    async problem(agent, sent) {
+    async problem(agent, sent, signal) {
       if (!sent) return null
-      const seen = await readAccount(agent, { command: commands[agent], home, key })
-      if (seen.state === 'unclear' || (seen.state === 'in' && !signInDiffers(sent, seen.account))) return null
-      doubted = true
+      const seen = await readTwice(agent, { command: commands[agent], home, key, signal })
       const { name } = AGENTS[agent]
+      if (seen === UNASKED) {
+        doubted = true
+        return { error: unasked(name) }
+      }
+      const unnamed = !names(seen) && (seen.state === 'unclear' || sent.fingerprint)
+      const other = seen.state === 'in' && signInDiffers(sent, seen.account)
+      if (unnamed && !other) {
+        if (!stillKnown(kept[agent], markedAt(home))) {
+          doubted = true
+          return { reason: 'account_changed', error: `${name} on this computer didn’t say which account it uses since the last sign-in there, so this work did not start. Nothing else was tried. Try again, or see what Legan finds there: ${ANYWHERE} account list` }
+        }
+        if (!kept[agent] || !signInDiffers(sent, kept[agent].account)) return null
+      } else if (seen.state === 'in' && !other) return null
+      doubted = true
       return seen.state === 'out'
         ? { reason: 'account_signed_out', error: `${name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` }
         : { reason: 'account_changed', error: `${name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` }
@@ -326,16 +414,17 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {
-        if (now?.refusedAt && !now.cleared) keep({ [agent]: { account: now.account } })
+        const { refusedAt, ...accepted } = now ?? {}
+        if (refusedAt && !now.cleared) keep({ [agent]: accepted })
         return null
       }
       if (!signInRefused(agent, error)) return null
-      if (now && !now.refusedAt) {
+      if (now?.account && !now.refusedAt) {
         log(`${AGENTS[agent].name} was refused: its sign-in on this computer no longer works.`)
         doubted = true
-        keep({ [agent]: { account: now.account, refusedAt: new Date().toISOString() } })
+        keep({ [agent]: { ...now, refusedAt: new Date().toISOString() } })
       }
-      return refusal(agent, now?.account.method, home.readConfig()?.name)
+      return refusal(agent, now?.account?.method, home.readConfig()?.name)
     },
   }
 }
@@ -404,10 +493,14 @@ async function login(home, agent, options, commands, print) {
     return 1
   }
   if (code === 0) markSignedIn(home)
-  const { account } = await look(home, agent, commands[agent])
+  const { seen, account } = await look(home, agent, commands[agent])
   if (code !== 0) {
     print(`${name}'s sign-in did not finish.`)
     return 1
+  }
+  if (seen.state === 'unclear') {
+    print(`The sign-in to ${name} worked, but ${name} didn’t say which account it uses. Legan checks again within a minute.`)
+    return 0
   }
   if (!account || pastDate(account)) {
     print(`${name} still isn't signed in on this computer. Run the command again.`)

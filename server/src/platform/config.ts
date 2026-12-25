@@ -38,20 +38,20 @@ const workspaceIds = z
   .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
   .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
 
-type ProductList = { site: string; products: readonly { key: string; address: string; open: boolean; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
+type ProductList = { site: string; products: readonly { key: string; address: string; nextAddress?: string | undefined; open: boolean; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
 
-const settingOf = (key: string) => `${key.toUpperCase().replaceAll('-', '_')}_ORIGIN`
+const nameOf = (address: string) => new URL(address).hostname.split('.')[0] ?? ''
+const settingOf = (name: string) => `${name.toUpperCase().replaceAll('-', '_')}_ORIGIN`
 
 function readAddresses(env: Record<string, string | undefined>, site: string, { site: published, products }: ProductList) {
   const open = products.filter(product => product.open)
-  const settings = open.map(({ key }) => ({ key, name: settingOf(key), set: optionalText.pipe(origin.optional()).safeParse(env[settingOf(key)]) }))
+  const listed = open.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
+  const settings = listed.map(one => ({ ...one, set: optionalText.pipe(origin.optional()).safeParse(env[one.name]) }))
   const problems = settings.flatMap(({ name, set }) => (set.success ? [] : set.error.issues.map(issue => `${name}: ${issue.message}`)))
-  const named = settings.flatMap(({ key, name, set }) => (set.data ? [{ key, name, address: set.data }] : []))
-  const isPublished = site === published
-  const apps: Record<string, string> = Object.fromEntries((isPublished ? open : named).filter(({ address }) => address !== site).map(({ key, address }) => [key, address]))
-  const main = open.find(product => product.pages === '*')?.key ?? ''
-  const old = isPublished ? open.flatMap(product => product.oldAddresses) : []
-  return { problems, named, apps, main: apps[main] ?? site, own: [...new Set([site, ...Object.values(apps), ...old, ...named.map(({ address }) => address)])] }
+  const named = settings.flatMap(({ app, name, set }) => (set.data ? [{ app, name, address: set.data }] : []))
+  const apps: Record<string, string> = Object.fromEntries((site === published ? listed : named).filter(({ address }) => address !== site).map(({ app, address }) => [app, address]))
+  const main = open.find(product => product.pages === '*')?.address
+  return { problems, named, apps, main: (main && apps[nameOf(main)]) ?? site, own: [...new Set([site, ...Object.values(apps), ...named.map(({ address }) => address)])] }
 }
 
 const schema = z.object({
@@ -63,6 +63,7 @@ const schema = z.object({
   WINDOWS_TRIES: workspaceIds,
   BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
   BOT_THREAD_ACCOUNTS: workspaceIds,
+  BOT_NOTICES: z.enum(['on', 'off']).default('on'),
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   EDGE_SECRET: z
@@ -93,6 +94,7 @@ const schema = z.object({
     .transform(value => value?.trim() || null)
     .refine(value => !value || (/^[A-Za-z0-9+/]+={0,2}$/.test(value) && Buffer.from(value, 'base64').byteLength === 32), 'must be 32 random bytes in base64, from openssl rand -base64 32')
     .transform(value => (value ? new Secret(new Uint8Array(Buffer.from(value, 'base64'))) : null)),
+  TELEGRAM_BUTTONS: z.enum(['off', 'on']).default('off'),
   TASK_EMAIL_DOMAIN: z
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
@@ -124,6 +126,8 @@ const schema = z.object({
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
   ROUTER: z.enum(['on', 'off']).default('on'),
+  OWN_SOURCES: z.enum(['off', 'list', 'on']).default('off'),
+  OWN_SOURCES_ACCOUNTS: workspaceIds,
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(4),
   DECK_MEMORY_MB: z.coerce.number().int().min(300).max(8000).default(700),
   DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),
@@ -156,15 +160,18 @@ export type ChannelsConfig = {
   taskEmailDomain: string
   taskEmailFrom: string | null
   telegramApiUrl: string
+  telegramButtons: boolean
   worker: boolean
   perHour: { work: number; chat: number }
 }
 
-export type BotConfig = { thread: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
+export type BotConfig = { thread: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; notices: boolean }
 
 export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
 
 export type HubConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
+
+export type OwnSourcesConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
 
 export type S3Config = {
   endpoint: string
@@ -195,6 +202,7 @@ export type Config = {
   decks: DecksConfig
   router: boolean
   hub: HubConfig
+  ownSourcesFor: OwnSourcesConfig
   s3: S3Config | null
   loopbackProxies: boolean
   version: string
@@ -234,13 +242,15 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
       taskEmailDomain: e.TASK_EMAIL_DOMAIN,
       taskEmailFrom: e.TASK_EMAIL_FROM,
       telegramApiUrl: 'https://api.telegram.org',
+      telegramButtons: e.TELEGRAM_BUTTONS === 'on',
       worker: true,
       perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },
-    bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS },
+    bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS, notices: e.BOT_NOTICES === 'on' },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
     router: e.ROUTER === 'on',
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },
+    ownSourcesFor: { mode: e.OWN_SOURCES, accounts: e.OWN_SOURCES_ACCOUNTS },
     s3:
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
         ? { endpoint: e.S3_ENDPOINT, bucket: e.S3_BUCKET, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY, region: e.S3_REGION }

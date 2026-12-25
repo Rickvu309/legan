@@ -4,6 +4,8 @@ import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
+import { appsIn } from '../ops/release/address.mjs'
+import { readList } from '../products.mjs'
 import { failuresOf } from './land.mjs'
 import { conditionalReader, knobOf, limitGuard, pacer, splitResponse } from './poll.mjs'
 
@@ -14,8 +16,10 @@ const FIND_MS = 15000
 const FIND_TRIES = 20
 const SETTLE_TRIES = 10
 
+export const ADDRESSES = ['auto', 'site', ...appsIn(readList(join(import.meta.dirname, '../..'))).map(app => app.key)]
+
 export const USAGE = `Usage:
-  node ci/dev.mjs live [--address auto|legan.app|task.legan.app] [--stack [--ref <branch>]] [--no-wait] [--json]
+  node ci/dev.mjs live [--address ${ADDRESSES.join('|')}] [--stack [--ref <branch>]] [--no-wait] [--json]
 
 Starts .github/workflows/${WORKFLOW} on main, which runs node ci/verify.mjs live check on a GitHub runner: it follows
 old links from https://legan.app, then walks the live app with the steps in ci/verify/live/check.steps, signed in as the account whose workspace is
@@ -24,8 +28,8 @@ and creates and deletes one plain issue in that workspace. It pairs no computer 
 It waits, prints the failing lines, downloads summary.json and the checked evidence with its pictures into
 .legan/live/<run id>/, and prints the verdict. Run it after each deploy. No browser starts on this machine.
 
-  --address     where to walk: auto (the default) is the address people use now, legan.app before the move and
-                task.legan.app after it, also once each app has its own address; name task.legan.app to walk it before the move
+  --address     where to walk: auto (the default) is the address people use now, the site before the move and
+                the main app after it, and it opens every other app too; site is legan.app, and an app's name walks that app alone
   --stack       walk a fresh local stack on the runner the same way, with a new account and no secret
   --ref         with --stack, the branch whose code runs (main when not given)
   --no-wait     print the run URL and return
@@ -95,11 +99,11 @@ async function dispatch(t, { ref, target, request, address }, poll) {
 const LIMITED_START = `GitHub's API limit answered the start of ${WORKFLOW}`
 const unsure = (request, why, cause = LIMITED_START) => new Stop(3, `${cause}, so whether run ${request} started is unknown, and it is not started again: ${why.replace(/\.$/, '')}. Look for a run named ${request} in the Actions tab, and run the command again only if there is none.`)
 
-async function settle({ gh, pause }, { ref, request, tries, cause }, poll) {
+async function settle({ read, pause }, { ref, request, tries, cause }, poll) {
   let last = ''
   for (let i = 0; i < tries; i++) {
     if (i) await pause(poll)
-    const r = await gh('api', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=30`).catch(error => {
+    const r = await read(`repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=30`).catch(error => {
       if (error instanceof Stop) throw unsure(request, firstLine(error.message), cause)
       throw error
     })
@@ -154,7 +158,7 @@ async function download({ gh, root }, id) {
 }
 
 async function jobFailures(t, id) {
-  const r = await t.gh('api', `repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=20`)
+  const r = await t.read(`repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=20`)
   if (!r.ok) return []
   const red = JSON.parse(r.stdout).jobs.filter(job => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion))
   return failuresOf(t.gh, red.map(job => ({ name: job.name, state: 'fail', url: job.html_url })))
@@ -175,7 +179,7 @@ async function follow(t, io, values, record) {
     const files = await download(t, record.id)
     const verdict = verdictOf(run, { ...record, summary: files.summary })
     const failures = files.summary ? [] : await jobFailures(t, record.id)
-    return { ...record, url: run.html_url ?? record.url, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, failing: files.summary?.failing ?? [], failures, files: files.dir }
+    return { ...record, url: run.html_url ?? record.url, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, sent: files.summary?.sent ?? null, failing: files.summary?.failing ?? [], failures, files: files.dir }
   }
 }
 
@@ -191,10 +195,9 @@ function report(io, values, result) {
     for (const line of failure.lines) io.out(`    ${line}`)
   }
   if (result.files) io.out(`files   ${result.files}/ (summary.json, and the evidence with its pictures)`)
+  if (result.sent) io.out(`sent    ${result.sent}`)
   io.out(result.verdict)
 }
-
-export const ADDRESSES = ['auto', 'legan.app', 'task.legan.app']
 
 export function targetOf(values) {
   if (values.ref !== undefined && !values.stack) throw new Stop(2, `--ref goes with --stack: the site check runs only from main.\n${USAGE}`)

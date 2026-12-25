@@ -16,8 +16,9 @@ export const RUNNER = { version: LATEST_RUNNER_VERSION, closes: true, commands: 
 
 export type Paired = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['pair']>>
 
-export async function bench(options: Parameters<typeof setup>[0] = {}) {
-  const s = await setup(options)
+export const bench = async (options: Parameters<typeof setup>[0] = {}) => benchOn(await setup(options))
+
+async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
   const person = await testSignIn(s.app, s.platform)
   s.runs.workGrants(s.machines.grants)
   s.machines.buildGate(async () => null)
@@ -54,5 +55,5 @@ export async function bench(options: Parameters<typeof setup>[0] = {}) {
     assert.ok(found?.data)
     return { id: found.id, source: String(found.data['source']) }
   }
-  return { ...s, person, poll, claim, computer, set, start, run, finish, post, settled, keyOf }
+  return { ...s, beside: () => benchOn(s), person, poll, claim, computer, set, start, run, finish, post, settled, keyOf }
 }
