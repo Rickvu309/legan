@@ -24,7 +24,7 @@ export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> 
   return rows.map(row => ({ is: 'own', ...row }))
 }
 
-export async function writePrompt(tx: Tx, { records, documents }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues'>; documents: Pick<DocumentsHandle, 'unjudged'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; given: string[] }> {
+export async function writePrompt(tx: Tx, { records, documents }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments'>; documents: Pick<DocumentsHandle, 'unjudged'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; given: string[] }> {
   const answering = new Set([...turn.answering.map(said => said.id), ...turn.carried])
   const { rows: open } = await tx.query<Own>(`select 'own' as is, id, at, ${SAID_NOW} as text from bot_entries e where account_id = $1 and id = any($2) order by at, seq`, [accountId, turn.carried])
   const { rows } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart order by at desc, seq desc limit ${RECENT}`, [accountId])

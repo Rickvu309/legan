@@ -147,3 +147,21 @@ test('a Factory build starts with its prompt unchanged in an account that has a 
   const [command] = await s.poll(desk.token, [], [CLAUDE], builder)
   assert.equal(command?.type === 'run' && command.run.prompt, 'Build the reminder job.')
 })
+
+test('what a run was given is every issue, source, document and file of its chat up to it', async () => {
+  const s = await bench()
+  const start = async (sessionId: string, more: object) => {
+    const run = await s.runs.start(s.accountId, { sessionId, agent: 'claude', message: 'Go', ...more })
+    await s.ends(await s.claimed(), { type: 'done', text: 'Ready.', files: [] })
+    return run.id
+  }
+  await start('ses-other', { sources: ['doc-other'] })
+  await start('ses-1', { sources: ['doc-1', 'OPEN'] })
+  await start('ses-1', { documentId: 'doc-2' })
+  const filed = await start('ses-1', {})
+  await s.platform.db.query('update runs_runs set inputs = $2 where id = $1', [filed, JSON.stringify([{ fileId: 'file_1', path: 'report.md', document: 'doc-3' }, { fileId: 'file_2', path: 'plain.txt' }])])
+  const last = await start('ses-1', { issueId: 'OPEN' })
+  await start('ses-1', { sources: ['doc-later'] })
+  assert.deepEqual((await s.runs.givenTo(s.accountId, last)).toSorted(), ['OPEN', 'doc-1', 'doc-2', 'doc-3'])
+  assert.deepEqual(await s.runs.givenTo(newAccount(), last), [])
+})

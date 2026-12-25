@@ -726,6 +726,47 @@ test('an issue is closed to Legan when nothing is left to say otherwise, so its 
   assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1'], { onlyKnown: true }))], ['GONE-1'])
 })
 
+test('a document with an empty issue is of none, and another account’s documents are not looked at', async () => {
+  const [a, other] = [account(), account()]
+  await ws.mutate(a, 'browser', [put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true }), put('documents', 'doc-1', { title: 'Memo', issue: 'SHUT-1' }), put('documents', 'doc-2', { title: 'Memo', issue: '' })])
+  await ws.mutate(other, 'browser', [put('documents', 'doc-2', { title: 'Theirs', issue: 'SHUT-1' })])
+  assert.deepEqual([...(await ws.closedDocuments(a, ['doc-1', 'doc-2']))], [['doc-1', ['SHUT-1']]])
+  assert.deepEqual([...(await ws.closedDocuments(other, ['doc-1']))], [])
+})
+
+test('a document of a deleted private issue stays closed when its number is given to another issue, and opens when Undo brought the issue back and it is shared', async () => {
+  const a = account()
+  const imported = { team: 'ops', title: 'Pay', description: 'From a file', creator: 'an', assignee: null, priority: 'none', due: null, dueDate: null, dueSort: null, project: null, status: 'backlog', subscribed: true, labels: [], parent: 'ISS-1', importedPrivate: true }
+  const shared = { ...imported, title: 'Tea', importedPrivate: false }
+  const share = { importedPrivate: false }
+  const source = { kind: 'telegram' }
+  const cases: [string, boolean, ...Parameters<typeof ws.mutate>[2][number][]][] = [
+    ['BACK-1', true, del('issues', 'BACK-1'), put('issues', 'BACK-1', imported)],
+    ['BACK-2', false, del('issues', 'BACK-2'), put('issues', 'BACK-2', imported), patch('issues', 'BACK-2', share)],
+    ['BACK-3', false, del('issues', 'BACK-3'), put('issues', 'BACK-3', imported), patch('issues', 'BACK-3', { ...share, title: 'Pay 2027' }), del('issues', 'BACK-3')],
+    ['BACK-4', false, patch('issues', 'BACK-4', { source }), del('issues', 'BACK-4'), put('issues', 'BACK-4', { ...imported, source }), patch('issues', 'BACK-4', share)],
+    ['BACK-5', false, del('issues', 'BACK-5'), put('issues', 'BACK-5', { ...imported, source }), patch('issues', 'BACK-5', share)],
+    ['USED-1', true, del('issues', 'USED-1'), put('issues', 'USED-1', shared)],
+    ['USED-2', true, del('issues', 'USED-2'), put('issues', 'USED-2', shared), del('issues', 'USED-2')],
+    ['USED-3', true, del('issues', 'USED-3'), put('issues', 'USED-3', { ...imported, parent: null }), patch('issues', 'USED-3', share)],
+    ['USED-4', false, patch('issues', 'USED-4', share), del('issues', 'USED-4'), put('issues', 'USED-4', { ...shared, title: 'Rent' })],
+    ['USED-5', true, del('issues', 'USED-5'), put('issues', 'USED-5', imported), del('issues', 'USED-5'), put('issues', 'USED-5', shared)],
+  ]
+  for (const [id, , ...steps] of cases) {
+    assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('issues', id, imported), put('documents', `doc-${id}`, { title: 'Memo', issue: id }), put('documents', `copy-${id}`, { title: 'Copy', issue: null, copiedFor: [id] })])), ['applied', 'applied', 'applied'])
+    if (id === 'BACK-5') {
+      await ws.mutate(a, 'browser', [patch('issues', id, { source })])
+      await ws.allowWeb(a, id, { requestId: 'web-1', allowed: true })
+    }
+    for (const step of steps) assert.deepEqual(statuses(await ws.mutate(a, 'browser', [step])), ['applied'], id)
+  }
+  const closed = await ws.closedDocuments(a, cases.flatMap(([id]) => [`doc-${id}`, `copy-${id}`]))
+  for (const [id, isClosed] of cases) assert.deepEqual([closed.get(`doc-${id}`), closed.get(`copy-${id}`)], isClosed ? [[id], [id]] : [undefined, undefined], id)
+  assert.deepEqual([...(await ws.closedIssues(a, ['USED-1']))], [], 'the new issue itself is open')
+  await platform.db.query("delete from workspace_changes where account_id = $1 and id = 'USED-4' and data ->> 'title' = 'Pay'", [a])
+  assert.deepEqual([...(await ws.closedDocuments(a, ['doc-USED-4'])).keys()], ['doc-USED-4'], 'nothing is left to say what the first issue was')
+})
+
 test('an issue shared at the moment it is deleted is judged by the share', async () => {
   const a = account()
   await ws.mutate(a, 'browser', [put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true })])

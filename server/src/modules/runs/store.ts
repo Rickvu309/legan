@@ -889,6 +889,7 @@ export type Store = {
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
+  givenTo(accountId: AccountId, runId: RunId): Promise<string[]>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -1379,6 +1380,20 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const project = projectId ? await records.get(accountId, 'projects', projectId) : null
     const { projectFiles } = readContext(project ? [project] : [], { issueId: null, documentId: null, projectId, sourceIds: [] })
     return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles, held })).outside
+  }
+
+  async function givenTo(accountId: AccountId, runId: RunId): Promise<string[]> {
+    const { rows } = await db.query<{ id: string }>(
+      `select distinct given.id from runs_runs as asked
+       join runs_runs as run on run.account_id = asked.account_id and run.session_id = asked.session_id and run.n <= asked.n
+       cross join lateral (
+         select run.issue_id as id union all select run.document_id union all select jsonb_array_elements_text(run.sources)
+         union all select input ->> 'document' from jsonb_array_elements(run.inputs) as input
+       ) as given
+       where asked.account_id = $1 and asked.id = $2 and given.id is not null`,
+      [accountId, runId],
+    )
+    return rows.map(({ id }) => id)
   }
 
   async function anyPrivate(accountId: AccountId, ids: readonly (string | null)[]): Promise<boolean> {
@@ -2456,6 +2471,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return row ? view(row) : null
     },
     wroteOutside,
+    givenTo,
     holdRunning,
     unfinished,
     stop,
