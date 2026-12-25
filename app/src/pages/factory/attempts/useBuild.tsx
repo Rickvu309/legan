@@ -44,7 +44,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
-  const { choice: { machine, account, model }, mayWait, state: { blocked, sends, warning, computer, account: shown } } = target
+  const { choice: { machine, account, model }, mayWait, state: { blocked, price, sends, warning, computer, account: shown } } = target
   const n = order.attempts + 1
   const shut = useShut(order)
 
@@ -76,7 +76,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     if (mayWait && mayBuild && !shut) wait()
     else start()
   }
-  const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
+  const targetNote = blocked || price || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => {
     if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
     const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={waiting} reason={!mayBuild ? NOT_OPEN : target.ready || mayWait ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={press}>{label}</ReasonButton>

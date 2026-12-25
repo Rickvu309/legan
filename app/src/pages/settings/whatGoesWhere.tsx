@@ -61,7 +61,7 @@ export function WhatGoesWhere() {
   const rows = useStore(s => WORK_ROWS.filter(row => row.shown?.(s) ?? true).map(row => row.kind).join())
   const accounts = useAccounts()
   const kinds = WORK_ROWS.filter(row => rows.split(',').includes(row.kind))
-  const several = loaded && (accounts.length > 1 || accounts.some(one => one.called === 'address') || kinds.some(row => routeOf(row, computer.routes)))
+  const several = loaded && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address') || kinds.some(row => routeOf(row, computer.routes)))
   const defaults = defaultChoices(computer, list)
   if (!several && !defaults) return null
   return (
