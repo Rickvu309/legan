@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import PostalMime, { addressParser } from 'postal-mime'
-import { htmlToText } from './html.ts'
+import { longHtmlToText } from './html.ts'
 
 export const MAX_EMAIL_BYTES: number = 20 * 1024 * 1024
 export const MAX_SIGNED_BYTES: number = MAX_EMAIL_BYTES + 1024
@@ -171,7 +171,7 @@ export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]
   const email = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer', maxPartCount: 500, maxNestingDepth: 50 })
   const mailbox = email.from && !email.from.group ? email.from : null
   const address = mailbox ? normalizeAddress(mailbox.address) : null
-  const text = email.text?.trim() ? email.text : htmlToText(email.html ?? '')
+  const text = email.text?.trim() ? email.text : await longHtmlToText(email.html ?? '', MAX_TEXT_CHARS)
   const messageId = messageIds(email.messageId)[0] ?? null
   return {
     messageId,

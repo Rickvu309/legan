@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { htmlToText } from './html.ts'
+import { htmlToText, longHtmlToText } from './html.ts'
 import { quotesLegan, saysSomething } from './words.ts'
 
 test('links stay readable: the address follows the words, once, without a mail service’s wrapper', () => {
@@ -27,12 +27,32 @@ test('broken markup loses no text and takes no longer than its length', () => {
   assert.equal(htmlToText('<style>Please read'), 'Please read')
   assert.equal(htmlToText('Before <!-- never closed, after'), 'Before never closed, after')
   const started = performance.now()
-  for (const piece of ['<!--', '<a href="', '<style>', '<', '<blockquote>x', '<td>', '&#', ' \n']) htmlToText(piece.repeat(200_000))
+  for (const piece of ['<!--', '<a href="', '<style>', '<', '<blockquote>x', '<td>', '<td>a', '<ul><li>', '<img alt="a">', '<b>x</b> ', '&#', ' \n']) htmlToText(piece.repeat(200_000))
   assert.ok(performance.now() - started < 15_000)
 })
 
 const said = (text: string, subject = 'Fwd: Lease') => saysSomething({ text, subject, name: 'An Nguyen', files: [] })
 const header = 'From: Mara <mara@a.example>\nSent: Monday\nSubject: Lease\n\nCan he?'
+
+test('the start of a long page reads as it does in the whole page, and the server goes on meanwhile', async () => {
+  const pieces = ['<p>Drop &amp; keep</p>', '\n\n', ' ', '&nbsp;', '<br>', '<br><br><br>', 'a b ', '<b>x</b> y', '<td>cell', '<tr>', '<ul><li>one', '</ul>', '<a href="https://a.example/x">site</a>', '<img alt="logo">', '<pre>\r\n a\r\n</pre>', '<blockquote>q', '</blockquote>', '\u200b', '<', '\u{1f600}']
+  for (let first = 0; first < 200; first++) {
+    const html = Array.from({ length: 300 }, (_, i) => pieces[(first * 7 + i * i * (first + 3) + i) % pieces.length]).join('')
+    const whole = htmlToText(html)
+    for (const enough of [0, 1, 40, 500]) assert.equal((await longHtmlToText(html, enough)).slice(0, enough), whole.slice(0, enough))
+    assert.equal((await longHtmlToText(html, whole.length - 1)).length, whole.length)
+  }
+  const words = 'a &amp; b\r\n'.repeat(5000)
+  for (const wrap of ['', '<pre>']) {
+    const lines = words.replaceAll('&amp;', '&').replaceAll('\r', '').trim()
+    assert.equal(htmlToText(wrap + words), wrap ? lines : lines.replaceAll('\n', ' '))
+  }
+  let turns = 0
+  const timer = setInterval(() => turns++, 1)
+  await longHtmlToText('<b>'.repeat(1_000_000), 200_000)
+  clearInterval(timer)
+  assert.ok(turns > 1)
+})
 
 test('the person’s own words are found above, below and without a quote', () => {
   assert.equal(said(`Please answer this mail:\n\n${header}`), true)

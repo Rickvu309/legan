@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from 'node:timers/promises'
+
 const LATIN = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
 
 const NAMED = new Map<string, string>([
@@ -23,7 +25,7 @@ const decode = (text: string): string =>
 const PARAGRAPHS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'dl', 'table', 'blockquote', 'pre'])
 const BLOCKS = new Set(['div', 'li', 'dt', 'dd', 'tr', 'caption', 'section', 'article', 'header', 'footer', 'main', 'aside', 'address', 'center', 'fieldset', 'form', 'figure', 'figcaption', 'body'])
 const UNSHOWN = new Set(['script', 'style', 'title'])
-const TAG = /^<(\/?)([a-z][a-z0-9:]*)/i
+const TAG = /<(\/?)([a-z][a-z0-9:]{0,38})/iy
 const LAYOUT = /[ \t\r\n\f]+/g
 const INVISIBLE = /\u00ad|\u034f|\u200b|\u2060|\ufeff/g
 
@@ -51,6 +53,10 @@ const quoted = (depth: number): string => '> '.repeat(Math.min(depth, DEEPEST))
 class Page {
   private readonly lines: string[] = []
   private line = ''
+  private lineEndsInSpace = false
+  private lineLength = 0
+  private linesLength = 0
+  private blanks = 0
   private lineDepth = 0
   private breaks = 0
   private cells = 0
@@ -62,6 +68,10 @@ class Page {
   private lists: List[] = []
   private link: { href: string; text: string } | null = null
   private preformatted = 0
+
+  isLongerThan(length: number): boolean {
+    return this.linesLength + this.lineLength > length + 1
+  }
 
   text(raw: string): void {
     const text = decode(raw).replace(INVISIBLE, '')
@@ -81,9 +91,12 @@ class Page {
 
   private write(text: string): void {
     this.place()
-    if (this.space && this.line && !this.line.endsWith(' ')) this.line += ' '
+    if (this.space && this.line && !this.lineEndsInSpace) this.line += ' '
     this.space = false
+    const seen = text.trimEnd().length
+    if (seen) this.lineLength = this.line.length + seen
     this.line += text
+    this.lineEndsInSpace = text.endsWith(' ')
     if (this.link) this.link.text += text
   }
 
@@ -92,6 +105,7 @@ class Page {
     this.rowIsEmpty = false
     if (this.cells && this.line) {
       this.line += ' |'.repeat(this.cells)
+      this.lineEndsInSpace = false
       this.space = true
     } else if (this.breaks && (this.line || this.lines.length)) this.end(this.breaks)
     this.cells = 0
@@ -99,11 +113,18 @@ class Page {
     if (!this.line) this.lineDepth = this.depth
   }
 
+  private add(line: string): void {
+    this.blanks = line ? 0 : this.blanks + 1
+    if (this.blanks <= 2) this.lines.push(line)
+  }
+
   private end(count: number): void {
-    this.lines.push(quoted(this.lineDepth) + this.line)
+    this.add(quoted(this.lineDepth) + this.line)
     this.line = ''
+    if (this.lineLength) this.linesLength += this.lineLength + 1
+    this.lineLength = 0
     this.space = false
-    for (let i = 1; i < count; i++) this.lines.push(quoted(Math.min(this.lineDepth, this.depth)))
+    for (let i = 1; i < count; i++) this.add(quoted(Math.min(this.lineDepth, this.depth)))
   }
 
   newline(): void {
@@ -203,14 +224,33 @@ function tagEnd(html: string, from: number): number {
   return -1
 }
 
-export function htmlToText(html: string): string {
+const PIECE_CHARS = 16_384
+const STEPS = 1000
+const TURN_MS = 20
+
+function pieceEnd(html: string, from: number, to: number): number {
+  if (to - from <= PIECE_CHARS) return to
+  const end = from + PIECE_CHARS
+  const cut = html.slice(end - 16, end).search(/&|\r$/)
+  return cut < 0 ? end : end - 16 + cut
+}
+
+function* reading(html: string, enough: number): Generator<undefined, string, undefined> {
   const page = new Page()
   const unclosed = new Set<string>()
   let quotesClose = true
   let at = 0
-  while (at < html.length) {
+  for (let steps = 1; at < html.length && !page.isLongerThan(enough); steps++) {
+    if (steps % STEPS === 0) yield
     const open = html.indexOf('<', at)
-    if (open !== at) page.text(html.slice(at, open < 0 ? html.length : open))
+    const to = open < 0 ? html.length : open
+    while (at < to && !page.isLongerThan(enough)) {
+      const end = pieceEnd(html, at, to)
+      page.text(html.slice(at, end))
+      at = end
+      if (at < to) yield
+    }
+    if (at < to) break
     if (open < 0) break
     if (html.startsWith('<!--', open)) {
       const end = unclosed.has('<!--') ? -1 : html.indexOf('-->', open + 4)
@@ -218,8 +258,9 @@ export function htmlToText(html: string): string {
       at = end < 0 ? open + 4 : end + 3
       continue
     }
-    const tag = TAG.exec(html.slice(open, open + 40))
-    if (!tag && !/^<[!?/]/.test(html.slice(open, open + 2))) {
+    TAG.lastIndex = open
+    const tag = TAG.exec(html)
+    if (!tag && !'!?/'.includes(html[open + 1] ?? ' ')) {
       page.text('<')
       at = open + 1
       continue
@@ -263,4 +304,25 @@ export function htmlToText(html: string): string {
     if (name === 'li' && !closes) page.item()
   }
   return page.toString()
+}
+
+export function htmlToText(html: string): string {
+  const read = reading(html, Infinity)
+  let step = read.next()
+  while (!step.done) step = read.next()
+  return step.value
+}
+
+export async function longHtmlToText(html: string, enough: number): Promise<string> {
+  const read = reading(html, enough)
+  let started = performance.now()
+  let step = read.next()
+  while (!step.done) {
+    if (performance.now() - started > TURN_MS) {
+      await nextTurn()
+      started = performance.now()
+    }
+    step = read.next()
+  }
+  return step.value
 }
