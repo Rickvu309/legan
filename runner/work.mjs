@@ -38,6 +38,8 @@ export class WorkError extends Error {
   }
 }
 
+export const hasAgent = job => job.action === 'build'
+
 export function invalidJob(job) {
   if (job.action === 'checks') return typeof job.repository === 'string' && !job.order && !job.commit && job.install === true && job.online === true ? null : 'This computer’s Legan runner can only try the checks on the default branch. It updates itself when it is idle, so try again later.'
   if (job.action !== 'build') return null
