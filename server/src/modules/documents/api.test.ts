@@ -637,13 +637,16 @@ test('the file handed to a reply channel leaves out the title of a document of a
   await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Pay', importedPrivate: true } }])
   await s.newDocument(browser, 'doc-9', { title: 'Salary memo', issue: 'SHUT-1', body: [p('x', 'Secret.')] })
   await s.newDocument(browser, 'doc-2', { title: 'Lease memo', body: [p('x', 'May.')] })
-  await s.newDocument(browser, 'doc-1', { title: 'Memo', body: [{ type: 'doc', id: 'x1', ref: 'doc-9' }, { type: 'doc', id: 'x2', ref: 'doc-2' }] })
+  await s.newDocument(browser, 'copy-9', { title: 'Salary memo copy', copiedFor: ['SHUT-1'], body: [p('x', 'Secret.')] })
+  await s.newDocument(browser, 'doc-1', { title: 'Memo', body: [{ type: 'doc', id: 'x1', ref: 'doc-9' }, { type: 'doc', id: 'x2', ref: 'doc-2' }, { type: 'doc', id: 'x3', ref: 'copy-9' }, { type: 'issue', id: 'x4', ref: 'NONE-1' }] })
   const handed = async () => everyPart((await s.documents.exportFor(browser.accountId, 'doc-1'))?.bytes ?? new Uint8Array())
-  assert.match(await handed(), /A private document in Legan[\s\S]*Lease memo/)
-  assert.doesNotMatch(await handed(), /doc-9|Salary/)
+  assert.match(await handed(), /A private document in Legan[\s\S]*Lease memo[\s\S]*NONE-1/)
+  assert.doesNotMatch(await handed(), /doc-9|copy-9|Salary/)
   assert.match(await everyPart(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export')).arrayBuffer())), /Salary memo/)
   await s.sync(browser, [{ mutationId: 'i-2', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
   assert.match(await handed(), /Salary memo/)
+  await s.sync(browser, [{ mutationId: 'i-3', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: true } }, { mutationId: 'i-4', collection: 'issues', id: 'SHUT-1', op: 'delete' }])
+  assert.doesNotMatch(await handed(), /doc-9|copy-9|Salary/)
 })
 
 test('a run is asked to check its report only when files are behind it, also when the only one is a companion document', async () => {
@@ -848,6 +851,52 @@ test('work on a document of a private issue starts without the issue, and says n
   await s.sync(browser, [{ mutationId: 'i-2', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
   assert.equal((await s.ask(browser, 'doc-1')).run.issueId, 'SHUT-1')
   assert.match((await runner.claim()).prompt, /Secret words/)
+})
+
+for (const [how, importedPrivate] of [['private', true], ['shared', false]] as const) {
+  test(`what a run writes after its ${how} issue was deleted ${importedPrivate ? 'stays a document of that issue' : 'belongs to no issue'}`, async () => {
+    const s = await setup()
+    const browser = await testSignIn(s.app, s.platform)
+    const runner = s.runner(await s.pair(browser.accountId))
+    await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Pay', team: 'mkt' } }])
+    const run = await s.runs.start(browser.accountId, { sessionId: 'ses-1', issueId: 'SHUT-1', agent: 'claude', message: 'Write a memo and slides' })
+    const spec = await runner.claim()
+    await s.sync(browser, [{ mutationId: 'i-2', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate } }, { mutationId: 'i-3', collection: 'issues', id: 'SHUT-1', op: 'delete' }])
+    await runner.finish(spec, { 'report.md': '# Memo\n\nText.\n' })
+    assert.equal((await s.doc(browser.accountId, `doc-${run.id}`)).data['issue'], importedPrivate ? 'SHUT-1' : null)
+    const next = (await s.ask(browser, `doc-${run.id}`, { message: 'Make slides of it' })).run
+    await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
+    const { issue, copiedFor } = (await s.doc(browser.accountId, `deck-${next.id}`)).data
+    assert.deepEqual([issue, copiedFor], [null, importedPrivate ? ['SHUT-1'] : undefined], 'slides made from it follow the same rule')
+  })
+}
+
+test('what Legan makes from documents of private issues keeps every one of those issues, and from any other document none', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    ...['SHUT-1', 'SHUT-2'].map((id, i) => ({ mutationId: `i-${i}`, collection: 'issues', id, op: 'put' as const, data: { title: 'Pay', importedPrivate: true } })),
+    { mutationId: 'i-9', collection: 'issues', id: 'OPEN-1', op: 'put', data: { title: 'Lease' } },
+  ])
+  await s.newDocument(browser, 'doc-1', { title: 'Salary memo', issue: 'SHUT-1', body: [p('x', 'Secret.')] })
+  await s.newDocument(browser, 'doc-2', { title: 'Bonus memo', copiedFor: ['SHUT-2', 'OPEN-1'], body: [p('x', 'Secret.')] })
+  await s.newDocument(browser, 'doc-3', { title: 'Lease memo', issue: 'OPEN-1', body: [p('x', 'May.')] })
+  const deckOf = async (documentId: string, more: Record<string, unknown> = {}) => {
+    const { run } = await s.ask(browser, documentId, { message: 'Make slides of it', ...more })
+    await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
+    return (await s.doc(browser.accountId, `deck-${run.id}`)).data
+  }
+  const first = await deckOf('doc-1', { sessionId: 'ses-1' })
+  assert.deepEqual([first['issue'], first['copiedFor']], [null, ['SHUT-1']])
+  assert.deepEqual((await deckOf('doc-2'))['copiedFor'], ['SHUT-2'])
+  const open = await deckOf('doc-3')
+  assert.deepEqual([open['issue'], open['copiedFor']], ['OPEN-1', undefined])
+  const run = await s.runs.start(browser.accountId, { sessionId: 'ses-2', agent: 'claude', message: 'One memo of both', sources: ['doc-1', 'doc-2', 'doc-3'] })
+  const spec = await runner.claim()
+  await s.sync(browser, [{ mutationId: 'd-1', collection: 'documents', id: 'doc-1', op: 'delete' }])
+  await runner.finish(spec, { 'report.md': '# Both\n\nText.\n' })
+  assert.deepEqual(((await s.doc(browser.accountId, `doc-${run.id}`)).data['copiedFor'] as string[]).toSorted(), ['SHUT-1', 'SHUT-2'], 'also of one that was deleted meanwhile')
 })
 
 test('a templated document exports one Word file, the same from the page and for a channel reply, in its template’s format', async () => {
@@ -1344,6 +1393,73 @@ test('a deck made while the report stays untouched is the run’s outcome, so a 
   await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
   assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: `deck-${run.id}`, applied: true, results: [{ document: `deck-${run.id}`, version: 1, applied: true, file: null, checks: null }] })
   assert.equal(await s.records.get(browser.accountId, 'activity', `act-${run.id}-document-new`), null)
+})
+
+test('a new document keeps the private issues of what came with any message of its chat', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [...['SHUT-1', 'SHUT-2'].map(id => ({ mutationId: id, collection: 'issues', id, op: 'put' as const, data: { title: 'Pay', importedPrivate: true, project: 'p-1' } })), { mutationId: 'p-1', collection: 'projects', id: 'p-1', op: 'put', data: { name: 'Audit' } }])
+  await s.newDocument(browser, 'doc-shut', { title: 'Salary memo', issue: 'SHUT-1', body: [p('x', 'Secret.')] })
+  const place = (project: string | null) => s.sync(browser, ['SHUT-1', 'SHUT-2'].map(id => ({ mutationId: crypto.randomUUID(), collection: 'issues', id, op: 'patch' as const, data: { project } })))
+  const start = (sessionId: string, message: string, more: object = {}) => s.runs.start(browser.accountId, { sessionId, agent: 'claude', message, ...more })
+  const marksOf = async (runId: string) => {
+    const spec = await runner.claim()
+    await place(null)
+    await runner.finish(spec, { 'report.md': '# Memo\n\nText.\n' })
+    await place('p-1')
+    return (await s.doc(browser.accountId, `doc-${runId}`)).data['copiedFor']
+  }
+
+  const asked = await start('ses-asked', 'Write a memo of it', { sources: ['doc-shut'] })
+  await runner.end(await runner.claim(), { type: 'question', text: 'How long?' })
+  const answered = await s.app.request(`/api/runs/${asked.id}/answer`, { method: 'POST', headers: browser.headers, body: JSON.stringify({ requestId: 'answer-1', text: 'One page' }) })
+  assert.deepEqual(await marksOf(((await answered.json()) as { run: { id: string } }).run.id), ['SHUT-1'], 'the answer to a question')
+
+  await start('ses-next', 'What does it say?', { sources: ['doc-shut'] })
+  await runner.finish(await runner.claim(), {})
+  assert.deepEqual(await marksOf((await start('ses-next', 'Write a memo of it')).id), ['SHUT-1'], 'the next message')
+
+  assert.deepEqual(await marksOf((await start('ses-issue', 'Write a memo of it', { sources: ['SHUT-2'] })).id), ['SHUT-2'], 'an issue that came along')
+  assert.equal(await marksOf((await start('ses-plain', 'Write a memo')).id), undefined, 'nothing came along')
+
+  await s.platform.db.query("insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, created_at) values ($1, 'run_before', 'ses-deck', 'doc-shut', 'deck', 1, '', now())", [browser.accountId])
+  assert.deepEqual(await marksOf((await start('ses-deck', 'Write a memo of the slides')).id), ['SHUT-1'], 'slides that were handed over earlier')
+})
+
+test('a document made for a private issue is not among the other documents, also after that issue is deleted', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const issue = (id: string, op: 'put' | 'delete') => s.sync(browser, [{ mutationId: `${op}-${id}`, collection: 'issues', id, op, ...(op === 'put' && { data: { title: 'Lương', importedPrivate: true, project: null } }) }])
+  await issue('SHUT-1', 'put')
+  await issue('GONE-1', 'put')
+  await s.newDocument(browser, 'doc-main', { title: 'Báo cáo chính', body: BODY })
+  await s.newDocument(browser, 'doc-open', { title: 'Thư', body: BODY })
+  await s.newDocument(browser, 'doc-shut', { title: 'Lương 1', body: BODY, issue: 'SHUT-1' })
+  await s.newDocument(browser, 'doc-gone', { title: 'Lương 2', body: BODY, issue: 'GONE-1' })
+  await issue('GONE-1', 'delete')
+  await s.sync(browser, [{ mutationId: 'ses-ref', collection: 'agentSessions', id: 'ses-ref', op: 'put', data: { title: 'Tham khảo', document: 'doc-open' } }])
+  for (const id of ['doc-open', 'doc-shut', 'doc-gone']) await s.runs.linkDocument(browser.accountId, 'ses-ref', id)
+  await startWork(s, browser, { sessionId: 'ses-ref', documentId: 'doc-main', message: 'Tóm tắt' })
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs.map(i => i.path), ['report.md', 'reference/Thư.md'])
+  assert.doesNotMatch(spec.prompt, /Lương/)
+})
+
+test('slides that are asked for beside slides of a private issue are made as new ones', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 'put-SHUT-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Lương', importedPrivate: true, project: null } }])
+  await s.newDocument(browser, 'doc-main', { title: 'Báo cáo chính', body: BODY })
+  await s.newDocument(browser, 'deck-shut', { kind: 'deck', title: 'Lương 1', body: [], slides: SLIDES, issue: 'SHUT-1' })
+  await s.sync(browser, [{ mutationId: 'ses-ref', collection: 'agentSessions', id: 'ses-ref', op: 'put', data: { title: 'Tham khảo', document: 'deck-shut' } }])
+  const run = await startWork(s, browser, { sessionId: 'ses-ref', documentId: 'doc-main', message: 'Làm slide' })
+  const spec = await runner.claim()
+  assert.doesNotMatch(spec.prompt, /Lương/)
+  await runner.finish(spec, { 'deck.json': DECK_JSON })
+  assert.equal((await s.doc(browser.accountId, `deck-${run.id}`)).data['kind'], 'deck')
 })
 
 test('other documents of the work item go to reference/ under safe distinct names, most recent first and at most five, and the rules say when some were left out', async () => {

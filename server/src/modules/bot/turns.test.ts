@@ -219,6 +219,21 @@ test('a “no” that was written before “Still want these answered?” arrive
   await answers(true, 0)
 })
 
+test('a “no” that is a reply to another message leaves the old questions waiting', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  const first = await c.write('Old question')
+  c.at(25 * HOUR)
+  await mac.beat()
+  await c.handle.look()
+  assert.deepEqual((await c.said()).at(-1), 'Still want these answered?')
+  c.at(1000)
+  await c.write('no', { repliesTo: first })
+  c.at(1000)
+  await mac.beat()
+  assert.match((await c.next())?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*no/)
+})
+
 test('a queued turn whose computer comes back after a day is not started by it', async t => {
   const c = await chat(t)
   await c.computer('Office Mac')

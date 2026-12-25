@@ -32,6 +32,7 @@ export async function backendDeployments({ root, env }) {
 }
 
 export const served = deployment => SERVED.has(deployment.status) && Boolean(deployment.commit)
+export const withDeployed = (live, { deployments }) => ({ ...live, deployed: deployments?.find(served)?.commit ?? null })
 export const servedCommits = deployments => deployments.filter(served).map(d => d.commit)
 
 export const isAncestor = (root, older, newer) => {

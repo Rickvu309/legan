@@ -32,7 +32,7 @@ async function openProblems({ root, siteUrl, live, state }) {
 
 export async function moveNext({ io, root, siteUrl, config, live, want, dryRun, waitMs, answers, gapMs }) {
   const state = await readApps({ root, site: siteUrl, live })
-  const { known, problem, listed, next } = state
+  const { known, problem, why, listed, next } = state
   if (!known) io.out(unknownLine(problem))
   if (next.state !== 'none') io.out(`note    ${nextLine(next)}`)
   const refusals = []
@@ -40,7 +40,7 @@ export async function moveNext({ io, root, siteUrl, config, live, want, dryRun, 
   const opens = want !== 'back'
   const [main] = listed
   const backend = live.backend.commit ? addressesAt(root, live.backend.commit)[0] : null
-  if (opens && !known) refusals.push(problem)
+  if (opens && !known) refusals.push(why)
   if (next.state === 'none') refusals.push(!opens && main?.old.length
     ? `the product list of the live site ${short(live.site.commit)} names ${hostOf(main.address)} as the address of ${main.name}, so the switch changes nothing. Roll that release back first, then this again`
     : `the live site ${short(live.site.commit)} has no next address${main ? `, and ${hostOf(main.address)} is the address of ${main.name}` : ''}: deploy the site first if it is older than the switch`)

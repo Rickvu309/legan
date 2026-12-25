@@ -32,8 +32,8 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
   async function named(accountId: AccountId, id: string): Promise<Item> {
-    const issue = (await records.get(accountId, 'issues', id))?.data
-    return issue && !records.leganMayRead(issue) ? { id: null, title: '', hidden: true } : { id, title: issue?.title ?? '' }
+    if ((await records.closedIssues(accountId, [id])).has(id)) return { id: null, title: '', hidden: true }
+    return { id, title: (await records.issue(accountId, id))?.title ?? '' }
   }
 
   const takeWork: TakeWork = async (tx, accountId, { id, keys, item }) => {
@@ -108,6 +108,9 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         telegram: { name: 'Telegram', chats: true, connected: !!linkedAt, linkedAt: linkedAt ? new Date(linkedAt) : null, carriesNotices: true },
         email: { name: 'Email', chats: false, connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: config.channels.taskEmailFrom !== null },
       }
+    },
+    async begun(accountId, key) {
+      return (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
     },
     async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice }) {
       const { adapter } = channels.of(channel)

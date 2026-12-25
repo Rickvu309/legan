@@ -84,7 +84,7 @@ function labelOf(ask: Ask): string {
 }
 
 function answer(ask: Ask, use: boolean) {
-  const id = !use || ask.kind !== 'taken' ? undefined : ask.collection === 'issues' ? issueIdSource(getState())(ask.mine['team'] as string) : uid('p')
+  const id = !use || ask.kind !== 'taken' ? undefined : ask.collection === 'issues' ? issueIdSource(getState(), ask.record)(ask.mine['team'] as string) : uid('p')
   update(s => ({ askedChanges: s.askedChanges?.filter(x => x.id !== ask.id) ?? [] }))
   remote()?.answerKept(ask.id, use, id)
 }

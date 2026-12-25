@@ -16,6 +16,7 @@ export const PRODUCTS = [
     "open": true,
     "pages": "*",
     "home": "",
+    "drafts": "*",
     "oldAddresses": [],
     "stage": "Beta",
     "note": null,
@@ -39,6 +40,11 @@ export const PRODUCTS = [
       "theme"
     ],
     "home": "/factory",
+    "drafts": [
+      "factory",
+      "factory-chat",
+      "attempt"
+    ],
     "oldAddresses": [],
     "stage": "Beta",
     "note": "Building is by invitation for now.",
@@ -58,6 +64,7 @@ export const PRODUCTS = [
       "router"
     ],
     "home": "/router",
+    "drafts": [],
     "oldAddresses": [],
     "stage": "Beta",
     "parts": [
@@ -84,6 +91,7 @@ export const PRODUCTS = [
       "bot"
     ],
     "home": "/bot",
+    "drafts": [],
     "oldAddresses": [],
     "stage": "Beta",
     "nextAddress": null,

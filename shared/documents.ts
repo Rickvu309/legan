@@ -117,6 +117,7 @@ export type Doc = {
   team?: string | null
   project?: string | null
   issue?: string | null
+  copiedFor?: string[]
   parent?: string
   access?: DocAccess[]
   template?: string
