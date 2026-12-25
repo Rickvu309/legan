@@ -654,7 +654,7 @@ const workflowJobs = file => {
 test('CI hands the remote cache token only to the ci/run.mjs step of the jobs that run cached Nx targets, each with a hard timeout, the main token only on a push to main, and no token while the repository variable NX_CACHE is off', () => {
   const jobs = workflowJobs('ci.yml')
   const withToken = Object.keys(jobs).filter(name => jobs[name].includes('NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN'))
-  assert.deepEqual(withToken, ['static', 'cli-unit', 'server', 'runner', 'image'])
+  assert.deepEqual(withToken, ['static', 'cli-unit', 'server', 'image'])
   for (const name of withToken) {
     assert.match(jobs[name], /^ {4}timeout-minutes: \d+$/m, `${name} needs a timeout: Nx retries an unanswered upload for minutes`)
     assert.match(jobs[name], new RegExp(`^ {6}- run: node ci/run\\.mjs ${name === 'server' ? "server:static\\n {8}if: matrix\\.part == 'static'" : name}(?: --only "\\$PART")?\\n {8}env:\\n(?: {10}.*\\n)*? {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: `, 'm'), `${name} hands the token to the ci/run.mjs step only, never to setup or install steps`)

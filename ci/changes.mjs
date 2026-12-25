@@ -125,6 +125,7 @@ const ROWS = [
   { name: 'seed data', match: p => p.startsWith('app/src/data/') || p === 'app/src/demoRows.ts', selects: appAffected },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: appEverything },
   { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: appAffected },
+  { name: 'the review page that a runner test reads', match: p => p === 'app/src/pages/factory/review/OnlineChecks.tsx', selects: { lanes: [...APP_BASE_LANES, 'runner', 'site', 'journeys'], stories: 'affected' } },
   {
     name: 'app',
     match: p => /^app\/src\/(pages|lib)\//.test(p) || /^app\/src\/App\.[jt]sx$/.test(p),
