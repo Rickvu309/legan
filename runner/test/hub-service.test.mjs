@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import os, { tmpdir, userInfo } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { startOfLiving } from '../family.mjs'
@@ -107,6 +107,45 @@ test('forgetting this computer takes the hub with it, its service, its keys and 
   assert.match(here.calls.join('\n'), /disable legan-hub\.service/)
   assert.equal(existsSync(join(here.dir, 'person/.config/systemd/user/legan-hub.service')), false)
   assert.deepEqual(readdirSync(here.home.home).sort(), ['runner', 'runner.log'])
+})
+
+const TEMP = '.123.tmp'
+const HUB_FILES = [
+  ...['hub', 'accounts', 'callers', 'joined', 'forgotten', 'live', 'background', 'seen', 'usage-sent', 'usage/ledger', 'usage/days/2026-12-24'].flatMap(name => [`${name}.json`, `${name}.json${TEMP}`]),
+  'errors.log', 'usage/records/2026-12-24.jsonl',
+]
+const put = (folder, names) => { for (const name of names) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), name) } }
+const filesIn = folder => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => relative(folder, join(entry.parentPath, entry.name)).split(sep).join('/')).sort()
+
+test('removing the hub takes every file it writes and leaves no folder of it behind', POSIX, async t => {
+  const here = computer(t, { installed: false })
+  const top = ['hub.log', 'hub.log.1', 'hub-use.json', `hub-use.json${TEMP}`]
+  put(here.home.home, ['runner.log', ...top, ...HUB_FILES.map(name => `hub/${name}`)])
+  assert.equal(await removeHub(here.home, here.options), true)
+  assert.deepEqual(readdirSync(here.home.home), ['runner.log'])
+})
+
+test('removing the hub takes only its own files from its folder', POSIX, async t => {
+  const here = computer(t, { installed: false })
+  const others = ['notes.txt', 'accounts.json.old', 'accounts.json.a1.tmp', 'my-accounts.json', 'photos/hub.json', 'live.json.d/file', 'usage/notes.txt', 'usage/ledger.json.old', 'usage/records/letters.jsonl', 'usage/days/plan.json'].map(name => `hub/${name}`)
+  put(here.home.home, [...others, ...HUB_FILES.map(name => `hub/${name}`)])
+  assert.equal(await removeHub(here.home, here.options), true)
+  assert.deepEqual(filesIn(here.home.home), others.sort())
+  for (const name of others) assert.equal(readFileSync(join(here.home.home, name), 'utf8'), name)
+})
+
+test('removing the hub from a linked folder takes its files there and keeps the link', POSIX, async t => {
+  const here = computer(t, { installed: false })
+  const other = join(here.dir, 'other')
+  put(other, ['notes.txt', ...HUB_FILES])
+  mkdirSync(here.home.home)
+  symlinkSync(other, join(here.home.home, 'hub'), 'junction')
+  assert.equal(await removeHub(here.home, here.options), true)
+  assert.deepEqual([filesIn(other), readdirSync(here.home.home)], [['notes.txt'], ['hub']])
+  const file = computer(t, { installed: false })
+  put(file.home.home, ['hub'])
+  await removeHub(file.home, file.options)
+  assert.deepEqual(readdirSync(file.home.home), ['hub'], 'a file of that name stays')
 })
 
 for (const system of ['linux', 'darwin']) {

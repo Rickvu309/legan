@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
 import { repo } from '../repos.mjs'
 import { contained, linuxFix } from '../sandbox.mjs'
-import { build, parseChanges } from '../work.mjs'
+import { claimFolder } from '../place.mjs'
+import { build, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
 import { alive, WIDE, eventually, hasPid, keeperMisses, pidIn, setup, types, withEnv } from './harness.mjs'
@@ -469,12 +470,15 @@ test('a finished build that waits for the server ends when the person stops it o
   assert.ok(!types(b.backend.events(lost.id)).some(type => ['done', 'failed', 'stopped'].includes(type)))
 })
 
+const DAY_MS = 24 * 60 * 60 * 1000
+const buildId = number => `run_${String(number).padStart(26, '0')}`
+
 test('the folder of a build that still waits for the server is never tidied away', UNIX, async t => {
   const b = await builder(t, { checks: ['true'], keepWorkMs: 0, probeEveryMs: 500, backend: { cutUploads: Infinity } })
-  const task = b.order(FIX)
+  const task = b.order(FIX, {}, { id: buildId(1) })
   await eventually(() => b.runner.busy().some(run => run.includes(task.id) && run.includes('uploading')), 'the finished build')
-  put(join(b.home.work, 'an-old-build'), { 'x.txt': 'x' })
-  await eventually(() => !existsSync(join(b.home.work, 'an-old-build')), 'the tidying')
+  put(join(b.home.work, buildId(2)), { 'x.txt': 'x' })
+  await eventually(() => !existsSync(join(b.home.work, buildId(2))), 'the tidying')
   assert.ok(existsSync(join(b.home.work, task.id)))
   b.backend.behave({ cutUploads: 0 })
   assert.equal((await b.last(task)).type, 'done')
@@ -627,9 +631,9 @@ test('a build whose last line says it has no question is kept, and neither its a
 
 test('build folders older than the limit are removed, and newer ones stay', UNIX, async t => {
   const b = await builder(t)
-  const old = b.order(FIX)
+  const old = b.order(FIX, {}, { id: buildId(1) })
   await b.last(old)
-  const fresh = b.order(FIX, { attempt: 2 })
+  const fresh = b.order(FIX, { attempt: 2 }, { id: buildId(2) })
   await b.last(fresh)
   await eventually(() => b.runner.runs.size === 0, 'both runs to be over')
   await b.runner.close()
@@ -639,6 +643,38 @@ test('build folders older than the limit are removed, and newer ones stay', UNIX
   await eventually(() => !existsSync(join(b.home.work, old.id)), 'the old folder to go')
   assert.ok(existsSync(join(b.home.work, fresh.id)))
   assert.ok(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'), 'its commit stays')
+})
+
+test('the runner clears only its own old entries from the work folder', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-tidy-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const work = join(dir, 'work')
+  const hash = 'a1b2c3d4e5'.repeat(4)
+  const running = buildId(9)
+  const own = [buildId(1), `${buildId(1)}-2`, `${buildId(1)}-before`, `${buildId(1)}-before-2`, `order-${hash.slice(0, 20)}`, `kept-${hash.slice(0, 20)}`]
+  const note = `tried-${hash.slice(0, 32)}.json`
+  const kept = [running, `${running}-2`]
+  const folders = ['letters', 'run', 'run_0001', `${buildId(1)}-notes`, `my-${buildId(1)}`, 'order-of-service', `order-${hash.slice(0, 21)}`, 'kept-letters', 'tried-recipes']
+  const files = ['list.txt', 'tried-it.json', `${note}.txt`, `my-${note}`]
+  for (const name of [...own, ...kept, ...folders]) put(join(work, name), { 'deep/file.txt': name })
+  put(work, Object.fromEntries([note, ...files].map(name => [name, name])))
+  put(join(dir, 'elsewhere'), { 'file.txt': 'x' })
+  symlinkSync(join(dir, 'elsewhere'), join(work, 'link'), 'junction')
+  symlinkSync(join(dir, 'gone'), join(work, 'loose-link'), 'junction')
+  const { dir: place, release } = await claimFolder({ repository: 'app', key: 'WO-1' }, { id: buildId(8), home: { work }, repo: { install: 'true' }, signal: new AbortController().signal, log: assert.fail })
+  const held = basename(place)
+  const said = []
+  const tidy = now => forgetOld(work, [running], { olderThanMs: 7 * DAY_MS, now, log: line => said.push(line) })
+  await tidy(Date.now() + 6 * DAY_MS)
+  assert.deepEqual([readdirSync(work).length, said], [own.length + kept.length + folders.length + files.length + 4, []])
+  await tidy(Date.now() + 8 * DAY_MS)
+  assert.deepEqual(readdirSync(work).sort(), [held, ...kept, ...folders, ...files, 'link', 'loose-link'].sort())
+  for (const name of [...kept, ...folders]) assert.equal(readFileSync(join(work, name, 'deep/file.txt'), 'utf8'), name)
+  assert.equal(readFileSync(join(work, 'link', 'file.txt'), 'utf8'), 'x')
+  assert.deepEqual(said.sort(), [...own, note].map(name => `Removed the old build folder ${name}.`).sort())
+  await release()
+  await tidy(Date.now() + 8 * DAY_MS)
+  assert.ok(!existsSync(place), 'it goes once no build holds it')
 })
 
 test('the arguments hold Claude Code to its folder and leave the person’s own settings out', UNIX, async () => {
