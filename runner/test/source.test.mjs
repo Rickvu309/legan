@@ -14,6 +14,7 @@ import { plainly } from './builder.mjs'
 import { KEY, SIGN_IN, fakeSourceClaude, modelServer, settingsThatOutrankAKey, signedInHome } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
+import { literal, lookFor } from './recorded.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'a source with a key is for Linux and macOS' }
 const REAL = process.env.LEGAN_REAL_CLAUDE
@@ -278,12 +279,14 @@ async function computer(t, { refuses, sandbox = { problem: async () => 'No sandb
 for (const kind of ['document', 'build']) {
   test(`a ${kind} runs on a source while this computer is signed out, and leaves no key behind`, UNIX, async t => {
     const c = await computer(t)
+    const held = lookFor(c.commands.claude, [literal(KEY)])
     const events = await c.ask(kind, { prompt: 'Now [print] it.' })
     assert.equal(events.at(-1).type, 'done', JSON.stringify(events.at(-1)))
     assert.deepEqual(c.model.asked, [[KEY, KEY, null]])
-    const [{ args, env, mode }] = c.calls()
+    const [{ args, mode, ...call }] = c.calls()
+    held(call)
     assert.equal(mode, 0o600)
-    assert.ok(![...args, ...Object.values(env)].some(value => value.includes(KEY)))
+    assert.ok(!args.some(value => value.includes(KEY)))
     assert.match(JSON.stringify(events), /It is \[redacted\]/)
     for (const [what, text] of Object.entries({ events: JSON.stringify(events), log: c.lines.join('\n') })) assert.ok(!text.includes(KEY), what)
     assert.deepEqual(readdirSync(c.home.sources), ['list.json'])
@@ -372,7 +375,11 @@ for (const kind of ['document', 'build']) {
 }
 
 test('the install command, the checks and the program of a build get neither the key nor the address of a source in a variable', UNIX, async t => {
-  const c = await computer(t, { sandbox: plainly, commands: ['--install', 'env > ../install.env', '--check', 'env > ../check.env'] })
+  const wanted = join(place(t), 'wanted')
+  const names = file => `awk 'BEGIN { while ((getline one < "${wanted}") > 0) { list[one]; count++ } print "read " count; for (name in ENVIRON) { print name; for (one in list) if (index(ENVIRON[name], one)) print name " holds it" } }' > ../${file}.env`
+  const c = await computer(t, { sandbox: plainly, commands: ['--install', names('install'), '--check', names('check')] })
+  writeFileSync(wanted, `${[KEY, c.model.address, c.home.sources].join('\n')}\n`)
+  const held = lookFor(c.commands.claude, [KEY, c.model.address, c.home.sources].map(literal))
   const run = c.backend.queueRun({ agent: 'claude', model: 'haiku', source: 'source-1', prompt: 'Say hello.', folder: 'wo-1', work: { action: 'build', order: 'wo1', key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: c.code.key, from: null, account: 'acc_1', proxy: null } })
   await c.backend.settled(run.id)
   const end = c.backend.events(run.id).at(-1)
@@ -380,10 +387,12 @@ test('the install command, the checks and the program of a build get neither the
   assert.deepEqual(c.model.asked, [[KEY, KEY, null]])
   const files = readdirSync(c.home.work, { recursive: true }).filter(path => path.endsWith('.env'))
   assert.deepEqual(files.map(path => path.split('/').at(-1)).sort(), ['check.env', 'install.env'])
-  const seen = { ...Object.fromEntries(files.map(path => [path, readFileSync(join(c.home.work, path), 'utf8')])), program: JSON.stringify(c.calls()[0].env) }
-  for (const [who, text] of Object.entries(seen)) {
-    assert.match(text, /PATH/, who)
-    for (const [what, value] of Object.entries({ key: KEY, address: c.model.address, folder: c.home.sources })) assert.ok(!text.includes(value), `${who} got the ${what}`)
+  held(c.calls()[0], 'program')
+  for (const path of files) {
+    const text = readFileSync(join(c.home.work, path), 'utf8')
+    assert.match(text, /^PATH$/m, path)
+    assert.match(text, /^read 3$/m, path)
+    assert.doesNotMatch(text, / holds it$/m, path)
   }
 })
 

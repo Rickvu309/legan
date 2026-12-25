@@ -55,13 +55,13 @@ function DefaultComputerRow({ chosen, computers }: NonNullable<ReturnType<typeof
 
 export function WhatGoesWhere() {
   useEffect(() => { if (available('conversation') && getState().conversation === undefined) void actions.readConversation?.() }, [])
-  const list = useStore(s => s.computers) ?? NO_COMPUTERS
-  const loaded = useStore(s => !!s.agentAccounts)
+  const arrived = useStore(s => s.computers)
+  const list = arrived ?? NO_COMPUTERS
   const computer = useStore(s => s.computer)
   const rows = useStore(s => WORK_ROWS.filter(row => row.shown?.(s) ?? true).map(row => row.kind).join())
   const accounts = useAccounts()
   const kinds = WORK_ROWS.filter(row => rows.split(',').includes(row.kind))
-  const several = loaded && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address') || kinds.some(row => routeOf(row, computer.routes)))
+  const several = !!arrived && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address') || kinds.some(row => routeOf(row, computer.routes)))
   const defaults = defaultChoices(computer, list)
   if (!several && !defaults) return null
   return (

@@ -131,6 +131,12 @@ test('after a restart the checks run again, and nothing is run a second time on 
   assert.deepEqual([evidence.checks[0].status, evidence.without.result, evidence.without.note], ['passed', 'not_run', 'Legan restarted during the checks, so it didn’t run them once more.'])
 })
 
+test('a file that the install command names decides what the checks run', UNIX, async t => {
+  const b = await builder(t, { files: { ...files, 'setup.sh': 'true\n' }, checks: [ALL], install: 'sh setup.sh' })
+  const { evidence } = await b.last(b.order(`${NEW}; fs.writeFileSync('setup.sh', 'exit 0\\n'); ${FIX}`))
+  assert.deepEqual(evidence.touched.filter(({ how }) => how === 'decides'), [{ path: 'setup.sh', how: 'decides' }])
+})
+
 test('the extra runs leave no copies behind', UNIX, async t => {
   const b = await builder(t, { files, checks: [ALL] })
   const task = b.order(`${NEW}; ${FIX}`)

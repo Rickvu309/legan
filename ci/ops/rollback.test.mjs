@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
@@ -237,5 +239,71 @@ describe('ops rollback', { concurrency: 4 }, () => {
     assert.deepEqual(fakes.calls().slice(before).filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
       'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run build', 'npx --yes wrangler@4.173.1 deploy',
     ])
+  })
+
+  test('a live site that cannot be read is replaced with the files and the history this computer kept', async t => {
+    const { platform, repo, fakes, good, bad, rollback } = await setup(t)
+    const old = '/assets/app/Kept-0123abcd.js'
+    const store = join(fakes.env.HOME, 'legan-releases')
+    mkdirSync(join(store, 'files/assets/app'), { recursive: true })
+    mkdirSync(join(store, 'releases'), { recursive: true })
+    writeFileSync(join(store, 'files', old), 'export {}')
+    writeFileSync(join(store, 'releases', `${bad}.json`), JSON.stringify({ commit: bad, own: [old], files: { [old]: '2026-12-18T09:00:00.000Z' }, history: [] }))
+    platform.state.site = null
+    const { text } = await rollback('--to', good, '--site')
+    assert.match(text, new RegExp(`^note {4}could not read the live release \\(/version\\.json answered 404, although a release from this computer is live\\): using the copy of ${bad.slice(0, 7)} on this computer$`, 'm'), text)
+    assert.match(text, new RegExp(`^ok {6}Carried 1 files \\(0 KB\\) from ${bad.slice(0, 7)}; 1 hashed files in this release$`, 'm'))
+    assert.equal(repo.git('status', '--porcelain'), '')
+  })
+
+  test('a rollback never goes on from the site to the backend once an answer is a 429', async t => {
+    const { platform, fakes, good, bad, rollback } = await setup(t)
+    let site = platform.state.site
+    Object.defineProperty(platform.state, 'site', { get: () => site, set: next => {
+      site = next
+      platform.state.limitAfter = platform.state.asked
+    } })
+    const { code, text } = await rollback('--previous')
+    assert.equal(code, 1, text)
+    assert.equal(platform.state.site.commit, good, 'the site is back')
+    assert.equal(platform.state.backend, bad, 'the backend is untouched')
+    assert.equal(fakes.calls().some(c => c.args[1]?.includes('deploymentRollback')), false)
+    assert.match(text, new RegExp(`^stopped .*Error 1027.*\\. The rollback stopped at the site: the site was sent back to ${good.slice(0, 7)}, which is not confirmed; the backend is not rolled back and still at ${bad.slice(0, 7)}, ${good.slice(0, 7)} was wanted\\. After 00:00 UTC run the same command again to finish: node ci/ops\\.mjs rollback .*--previous\\. Parts already rolled back are skipped\\.`, 'm'))
+    Object.defineProperty(platform.state, 'site', { value: site, writable: true })
+    platform.state.limitAfter = Infinity
+    const again = await rollback('--previous')
+    assert.equal(again.code, 0, again.text)
+    assert.match(again.text, new RegExp(`^skip {4}the site was already rolled back from ${bad.slice(0, 7)} to ${good.slice(0, 7)}`, 'm'))
+    assert.match(again.text, new RegExp(`^Rolled back the backend to ${good.slice(0, 7)}\\.`, 'm'))
+  })
+
+  test('the daily limit after the site is confirmed, and after both parts are, says what is back without asking again', async t => {
+    for (const [mark, said] of [
+      [/^ok .*the site serves/, good => `The rollback stopped at the backend: the site is back at ${good}; the backend was sent back to ${good}, which is not confirmed. After 00:00 UTC run the same command again to finish`],
+      [/^ok .*the backend answers/, good => `The checks after the rollback did not finish: the site is back at ${good}; the backend is back at ${good}. After 00:00 UTC look with node ci/ops.mjs status`],
+    ]) {
+      const { platform, repo, fakes, good } = await setup(t)
+      const out = collect(repo.work, fakes.env)
+      const io = { ...out.io, out: line => {
+        out.io.out(line)
+        if (mark.test(line)) platform.state.limitAfter = platform.state.asked
+      } }
+      assert.equal(await run(['--site-url', platform.site, '--poll', '0.02', '--wait', '5', '--previous'], io, { now: () => NOW }), 1, out.text())
+      assert.ok(out.text().match(/^stopped .*/m)[0].includes(said(good.slice(0, 7))), out.text())
+      assert.equal(out.text().match(/^sent {4}/gm).length, 1)
+    }
+  })
+
+  test('the daily limit stops a rollback in one line, says how many requests went out, and removes its worktree', async t => {
+    for (const limitAfter of [0, 5]) {
+      const { platform, fakes, rollback, worktrees } = await setup(t)
+      platform.state.limitAfter = limitAfter
+      const { code, text } = await rollback('--previous')
+      assert.equal(code, 1, text)
+      assert.equal(text.match(/Error 1027/g).length, 1, text)
+      assert.match(text, /^sent {4}\d+ requests? to public addresses: /m)
+      assert.equal(worktrees(), 1)
+      if (!limitAfter) assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    }
   })
 })

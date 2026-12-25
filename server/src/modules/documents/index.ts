@@ -16,6 +16,7 @@ import { ConvertError, readReport, writeReport } from './convert.ts'
 import type { DocumentBody } from './model.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
+import { nameOf } from './templates.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { behindRun, keepsOrigins } from './origins.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
@@ -31,6 +32,7 @@ export type DocumentsHandle = {
   toldOutside(text: string): string
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
+  dayFrom(read: (accountId: AccountId) => Promise<string>): void
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
   blocks(markdown: string, previous: Block[]): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
 }
@@ -102,7 +104,12 @@ export const documents: Module<DocumentsHandle> = {
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
     void judge()
     platform.every(JUDGE_EVERY_MS, judge)
-    const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind)
+    let dayOf: ((accountId: AccountId) => Promise<string>) | null = null
+    const known = async (accountId: AccountId) => ({
+      from: await nameOf(records, accountId, (await accounts.account(accountId))?.email),
+      date: ((await dayOf?.(accountId)) ?? '').split('-').toReversed().join('/'),
+    })
+    const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
@@ -112,7 +119,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version, sharedOnly: true }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version, sharedOnly: true }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,

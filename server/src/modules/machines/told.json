@@ -259,7 +259,66 @@
       "log": "each check with its command, result and log",
       "reason": "each check with its command, result and log",
       "before": "each check with its command, result and log",
-      "beforeNote": "each check with its command, result and log"
+      "beforeNote": "each check with its command, result and log",
+      "online": "whether a check uses the internet or waits for your yes",
+      "waits": "whether a check uses the internet or waits for your yes"
+    }
+  },
+  "../runs/work.ts touched": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "path": "the tests the build touched",
+      "how": "the tests the build touched"
+    }
+  },
+  "../runs/work.ts without": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "result": "how your tests did without the change",
+      "log": "how your tests did without the change",
+      "note": "how your tests did without the change"
+    }
+  },
+  "../runs/work.ts changedLists": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "changed": "which lists of packages changed"
+    }
+  },
+  "../runs/work.ts saidList": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "criteria": "for each criterion, whether it thinks it's done and which files it names",
+      "decisions": "what it chose, why and instead of what",
+      "differs": "what differs from the blueprint",
+      "notRun": "what it couldn't run",
+      "missing": "what was missing on the computer",
+      "alsoFound": "what else it found"
+    }
+  },
+  "../runs/work.ts saidCriterion": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "n": "for each criterion",
+      "claim": "whether it thinks it's done",
+      "places": "which files it names"
+    }
+  },
+  "../runs/work.ts saidDecision": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "chose": "what it chose",
+      "instead": "instead of what",
+      "why": "what it chose, why",
+      "path": "For each file it names"
+    }
+  },
+  "../runs/work.ts place": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "path": "which files it names",
+      "words": "which files it names",
+      "found": "whether that file is in the repository after the build or among the changed files"
     }
   },
   "../runs/work.ts checked": {

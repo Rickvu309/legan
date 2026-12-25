@@ -833,3 +833,64 @@ test('an issue shared at the moment it is deleted is judged by the share', async
   assert.deepEqual(statuses((await deleting) ?? []), ['applied'])
   assert.deepEqual([...(await ws.closedIssues(a, ['SHUT-1']))], [])
 })
+
+test('text the database refuses is repaired, and the changes sent with it are stored', async () => {
+  const a = account()
+  const half = '\ud83d'
+  const fine = put('issues', 'FINE-1', { title: 'Công văn 👩🏽‍💻 \\ud83d \\u0000', count: 1.5, none: null })
+  const broken = put('issues', 'HALF-1', { title: `Memo ${half}…`, NUL: 'a\u0000b', [`key${half}`]: [{ deep: `${half}x\u0000` }, 7, null, true] })
+  const results = await ws.mutate<string>(a, 'browser', [fine, broken])
+  assert.deepEqual(statuses(results), ['applied', 'applied'])
+  const repaired = { title: 'Memo \ufffd…', NUL: 'ab', 'key\ufffd': [{ deep: '\ufffdx' }, 7, null, true] }
+  assert.deepEqual((await ws.get<string>(a, 'issues', 'FINE-1'))?.data, fine.data)
+  assert.deepEqual((await ws.get<string>(a, 'issues', 'HALF-1'))?.data, repaired)
+  assert.deepEqual(results[1]?.status === 'applied' && results[1].record.data, repaired)
+  assert.deepEqual((await changesAll(ws, a)).map(change => change.data), [fine.data, repaired])
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', [broken])), ['duplicate'])
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', [patch('issues', 'HALF-1', { title: 'Memo' }, { from: { title: repaired.title } })])), ['applied'])
+  assert.equal((await changesAll(ws, a)).length, 3)
+})
+
+const spelled = (data: Record<string, unknown>) => [
+  Object.fromEntries(Object.entries(data).map(([key, value]) => [`${key.slice(0, 2)}\0${key.slice(2)}`, value])),
+  { ...data, ...Object.fromEntries(Object.entries(data).map(([key, value]) => [`${key}\0`, value])) },
+]
+
+test('text is repaired before the rules read it', async () => {
+  const a = account()
+  const write = async (m: Mutation) => statuses(await ws.mutate<string>(a, 'browser', [m]))[0]
+  const data = async (collection: string, id: string) => (await ws.get<string>(a, collection, id))?.data
+  await ws.mutate(a, 'server:documents', [by('documents', put('documents', 'd-1', { title: 'Plan', body: 'text', agentState: 'running' }))])
+  assert.equal(await write(put('issues', 'ISS-1', { title: 'Copy', outside: true })), 'applied')
+  await ws.allowWeb(a, 'ISS-1', { requestId: 'allow-1', allowed: true })
+  const [plan, issue] = [await data('documents', 'd-1'), await data('issues', 'ISS-1')]
+  const cases = [['documents', 'd-1', { agentState: 'done' }], ['documents', 'd-1', { agentState: { step: 'done' } }], ['issues', 'ISS-1', { outside: false }], ['issues', 'ISS-1', { web: null }]] as const
+  for (const [collection, id, field] of cases) for (const sent of [field, ...spelled(field)]) {
+    assert.equal(await write(patch(collection, id, sent)), 'refused:server_owned', JSON.stringify(sent))
+    assert.equal(await write(put(collection, id, { title: 'Mine', ...sent })), 'refused:server_owned', JSON.stringify(sent))
+    assert.equal(await write(put(collection, `new-${id}`, { title: 'Mine', ...sent, ...(collection === 'issues' && { source: { kind: 'email' } }) })), 'refused:server_owned', JSON.stringify(sent))
+  }
+  for (const body of spelled({ body: 'mine' })) assert.equal(await write(patch('documents', 'd-1', body)), 'conflict')
+  assert.deepEqual([await data('documents', 'd-1'), await data('issues', 'ISS-1')], [plan, issue])
+  assert.equal(await write(del('issues', 'ISS-1')), 'applied')
+  const allowed = { web: { by: 'me', at: 'now' } }
+  for (const sent of [allowed, ...spelled(allowed)]) assert.equal(await write(put('issues', 'ISS-1', { title: 'Fresh', ...sent })), 'refused:server_owned', JSON.stringify(sent))
+})
+
+test('of two field names that are one after the repair, the last one sent counts, nested ones too', async () => {
+  const a = account()
+  const results = await ws.mutate<string>(a, 'browser', [
+    put('issues', 'A-1', { title: 'first', 'ti\0tle': 'last' }),
+    put('issues', 'A-2', { 'ti\0tle': 'first', title: 'last', deep: { 'a\0': 1, a: 2 } }),
+  ])
+  assert.deepEqual(results.map(one => one.status === 'applied' && one.record.data), [{ title: 'last' }, { title: 'last', deep: { a: 2 } }])
+})
+
+test('a record id or a collection name that would need a repair is refused, and the changes sent with it are stored', async () => {
+  const a = account()
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', [put('issues', 'KEEP-\ufffd', { title: 'Mine' })])), ['applied'])
+  const sent = [put('issues', 'KEEP-\ud83d', { title: 'Other' }), put('issues', 'KEEP\0-1', { title: 'Other' }), put('is\0sues', 'KEEP-1', { title: 'Other' }), put('issues\ud83d', 'KEEP-1', { title: 'Other' }), put('issues', 'FINE-1', { title: 'Fine' })]
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), ['refused:invalid_id', 'refused:invalid_id', 'refused:invalid_collection', 'refused:invalid_collection', 'applied'])
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), sent.map(() => 'duplicate'))
+  assert.deepEqual((await changesAll(ws, a)).map(change => change.data), [{ title: 'Mine' }, { title: 'Fine' }])
+})

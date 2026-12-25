@@ -50,6 +50,11 @@ export function landAll(changes: readonly Change[], landing: (collection: string
   return waits.length ? Promise.all(waits) : null
 }
 
+export function unnumbered(asks: AppState['askedChanges'], { issueId, sources = [] }: Asked): Error | null {
+  const [ask] = (asks ?? []).filter(one => one.collection === 'issues' && one.kind === 'taken' && [issueId, ...sources].some(id => id && [one.record, ...one.stays?.issues ?? []].includes(id)))
+  return ask ? Object.assign(new Error(`“${String(ask.mine['title'] ?? '').trim() || 'Untitled'}” wasn’t saved. Review it, then try again.`), { code: 'issue_unsaved' }) : null
+}
+
 export const both = (a: Promise<unknown> | null, b: Promise<unknown> | null): Promise<unknown> | null => a && b ? Promise.all([a, b]) : a ?? b
 
 export type Trip = { left: boolean; cancelled: boolean; cancel: () => void; stopped: Promise<never> }

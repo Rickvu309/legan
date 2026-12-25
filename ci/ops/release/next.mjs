@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { smoke } from '../../smoke.mjs'
 import { NEXT, addressesAt, backendLists, hostOf, isNextSettled, isSplit, keptProblem, moveLine, nextLine, nextOnce, placesOf, readApps, readPlace, settle, siteCanSwitch, unknownLine } from './address.mjs'
+import { DailyLimit, goOnPastLimit, limitSeen, storedAtLimit } from './budget.mjs'
 import { MINUTE, ask, logFolder, signedIn } from './platform.mjs'
 import { releaseSteps, smokeLive } from './steps.mjs'
 
@@ -70,12 +71,22 @@ export async function moveNext({ io, root, siteUrl, config, live, want, dryRun, 
   }
   io.out(`ok      Cloudflare took ${NEXT}=${value} after ${took()}`)
   const undo = want === 'on' ? ` ${BACK}` : ''
-  if (!(await settle({ io, site: main.address, label: `next address ${value}`, want: value, look: async () => (await nextOnce(main)).state, waitMs, answers, gapMs }))) {
-    io.out(`Cloudflare took ${NEXT}=${value}, but whether every answer says so is not confirmed after ${took()}. See the state with node ci/ops.mjs move.${undo}`)
-    return 1
-  }
-  const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: live.site.commit })
+  let isDone = false
   const done = nextLine({ state: value, next: main.next, from: main.address })
-  io.out(failed ? `${done} after ${took()}, but the smoke check failed.${undo}` : `${done}. It took ${took()}.`)
-  return failed ? 1 : 0
+  const atLimit = error => storedAtLimit({ io, error, stored: `${NEXT}=${value}`, claim: done.replace(/^next address: /, ''), isSettled: isDone, goBack: undo && `${undo}.` })
+  if (limitSeen()) return atLimit(limitSeen())
+  goOnPastLimit(false)
+  try {
+    isDone = await settle({ io, site: main.address, label: `next address ${value}`, want: value, look: async () => (await nextOnce(main)).state, waitMs, answers, gapMs })
+    if (!isDone) {
+      io.out(`Cloudflare took ${NEXT}=${value}, but whether every answer says so is not confirmed after ${took()}. See the state with node ci/ops.mjs move.${undo}`)
+      return 1
+    }
+    const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: live.site.commit })
+    io.out(failed ? `${done} after ${took()}, but the smoke check failed.${undo}` : `${done}. It took ${took()}.`)
+    return failed ? 1 : 0
+  } catch (error) {
+    if (!(error instanceof DailyLimit)) throw error
+    return atLimit(error)
+  }
 }

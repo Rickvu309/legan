@@ -18,7 +18,7 @@ const settleClock = () => {
   let at = 0
   return { now: () => at, pause: async () => { at += 1000 } }
 }
-const CHANGES = c => (c.name === 'npx' && c.args.at(-1) !== 'whoami' && !c.args.includes('list')) || (c.name === 'bun' && c.args[0] !== '--version') || (c.name === 'railway' && ['up', 'variable'].includes(c.args[0])) || (c.name === 'railway' && c.args[0] === 'api' && c.args[1].includes('deploymentRollback'))
+const CHANGES = c => (c.name === 'npx' && c.args.at(-1) !== 'whoami' && !c.args.includes('auth') && !c.args.includes('list')) || (c.name === 'bun' && c.args[0] !== '--version') || (c.name === 'railway' && ['up', 'variable'].includes(c.args[0])) || (c.name === 'railway' && c.args[0] === 'api' && c.args[1].includes('deploymentRollback'))
 
 async function setup(t, { tools = {}, platform: options = {}, live = true } = {}) {
   const platform = await startPlatform(options)
@@ -59,6 +59,22 @@ describe('ops move', { concurrency: 4 }, () => {
     assert.equal(platform.state.move, 'back')
     assert.match((await move()).text, /^the move is off again \(back\): it was on before$/m)
     assert.match(off.text, /^The move is off\. It took \d+s\.$/m)
+  })
+
+  test('unless told otherwise, move waits for 24 looks that agree, 5 seconds apart, about two minutes', async t => {
+    const { call } = await setup(t)
+    const { code, text } = await call(run, 'on', '--dry-run')
+    assert.equal(code, 0, text)
+    assert.match(text, /Then wait for 24 answers in a row 5s apart and run the smoke check\.$/m)
+  })
+
+  test('an address that takes a change from elsewhere is named, although the others refuse it', async t => {
+    const { platform, move } = await setup(t)
+    platform.state.move = 'on'
+    platform.state.careless = 'task'
+    const { code, text } = await move()
+    assert.equal(code, 1, text)
+    assert.match(text, /^fail {2}Task .*whether it can save is unknown: a change from .* got 404, one from elsewhere 404/m)
   })
 
   test('a mixed state is called changing, never on or off', async t => {
@@ -1048,6 +1064,22 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         assert.deepEqual([platform.state.backend, code], [without, 0], text)
       })
 
+      test('the daily limit during the wait before the backend leaves the backend alone', async t => {
+        for (const more of [12, 40]) {
+          const { platform, call, commit, without } = await stage(t, { secrets: SET })
+          let site = platform.state.site
+          Object.defineProperty(platform.state, 'site', { get: () => site, set: next => {
+            site = next
+            platform.state.limitAfter = platform.state.asked + more
+          } })
+          const { code, text } = await call(rollbackRun, '--to', without, ...LOSE, ...ROLLBACK)
+          assert.equal(code, 1, text)
+          assert.match(text, /^stopped .*Error 1027/m)
+          assert.deepEqual([platform.state.site.commit, platform.state.backend], [without, commit], text)
+          assert.equal(platform.state.controls.includes('rollback'), false)
+        }
+      })
+
       test('a second run to an older commit than the live site waits the same way, and the site goes first', async t => {
         for (const files of [{}, { 'runner/package.json': JSON.stringify({ version: '0.2.3' }) }]) {
           const { platform, repo, call, without } = await stage(t, { switch: 'on', secrets: SET })
@@ -1217,6 +1249,108 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         const again = await back(at, '60')
         assert.equal(platform.state.backend, at.without, again.text)
       })
+    })
+
+    describe('when the daily limit is used up', { concurrency: 4 }, () => {
+      const SPLIT = { TASK_MOVE: 'split', SPLIT_SINCE: '1', NEXT_ADDRESS: 'on' }
+      const PUT = 'npx --yes wrangler@4.173.1 secret put '
+      const limitWhen = (state, key) => {
+        let value = state[key]
+        Object.defineProperty(state, key, { get: () => value, set: next => {
+          value = next
+          state.limitAfter = state.asked
+        } })
+      }
+
+      for (const [args, stored, claim] of [[['next', 'back'], 'NEXT_ADDRESS', 'NEXT_ADDRESS=back. Whether .* leads to .* is'], [['on'], 'TASK_MOVE', 'TASK_MOVE=on. Whether the move is on is']]) {
+        test(`move ${args.join(' ')} still stores its value, asks nothing again and says when to look`, async t => {
+          const { platform, move, changes } = await known(t)
+          Object.assign(platform.state, { switch: 'on', secrets: { ...SPLIT }, limitAfter: 0 })
+          const { code, text } = await move(...args)
+          assert.deepEqual([code, changes()], [1, [PUT + stored]], text)
+          assert.ok(platform.state.asked <= 2, `${platform.state.asked} requests`)
+          assert.match(text, new RegExp(`^stopped .*Error 1027.*\\nCloudflare took ${claim} not confirmed\\. The daily limit starts over at 00:00 UTC: look then with node ci/ops\\.mjs move\\.$`, 'm'))
+          assert.doesNotMatch(text, /checks passed|checks failed|did not agree/)
+        })
+      }
+
+      test('move next back keeps the refusal that comes from the product list of the backend', async t => {
+        const { platform, repo, move, changes, commit } = await known(t)
+        const links = repo.commit(listed(platform, { next: 'main' }))
+        platform.seed([commit, links])
+        Object.assign(platform.state, { switch: 'on', secrets: { ...SPLIT }, limitAfter: 0 })
+        const { code, text } = await move('next', 'back')
+        assert.deepEqual([code, changes()], [1, []], text)
+        assert.match(text, /Roll that release back first, then this again$/m)
+      })
+
+      test('everything that is not a way back stops before it stores anything', async t => {
+        for (const [args, secrets] of [[['next', 'ready'], SPLIT], [['next', 'on'], SPLIT], [['split'], SPLIT], [['off'], SPLIT], [['on'], {}]]) {
+          const { platform, move, changes } = await known(t)
+          Object.assign(platform.state, { switch: 'back', secrets: { ...secrets }, limitAfter: 0 })
+          const { code, text } = await move(...args)
+          assert.deepEqual([code, changes()], [1, []], `${args} ${text}`)
+          assert.match(text, /^stopped .*Error 1027/m)
+        }
+      })
+
+      test('move on stops without storing when the limit comes in its check of the addresses', async t => {
+        const { platform, move, changes } = await setup(t)
+        platform.state.limitAfter = 40
+        const { code, text } = await move('on')
+        assert.deepEqual([code, changes()], [1, []], text)
+        assert.match(text, /^stopped .*Error 1027/m)
+      })
+
+      test('a limit right after a value was stored names the value, that it is not confirmed, and the way back', async t => {
+        for (const [args, key, at, end] of [
+          [['next', 'on'], 'switching', { switch: 'back' }, /^Cloudflare took NEXT_ADDRESS=on\. Whether .* leads to .* is not confirmed\. .* look then with node ci\/ops\.mjs move\. Go back with node ci\/ops\.mjs move next back\.$/m],
+          [['next', 'back'], 'switching', { switch: 'on' }, /^Cloudflare took NEXT_ADDRESS=back\. Whether .* is not confirmed\. .* look then with node ci\/ops\.mjs move\.$/m],
+          [['split'], 'next', { move: 'on' }, /^Cloudflare took SPLIT_SINCE=\d+ and TASK_MOVE=split\. Whether the move is split is not confirmed\. .* Go back with node ci\/ops\.mjs move on$/m],
+          [['on'], 'next', { move: 'split' }, /^Cloudflare took TASK_MOVE=on\. Whether the move is on is not confirmed\. .* look then with node ci\/ops\.mjs move\.$/m],
+        ]) {
+          const { platform, move } = await known(t)
+          Object.assign(platform.state, at)
+          limitWhen(platform.state, key)
+          const { code, text } = await move(...args)
+          assert.equal(code, 1, text)
+          assert.match(text, end)
+          assert.equal(text.match(/Error 1027/g).length, 1)
+        }
+      })
+
+      test('a limit in the smoke check says that every answer agreed', async t => {
+        const { platform, call } = await known(t)
+        platform.state.switch = 'on'
+        const out = []
+        const watched = (argv, io, options) => run(argv, { ...io, out: line => {
+          out.push(line)
+          if (line.startsWith('ok      every answer')) platform.state.limitAfter = platform.state.asked
+        } }, options)
+        const { code } = await call(watched, ...FAST, 'next', 'back')
+        assert.equal(code, 1, out.join('\n'))
+        assert.match(out.join('\n'), /^Cloudflare took NEXT_ADDRESS=back\. Every answer said so: .*\. The smoke check did not finish\. The daily limit starts over/m)
+      })
+
+      test('a split whose start time was stored and whose move was not says so', async t => {
+        const { platform, move, changes } = await known(t, { tools: { secretFailsFor: 'TASK_MOVE' } })
+        platform.state.move = 'on'
+        const { code, text } = await move('split')
+        assert.equal(code, 1, text)
+        assert.deepEqual(changes(), [PUT + 'SPLIT_SINCE', PUT + 'TASK_MOVE'])
+        assert.match(text, /^The split did not start: only its time was stored, which does nothing by itself\. .*move split again/m)
+      })
+    })
+
+    test('a deploy looks at the next address three times, although it looks at the rest once', async t => {
+      const { platform, repo, call } = await known(t)
+      const sha = repo.commit({ 'app/src/App.jsx': 'export const a = 3\n' })
+      const { code, text } = await call(deployRun, '--dry-run', '--commit', sha)
+      assert.equal(code, 0, text)
+      const asked = origin => Number(text.match(new RegExp(`^sent .*${new URL(origin).host} (\\d+)`, 'm'))[1])
+      assert.equal(asked(platform.next), 3, text)
+      platform.state.switching = { to: 'on', answers: -1000 }
+      assert.match((await call(deployRun, '--dry-run', '--commit', sha)).text, /^next address: the switch is changing: /m)
     })
 
     test('an address that answers with an error does not say whether the switch is changing, and two that answer differently still do', async t => {

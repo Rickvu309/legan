@@ -4,14 +4,16 @@ import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { urlToHttpOptions } from 'node:url'
 
-export const TIMES = { connectMs: 15_000, idleMs: 60_000, lingerMs: 2000 }
+export const TIMES = { connectMs: 15_000, idleMs: 60_000, lingerMs: 2000, modelMs: 3000 }
 
 const QUIET_MS = 30_000
 const AGAIN_MS = 500
 const STRANGER_BYTES = 1024 * 1024
+const MODEL_BYTES = 1000
 const MARK = '[redacted]'
 
 export const OWN = 'x-legan-hub'
+export const MODEL_PATH = '/legan/model'
 
 const ROUTES = new Map([
   ['POST /v1/messages', 'anthropic'],
@@ -163,6 +165,19 @@ function ask({ req, body, route, search, account, connectMs }) {
   const answered = new Promise((ok, no) => far.once('response', ok).on('error', no))
   far.end(body)
   return { far, answered, connected: () => connected }
+}
+
+export async function askModel({ host, port, key, signal }) {
+  const far = plainRequest({ host, port, path: MODEL_PATH, headers: { 'x-api-key': key }, agent: false, signal })
+  const answered = new Promise((ok, no) => far.once('response', ok).on('error', no))
+  far.end()
+  try {
+    const answer = await answered
+    if (answer.statusCode === 503) throw new Error('The hub can’t answer now.')
+    return answer.statusCode === 200 ? await readBody(answer, MODEL_BYTES).then(JSON.parse).catch(() => null) : null
+  } finally {
+    far.destroy()
+  }
 }
 
 const without = key => async function* (pieces) {
