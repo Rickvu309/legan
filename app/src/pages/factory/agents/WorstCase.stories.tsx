@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
+import { backToTop } from '../backToTop.ts'
 import { data } from '../demo.ts'
 import { smallProject } from '../home/storyRecords.ts'
 
@@ -57,6 +58,7 @@ export const TwoHundredChats: Story = {
     const recent = within(await within(canvasElement).findByRole('region', { name: 'Recent' }))
     if (recent.getAllByRole('link').length < MANY) await userEvent.click(recent.getByRole('button', { name: `Show all ${MANY}` }))
     await waitFor(() => expect(recent.getAllByRole('link')).toHaveLength(MANY))
+    await backToTop(recent.getAllByRole('link')[0]!)
   },
 }
 
@@ -68,6 +70,7 @@ export const TwoHundredPullRequests: Story = {
     await expect((await work.findAllByRole('link')).length).toBeLessThan(MANY)
     await userEvent.click(work.getByRole('button', { name: `Show all ${MANY}` }))
     await waitFor(() => expect(work.getAllByRole('link')).toHaveLength(MANY))
+    await backToTop(work.getAllByRole('link')[0]!)
   },
 }
 
@@ -92,5 +95,6 @@ export const ManyChangedFiles: Story = {
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(files.getAllByRole('link')).toHaveLength(CHANGED))
     await expect(files.getByRole('button', { name: 'Show fewer' })).toHaveFocus()
+    await backToTop(files.getAllByRole('link')[0]!)
   },
 }
