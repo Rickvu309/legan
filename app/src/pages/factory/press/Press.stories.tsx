@@ -425,7 +425,7 @@ export const BuildOverReviews: Story = {
 }
 
 let letAnswer = () => {}
-const lostOnce = (call: 'press' | 'stopAll', ids: string[]) => () => {
+const lostOnce = (call: 'press' | 'stopAll' | 'startAttempt', ids: string[], lost = 1) => () => {
   const all = factoryApi() as unknown as Record<typeof call, (...args: never[]) => Promise<unknown>>
   const before = all[call]
   const answer = new Promise<void>(resolve => { letAnswer = resolve })
@@ -433,7 +433,8 @@ const lostOnce = (call: 'press' | 'stopAll', ids: string[]) => () => {
   all[call] = async (...args) => {
     const { requestId } = args.at(-1) as unknown as { requestId: string }
     ids.push(requestId)
-    if (ids.length === 1) {
+    if (ids.length < lost) return before(...args)
+    if (ids.length === lost) {
       await before(...args)
       throw new ApiError({ code: 'network', message: '', status: 0 })
     }
@@ -461,13 +462,83 @@ export const PressLost: Story = {
   name: 'A lost answer asks again with the same id, and builds once',
   play: async context => {
     await pressLost!(context)
+    await waitFor(() => expect(screen.getByText('Build 0 of 3')).toBeInTheDocument())
     await seeNoAnswer()
+    await expect(screen.getByRole('dialog', { name: 'Build 3 work orders' })).toBeVisible()
     await expect(screen.queryByText('3 builds started')).toBeNull()
     answerNow()
     await waitFor(() => expect(screen.getByText('3 builds started')).toBeVisible())
     await expect(pressIds).toHaveLength(2)
     await expect(pressIds[0]).toBe(pressIds[1])
     await expect(getState().workOrders!.map(one => one.attempts)).toEqual([1, 1, 1])
+  },
+}
+
+const anywayIds: string[] = []
+export const ReviewsWaitLost: Story = {
+  ...page(LIST, { setup: fill(FULL), beforeEach: lostOnce('press', anywayIds, 2) }),
+  name: 'Build anyway keeps its question until the answer comes',
+  play: async context => {
+    await userEvent.click((await askReviews(context)).getByRole('button', { name: 'Build anyway' }))
+    await waitFor(() => expect(orderOf('WO-4').attempts).toBe(1))
+    await seeNoAnswer()
+    await expect(screen.getByRole('dialog', { name: '3 results wait for your review' })).toBeVisible()
+    answerNow()
+    await waitFor(() => expect(screen.getByText('2 builds started')).toBeVisible())
+    await expect(anywayIds).toHaveLength(3)
+    await expect(anywayIds[1]).toBe(anywayIds[2])
+    await expect([orderOf('WO-4').attempts, orderOf('WO-5').attempts]).toEqual([1, 1])
+  },
+}
+
+const nowIds: string[] = []
+export const NowLost: Story = {
+  ...page('/work-order/WO-5', { setup: fill(BOTH), beforeEach: lostOnce('startAttempt', nowIds) }),
+  name: 'Build anyway for one work order keeps its reasons until the answer comes',
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await userEvent.click(next.getByRole('button', { name: 'Build anyway…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Build WO-5 now?' }))
+    const build = dialog.getByRole('button', { name: 'Build anyway' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(build)
+    await waitFor(() => expect(orderOf('WO-5').attempts).toBe(1))
+    await seeNoAnswer()
+    await expect(screen.getByRole('dialog', { name: 'Build WO-5 now?' })).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('Waiting for WO-4 to be merged.')).toBeVisible())
+    answerNow()
+    await waitFor(() => expect(screen.getByText('1 build started')).toBeVisible())
+    await expect(nowIds).toHaveLength(2)
+    await expect(nowIds[0]).toBe(nowIds[1])
+    await expect(orderOf('WO-5').attempts).toBe(1)
+  },
+}
+
+const someIds: string[] = []
+const refuseThird = () => {
+  const all = factoryApi()
+  const before = all.press
+  all.press = async input => ({ ...await before({ ...input, orders: input.orders.slice(0, 2) }), refused: [{ order: 'wor-3', reason: 'machine_offline', text: 'Studio Mac is offline. Turn it on, or choose another computer.' }] })
+  const answered = lostOnce('press', someIds)()
+  return () => {
+    answered()
+    all.press = before
+  }
+}
+export const SomeRefusedLost: Story = {
+  ...page(LIST, { setup: fill(READY), beforeEach: refuseThird }),
+  name: 'After a lost answer the ones that didn’t start are still named',
+  play: async context => {
+    await pressLost!(context)
+    await waitFor(() => expect(screen.getByText('Build 1 of 3')).toBeInTheDocument())
+    await seeNoAnswer()
+    await expect(screen.getByRole('dialog', { name: 'Build 3 work orders' })).toBeVisible()
+    answerNow()
+    const dialog = within(await screen.findByRole('dialog', { name: '1 work order didn’t start' }))
+    await waitFor(() => expect(dialog.getByText('WO-3: Studio Mac is offline. Turn it on, or choose another computer.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('2 builds started')).toBeVisible())
+    await expect(someIds[0]).toBe(someIds[1])
+    await expect(attemptsOf()).toEqual([1, 1, 0])
   },
 }
 
