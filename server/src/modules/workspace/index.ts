@@ -57,7 +57,7 @@ export type Snapshot = { seq: number; records: WorkspaceRecord[] }
 
 export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 
-export type Policy = { owner: string; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>; openWhile?: (settings: unknown) => boolean }
+export type Policy = { owner: string; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>; openWhile?: (settings: unknown) => boolean }
 
 type Options = { tx?: Tx }
 
@@ -113,7 +113,7 @@ export const workspace: Module<WorkspaceHandle> = {
       listenerCount: subscriptions.count,
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
-        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.openWhile && { openWhile: policy.openWhile }) })
+        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.openWhile && { openWhile: policy.openWhile }) })
       },
       async issue(accountId, id, options = {}) {
         const record = await readOne(options.tx ?? platform.db, accountId, ISSUES_COLLECTION, id)
