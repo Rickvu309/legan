@@ -103,3 +103,22 @@ export const LongSourceNarrow: Story = {
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
   },
 }
+
+export const ManyLabels: Story = {
+  ...page('/feedback/FB-6', { now, setup: () => patch('feedback', itemOf('FB-6').id, { labels: getState().labels.slice(0, 6).map(one => one.id) }) }),
+  name: 'Six labels stay in their own row of the details',
+  play: async ({ canvasElement }) => {
+    const details = await within(canvasElement).findByRole('complementary', { name: 'Feedback details' })
+    const chips = [...details.querySelectorAll('.fb-labels .chip')].map(chip => chip.getBoundingClientRect())
+    await expect(chips).toHaveLength(6)
+    const control = details.querySelector('.proplist-row:has(.fb-labels)')!.getBoundingClientRect()
+    const row = details.querySelector('.fb-prop:has(.fb-labels)')!.getBoundingClientRect()
+    await expect(control.top).toBeGreaterThanOrEqual(row.top - 1)
+    await expect(control.bottom).toBeLessThanOrEqual(row.bottom + 1)
+    for (const chip of chips) {
+      await expect(chip.top).toBeGreaterThanOrEqual(control.top)
+      await expect(chip.bottom).toBeLessThanOrEqual(control.bottom)
+      await expect(chip.right).toBeLessThanOrEqual(control.right)
+    }
+  },
+}
