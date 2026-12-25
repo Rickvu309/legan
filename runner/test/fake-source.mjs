@@ -27,7 +27,7 @@ const wrote = (model, turn, [name, input] = []) => {
   ]
 }
 
-export async function modelServer(t, { refuses = 0, calls = null } = {}) {
+export async function modelServer(t, { refuses = 0, calls = null, host = '127.0.0.1' } = {}) {
   const asked = []
   const answers = []
   let turn = 0
@@ -47,9 +47,9 @@ export async function modelServer(t, { refuses = 0, calls = null } = {}) {
     res.writeHead(200, { 'content-type': 'text/event-stream' }).end(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
   })
   server.on('connect', (req, socket) => { asked.push(['CONNECT', req.url]); socket.on('error', () => {}); socket.end('HTTP/1.1 502 no\r\n\r\n') })
-  await new Promise(ok => server.listen(0, '127.0.0.1', ok))
+  await new Promise(ok => server.listen(0, host, ok))
   t.after(() => { server.closeAllConnections(); server.close() })
-  return { asked, answers, address: `http://127.0.0.1:${server.address().port}` }
+  return { asked, answers, address: `http://${host.includes(':') ? `[${host}]` : host}:${server.address().port}` }
 }
 
 export const settingsThatOutrankAKey = theirs => ({
@@ -105,7 +105,9 @@ const out = event => console.log(JSON.stringify(event))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
   fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), env: process.env, settings: own, mode: given.startsWith('{') ? null : fs.statSync(given).mode & 0o777 }) + '\\n')
-  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: made ? 'apiKeyHelper' : 'none' })
+  const starts = /\\[starts as (\\w+)\\]/.exec(prompt)?.[1]
+  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: starts ?? (made ? 'apiKeyHelper' : 'none') })
+  if (starts) return setInterval(() => {}, 1000)
   const answer = await fetch((cloud ? env[CLOUDS[cloud]] : env.ANTHROPIC_BASE_URL) + '/v1/messages', { method: 'POST', headers, body: '{}' })
   const text = await answer.text()
   if ([401, 403].includes(answer.status)) {
