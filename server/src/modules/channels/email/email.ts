@@ -10,6 +10,7 @@ const MAX_TEXT_CHARS = 200_000
 const MAX_SUBJECT_CHARS = 1000
 const MAX_ATTACHMENTS = 50
 const MAX_IDS = 50
+export const MAX_LINES = 500_000
 
 export type Envelope = { from: string; to: string; rawSize: number }
 
@@ -165,6 +166,15 @@ const ADDRESS = /^[^\s@<>()",;:]+@[a-z0-9.-]+\.[a-z0-9-]+$/
 export function normalizeAddress(value: string): string | null {
   const address = value.trim().toLowerCase()
   return address.length <= 254 && ADDRESS.test(address) ? address : null
+}
+
+export function hasTooManyLines(raw: Uint8Array): boolean {
+  let at = -1
+  for (let lines = 0; lines <= MAX_LINES; lines++) {
+    at = raw.indexOf(10, at + 1)
+    if (at < 0) return false
+  }
+  return true
 }
 
 export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]): Promise<ParsedEmail> {
