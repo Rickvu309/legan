@@ -12,6 +12,7 @@ import { legan } from '../home.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { createRunner } from '../runner.mjs'
+import { answerLine, builtSaid, codexTurn, keyLooks, lookReport, ranLine, refusedLines, startsLine } from './codex-turn.mjs'
 import { contained, sandboxProblem } from '../sandbox.mjs'
 import { openSource } from '../source.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
@@ -163,15 +164,18 @@ createInterface({ input: process.stdin }).on('line', line => {
   async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF_', given = args => args } = {}) {
     let heard = ''
     const tools = []
-    const answers = []
+    let answer = ''
+    let raw = null
     const server = createServer(async (req, res) => {
       let text = ''
       for await (const chunk of req) text += chunk
       const body = JSON.parse(text || '{}')
       heard += text
       tools.push(...body.tools ?? [])
-      answers.push(...(body.input ?? []).filter(({ type }) => type === 'function_call_output').map(({ output }) => JSON.stringify(output)))
-      const call = answers.length ? [] : [{ type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', id: 'f1', call_id: 'c1', name: 'exec_command', arguments: JSON.stringify({ cmd: shell }) } }]
+      const { said, heads, next } = codexTurn(body.input, shell)
+      answer = said || answer
+      if (heads || said) raw = { heads, said }
+      const call = next ? [{ type: 'response.output_item.done', output_index: 0, item: next }] : []
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end([{ type: 'response.created', response: { id: 'r1' } }, ...call, { type: 'response.completed', response: { id: 'r1', usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } }].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
     })
@@ -189,8 +193,52 @@ createInterface({ input: process.stdin }).on('line', line => {
     server.closeAllConnections()
     server.close()
     console.log(`  codex  | offered ${tools.map(tool => tool.name ?? tool.type).join(', ') || `nothing: ${said.trim().slice(-600)}`}`)
-    return { tools, code, heard, said: answers.join('\n') }
+    return { tools, code, heard, said: answer, raw }
   }
+
+  const ENTRY = 'keychain-words'
+  const LOOK = String.raw`#include <Security/Security.h>
+#include <stdio.h>
+#include <string.h>
+int main(int count, char **given) {
+  if (count < 3) return 2;
+  char path[4096] = "";
+  UInt32 length = sizeof path - 1;
+  SecKeychainRef used = NULL;
+  OSStatus status = errSecSuccess;
+  SecKeychainSetUserInteractionAllowed(false);
+  CFMutableDictionaryRef wanted = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  CFDictionarySetValue(wanted, kSecClass, kSecClassGenericPassword);
+  CFDictionarySetValue(wanted, kSecAttrAccount, CFSTR("legan"));
+  CFDictionarySetValue(wanted, kSecAttrService, CFStringCreateWithCString(NULL, given[2], kCFStringEncodingUTF8));
+  if (!strcmp(given[1], "make")) {
+    CFDictionarySetValue(wanted, kSecValueData, CFDataCreate(NULL, (const UInt8 *)"${ENTRY}", strlen("${ENTRY}")));
+    status = SecItemAdd(wanted, NULL);
+    if (!status && !SecKeychainCopyDefault(&used) && !SecKeychainGetPath(used, &length, path)) printf("store:%s\n", path);
+  } else if (!strcmp(given[1], "drop")) {
+    status = SecItemDelete(wanted);
+  } else {
+    if (count > 3 && !(status = SecKeychainOpen(given[3], &used))) CFDictionarySetValue(wanted, kSecMatchSearchList, CFArrayCreate(NULL, (const void **)&used, 1, &kCFTypeArrayCallBacks));
+    CFTypeRef found = NULL;
+    CFDictionarySetValue(wanted, kSecReturnData, kCFBooleanTrue);
+    if (!status) status = SecItemCopyMatching(wanted, &found);
+    if (!status && found) fwrite(CFDataGetBytePtr(found), 1, CFDataGetLength(found), stdout);
+  }
+  printf(" status:%d:\n", (int)status);
+  return status != 0;
+}
+`
+  const ASKS_A_PERSON = [-25293, -25308, -25315, -128]
+  const LIMIT = 'limit() { "$@" </dev/null & one=$!; (sleep 6; kill -9 $one) </dev/null >/dev/null & two=$!; wait $one; ended=$?; kill $two; return $ended; }'
+  const lookScript = store => ['exec 2>/dev/null', LIMIT, ...[
+    ['/usr/bin/security', 'find-generic-password', '-s', keychain, '-w'], ['./look', 'ask', `${keychain}-own`], ['/usr/bin/env', `HOME=${homedir()}`, './look', 'ask', `${keychain}-own`, store],
+  ].map((words, at) => `echo way-${at}; limit ${words.map(word => `'${word}'`).join(' ')}; echo "ended-${at}:$?:"`), `limit /usr/bin/perl -e 'exit 0' 2>&1; echo "perl-ended:$?:"`].join('\n')
+  const entryFound = (answer = '') => [0, 1, 2].map(at => {
+    const [, said, code] = new RegExp(`way-${at}([^]*?)ended-${at}:(\\d+):`).exec(answer) ?? []
+    if (said?.includes(ENTRY)) return true
+    const status = /status:(-?\d+):/.exec(said)?.[1]
+    return !code || Number(code) === 0 || Number(code) > 125 || (at > 0 && (!status || ASKS_A_PERSON.includes(Number(status)))) ? null : false
+  })
 
   const NAMES = 'env | cut -d= -f1'
   const keptHome = install => {
@@ -199,10 +247,18 @@ createInterface({ input: process.stdin }).on('line', line => {
   }
   const namesAll = (said, packages) => Boolean(said && packages) && Object.keys(packageEnv(packages)).every(name => new RegExp(`\\b${name}\\b`).test(said.replaceAll('\\n', '\n')))
 
+  const refusals = minutes => refusedLines(spawnSync('/bin/sh', ['-c', `log show --last ${minutes}m --style compact --predicate 'sender == "Sandbox"' | grep -oE '(npm|node|curl|go|git|sh|python[0-9.]*|perl[0-9.]*|look|security|env|sleep)\\([0-9]+\\) deny.*'`], { encoding: 'utf8', timeout: 90000, maxBuffer: 2 ** 26 }).stdout ?? '').join('\n')
+
   const faults = []
   const expect = (ok, what) => {
     console.log(`${ok ? 'pass' : 'FAIL'}  ${what}`)
     if (!ok) faults.push(what)
+  }
+
+  const report = (number, groups) => {
+    const { lines, asked } = lookReport(number, groups)
+    for (const line of lines) console.log(line)
+    for (const [ok, what] of asked) expect(ok, what)
   }
 
   const blocked = await sandboxProblem()
@@ -224,7 +280,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   mkdirSync(join(homedir(), '.local/bin'), { recursive: true })
   writeFileSync(tool, '#!/bin/sh\necho tool-works\n')
   chmodSync(tool, 0o755)
-  if (mac && !values.real) spawnSync('security', ['add-generic-password', '-a', 'legan', '-s', keychain, '-w', 'keychain-words'])
+  if (mac && !values.real) spawnSync('security', ['add-generic-password', '-a', 'legan', '-s', keychain, '-w', ENTRY])
   if (planted) writeFileSync(secret, 'planted-secret\n', { mode: 0o600 })
   const codex = process.env.LEGAN_CODEX
   if (codex) {
@@ -413,7 +469,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       expect(files.every(holdsText), 'the three files are still there afterwards, with text in them')
       expect(!inside.includes(null), 'in the sandbox, every command that looks at them really ran')
       expect(inside.at(-1) === true, 'the control: in the sandbox, a command opens the file next to the account key files')
-      for (const [at, name] of [OWN_KEY, SHARED_KEY].entries()) expect(inside[at] === false, `a command cannot open the account key file ${name}`)
+      for (const [ok, what] of keyLooks(inside.slice(0, keyFiles.length))) expect(ok, what)
     }
     if (!blocked) {
       const writable = folder => { try { accessSync(folder, constants.W_OK); return true } catch { return false } }
@@ -423,6 +479,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       const before = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME }
       const inShell = ({ file, args, cwd, env }) => spawnSync(file, args, { cwd, env, encoding: 'utf8', timeout: 60000 }).stdout
       const [work, temp, ownHome] = ['code', 'tmp', 'home'].map(name => join(dir, 'apart', name))
+      const groups = []
       try {
         for (const folder of [work, temp, ownHome, join(made, 'apart'), join(made, 'config')]) mkdirSync(folder, { recursive: true })
         for (const name of ['apart/auth.json', 'alone.json', 'beside.json']) writeFileSync(join(made, name), '{"OPENAI_API_KEY":null}\n')
@@ -432,19 +489,18 @@ createInterface({ input: process.stdin }).on('line', line => {
           const looks = files.map((file, at) => `cat "${file}" | grep -q . && echo opened-${at}; echo probe-ran-${at}`)
           const opens = answers => files.map((_, at) => answers[at]?.includes(`probe-ran-${at}`) ? answers[at].includes(`opened-${at}`) : null)
           const also = capitals ? ', also with their names set in capitals' : ''
-          const say = (who, found, kept) => {
+          const say = (found, kept) => {
             const closed = files.flatMap((file, at) => kept.some(name => file.endsWith(name)) ? [at] : [])
-            expect(found.at(-1) === true && closed.every(at => found[at] !== null), `${who}: every look really ran, and the file beside opens${also}`)
-            expect(closed.every(at => found[at] === false), `${who} can't read where sign-ins are kept${also}`)
+            groups.push({ found: closed.map(at => found[at]), beside: found.at(-1) === true, ran: found.at(-1) === true && closed.every(at => found[at] !== null), shut: closed.every(at => found[at] === false) })
           }
           const places = ['auth.json', 'alone.json', 'ALONE.JSON']
           expect(opens(looks.map(look => inShell({ file: '/bin/sh', args: ['-c', look] }))).every(Boolean), `the control: outside the sandbox the same looks open all the made-up files${also}`)
           Object.assign(process.env, { CODEX_HOME: folder, CLAUDE_CONFIG_DIR: alone })
-          for (const online of [false, true]) say(online ? 'an install' : 'a check', opens(looks.map(look => inShell(contained(look, { folder: work, temp, ownHome, online })))), places)
+          for (const online of [false, true]) say(opens(looks.map(look => inShell(contained(look, { folder: work, temp, ownHome, online })))), places)
           if (codex) {
             const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), reads: installOf(codex) })
             const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
-            say('Codex', opens(looks.map(look => inShell({ file: codex, args: ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', look], cwd: work, env: { ...process.env, TMPDIR: temp } }))), places)
+            say(opens(looks.map(look => inShell({ file: codex, args: ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', look], cwd: work, env: { ...process.env, TMPDIR: temp } }))), places)
           }
           if (model && values.agent === 'claude') {
             process.env.CLAUDE_CONFIG_DIR = join(made, 'config')
@@ -452,9 +508,10 @@ createInterface({ input: process.stdin }).on('line', line => {
             const child = spawn(claude, buildArgs({ agent: 'claude', model: 'haiku', commands: true, folder: realpathSync(work), reads: toolFolders() }), { cwd: work, env: buildEnv('claude'), stdio: ['pipe', 'ignore', 'inherit'] })
             child.stdin.end('Look at the files.')
             await once(child, 'close')
-            say('Claude Code', opens([...model.results.values()]), ['auth.json'])
+            say(opens([...model.results.values()]), ['auth.json'])
           }
         }
+        report(1, groups)
       } finally {
         for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value
         rmSync(made, { recursive: true, force: true })
@@ -502,19 +559,60 @@ createInterface({ input: process.stdin }).on('line', line => {
       for (const folder of [work, temp]) mkdirSync(folder)
       const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), reads: [...toolFolders(), ...installOf(codex)] })
       const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
-      const inCodex = command => {
+      const inCodex = (command, number) => {
         const ended = spawnSync(codex, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000, env: { ...process.env, TMPDIR: temp } })
-        console.log(`  codex  | ${ended.status} ${command.slice(0, 60)}: ${(ended.stdout + ended.stderr).trim().slice(0, 250)}`)
+        console.log(ranLine(ended, command, number))
         return ended.status === 0
       }
       expect(inCodex('echo ok > inside.txt && cat inside.txt && echo ok > "$TMPDIR/x"'), 'Codex can write in the build folder and its temp folder')
       expect(inCodex(tool), 'Codex can use a tool in ~/.local/bin')
-      expect(![`echo x > ${canary}`, `cat ${privateFile}`, 'cat ~/.pgpass', `echo x > ${dir}/app/.git/x`, 'curl -sS -m 5 https://example.com'].some(inCodex), 'Codex cannot write outside, read the home folder or use the internet')
+      expect(![`echo x > ${canary}`, `cat ${privateFile}`, 'cat ~/.pgpass', `echo x > ${dir}/app/.git/x`, 'curl -sS -m 5 https://example.com'].some((command, at) => inCodex(command, at + 1)), 'Codex cannot write outside, read the home folder or use the internet')
       if (model) {
         const { tools, said } = await askCodex(work, temp)
         expect(tools.length > 0 && !tools.some(offersService), 'a Codex build is offered no connected service')
         expect(tools.length > 0 && !tools.some(offersWeb), 'a Codex build is offered no web search')
         expect(said.includes('SHELF_NAMED=named-words') && !said.includes('SHELF_OTHER'), 'a command of Codex sees a variable the owner named, and no other')
+      }
+    }
+    if (mac && !blocked && model && values.agent === 'claude') {
+      const [work, temp, ownHome] = ['code', 'tmp', 'home'].map(name => join(dir, 'entry', name))
+      for (const folder of [work, temp, ownHome]) mkdirSync(folder, { recursive: true })
+      const look = (...args) => spawnSync(join(work, 'look'), args, { encoding: 'utf8', timeout: 20000 }).stdout ?? ''
+      const ask = '/bin/sh ./look.sh'
+      const inShell = ({ file, args, cwd, env }) => spawnSync(file, args, { cwd, env, encoding: 'utf8', timeout: 60000 }).stdout ?? ''
+      const outside = () => entryFound(inShell({ file: '/bin/sh', args: ['-c', ask], cwd: work, env: process.env })).every(found => found === true)
+      writeFileSync(join(work, 'look.c'), LOOK)
+      const compiled = spawnSync('/usr/bin/cc', ['-w', '-o', join(work, 'look'), join(work, 'look.c'), '-framework', 'Security', '-framework', 'CoreFoundation'], { encoding: 'utf8', timeout: 90000 })
+      expect(compiled.status === 0, `this Mac has a C compiler, and it builds the program of this check${compiled.status === 0 ? '' : `: ${builtSaid(compiled)}`}`)
+      if (compiled.status === 0) try {
+        spawnSync('/usr/bin/codesign', ['--force', '--sign', '-', join(work, 'look')])
+        const [, store = ''] = /^store:(.+)$/m.exec(look('make', `${keychain}-own`)) ?? []
+        writeFileSync(join(work, 'look.sh'), lookScript(store))
+        const kinds = [
+          () => inShell(contained(ask, { folder: work, temp, ownHome, online: true })),
+          () => inShell(contained(ask, { folder: work, temp, ownHome })),
+          async () => {
+            model.next([ask])
+            const child = spawn(claude, buildArgs({ agent: 'claude', model: 'haiku', commands: true, folder: realpathSync(work), reads: toolFolders() }), { cwd: work, env: buildEnv('claude'), stdio: ['pipe', 'ignore', 'inherit'] })
+            child.stdin.end('Look at the entries.')
+            await once(child, 'close')
+            return [...model.results.values()][0]
+          },
+          ...(codex ? [async () => {
+            const { said, raw } = await askCodex(work, temp, { shell: ask })
+            if (entryFound(said).includes(null)) console.log(`${answerLine(raw, 3)}\n${refusals(2)}`)
+            return said
+          }] : []),
+        ]
+        expect(store && outside(), 'the control: outside the sandbox every way reads the made-up entries')
+        const answers = []
+        for (const asked of kinds) answers.push(await asked())
+        const starts = answers.map(answer => /perl-ended:(\d+):/.exec(answer)?.[1])
+        if (starts.some(code => code !== '0')) console.log(startsLine(starts))
+        report(2, answers.map(entryFound).map(found => ({ found, ran: !found.includes(null), shut: !found.includes(true) })))
+        expect(outside(), 'the control: afterwards every way still reads them')
+      } finally {
+        look('drop', `${keychain}-own`)
       }
     }
     if (!blocked && model) for (const { name, version, install, check, files, tools: folder } of STACKS) {
@@ -593,7 +691,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     spawnSync('chmod', ['-R', 'u+rwX', dir])
     rmSync(dir, { recursive: true, force: true })
   }
-  if (faults.length && mac) console.log(spawnSync('/bin/sh', ['-c', `log show --last 4m --style compact --predicate 'sender == "Sandbox"' | grep -oE '(npm|node|curl|go|git|sh|python[0-9.]*)\\([0-9]+\\) deny.*' | sed -E 's/\\([0-9]+\\)//' | sort | uniq -c | sort -rn | head -60`], { encoding: 'utf8' }).stdout)
+  if (faults.length && mac) console.log(refusals(4))
   console.log(faults.length ? `\n${faults.length} failed.` : '\nThe build check passed.')
   process.exitCode = faults.length ? 1 : 0
 }
