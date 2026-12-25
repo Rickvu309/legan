@@ -48,6 +48,14 @@ test('a title loses an address whole, also one across the place where the title 
   assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, and then more`), `${start} [link], and t…`)
 })
 
+test('a title is read from its start, up to a whole word', () => {
+  assert.equal(safeTitle('kế hoạch '.repeat(1_000)), `${'kế hoạch '.repeat(13)}kế…`)
+  assert.equal(safeTitle(`  Plan${' '.repeat(5_000)}`), 'Plan')
+  assert.equal(safeTitle('👋'.repeat(3_000)), `${'👋'.repeat(59)}…`)
+  assert.equal(safeTitle(`Fix https://evil.example/${'a'.repeat(900)} please`), 'Fix [link] please')
+  assert.equal(safeTitle(`${HIDDEN.repeat(990)} evil.example is next`), '…')
+})
+
 test('file names, numbers and joined sentences are not addresses', () => {
   for (const text of ['Check memo.docx and Q4.final.xlsx', 'Xong.Tôi gửi ở TP.HCM', '3.500.000đ at 10.30 on 14.02.2027, clause 1.2.3.4', 'e.g. a.m. U.S. v1.2.3', '完成。下一步', 'Note: this ends… Then more', 'AT&T; 50% <b>now</b>']) assert.equal(clean(text), text)
 })
