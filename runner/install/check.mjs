@@ -379,6 +379,12 @@ async function main() {
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
       })
+      await step('where company settings decide which AI the real programs ask, Legan sends no work', async () => {
+        const check = spawnSync(process.execPath, [join(import.meta.dirname, 'company-check.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
+        console.log(check.stdout + check.stderr)
+        assert.equal(check.status, 0, 'a real program followed company settings that Legan does not see')
+        assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 8 : 2, 'every place was looked at')
+      })
       await step('a build’s commands don’t see the hub’s door', async () => {
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
         if (check.status !== 0) console.log(check.stdout + check.stderr)

@@ -38,7 +38,7 @@ const ask = async (model = 'm') => {
 }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
-  fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), ...recorded(process.env, ['NO_PROXY', 'no_proxy', 'HTTP_PROXY']), settings: own }) + '\\n')
+  fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), ...recorded(process.env, ['NO_PROXY', 'no_proxy', 'HTTP_PROXY', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC']), settings: own }) + '\\n')
   const init = more => out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', ...more })
   if (!prompt.startsWith('/*own start*/')) init({ apiKeySource: key ? 'apiKeyHelper' : 'none' })
   await eval('(async () => {' + prompt + '})()')
@@ -101,6 +101,7 @@ for (const kind of KINDS) {
     held(call)
     const key = /^cat '(.+)'$/.exec(settings.apiKeyHelper)
     assert.ok(key)
+    assert.deepEqual([call.env, settings.env].map(one => one.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC), ['1', '1'])
     const events = JSON.stringify(c.backend.events([...c.backend.runs.keys()].at(-1)))
     assert.match(events, /It is \[redacted\]/)
     const files = readdirSync(c.dir, { recursive: true, withFileTypes: true }).filter(file => file.isFile() && file.name !== 'hub-use.json').map(file => readFileSync(join(file.parentPath, file.name), 'latin1'))

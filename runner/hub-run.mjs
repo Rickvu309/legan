@@ -50,7 +50,7 @@ export async function hubRun(home, [name, ...args], print, { network, program, g
   try {
     if (!await door.answers()) return no(`The hub on ${plain(use.name)} can’t be reached. Check that it is turned on there, and that Tailscale runs on both computers, then run this again.`)
     folder = claimSessions(home)
-    const source = openSource(door, { sources: folder, loads: [settingsOfPerson(), join('.claude', 'settings.local.json')], ...(managed !== undefined && { managed }) })
+    const source = openSource(door, { sources: folder, session: true, loads: [settingsOfPerson(), join('.claude', 'settings.local.json')], ...(managed !== undefined && { managed }) })
     const settings = source.settings({ disableAgentView: true })
     return await runs(program, ['--settings', settings, ...args], source.env(process.env))
   } catch (error) {
