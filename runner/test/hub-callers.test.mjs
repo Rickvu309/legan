@@ -7,13 +7,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { legan } from '../home.mjs'
-import { hashOf, newKey } from '../hub-callers.mjs'
+import { createAdmission, createHubCheck, hashOf, newKey } from '../hub-callers.mjs'
 import { createHub } from '../hub-listen.mjs'
 import { recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { readTotals } from '../hub-usage.mjs'
 import { tailnetOf } from '../tailscale.mjs'
 import { eventually, sleep } from './harness.mjs'
+import { HOURS, twoClocks } from './clock.mjs'
 import { bytesOf, freePort, standInProvider } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' }
@@ -494,4 +495,59 @@ test('a user id larger than a number holds stays exact, and an answer without a 
   assert.deepEqual(await network.whois(HERE), { id: 'n1', user: '9007199254740993', tagged: false, routes: [], addresses: [HERE] })
   writeFileSync(join(dir, 'tailscale', `${HERE}.json`), '{}')
   await assert.rejects(network.whois(HERE))
+})
+
+for (const [name, change] of [
+  ['steady', clock => clock.pass(61)],
+  ['ahead', clock => { clock.set(HOURS); clock.pass(61) }],
+  ['back', clock => { clock.set(-HOURS); clock.pass(61) }],
+  ['ahead and back again', async (clock, look) => { clock.set(HOURS); clock.pass(61); await look(); clock.set(0); clock.pass(61) }],
+  ['after a sleep', clock => clock.sleep(HOURS)],
+]) {
+  test(`the hub asks Tailscale again in time, whatever the clock does (${name})`, async t => {
+    const clock = twoClocks(t)
+    const { key, hash } = newKey()
+    let known = true
+    let looks = 0
+    const who = { id: 'n1', user: '1', addresses: [THERE], routes: [], tagged: false }
+    const network = { allowed: () => true, address: async () => HERE, whois: async () => { looks++; return known ? who : null } }
+    const device = { id: 'n1', user: '1' }
+    const admit = createAdmission({ callers: () => [{ id: 'c1', name: 'Laptop', hash, device }], network, limits: { each: 9 }, log() {}, seen: { used() {}, refused() {} } })
+    const answer = async (given = key) => {
+      const said = await admit({ headers: { 'x-api-key': given }, socket: { remoteAddress: THERE } })
+      said.done?.()
+      return said.reason ?? 'welcome'
+    }
+    assert.equal(await answer(), 'welcome')
+    clock.pass(29)
+    assert.deepEqual([await answer(), looks], ['welcome', 1])
+    await change(clock, async () => assert.equal(await answer(), 'welcome'))
+    known = false
+    assert.equal(await answer(), 'unknown_device')
+
+    known = true
+    const isHub = createHubCheck(network, { silentMs: 0 })
+    assert.equal(await isHub(THERE, device), true)
+    await change(clock, async () => assert.equal(await isHub(THERE, device), true))
+    known = false
+    assert.equal(await isHub(THERE, device), false)
+  })
+}
+
+test('wrong keys are counted for a minute, whatever the clock does', async t => {
+  const clock = twoClocks(t)
+  const { key, hash } = newKey()
+  const who = { id: 'n1', user: '1', addresses: [THERE], routes: [], tagged: false }
+  const admit = createAdmission({ callers: () => [{ id: 'c1', name: 'Laptop', hash, device: { id: 'n1', user: '1' } }], network: { whois: async () => who }, limits: { each: 9 }, log() {}, seen: { used() {}, refused() {} } })
+  const answer = async given => (await admit({ headers: { 'x-api-key': given }, socket: { remoteAddress: THERE } })).reason ?? 'welcome'
+  for (const seconds of [HOURS, -HOURS, 0]) {
+    clock.set(seconds)
+    for (let i = 0; i < 10; i++) assert.equal(await answer(newKey().key), 'wrong_key')
+    clock.set(0)
+    assert.equal(await answer(newKey().key), 'too_many_tries')
+    assert.equal(await answer(key), 'welcome')
+    clock.pass(61)
+    assert.equal(await answer(newKey().key), 'wrong_key')
+    clock.pass(61)
+  }
 })

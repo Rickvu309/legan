@@ -22,3 +22,16 @@ export const within = (ms, work, label) => {
   const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`${label} took longer than ${ms} ms`)), ms) })
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
+
+export function twoClocks(t) {
+  const [real, realUp] = [Date.now, performance.now]
+  t.after(() => { Date.now = real; performance.now = realUp })
+  let [wall, up, off] = [real(), realUp.call(performance), 0]
+  Date.now = () => wall + off
+  performance.now = () => up
+  return {
+    pass(seconds) { wall += seconds * 1000; up += seconds * 1000 },
+    set(seconds) { off = seconds * 1000 },
+    sleep(seconds) { wall += seconds * 1000 },
+  }
+}

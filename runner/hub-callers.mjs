@@ -36,15 +36,22 @@ const DEVICE_RULES = [
 
 export const brokenRule = (who, from, device) => DEVICE_RULES.find(([, broken]) => broken(who, from, { device }))?.[0] ?? null
 
+const moment = () => ({ wall: Date.now(), up: performance.now() })
+
+function younger(than, at) {
+  const now = moment()
+  const wall = now.wall - at.wall
+  return wall >= 0 && wall < than && now.up - at.up < than
+}
+
 export function createHubCheck(network, { keepMs = 30_000, silentMs = 5000, againMs = 500 } = {}) {
   const kept = new Map()
 
   async function whoIs(address) {
     const known = kept.get(address)
-    const age = Date.now() - known?.at
-    if (age >= 0 && age < keepMs) return known.who
+    if (known && younger(keepMs, known.at)) return known.who
     kept.delete(address)
-    const at = Date.now()
+    const at = moment()
     const [own, who] = await Promise.all([network.address(), network.whois(address)]).catch(() => [])
     if (!own || !who) return null
     kept.set(address, { who, at })
@@ -91,11 +98,11 @@ function createTries({ max, ms }) {
   const tries = new Map()
   return {
     full(from) {
-      const since = Date.now() - ms
+      const since = performance.now() - ms
       for (const [who, at] of tries) if (at.at(-1) <= since) tries.delete(who)
       return (tries.get(from) ?? []).filter(at => at > since).length >= max
     },
-    add: from => tries.set(from, [...(tries.get(from) ?? []), Date.now()].slice(-max)),
+    add: from => tries.set(from, [...(tries.get(from) ?? []), performance.now()].slice(-max)),
   }
 }
 
@@ -105,21 +112,20 @@ function createDevices(whois, { askMs, keepMs }) {
   function ask(from) {
     if (!asking.has(from)) {
       const known = kept.get(from)
-      if (known) known.asked = Date.now()
+      if (known) known.asked = moment()
       asking.set(from, whois(from).then(who => {
-        const now = Date.now()
-        kept.set(from, { who, at: now, asked: now })
+        const at = moment()
+        kept.set(from, { who, at, asked: at })
         return who
       }).finally(() => asking.delete(from)))
     }
     return asking.get(from)
   }
   return async from => {
-    const now = Date.now()
-    for (const [address, { who, at }] of kept) if (now - at >= (who ? keepMs : askMs)) kept.delete(address)
+    for (const [address, { who, at }] of kept) if (!younger(who ? keepMs : askMs, at)) kept.delete(address)
     const known = kept.get(from)
     if (!known) return ask(from)
-    if (now - known.asked >= askMs) ask(from).catch(() => {})
+    if (!younger(askMs, known.asked)) ask(from).catch(() => {})
     return known.who
   }
 }
@@ -131,7 +137,7 @@ export function createAdmission({ callers, network, limits, log, seen, wrong = W
   const said = new Map()
 
   function say(line) {
-    const now = Date.now()
+    const now = performance.now()
     for (const [old, at] of said) if (now - at >= SAME_LINE_MS) said.delete(old)
     if (said.has(line)) return
     said.set(line, now)
