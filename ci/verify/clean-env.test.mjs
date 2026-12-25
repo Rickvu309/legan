@@ -81,10 +81,12 @@ test('only a run that is asked for a real agent keeps the names of a sign-in, by
 test('a runner and its agent get nothing the session set, and all that the journey sets; a real one also gets the sign-in its caller set, and no more', t => {
   const planted = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_API_KEY', 'CODEX_HOME', 'CODEX_HOME_MADE_UP', 'CLAUDECODE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_MADE_UP', 'LEGAN_TOKEN', 'ACCEPTANCE_REAL_CLAUDE', 'Anthropic_Made_Up']
   const signIn = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL']
-  const before = { ...process.env }
-  t.after(() => { for (const name of planted) if (name in before) process.env[name] = before[name]; else delete process.env[name] })
-  for (const name of planted) process.env[name] = 'made up'
   const left = env => Object.keys(env).filter(name => /^(?:ANTHROPIC|OPENAI|CODEX|CLAUDE|LEGAN|ACCEPTANCE)/i.test(name)).sort()
+  const clear = () => { for (const name of left(process.env)) delete process.env[name] }
+  const before = { ...process.env }
+  t.after(() => { clear(); for (const name of left(before)) process.env[name] = before[name] })
+  clear()
+  for (const name of planted) process.env[name] = 'made up'
   const own = ['LEGAN_CLAUDE', 'LEGAN_CODEX', 'LEGAN_HOME']
   const envs = real => [cleanEnv(process.env, { real }), runnerEnv('/made-up', '/made-up/claude', { real })].map(left)
   assert.deepEqual(left(cleanEnv()), [])
@@ -92,6 +94,7 @@ test('a runner and its agent get nothing the session set, and all that the journ
   assert.deepEqual(envs(true), [['Anthropic_Made_Up', ...signIn].sort(), ['Anthropic_Made_Up', ...signIn, ...own].sort()])
   assert.equal(cleanEnv().PATH, process.env.PATH)
   for (const real of [true, false]) assert.equal(runnerEnv('/made-up', '/made-up/claude', { real }).HOME, real ? before.HOME : '/made-up')
-  for (const name of planted) if (name !== 'OPENAI_API_KEY') delete process.env[name]
+  clear()
+  process.env.OPENAI_API_KEY = 'made up'
   assert.deepEqual(envs(true), [['OPENAI_API_KEY'], [...own, 'OPENAI_API_KEY']])
 })
