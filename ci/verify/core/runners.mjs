@@ -153,7 +153,7 @@ export function runnerBack(id) {
 }
 
 export function runnerEnv(home, shim, { real }) {
-  return { ...cleanEnv(), ...(real ? {} : { HOME: home }), LEGAN_HOME: join(home, '.legan'), LEGAN_CODEX: join(home, 'no-codex'), LEGAN_CLAUDE: shim }
+  return { ...cleanEnv(process.env, { real }), ...(real ? {} : { HOME: home }), LEGAN_HOME: join(home, '.legan'), LEGAN_CODEX: join(home, 'no-codex'), LEGAN_CLAUDE: shim }
 }
 
 export async function runnerUp({ target, standIn = null, model = null, install = false, name, computerName: chosenName = null, code = null, alongside = false, cookieFile = null, say = () => {} }) {

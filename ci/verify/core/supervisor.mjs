@@ -152,7 +152,7 @@ async function main() {
   const runnerCli = (args, logName, { env = { ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls }, into = runners } = {}) => {
     const log = createWriteStream(join(work, logName), { flags: 'a' })
     const child = spawn(process.execPath, [join(code, 'runner/cli.mjs'), ...args], {
-      env: { ...cleanEnv(), ...env, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
+      env: { ...cleanEnv(process.env, { real: !!options.claude }), ...env, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stdout.pipe(log, { end: false })

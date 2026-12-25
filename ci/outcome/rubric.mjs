@@ -91,7 +91,7 @@ export async function ask(prompt, { cwd, model, effort = null, ledger = null, ca
 function call(prompt, { cwd, model, effort = null, cap = null, paid = () => {} }) {
   const args = ['-p', '--model', model, '--output-format', 'json', '--tools', 'Read', '--allowedTools', 'Read', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', ...(effort ? ['--effort', effort] : []), ...(cap ? ['--max-budget-usd', String(cap)] : [])]
   return new Promise((ok, fail) => {
-    const child = spawn(claude(), args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(claude(), args, { cwd, env: cleanEnv(process.env, { real: true }), stdio: ['pipe', 'pipe', 'pipe'] })
     let out = '', err = ''
     const timer = setTimeout(() => child.kill('SIGKILL'), 15 * 60_000)
     child.stdout.on('data', d => (out += d))
