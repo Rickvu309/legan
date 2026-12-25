@@ -24,6 +24,8 @@ export type Source = {
   notices(): Promise<BotNotices>
   changeNotices(wanted: BotNoticesChange): Promise<BotNotices>
   less(entry: string): Promise<unknown>
+  again(entry: string): Promise<{ said: string }>
+  undo(entry: string): Promise<{ said: string }>
 }
 
 type Loading = 'idle' | 'loading' | 'failed'

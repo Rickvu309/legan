@@ -27,6 +27,8 @@ export const server: Source = {
   notices: () => get<BotNotices>('/bot/notices'),
   changeNotices: wanted => api().request<BotNotices>('PATCH', '/bot/notices', { json: wanted }),
   less: entry => api().request('POST', `/bot/notices/${encodeURIComponent(entry)}/less`),
+  again: entry => api().request<{ said: string }>('POST', `/bot/notices/${encodeURIComponent(entry)}/again`),
+  undo: entry => api().request<{ said: string }>('POST', `/bot/entries/${encodeURIComponent(entry)}/undo`),
   facts: async () => (await get<{ facts: BotFact[] }>('/bot/facts')).facts,
   forgetFact: id => api().request('DELETE', `/bot/facts/${encodeURIComponent(id)}`),
 }
