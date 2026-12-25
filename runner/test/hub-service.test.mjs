@@ -287,8 +287,11 @@ for (const system of ['linux', 'darwin']) {
     for (const folder of others) kept.push(await hubIn(folder))
     kept.push(await hubIn(own, ['hub', 'status']), await hubIn(own, ['service']))
     here.store.setLive({ ...kept[0].record, address: null, before: kept.slice(1).map(({ record }) => record) })
-    const { status, stderr } = uninstall(here)
+    const signals = join(here.dir, 'signals')
+    writeFileSync(signals, '')
+    const { status, stderr } = uninstall(here, { stop: `kill() { if [ "$1" != -0 ]; then echo "$*" >> '${signals}'; fi; builtin kill "$@"; }; legan_stop_hub` })
     assert.equal(status, 0, stderr)
+    assert.equal(readFileSync(signals, 'utf8'), '')
     for (const { child } of kept) assert.deepEqual([child.exitCode, child.signalCode, alive(child.pid)], [null, null, true], child.spawnargs.join(' '))
   })
 
