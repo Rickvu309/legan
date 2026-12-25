@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -11,7 +11,7 @@ import { startOfLiving } from '../family.mjs'
 import { legan } from '../home.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
 import { hubStore, removeFiles } from '../hub-store.mjs'
-import { installer, withoutItsStart } from './installer.mjs'
+import { installer, startMadeUp, withoutItsStart } from './installer.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { WITH_ME } from './hub-provider.mjs'
@@ -23,8 +23,9 @@ const SECRETS = { ANTHROPIC_API_KEY: 'sk-planted-in-the-terminal', LEGAN_CODE: '
 
 const shows = folder => `\targuments = {\n\t\t${folder}/node/bin/node\n\t\t${folder}/runner/current/cli.mjs\n\t\thub\n`
 
-function computer(t, { platform = 'linux', manager = true, linger = 'yes', name = 'home', installed = true, loaded = '' } = {}) {
+function computer(t, { platform = 'linux', manager = true, linger = 'yes', name = 'home', installed = true, loaded: showing = () => '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-hubsvc-'))
+  let loaded = showing(dir)
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const home = legan(join(dir, name))
   if (installed) {
@@ -183,7 +184,7 @@ for (const system of ['linux', 'darwin']) {
     writeFileSync(shown, loaded && main && system === 'darwin' ? `${loaded}\tpid = ${main}\n` : loaded)
     writeFileSync(join(tools, 'loginctl'), '#!/bin/bash\nexit 1\n', { mode: 0o755 })
     for (const tool of ['systemctl', 'launchctl']) writeFileSync(join(tools, tool), `#!/bin/bash\ncase "$*" in *show-environment*) exit ${answers} ;; *MainPID*) echo MainPID=${main}; exit 0 ;; print*|*' show '*) [ -s '${shown}' ] || exit 1; cat '${shown}'; exit 0 ;; *bootout*|*' stop '*) : > '${shown}' ;; esac\necho "$*" >> '${calls}'\n`, { mode: 0o755 })
-    const { status, stderr, stdout } = spawnSync('bash', ['-c', `${source}\nLEGAN_OS=${system}\nlegan_paths\n${stop}`], { encoding: 'utf8', env: { PATH: `${tools}:/usr/bin:/bin`, HOME: join(here.dir, 'person'), LEGAN_HOME: folder } })
+    const { status, stderr, stdout } = startMadeUp(here.dir, ['-c', `${source}\nLEGAN_OS=${system}\nlegan_paths\n${stop}`], { PATH: `${tools}:/usr/bin:/bin`, HOME: join(here.dir, 'person'), LEGAN_HOME: folder })
     return { status, stderr, stdout, calls: readFileSync(calls, 'utf8') }
   }
   const place = here => join(here.dir, 'person', system === 'linux' ? '.config/systemd/user/legan-hub.service' : 'Library/LaunchAgents/app.legan.hub.plist')
@@ -191,14 +192,14 @@ for (const system of ['linux', 'darwin']) {
   test(`the uninstaller on ${system} takes the hub service of its own Legan, with or without its file, and no other`, POSIX, async t => {
     const here = computer(t, { platform: system, name })
     await here.make().start()
-    const other = uninstall(here, { folder: '/somewhere/else' })
+    const other = uninstall(here, { folder: join(here.dir, 'second') })
     assert.deepEqual([other.status, other.calls, existsSync(place(here))], [0, '', true], other.stderr)
     const own = uninstall(here)
     assert.deepEqual([own.status, existsSync(place(here))], [0, false], own.stderr)
     assert.match(own.calls, /stop legan-hub|bootout/)
     const lost = uninstall(here)
     assert.match(lost.calls, /stop legan-hub|bootout/, lost.stderr)
-    const foreign = computer(t, { platform: system, loaded: shows('/somewhere/else') })
+    const foreign = computer(t, { platform: system, loaded: dir => shows(join(dir, 'second')) })
     assert.equal(uninstall(foreign).calls, '')
     assert.equal(uninstall(computer(t, { platform: system })).calls, '')
   })
@@ -430,7 +431,7 @@ for (const platform of ['linux', 'darwin']) {
     here.calls.length = 0
     await here.make().remove()
     assert.match(here.calls.join('\n'), platform === 'linux' ? /stop legan-hub/ : /bootout/)
-    const other = computer(t, { platform, loaded: shows('/somewhere/else/.legan') })
+    const other = computer(t, { platform, loaded: dir => shows(join(dir, 'second/.legan')) })
     await other.make().remove()
     assert.deepEqual(other.calls, [])
     await assert.rejects(other.make().start(), /Another Legan on this login/)

@@ -4,11 +4,11 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import test, { after } from 'node:test'
 import { buildInstall } from '../install/build.mjs'
 import { quotedByBash } from '../launcher.mjs'
-import { installer, withoutItsStart } from './installer.mjs'
+import { installer, onlyMadeUp, startMadeUp, withoutItsStart } from './installer.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'the installer for Windows is another one' }
 const SOURCE = withoutItsStart(installer())
@@ -22,9 +22,9 @@ legan_start_service() { echo "start $LEGAN_SERVICE" >>"$CALLS"; if [ -n "\${STAY
 function computer(t, { system = 'Linux', uid = 1000, manager = true, linger = 'no', allowed = true, sudoUser = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-install-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const [tools, home, calls, state] = ['tools', 'home', 'calls', 'linger'].map(name => join(dir, name))
+  const [tools, home, temp, calls, state] = ['tools', 'home', 'tmp', 'calls', 'linger'].map(name => join(dir, name))
   const legan = join(home, '.legan')
-  mkdirSync(tools)
+  for (const folder of [tools, temp]) mkdirSync(folder)
   mkdirSync(legan, { recursive: true })
   writeFileSync(join(legan, 'runner.json'), '{}')
   writeFileSync(calls, '')
@@ -43,12 +43,7 @@ case "$*" in
   '--no-ask-password enable-linger ada') ${allowed ? `printf yes >'${state}'` : `echo 'Could not enable linger: Access denied' >&2; exit 1`} ;;
   *) exit 2 ;;
 esac`)
-  const inside = path => !!path && resolve(path) === path.replace(/\/$/, '') && path.startsWith(`${dir}/`) && dir.startsWith(`${tmpdir()}/`)
-  const start = (command, args, env) => {
-    assert.ok([env.HOME ?? home, env.LEGAN_HOME ?? legan].every(inside), 'only a made-up home in its own temp folder')
-    const { status, stdout, stderr } = spawnSync('bash', [...command, ...args], { encoding: 'utf8', env: { PATH: `${tools}:/usr/bin:/bin`, HOME: home, LEGAN_HOME: legan, CALLS: calls, TMPDIR: dir, ...(sudoUser && { SUDO_USER: sudoUser }), ...env } })
-    return { status, output: stdout + stderr, stdout, stderr }
-  }
+  const start = (command, args, env) => startMadeUp(dir, [...command, ...args], { PATH: `${tools}:/usr/bin:/bin`, HOME: home, LEGAN_HOME: legan, CALLS: calls, TMPDIR: temp, ...(sudoUser && { SUDO_USER: sudoUser }), ...env })
   const main = (args = [], env = {}) => start(['-c', `${SOURCE}${STAND_INS}legan_main "$@"`, '-'], args, env)
   const command = (args, env = {}) => {
     const folder = env.LEGAN_HOME ?? legan
@@ -64,6 +59,21 @@ test('the tests here only read an installer that does not start by itself', () =
   const functions = `legan_main() {\n  echo\n}\nlegan_write_launcher() {\n    printf 'legan_main "$@"\\n'\n}\n`
   assert.equal(withoutItsStart(`${functions}legan_main "$@"\n`), functions)
   for (const start of ['legan_main "$@" || exit 1', 'legan_main', 'legan_main $@', "legan_main '$@'", '(legan_main "$@")', 'if legan_main "$@"; then :; fi', '  legan_main "$@" # last', 'legan_main "${@}"', 'exec bash -c legan_main', 'legan_main "$@"\nlegan_main "$@"', 'legan_main "$@"\nexit 0', `    printf 'legan_main "$@"\\n'\nlegan_main`, 'legan_main() { :; }; legan_main']) assert.throws(() => withoutItsStart(`${functions}${start}\n`), /without the line that starts it/, start)
+})
+
+test('a made-up home lies in its own temp folder, as it is written and behind every link', POSIX, t => {
+  const [dir, other] = ['made-up', 'other'].map(name => mkdtempSync(join(tmpdir(), `legan-install-${name}-`)))
+  t.after(() => { for (const folder of [dir, other]) rmSync(folder, { recursive: true, force: true }) })
+  mkdirSync(join(dir, 'home'))
+  symlinkSync(join(dir, 'home'), join(dir, 'near'))
+  symlinkSync(other, join(dir, 'away'))
+  for (const path of ['home', 'home/', 'home//', 'home//.legan', 'home/.legan', 'x/../home', 'home/.legan/../new', 'near/.legan']) onlyMadeUp(dir, [`${dir}/${path}`])
+  for (const path of [undefined, null, '', '.', 'home', '/', '//', '/usr', '/home/ada', '/home/ada/.legan', tmpdir(), other, dir, `${dir}/`, `${dir}//`, `${dir}/..`, `${dir}/home/..`, `${dir}/home/../..`, `${dir}-2/home`, `${dir}/away`, `${dir}/away/.legan`, `${dir}/away/../home`, `${dir}/x/../away`]) {
+    assert.throws(() => onlyMadeUp(dir, [path]), /only a made-up home/, String(path))
+    assert.throws(() => onlyMadeUp(dir, [`${dir}/home`, path]), /only a made-up home/, String(path))
+  }
+  assert.throws(() => onlyMadeUp('/home/ada', ['/home/ada/.legan']), /only a made-up home/)
+  assert.throws(() => onlyMadeUp(dir, []), /only a made-up home/)
 })
 
 const EARLIER = `case "\${1:-}" in
