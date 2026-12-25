@@ -240,7 +240,7 @@ export function createRunner({
           answer = await api.events(run.id, run.leaseToken, batch, batch.length ? {} : { timeout: beatTimeoutMs })
         } catch (error) {
           const refused = batch.length > 0 && refusesEvents(error)
-          if (refused || (error instanceof Unreachable && (batch.length || run.pending.length))) {
+          if (refused || (error instanceof Unreachable && (batch.length || run.pending.length || !run.confirmed))) {
             if (tries.attempt === 0) log(`run ${run.id}: couldn't send events (${error.message}). Trying again.`)
             Object.assign(tries, { refused: !refused ? 0 : alone ? tries.refused : tries.refused + 1, between: refused && alone && tries.well && counts(run, batch[0], error), well: false })
             await pause(retryMs[Math.min(tries.attempt++, retryMs.length - 1)])
@@ -255,6 +255,8 @@ export function createRunner({
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
         if (answer?.stop) heardStop(run)
+        run.confirmed = true
+        run.heard?.resolve()
         tries.well = true
         if (!asks) Object.assign(tries, { attempt: 0, refused: 0 })
         else if (alone) {
@@ -339,8 +341,9 @@ export function createRunner({
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
       prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
-      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
+      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
     }
+    run.work.signal.addEventListener('abort', run.heard.resolve, { once: true })
     runs.set(run.id, run)
     log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key ?? run.job.repository}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
     watch(run)
@@ -394,7 +397,8 @@ export function createRunner({
 
   async function startJob(run) {
     await run.after
-    if (run.state !== 'preparing') return
+    await run.heard.promise
+    if (run.state !== 'preparing' || lifetime.signal.aborted) return
     follow(run, work(run))
   }
 
@@ -622,6 +626,8 @@ export function createRunner({
       void drop()
       return dispatch(run, { type: 'fail', error: refusal })
     }
+    await run.heard.promise
+    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
     try {
       source = await sourceOf(run)
     } catch (error) {
@@ -887,7 +893,7 @@ export function createRunner({
   function adopt() {
     const saved = Object.values(state.runs ?? {}).filter(r => UNSETTLED.has(r.state))
     for (const s of saved) {
-      const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0 }
+      const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0, confirmed: true }
       run.seq = Math.max(run.seq ?? 0, run.pending.at(-1)?.seq ?? 0)
       runs.set(run.id, run)
       compact(run)
@@ -933,6 +939,7 @@ export function createRunner({
   function stop(reason) {
     if (lifetime.signal.aborted) return
     lifetime.abort()
+    for (const run of runs.values()) run.heard?.resolve()
     hub.close()
     finished(reason)
   }
