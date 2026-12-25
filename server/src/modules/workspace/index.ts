@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Module, type Tx } from '../../platform/
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { readChanges, readClosedDocuments, readClosedIssues, readIds, readList, readOne, readSnapshot, readValue } from './read.ts'
+import { readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readList, readOldLinks, readOne, readSnapshot, readValue, type Link, type Ref } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -79,6 +79,8 @@ export type WorkspaceHandle = {
   leganMayRead(issue: Readonly<Record<string, unknown>>): boolean
   closedIssues(accountId: AccountId, ids: readonly string[], options?: Options & { onlyKnown?: boolean; onlyGone?: boolean }): Promise<ReadonlySet<string>>
   closedDocuments(accountId: AccountId, ids: readonly string[], options?: Options): Promise<ReadonlyMap<string, string[]>>
+  closedRefs<R extends Ref>(accountId: AccountId, refs: readonly R[], options?: Options): Promise<(R & { gone: boolean; again: boolean })[]>
+  oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
@@ -129,6 +131,8 @@ export const workspace: Module<WorkspaceHandle> = {
       leganMayRead,
       closedIssues: (accountId, ids, options = {}) => readClosedIssues(options.tx ?? platform.db, accountId, ids, options),
       closedDocuments: (accountId, ids, options = {}) => readClosedDocuments(options.tx ?? platform.db, accountId, ids),
+      closedRefs: (accountId, refs, options = {}) => readClosedRefs(options.tx ?? platform.db, accountId, refs),
+      oldLinks: (accountId, collection, links) => readOldLinks(platform.db, accountId, collection, links),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,
