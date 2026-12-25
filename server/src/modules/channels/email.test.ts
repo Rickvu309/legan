@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_EMAIL_BYTES, MAX_LINES } from './email/email.ts'
+import { MAX_EMAIL_BYTES } from './email/email.ts'
 import { account, emailOf, fixture, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -183,7 +183,7 @@ test('unknown senders, foreign recipients, automatic replies, oversize and unrea
   assert.equal(await s.handle.claimNextInbound(), null)
 })
 
-test('a mail of 20 MB with a file is read, and one with more lines than Legan reads is held as one that can’t be read', async t => {
+test('a mail of 20 MB is read, with a file and with a million lines', async t => {
   const s = await setup(t)
   await withSender(s)
   const head = NEW.slice(0, NEW.indexOf('MIME-Version'))
@@ -191,8 +191,9 @@ test('a mail of 20 MB with a file is read, and one with more lines than Legan re
   const lines = `${'A'.repeat(76)}\r\n`
   await expectStatus(await sendEmail(s, head + body + lines.repeat(Math.floor((MAX_EMAIL_BYTES - 4000) / lines.length))), 202, 'accepted', null)
   const text = `${head.replace('<CAF1a2b3c4d5@', '<lines@')}MIME-Version: 1.0\r\n\r\n`
-  await expectStatus(await sendEmail(s, text + 'a\n'.repeat(MAX_LINES)), 202, 'held', 'malformed')
+  await expectStatus(await sendEmail(s, text + 'a\n'.repeat(1_000_000)), 202, 'accepted', null)
   assert.equal(emailOf(await s.handle.claimNextInbound())?.parsed?.attachmentCount, 1)
+  assert.equal(emailOf(await s.handle.claimNextInbound())?.parsed?.messageId, '<lines@mail.khachhang.vn>')
   assert.equal(await s.handle.claimNextInbound(), null)
 })
 

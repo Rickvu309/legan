@@ -17,6 +17,7 @@ import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
+  alreadyStarted,
   ACCOUNT_ENDED_TOPIC,
   createStore,
   RUNS_COLLECTION,
@@ -48,6 +49,7 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
+import { tokenWeek } from './tokens.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
@@ -192,6 +194,7 @@ const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thr
 
 const startBody = z.object({
   requestId,
+  insteadOf: z.array(requestId).max(100).optional(),
   sessionId: recordId,
   ...about,
   title: z.string().max(200).nullish(),
@@ -307,6 +310,7 @@ export const runs: Module<RunsHandle> = {
       return store.queue(accountId, {
         sessionId: input.sessionId,
         requestId: input.requestId ?? null,
+        insteadOf: input.insteadOf ?? [],
         issueId: input.issueId ?? null,
         documentId: input.documentId ?? null,
         projectId: input.projectId ?? null,
@@ -370,9 +374,12 @@ export const runs: Module<RunsHandle> = {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
+      if (input.pick && !platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
       if (!input.unlessMoved && (run.state === 'queued' || run.state === 'running' || run.state === 'stopping')) {
+        if (input.pick) return store.move(accountId, runId, input.pick)
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
       }
+      if (input.pick && (run.state === 'done' || run.state === 'waiting_input')) throw alreadyStarted()
       const sameAgent = !input.agent || input.agent === run.agent
       return store.queue(accountId, {
         sessionId: run.sessionId,
@@ -386,6 +393,7 @@ export const runs: Module<RunsHandle> = {
         ask: false,
         kind: kindOf(run),
         pick: input.pick ?? null,
+        byHand: !!input.pick,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
         whenHeld: null,
@@ -538,6 +546,7 @@ export const runs: Module<RunsHandle> = {
           if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
           const run = await start(accountId, {
             requestId: body.requestId,
+            insteadOf: body.insteadOf ?? [],
             sessionId: body.sessionId,
             issueId: body.issueId ?? null,
             documentId: body.documentId ?? null,
@@ -561,6 +570,7 @@ export const runs: Module<RunsHandle> = {
           const { inputs } = await attached(accountId, listed)
           return c.json(await store.resolve(accountId, { ...ask, inputs }))
         })
+        app.get('/runs/tokens', async c => c.json(await tokenWeek(platform.db, await accounts.requireAccount(c), c.req.query())))
         app.get('/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const run = await store.find(accountId, runParam(c))

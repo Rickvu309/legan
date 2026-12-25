@@ -19,7 +19,7 @@ export default {
 
 type Story = StoryObj
 type Scripted = NonNullable<Parameters<typeof scriptRuns>[0]>
-type Input = { requestId: string; message: string; sources?: string[]; files?: { fileId: string; name?: string }[] }
+type Input = { requestId: string; message: string; sources?: string[]; insteadOf?: string[]; files?: { fileId: string; name?: string }[] }
 
 const ID = 'ses-story-unsent'
 const ASK = 'Count the weekly stock and list what runs out first.'
@@ -145,6 +145,7 @@ export const UnsentStartReplied = unsentStory('Unsent start keeps its message an
   await expect(sent.message).toBe(ASK + '\n\nUse the attached file.')
   await expect(sent.files).toEqual([{ fileId: 'file-1', name: 'stock.csv' }])
   await expect(sent.requestId).not.toBe('req-story-unsent')
+  await expect(sent.insteadOf).toEqual(['req-story-unsent'])
 
   reloadPage()
   await c.findByText('Not sent', { selector: '.ses-callout *' })
@@ -154,6 +155,7 @@ export const UnsentStartReplied = unsentStory('Unsent start keeps its message an
   await expect(last.message).toBe('> **Prices**\n> Rice costs more.\n\n' + ASK + '\n\nUse the attached file.\n\nAnd this one.')
   await expect(last.files!.map(file => file.name)).toEqual(['stock.csv', 'prices.xlsx'])
   await expect(last.sources).toEqual(['doc-prices'])
+  await expect(last.insteadOf).toEqual(['req-story-unsent', sent.requestId])
 })
 
 const REPLY = 'Use the attached file.'
