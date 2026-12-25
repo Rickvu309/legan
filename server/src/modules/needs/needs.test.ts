@@ -182,6 +182,19 @@ test('a run the person stopped gives no row, and one that stopped by itself or w
   assert.deepEqual(await p.ids(), [`failed:${alone}`])
 })
 
+test('work that ended because its private issue was deleted gives no row, and can be started again once the issue is back', async () => {
+  const p = await person()
+  const issue = { title: 'Lương', importedPrivate: true, project: null }
+  await p.write('issues', 'SHUT-1', { ...issue, project: 'p-1' })
+  const waits = await p.start('ses-shut', { issueId: 'SHUT-1' })
+  await p.write('issues', 'SHUT-1', { project: null }, 'patch')
+  await p.write('issues', 'SHUT-1', {}, 'delete')
+  await assert.rejects(p.claim(), /nothing claimed/)
+  assert.deepEqual(await p.ids(), [])
+  await p.write('issues', 'SHUT-1', issue)
+  assert.deepEqual((await p.list()).map(one => [one.id, one.step]), [[`failed:${waits.id}`, 'Start it again']])
+})
+
 test('a queued run no computer can take waits for the person, under another id than a question of the same run', async () => {
   const p = await person()
   platform.clock.advance(120_000)

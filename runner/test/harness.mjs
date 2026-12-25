@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { watchAccounts } from '../accounts.mjs'
 import { createApi } from '../api.mjs'
+import { closeCodex, openCodex } from '../codex-app.mjs'
 import { alive as listed, legan } from '../home.mjs'
 import { createRunner } from '../runner.mjs'
 import { fakeBackend } from './fake-backend.mjs'
@@ -26,7 +28,9 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   t.after(async () => {
     await Promise.all(runners.map(r => r.close()))
     await backend.close()
-    rmSync(dir, REMOVE)
+    await codexEnded(commands.codex)
+    giveBack(t)
+    await rm(dir, REMOVE)
   })
   const config = await pair(backend, home)
   return {
@@ -35,7 +39,7 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
       const lines = []
       const runner = createRunner({
         home, api: createApi({ ...config, log: line => lines.push(line) }), commands, log: line => lines.push(line),
-        killGraceMs: 500, heartbeatMs: 300, retryMs: [50, 100, 200], pollRetryMs: [50, 100, 200], ...runnerOptions, ...options,
+        killGraceMs: 500, codexEndsMs: 500, heartbeatMs: 300, retryMs: [50, 100, 200], pollRetryMs: [50, 100, 200], ...runnerOptions, ...options,
       })
       runners.push(runner)
       const ended = runner.run()
@@ -52,9 +56,21 @@ export async function pair(backend, home) {
   return config
 }
 
+export async function codexEnded(command) {
+  await closeCodex(command, 5000)
+  openCodex(command)
+}
+
+const lent = new WeakMap()
+function giveBack(t) {
+  for (const key of lent.get(t) ?? []) delete process.env[key]
+  lent.delete(t)
+}
+
 export function withEnv(t, env) {
   Object.assign(process.env, env)
-  t.after(() => { for (const key of Object.keys(env)) delete process.env[key] })
+  lent.set(t, [...(lent.get(t) ?? []), ...Object.keys(env)])
+  t.after(() => giveBack(t))
 }
 
 export function gated(t, dir) {

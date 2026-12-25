@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { ALBUM_QUIET_MS } from './queue.ts'
 import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
@@ -280,6 +281,65 @@ test('work that ends after its private issue was deleted names nothing of it', a
   await computer.finish(first, 'Done.')
   await drain(s)
   assert.deepEqual(texts(s), ['Work on one of your issues is done. Open Legan to see it.'])
+})
+
+test('the result, the files and the question of work whose private issue was deleted go out nowhere, and the question takes no answer from Telegram', async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  await deliver(s, privateMessage(an, { text: '/new Plan the audit' }))
+  const [second] = await computer.claim()
+  assert.ok(first && second)
+  await s.records.mutate(accountId, 'browser', ['ISS-1', 'ISS-2'].flatMap(id => [{ mutationId: `shut-${id}`, op: 'patch' as const, collection: 'issues', id, data: { importedPrivate: true } }, { mutationId: `gone-${id}`, op: 'delete' as const, collection: 'issues', id }]))
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Salary memo ready.', [{ path: 'salary.txt', content: 'Salary' }])
+  await computer.ask(second, 'Whose salary?')
+  await drain(s)
+  assert.deepEqual(s.telegramCalls.map(call => call.method), ['sendMessage', 'sendMessage'])
+  assert.deepEqual(texts(s).toSorted(), ['Work on one of your issues is done. Open Legan to see it.', 'Work on one of your issues needs you. Open Legan to see it.'])
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: 'Everyone' }))
+  assert.equal((await s.runs.get(accountId, second.id))?.state, 'waiting_input')
+  assert.doesNotMatch(JSON.stringify(texts(s)), /alary|ISS-[12]|audit/)
+  assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /alary/)
+})
+
+for (const [what, ends, said] of [
+  ['result and files', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.finish(run, 'The salary memo.', [{ path: 'salary.txt', content: 'salary' }]), 'is done'],
+  ['question', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.ask(run, 'Whose salary?'), 'needs you'],
+] as const) test(`the ${what} of work whose private issue was deleted are not mailed, and an answer by mail does not reach that work`, async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  const computer = await runner(s, accountId)
+  const incoming = async (file: string, options?: Parameters<typeof sendEmail>[2]) => {
+    await sendEmail(s, file, options)
+    while (await s.handle.processNext()) {}
+    await drain(s)
+  }
+  await incoming(NEW)
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'First answer.')
+  await drain(s)
+  const to = s.platform.mail.sent.at(-1)?.replyTo ?? ''
+  await incoming(REPLY, { to })
+  const [second] = await computer.claim()
+  assert.ok(second)
+  const [item] = await s.records.list(accountId, 'issues')
+  const id = item?.id ?? ''
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id, data: { importedPrivate: true } }, { mutationId: 'gone', op: 'delete', collection: 'issues', id }])
+  s.platform.mail.sent.length = 0
+  await ends(computer, second)
+  await drain(s)
+  assert.deepEqual(s.platform.mail.sent.map(mail => [mail.text.split('\n')[0], mail.attachments ?? []]), [[`Work on one of your issues ${said}. Open Legan to see it.`, []]])
+  assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /salary/)
+  await incoming(fixture('2-reply.eml').replace(/^Message-ID: .*$/im, 'Message-ID: <again@khachhang.vn>'), { to })
+  const fresh = await computer.claim()
+  assert.ok(fresh.every(run => run.sessionId !== second.sessionId))
+  assert.doesNotMatch(JSON.stringify([fresh, s.platform.mail.sent]), /salary/)
 })
 
 test('a message whose work has started while its issue became private is not told that nothing started', async t => {

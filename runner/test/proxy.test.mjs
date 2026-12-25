@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { windowsUsed } from '../limits.mjs'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { bootOf, startOf } from '../family.mjs'
@@ -55,6 +56,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   if (prompt.includes('[flood]')) for (let i = 0; i < 4000; i++) out({ i, pad: 'x'.repeat(4000) })
   if (prompt.includes('[refused]')) return out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401' })
   if (prompt.includes('[good]')) return out({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' })
+  if (prompt.includes('[left]')) return out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4 } })
   if (prompt.includes('[same]')) return
   fs.writeFileSync('src/new.txt', 'made\\n')
   fs.appendFileSync('a.txt', 'more\\n')
@@ -179,6 +181,13 @@ test('the account computer learns how its own sign-in fared', POSIX, async t => 
   await run('[good]')
   await run('[same]')
   assert.deepEqual(ended, [['claude', 'Failed to authenticate. API Error: 401'], ['claude', null]])
+})
+
+test('the account computer learns what is left of its plan from a build that borrowed it', POSIX, async t => {
+  const heard = []
+  const { run } = await setup(t, { host: { hears: agent => { heard.push([agent, 'begins']); return reading => heard.push([agent, windowsUsed(reading)]) } } })
+  await run('[left]')
+  assert.deepEqual(heard, [['claude', 'begins'], ['claude', [{ window: 'five_hour', used: 40, resetsAt: null }]]])
 })
 
 const CODEX = `const fs = require('node:fs')

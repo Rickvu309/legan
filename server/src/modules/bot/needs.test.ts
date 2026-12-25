@@ -2,19 +2,19 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Need as Listed } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
-import { nowText, readNeeds } from './needs.ts'
+import { nowText, readNeeds, type Records } from './needs.ts'
 
 const row = (id: string, more: Partial<Listed>): Listed =>
   ({ id, since: '2026-12-16T10:00:00.000Z', reason: 'waiting', product: 'factory', title: '', key: null, project: 'portal', path: '/', step: '', count: 1, issue: null, session: null, run: null, ...more })
 
 const asked: unknown[] = []
 const reader = (rows: Listed[]) => readNeeds({ zone: async () => null, list: async () => rows }, {
-  leganMayRead: issue => issue['importedPrivate'] !== true,
+  closedIssues: async () => new Set<string>(),
   list: (async (_accountId: AccountId, _collection: string, options: unknown) => {
     asked.push(options)
     return [{ collection: 'projects', id: 'portal', data: { name: 'Client portal' }, rev: 1, deleted: false }, { collection: 'projects', id: 'crm', data: { name: 'CRM' }, rev: 1, deleted: false }]
   }) as never,
-})
+} as Partial<Records> as Records, { latest: async () => [] })
 
 test('a row without an id names its project, so the same row of two projects can be told apart', async () => {
   const rows = [row('a', { title: '2 new pieces of feedback', step: 'Read and sort' }), row('b', { title: '2 new pieces of feedback', step: 'Read and sort', project: 'crm' }), row('c', { title: 'Tidy the logs', key: 'WO-3', step: 'Build it' })]

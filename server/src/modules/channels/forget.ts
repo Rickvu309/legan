@@ -17,7 +17,7 @@ export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: 
     }
   }
   await tx.query(
-    `update channels_inbound set payload = '{}', raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes', text_deleted_at = $2 where id = $1`,
+    `update channels_inbound set payload = '{}', raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes' - 'why', text_deleted_at = $2 where id = $1`,
     [row.id, now],
   )
   return { file }
@@ -57,7 +57,7 @@ export const createSent = (platform: Pick<Platform, 'clock' | 'files'>, channels
     const { rows } = await tx.query<{ id: string; run_id: string | null }>(`select id, run_id from channels_inbound where account_id = $1 and ${TOGETHER} order by seq for update`, [accountId, keys])
     const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
     return [
-      ...rows.flatMap(({ id }) => [noticeKey(id), noticeKey(id, 'private'), noticeKey(id, 'late'), tellKey(id, 'failed'), tellKey(id, 'limit'), tellKey(id, 'answers_notice')]),
+      ...rows.flatMap(({ id }) => [noticeKey(id), noticeKey(id, 'private'), noticeKey(id, 'late'), noticeKey(id, 'refused'), tellKey(id, 'failed'), tellKey(id, 'limit'), tellKey(id, 'answers_notice')]),
       ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
     ]
   },

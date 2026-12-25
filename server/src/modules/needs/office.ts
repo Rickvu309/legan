@@ -57,7 +57,7 @@ const stoppedByPerson = (run: Latest): boolean => (run.state === 'stopped' && !r
 const LEAVES_WHEN_OPENED: ReadonlySet<NeedReason> = new Set(['finished', 'failed'])
 
 function runNeed(run: Latest, session: Session, issue: Item | undefined): Need[] {
-  if (stoppedByPerson(run)) return []
+  if (stoppedByPerson(run) || (run.issueGone && !issue)) return []
   const { id, reason, step, since } = factOf(run)
   const closed = !!session.doneAt || !!session.archivedAt || CLOSED.has(issue?.status)
   if (reason !== 'working' && closed) return []
