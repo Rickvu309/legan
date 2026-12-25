@@ -77,7 +77,7 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
       return nextLine(next)
     })
     const read = results.at(-1)
-    if (!read.ok && next.state === 'unknown' && next.isHome) Object.assign(read, { ok: true, note: true, detail: `${read.detail}. Everybody stays at ${hostOf(next.from)}` })
+    if (!read.ok && next.state === 'unknown' && next.isEmpty) Object.assign(read, { ok: true, note: true, detail: `${read.detail}. Nobody was ever sent there` })
   }
   if (apps.length) {
     const found = await readMove(site, apps, { timeout, samples: looks, once })
@@ -101,7 +101,7 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
       for (const base of state === 'split' ? all : [site, apps[0].address]) {
         const res = await ask(base, '/kept', { timeout, once })
         const problem = used ? keptProblem(res, all.filter(one => one !== base)) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
-        if (problem && base === apps[0].next && next.isHome) ahead = `${hostOf(base)}: ${problem}. Everybody stays at ${hostOf(next.from)}`
+        if (problem && base === apps[0].next && next.isEmpty) ahead = `${hostOf(base)}: ${problem}. Nobody was ever sent there`
         else if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
       }
       if (ahead) return ahead

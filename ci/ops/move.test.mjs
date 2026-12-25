@@ -907,26 +907,28 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       assert.match(text, /^refuse {2}the Worker at \w{7} does not know the switch to the next address, and people are sent there\. Run node ci\/ops\.mjs move next back first/m)
     })
 
-    test('an error at the next address is only a note of the smoke check while everybody stays, and fails it once people are sent there', async t => {
+    test('an error at the next address is only a note of the smoke check while nobody was ever sent there, and fails it from next ready on', async t => {
       const { platform } = await known(t)
       const apps = [{ key: 'task', name: 'Task', main: true, link: '/previous-release/issues?from=old-link', address: platform.task, old: [platform.before], next: platform.next }]
       const look = async change => {
         Object.assign(platform.state, { nextSays: null, taskUp: true, switch: 'never', switching: null, ...change })
         return (await smoke({ site: platform.site, apps })).find(result => result.name === 'next address')
       }
-      for (const state of ['never', 'back']) for (const wrong of [{ nextSays: 500 }, { nextUp: false }]) {
+      const failed = async () => (await smoke({ site: platform.site, apps })).filter(result => !result.ok).map(result => result.name)
+      for (const state of ['never', 'back', 'on']) for (const wrong of [{ nextSays: 500 }, { nextUp: false }]) {
         Object.assign(platform.state, { nextSays: null, nextUp: true, switch: state })
-        const failed = async () => (await smoke({ site: platform.site, apps })).filter(result => !result.ok).map(result => result.name)
         const healthy = await failed()
         Object.assign(platform.state, wrong)
-        assert.deepEqual(await failed(), healthy, `${state}, ${JSON.stringify(wrong)}`)
+        const what = `${state}, ${JSON.stringify(wrong)}`
+        if (state === 'never') assert.deepEqual(await failed(), healthy, what)
+        else assert.ok((await failed()).includes('kept page') && !healthy.includes('kept page'), what)
       }
       platform.state.nextUp = true
-      for (const state of ['never', 'back']) {
-        const seen = await look({ switch: state, nextSays: 500 })
-        assert.deepEqual([seen.ok, seen.note], [true, true], seen.detail)
-        assert.match(seen.detail, /Everybody stays at /)
-      }
+      const never = await look({ nextSays: 500 })
+      assert.deepEqual([never.ok, never.note], [true, true], never.detail)
+      assert.match(never.detail, /Nobody was ever sent there/)
+      const back = await look({ switch: 'back', nextSays: 500 })
+      assert.equal(back.ok, false, back.detail)
       for (const change of [{ switching: { to: 'on', answers: -1e6 } }, { taskUp: false }, { nextSays: 403 }]) assert.equal((await look(change)).ok, false, JSON.stringify(change))
       const on = await smoke({ site: platform.site, apps: (Object.assign(platform.state, { nextSays: 500, taskUp: true, switch: 'on', switching: null }), apps) })
       assert.ok(on.some(result => !result.ok), 'the smoke check fails')
@@ -1230,6 +1232,27 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           assert.equal(code, 0, text)
           assert.equal(line.test(text), isNoted, text)
         }
+      })
+
+      test('a rollback of the site alone checks a backend that does not answer by its newest deployment, and says so when that cannot be read either', async t => {
+        const { platform, repo, call } = await setup(t)
+        const opens = repo.commit(listed(platform))
+        const closed = repo.commit(listed(platform, { open: ['task', 'factory'] }))
+        const room = new URL(platform.room).host
+        platform.seed([opens, closed])
+        Object.assign(platform.state, { site: { commit: closed, dirty: false }, backend: null, move: 'split' })
+        const back = () => call(rollbackRun, '--to', opens, '--site', '--dry-run', ...ROLLBACK)
+        const refused = await back()
+        assert.equal(refused.code, 1, refused.text)
+        assert.match(refused.text, new RegExp(`^refuse .*opens ${room}, which the backend at \\w{7} does not know`, 'm'))
+        const line = new RegExp(`^note {4}not checked: whether the live backend knows ${room}, because its commit cannot be read\\. The site at \\w{7} sends people there`, 'm')
+        assert.doesNotMatch(refused.text, line)
+        platform.state.deployments = []
+        const unread = await back()
+        assert.equal(unread.code, 0, unread.text)
+        assert.match(unread.text, line)
+        platform.state.move = 'on'
+        assert.doesNotMatch((await back()).text, line)
       })
 
       test('on the first run of both parts one old answer, or one from the newer site, starts the 24 looks again', async t => {

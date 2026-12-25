@@ -276,9 +276,13 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     else io.out(`note    not checked: whether the live backend knows ${hostOf(opens)}, because its commit ${server ? `${server.slice(0, 12)} is unknown to this checkout` : 'cannot be read'}. T${follows.slice(1)}: if that backend does not know the address, nobody could sign in there`)
   }
 
-  const reader = plans.backend?.target ?? live.backend.commit
-  if (plans.site?.target && knowsCommit(root, reader)) {
-    for (const { address, app, isNext } of placesAfter.filter(place => !places.some(one => one.address === place.address) && !backendReads(root, reader, place).knows)) {
+  const reader = plans.backend?.target ?? server
+  const newPlaces = plans.site?.target ? placesAfter.filter(place => !places.some(one => one.address === place.address)) : []
+  if (!knowsCommit(root, reader)) {
+    const unread = newPlaces.filter(({ app, isNext }) => !isNext && (app.main ? used : split))
+    if (unread.length) io.out(`note    not checked: whether the live backend knows ${unread.map(({ address }) => hostOf(address)).join(' and ')}, because its commit ${reader ? `${reader.slice(0, 12)} is unknown to this checkout` : 'cannot be read'}. The site at ${short(plans.site.target)} sends people there: if that backend does not know the address, nobody could sign in or save there`)
+  } else {
+    for (const { address, app, isNext } of newPlaces.filter(place => !backendReads(root, reader, place).knows)) {
       const loss = `the site at ${short(plans.site.target)} opens ${hostOf(address)}, which the backend at ${short(reader)} does not know, so nobody could save there`
       if (isNext && mayLead) continue
       if (isNext || !(app.main ? used : split)) io.out(`note    ${loss}. Nobody is sent there`)

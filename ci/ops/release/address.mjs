@@ -209,10 +209,12 @@ export async function nextOnce({ address, next }, { timeout } = {}) {
   const returns = ahead.location === `${address}/`
   const isReached = home.status > 0
   if (leads) return { state: returns ? 'changing' : 'on', says, leads, isReached }
+  const knowsNext = framersOf(kept).includes(next)
+  const mayHoldText = knowsNext || kept.status === 0 || kept.status >= 500
   const isHome = isReached && home.status < 500 && !(isRedirect(home.status) && new URL(home.location, address).origin !== address)
-  if (!isHome || [ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says, isHome, isReached }
-  if (ahead.status && !returns) return { state: 'changing', says, isHome, isReached }
-  return { state: framersOf(kept).includes(next) ? 'back' : 'never', says, isHome, isReached }
+  if (!isHome || [ahead, kept].some(res => res.status >= 500)) return { state: 'unknown', says, isHome, isReached, mayHoldText }
+  if (ahead.status && !returns) return { state: 'changing', says, isHome, isReached, mayHoldText }
+  return { state: knowsNext ? 'back' : 'never', says, isHome, isReached, mayHoldText }
 }
 
 export async function readNext(apps, { samples = NEXT_LOOKS, gapMs = 0, timeout } = {}) {
@@ -220,19 +222,19 @@ export async function readNext(apps, { samples = NEXT_LOOKS, gapMs = 0, timeout 
   if (!app) return { state: 'none', leads: false }
   const seen = new Map()
   let leads = false
-  let isHome = true
+  let isEmpty = true
   const states = new Set()
   for (let i = 0; i < samples; i++) {
     if (i) await sleep(gapMs)
     const look = await nextOnce(app, { timeout })
     const { state, says } = look
     leads ||= look.leads === true
-    isHome &&= look.isHome !== false
+    isEmpty &&= look.isHome === true && !look.mayHoldText
     states.add(state)
     count(seen, [says])
   }
   const unread = states.delete('unknown')
-  return { state: states.size > 1 ? 'changing' : unread ? 'unknown' : [...states][0], detail: tally(seen), next: app.next, from: app.address, leads, isHome: isHome && !leads }
+  return { state: states.size > 1 ? 'changing' : unread ? 'unknown' : [...states][0], detail: tally(seen), next: app.next, from: app.address, leads, isEmpty }
 }
 
 const framersOf = res => (res.headers?.get('content-security-policy') ?? '').split(';').map(part => part.trim().split(/\s+/)).find(([name]) => name === 'frame-ancestors')?.slice(1) ?? []

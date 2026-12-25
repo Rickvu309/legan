@@ -290,6 +290,20 @@ test('--commit never rolls a part back: it refuses when asked for that part, and
   assert.deepEqual(platform.state.site, { commit: green, dirty: false })
 })
 
+test('a stopped backend starts again at a commit asked for by name, with the backup it restored from, as the restore steps say', async t => {
+  const { platform, fakes, green, at } = await greenBehindTip(t)
+  Object.assign(platform.state, { site: { commit: green, dirty: false }, backend: null })
+  let { code, text } = await at(green, '--commit', green)
+  assert.equal(code, 1, text)
+  assert.match(text, /^refuse {2}.*pass --backup-taken <the dump name it printed>$/m)
+  assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  ;({ code, text } = await at(green, '--commit', green, '--backup-taken', 'legan-20261218T090000Z.dump'))
+  assert.equal(code, 0, text)
+  assert.match(text, new RegExp(`^Deployed backend at ${green.slice(0, 7)}\\.$`, 'm'))
+  assert.equal(platform.state.backend, green)
+  assert.deepEqual(platform.state.site, { commit: green, dirty: false })
+})
+
 const BACKEND_CASES = [
   ['a test file', { 'server/src/main.test.ts': 'test\n' }, false],
   ['a testing/ door', { 'server/src/modules/files/testing/door.ts': 'export {}\n' }, false],
