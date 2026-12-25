@@ -383,7 +383,7 @@ test('a new memo gets the person’s name and the day when the run left them emp
   const { id, fields } = await own.make({ fields: { to: 'The board', from: ' ', date: 5 } }, { tool: { id: 'client-memo' } })
   assert.deepEqual(fields, { to: 'The board', from: 'Mai Anh', date: '05/01/2027' })
   const word = await JSZip.loadAsync(await (await own.get(`/api/documents/${id}/export`)).arrayBuffer())
-  const text = (await word.file('word/document.xml')?.async('string') ?? '').replace(/<[^>]+>/g, '')
+  const text = [...(await word.file('word/document.xml')?.async('string') ?? '').matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(found => found[1]).join('')
   assert.ok(text.includes('Mai Anh') && text.includes('05/01/2027'), text)
   assert.deepEqual((await own.make({ template: 'legal-memo' })).fields, { to: '', from: 'Mai Anh', date: '05/01/2027', re: '' })
 })
