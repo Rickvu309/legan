@@ -29,7 +29,7 @@ export function hubStandsIn({ because, agent, computer, accounts = [] }: StandIn
   return accounts.some(account => servesClaude(account) && account.kind === 'key') ? `${why} ${hubPrice(accounts, 'it')}` : why
 }
 
-type Ended = { reason: string | null | undefined; hub: string | null; agent: AgentId; computer?: string | null | undefined; limit?: PlanLimit | null | undefined; kind?: string | null | undefined; issue?: string | null | undefined; document?: string | null | undefined }
+type Ended = { reason: string | null | undefined; hub: string | null; agent: AgentId; computer?: string | null | undefined; limit?: PlanLimit | null | undefined; kind?: string | null | undefined; issue?: string | null | undefined; document?: string | null | undefined; sendsOn?: boolean }
 
 type Said = { title: string; text: string }
 
@@ -59,8 +59,9 @@ function atLimit(resetsAt: string | undefined, again: string, other: string | nu
   return Date.parse(resetsAt) > Date.now() ? `${capital(again)} then` : `You can ${again} now`
 }
 
-function otherAccount({ kind, issue, document }: Ended): string | null {
+function otherAccount({ kind, issue, document, sendsOn }: Ended): string | null {
   if (kind === 'build') return 'choose another account on the work order'
+  if (sendsOn) return 'send this to another account'
   const startsFresh = kind === 'factory_chat' || (kind === 'chat' && issue === null && document === null)
   return startsFresh ? 'choose another account in Router and start a new chat' : null
 }

@@ -1,10 +1,18 @@
-import type { HubTotal, HubUsageWeek } from '../../../../shared/index.ts'
+import type { HubTotal } from '../../../../shared/index.ts'
 
 type Numbers = Pick<HubTotal, 'fresh' | 'cached' | 'written' | 'output'>
 
-export type TokenRow = { id: string; name: string; requests: number; notCounted: number; numbers: Numbers | null }
+type Count = Numbers & { model: string | null; notCounted: number; requests?: number }
 
-export type Grouping = 'day' | 'computer' | 'account' | 'model' | 'tool'
+type Names = { id: string; name: string | null }[]
+
+export type Week = { from: string; first: string | null; since?: string | null; callers?: Names; accounts?: Names; rows: (Count & { day: string; caller?: string; account?: string; kind: string | null; work?: string })[] }
+
+export type Words = { unit: 'request' | 'job'; never: { label: string; description: string }; lost: (n: number) => string }
+
+export type TokenRow = { id: string; name: string; requests: number; notCounted: number; numbers: Numbers & { total: number } | null }
+
+export type Grouping = 'day' | 'computer' | 'account' | 'model' | 'tool' | 'work'
 
 export type TokenTable = { rows: TokenRow[]; week: TokenRow; ownTools: number }
 
@@ -13,13 +21,21 @@ const DAY = 24 * 60 * 60_000
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-export const GROUPINGS: readonly { value: Grouping; label: string; column: string }[] = [
+export type Choice = { value: Grouping; label: string; column: string }
+
+export const GROUPINGS: readonly Choice[] = [
   { value: 'day', label: 'By day', column: 'Day' },
   { value: 'computer', label: 'By computer', column: 'Computer' },
   { value: 'account', label: 'By account', column: 'Account' },
   { value: 'model', label: 'By model', column: 'Model' },
   { value: 'tool', label: 'By tool', column: 'Tool' },
 ]
+
+export const HUB_WORDS: Words = {
+  unit: 'request',
+  never: { label: 'No requests this week', description: 'Counts show here a few minutes after a computer first uses the hub.' },
+  lost: n => `No token count arrived with ${n === 1 ? 'this answer' : 'these answers'}`,
+}
 
 const figures = new Intl.NumberFormat('en-US')
 
@@ -32,7 +48,9 @@ const mondayOf = (day: string): string => {
   return iso(at - (new Date(at).getUTCDay() + 6) % 7 * DAY)
 }
 
-export const thisWeek = (now = new Date()): string => mondayOf(iso(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())))
+export const dayOf = (at: Date): string => iso(Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()))
+
+export const thisWeek = (now = new Date()): string => mondayOf(dayOf(now))
 
 const dateText = (at: Date): string => `${MONTHS[at.getUTCMonth()]} ${at.getUTCDate()}`
 
@@ -48,6 +66,11 @@ export function weekText(from: string, current: string): string {
   return end.getUTCFullYear() === new Date(current).getUTCFullYear() ? text : `${text}, ${end.getUTCFullYear()}`
 }
 
+export const beganText = ({ from, first }: Pick<Week, 'from' | 'first'>): string | null => first && mondayOf(first) === from ? `Counting started ${dateText(new Date(first))}` : null
+
+export const noneText = (unit: Words['unit'], from: string, current: string): string =>
+  from === current ? `No ${unit}s this week` : `No ${unit}s in the week of ${dateText(new Date(from))}`
+
 export function weeksSince(first: string | null, current: string): string[] {
   const oldest = first ? Date.parse(mondayOf(first)) : Infinity
   const weeks = [current]
@@ -55,29 +78,33 @@ export function weeksSince(first: string | null, current: string): string[] {
   return weeks
 }
 
-function sumOf(id: string, name: string, totals: readonly HubTotal[]): TokenRow {
+const isCounted = ({ model, requests, notCounted }: Count): boolean => requests === undefined ? model !== null : requests !== notCounted
+
+function sumOf(id: string, name: string, totals: readonly Count[]): TokenRow {
   const row: TokenRow = { id, name, requests: 0, notCounted: 0, numbers: null }
-  for (const { requests, notCounted, fresh, cached, written, output } of totals) {
+  for (const total of totals) {
+    const { requests = 0, notCounted, fresh, cached, written, output } = total
     row.requests += requests
     row.notCounted += notCounted
-    if (requests === notCounted) continue
-    const sum = row.numbers ?? { fresh: 0, cached: 0, written: 0, output: 0 }
-    row.numbers = { fresh: sum.fresh + fresh, cached: sum.cached + cached, written: sum.written + written, output: sum.output + output }
+    if (!isCounted(total)) continue
+    const sum = row.numbers ?? { total: 0, fresh: 0, cached: 0, written: 0, output: 0 }
+    row.numbers = { total: sum.total + fresh + cached + written + output, fresh: sum.fresh + fresh, cached: sum.cached + cached, written: sum.written + written, output: sum.output + output }
   }
   return row
 }
 
-const size = ({ numbers }: TokenRow): number => numbers ? numbers.fresh + numbers.cached + numbers.written + numbers.output : -1
+const size = ({ numbers }: TokenRow): number => numbers?.total ?? -1
 
-export function tokenTable({ rows, callers, accounts }: HubUsageWeek, by: Grouping): TokenTable {
-  const read: Record<Grouping, (row: HubUsageWeek['rows'][number]) => [string, string]> = {
+export function tokenTable({ rows, callers = [], accounts = [] }: Week, by: Grouping): TokenTable {
+  const read: Record<Grouping, (row: Week['rows'][number]) => [string, string]> = {
     day: ({ day }) => [day, dayText(day)],
-    computer: ({ caller }) => [caller, caller === REST ? 'Other computers' : callers.find(({ id }) => id === caller)?.name ?? 'Unnamed computer'],
-    account: ({ account }) => [account, account === REST ? 'Other accounts' : accounts.find(({ id }) => id === account)?.name ?? 'Unnamed account'],
-    model: ({ model }) => [model, model === REST ? 'Other models' : model],
+    computer: ({ caller = REST }) => [caller, caller === REST ? 'Other computers' : callers.find(({ id }) => id === caller)?.name ?? 'Unnamed computer'],
+    account: ({ account = REST }) => [account, account === REST ? 'Other accounts' : accounts.find(({ id }) => id === account)?.name ?? 'Unnamed account'],
+    model: ({ model }) => [model ?? '', model === REST ? 'Other models' : model || 'Model not named'],
     tool: ({ kind }) => kind === null ? ['own', 'Your own tools'] : ['legan', 'Legan’s jobs'],
+    work: ({ work = '' }) => [work, work],
   }
-  const groups = new Map<string, { name: string; totals: HubTotal[] }>()
+  const groups = new Map<string, { name: string; totals: Count[] }>()
   for (const row of rows) {
     const [id, name] = read[by](row)
     const group = groups.get(id) ?? { name, totals: [] }
@@ -88,14 +115,16 @@ export function tokenTable({ rows, callers, accounts }: HubUsageWeek, by: Groupi
   return {
     rows: sums.sort(by === 'day' ? (a, b) => a.id.localeCompare(b.id) : (a, b) => size(b) - size(a) || a.name.localeCompare(b.name)),
     week: sumOf('week', 'Week', rows),
-    ownTools: rows.reduce((sum, { kind, requests }) => kind === null ? sum + requests : sum, 0),
+    ownTools: rows.reduce((sum, { kind, requests = 0 }) => kind === null ? sum + requests : sum, 0),
   }
 }
 
-export const requestCount = (n: number): string => `${figure(n)} ${n === 1 ? 'request' : 'requests'}`
+export const countText = (n: number, unit: Words['unit']): string => `${figure(n)} ${unit}${n === 1 ? '' : 's'}`
 
-export function weekLine(week: HubUsageWeek): string {
+export const requestCount = (n: number): string => countText(n, 'request')
+
+export function weekLine(week: Pick<Week, 'first' | 'rows'>): string {
   if (!week.first) return ''
-  const requests = week.rows.reduce((sum, row) => sum + row.requests, 0)
+  const requests = week.rows.reduce((sum, row) => sum + (row.requests ?? 0), 0)
   return requests ? `${requestCount(requests)} this week.` : 'No requests this week.'
 }

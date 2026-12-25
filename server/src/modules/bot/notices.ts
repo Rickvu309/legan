@@ -10,7 +10,7 @@ import { change, changeBody, enrol, keyOf, less, lessText, lockPerson, noteTakes
 import { createDailyNote } from './dailyNote.ts'
 import { EVENING, inQuiet, isMorning, localAt, nextLook, NOTE_MINUTES, noteDay, restWaitsFor, type Local } from './day.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
-import { dueText, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
+import { dueText, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, stoppedByPerson, ZONE_TEXT, type Told } from './noticeWords.ts'
 import { behindNeeds, closedAmong, type Behind, type FullReader, type Records } from './needs.ts'
 import { pressPage } from './pages.ts'
 import type { Stops } from './stops.ts'
@@ -68,8 +68,6 @@ export type Notices = {
 }
 
 const KINDS: Partial<Record<NeedReason, Kind>> = { waiting: 'needs_you', finished: 'finished', failed: 'failed' }
-
-const stoppedByPerson = (run: RunView): boolean => (run.state === 'stopped' && !run.interrupted && !run.reason) || run.lostWhile === 'stopping'
 
 const isWorking = (run: RunView): boolean => run.state === 'running' || run.state === 'stopping' || (run.state === 'queued' && !run.queuedCause)
 

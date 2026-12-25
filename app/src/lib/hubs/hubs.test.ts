@@ -83,6 +83,21 @@ const PLACES: [string, Partial<Parameters<typeof hubEnding>[0]>, string | null, 
   ['build', { kind: 'build' }, ORDER, ORDER],
 ]
 
+const SEND = 'send this to another account.'
+
+test('where a job can be sent to another account, its end names that and never a new chat', () => {
+  const says = (reason: string, facts: Partial<Parameters<typeof hubEnding>[0]>, limit?: { resetsAt: string }) => ended(reason, { ...facts, limit, computer: null, sendsOn: true })!.text
+  for (const [place, facts] of PLACES.filter(([, { kind }]) => kind !== 'build')) {
+    assert.equal(says('hub_left', facts), `Connect it again in Router, then try again. Or ${SEND}`, place)
+    assert.equal(says('plan_limit', facts, LATER), `Try again then, or ${SEND}`, place)
+    assert.equal(says('plan_limit', facts), `Wait until one resets, or ${SEND}`, place)
+    for (const reason of ['hub_off', 'hub_refused', 'hub_left', 'hub_no_account', 'hub_account_refused', 'account_changed', 'plan_limit']) assert.doesNotMatch(says(reason, facts), /new chat/, `${place} ${reason}`)
+  }
+  assert.ok(says('hub_no_account', { kind: 'chat', issue: 'LEG-1', document: null }).endsWith(`Or ${SEND}`))
+  assert.ok(says('hub_no_account', { kind: 'chat', issue: null, document: null }).endsWith(`Or ${MODEL}`))
+  assert.ok(says('hub_left', { kind: 'build' }).endsWith(`Or ${ORDER}`))
+})
+
 for (const [place, facts, other, model] of PLACES) {
   test(`each next step leads on: ${place}`, () => {
     const says = (reason: string, limit?: { resetsAt: string }) => ended(reason, { ...facts, limit, computer: null })!.text
