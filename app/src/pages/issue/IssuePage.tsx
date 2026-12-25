@@ -1,6 +1,6 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type SetStateAction } from 'react'
-import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, IssueFilePreview, Project, Team } from '../../../../shared/index.ts'
+import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, Project, Team } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import {
   Inline, Spinner, Stack, Text, copyWithToast, Chip, Textarea, STATUSES,
@@ -8,6 +8,7 @@ import {
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
 } from '../../design-system/index.ts'
+import { branchName } from './creation.ts'
 import { copyOf, isOutside, isSaidByOther } from './lifecycle.ts'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.ts'
 import { navigate, useRoute, hrefTo } from '../../lib/router.ts'
@@ -15,7 +16,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
-import { agentDocument, canAssign } from '../assist/access.ts'
+import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
 import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
@@ -33,7 +34,6 @@ import { parseTool, type ToolFile } from './office.ts'
 import './icons.ts'
 import './issue.css'
 import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
-import { LinkPreview } from './LinkPreview.tsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
@@ -96,7 +96,6 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const issues = useStore(s => s.issues)
   const feed = useStore(s => s.activity[id])
   const favorites = useStore(s => s.favorites)
-  const files = useStore(s => s.issueFiles)
   const documents = useStore(s => s.documents)
   const meId = useStore(s => s.session.me)
   const team = teams.find(t => t.id === issue.team)
@@ -144,10 +143,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const subscribed = isSubscribed(issue, meId)
   const toggleSub = () => { patch('issues', id, { subscribed: !subscribed }); toast(subscribed ? FOLLOW.undone : FOLLOW.done) }
 
-  const preview = (name: string) => {
-    const f = files[name] || fileFromDoc(name, documents, teams, projects)
-    openDialog(close => <LinkPreview file={f} onClose={close} />)
-  }
+  const links = (issue.links || []).map(name => ({ name, doc: linkedDocument(documents, name, meId) }))
+  const brief = links.find(l => l.doc)?.doc
 
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
@@ -194,8 +191,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const drafts = available('reviews') && issue.drafts || []
   const reviewers = available('reviews') && issue.reviewers || []
   const link = pageLink('/issue/' + id)
-  const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
-  const copyBranch = () => copyWithToast(branch, 'Branch name copied')
+  const copyBranch = () => copyWithToast(branchName(people.find(p => p.id === meId)?.first, id, issue.title), 'Branch name copied')
   const copyLink = () => copyWithToast(link, 'Link copied')
   const copyId = () => copyWithToast(id, 'ID copied')
   const onIssue = (run: () => unknown) => () => {
@@ -222,10 +218,11 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   }
   const attachFiles = (list: FileList | null) => {
     if (!available('localFiles')) return descUploads.add([...(list || [])])
-    const names = [...(list || [])].map(f => f.name).filter(n => !(issue.links || []).includes(n))
-    if (!names.length) return
-    patch('issues', id, { links: [...(issue.links || []), ...names] })
-    names.forEach(n => logActivity(id, `attached ${n}`))
+    const added = [...(list || [])].filter(f => !issue.files?.some(x => x.name === f.name))
+      .map((f): IssueFile => ({ fileId: uid('file'), name: f.name, size: f.size, text: 'none', lineCount: null, truncated: false }))
+    if (!added.length) return
+    patch('issues', id, x => ({ files: [...(x.files || []), ...added] }))
+    added.forEach(f => logActivity(id, `attached ${f.name}`))
   }
 
   const [teamName, teamCut] = useCut()
@@ -396,9 +393,9 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
             onChange={e => setDesc(e.target.value)}
             onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
 
-          {((issue.links || []).length > 0 || descUploads.files.length > 0) && (
+          {(links.length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
-              {(issue.links || []).map(l => { const doc = documents.find(d => d.title === l); return <LinkChip key={l} name={l} icon={doc ? documentMark(doc) : 'docLink'} onOpen={() => preview(l)} /> })}
+              {links.map(l => <LinkChip key={l.name} doc={l.doc} />)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
@@ -496,7 +493,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
       {menu?.kind === 'issue' && (
         <Menu anchor={menu.el} onClose={shut} width={237} items={[
           { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧ D', onSelect: () => openMenu('due') },
-          ...(issue.links?.length ? [{ id: 'brief', label: 'Open brief', icon: 'agentPanel', onSelect: () => preview(issue.links![0]!) }] : []),
+          ...(brief ? [{ id: 'brief', label: 'Open brief', icon: 'agentPanel', onSelect: () => navigate('/document/' + brief.id) }] : []),
           { separator: true },
           { id: 'sub', label: 'Add sub-issue', icon: 'plus', onSelect: addSub },
           { id: 'dup', label: 'Make a copy…', icon: 'compose', onSelect: dupIssue },
@@ -557,11 +554,12 @@ function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: Retu
   return { office, tried: !!draft?.tried, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
 }
 
-function LinkChip({ name, icon, onOpen }: { name: string; icon: string; onOpen: () => void }) {
+function LinkChip({ doc }: { doc: Doc | undefined }) {
   const [nameRef, cut] = useCut()
+  if (!doc) return <Chip><Icon name="docLink" /><span>A document you can’t open</span></Chip>
   return (
-    <Tooltip label={cut ? name : ''}>
-      <Chip as="button" onClick={onOpen}><Icon name={icon} /><span ref={nameRef}>{name}</span></Chip>
+    <Tooltip label={cut ? doc.title : ''}>
+      <Chip as="a" href={hrefTo('/document/' + doc.id)}><Icon name={documentMark(doc)} /><span ref={nameRef}>{doc.title}</span></Chip>
     </Tooltip>
   )
 }
@@ -573,16 +571,6 @@ function TeamCrumb({ icon, color, name, nameRef }: { icon: string; color: string
       <span ref={nameRef} className="iss-crumb-team-name">{name}</span>
     </span>
   )
-}
-
-function fileFromDoc(name: string, documents: Doc[], teams: Team[], projects: Project[]): IssueFilePreview {
-  const d = documents.find(x => x.title === name)
-  const owner = d?.project ? projects.find(p => p.id === d.project)?.name : teams.find(t => t.id === d?.team)?.name
-  return {
-    name: name + '.pdf', title: name,
-    meta: [owner || 'Kestrel Co', d?.revision ? `Revision ${d.revision}` : 'Revision 1', d?.updated || ''].filter(Boolean),
-    sections: [{ h: 'Summary', p: d ? `${name} is linked to this issue.` : 'No preview is available for this file.' }],
-  }
 }
 
 function sendToLegan(issueId: string, c: FeedItem): void | Toasted {

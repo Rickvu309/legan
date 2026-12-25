@@ -2,6 +2,7 @@ import type { DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, 
 import type { AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
+import { recentlyEdited } from './documentDates.ts'
 
 type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
 
@@ -52,6 +53,11 @@ export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: 
   const team = documentTeam(doc, s.projects)
   return !!documentRole(doc, s.session.me) && canAssign(s, team)
 }
+
+type Titled = Placed & Pick<Doc, 'title'> & Parameters<typeof recentlyEdited>[0][number]
+
+export const linkedDocument = <D extends Titled>(documents: readonly D[], title: string, me: string | null | undefined): D | undefined =>
+  recentlyEdited(documents.filter(doc => doc.title === title && documentRole(doc, me)))[0]
 
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
 
