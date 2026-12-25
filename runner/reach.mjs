@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
-import { OWN_KEY, SHARED_KEY, holdsAccountKey } from './account-keys.mjs'
+import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 
 export const SECRET_PATHS = [
   '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.okta', '.claude', '.claude.json', '.codex', '.netrc', '.npmrc', '.pypirc', '.pgpass',
@@ -76,9 +76,10 @@ export function installOf(command) {
 export const toolHomes = () => Object.fromEntries(Object.entries(TOOL_HOMES).map(([name, folder]) => [name, join(homedir(), folder)]).filter(([, folder]) => existsSync(folder)))
 
 const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', OWN_KEY, SHARED_KEY]
-const keysLeftIn = folder => { try { return readdirSync(folder).filter(holdsAccountKey) } catch { return [] } }
+const LEFT_BEHIND = /\.\d+\.tmp$/
+const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
 
 export function secretFiles() {
   const folders = [...new Set([ownHome(), real(ownHome())].filter(Boolean))]
-  return [...SECRET_PATHS.map(path => `~/${path}`), ...folders.flatMap(folder => [...new Set([...OWN_FILES, ...keysLeftIn(folder)])].map(name => join(folder, name)))]
+  return [...SECRET_PATHS.map(path => `~/${path}`), ...folders.flatMap(folder => [...new Set([...OWN_FILES, ...leftIn(folder)])].map(name => join(folder, name)))]
 }
