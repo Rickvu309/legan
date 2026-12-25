@@ -11,6 +11,7 @@ const ISSUES = 'issues'
 const DECK_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf' } as const
 const PROJECTS = 'projects'
 const PRIVATE_ISSUE = 'A private issue in Legan'
+const PRIVATE_DOCUMENT = 'A private document in Legan'
 
 async function projectName(accountId: AccountId, records: WorkspaceHandle, id: unknown): Promise<string | null> {
   if (typeof id !== 'string' || !id) return null
@@ -31,8 +32,9 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   await Promise.all(
     [...refs.entries()].map(async ([key, { collection, ref }]) => {
       const record = await records.get(accountId, collection, ref)
-      if (sharedOnly && collection === ISSUES && record?.data && !records.leganMayRead(record.data)) {
-        hidden.add(ref)
+      const about = !sharedOnly ? null : collection === ISSUES ? record : typeof record?.data?.['issue'] === 'string' ? await records.get(accountId, ISSUES, record.data['issue']) : null
+      if (about?.data && !records.leganMayRead(about.data)) {
+        hidden.add(key)
         return
       }
       const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
@@ -42,11 +44,12 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   )
   const titled = body.map((block): Block => {
     if (block.type === 'issue') {
-      if (hidden.has(block.ref)) return { type: 'p', id: block.id, text: PRIVATE_ISSUE }
+      if (hidden.has(`${ISSUES}\n${block.ref}`)) return { type: 'p', id: block.id, text: PRIVATE_ISSUE }
       const title = titles.get(`${ISSUES}\n${block.ref}`) ?? ''
       return { type: 'p', id: block.id, text: title ? `${block.ref} ${title}` : block.ref }
     }
     if (block.type === 'doc') {
+      if (hidden.has(`${DOCUMENTS_COLLECTION}\n${block.ref}`)) return { type: 'p', id: block.id, text: PRIVATE_DOCUMENT }
       const title = titles.get(`${DOCUMENTS_COLLECTION}\n${block.ref}`) ?? ''
       return { type: 'p', id: block.id, text: title || block.ref }
     }

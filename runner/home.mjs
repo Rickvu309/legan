@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { startOf } from './family.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const system32 = (...names) => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', ...names)
@@ -78,18 +79,6 @@ export function alive(pid) {
     return true
   } catch (error) {
     return error.code === 'EPERM'
-  }
-}
-
-function startOf(pid) {
-  if (process.platform === 'darwin') return spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000, env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' } }).stdout?.trim() || null
-  if (process.platform !== 'linux') return null
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-    const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]
-    return ticks ? `${readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()} ${ticks}` : null
-  } catch {
-    return null
   }
 }
 

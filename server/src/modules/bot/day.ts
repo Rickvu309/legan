@@ -6,6 +6,7 @@ export const DAY_MINUTES = 24 * 60
 export const MORNING = 8 * 60
 export const EVENING = 18 * 60
 const LOOK_AT_MOST = 60
+const DAY_MS = DAY_MINUTES * 60_000
 
 const partsIn = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 
@@ -22,6 +23,21 @@ export function localAt(at: Date, zone: string): Local {
   const part = Object.fromEntries(partsIn(zone).formatToParts(at).map(({ type, value }) => [type, value]))
   return { day: `${part['year']}-${part['month']}-${part['day']}`, minute: Number(part['hour']) * 60 + Number(part['minute']) }
 }
+
+const nextDay = (day: string): string => new Date(Date.parse(day) + DAY_MS).toISOString().slice(0, 10)
+
+function startOf(day: string, zone: string): Date {
+  let before = Date.parse(day) - DAY_MS
+  let at = Date.parse(day) + DAY_MS
+  while (at - before > 1) {
+    const middle = Math.floor((before + at) / 2)
+    if (localAt(new Date(middle), zone).day >= day) at = middle
+    else before = middle
+  }
+  return new Date(at)
+}
+
+export const edgesOf = (day: string, zone: string): { from: Date; to: Date } => ({ from: startOf(day, zone), to: startOf(nextDay(day), zone) })
 
 export const inQuiet = ({ from, to }: Quiet, minute: number): boolean => (from <= to ? minute >= from && minute < to : minute >= from || minute < to)
 

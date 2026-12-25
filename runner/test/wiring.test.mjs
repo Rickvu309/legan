@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { alive, legan } from '../home.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { repo } from '../repos.mjs'
+import { SLOW_BUILD } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, pair, setup } from './harness.mjs'
+import { eventually, hasPid, pair, pidIn, setup } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
@@ -42,8 +43,8 @@ async function place(t, options = {}) {
     target: ctx.config.machineId, folder: 'wo-1', prompt, model: 'haiku',
     work: { action: 'build', order: 'wo1', key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: source.key, from: null, account: 'acc_1', proxy },
   })
-  const last = async run => {
-    await ctx.backend.settled(run.id)
+  const last = async (run, ms) => {
+    await ctx.backend.settled(run.id, ms)
     return ctx.backend.events(run.id).at(-1)
   }
   const machine = (id = ctx.config.machineId) => ctx.backend.machines.get(id)
@@ -95,21 +96,21 @@ test('a build with the account on this computer runs only after Legan allows it,
   assert.deepEqual([b.machine().proxy, b.machine().runsCommands], [null, true])
   b.backend.grants.answer = allow
   const here = { machine: b.config.machineId, address: null, grant: `lgg_${'a'.repeat(43)}` }
-  const done = await b.last(b.order('Fix it', here))
+  const done = await b.last(b.order('Fix it', here), SLOW_BUILD)
   assert.equal(done.type, 'done', JSON.stringify(done))
   const { signedIn } = b.backend.grants.asked.find(({ step }) => step === 'redeem')
   assert.deepEqual(signedIn.map(({ agent, method }) => [agent, method]), [['claude', 'claude.ai']])
   assert.ok(!JSON.stringify(b.backend.grants.asked).includes('tuan@'))
   await b.backend.until(() => b.steps().includes('finish'), 30000, 'the end of the session')
 
-  const refused = await b.last(b.order('[refused]', here))
+  const refused = await b.last(b.order('[refused]', here), SLOW_BUILD)
   assert.equal(refused.reason, 'account_expired')
   assert.match(refused.error, /legan account login claude/)
   await b.backend.until(() => Date.parse(b.machine().accounts[0]?.expiresAt) <= Date.now(), 30000, 'the expiry in the poll')
 
   writeFileSync(b.pid, '')
   b.backend.grants.refuse.redeem = ['account_disconnected', 'This account is no longer connected.']
-  const denied = await b.last(b.order('Fix it', here))
+  const denied = await b.last(b.order('Fix it', here), SLOW_BUILD)
   assert.deepEqual([denied.reason, denied.error], ['account_disconnected', 'This account is no longer connected.'])
   assert.equal(readFileSync(b.pid, 'utf8'), '', 'the agent never started')
 })
@@ -130,8 +131,8 @@ test('a computer with no agent builds with the account on another one, and its o
 test('a stop here, and a revoked account computer, each end the agent over there', UNIX, async t => {
   const b = await twoComputers(t)
   const started = async () => {
-    await eventually(() => existsSync(b.pid) && readFileSync(b.pid, 'utf8'), 'the agent on the other computer')
-    return Number(readFileSync(b.pid, 'utf8'))
+    await eventually(() => hasPid(b.pid), 'the agent on the other computer')
+    return pidIn(b.pid)
   }
   const stopped = b.order('[wait]', b.proxy)
   const first = await started()
@@ -175,7 +176,7 @@ test('an update of the computer with the account waits for the build that uses i
   const b = await twoComputers(t)
   const go = join(b.dir, 'go')
   const run = b.order(`[until ${go}]`, b.proxy)
-  await eventually(() => existsSync(b.pid) && readFileSync(b.pid, 'utf8'), 'the agent on the other computer')
+  await eventually(() => hasPid(b.pid), 'the agent on the other computer')
   assert.equal(b.lender.runner.runs.size, 0, 'it has no run of its own')
   const update = await offerUpdate(t, { dir: b.dir, home: b.lenderHome, config: b.lenderHome.readConfig(), runner: b.lender.runner })
   assert.ok(await update.waitsFor(/using an account here/))
