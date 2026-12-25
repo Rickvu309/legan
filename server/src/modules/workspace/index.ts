@@ -77,7 +77,7 @@ export type WorkspaceHandle = {
   setIssueDocument(accountId: AccountId, origin: ServerOrigin, write: Write<{ document: string }>, options?: Options): Promise<MutationResult>
   isOutside(data: Readonly<Record<string, unknown>>): boolean
   leganMayRead(issue: Readonly<Record<string, unknown>>): boolean
-  closedIssues(accountId: AccountId, ids: readonly string[], options?: Options & { onlyKnown?: boolean; onlyGone?: boolean }): Promise<ReadonlySet<string>>
+  closedIssues(accountId: AccountId, ids: readonly string[], options?: Options & { onlyKnown?: boolean }): Promise<ReadonlySet<string>>
   closedDocuments(accountId: AccountId, ids: readonly string[], options?: Options): Promise<ReadonlyMap<string, string[]>>
   closedRefs<R extends Ref>(accountId: AccountId, refs: readonly R[], options?: Options): Promise<(R & { gone: boolean; again: boolean })[]>
   oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>

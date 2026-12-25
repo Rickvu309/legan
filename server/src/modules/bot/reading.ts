@@ -3,6 +3,7 @@ import type { ActivityItem, Doc, Issue, Project } from '../../../../shared/index
 import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { hiddenAmong } from './hidden.ts'
 import { mark } from './marks.ts'
@@ -12,6 +13,7 @@ const ROWS = 30
 const COMMENTS = 30
 const PART_CHARS = 12_000
 const SAMPLES = 'A sample is an example that came with Legan and stands last. It is not the person’s work: mean it only when the person asks for it.'
+const LEGAN = 'legan'
 
 export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?: string[] }
 
@@ -22,7 +24,7 @@ export type Reader = {
   hidden(accountId: AccountId, ids: readonly string[]): Promise<ReadonlySet<string>>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'oldLinks'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean }
 type Named = { id: string; name: string }
@@ -47,7 +49,7 @@ function openProject(project: Project, marked: boolean): Opened {
   }
 }
 
-export function createReader({ db, records, documents, decks, files }: ReaderDeps): Reader {
+export function createReader({ db, records, documents, decks, files, work }: ReaderDeps): Reader {
   const isOutside = (record: object): boolean => records.isOutside(record as Record<string, unknown>)
   const own = async <T>(accountId: AccountId, collection: string, options: { ids?: string[]; fields?: string[]; tx?: Tx } = {}): Promise<(T & { id: string })[]> =>
     (await records.list(accountId, collection, options)).flatMap(({ id, data }) => (data ? [{ ...(data as T), id }] : []))
@@ -71,10 +73,16 @@ export function createReader({ db, records, documents, decks, files }: ReaderDep
   }
 
   async function openIssue(accountId: AccountId, issue: Issue): Promise<Opened> {
-    const placed = (await own<ActivityItem>(accountId, 'activity', { fields: ['issue', 'kind', 'document'] })).filter(entry => entry.issue === issue.id && entry.kind === 'comment')
+    const placed = (await own<ActivityItem>(accountId, 'activity', { fields: ['issue', 'kind', 'who', 'at', 'document', 'run'] })).filter(entry => entry.issue === issue.id && entry.kind === 'comment')
     const hidden = await hiddenAmong(records, accountId, placed.flatMap(entry => entry.document ?? []))
-    const readable = placed.filter(entry => !entry.document || !hidden.has(entry.document)).map(entry => entry.id)
-    const comments = readable.length ? (await own<ActivityItem>(accountId, 'activity', { ids: readable })).toSorted((a, b) => (a.at ?? '').localeCompare(b.at ?? '')) : []
+    const [old, closed] = await Promise.all([
+      records.oldLinks(accountId, 'activity', placed.map(entry => ({ id: entry.id, issue: issue.id }))),
+      work.closedRuns(accountId, placed.flatMap(entry => entry.run ?? [])),
+    ])
+    const unread = new Set([...old].map(({ id }) => id))
+    const isMadeFromOpen = ({ run }: ActivityItem) => !!run && !closed.has(run)
+    const readable = placed.filter(entry => !unread.has(entry.id) && !(entry.document && hidden.has(entry.document)) && (entry.who !== LEGAN || isMadeFromOpen(entry))).map(entry => entry.id)
+    const comments = readable.length ? (await own<ActivityItem>(accountId, 'activity', { ids: readable })).toSorted((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).map(comment => (isMadeFromOpen(comment) ? comment : { ...comment, replies: comment.replies?.filter(({ who }) => who !== LEGAN) })) : []
     const shown = comments.slice(-COMMENTS)
     const attached = [...filesOf(issue.files), ...shown.flatMap(comment => [comment, ...(comment.replies ?? [])]).flatMap(said => filesOf(said.attach))]
     return {

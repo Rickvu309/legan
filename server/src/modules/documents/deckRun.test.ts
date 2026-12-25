@@ -272,6 +272,46 @@ test('slides that a failed run had begun are where the next run in that conversa
   await ended(again)
 })
 
+test('slides begun from a source that is private now are not where the next run starts', async () => {
+  const change = async (id: string, op: 'put' | 'patch', data: Record<string, unknown>) => {
+    const [result] = await s.records.mutate(s.browser.accountId, 'browser', [{ mutationId: `begun-${id}-${op}`, op, collection: 'issues', id, data } as never])
+    assert.equal(result?.status, 'applied')
+  }
+  await change('PAY-1', 'put', { title: 'Salary' })
+  const run = await s.start('Make slides', { sessionId: 'ses-begun', sources: ['PAY-1'] })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Pay goes up by nine')
+  await s.report(spec, { type: 'failed', error: 'The connection dropped.' })
+  await change('PAY-1', 'patch', { importedPrivate: true })
+  assert.deepEqual([...(await s.runs.closedRuns(s.browser.accountId, [run.id]))], [run.id])
+  await s.start('Make the slides, please go on', { sessionId: 'ses-begun' })
+  const again = await s.claim()
+  await s.call(toolsOf(again), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(again), 'airdesign_get_app_state'))?.[1], script: 'insert({ kind: "slide" })' })
+  assert.doesNotMatch(JSON.stringify(await s.painted(`/api/decks/runs/${again.id}`)), /Pay goes up/)
+  await ended(again)
+})
+
+test('a run that was handed the slides an issue holds was given them, also when only the issue is named', async () => {
+  const made = await s.start('Make slides', { sessionId: 'ses-made' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Pay goes up by nine')
+  await s.finish(spec)
+  const deck = `deck-${made.id}`
+  const accountId = s.browser.accountId
+  const statuses = async (...changes: Parameters<WorkspaceHandle['mutate']>[2][number][]) => assert.deepEqual((await s.records.mutate(accountId, 'browser', changes)).map(({ status }) => status), changes.map(() => 'applied'))
+  await statuses(
+    { mutationId: 'held-1', op: 'put', collection: 'issues', id: 'PAY-2', data: { title: 'Salary' } as never },
+    { mutationId: 'held-2', op: 'put', collection: 'issues', id: 'OPEN-2', data: { title: 'Lunch', document: deck } as never },
+    { mutationId: 'held-3', op: 'patch', collection: 'documents', id: deck, data: { issue: 'PAY-2' } as never },
+  )
+  const run = await s.start('Shorter', { sessionId: 'ses-held', issueId: 'OPEN-2' })
+  await ended(await s.claim())
+  assert.deepEqual((await s.runs.givenTo(accountId, run.id)).toSorted(), ['OPEN-2', deck].toSorted())
+  assert.deepEqual([...(await s.runs.closedRuns(accountId, [run.id]))], [])
+  await statuses({ mutationId: 'held-4', op: 'patch', collection: 'issues', id: 'PAY-2', data: { importedPrivate: true } as never })
+  assert.deepEqual([...(await s.runs.closedRuns(accountId, [run.id]))], [run.id])
+})
+
 const upload = async (spec: RunSpec, path: string, text: string, draft = true): Promise<string> => {
   const form = new FormData()
   for (const [name, value] of Object.entries({ leaseToken: spec.leaseToken, path, ...(draft && { draft: '1' }) })) form.set(name, value)

@@ -307,6 +307,42 @@ test('the result, the files and the question of work whose private issue was del
   assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /alary/)
 })
 
+for (const asks of [false, true]) test(`the ${asks ? 'question' : 'result'} of work on an open issue is told in fixed words when a source of it became private while it ran`, async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which year?')
+  await drain(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
+  await s.runs.start(accountId, { sessionId: first.sessionId, agent: 'claude', message: 'Use the salary too', sources: ['PAY-1'] })
+  const [middle] = await computer.claim()
+  assert.ok(middle)
+  await computer.ask(middle, 'Which month?')
+  await drain(s)
+  await deliver(s, privateMessage(an, { text: '2025' }))
+  const [second] = await computer.claim()
+  assert.equal(second?.sessionId, first.sessionId)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'PAY-1', data: { importedPrivate: true } }])
+  s.telegramCalls.length = 0
+  if (asks) await computer.ask(second, 'Whose salary?')
+  else await computer.finish(second, 'The salary is nine.', [{ path: 'salary.txt', content: 'nine' }])
+  await drain(s)
+  assert.deepEqual(s.telegramCalls.map(call => call.method), ['sendMessage'])
+  assert.deepEqual(texts(s), [`Work on one of your issues ${asks ? 'needs you' : 'is done'}. Open Legan to see it.`])
+  if (!asks) return
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: 'What is for lunch?' }))
+  const [fresh] = await computer.claim()
+  assert.doesNotMatch(JSON.stringify(fresh), /Whose salary|Which year/)
+  await computer.finish(fresh as never, 'Soup.')
+  await drain(s)
+  assert.deepEqual(texts(s).slice(1), ['Soup.\n\nLegan started fresh here, because this chat used something that is private now.'])
+})
+
 for (const [what, ends, said] of [
   ['result and files', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.finish(run, 'The salary memo.', [{ path: 'salary.txt', content: 'salary' }]), 'is done'],
   ['question', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.ask(run, 'Whose salary?'), 'needs you'],

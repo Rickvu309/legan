@@ -194,6 +194,7 @@ type RunRow = {
   tool: RunTool | null
   turn: string | null
   repeats: string | null
+  without: RunId[]
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -258,6 +259,11 @@ function sameHash(stored: string | null, token: string): boolean {
   const b = Buffer.from(sha256(token), 'hex')
   return a.length === b.length && timingSafeEqual(a, b)
 }
+
+const FRESH_NOTE = 'Legan started fresh here, because this chat used something that is private now.'
+const FILES_NOTE = ' Attach your earlier files again if you need them.'
+
+export const folderWithout = (sessionId: string, without: readonly string[]): string => folderFor(without.length ? `${sessionId} without ${without.toSorted().join(' ')}` : sessionId)
 
 export function folderFor(sessionId: string): string {
   const slug = sessionId.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
@@ -620,7 +626,7 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, checked, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request, checked, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
@@ -828,6 +834,7 @@ async function answersOf(q: Queryable, accountId: AccountId, order: string): Pro
 }
 
 export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; projectId: string | null; sources: readonly string[]; factory: FactoryPlace | null; tool: RunTool | null; hasSources: boolean; message: string }
+export type Handed = (accountId: AccountId, runIds: readonly RunId[], tx: Queryable) => Promise<{ run: string; id: string }[]>
 export type SlidesReady = (accountId: AccountId, runId: RunId) => Promise<void>
 
 export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; context?: string | null; inputs?: RunFile[]; check?: string | null; slidesCheck?: string | null } | null>
@@ -912,6 +919,7 @@ export type Store = {
   find(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   givenTo(accountId: AccountId, runId: RunId): Promise<string[]>
+  closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -943,7 +951,7 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, clean: ReadonlySet<string> | null): Promise<{ earlier: PromptMessage[]; quoted: Activity['quoted'] }> {
+async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, without: readonly string[], clean: ReadonlySet<string> | null): Promise<{ earlier: PromptMessage[]; quoted: Activity['quoted'] }> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
@@ -951,6 +959,7 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, clean
   const earlier = (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
     if (!a.body?.trim() || a.signal) return []
     if (a.type === 'prompt') return [{ from: 'person', text: a.body, ...(a.quoted && { quoted: a.quoted }) }]
+    if (a.runId && without.includes(a.runId)) return []
     if (a.type === 'response' && a.runId && questions.has(a.runId)) {
       const text = lastPart(a.body, MESSAGE_CHARS)
       return [{ from: 'legan', text, ...(clean && !clean.has(a.runId) && { quoted: [[0, text.length]] }) }]
@@ -960,10 +969,10 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, clean
   return { earlier, quoted: input.quoted ?? activities[asked]?.quoted }
 }
 
-async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[] }): Promise<RunFile[]> {
+async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[]; without: readonly string[] }): Promise<RunFile[]> {
   const { rows } = await q.query<{ result_files: RunFile[]; inputs: RunFile[] }>(
-    `select result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n < (select n from runs_runs where id = $3)) order by n desc`,
-    [run.accountId, run.sessionId, run.before],
+    `select result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3)) order by n desc`,
+    [run.accountId, run.sessionId, run.before, run.without],
   )
   const found = new Map<string, RunFile>()
   const given = new Set(run.inputs.map(f => f.path))
@@ -995,8 +1004,8 @@ async function sessionHadFiles(q: Queryable, accountId: AccountId, sessionId: st
 async function movedFiles(q: Queryable, row: RunRow): Promise<RunFile[]> {
   const last = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3)
     and claimed_by is not null and (state in ('done', 'waiting_input') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started')) order by n desc limit 1`, [row.account_id, row.session_id, row.id])
-  if (last?.claimed_by === row.claimed_by) return []
-  return earlierFiles(q, { accountId: row.account_id, sessionId: row.session_id, before: row.id, inputs: row.inputs })
+  if (last?.claimed_by === row.claimed_by && last.folder === row.folder) return []
+  return earlierFiles(q, { accountId: row.account_id, sessionId: row.session_id, before: row.id, inputs: row.inputs, without: row.without })
 }
 
 async function chooseSession(tx: Tx, row: RunRow, machineId: MachineId) {
@@ -1088,7 +1097,7 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
   for (const id of [...new Set(machineIds)].filter(at => at !== null).toSorted()) await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [id])
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null }): Store {
   const { db, clock } = platform
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
@@ -1232,12 +1241,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }, { tx })
   }
 
+  const isGivenAgain = async (tx: Tx, row: RunRow, issueId: string) => (await records.closedRefs(row.account_id, [{ id: issueId, at: row.created_at }], { tx })).some(({ again }) => again)
+
   async function settle(tx: Tx, row: RunRow) {
     unreadSince.delete(row.id)
     if (row.turn) return endTurn(tx, row, row.turn)
     await show(tx, row, true)
     if (row.claimed_by && platform.config.router) await wake.notify(tx, row.account_id)
-    if (row.state === 'done' && row.issue_id) {
+    if (row.state === 'done' && row.issue_id && !(await isGivenAgain(tx, row, row.issue_id))) {
       await records.addActivity(row.account_id, ORIGIN, {
         mutationId: `runs:${row.id}:activity`,
         id: `act-${row.id}`,
@@ -1298,8 +1309,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
 
+  async function attachedBefore(accountId: AccountId, sessionId: string, runIds: readonly RunId[]): Promise<boolean> {
+    const { rowCount } = await db.query("select 1 from runs_sessions, jsonb_array_elements(activities) as said where account_id = $1 and session_id = $2 and said ->> 'type' = 'prompt' and said ->> 'runId' = any($3) and jsonb_array_length(coalesce(said -> 'files', '[]')) > 0 limit 1", [accountId, sessionId, runIds])
+    return !!rowCount
+  }
+
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id'> & { inputs: RunFile[] | null }>("select id, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n", [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id'> & { inputs: RunFile[] | null }>("select id, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n", [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -1409,31 +1425,50 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles, held })).outside
   }
 
-  async function givenTo(accountId: AccountId, runId: RunId): Promise<string[]> {
-    const { rows } = await db.query<{ id: string }>(
-      `select distinct given.id from runs_runs as asked
-       join runs_runs as run on run.account_id = asked.account_id and run.session_id = asked.session_id and run.n <= asked.n
-       cross join lateral (
-         select run.issue_id as id union all select run.document_id union all select jsonb_array_elements_text(run.sources)
-         union all select input ->> 'document' from jsonb_array_elements(run.inputs) as input
+  type Given = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'without'> & { n: string; given: string[] }
+
+  async function givenIn(accountId: AccountId, runIds: readonly string[], tx: Queryable = db): Promise<Given[]> {
+    if (!runIds.length) return []
+    const { rows } = await tx.query<Given>(
+      `select id, session_id, n, created_at, without, array(
+         select given.id from (
+           select issue_id as id union select document_id union select jsonb_array_elements_text(sources)
+           union select input ->> 'document' from jsonb_array_elements(inputs) as input
+         ) as given where given.id is not null
        ) as given
-       where asked.account_id = $1 and asked.id = $2 and given.id is not null`,
-      [accountId, runId],
+       from runs_runs where account_id = $1 and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
+      [accountId, [...new Set(runIds)]],
     )
-    return rows.map(({ id }) => id)
+    const handed = (await Promise.all(rules.handed.map(provider => provider(accountId, rows.map(({ id }) => id), tx)))).flat()
+    const also = Map.groupBy(handed, ({ run }) => run)
+    return rows.map(row => ({ ...row, given: [...new Set([...row.given, ...(also.get(row.id) ?? []).map(({ id }) => id)])] }))
   }
 
-  async function refusedFor(accountId: AccountId, ids: readonly (string | null)[]): Promise<typeof NOT_SHARED | null> {
-    const closed = [...(await records.closedIssues(accountId, ids.filter(id => id !== null), { onlyKnown: true }))]
+  const upTo = (rows: readonly Given[], runId: string): Given[] => {
+    const asked = rows.find(({ id }) => id === runId)
+    return asked ? rows.filter(row => row.session_id === asked.session_id && Number(row.n) <= Number(asked.n) && !asked.without.includes(row.id)) : []
+  }
+
+  const givenTo = async (accountId: AccountId, runId: RunId): Promise<string[]> => [...new Set(upTo(await givenIn(accountId, [runId]), runId).flatMap(({ given }) => given))]
+
+  async function closedRuns(accountId: AccountId, runIds: readonly string[], { asked = null, tx }: { asked?: string | null; tx?: Tx } = {}): Promise<ReadonlySet<string>> {
+    const rows = await givenIn(accountId, runIds, tx)
+    const refs = rows.flatMap(({ id: run, given, created_at: at }) => given.filter(id => id !== asked).map(id => ({ run, id, at })))
+    const closed = new Set((await records.closedRefs(accountId, refs, { ...(tx && { tx }) })).map(({ run }) => run))
+    return new Set(runIds.filter(id => !rows.some(row => row.id === id) || upTo(rows, id).some(run => closed.has(run.id))))
+  }
+
+  async function refusedFor(accountId: AccountId, about: readonly { id: string | null; at: Date }[]): Promise<typeof NOT_SHARED | null> {
+    const closed = await records.closedRefs(accountId, about.flatMap(({ id, at }) => (id === null ? [] : [{ id, at }])))
     if (!closed.length) return null
-    return (await records.closedIssues(accountId, closed, { onlyGone: true })).size ? DELETED : NOT_SHARED
+    return closed.some(({ gone }) => gone) ? DELETED : NOT_SHARED
   }
 
   async function gather(accountId: AccountId, input: About) {
     const { sourceIds, projectId, factory, earlier } = await sessionContext(accountId, input)
     const chat = input.chat || earlier.some(run => run.mode === 'chat')
     const [refused, issues, documents, found, talk] = await Promise.all([
-      refusedFor(accountId, [input.issueId, ...earlier.map(run => run.issue_id)]),
+      refusedFor(accountId, [{ id: input.issueId, at: clock.now() }, ...earlier.map(run => ({ id: run.issue_id, at: run.created_at }))]),
       records.closedIssues(accountId, sourceIds, { onlyKnown: true }),
       records.closedDocuments(accountId, sourceIds.filter(id => id !== input.documentId)),
       chat ? [] : readRecords(accountId, input, projectId, sourceIds),
@@ -1493,6 +1528,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const about: PromptRulesRun = { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, projectId: context.projectId, sources: input.sources, factory, tool: input.tool, hasSources, message: input.message }
     const added = chat ? null : await firstOf(rules.providers, provider => provider(accountId, about))
     const fresh = added?.inputs ?? []
+    const closed = await closedRuns(accountId, earlier.map(run => run.id), { asked: input.documentId })
+    const without = earlier.slice(0, earlier.findLastIndex(run => closed.has(run.id)) + 1).map(run => run.id)
+    const folder = folderWithout(input.sessionId, without)
     const asked = [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
     const given = new Set(asked.map(f => f.path))
     const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length)
@@ -1501,7 +1539,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const leftNotes = held.projectFiles === 'all' ? [] : [...context.outsideNotes]
     const project = context.project && { ...context.project, notes: context.project.notes.filter(note => !leftNotes.includes(note.name)) }
     const told = held.mode === 'outside' && !held.web && !issue ? CHAT_NOTE : leftOutNote([...leftOut.map(f => f.name), ...leftNotes], input.issueId)
-    const note = earlier.some(run => run.state === 'done' && run.note === told) ? null : told
+    const hadFiles = earlier.length > 0 && without.length === earlier.length && (await attachedBefore(accountId, input.sessionId, without))
+    const notes = [earlier.length && without.length === earlier.length ? FRESH_NOTE + (hadFiles ? FILES_NOTE : '') : null, earlier.some(run => run.state === 'done' && run.note === told) ? null : told]
+    const note = notes.filter(Boolean).join('\n\n') || null
     const inputs = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const instructions = added?.instructions ?? null
@@ -1532,12 +1572,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const model = chosen ? chosen.model : named.model
       const resume = chat || (input.retry && latest?.state === 'lost') ? null : (
         await tx.query<{ agent_session_id: string }>(
-          `select agent_session_id from runs_runs where account_id = $1 and session_id = $2 and agent = $3 and agent_session_id is not null order by n desc limit 1`,
-          [accountId, input.sessionId, agent],
+          `select agent_session_id from runs_runs where account_id = $1 and session_id = $2 and agent = $3 and folder = $4 and agent_session_id is not null order by n desc limit 1`,
+          [accountId, input.sessionId, agent, folder],
         )
       ).rows[0]?.agent_session_id ?? null
       await tx.query(`update runs_runs set lease_hash = null, fresh_prompt = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
-      const said = await saidBefore(tx, accountId, input, outsideRules.on ? cleanRuns(earlier) : null)
+      const said = await saidBefore(tx, accountId, input, without, outsideRules.on ? cleanRuns(earlier) : null)
       const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,
         document: context.document,
@@ -1548,7 +1588,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         held: session ? await promptsRead(tx, accountId, input.sessionId, session) : [],
         earlier: session ? [] : said.earlier,
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
-        earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs })).map(f => f.path),
+        earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs, without })).map(f => f.path),
         message: input.message,
         ...(held.mode === 'outside' && { quoted: said.quoted ?? [], outside: outsideIds }),
         resuming: session !== null,
@@ -1567,12 +1607,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
            resume_session_id, folder, machine_id, state, queued_reason, queued_cause, created_at, fresh_prompt, check_rules, slides_check, factory,
-           kind, source, source_label, source_reason, computer_reason, bound, mode, web, note, tool, started_by, started_from, repeats)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, coalesce((select repeats from runs_runs where account_id = $2 and id = $36), $36))
+           kind, source, source_label, source_reason, computer_reason, bound, mode, web, note, tool, started_by, started_from, without, repeats)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, coalesce((select repeats from runs_runs where account_id = $2 and id = $37), $37))
          on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
         [id, accountId, input.sessionId, input.requestId, input.issueId, input.documentId, context.projectId, JSON.stringify(input.sources),
-          agent, model, input.message, prompt, JSON.stringify(inputs), resume, folderFor(input.sessionId), target.machineId,
-          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt, added?.check ?? null, added?.slidesCheck ?? null, factory && JSON.stringify(factory), kind, ...choiceColumns(chosen), reach.mode, reach.web, note, input.tool && JSON.stringify(input.tool), input.startedBy, input.startedFrom, input.repeats ?? null],
+          agent, model, input.message, prompt, JSON.stringify(inputs), resume, folder, target.machineId,
+          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt, added?.check ?? null, added?.slidesCheck ?? null, factory && JSON.stringify(factory), kind, ...choiceColumns(chosen), reach.mode, reach.web, note, input.tool && JSON.stringify(input.tool), input.startedBy, input.startedFrom, without, input.repeats ?? null],
       )
       if (!inserted) {
         const first = await byRequest(tx, accountId, input.requestId)
@@ -1883,7 +1923,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await settle(tx, row)
           continue
         }
-        if (await stoppedBySwitch(tx, row)) continue
+        if ((await stoppedBySwitch(tx, row)) || (await stoppedByIssue(tx, row))) continue
         const ended = ENDED_STATE[signInOf(row)?.refusal ?? '']
         if (ended) {
           await endWithoutRunner(tx, row, accountEnding(ended, `${AGENT_NAMES[row.agent]} on “${await computerName(row) ?? 'its computer'}”`, row))
@@ -2317,9 +2357,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function stoppedByIssue(tx: Tx, row: RunRow): Promise<boolean> {
-    const { rows } = await tx.query<{ issue_id: string }>('select distinct issue_id from runs_runs where account_id = $1 and session_id = $2 and issue_id is not null', [row.account_id, row.session_id])
-    if (!(await records.closedIssues(row.account_id, rows.map(({ issue_id: id }) => id), { onlyKnown: true, onlyGone: true, tx })).size) return false
-    Object.assign(row, { ...ISSUE_GONE, state: 'stopped', ended_at: clock.now(), queued_reason: null, queued_cause: null })
+    const { rows } = await tx.query<{ id: string; at: Date }>('select issue_id as id, min(created_at) as at from runs_runs where account_id = $1 and session_id = $2 and issue_id is not null group by issue_id', [row.account_id, row.session_id])
+    if (!(await records.closedRefs(row.account_id, rows, { tx })).some(({ gone }) => gone)) return false
+    Object.assign(row, { ...ISSUE_GONE, state: 'stopped', ended_at: clock.now(), lease_hash: null, lease_expires_at: null, held_since: null, queued_reason: null, queued_cause: null })
     await dropFreshPrompt(tx, row)
     await settle(tx, row)
     await wake.notify(tx, row.account_id)
@@ -2524,6 +2564,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     },
     wroteOutside,
     givenTo,
+    closedRuns,
     holdRunning,
     unfinished,
     stop,

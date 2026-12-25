@@ -166,11 +166,12 @@ export const decks: Module<DecksHandle> = {
     }
 
     const unfinished = async (row: DraftRow): Promise<DeckFile | null> => {
-      const { rows } = await db.query<{ deck: DeckFile }>(
-        'select deck from decks_drafts where account_id = $1 and session_id = $2 and run_id <> $3 and document_id is not distinct from $4 and rev > 0 and not kept order by updated_at desc limit 1',
+      const { rows } = await db.query<{ run_id: string; deck: DeckFile }>(
+        'select run_id, deck from decks_drafts where account_id = $1 and session_id = $2 and run_id <> $3 and document_id is not distinct from $4 and rev > 0 and not kept order by updated_at desc limit 5',
         [row.account_id, row.session_id, row.run_id, row.document_id],
       )
-      return rows[0]?.deck ?? null
+      const shut = await agentRuns.closedRuns(row.account_id, rows.map(begun => begun.run_id), { asked: row.document_id })
+      return rows.find(begun => !shut.has(begun.run_id))?.deck ?? null
     }
 
     const save = (row: DraftRow, tokenHash: string, deck: string): Promise<'saved' | 'closed' | 'behind'> => db.tx(async tx => {

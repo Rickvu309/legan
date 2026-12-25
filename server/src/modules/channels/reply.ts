@@ -261,7 +261,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const to = await threads(accountId, workItemId, asking)
     if (!to.length) return
-    const hidden = await isPrivate(accountId, workItemId)
+    const hidden = (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const files = !hidden && (run.state === 'done' || run.unchecked) ? await resultFiles(accountId, run, attempt) : null
     const above = (!hidden && run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || ''
     const item = await label(accountId, workItemId)
