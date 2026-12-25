@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { devNull, homedir } from 'node:os'
 import { basename, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
 import { newTests, rulesOf, touchedBy } from './facts.mjs'
 import { capture, runCheck } from './checks.mjs'
@@ -37,8 +38,16 @@ export class WorkError extends Error {
   }
 }
 
+const isShown = ({ install, shown }) =>
+  Array.isArray(shown?.checks) && shown.checks.every(check => typeof check?.command === 'string' && typeof check.online === 'boolean')
+  && (install ? shown.checks.length > 0 && typeof shown.install === 'string' : shown.checks.some(({ online }) => online))
+
 export function invalidJob(job) {
-  if (job.action === 'checks') return typeof job.repository === 'string' && !job.order && !job.commit && job.install === true && job.online === true ? null : 'This computer’s Legan runner can only try the checks on the default branch. It updates itself when it is idle, so try again later.'
+  if (job.action === 'checks') {
+    const forAttempt = KEY.test(job.key) && typeof job.order === 'string' && Number.isInteger(job.attempt) && job.attempt > 0 && HASH.test(job.commit) && typeof job.install === 'boolean' && isShown(job)
+    const forTry = !job.order && !job.commit && job.install === true
+    return typeof job.repository === 'string' && job.online === true && (forAttempt || forTry) ? null : 'This computer’s Legan runner doesn’t know this kind of check. It updates itself when it is idle, so try again later.'
+  }
   if (job.action !== 'build') return null
   const sound = KEY.test(job.key) && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && (job.from == null || HASH.test(job.from))
   return sound ? null : 'The work order names something the runner cannot use.'
@@ -351,13 +360,15 @@ async function installed(commit, place, kept, context) {
   return answer
 }
 
-async function install(commit, place, kept, context) {
+async function install(commit, place, kept, context, without = 'no agent started') {
   const { repo, checkMs, secrets = [] } = context
-  const { status, exitCode, log, reason } = await installed(commit, place, kept, context)
+  const answer = await installed(commit, place, kept, context)
+  const { status, exitCode, log, reason } = answer
   if (status !== 'passed') {
     const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
-    throw new WorkError('install_failed', `The install command ${how}, so no agent started. The command: ${redact(repo.install, secrets)}\n\n${log ? endOf(log) : reason}`)
+    throw new WorkError('install_failed', `The install command ${how}, so ${without}. The command: ${redact(repo.install, secrets)}\n\n${log ? endOf(log) : reason}`)
   }
+  return answer
 }
 
 function endOnly({ log, reason, ...result }) {
@@ -454,13 +465,19 @@ const NO_PACKAGES = 'The packages installed for this work order are no longer on
 
 const THE_BUILD = { log: 'check', labelOf: name => `Running ${name}`, okOf: passed }
 
-const notRun = ({ name, command }, reason) => ({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason })
+const HELD = 'It needs the internet, and this build changed the code.'
+const HELD_AFTER = 'It waits for the check before it.'
 
-export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, once = false, count = context.repo.checks.length } = THE_BUILD) {
+const notRun = ({ name, command, online }, reason) => ({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason, ...(online && { online: true }) })
+
+export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, once = false, yes = false, first = 0, count = context.repo.checks.length } = THE_BUILD) {
   const { repo, signal, checkMs, sandboxProblem = async () => null } = context
-  const asked = repo.checks.slice(0, count)
-  if (!asked.length) return []
-  if (place.gone) return asked.map(check => notRun(check, place.gone))
+  const wanted = repo.checks.slice(first, count)
+  const waits = yes ? -1 : wanted.findIndex(({ online }) => online)
+  const asked = waits < 0 ? wanted : wanted.slice(0, waits)
+  const held = wanted.slice(asked.length).map((check, index) => ({ ...notRun(check, index ? HELD_AFTER : HELD), waits: true }))
+  if (!asked.length) return held
+  if (place.gone) return [...asked.map(check => notRun(check, place.gone)), ...held]
   if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
   place.used = true
   if (packages) await place.givePackages(packages)
@@ -468,21 +485,22 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
   await place.showCommit(commit)
   const checks = []
   let timeLeft = once ? checkMs : Infinity
-  for (const [index, { name, command, online = false }] of asked.entries()) {
+  for (const [index, check] of asked.entries()) {
+    const { name, command, online = false } = check
     if (place.gone) {
-      checks.push(notRun({ name, command }, place.gone))
+      checks.push(notRun(check, place.gone))
       continue
     }
     const timeout = Math.min(checkMs, timeLeft)
     if (timeout <= 0) throw new Error(TOO_LONG)
     if (index) await place.putBack(commit, { ignored: false })
-    const log = join(place.dir, `out/${prefix}-${index + 1}.log`)
-    const { needs, unsaved, noSandbox, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => commandRun(command, log, place, online, context, timeout), okOf)
+    const log = join(place.dir, `out/${prefix}-${first + index + 1}.log`)
+    const { needs, unsaved, noSandbox, ...outcome } = await step(context, `${prefix}-${first + index + 1}`, labelOf(name), () => commandRun(command, log, place, online, context, timeout), okOf)
     signal.throwIfAborted()
     const problem = noSandbox && await sandboxProblem()
     if (problem) {
       place.gone = `The safety sandbox stopped working on this computer while the checks ran. ${problem}`
-      checks.push(notRun({ name, command }, place.gone))
+      checks.push(notRun(check, place.gone))
       continue
     }
     if (outcome.status === 'timed_out' && timeout < checkMs) throw new Error(TOO_LONG)
@@ -490,9 +508,9 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
     if (needs && !online) outcome.reason = onlineNote(repo, command)
     if (repo.install && !packages && outcome.status === 'failed') outcome.reason = NO_PACKAGES
     if (unsaved) outcome.reason = [outcome.reason, notSaved(unsaved)].filter(Boolean).join(' ')
-    checks.push({ name, command, ...outcome, log: unsaved ? null : log })
+    checks.push({ name, command, ...outcome, log: unsaved ? null : log, ...(online && { online: true }) })
   }
-  return checks
+  return [...checks, ...held]
 }
 
 const noneRan = (repo, reason) => repo.checks.map(check => notRun(check, reason))
@@ -519,12 +537,55 @@ export async function tryChecks(job, context) {
     const install = place && kept ? await installed(commit, place, kept, context) : null
     const ready = place && (!install || install.status === 'passed')
     if (install) place.used = true
-    const checks = ready ? await runChecks(commit, place, install && kept, context) : noneRan(repo, blocked ? whyNoChecks(blocked, 0) : 'The install failed, so this check did not run.')
+    const checks = ready ? await runChecks(commit, place, install && kept, context, { ...THE_BUILD, yes: true }) : noneRan(repo, blocked ? whyNoChecks(blocked, 0) : 'The install failed, so this check did not run.')
     if (ready) keepPassed(context, commit, checks)
     const [sentInstall = null] = await withLogs(install ? [endOnly(install)] : [], secrets, send)
     return { type: 'done', text: '', files: [], checked: { commit, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
   } finally {
     await emptied(dir, kept).catch(error => log(`couldn't remove ${dir}: ${error.message}`))
+    await release(true)
+  }
+}
+
+function doubt(checks, files) {
+  for (const check of checks) {
+    const own = changedBy(check.command, files)
+    if (own.length && !check.reason) check.reason = `The agent changed ${own.join(', ')}, which this check runs.`
+  }
+}
+
+function stillAsShown({ install, shown }, repo, secrets) {
+  const written = command => redact(command, secrets)
+  const own = repo.checks.map(({ command, online }) => [written(command), online === true])
+  const named = shown.checks.map(({ command, online }) => [written(command), online])
+  return isDeepStrictEqual(own, named) && (!install || written(repo.install ?? '') === written(shown.install))
+}
+
+export async function checkAttempt(job, context) {
+  const { repo, blocked, secrets, signal, contained, log, send } = context
+  await mayBuild(job, context)
+  if (blocked) throw new WorkError('sandbox_unavailable', `This computer can't run your checks. ${blocked}`)
+  if (!stillAsShown(job, repo, secrets)) throw new WorkError('checks_changed', 'The checks of this repository changed on this computer since this build. Build again to use the new ones.')
+  const first = job.install ? 0 : repo.checks.findIndex(({ online }) => online)
+  if (!await builtHere(repo.path, job.commit)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`)
+  const { dir, kept, release } = await claimFolder(job, context)
+  try {
+    log(`checks ${job.key}, attempt ${job.attempt}, with the internet in ${dir}`)
+    const { base, place } = await step(context, 'ready', `Getting ${job.key}, attempt ${job.attempt} ready`, async () => {
+      const base = await must(['rev-parse', '--verify', `${job.commit}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where this build started')
+      return { base, place: await checkout(repo, dir, { base, start: job.commit }, branchOf(job), { signal, contain: contained, reads: toolFolders(repo.tools) }) }
+    })
+    const fresh = job.install ? join(dir, 'kept') : null
+    const installation = fresh && await install(job.commit, place, fresh, context, 'no check ran')
+    place.used = true
+    const packages = fresh ?? (kept && keptFor(kept, dir) ? kept : null)
+    const checks = await runChecks(job.commit, place, packages, context, { ...THE_BUILD, yes: true, first })
+    const tried = repo.install && !packages ? [] : triedOn(context, base)
+    for (const [index, check] of checks.entries()) if (didNotPass(check) && tried[first + index]) check.before = tried[first + index]
+    doubt(checks, parseChanges(await place.mine(['diff-tree', '-r', '-M', '--no-ext-diff', '-z', '--name-status', base, job.commit]), ''))
+    const [sentInstall = null] = await withLogs(installation ? [endOnly(installation)] : [], secrets, send)
+    return { type: 'done', text: '', files: [], checked: { commit: job.commit, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
+  } finally {
     await release(true)
   }
 }
@@ -586,7 +647,7 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
 
 async function factsOf(files, checks, { base, head }, place, packages, context) {
   const { repo } = context
-  const rules = rulesOf(repo.checks.map(({ command }) => command), repo.tests)
+  const rules = rulesOf([...repo.checks.map(({ command }) => command), ...(repo.install ? [repo.install] : [])], repo.tests)
   const textAt = commit => path => place.mine(['cat-file', 'blob', `${commit}:${path}`]).catch(() => '')
   const touched = await touchedBy(files, rules, { before: textAt(base), after: textAt(head) })
   if (!checks.length || checks.every(({ status }) => status === 'not_run')) return { touched }
@@ -600,10 +661,7 @@ async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, pla
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
   const { files, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
-  for (const check of checks) {
-    const own = changedBy(check.command, files)
-    if (own.length && !check.reason) check.reason = `The agent changed ${own.join(', ')}, which this check runs.`
-  }
+  doubt(checks, files)
   const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
   const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }

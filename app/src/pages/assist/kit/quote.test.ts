@@ -68,3 +68,7 @@ test('a quote titled by its own text is drawn once, whole', () => {
   assert.equal(titledBy(SALES), false)
   assert.equal(titledBy({ label: 'Slide 4', text: '' }), false)
 })
+
+test('a title is cut between characters, never inside an emoji', () => {
+  assert.equal(promptTitle('Please turn these notes into a memo for the board meeting 🙏🙏 thanks a lot'), 'Please turn these notes into a memo for the board meeting…')
+})

@@ -1,11 +1,12 @@
 import type { ComponentProps, ReactNode } from 'react'
-import type { Criterion, Requirement, TestCase } from '../../../../../shared/index.ts'
+import type { Criterion, CriterionLink, ProofKind, Requirement, TestCase } from '../../../../../shared/index.ts'
 import { LabelChip, Menu, PropertyRow, usePopover } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
+import { PROOFS } from '../caseLinks.ts'
 
 type Items = NonNullable<ComponentProps<typeof Menu>['items']>
 
-type Link = Pick<TestCase, 'requirement' | 'criterion'>
+type Link = Pick<TestCase, 'requirement' | 'criterion' | 'also'>
 
 export const criterionText = (criteria: readonly Criterion[], id: string | null): string | null => {
   const at = criteria.findIndex(one => one.id === id)
@@ -13,14 +14,28 @@ export const criterionText = (criteria: readonly Criterion[], id: string | null)
 }
 
 export const requirementItems = (requirements: readonly Requirement[], now: string | null, pick: (link: Link) => void): Items => [
-  { id: 'none', label: 'No requirement', radio: true, checked: !now, onSelect: () => pick({ requirement: null, criterion: null }) },
-  ...requirements.map(one => ({ id: one.id, label: one.title, trail: one.key, icon: 'facRequirements', radio: true, checked: one.id === now, onSelect: () => { if (one.id !== now) pick({ requirement: one.id, criterion: null }) } })),
+  { id: 'none', label: 'No requirement', radio: true, checked: !now, onSelect: () => pick({ requirement: null, criterion: null, also: null }) },
+  ...requirements.map(one => ({ id: one.id, label: one.title, trail: one.key, icon: 'facRequirements', radio: true, checked: one.id === now, onSelect: () => { if (one.id !== now) pick({ requirement: one.id, criterion: null, also: null }) } })),
 ]
 
 export const criterionItems = (requirement: Requirement | undefined, now: string | null, pick: (criterion: string | null) => void): Items => [
   { id: 'none', label: 'The whole requirement', radio: true, checked: !now, onSelect: () => pick(null) },
   ...(requirement?.criteria ?? []).map((one, i) => ({ id: one.id, label: `${i + 1}. ${one.text}`, radio: true, checked: one.id === now, onSelect: () => pick(one.id) })),
 ]
+
+export const PROOF: Record<ProofKind, string> = { command: 'A command', picture: 'A picture', person: 'A person' }
+
+export const proofItems = (now: ProofKind, pick: (proof: ProofKind) => void): Items => PROOFS.map(one => ({ id: one, label: PROOF[one], radio: true, checked: one === now, onSelect: () => pick(one) }))
+
+const isLink = (one: CriterionLink | null, requirement: string, criterion: string) => one?.requirement === requirement && one.criterion === criterion
+
+export function secondItems(requirements: readonly Requirement[], { requirement, criterion }: Link, now: CriterionLink | null, pick: (also: CriterionLink | null) => void): Items {
+  const others = requirements.flatMap(({ id, key, criteria }) => criteria.flatMap((one, i) => (id === requirement && one.id === criterion ? [] : [{ id, key, one, i }])))
+  return [
+    { id: 'none', label: 'Nothing else', radio: true, checked: !now, onSelect: () => pick(null) },
+    ...others.map(({ id, key, one, i }) => ({ id: `${id}:${one.id}`, label: `${i + 1}. ${one.text}`, trail: key, radio: true, checked: isLink(now, id, one.id), onSelect: () => pick({ requirement: id, criterion: one.id }) })),
+  ]
+}
 
 export function useLabelItems(now: readonly string[], change: (labels: string[]) => void): Items {
   const labels = useStore(s => s.labels)

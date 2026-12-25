@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
-import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
+import { CHECKS_BUILDS_FROM, HUB_JOBS_FROM } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
@@ -61,6 +61,47 @@ async function hubBench({ router = true, laptop: own = SIGNED_OUT, open = new Se
 
 const OFF = 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.'
 const GONE = 'The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again.'
+
+for (const router of [true, false]) for (const [what, stop] of [
+  ['sleeps', async () => {}],
+  ['sleeps, and has left the hub', s => s.leave()],
+] as Array<[string, (s: Awaited<ReturnType<typeof hubBench>>) => Promise<unknown>]>) test(`${router ? 'router on' : 'ROUTER=off'}: a build through a hub on a computer that ${what} doesn’t say that Legan is too old, but what any build there says`, async () => {
+  const s = await hubBench({ router, laptop: SIGNED_IN })
+  await s.join()
+  const plain = 'github.com/acme/plain'
+  const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }, { key: plain, name: 'plain', defaultBranch: 'main', host: 'github' }]
+  const build = (repository: string) => s.start({
+    sessionId: repository, prompt: 'Build it.', machineId: s.laptop.machineId, ...(router && { pick: { source: s.HUB, machine: s.laptop.machineId } }),
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository, branch: 'legan/wo-1', from: null, account: s.HUB, proxy: null } as WorkSpec,
+  })
+  const beat = (version: string) => s.poll(s.laptop, SIGNED_IN.accounts, [], SIGNED_IN.agents, { version, repos, hub: { rev: null, state: null } })
+  await beat(CHECKS_BUILDS_FROM)
+  const [held, other] = [await build(REPO), await build(plain)]
+  await beat(HUB_JOBS_FROM)
+  assert.match(String((await s.why(held.id))[2]), /^Legan on “Laptop” is too old to build\./)
+  await stop(s)
+  s.platform.clock.advance(10 * 60_000)
+  await s.beat(s.desktop)
+  const now = await s.why(held.id)
+  assert.equal(now[0], 'queued')
+  assert.ok(now[2])
+  assert.doesNotMatch(String(now[2]), /too old/)
+  assert.deepEqual(now, await s.why(other.id))
+})
+
+test('a hub makes up for a program that is signed out, and for nothing else that a build needs', async () => {
+  const s = await hubBench()
+  await s.join()
+  const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
+  const blocked = async (version: string, repository = REPO) => {
+    await s.poll(s.laptop, SIGNED_OUT.accounts, [], SIGNED_OUT.agents, { version, repos, hub: { rev: null, state: null } })
+    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository, model: null }))
+    return answer.target === null ? answer.block : null
+  }
+  assert.equal(await blocked(CHECKS_BUILDS_FROM), null)
+  assert.equal((await blocked(CHECKS_BUILDS_FROM, 'github.com/acme/other'))?.reason, 'repo_missing')
+  assert.match((await blocked(HUB_JOBS_FROM))?.text ?? '', /too old to build a repository with an online check/)
+})
 
 for (const router of [true, false]) {
   const name = router ? 'with the router on' : 'with ROUTER=off'
@@ -166,6 +207,32 @@ for (const router of [true, false]) {
     assert.deepEqual((await s.beat(s.laptop)).map(each => each.id).toSorted(), [second.id, answered.id].toSorted())
   })
 }
+
+for (const router of [true, false]) test(`${router ? 'router on' : 'ROUTER=off'}: a build through a hub that needs a newer Legan for its online check says why it waits, and other work goes on`, async () => {
+  const s = await hubBench({ router, laptop: SIGNED_IN })
+  await s.join()
+  const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
+  const beat = async (version: string) => (await s.poll(s.laptop, SIGNED_IN.accounts, [], SIGNED_IN.agents, { version, repos, hub: { rev: null, state: null } })).flatMap(command => (command.type === 'run' ? [command.run.id] : []))
+  await beat(CHECKS_BUILDS_FROM)
+  assert.equal((await s.request('PUT', `/api/machines/${s.laptop.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 1 } })).status, 200)
+  const build = await s.start({
+    sessionId: 'wo-1', prompt: 'Build it.', machineId: s.laptop.machineId, ...(router && { pick: { source: s.HUB, machine: s.laptop.machineId } }),
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: s.HUB, proxy: null } as WorkSpec,
+  })
+  const other = await s.start({ sessionId: 'other', machineId: s.laptop.machineId })
+  assert.deepEqual(await beat(HUB_JOBS_FROM), [other.id])
+  assert.deepEqual(await s.why(build.id), ['queued', 'chosen_not_ready', 'Legan on “Laptop” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.'])
+  const [mine] = await s.poll(s.laptop, SIGNED_IN.accounts, [other.id], SIGNED_IN.agents, { version: HUB_JOBS_FROM, repos, hub: { rev: null, state: null } })
+  assert.equal(mine, undefined)
+  await s.runs.stop(s.person.accountId, other.id)
+  s.platform.clock.advance(10 * 60_000)
+  await s.runs.sweep()
+  await s.beat(s.desktop)
+  assert.deepEqual(await beat(CHECKS_BUILDS_FROM), [build.id])
+  s.platform.clock.advance(5_000)
+  assert.deepEqual(await beat(HUB_JOBS_FROM), [], 'nor when the first hand-out got no answer')
+  assert.equal((await s.run(build.id)).state, 'queued')
+})
 
 for (const router of [true, false]) {
   const name = router ? 'router on' : 'ROUTER=off'

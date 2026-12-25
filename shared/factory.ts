@@ -133,6 +133,8 @@ export type WorkCheck = {
   reason?: string
   before?: 'failed' | 'passed' | 'not_run'
   beforeNote?: string
+  online?: true
+  waits?: true
 }
 
 export type TouchedFile = { path: string; how: 'added' | 'changed' | 'deleted' | 'switched_off' | 'decides' }
@@ -161,6 +163,18 @@ export type WorkEvidence = {
   touched?: TouchedFile[]
   without?: WithoutChange
   packages?: { changed: string[] }
+  again?: { at: string; install: WorkCheck | null }
+}
+
+export type ShownChecks = { checks: { command: string; online: boolean }[]; install: string | null }
+
+export type CheckPress = {
+  run: string
+  at: string
+  state: 'running' | 'done' | 'failed'
+  install: boolean
+  reason: WorkFailure | string | null
+  error: string | null
 }
 
 export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
@@ -205,6 +219,7 @@ export type WorkSpec =
     commit: string | null
     install: boolean
     online: boolean
+    shown?: ShownChecks
   }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
@@ -257,6 +272,7 @@ export type WorkFailure =
   | 'pull_request_closed'
   | 'branch_moved'
   | 'commit_missing'
+  | 'checks_changed'
   | 'not_github'
   | 'github_unreachable'
 
@@ -286,6 +302,7 @@ export type WorkAttempt = {
   reason: WorkFailure | string | null
   limit?: PlanLimit | null
   review: string | null
+  press?: CheckPress
   startedAt: string
   endedAt: string | null
 }
@@ -480,11 +497,19 @@ export type FactoryPhase = {
 
 export type TestStep = { id: string; action: string; expected: string }
 
+export type CriterionLink = { requirement: string; criterion: string }
+
+export type ProofKind = 'command' | 'picture' | 'person'
+
+export type CaseCheck = CriterionLink & { text: string }
+
 export type TestCase = FactoryRecord & {
   preconditions: string
   steps: TestStep[]
   requirement: string | null
   criterion: string | null
+  also?: CriterionLink | null
+  proof?: ProofKind
   labels: string[]
 }
 
@@ -492,7 +517,7 @@ export type TestStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'skipped
 
 export type TestFile = { fileId: string; name: string; size: number }
 
-export type TestedText = { title: string; preconditions: string; steps: TestStep[] }
+export type TestedText = { title: string; preconditions: string; steps: TestStep[]; also?: string | null }
 
 export type TestResult = {
   id: string
@@ -560,7 +585,7 @@ export type FactoryComment = {
   createdAt: string
 }
 
-export type FactoryKind = 'requirement' | 'blueprint' | 'workOrder'
+export type FactoryKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase'
 
 export type SuggestionState = 'open' | 'accepted' | 'rejected' | 'withdrawn'
 
@@ -581,6 +606,10 @@ export type SuggestedRecord = {
   blueprintRevision?: number
   outOfScope?: string
   blockedBy?: string[]
+  checks?: CaseCheck[]
+  proof?: ProofKind
+  preconditions?: string
+  steps?: TestStep[]
 }
 
 export type DecideAsk = { suggestion: string; changes?: string[]; seen?: string }
