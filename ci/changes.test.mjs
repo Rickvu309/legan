@@ -301,7 +301,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
@@ -339,10 +339,10 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
 
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
-    assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"parity":[1]},"static":["checks"],"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
     mkdirSync(join(dir, 'server'), { recursive: true })
     writeFileSync(join(dir, 'server/bun.lock'), '{}')
-    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","runner","image","journeys"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","runner","image","journeys"],"stories":null,"shards":{"stories":[1],"parity":[1]},"static":["checks"],"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -363,7 +363,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
     [['static', '--fresh', '--json'], '{"lanes":["static"],"stories":null}'],
-    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10],"parity":[1,2,3,4,5,6,7]},"journeys":${J},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
+    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10],"parity":[1,2,3,4,5,6,7]},"static":["checks","tests","dev-tests","move-tests"],"journeys":${J},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))
@@ -376,7 +376,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
     assert.match(r.stderr, /^Usage: node ci\/run\.mjs /, args.join(' '))
   }
-  for (const args of [['journeys', '--only', 'no-such-journey'], ['factory', '--only', 'no-such-group'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance']]) {
+  for (const args of [['journeys', '--only', 'no-such-journey'], ['factory', '--only', 'no-such-group'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance'], ['static', '--only', 'no-such-part']]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
   }
