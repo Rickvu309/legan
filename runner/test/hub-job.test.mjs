@@ -31,14 +31,14 @@ const wait = ms => new Promise(ok => setTimeout(ok, ms))
 const say = text => out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text }] } })
 const write = () => fs.writeFileSync(fs.existsSync('src/sum.js') ? 'src/sum.js' : 'note.md', 'export const sum = (a, b) => a + b\\n')
 const done = (text = 'Done.', modelUsage) => { write(); out({ type: 'result', subtype: 'success', is_error: false, result: text, modelUsage }) }
-const fail = text => { out({ type: 'result', subtype: 'success', is_error: true, result: text }); process.exitCode = 1 }
+const fail = (text, modelUsage) => { out({ type: 'result', subtype: 'success', is_error: true, result: text, modelUsage }); process.exitCode = 1 }
 const ask = async (model = 'm') => {
   const answer = await fetch(own.env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model }) })
   return { status: answer.status, text: await answer.text() }
 }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
-  fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), ...recorded(process.env, ['NO_PROXY', 'no_proxy', 'HTTP_PROXY']), settings: own }) + '\\n')
+  fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), ...recorded(process.env, ['NO_PROXY', 'no_proxy', 'HTTP_PROXY', 'CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK']), settings: own }) + '\\n')
   const init = more => out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', ...more })
   if (!prompt.startsWith('/*own start*/')) init({ apiKeySource: key ? 'apiKeyHelper' : 'none' })
   await eval('(async () => {' + prompt + '})()')
@@ -512,3 +512,52 @@ test('after a restart of the runner a hub job is one that lost its program, and 
   assert.equal(hub.saw.length, 1)
   await c.shut()
 })
+
+const ONCE = 'CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK'
+
+for (const [what, [kind, spec]] of Object.entries(JOBS)) test(`${what} through a hub, and no other one, tells Claude Code to send nothing again without streaming`, UNIX, async t => {
+  delete process.env[ONCE]
+  const own = await standInProvider(t)
+  const c = await computer(t, { ...await standInHub(t), signedIn: true, sandbox: plainly })
+  c.home.writeSources({ 'src-0123456789abcdef': { agent: 'claude', name: 'My gateway', address: own.address, key: 'made-up-key-of-a-source', model: null, rev: 1 } })
+  for (const [through, prompt] of [[{}, WORKS], [{ hub: undefined, source: 'src-0123456789abcdef' }, WORKS], [{ hub: undefined }, 'done()']]) {
+    const end = await c.ask(kind, { ...spec, prompt, ...through })
+    assert.equal(end.type, 'done', end.error)
+  }
+  assert.deepEqual(c.calls().map(({ env, settings }) => [env[ONCE], settings.env?.[ONCE]]), [['1', undefined], [undefined, undefined], [undefined, undefined]])
+  assert.equal(process.env[ONCE], undefined)
+})
+
+const BROKE = [
+  'Stream idle timeout - no chunks received',
+  'Stream ended without receiving any events',
+  'Connection to the API was lost (ECONNRESET). This is usually temporary — try again.',
+  'Connection closed before the response finished',
+  'Connection lost mid-response. The response above may be incomplete.',
+  'Server error mid-response. The response above may be incomplete.',
+  'The response stopped arriving. The response above may be incomplete.',
+  'The response stalled before a response was produced. Try again.',
+  'The response stream was malformed and no response was produced. Try again.',
+  'Part of the response never arrived. The response above may be incomplete.',
+]
+
+for (const kind of KINDS) {
+  const fails = words => `await ask(); fail(${JSON.stringify(words)}, { haiku: { inputTokens: 5, outputTokens: 7 } })`
+
+  test(`a ${kind} whose answer broke off behind a living hub says so in one line and keeps its tokens`, UNIX, async t => {
+    const c = await computer(t, await standInHub(t))
+    for (const words of kind === 'build' ? BROKE.slice(0, 2) : BROKE) {
+      const end = await c.ask(kind, { prompt: fails(`API Error: ${words}`) })
+      assert.deepEqual([end.type, end.reason ?? null, end.error], ['failed', null, 'The answer from the hub on Desktop broke off. Try again to go on.'], words)
+      assert.deepEqual(end.tokens, { total: { haiku: { fresh: 5, cached: 0, written: 0, output: 7 } } })
+    }
+    for (const words of ['API Error: 400 The prompt is too long.', `The page says: ${BROKE[0]}`]) assert.equal((await c.ask(kind, { prompt: fails(words) })).error, words)
+    await c.shut()
+  })
+
+  test(`a ${kind} without a hub keeps Claude Code’s words for an answer that broke off`, UNIX, async t => {
+    const c = await computer(t, { ...await standInHub(t), signedIn: true, sandbox: plainly })
+    const words = `API Error: ${BROKE[0]}`
+    assert.equal((await c.ask(kind, { hub: undefined, prompt: `fail(${JSON.stringify(words)})` })).error, words)
+  })
+}

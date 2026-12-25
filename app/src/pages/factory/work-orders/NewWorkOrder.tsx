@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Criterion, WorkOrder } from '../../../../../shared/index.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Criterion, OrderSource, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { getState, useStore } from '../../../lib/store.ts'
@@ -24,16 +24,24 @@ import './work-orders.css'
 
 type Extra = Plan & { blueprint: string | null; criteria: Criterion[]; repository: string | null; target: WorkOrder['target'] }
 
-type Links = Omit<ComposeLinks, 'project' | 'requirements' | 'blueprint'>
+type Links = Omit<ComposeLinks, 'project' | 'requirements' | 'blueprint' | 'found'>
 
-export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, priority, labels, type }: ComposeLinks = {}): void {
+const TITLE = 120
+
+function worded(words: string): { title: string; text: string } {
+  if (words.length <= TITLE) return { title: words, text: '' }
+  const cut = words.slice(0, TITLE)
+  return { title: `${cut.slice(0, cut.lastIndexOf(' ') > 40 ? cut.lastIndexOf(' ') : TITLE).toWellFormed()}…`, text: words }
+}
+
+export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, priority, labels, type, found }: ComposeLinks = {}): void {
   if (!getState().projects.length) {
     toast('A work order belongs to a project. Create a project first.', { action: 'New project', onAction: () => actions.newProject?.() })
     return
   }
   const from = blueprint && getState().blueprints?.find(one => one.id === blueprint)
   const where = project ?? (from ? from.project : projectHere())
-  openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} links={{ phase, assignee, parent, priority, labels, type }} close={close} />)
+  openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} links={{ phase, assignee, parent, priority, labels, type }} found={found ?? null} close={close} />)
 }
 
 const NONE: never[] = []
@@ -45,14 +53,15 @@ function currentPhase(project: string | null): string | null {
 
 const given = (links: Links): Partial<Extra> => Object.fromEntries(Object.entries(links).filter(([, value]) => value !== undefined))
 
-function NewWorkOrder({ project, blueprint: linked, links, close }: { project: string | null; blueprint: string | null; links: Links; close: () => void }) {
+function NewWorkOrder({ project, blueprint: linked, links, found, close }: { project: string | null; blueprint: string | null; links: Links; found: { words: string; from: OrderSource } | null; close: () => void }) {
   const me = useStore(s => s.session.me)
-  const [carried] = useState(() => getState().blueprints?.find(one => one.id === linked)?.title ?? '')
+  const [carried] = useState(() => found ? worded(found.words) : { title: getState().blueprints?.find(one => one.id === linked)?.title ?? '', text: '' })
   const form = useNewRecord<Extra>({
-    kind: 'workOrder', project, carried, close,
+    kind: 'workOrder', project, carried: carried.title, carriedText: carried.text, close,
+    ...(found && { keptAt: `factory:order-from:${found.from.attempt}:${found.from.finding}` as const }),
     extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
     chosen: given(links),
-    send: (input, { blueprint, criteria, repository, target, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), criteria, repository, ...(target && { target }) }),
+    send: (input, { blueprint, criteria, repository, target, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), ...(found && { from: found.from }), criteria, repository, ...(target && { target }) }),
   })
   const { draft: { project: here, extra }, setExtra, preset } = form
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
