@@ -7,6 +7,7 @@ import { addressesIn, isUnder, withoutAddresses } from './addresses.ts'
 import type { Buttons, Decide, Decided, Question } from './buttons.ts'
 import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
+import { readingOf } from './controls.ts'
 import { markStart, marksIn, withoutMarks } from './marks.ts'
 import { answer, couldBeSeen, idOf, lockConversation, saidLater } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
@@ -353,8 +354,10 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       if (!mind || !isOn(accountId)) return null
       const { rows } = await tx.query<Waiting>("select id, account_id, channel, first_at, now, now_at from bot_turns where id = $1 and account_id = $2 and state = 'waiting' and held_by is null for update", [turnId, accountId])
       const turn = rows[0]
+      if (!turn) return null
+      const mayRead = await readingOf(tx, accountId)
       const now = clock.now()
-      if (!turn || now >= after(turn.first_at, DAY)) return null
+      if (now >= after(turn.first_at, DAY)) return null
       if ((await tx.query("select 1 from bot_turns where account_id = $1 and state = 'running'", [accountId])).rowCount) return null
       const answering = await messagesOf(tx, turnId)
       const [first] = answering
@@ -363,9 +366,8 @@ export function createTurns({ platform, records, work, documents, names, steps, 
         return null
       }
       const carried = await closeQuestion(tx, accountId, first.id)
-      await tx.query("update bot_turns set state = 'running', started_at = $2, carried = $3 where id = $1", [turnId, now, carried])
-      const { rows: people } = await tx.query<{ may_read: boolean }>('select may_read from bot_people where account_id = $1', [accountId])
-      const { prompt, ownOnly, behind } = await writePrompt(tx, { records, documents, work }, accountId, { at: now, mayRead: people[0]?.may_read ?? true, zone: turn.now?.zone ?? null, answering, carried, now: turn.now && turn.now_at ? { at: turn.now_at, needs: turn.now.needs } : null, questionPrefix: mind.questionPrefix })
+      await tx.query("update bot_turns set state = 'running', started_at = $2, carried = $3, has_read = has_read is true or $4 where id = $1", [turnId, now, carried, mayRead])
+      const { prompt, ownOnly, behind } = await writePrompt(tx, { records, documents, work }, accountId, { at: now, mayRead, zone: turn.now?.zone ?? null, answering, carried, now: turn.now && turn.now_at ? { at: turn.now_at, needs: turn.now.needs } : null, questionPrefix: mind.questionPrefix })
       const { rowCount: strangeBefore } = await tx.query(
         `select 1 from bot_turn_entries m join bot_turns t on t.id = m.turn_id
          where (m.turn_id = $1 and m.lost > 0) or (m.entry_id = any($2) and m.turn_id <> $1 and t.own_only is not true) limit 1`,

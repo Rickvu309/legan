@@ -6,7 +6,7 @@ import type { RunView } from '../runs/index.ts'
 import { requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { factIn, listed } from './feedback.ts'
-import { notFound } from './store.ts'
+import { idIn, notFound } from './store.ts'
 import { requireOn } from './switch.ts'
 import { triedOf } from './tries.ts'
 import { isLastFinished, stopPresses } from './unwanted.ts'
@@ -89,7 +89,7 @@ export function createPresses(factory: Factory): Lane {
     routes(app) {
       app.post('/factory/attempts/:id/checks', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idIn(c)
         const asked = pressBody.parse(await c.req.json())
         return c.json({ attempt: await store.once(accountId, `press:${id}:${asked.requestId}`, tx => start(tx, accountId, id, asked)) })
       })

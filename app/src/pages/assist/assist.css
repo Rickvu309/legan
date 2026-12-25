@@ -98,7 +98,7 @@ kbd { font-family: inherit; }
 .popover.as-attach { max-height: 340px; }
 .as-msg { animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-note { display: flex; flex-direction: column; gap: 16px; }
-.as-msg-acts { user-select: none; display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base); }
+.as-msg-acts { user-select: none; display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base) var(--ease-out); }
 .as-msg:hover .as-msg-acts, .as-msg-acts:focus-within, .as-msg-acts.is-latest { opacity: 1; }
 .as-msg-acts .icon-btn { color: var(--muted); }
 .as-msg-acts .icon-btn.done { color: var(--accent-text); }
@@ -106,11 +106,11 @@ kbd { font-family: inherit; }
 .as-tools .as-tool.more { padding-top: var(--space-1); }
 .as-tools .as-tool.more .btn { margin-inline-start: calc(var(--space-2) * -1 - 1px); }
 .as-shimmer.is-still { animation: none; background: none; color: var(--caption); }
-.as-shimmer { color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal var(--duration-drawer) linear, shimmer-sweep 2.4s steps(54) infinite; }
+.as-shimmer { color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal var(--duration-drawer) linear, shimmer-sweep var(--shimmer-duration) steps(54) infinite; }
 .as-fold { width: 100%; }
 .as-fold-head, .ses-doc.is-not-kept .ses-doc-title { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); color: var(--muted); }
-.as-fold-head { user-select: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r-sm); transition: background var(--duration-base), color var(--duration-base); }
-.as-fold-head:hover { background: var(--hover-control); color: var(--heading); }
+.as-fold-head { user-select: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r-sm); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.as-fold-head:hover { background: var(--hover-control); color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .as-fold-head:active { background: var(--press); }
 .as-fold-head .ico { width: 8px; transition: transform var(--duration-medium) var(--ease-out); }
 .as-fold-head .ico.open { transform: rotate(90deg); }
@@ -123,8 +123,8 @@ kbd { font-family: inherit; }
 .as-tool-state { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--error-text); }
 .as-tool.is-failed .as-tool-name { color: var(--error-text); }
 .as-cites { display: flex; flex-wrap: wrap; gap: 6px; }
-.as-cite { display: inline-flex; align-items: center; gap: 4px; padding: 1.5px 4.5px 1.5px 3px; border-radius: var(--r-sm); background: var(--pressed); box-shadow: inset 0 0 0 1px var(--hover-raised); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); transition: background var(--duration-base); }
-.as-cite:hover { background: var(--current); color: var(--heading); }
+.as-cite { display: inline-flex; align-items: center; gap: 4px; padding: 1.5px 4.5px 1.5px 3px; border-radius: var(--r-sm); background: var(--pressed); box-shadow: inset 0 0 0 1px var(--hover-raised); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.as-cite:hover { background: var(--current); color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .as-cite .ico { color: var(--muted); }
 .as-suggest { height: 30px; padding: 0 10px; border-radius: var(--r-pill); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow-control); font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--body); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-medium) var(--ease-out); }
 .as-suggest:hover { background: var(--hover-raised); color: var(--heading); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in), var(--duration-medium); }

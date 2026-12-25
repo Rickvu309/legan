@@ -1,6 +1,7 @@
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent } from 'react'
 import { createPortal, flushSync } from 'react-dom'
+import { fold } from '../../foundations/fold.ts'
 import { Icon } from '../../icons/Icon.tsx'
 import { isShortcutKey } from '../../hooks/useHotkey.ts'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
@@ -12,7 +13,7 @@ import { useDesignSystem } from '../../provider/DesignSystemProvider.tsx'
 import { loadStored, saveStored } from '../../hooks/stored.ts'
 import { isCut } from '../../hooks/useCut.ts'
 import { flyFrom, type FlyOrigin } from '../../hooks/useFlip.ts'
-import { describeMove, flattenTree, holdersOf, indexTree, plain, sectionKey, staysPut, stepMove, type TreeCount, type TreeItem, type TreeMove, type TreeNode, type TreeSection, type TreeStep } from './tree/model.ts'
+import { describeMove, flattenTree, holdersOf, indexTree, sectionKey, staysPut, stepMove, type TreeCount, type TreeItem, type TreeMove, type TreeNode, type TreeSection, type TreeStep } from './tree/model.ts'
 import { useTreeDrag, type TreeDragSource } from './tree/drag.ts'
 import { partsOf, useTreeWindow } from './tree/window.ts'
 import './Tree.css'
@@ -372,9 +373,9 @@ function StoredTree({ id, label, sections, selected = null, onOpen, onAdd, menu,
     const time = Date.now()
     const typing = time - typed.current.time <= TYPING ? typed.current.text : ''
     if (!typing && isShortcutKey(key)) return
-    const text = typing + plain(key)
+    const text = typing + fold(key)
     const from = text.length > 1 ? at : at + 1
-    const match = [...nodes.slice(from), ...nodes.slice(0, from)].find(node => plain(node.label).startsWith(text))
+    const match = [...nodes.slice(from), ...nodes.slice(0, from)].find(node => fold(node.label).startsWith(text))
     if (!match) return
     typed.current = { text, time }
     run(() => focusRow(match.rowKey))

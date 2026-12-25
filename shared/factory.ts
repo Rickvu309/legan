@@ -108,6 +108,8 @@ type Planning = {
 
 export type OrderSource = { attempt: string; finding: number }
 
+export type KnownCases = { cases: string[]; how: 'included' | 'read' }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -122,6 +124,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   acceptedAttempt: string | null
   latestDelivery: string | null
   from?: OrderSource | null
+  tests?: KnownCases
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -533,6 +536,8 @@ export type TestFile = { fileId: string; name: string; size: number }
 
 export type TestedText = { title: string; preconditions: string; steps: TestStep[]; criterion?: string | null; also?: string | null }
 
+export type AgentCheck = { run: string; command: string; expected: string; exitCode: number | null; log: string | null; durationMs: number | null }
+
 export type TestResult = {
   id: string
   project: string
@@ -546,6 +551,8 @@ export type TestResult = {
   workOrder?: string | null
   after?: string[]
   undoes?: string
+  agent?: AgentCheck
+  confirms?: string
   recordedAt: string
   at?: string
   by?: string
@@ -650,6 +657,7 @@ export type FactorySuggestion = {
   state: SuggestionState
   changes: SuggestedChange[]
   record: SuggestedRecord | null
+  tests?: KnownCases
   read?: FilesRead
   made: string | null
   at: string

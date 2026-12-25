@@ -32,6 +32,8 @@ export function withoutMarkerSoFar(text: string): string {
   return withoutMarker((line.trim() && QUESTION_PREFIX.startsWith(last)) || asksNothing(last, true) ? text.slice(0, from) : text)
 }
 
+const plain = (line: string): string => line.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim()
+
 export function aboveQuestion(text: string, question: string): string | null {
   const lines = text.split('\n')
   const asked = question.trim()
@@ -39,7 +41,10 @@ export function aboveQuestion(text: string, question: string): string | null {
     const bare = withoutMarker(line)
     return bare !== line && asked !== '' && bare.trim().startsWith(asked)
   })
-  return at < 0 ? null : withoutMarker(lines.toSpliced(at, 1).join('\n')).trim()
+  if (at < 0) return null
+  const last = lines.slice(0, at).findLastIndex(line => line.trim())
+  const again = plain(lines[last] ?? '') === plain(asked)
+  return withoutMarker(lines.filter((_, i) => i !== at && !(again && i === last)).join('\n')).trim()
 }
 
 export const lastPart = (text: string, max: number): string => (text.length > max ? `[…] ${text.slice(4 - max).replace(/^[\uDC00-\uDFFF]/, '')}` : text)

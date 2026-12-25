@@ -7,6 +7,7 @@ import {
 import { getRoute, navigate, useRoute } from '../../lib/router.ts'
 import { update, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { IssuePage } from '../issue/IssuePage.tsx'
@@ -130,8 +131,9 @@ export function Triage({ params }: { params: { id: string } }) {
   useHotkey('f', () => setPop('filter'))
   useHotkey('escape', () => { if (sel.size) setSel(new Set()); else if (picked) pick(null) })
 
+  const wait = useWait(teamId, !!team)
   if (!team) {
-    return <Panel title="Triage"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
+    return wait ?? <Panel title="Triage"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
   }
 
   const fav = favorites.some(f => f.kind === 'team-triage' && f.id === teamId)

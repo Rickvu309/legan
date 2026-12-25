@@ -2,6 +2,7 @@ import { HttpError } from '../../platform/index.ts'
 import type { Block, Criterion, CriterionVerdict, GuidanceNote, MachineRepository, SpecRevisionContent, WorkAnswer, WorkFeedback } from '../../../../shared/index.ts'
 import { keepQuotesClosed, oneLine } from './customerWords.ts'
 import { NOT_CLEAR, type CheckResult } from './feedback.ts'
+import { firstPart } from './firstPart.ts'
 import type { AttemptInputs } from './workOrders.ts'
 
 const MAX_PROMPT_CHARS = 600_000
@@ -139,7 +140,7 @@ const REASON = 500
 
 function resultText({ command, reason, status, log }: CheckResult): string {
   const printed = log?.trim() ? `The end of its log:\n${log.split('\n').map(line => `| ${line}`).join('\n')}` : status === 'not_run' ? '' : 'It has no log to show.'
-  return [`Command: ${command}`, reason ? `Why: ${oneLine(reason).slice(0, REASON)}` : '', printed].filter(Boolean).join('\n')
+  return [`Command: ${command}`, reason ? `Why: ${firstPart(oneLine(reason), REASON)}` : '', printed].filter(Boolean).join('\n')
 }
 
 const resultSection = (attempt: number) => (result: CheckResult): string =>

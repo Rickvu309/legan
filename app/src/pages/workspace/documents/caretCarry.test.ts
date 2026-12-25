@@ -51,6 +51,41 @@ test('a press between two separate changes keeps its place by the words around i
   assert.equal(press(before, after, 'The kiosk by the river |opens at seven on Mondays.'), 'b1: Our kiosk by the river |opens at seven on Fridays.')
 })
 
+test('words removed before the cursor and words added after it, in one update, leave it behind the same word', () => {
+  const carry = (marked: string, text: string) => press(fields(marked.replaceAll('|', '')), fields(text), marked)
+  assert.equal(carry('We should probably order cups| today.', 'We should order cups and plates today.'), 'b1: We should order cups| and plates today.')
+  assert.equal(carry('Please order cups |today', 'order cups and plates today'), 'b1: order cups |and plates today')
+  assert.equal(carry('Really good tea|', 'good tea leaves'), 'b1: good tea| leaves')
+  assert.equal(carry('Please feed the cats| today', 'feed the cats and rats today'), 'b1: feed the cats| and rats today')
+  assert.equal(carry('Vui lòng đặt cốc| hôm nay', 'đặt cốc và đĩa hôm nay'), 'b1: đặt cốc| và đĩa hôm nay')
+  assert.equal(press(fields('Old plan', 'Order cups now'), fields('Plan', 'Order cups and plates now'), 'Order cups| now', 'b2'), 'b2: Order cups| and plates now')
+})
+
+test('a selection keeps its words and never takes in words that were added around it', () => {
+  const kept = (marked: string, text: string) => {
+    const [head = '', picked = '', tail = ''] = marked.split('|')
+    const [before, after] = [fields(head + picked + tail), fields(text)]
+    const start = carried(before, after, { field: 'b1', offset: head.length }, true)
+    const end = carried(before, after, { field: 'b1', offset: head.length + picked.length })
+    return start && end && text.slice(start.offset, end.offset)
+  }
+  assert.equal(kept('Please order |cups| today', 'order two cups today'), 'cups')
+  assert.equal(kept('Please order |cups| today', 'order cups and plates today'), 'cups')
+  assert.equal(kept('Please |order cups| today', 'Kindly order cups and plates today'), 'order cups')
+})
+
+test('a removed line gives no place in the lines left, unless its text went with it', () => {
+  const before = fields('Tea', 'Sugar', 'Milk')
+  const [tea, , milk] = before as [Field, Field, Field]
+  for (const marked of ['|Sugar', 'Su|gar', 'Sugar|']) {
+    assert.equal(press(before, [tea, milk], marked, 'b2'), null, marked)
+    assert.equal(press(before, [tea, { id: 'b3', text: 'Milk and cups' }], marked, 'b2'), null, marked)
+    assert.equal(press(before, [{ id: 'b1', text: 'Green tea' }, milk], marked, 'b2'), null, marked)
+  }
+  assert.equal(press(before, [{ id: 'b1', text: 'TeaSugar' }, milk], 'Su|gar', 'b2'), 'b1: TeaSu|gar')
+  assert.equal(press(before, [tea, { id: 'new', text: 'Brown sugar' }, milk], 'Sugar|', 'b2'), 'new: Brown sugar|')
+})
+
 test('no place is given when it is not certain', () => {
   assert.equal(press(fields('tea tea'), fields('tea tea tea'), 'tea |tea'), null)
   assert.equal(press(fields('one two three four'), fields('two one four three'), 'one two| three four'), null)

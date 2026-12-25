@@ -267,6 +267,19 @@ rule('css/scale-token', 'error', 'A corner, font size or font weight that has a 
   }
 })
 
+const SHADOW_WORDS = new Set(['inset', 'none', 'transparent', 'inherit', 'initial', 'unset', 'revert', 'important', 'drop-shadow', 'var', 'calc', 'color-mix', 'in', 'srgb', 'oklab'])
+const shadowOf = ({ prop, value }) => /^(?:box|text)-shadow$/.test(prop) ? value : prop === 'filter' ? (value.match(/drop-shadow\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g) ?? []).join(' ') : ''
+const LENGTH = String.raw`(?:-?[\d.]+[a-z]*|calc\([^()]*\))`
+const SHADOW_BLUR = new RegExp(String.raw`(?<![\w.%-])${LENGTH}\s+${LENGTH}\s+(${LENGTH})(?![\w.%-])`, 'gi')
+rule('css/shadow-token', 'error', 'A soft shadow is a --shadow-* token, and the color of a hard ring comes from a token or a color-mix of one, so both themes and the Factory look can change it in one place.', report => {
+  for (const f of all.filter(f => f.endsWith('.css') && !under(f, join(DS, 'tokens')))) for (const r of cssRules(read(f))) for (const d of declarations(r.body)) {
+    const shadow = shadowOf(d), at = `${r.selector.replace(/\s+/g, ' ')} { ${d.prop}: ${d.value} }`
+    const raw = [...shadow.matchAll(/#[\da-f]+|(?<![\w.-])[a-z][\w-]*/gi)].map(m => m[0]).filter(word => !SHADOW_WORDS.has(word.toLowerCase()))
+    for (const word of raw) report(f, r.line, `${at} writes a shadow color by hand; take ${word} from a color token or a --shadow-* token`)
+    if (!raw.length) for (const [, blur] of shadow.matchAll(SHADOW_BLUR)) if (parseFloat(blur) !== 0) report(f, r.line, `${at} writes a soft shadow by hand; a blur of ${blur} takes the whole shadow from a --shadow-* token`)
+  }
+})
+
 rule('css/no-raw-hover-color', 'error', 'Hover and press colors come from tokens (--hover-row, --hover-control, --hover-raised, --press) so they read darker than any surface; an opaque control on a tinted row uses color-mix with a surface token.', report => {
   for (const f of [...dsCss, ...productCss]) for (const r of cssRules(read(f))) {
     if (!/:hover|:active/.test(r.selector) || r.at.some(a => a.startsWith('@keyframes'))) continue
