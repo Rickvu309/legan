@@ -6,7 +6,7 @@
 :is(.tag:not(.tone-success), .fac-toned) > .fac-mark svg [stroke]:not([stroke=none]) { stroke: currentColor; }
 :is(.tag, .fac-toned) > .fac-mark .wsess-dot:not(.is-waiting) { background: currentColor; }
 :is(.tag, .fac-toned) > .fac-mark .wsess-spinner { color: inherit; }
-:is(.tag, .fac-toned) > .fac-mark .wsess-dot.is-waiting { box-shadow: inset 0 0 0 1.5px currentColor; }
+:is(.tag, .fac-toned) > .fac-mark .wsess-dot.is-waiting { --wsess-wait-edge: currentColor; }
 .fac-good { color: var(--review); }
 .fac-edited { color: var(--pending); }
 
