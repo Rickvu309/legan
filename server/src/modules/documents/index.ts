@@ -113,7 +113,7 @@ export const documents: Module<DocumentsHandle> = {
       date: ((await dayOf?.(accountId)) ?? '').split('-').toReversed().join('/'),
     })
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
-    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside)
+    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db)

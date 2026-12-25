@@ -121,7 +121,7 @@ export type Versions = {
   decide(tx: Tx, accountId: AccountId, documentId: string, n: number, proposals: ProposedIssue[]): Promise<void>
   list(q: Queryable, accountId: AccountId, documentId: string): Promise<VersionSummary[]>
   one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
-  origin(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<{ run: string | null; outside: boolean | null } | null>
+  origin(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<{ run: string | null; outside: boolean | null; rev: number | null } | null>
   unjudged(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<string[]>
 }
 
@@ -223,11 +223,12 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
       return row ? { ...summary(row), ...row.content } : null
     },
     async origin(q, accountId, documentId, n) {
-      const { rows } = await q.query<{ run: string | null; outside: boolean | null } & Row>(
-        'select run_id as run, outside from documents_versions where account_id = $1 and document_id = $2 and n = $3',
+      const { rows } = await q.query<{ run: string | null; outside: boolean | null; rev: string | null } & Row>(
+        'select run_id as run, outside, doc_rev as rev from documents_versions where account_id = $1 and document_id = $2 and n = $3',
         [accountId, documentId, n],
       )
-      return rows[0] ?? null
+      const row = rows[0]
+      return row ? { run: row.run, outside: row.outside, rev: row.rev === null ? null : Number(row.rev) } : null
     },
     async unjudged(q, accountId, documentIds) {
       const { rows } = await q.query<{ id: string }>('select distinct document_id as id from documents_versions where account_id = $1 and document_id = any($2) and outside is null', [accountId, documentIds])
