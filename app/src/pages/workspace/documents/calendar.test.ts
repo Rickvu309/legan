@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calendarDays, dayGroup, whenText } from './calendar.ts'
+import { calendarDays, dayGroup, dayText, whenText } from './calendar.ts'
 
 const local = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime()
 
@@ -31,4 +31,12 @@ test('a deck version reads today or yesterday with its time, and older ones by d
   assert.equal(whenText(local(2026, 12, 17, 8, 5), now), 'Today, 8:05 AM')
   assert.equal(whenText(local(2026, 12, 16, 21, 40), now), 'Yesterday, 9:40 PM')
   assert.equal(whenText(local(2026, 12, 2, 10), now), 'Dec 2')
+  assert.equal(whenText(local(2025, 12, 2, 10), now), 'Dec 2, 2025')
+})
+
+test('a day of another year says its year', () => {
+  const now = local(2027, 1, 2, 9)
+  assert.equal(dayText(local(2027, 1, 1), now), 'Jan 1')
+  assert.equal(dayText(local(2026, 12, 31, 23, 59), now), 'Dec 31, 2026')
+  assert.equal(dayText(new Date(local(2023, 3, 3)), now), 'Mar 3, 2023')
 })

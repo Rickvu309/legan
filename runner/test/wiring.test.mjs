@@ -71,8 +71,8 @@ async function twoComputers(t, own) {
 }
 
 test('a delivery needs no agent here, shows its steps, and ends with the pull request', UNIX, async t => {
-  const hub = fakeGitHub(t)
   const ctx = await setup(t, { network })
+  const hub = fakeGitHub(t)
   ctx.home.writeRepos([hub.repo])
   ctx.start({ commands: { claude: join(ctx.dir, 'none'), codex: join(ctx.dir, 'none'), gh: hub.gh } })
   const send = async work => {
@@ -166,8 +166,8 @@ test('a stop here, and a revoked account computer, each end the agent over there
 })
 
 test('an update waits for a delivery and goes ahead right after it', UNIX, async t => {
-  const hub = fakeGitHub(t)
   const ctx = await setup(t, { network })
+  const hub = fakeGitHub(t)
   ctx.home.writeRepos([hub.repo])
   const go = join(ctx.dir, 'go')
   const gh = fakeAgent(ctx.dir, 'slow-gh', `const fs = require('node:fs')

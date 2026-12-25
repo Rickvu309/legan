@@ -2,7 +2,7 @@ import { canAgentRead } from '../../lib/issueFields.ts'
 import { canAssign, documentRole } from '../workspace/documents/documentState.ts'
 import type { Issue } from '../../../../shared/index.ts'
 
-export { agentDocument, canAssign } from '../workspace/documents/documentState.ts'
+export { agentDocument, canAssign, linkedDocument } from '../workspace/documents/documentState.ts'
 
 type AssignState = Parameters<typeof canAssign>[0]
 

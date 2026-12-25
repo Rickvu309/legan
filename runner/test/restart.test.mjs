@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
@@ -17,8 +17,8 @@ const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }
 const BAD_AGENT = { toString: 1, valueOf: 1 }
 
-function begin(t, ctx, command = 'service', env = {}) {
-  const child = spawn(process.execPath, [CLI, command], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+function begin(t, ctx, command = 'service', env = {}, cli = CLI) {
+  const child = spawn(process.execPath, [cli, command], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', text => { output += text })
   t.after(() => child.kill('SIGKILL'))
@@ -227,6 +227,41 @@ test('the background way on starts the runner again after an error', POSIX, asyn
   await polling(ctx)
   run.child.kill('SIGTERM')
   assert.equal(await run.exited, 0)
+})
+
+test('a runner that dies in the middle of a switch, with no link left, starts again on the version that ran last', async t => {
+  const ctx = await setup(t)
+  const root = join(ctx.home.home, 'runner')
+  const link = join(root, 'current')
+  const unlink = process.platform === 'win32' ? rmdirSync : unlinkSync
+  const pid = () => Number(readFileSync(join(ctx.home.home, 'runner.lock'), 'utf8'))
+  const current = () => realpathSync(link).split(/[\\/]/).at(-1)
+  const dies = async () => {
+    const was = pid()
+    process.kill(was, 'SIGKILL')
+    await eventually(() => !alive(was), 'the runner to die')
+  }
+  const { version } = buildInstall(join(ctx.dir, 'dist'))
+  for (const name of ['0.0.1', '0.0.2']) cpSync(join(ctx.dir, 'dist/runner', version), join(root, name), { recursive: true })
+  mkdirSync(join(root, '0.0.3'))
+  symlinkSync(join(root, '0.0.1'), link, 'junction')
+  const run = begin(t, ctx, 'background', {}, join(link, 'cli.mjs'))
+  try {
+    await polling(ctx)
+    unlink(link)
+    symlinkSync(join(root, '0.0.2'), link, 'junction')
+    await dies()
+    await polling(ctx)
+    symlinkSync(join(root, '0.0.3'), join(root, `current.${pid()}.tmp`), 'junction')
+    unlink(link)
+    await dies()
+    await polling(ctx)
+    assert.equal(current(), '0.0.2')
+    assert.equal(logOf(ctx).match(/The link to the version in use was missing/g).length, 1)
+  } finally {
+    run.child.kill('SIGKILL')
+    if (alive(pid())) await dies()
+  }
 })
 
 test('the pause grows to five minutes, starts over after the runner worked well, and never vanishes when it can’t be counted', async t => {

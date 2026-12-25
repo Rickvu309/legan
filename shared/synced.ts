@@ -7,7 +7,7 @@ import type { Hub } from './hub.ts'
 import type { AccessRequest, Favorite, Initiative, Invite, Label, LabelGroup, LabelMeta, OrgPerson, OrgView, Person, Project, Sidebar, Team, Workspace } from './org.ts'
 import type { AiSource } from './router.ts'
 import type { AuditEntry, Connection, DeviceSession, ImportJob, Invoice, Settings } from './settings.ts'
-import type { ActivityItem, InboxItem, InboxView, Issue, IssueFilePreview, IssuesList, IssueTemplate, ListView, ProjectsView, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, ViewsView, WorkView } from './work.ts'
+import type { ActivityItem, InboxItem, InboxView, Issue, IssuesList, IssueTemplate, ListView, ProjectsView, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, ViewsView, WorkView } from './work.ts'
 
 export type SyncedRecords = {
   people: Person
@@ -92,7 +92,6 @@ export type SyncedValues = {
 export type SyncedMaps = {
   activity: ActivityItem[]
   homeDocumentViews: HomeDocumentView
-  issueFiles: IssueFilePreview
   orgPeople: OrgPerson
   accessRequests: AccessRequest
   automationRuns: AutomationRun[]

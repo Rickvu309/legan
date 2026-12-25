@@ -23,7 +23,7 @@ import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { UPDATE_EXIT, createUpdater, installed } from './update.mjs'
+import { UPDATE_EXIT, createUpdater, installed, linkKeeper } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
@@ -269,7 +269,9 @@ async function background(home) {
   }
   process.once('SIGTERM', quit)
   process.once('SIGINT', quit)
+  const keepLink = linkKeeper(home, log)
   for (;;) {
+    keepLink()
     child = spawn(process.execPath, [process.argv[1], 'service'], { stdio: 'ignore', env: process.env, windowsHide: true })
     const [code, signal] = await once(child, 'exit').catch(error => [error.code])
     child = null

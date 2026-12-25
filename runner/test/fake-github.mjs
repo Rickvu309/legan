@@ -51,7 +51,7 @@ else if (verb === 'create') {
 
 export function fakeGitHub(t) {
   const dir = mkdtempSync(join(tmpdir(), "legan deliver's test "))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }))
   const bare = join(dir, 'remote.git')
   const path = join(dir, 'checkout')
   const statePath = join(dir, 'github.json')

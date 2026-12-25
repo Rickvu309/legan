@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { buildPage } from './pages.mjs'
 import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
+import { readTimes } from './times.mjs'
 
 const pages = [
   { file: 'index.html', path: '/', unless: 'home', html: () => 'the present page' },
@@ -36,6 +38,26 @@ test('a part of a page waits for its own line, and nothing of it is left before'
   assert.equal(html({ hub: true }), '<p>One.<span> Two.</span></p><section id="b"><p>Three.</p></section><p>Four.</p>')
   assert.throws(() => html({}), /does not say whether "hub" is published/)
   assert.throws(() => pagesFor([{ file: 'a.html', html: () => '<div data-when="hub">Two.</div>' }], { hub: false }), /Only a section, a paragraph or a span can wait/)
+})
+
+const times = Object.fromEntries(Object.entries(await readTimes()).map(([key, time]) => [`time:${key}`, time]))
+const dayExists = text => {
+  const day = new Date(`${text} UTC`)
+  return !Number.isNaN(day.getTime()) && day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) === text
+}
+
+for (const file of ['privacy.html', 'terms.html']) test(`${file} as it is published shows the date of its text once, and that day exists`, () => {
+  const values = { home: '/', login: '/login', nav: '', legal: '', ...times }
+  const [{ html }] = pagesFor([{ file, html: () => buildPage(file, { css: '', font: { url: '' }, values }) }], { ...PUBLISHED, legal: true }, { draft: true })
+  const shown = html.split('<!--').map((part, i) => i ? part.split('-->').slice(1).join('-->') : part).join('')
+  const dates = [...shown.matchAll(/<p>Date of this text: ([^<]*)\.<\/p>/g)].map(([, date]) => date)
+  assert.equal(dates.length, 1, `${file} shows ${dates.length} lines "Date of this text: <day> <month> <year>."`)
+  assert.ok(dayExists(dates[0]), `${file} is dated ${JSON.stringify(dates[0])}, which is no day of the calendar written like 5 May 2026`)
+})
+
+test('a day counts as a date only when the calendar has it and it is written in full', () => {
+  for (const day of ['25 December 2026', '1 May 2026', '29 February 2028']) assert.ok(dayExists(day), day)
+  for (const day of ['31 April 2026', '29 February 2026', '32 May 2026', '25 Decembre 2026', '25 December', '2026-12-25', '[OWNER: date]', '']) assert.ok(!dayExists(day), day)
 })
 
 test('Privacy and Terms can open before the hub, and then say nothing about it', () => {
