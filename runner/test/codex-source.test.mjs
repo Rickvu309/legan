@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { readAccount } from '../accounts.mjs'
 import { buildArgs, buildEnv, codexArgs, probeAgents } from '../agents.mjs'
+import { closeCodex, openCodex } from '../codex-app.mjs'
 import { installOf } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { managedCodex, openSource } from '../source.mjs'
@@ -214,4 +215,26 @@ test('Codex with only a provider of its own is ready for documents, and is told 
   writeFileSync(join(dir, 'codex.account.json'), JSON.stringify({ account: { type: 'chatgpt', email: 'person@example.com', planType: 'plus' }, requiresOpenaiAuth: true }))
   const changed = await end({ folder: 'changed', signIn })
   assert.deepEqual([changed.type, changed.reason], ['failed', 'account_changed'])
+})
+
+test('a build is refused while nobody could ask Codex whether it has a provider of its own, and that looks again', UNIX, async t => {
+  withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
+  const { commands, home, dir, backend, config, start } = await setup(t, { sandbox: plainly })
+  writeFileSync(join(dir, 'codex.account.json'), JSON.stringify({ account: null, requiresOpenaiAuth: false }))
+  const code = repository(dir)
+  assert.equal(await repo(home, ['add', code.folder], () => {}), 0)
+  start()
+  await closeCodex(commands.codex, 1000)
+  await eventually(() => backend.machines.get(config.machineId).agents?.some(({ id, problem }) => id === 'codex' && !problem), 'the first look at the agents')
+  openCodex(commands.codex)
+  const build = async attempt => {
+    const run = backend.queueRun({ agent: 'codex', prompt: 'Fix it.', folder: `build-${attempt}`, work: { action: 'build', order: `wo${attempt}`, key: 'WO-1', attempt, title: 'Fix the sum', repository: code.key, from: null, account: 'acc_1', proxy: null } })
+    await backend.settled(run.id)
+    return backend.events(run.id).at(-1)
+  }
+  const refused = await build(1)
+  assert.deepEqual([refused.type, refused.reason], ['failed', undefined])
+  assert.match(refused.error, /couldn’t ask Codex/)
+  let attempt = 1
+  await eventually(async () => /documents only/.test((await build(++attempt)).error), 'the next look')
 })

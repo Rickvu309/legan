@@ -16,6 +16,7 @@ const turnFailed = message => ({ type: 'turn.failed', error: { message } })
 async function starting(t, options) {
   const ctx = await setup(t, options)
   const started = ctx.start()
+  await ctx.backend.until(() => ctx.backend.machines.get(ctx.config.machineId).accounts, 30000, 'the first check')
   const last = async (agent, lines, more) => {
     const run = ctx.backend.queueRun({ agent, prompt: saying(lines, more) })
     await ctx.backend.settled(run.id)
@@ -68,6 +69,7 @@ const askedOf = dir => existsSync(join(dir, 'codex.limits.json.asked')) ? readFi
 
 test('a Codex run that fails asks once what is left of the plan, and is at the limit only when Codex says so', async t => {
   const { dir, last } = await starting(t)
+  const first = askedOf(dir)
   const answers = value => writeFileSync(join(dir, 'codex.limits.json'), JSON.stringify(value))
   const [soon, later] = [inHours(2), inHours(90)]
   const own = { type: 'failed', error: 'Codex’s own words.' }
@@ -76,9 +78,9 @@ test('a Codex run that fails asks once what is left of the plan, and is at the l
 
   answers(codexSays({ primary: full(300, soon), secondary: some(10080, later), rateLimitReachedType: 'rate_limit_reached' }))
   assert.deepEqual(await failing(), atLimit({ window: 'five_hour', resetsAt: iso(soon) }))
-  assert.equal(askedOf(dir), 1)
+  assert.equal(askedOf(dir) - first, 1)
   await last('codex', [said, completed])
-  assert.equal(askedOf(dir), 1, 'a run that finishes asks nothing')
+  assert.equal(askedOf(dir) - first, 1, 'a run that finishes asks nothing')
   answers(codexSays({ primary: full(300, soon), secondary: full(10080, later) }, false))
   assert.deepEqual(await failing(), atLimit({ window: 'seven_day', resetsAt: iso(later) }), 'of two full windows, the one that resets last')
   answers(codexSays({ primary: full(43200, later) }, false))
@@ -97,9 +99,10 @@ test('a Codex run that fails asks once what is left of the plan, and is at the l
 
 test('a run stopped while Codex is asked about the plan is stopped, not failed', async t => {
   const { dir, backend } = await starting(t)
+  const first = askedOf(dir)
   writeFileSync(join(dir, 'codex.limits.json'), '"slow"')
   const run = backend.queueRun({ agent: 'codex', prompt: saying([turnFailed('It broke.')], { code: 1 }) })
-  await eventually(() => askedOf(dir) === 1, 'the question to Codex')
+  await eventually(() => askedOf(dir) > first, 'the question to Codex')
   backend.askStop(run.id)
   await backend.settled(run.id)
   assert.equal(run.status, 'stopped')
