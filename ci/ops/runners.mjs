@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
+import { cleanEnv } from '../acceptance/clean-env.mjs'
 import { processesUnder, SERVICE_FILES, throwawayHomes as homesUnder } from '../verify/core/homes.mjs'
 import { bytes, sizeOf } from './data/files.mjs'
 import { MINUTE } from './data/railway.mjs'
@@ -95,9 +96,8 @@ async function ask(io, question) {
 }
 
 function uninstall(home, env) {
-  const childEnv = { ...env, HOME: home }
+  const childEnv = { ...cleanEnv(env), HOME: home }
   delete childEnv.XDG_CONFIG_HOME
-  delete childEnv.LEGAN_HOME
   return new Promise(resolve => {
     const child = spawn(join(home, '.legan/bin/legan'), ['uninstall'], { env: childEnv, cwd: home, stdio: ['ignore', 'pipe', 'pipe'] })
     let output = ''

@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createApi, followRun, newRequestId } from '../app/src/lib/remote/index.ts'
+import { cleanEnv } from './acceptance/clean-env.mjs'
 import { agentCalls, agentCommand, freePort, mailbox, SECRETS, serverProcess, startPostgres, startTelegram } from './acceptance/local.mjs'
 import { createRecord } from './acceptance/record.mjs'
 import { docxFrom, FACTS, NOTES_MD, SALES_CSV, TARGETS } from './acceptance/samples.mjs'
@@ -99,7 +100,6 @@ async function until(check, label, ms = 30_000, every = 250) {
 }
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const TERMINAL = ['done', 'failed', 'stopped', 'waiting_input', 'lost']
-export const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_)/.test(k)))
 
 export function refuseOnlineComputers(computers) {
   const online = computers.filter(computer => computer.status === 'online').length

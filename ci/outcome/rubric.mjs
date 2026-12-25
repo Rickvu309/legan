@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, cp, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanEnv } from '../acceptance/clean-env.mjs'
 import { MARGIN } from './ledger.mjs'
 
 export const CRITERIA = [
@@ -27,7 +28,6 @@ const SOURCES = join(import.meta.dirname, 'sources')
 const withoutUrls = text => String(text).replace(/https?:\/\/\S+/g, '[url]')
 
 const claude = () => [process.env.OUTCOME_JUDGE_CLAUDE, join(homedir(), '.local/bin/claude')].find(p => p && existsSync(p)) ?? 'claude'
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_)/.test(k)))
 
 export function judgePrompt({ kind, lang, task, text, pageNames, sourceNames = [] }) {
   const step = task?.steps?.find(s => s.kind === kind)

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
+import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, makeBench, pullRequests } from '../factory/bench.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
@@ -103,8 +104,6 @@ function postEmail(serverUrl, raw, { from, to }) {
 }
 
 const alive = child => child.exitCode === null && child.signalCode === null
-
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_|ACCEPTANCE_)/.test(key)))
 
 async function main() {
   const stops = []
