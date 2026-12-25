@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { COPIES, LIST, problemsIn, readList } from '../products.mjs'
+import { COPIES, LIST, addressesOf, problemsIn, readList } from '../products.mjs'
 
 export const summary = `${LIST} is whole, its copies match it, no code writes a product address by hand and no page leads to one that is not open`
 export const fix = `change ${LIST}, never a copy, then run node ci/products.mjs and commit what it wrote. Code reads an address from the list, and a page links with linkOf, which gives nothing until the address is open.`
@@ -26,8 +26,8 @@ export function check({ root }) {
   if (problems.length) return problems.map(problem => `${LIST}: ${problem}`)
   const read = file => (existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null)
   const found = Object.entries(COPIES).filter(([file, render]) => read(file) !== render(list)).map(([file]) => `${file} is not what ${LIST} says.`)
-  const every = list.products.flatMap(product => [product.address, ...product.oldAddresses]).map(hostOf)
-  const closed = list.products.filter(product => !product.open).map(product => hostOf(product.address))
+  const every = list.products.flatMap(addressesOf).map(hostOf)
+  const closed = list.products.flatMap(product => [...(product.open ? [] : [product.address]), ...(product.nextAddress ? [product.nextAddress] : [])]).map(hostOf)
   const search = (folders, hosts, says) => {
     for (const file of filesIn(root, folders)) {
       const text = read(file)

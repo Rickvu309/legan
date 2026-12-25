@@ -245,7 +245,7 @@ function onlineNote(repo, command) {
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
-async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, runAgent, agentEnded, limited, emit, limitMs }) {
+async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, runAgent, agentEnded, limited, emit, limitMs, log }) {
   const { name, parser } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [] })
   const limit = AbortSignal.timeout(limitMs)
@@ -264,6 +264,7 @@ async function talk({ agent, model, prompt, place, base, reads, names, packages,
     if (limit.aborted) throw tooLong()
     throw error
   }
+  stillRuns(ended.left, place, { log })
   signal.throwIfAborted()
   const { outcome } = ending
   const cost = outcome?.costUsd === undefined ? {} : { costUsd: outcome.costUsd }
@@ -312,10 +313,23 @@ const sandboxOf = ({ code, temp, ownHome, reads }, { home, repo }, online) => ({
 
 const shownEnd = text => text.length <= MAX_SHOWN ? text : `…${text.slice(-MAX_SHOWN).replace(/^[^\n]*\n/, '\n').replace(/^[\uDC00-\uDFFF]/, '')}`
 
+function stillRuns(left, place, { log }) {
+  if (!left) return
+  place.gone = STILL_RUNS
+  log(`${left} of the processes that this build started could not be ended.`)
+}
+
+async function commandRun(command, log, place, online, context, timeout = context.checkMs) {
+  const { signal, contained, secrets = [], onKept, runCommand = runCheck } = context
+  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, clean: cleaner(place, secrets), onKept })
+  stillRuns(left, place, context)
+  return ended
+}
+
 async function install(commit, place, kept, context) {
-  const { repo, signal, checkMs, contained, secrets = [] } = context
+  const { repo, signal, checkMs, secrets = [] } = context
   const log = join(place.dir, 'out/install.log')
-  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => runCheck(contained(repo.install, sandboxOf(place, context, true)), { log, timeout: checkMs, signal, clean: cleaner(place, secrets), say: context.log }), passed)
+  const { status, exitCode, unsaved } = await step(context, 'install', 'Installing the packages', () => commandRun(repo.install, log, place, true, context), passed)
   signal.throwIfAborted()
   if (status !== 'passed') {
     const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
@@ -366,7 +380,7 @@ export async function build(job, context) {
 
     onAgent()
     place.used = true
-    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs })
+    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs, log })
     const cost = costOf(outcome)
     const question = questionOf(outcome.text)
     if (question) return { type: 'question', text: question, ...cost }
@@ -392,6 +406,7 @@ export async function checkAgain(built, context) {
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
     const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: toolFolders(repo.tools) }))
+    stillRuns(context.left, place, context)
     return await checked(built, place, kept && keptFor(kept, dir) ? kept : null, context)
   } finally {
     await release(true)
@@ -403,31 +418,45 @@ function whyNoChecks(blocked, restarts) {
   return restarts > MAX_RESTARTS ? `Legan stopped or the computer restarted ${restarts} times before the checks were done, so Legan did not start them again.` : null
 }
 
+const STILL_RUNS = 'Something this build started is still running on this computer and could not be ended, so no check runs beside it. Restart the computer, then build again.'
 const TOO_LONG = 'The checks took too long to run once more.'
 const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. Legan installs them only when a build starts from the default branch.'
 
 const THE_BUILD = { log: 'check', labelOf: name => `Running ${name}`, okOf: passed }
 
+const notRun = ({ name, command }, reason) => ({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason })
+
 export async function runChecks(commit, place, packages, context, { log: prefix, labelOf, okOf, once = false, count = context.repo.checks.length } = THE_BUILD) {
-  const { repo, signal, secrets = [], checkMs, contained } = context
+  const { repo, signal, checkMs, sandboxProblem = async () => null } = context
   const asked = repo.checks.slice(0, count)
   if (!asked.length) return []
+  if (place.gone) return asked.map(check => notRun(check, place.gone))
   if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
   place.used = true
   if (packages) await place.givePackages(packages)
   await place.putBack(commit, { ignored: !packages })
   await place.showCommit(commit)
   const checks = []
-  let left = once ? checkMs : Infinity
+  let timeLeft = once ? checkMs : Infinity
   for (const [index, { name, command, online = false }] of asked.entries()) {
-    const timeout = Math.min(checkMs, left)
+    if (place.gone) {
+      checks.push(notRun({ name, command }, place.gone))
+      continue
+    }
+    const timeout = Math.min(checkMs, timeLeft)
     if (timeout <= 0) throw new Error(TOO_LONG)
     if (index) await place.putBack(commit, { ignored: false })
     const log = join(place.dir, `out/${prefix}-${index + 1}.log`)
-    const { needs, unsaved, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => runCheck(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, clean: cleaner(place, secrets), say: context.log }), okOf)
+    const { needs, unsaved, noSandbox, ...outcome } = await step(context, `${prefix}-${index + 1}`, labelOf(name), () => commandRun(command, log, place, online, context, timeout), okOf)
     signal.throwIfAborted()
+    const problem = noSandbox && await sandboxProblem()
+    if (problem) {
+      place.gone = `The safety sandbox stopped working on this computer while the checks ran. ${problem}`
+      checks.push(notRun({ name, command }, place.gone))
+      continue
+    }
     if (outcome.status === 'timed_out' && timeout < checkMs) throw new Error(TOO_LONG)
-    left -= outcome.durationMs ?? 0
+    timeLeft -= outcome.durationMs ?? 0
     if (needs && !online) outcome.reason = onlineNote(repo, command)
     if (repo.install && !packages && outcome.status === 'failed') outcome.reason = NO_PACKAGES
     if (unsaved) outcome.reason = [outcome.reason, `This check's log could not be saved on the computer (${unsaved}).`].filter(Boolean).join(' ')
@@ -457,7 +486,7 @@ async function addBefore(checks, base, place, packages, context) {
     if (!didNotPass(check)) continue
     const earlier = ran?.[index]
     if (earlier && earlier.status !== 'not_run') check.before = earlier.status === 'passed' ? 'passed' : 'failed'
-    else Object.assign(check, { before: 'not_run', beforeNote: note ?? 'The check could not start.' })
+    else Object.assign(check, { before: 'not_run', beforeNote: note ?? earlier?.reason ?? 'The check could not start.' })
   }
 }
 
@@ -478,6 +507,7 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
     return { ran: await runChecks(commit, place, packages, context, { log: 'without', labelOf: name => `Running ${name} without the change`, once: true }) }
   })
   if (!ran) return { result: 'not_run', log: null, note }
+  if (place.gone) return { result: 'not_run', log: null, note: place.gone }
   const log = joined(ran, place)
   if (ran.some(({ status }) => status === 'failed')) return { result: 'fail', log }
   if (ran.every(({ status }) => status === 'passed')) return { result: 'pass', log }
@@ -499,7 +529,7 @@ async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, pla
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped
-    ? repo.checks.map(({ name, command }) => ({ name, command, status: 'not_run', exitCode: null, durationMs: null, log: null, reason: skipped }))
+    ? repo.checks.map(({ name, command }) => notRun({ name, command }, skipped))
     : await runChecks(saved.head, place, packages, context)
   const { files, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
   for (const check of checks) {

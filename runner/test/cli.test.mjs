@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { alive, legan } from '../home.mjs'
+import { legan } from '../home.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { eventually, setup, WIDE } from './harness.mjs'
+import { alive, eventually, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
@@ -219,6 +219,30 @@ test('forget asks the server to drop this computer', async t => {
   assert.equal(ctx.backend.machines.get(ctx.config.machineId).forgotten, true)
 })
 
+test('a runner that starts again ends the agent of a run that has no keeper any more', { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }, async t => {
+  const ctx = await setup(t)
+  const { backend, dir, home } = ctx
+  const first = cli(envOf(ctx), ['start'])
+  t.after(() => first.child.kill('SIGKILL'))
+  const run = backend.queueRun({ prompt: '[leaves] [wait]', folder: 'restart-2' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'started')
+  await eventually(() => home.readState().runs[run.id]?.kept, 'the agent in the state file')
+  const pids = [calls(dir)[0].pid, pidIn(join(home.tasks, 'restart-2', 'left.pid'))]
+  t.after(() => { for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL') })
+  const keeper = home.readState().runs[run.id].kept.pid
+  process.kill(keeper, 'SIGSTOP')
+  first.child.kill('SIGKILL')
+  await first.exited
+  process.kill(keeper, 'SIGKILL')
+  await eventually(() => !alive(keeper), 'the keeper to end')
+  assert.deepEqual(pids.map(alive), [true, true])
+  const restarted = cli(envOf(ctx), ['start'])
+  t.after(() => restarted.child.kill('SIGKILL'))
+  await backend.settled(run.id)
+  assert.equal(backend.events(run.id).at(-1).reason, 'runner_restarted')
+  assert.deepEqual(pids.map(alive), [false, false])
+})
+
 test('a runner killed during a run reports it as runner_restarted on the next start, and never runs it again', async t => {
   const ctx = await setup(t)
   const { backend, dir, home } = ctx
@@ -227,14 +251,13 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   const run = backend.queueRun({ prompt: '[wait]', folder: 'restart-1' })
   await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'started')
   const { pid } = calls(dir)[0]
-  await eventually(() => home.readState().runs[run.id]?.pid === pid, 'the agent pid in the state file')
+  await eventually(() => home.readState().runs[run.id]?.[process.platform === 'win32' ? 'pid' : 'kept'], 'the agent in the state file')
   const second = cli(envOf(ctx), ['start'])
   assert.equal(await second.exited, 1)
   assert.match(second.output(), /Another runner \(process \d+\) is already working/)
   first.child.kill('SIGKILL')
   await first.exited
-  if (process.platform === 'win32') await eventually(() => !alive(pid), 'Windows to end the agent with its runner')
-  else assert.ok(alive(pid), 'the agent outlived its runner')
+  await eventually(() => !alive(pid), 'the agent to end with its runner')
   const restarted = cli(envOf(ctx), ['start'])
   t.after(() => restarted.child.kill('SIGKILL'))
   await backend.settled(run.id).catch(({ message }) => {
@@ -245,7 +268,6 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   assert.equal(events.at(-1).type, 'failed')
   assert.equal(events.at(-1).reason, 'runner_restarted')
   assert.deepEqual(events.map(e => e.seq), events.map((_, i) => i + 1))
-  assert.equal(alive(pid), false, 'the orphaned agent was ended')
   assert.equal(calls(dir).length, 1, 'the run was not started again')
   await eventually(() => /runner_restarted/.test(restarted.output()), 'the line about the restart')
 })

@@ -41,6 +41,7 @@ const release = tag => ({
   [`/assets/search-${tag}3333333.js`]: 'export {}',
   [`/fonts/Inter-${tag}2222222.woff2`]: 'font',
   '/404.html': '<!doctype html><title>Page not found</title>',
+  '/_headers': `/*\n  x-release: ${tag}\n`,
   '/version.json': JSON.stringify({ commit: tag.repeat(40) }),
 })
 
@@ -59,6 +60,8 @@ test('a deploy keeps the hashed files the live release still uses', async t => {
     assert.ok(result.record[path], path)
   }
   assert.equal(result.files, 4)
+  assert.equal(readFileSync(join(next, '_headers'), 'utf8'), '/*\n  x-release: b\n')
+  assert.ok(!Object.keys(result.record).includes('/_headers'))
   const version = JSON.parse(readFileSync(join(next, 'version.json'), 'utf8'))
   assert.equal(version.commit, 'b'.repeat(40))
   assert.deepEqual(version.history, [{ commit: 'a'.repeat(40), replaced: new Date(NOW).toISOString() }])

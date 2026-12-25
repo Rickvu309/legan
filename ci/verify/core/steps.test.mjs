@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { readList } from '../../products.mjs'
+import { addressesOf, nameOf, readList } from '../../products.mjs'
 import { forAgent, GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, StepError, stepsFile } from './steps.mjs'
 
-const AT = ['site', ...readList(join(import.meta.dirname, '../../..')).products.map(product => product.key)].join('|')
+const AT = ['site', ...readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf)].join('|')
 
 const EXAMPLES = {
   'sign-in [email]': ['sign-in', { verb: 'sign-in', email: null }],
@@ -21,6 +21,7 @@ const EXAMPLES = {
   'still-open': ['still-open', { verb: 'still-open' }],
   [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],
   'move on|split|off': ['move split', { verb: 'move', to: 'split' }],
+  'move next on|back': ['move next on', { verb: 'move', next: 'on' }],
   'sign-in-here [email]': ['sign-in-here', { verb: 'sign-in-here', email: null }],
   [`unsent ${AT} has [no] <words>`]: ['unsent site has no Oat milk', { verb: 'unsent', at: 'site', absent: true, words: 'Oat milk' }],
   [`workspace-copy ${AT} has [no] <words>`]: ['workspace-copy task has Oat milk', { verb: 'workspace-copy', at: 'task', absent: false, words: 'Oat milk' }],

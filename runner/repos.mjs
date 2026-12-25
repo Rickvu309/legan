@@ -147,7 +147,7 @@ export const installLines = repos => repos.filter(({ install, checks }) => !inst
 function toolsOf(folders) {
   return folders.map(folder => {
     const open = mayOpen(resolve(folder))
-    if (!open) throw new Error(`Legan can't open ${resolve(folder)} to builds. It must exist, and it can't be your home folder or hold saved sign-ins.`)
+    if (!open) throw new Error(`Legan can't open ${resolve(folder)} to builds. It must exist, and it can't be your home folder, or a folder that holds, or is inside, Legan's own folder or your saved sign-ins.`)
     return open
   })
 }

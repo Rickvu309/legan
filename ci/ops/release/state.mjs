@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { hostOf, isSettled, moveLine, placesOf, readApps, readPlace } from './address.mjs'
+import { hostOf, isNextSettled, isSettled, moveLine, nextLine, placesOf, readApps, readPlace } from './address.mjs'
 import { backendDeployments, pastOf, servedCommits } from './history.mjs'
 import { judgeServerFiles } from './image.mjs'
 import { MINUTE, readLive, runProgram } from './platform.mjs'
@@ -136,19 +136,21 @@ export async function readState({ root, env, site, commit = null }) {
 }
 
 async function readAddresses({ root, site, live }) {
-  const { known, problem, apps, move } = await readApps({ root, site, live })
+  const { known, problem, apps, listed, next, move } = await readApps({ root, site, live })
   const line = apps.length ? moveLine(move) : null
+  const nextIs = next.state === 'none' ? null : nextLine(next)
+  const at = { apps, listed, next, move, moveLine: line, nextLine: nextIs }
   const places = placesOf(apps)
-  if (!known) return { apps, move, moveLine: line, wrong: false, addresses: places.map(({ name, address }) => ({ name, address, line: `${hostOf(address)} was not checked: ${problem}` })) }
+  if (!known) return { ...at, wrong: false, addresses: places.map(({ name, address }) => ({ name, address, line: `${hostOf(address)} was not checked: ${problem}` })) }
   const seen = await Promise.all(places.map(place => readPlace({ site, apps, place, state: move.state, version: live.backend.commit, siteVersion: live.site.commit })))
   const addresses = seen.map(({ name, address, needed, nobody, problems, redirects, fine }) => {
     const all = [...problems, redirects].filter(Boolean)
     return { name, address, wrong: Boolean(redirects) || (needed && all.length > 0), line: `${all.length ? `${hostOf(address)} is wrong: ${all.join('; ')}` : fine}${needed ? '' : `. ${nobody}`}` }
   })
-  return { apps, move, moveLine: line, wrong: addresses.some(one => one.wrong) || (apps.length > 0 && !isSettled(move.state)), addresses }
+  return { ...at, wrong: addresses.some(one => one.wrong) || (nextIs !== null && !isNextSettled(next.state)) || (apps.length > 0 && !isSettled(move.state)), addresses }
 }
 
-export const addressLines = state => [...(state.moveLine ? [`move         ${state.moveLine}`] : []), ...state.addresses.map(({ name, line }) => `${name.padEnd(12)} ${line}`)]
+export const addressLines = state => [...(state.moveLine ? [`move         ${state.moveLine}`] : []), ...(state.nextLine ? [state.nextLine] : []), ...state.addresses.map(({ name, line }) => `${name.padEnd(12)} ${line}`)]
 
 export function rollbackLine(name, part) {
   if (!part.rolledBackFrom) return null

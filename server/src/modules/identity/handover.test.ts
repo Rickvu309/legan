@@ -16,6 +16,7 @@ const MARK = '__Host-legan_signed_out'
 const SESSION = '__Host-legan_session'
 const ROUND = '__Host-legan_handover'
 const FAMILY = '__Secure-legan_family'
+const OFFICE = 'https://office.legan.test'
 const APPS = [['task', TASK, '/acme/inbox?a=b#c'], ['factory', FACTORY, '/acme/factory/p1?a=b#c']] as const
 const NEXT = APPS[0][2]
 const ALL = [HUB, TASK, FACTORY]
@@ -28,7 +29,7 @@ const hubLogin = (app = 'task', next: string | null = NEXT) => withNext(`${HUB}/
 const secretOf = (cookie: string | undefined) => cookie?.split('.')[0] ?? ''
 
 async function setup(t: test.TestContext) {
-  const { app, platform } = await testApp([identity], { taskOrigin: TASK, factoryOrigin: FACTORY, edgeSecret: EDGE, start: START })
+  const { app, platform } = await testApp([identity], { taskOrigin: TASK, factoryOrigin: FACTORY, officeOrigin: OFFICE, edgeSecret: EDGE, start: START })
   t.after(() => platform.close())
   const state: { said: string | undefined } = { said: split() }
   const later = (seconds: number) => platform.clock.advance(seconds * SECOND)
@@ -142,6 +143,23 @@ test('signed in at legan.app, a person is signed in at every app without typing'
   assert.equal(new Set(rows.map(row => row.link_id)).size, 1)
   assert.deepEqual([...new Set(rows.map(row => row.signed_in_origin))], [HUB])
   assert.equal(new Set(rows.map(row => row.signed_in_at.getTime())).size, 1)
+})
+
+test('both addresses of a product sign in on their own: each comes back to the address it began at, with the page that shows the text left there', async t => {
+  const { browser, codes } = await setup(t)
+  const page = '/app/unsent'
+  const person = browser()
+  for (const [app, origin] of [['task', TASK], ['office', OFFICE]] as const) {
+    assert.equal((await person.follow(begin(origin, page))).end, hubLogin(app, page))
+  }
+  await person.signIn(HUB, 'ada@example.com')
+  for (const origin of [OFFICE, TASK]) {
+    assert.equal((await person.follow(begin(origin, page))).end, origin + page)
+    assert.equal(await person.who(origin), 'ada@example.com')
+  }
+  assert.equal((await codes()).length, 2)
+  assert.equal((await person.signOut(OFFICE)).status, 204)
+  for (const origin of [HUB, TASK, OFFICE]) assert.equal(await person.who(origin), null)
 })
 
 test('an app asks legan.app and nobody else, and legan.app asks nobody', async t => {

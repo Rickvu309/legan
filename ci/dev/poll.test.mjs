@@ -49,6 +49,8 @@ test('a 403 or 429 with no requests left, or a retry-after, is the limit with it
   assert.deepEqual(limitOf(limited(403, { 'X-Ratelimit-Remaining': '0', 'X-Ratelimit-Reset': RESET / 1000 }), now), { until: RESET })
   assert.deepEqual(limitOf(limited(429, { 'Retry-After': '30' }), now), { until: now + 30000 })
   assert.deepEqual(limitOf({ ok: false, stdout: '', stderr: 'GraphQL: API rate limit exceeded for user ID 1.' }, now), { until: null })
+  assert.deepEqual(limitOf({ ok: false, stdout: '', stderr: 'GraphQL: API rate limit already exceeded for user ID 1.' }, now), { until: null })
+  assert.deepEqual(limitOf({ ok: false, stdout: '{"errors":[{"type":"RATE_LIMIT"}]}', stderr: '', reset: RESET }, now), { until: RESET })
   assert.deepEqual(limitOf({ ok: false, stdout: '', stderr: 'gh: You have exceeded a secondary rate limit. (HTTP 403)' }, now), { until: null })
   assert.equal(limitOf({ ok: false, stdout: 'HTTP/2.0 403 Forbidden\r\n\r\n{}', stderr: 'gh: Resource not accessible by integration (HTTP 403)' }, now), null)
   assert.equal(limitOf({ ok: false, stdout: '', stderr: 'gh: Not Found (HTTP 404)' }, now), null)

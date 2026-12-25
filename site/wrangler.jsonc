@@ -8,6 +8,7 @@
     { "pattern": "legan.app", "custom_domain": true },
     { "pattern": "www.legan.app", "custom_domain": true },
     { "pattern": "task.legan.app", "custom_domain": true },
+    { "pattern": "office.legan.app", "custom_domain": true },
     { "pattern": "factory.legan.app", "custom_domain": true }
   ],
   "assets": {

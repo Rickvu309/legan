@@ -27,7 +27,7 @@ Commands, your `--install` command and your checks see only these environment va
 - The basics: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ` and the temp folder.
 - Where tools are: `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `DOTNET_ROOT`, `GOROOT`, `GOTOOLCHAIN`, `PNPM_HOME`, `BUN_INSTALL`, `HOMEBREW_PREFIX`, the folders of version managers such as `NVM_DIR`, and the Xcode variables `SDKROOT`, `DEVELOPER_DIR` and `MACOSX_DEPLOYMENT_TARGET`.
 - Your company's certificates: `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE`.
-- The names you add with `--env`. Legan refuses a name that looks like a password, key or token.
+- The names you add with `--env`. Legan refuses a name that looks like a password, a key, a token or the address of a database, such as `STRIPE_KEY` or `DATABASE_URL`.
 
 The install command runs before the agent starts, on a commit of your default branch, never on what an agent wrote. An online check runs after each build, before you have reviewed it.
 
@@ -55,9 +55,9 @@ A build doesn't load your own Claude Code settings, or the ones in the repositor
 
 A build doesn't use the commands you allowed in your own settings. Claude Code also refuses some commands that it can't check beforehand, such as one that starts a program in a subshell. Put such a command in a script in the repository.
 
-If you sign in to Claude Code only through a script, a key or a model address in `~/.claude/settings.json`, a build can't use it. It stops before it changes anything, and says so. Do one of these on that computer:
+If you sign in to Claude Code only through a script, a key or a model address in `~/.claude/settings.json`, a build can't use it. A build starts only when Claude Code is signed in to the same account without that file. Otherwise it stops before it changes anything, and says so. Do one of these on that computer:
 
-- Run `~/.legan/bin/legan account login claude`.
+- Take the sign-in out of that file, run `~/.legan/bin/legan account login claude`, then connect that account in Legan.
 - Set the same names, such as `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, in the environment that starts the Legan runner. A company proxy or certificate that you set under `env` in that file belongs there too.
 
 Settings that an administrator manages for the whole computer still apply. If they send Claude Code's commands through a proxy, a build's commands use that proxy too, and can reach what it lets through.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { startSite } from './site.mjs'
 
-const worker = { fetch: async (request, env) => Response.json({ host: new URL(request.url).host, task: env.TASK_ORIGIN ?? null, move: env.TASK_MOVE ?? null }) }
+const worker = { fetch: async (request, env) => Response.json({ host: new URL(request.url).host, task: env.TASK_ORIGIN ?? null, move: env.TASK_MOVE ?? null, ...(env.NEXT_ADDRESS && { next: env.NEXT_ADDRESS }) }) }
 const read = origin => fetch(origin).then(answer => answer.json())
 
 test('one address is the default, and its Worker gets no setting of the move', async t => {
@@ -39,6 +39,11 @@ test('two addresses reach one Worker, and the move turns on and off while it run
   assert.equal((await now()).move, 'on')
   site.move('split')
   assert.equal((await now()).move, 'split')
+  assert.equal(site.apps.office, `http://office.legan.localhost:${site.port}`)
+  for (const next of ['on', 'back']) {
+    site.moveNext(next)
+    assert.deepEqual([(await now()).move, (await now()).next], ['split', next])
+  }
   site.move('off')
   assert.equal((await now()).move, 'back')
 })
