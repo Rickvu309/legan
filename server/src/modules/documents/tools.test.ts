@@ -994,6 +994,24 @@ test('an accepted issue follows everything the work was given, also when only th
   assert.deepEqual(await acceptedIn(on, id, 'p3'), { id: 'OPS-4', closed: true, project: null, mark: true })
 })
 
+test('the mark of an issue that was deleted since still counts for an accepted issue, and an open one leaves none', async t => {
+  const on = await fresh(t)
+  await on.put('projects', 'p-pay', { name: 'Pay' })
+  const accept = async (source: string, mark: object) => {
+    await on.put('issues', `${source}-1`, { title: 'Pay', project: 'p-pay', ...mark })
+    await on.put('documents', `doc-${source}`, { title: 'Pay notes', issue: `${source}-1`, body: [{ type: 'p', id: 'a', text: 'Linh gets more.' }] })
+    const { spec, id } = await record(on, `OPS-${source === 'SHUT' ? 1 : 20}`, { checks: [], issues: [STEP] }, { source: { document: `doc-${source}` } })
+    assert.ok(spec.inputs.some(input => input.path.startsWith('reference/')))
+    await on.put('issues', `${source}-1`, null)
+    return acceptedIn(on, id)
+  }
+  const made = await accept('SHUT', { importedPrivate: true })
+  assert.deepEqual(made, { id: 'OPS-2', closed: false, project: 'p-north', mark: true })
+  await on.patch('issues', made.id, { project: null })
+  assert.equal(await on.closed(made.id), true)
+  assert.deepEqual(await accept('OPEN', {}), { id: 'OPS-21', closed: false, project: 'p-north', mark: false })
+})
+
 test('a document that is private now gives private issues, whatever its work was given', async t => {
   const on = await fresh(t)
   const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
