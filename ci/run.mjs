@@ -13,6 +13,7 @@ import { DEV_TESTS, TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS as JOURNEY_GROUPS, runnable as journeyRuns } from './journeys-lane.mjs'
+import { HALF as STACK_HALF, PARTS as SITE_PARTS, runnable as siteRuns } from './site-lane.mjs'
 import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
@@ -31,7 +32,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<site part>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -59,7 +60,7 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-const onlyFits = mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+const onlyFits = mode === 'site' ? siteRuns(only) : mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
 if (only !== undefined && !onlyFits) usage()
 if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   console.error(noUiTest(only))
@@ -215,7 +216,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), site: SITE_PARTS, selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -259,7 +260,7 @@ if (preflight) {
 }
 
 const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
-const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || lane === 'factory' || (lane === 'ui' && only) ? lane + sharded : lane
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : [...STORYBOOK, 'site', 'journeys', 'factory'].includes(lane) || (lane === 'ui' && only) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
@@ -306,6 +307,25 @@ const serverStatic = [
   cached('server:lint', atRoot('server:lint', 'bun run --cwd server --silent lint')),
   cached('ci:boundaries', atRoot('server:boundaries', 'bun run --cwd server --silent check:boundaries')),
 ]
+const SITE = {
+  pages: [
+    atRoot('site:build', 'bun run --cwd site build'),
+    atRoot('site:build:lab', 'bun run --cwd site build:lab'),
+    atOnce(
+      [atRoot('site:test', 'bun run --cwd site test'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
+      [atRoot('site:browser:public', 'bun run --cwd site check:browser public')],
+      [atRoot('site:browser:app', 'bun run --cwd site check:browser app')],
+    ),
+  ],
+  stack: [
+    atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
+    atOnce(
+      [testsIn('.', atRoot('dev:stack:named', `node --test --test-name-pattern='${STACK_HALF}' ${DEV_TESTS}`))],
+      [testsIn('.', atRoot('dev:stack:rest', `node --test --test-skip-pattern='${STACK_HALF}' ${DEV_TESTS}`))],
+      [testsIn('site', atRoot('site:server', 'bun run --cwd site test:server'))],
+    ),
+  ],
+}
 const STEPS = {
   comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
   static: [
@@ -338,13 +358,7 @@ const STEPS = {
     testsIn('server', atRoot('server:test', 'bun run --cwd server test')),
   ],
   runner: [cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))],
-  site: [
-    atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
-    atOnce(
-      [atRoot('site:check', 'bun run --cwd site check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
-      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)), testsIn('site', atRoot('site:server', 'bun run --cwd site test:server'))],
-    ),
-  ],
+  site: only ? SITE[only] : [atOnce(...Object.values(SITE))],
   docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
   image: [
     cached('railway:typecheck', atRoot('railway:typecheck', 'bun run --cwd .railway --silent typecheck')),
@@ -373,7 +387,7 @@ const env = {
   ...(shakyFile ? { LEGAN_SHAKY_FILE: shakyFile } : {}),
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
-  ...(only ? { LEGAN_ONLY: only, ONLY: only } : {}),
+  ...(only && mode !== 'site' ? { LEGAN_ONLY: only, ONLY: only } : {}),
 }
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
 const tailLines = process.env.CI ? 200 : 40
@@ -547,6 +561,7 @@ if (preflight && ciOnly.length) {
 const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
   if (l === 'parity') return shard ? [`${l} other shards`] : []
+  if (l === 'site') return only ? ['other site parts'] : []
   if (l === 'journeys') return only ? ['other journeys'] : []
   if (l === 'factory') return only ? ['other factory groups'] : []
   if (l !== 'stories') return []
