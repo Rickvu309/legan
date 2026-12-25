@@ -122,8 +122,8 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
   const isUnread = !was && main?.old.length > 0
   const isSentBack = parts.includes('backend') && !parts.includes('site') && state.site.needs && state.backend.runnerChanged !== false
   const bringsSwitch = parts.includes('site') && main?.next && siteCanSwitch(root, sha) && !(state.site.known && siteCanSwitch(root, state.site.commit))
-  const isAhead = !state.site.known && main?.next && siteCanSwitch(root, sha) && !backendLists(root, state.backend.commit, main.next)
-  const stored = bringsSwitch || (isAhead && isSentBack) ? await secretSeen(NEXT, { root, env, wrangler: config.wrangler }) : false
+  const isAhead = main?.next && siteCanSwitch(root, sha) && !(state.site.known && !siteCanSwitch(root, state.site.commit)) && !backendLists(root, state.backend.commit, main.next)
+  const stored = bringsSwitch || isAhead ? await secretSeen(NEXT, { root, env, wrangler: config.wrangler }) : false
   const mayLead = isAhead && stored !== false
   const forgets = state.backend.known ? `the live backend ${state.backend.commit.slice(0, 7)} does not know` : `the live backend's commit cannot be read, so it may not know`
   const later = 'If the runner changed, computers look for its new version until the site is deployed too'
@@ -155,10 +155,10 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
     refusals.push(`${state.backend.known ? `the live backend ${state.backend.commit.slice(0, 7)} does not know ${hostOf(main.address)}` : `the live backend's commit cannot be read, so whether it knows ${hostOf(main.address)} is unknown`}, the address of ${main.name} at ${sha.slice(0, 7)}, and nobody can sign in while the site alone names it. ${was ? both : `Deploy the backend first: node ci/ops.mjs deploy --backend`}`)
   }
   if (order[0] === 'site' && mayLead) {
-    refusals.push(`the live site's commit cannot be read, and ${stored ? `${NEXT} is stored` : `Cloudflare did not say whether ${NEXT} is stored`}, so this site may send people to ${hostOf(main.next)}, and ${forgets} that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend${values.commit ? ` --commit ${sha}` : ''}`)
+    refusals.push(`${state.site.known ? `the live site ${state.site.commit.slice(0, 7)} follows ${NEXT}` : `the live site's commit cannot be read`}, and ${stored ? `${NEXT} is stored` : `Cloudflare did not say whether ${NEXT} is stored`}, so this site may send people to ${hostOf(main.next)}, and ${forgets} that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend${values.commit ? ` --commit ${sha}` : ''}`)
   }
-  const storesBack = state.site.known && stored === true
-  if (state.site.known && stored === null) refusals.push(`Cloudflare did not say whether ${NEXT} is stored. If it is, this site would follow it at once and could send people to ${hostOf(main.next)}. Sign in with npx --yes ${config.wrangler} login in site/, or check the network, then this again`)
+  const storesBack = bringsSwitch && state.site.known && stored === true
+  if (bringsSwitch && state.site.known && stored === null) refusals.push(`Cloudflare did not say whether ${NEXT} is stored. If it is, this site would follow it at once and could send people to ${hostOf(main.next)}. Sign in with npx --yes ${config.wrangler} login in site/, or check the network, then this again`)
   if (parts.includes('site') && !state.site.known && stored) io.out(`note    ${NEXT} is stored, and its value goes on applying after this deploy`)
   const storeBack = `printf back | npx --yes ${config.wrangler} secret put ${NEXT}, in site/`
   const { state: moved } = state.move

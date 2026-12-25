@@ -243,9 +243,16 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   const left = plans.backend?.target ? pairOf(addressesAt(root, plans.backend.live)[0]) : null
   if (left && !places.some(place => place.address === left.next) && !backendLists(root, plans.backend.target, left.next) && (await isStored()) !== false) {
     guarded = left
+    siteFirst = parts.length === 2
     const { leads, detail } = await readNext([left])
     if (leads) refusals.push(`the live site does not know ${hostOf(left.next)}, but an answer of ${hostOf(left.address)} still leads there (${detail}), and the backend at ${short(plans.backend.target)} does not know it, so nobody could sign in. An old answer goes away within minutes: wait, then this again`)
     else io.out(`note    the backend waits until ${SETTLE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody to ${hostOf(left.next)}: the live site does not know it any more, but an answer can still be an old one`)
+  }
+  const opens = plans.site?.target && !plans.backend?.target && siteCanSwitch(root, plans.site.target) && addressesAt(root, plans.site.target)[0]?.next
+  const server = live.backend.commit ?? live.deployed
+  if (opens && knowsCommit(root, server) && !backendLists(root, server, opens)) {
+    const stored = await isStored()
+    if (stored !== false) refusals.push(`the site at ${short(plans.site.target)} follows ${NEXT}, ${stored ? 'which is stored' : 'and Cloudflare did not say whether it is stored'}, so it may send people to ${hostOf(opens)}, and the live backend ${short(server)} does not know that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend --commit ${plans.site.target}`)
   }
 
   const targets = [...new Set(parts.map(name => plans[name].target))]
@@ -328,7 +335,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   }
   const reason = parts.length === 2
     ? siteFirst
-      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that. The backend waits until ${SETTLE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there)`
+      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${next.next === guarded?.next ? `${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that` : 'the backend waits for clean answers, and the live site may not give them'}. The backend waits until ${SETTLE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there)`
       : runnerChanged
       ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
       : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'
@@ -394,7 +401,7 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
       return !runnerVersion || waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion)
     },
     backend: async sha => {
-      const old = (order[0] === 'site' && plans.site?.target) || live.site.commit
+      const old = plans.site?.target ?? live.site.commit
       const look = async () => {
         const [{ site }, { leads, isHome, says }] = await Promise.all([readLive(siteUrl), nextOnce(guarded)])
         return leads || !isHome ? says : site.commit === old ? 'home' : `the site serves ${site.commit?.slice(0, 7) ?? 'an unknown commit'}`
@@ -453,7 +460,9 @@ export async function run(argv, io, { now = Date.now, longLook = LONG_LOOK, sett
   if (stopped) {
     const state = asked.map(name => `the ${name} serves ${serves(name)}${done.includes(name) ? ' (rolled back)' : plans[name].target ? ` (not rolled back, ${short(plans[name].target)} was wanted)` : ''}`).join('; ')
     io.out(`Rollback stopped at the ${stopped}: ${state}. Logs are in ${logs}.`)
-    if (guarded && !done.includes('backend') && !(await nextOnce(guarded)).isReached) io.out(`note    ${hostOf(guarded.address)} does not answer this computer at all, so it cannot see whether people are still led to ${hostOf(guarded.next)}. Try from another network`)
+    const last = guarded && !done.includes('backend') ? await nextOnce(guarded) : null
+    if (stopped === 'backend' && last?.isReached && !last.isHome && !last.leads) io.out(`note    ${hostOf(guarded.address)} answers with an error, so it cannot say that nobody is led away. If that stays so, take the site back first: node ci/ops.mjs rollback --to ${after.site.commit === plans.backend.target ? '<an older commit whose pages work>' : plans.backend.target} --site, then this again`)
+    if (last && !last.isReached) io.out(`note    ${hostOf(guarded.address)} does not answer this computer at all, so it cannot see whether people are still led to ${hostOf(guarded.next)}. Try from another network`)
     io.out(`Run the same command again to finish: parts already rolled back are skipped.`)
     return 1
   }

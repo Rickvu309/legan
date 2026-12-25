@@ -1048,7 +1048,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         assert.deepEqual([platform.state.backend, code], [without, 0], text)
       })
 
-      test('a second run to an older commit than the live site waits the same way, whichever part goes first', async t => {
+      test('a second run to an older commit than the live site waits the same way, and the site goes first', async t => {
         for (const files of [{}, { 'runner/package.json': JSON.stringify({ version: '0.2.3' }) }]) {
           const { platform, repo, call, without } = await stage(t, { switch: 'on', secrets: SET })
           const live = repo.commit({ ...listed(platform), 'app/src/App.jsx': 'export const a = 5\n', ...files })
@@ -1061,10 +1061,49 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           assert.deepEqual(platform.state.controls, [])
           platform.state.switch = 'never'
           const { code, text } = await call(rollbackRun, '--to', without, ...LOSE, ...ROLLBACK)
-          assert.match(text, files['runner/package.json'] ? /^Plan: backend, then site/m : /^Plan: site, then backend/m)
+          assert.match(text, /^Plan: site, then backend \(the site goes first.*: the backend waits for clean answers, and the live site may not give them/m)
           assert.match(text, /^note {4}the backend waits until 24 answers in a row/m)
           assert.ok(text.indexOf('24 looks in a row') > 0 && text.indexOf('24 looks in a row') < text.indexOf('the backend answers'), text)
           assert.deepEqual([platform.state.site.commit, platform.state.backend, code], [without, without, 0], text)
+        }
+      })
+
+      for (const [how, flags] of [['both parts', []], ['the backend alone', ['--backend']]]) {
+        test(`a rollback gets out of a site that answers with an error although it is already older, with a changed runner: ${how}`, async t => {
+          const { platform, repo, call, without } = await stage(t, { secrets: SET })
+          const live = repo.commit({ ...listed(platform), 'app/src/App.jsx': 'export const a = 5\n', 'runner/package.json': JSON.stringify({ version: '0.2.3' }) })
+          const both = repo.commit({ ...listed(platform, { next: 'known' }), 'server/src/main.ts': 'export const s = 5\n' })
+          platform.seed([without, both])
+          Object.assign(platform.state, { site: { commit: live, dirty: false }, broken: live, runner: '0.2.3' })
+          const back = (...more) => call(rollbackRun, '--to', without, ...flags, ...LOSE, '--poll', '0.02', ...more)
+          if (flags.length) {
+            const stuck = await back('--wait', '1')
+            assert.equal(stuck.code, 1, stuck.text)
+            assert.match(stuck.text, new RegExp(`answers with an error, .*take the site back first: node ci/ops\\.mjs rollback --to ${without} --site, then this again$`, 'm'))
+            assert.equal(platform.state.backend, both)
+            await call(rollbackRun, '--to', without, '--site', ...ROLLBACK)
+            assert.equal(platform.state.site.commit, without)
+          }
+          const { code, text } = await back('--wait', '60')
+          assert.deepEqual([platform.state.site.commit, platform.state.backend, code], [without, without, 0], text)
+          assert.ok(platform.state.controls.indexOf('site') < platform.state.controls.indexOf('rollback'), text)
+        })
+      }
+
+      test('a rollback of the site alone never brings the switch over a backend that does not know the address', async t => {
+        for (const [options, why] of [[{}, 'which is stored'], [{ tools: { secretListFails: true } }, 'and Cloudflare did not say whether it is stored']]) {
+          const { platform, repo, call, without, commit } = await stage(t, { secrets: SET, site: { commit: 'f'.repeat(40), dirty: false } }, options)
+          platform.seed([without])
+          const { code, text } = await call(rollbackRun, '--to', commit, '--site', ...ROLLBACK)
+          assert.equal(code, 1, text)
+          assert.match(text, new RegExp(`^refuse {2}the site at \\w{7} follows NEXT_ADDRESS, ${why}, .*Deploy the backend first: node ci/ops\\.mjs deploy --backend --commit ${commit}$`, 'm'))
+          assert.deepEqual(platform.state.controls, [])
+          repo.git('switch', '--quiet', '--detach', commit)
+          const out = await call(deployRun, '--backend', '--commit', commit, '--dry-run')
+          assert.equal(out.code, 0, out.text)
+          assert.match(out.text, /^Plan: backend\.$/m)
+          platform.seed([commit])
+          assert.equal((await call(rollbackRun, '--to', commit, '--site', '--dry-run', ...ROLLBACK)).code, 0)
         }
       })
 
@@ -1386,6 +1425,26 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
             assert.equal(platform.state.backend, newer, first.text)
             const then = await call(deployRun, '--site', ...SETTLE)
             assert.equal(platform.state.site.commit, newer, then.text)
+          }
+        })
+      }
+
+      for (const [how, flags, files] of [['the site alone', ['--site'], {}], ['the runner changed', [], { 'runner/package.json': JSON.stringify({ version: '0.2.3' }) }]]) {
+        test(`a site that says it knows the switch over an older backend is not deployed first, and the way out works: ${how}`, async t => {
+          for (const [options, why] of [[{}, 'NEXT_ADDRESS is stored'], [{ tools: { secretListFails: true } }, 'Cloudflare did not say whether NEXT_ADDRESS is stored']]) {
+            const { platform, repo, call, changes, commit, without } = await older(t, { withoutSwitch: null }, options)
+            platform.state.site = { commit, dirty: false }
+            const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n', 'server/src/main.ts': 'export const s = 2\n', ...files })
+            const { code, text } = await call(deployRun, ...flags)
+            assert.equal(code, 1, text)
+            assert.match(text, new RegExp(`^refuse {2}the live site ${commit.slice(0, 7)} follows NEXT_ADDRESS, and ${why}, so this site may send people to .*the live backend ${without.slice(0, 7)} does not know that address.*Deploy the backend first: node ci/ops\\.mjs deploy --backend$`, 'm'))
+            assert.doesNotMatch(text, /printf back/)
+            assert.deepEqual(changes(), [])
+            const first = await call(deployRun, '--backend', ...SETTLE)
+            assert.equal(platform.state.backend, newer, first.text)
+            const then = await call(deployRun, ...flags, ...SETTLE)
+            assert.equal(platform.state.site.commit, newer, then.text)
+            assert.doesNotMatch(then.text, /^refuse|printf back/m)
           }
         })
       }
