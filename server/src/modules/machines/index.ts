@@ -77,6 +77,7 @@ export type MachinesHandle = {
   checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   onChange(handler: ChangeHandler): void
+  onReplaced(handler: NonNullable<Part['replaced']>): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
@@ -130,6 +131,7 @@ export const machines: Module<MachinesHandle> = {
     records.policy('aiSources', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
+    const replacedHandlers: NonNullable<Part['replaced']>[] = []
     let switchedOff = neverOn
     let buildGate = neverOn
     const context: PartContext = {
@@ -160,6 +162,8 @@ export const machines: Module<MachinesHandle> = {
         for (const part of parts) await part.reported?.(tx, machine, report)
       },
       async (tx, before, after) => {
+        await hubs.lock(tx, before.machineId)
+        for (const handler of replacedHandlers) await handler(tx, before, after)
         for (const part of parts) await part.replaced?.(tx, before, after)
       },
     )
@@ -344,6 +348,7 @@ export const machines: Module<MachinesHandle> = {
       },
       tooOldFor,
       onChange: changed => void changeHandlers.push(changed),
+      onReplaced: replaced => void replacedHandlers.push(replaced),
       workSwitch(read) {
         switchedOff = read
       },
