@@ -267,8 +267,14 @@ export async function holdBack(tx: Queryable, accountId: AccountId, key: string,
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
 }
 
-export async function withoutFiles(tx: Queryable, accountId: AccountId, key: string, at: Date): Promise<void> {
-  await tx.query("update bot_entries set content = jsonb_set(content, '{files}', '[]'), version = version + 1, changed_at = $3 where account_id = $1 and key = $2 and content->'files' <> '[]'", [accountId, key, at])
+export async function withoutFiles(tx: Queryable, accountId: AccountId, key: string, at: Date, but: readonly string[] = []): Promise<void> {
+  await tx.query(
+    `update bot_entries e set content = jsonb_set(content, '{files}', stay.files), version = version + 1, changed_at = $3
+     from (select id, coalesce((select jsonb_agg(file order by n) from jsonb_array_elements(content->'files') with ordinality of(file, n) where file->>'fileId' = any($4)), '[]') as files
+       from bot_entries where account_id = $1 and key = $2) stay
+     where e.id = stay.id and e.content->'files' <> stay.files`,
+    [accountId, key, at, but],
+  )
 }
 
 export async function keepInApp(tx: Queryable, accountId: AccountId, key: string, at: Date): Promise<void> {

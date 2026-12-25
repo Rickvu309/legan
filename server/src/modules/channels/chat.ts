@@ -112,7 +112,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       }
     },
     begun,
-    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice, buttons, again, open, closed }) {
+    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice, buttons, again, open, closed, isClosed }) {
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
       if (!address) {
@@ -125,8 +125,9 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         return 'may_have_arrived'
       }
       const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
-      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) })
+      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) })
       log.info('channels.said', { key, result, accountId })
+      if (result === 'cut') return 'cut'
       return before && result === 'unknown' ? 'may_have_arrived' : undefined
     },
   })

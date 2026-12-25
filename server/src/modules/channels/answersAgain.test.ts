@@ -62,7 +62,7 @@ async function talking(t: TestContext) {
   }
   const sayAgain = async () => {
     const { rows } = await s.platform.db.query<{ key: string }>("select regexp_replace(key, '(:[0-9]+)+$', '') as key from channels_sends where key like 'turn:%' order by created_at desc limit 1")
-    await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'bot.say', `${rows[0]?.key}:again`, { accountId, key: rows[0]?.key }))
+    await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'bot.say', `${rows[0]?.key}:again-${++change}`, { accountId, key: rows[0]?.key }))
     await settleAll(s)
   }
   const answer = async (text = 'It is nine.', messages = ['What does it say?']) => {
@@ -196,6 +196,63 @@ for (const first of ['arrived', 'may have arrived'] as const) test(`no other wor
   await c.later()
   assert.equal(c.calls().length, 2)
   assert.equal((await c.last()).heldBack, first === 'arrived' ? null : 'lost_contact')
+})
+
+for (const shares of [false, true]) test(`a long answer stops where its issue becomes private${shares ? ', and the rest follows when the issue is shared again before the next look' : ''}`, async t => {
+  const c = await talking(t)
+  let parts = 0
+  c.s.telegramAnswer.next = async call => {
+    if (call.method !== 'sendChatAction' && ++parts === 1) await c.shut()
+    return null
+  }
+  await c.answer(`It is nine. ${'More of it. '.repeat(700)}`)
+  await c.settle()
+  assert.equal(c.calls().length, 1)
+  assert.ok(!c.said().includes(CANT_SEND))
+  if (shares) await c.shut(false)
+  await c.sayAgain()
+  assert.equal(c.calls().length, shares ? 3 : 1)
+  assert.equal((await c.last()).heldBack, null)
+})
+
+test('a long answer on a shared issue arrives whole and once, also when a part has to wait', async t => {
+  const c = await talking(t)
+  let parts = 0
+  c.s.telegramAnswer.next = call => (call.method !== 'sendChatAction' && ++parts === 2 ? BUSY : null)
+  await c.answer(`It is nine. ${'More of it. '.repeat(700)}`)
+  await c.settle()
+  await c.later()
+  const arrived = c.said().filter((_, at) => at !== 1)
+  assert.equal(arrived.join(' ').match(/More of it\./g)?.length, 700)
+  assert.equal(new Set(arrived).size, arrived.length)
+})
+
+test('an answer whose issue becomes private just before its first part goes out in the fixed words alone', { timeout: 20_000 }, async t => {
+  const c = await talking(t)
+  await c.answer()
+  const read = c.s.records.closedRefs.bind(c.s.records)
+  let looks = 0
+  c.s.records.closedRefs = async (...args) => {
+    const closed = await read(...args)
+    if (++looks === 1) await c.shut()
+    return closed
+  }
+  await c.settle()
+  assert.deepEqual(c.said(), [CANT_SEND])
+  const { text, heldBack } = await c.last()
+  assert.deepEqual([text, heldBack], ['It is nine.', 'not_readable'])
+})
+
+test('an answer does not follow fixed words that may have arrived, also when its issue is shared again', { timeout: 20_000 }, async t => {
+  const c = await talking(t)
+  await c.answer()
+  await c.shut()
+  c.answers(FAULT)
+  await c.settle()
+  await c.sayAgain()
+  await c.shut(false)
+  await c.sayAgain()
+  assert.deepEqual(c.said(), [CANT_SEND])
 })
 
 test('no other words follow the plain parts of an answer when the first of them may have arrived', async t => {

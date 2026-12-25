@@ -10,7 +10,7 @@ import { CANT_SEND, firstWords, QUESTION_DROPPED } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null; closed?: true }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null; closed?: true; isClosed?: () => Promise<boolean> }
 
 export type About = { subject: string; kind: StopKind | null }
 
@@ -18,18 +18,21 @@ export type Waiting = { kind: Kind; needId: string; entryId: string | null; abou
 
 export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[], more?: { alone?: Kind; items?: readonly string[] | null; tried?: boolean }) => Promise<boolean>
 
-export type Speak = (spoken: Spoken) => Promise<'may_have_arrived' | void>
+export type Speak = (spoken: Spoken) => Promise<'may_have_arrived' | 'cut' | void>
 
 type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; behind?: string[] | null; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
+
+type Asked = { accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[]; notice?: About }
 
 type CloseUnsent = (tx: Tx, accountId: AccountId, question: string) => Promise<void>
 
 export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
   const { db, clock, outbox, config } = platform
 
-  outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[]; notice?: About }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, told = [], notice } }) => {
+  const tell = async (asked: Asked, cut = false): Promise<void> => {
+    const { accountId, key, markdown, unasked, told = [], notice } = asked
     if (unasked && !config.bot.notices) return keepInApp(db, accountId, key, clock.now())
     const { rows } = await db.query<Noted & { id: string; kind: string; at: Date; channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; held: boolean; items: string[] | null; refs: string[] | null; quoted: string[]; asks: boolean }>(
       `select e.id, e.kind, e.at, ${notedIn('e')}, e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.held_back is not distinct from 'not_readable' as held, e.content->'items' as items, b.refs, (jsonb_typeof(e.content->'answers') = 'array' or e.content ? 'undo') as asks,
@@ -41,10 +44,11 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
     const entry = rows[0]
     if (!entry || entry.channel === APP) return
     if (unasked && !(await mayGo()(accountId, key, entry.channel, told, { items: entry.items, tried: entry.tried }))) return
-    if (!unasked && (entry.held || (await isClosedNow(records, accountId, [{ at: entry.at, ids: [...madeThen(entry), ...(entry.items ?? [])] }])))) {
+    const isClosed = () => isClosedNow(records, accountId, [{ at: entry.at, ids: [...madeThen(entry), ...(entry.items ?? [])] }])
+    if (!unasked && (cut || entry.held || (await isClosed()))) {
       if (entry.tried && !entry.held) return
       const asks = entry.kind === 'question'
-      let first: 'may_have_arrived' | void = undefined
+      let first: Awaited<ReturnType<Speak>> = undefined
       await holdBack(db, accountId, key, 'not_readable')
       try {
         if (!entry.tried) first = await speak()?.({ accountId, key, channel: entry.channel, text: asks ? QUESTION_DROPPED : CANT_SEND, origin: entry.origin, replyTo: entry.refs ?? [], answer: null, closed: true })
@@ -58,8 +62,11 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
       return
     }
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
-    await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }) })
-  })
+    const went = await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }), ...(!unasked && { isClosed }) })
+    if (went === 'cut') await tell(asked, true)
+  }
+
+  outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload))
 
   return {
     async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
