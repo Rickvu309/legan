@@ -310,7 +310,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       if (what === 'comment') told.add(id)
       const words = String(text ?? '').trim()
       const data = { value: [{ id, kind: 'comment', text: words, ...(!words && { files: namesOf(attach) }) }] }
-      ask({ id: `${entry.list!.id}:${id}`, turn: 0, at: now(), op: 'put', collection: entry.m.collection, record: entry.m.id, data, from: {}, said: { what, why } }, why === 'deleted' ? 'gone' : 'refused')
+      ask({ id: `${entry.list!.id}:${id}`, turn: 0, at: now(), op: 'put', collection: entry.m.collection, record: entry.list!.part?.issue ?? entry.m.id, data, from: {}, said: { what, why } }, why === 'deleted' ? 'gone' : 'refused')
     }
   }
 

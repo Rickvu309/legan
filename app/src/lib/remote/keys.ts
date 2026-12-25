@@ -110,6 +110,10 @@ export const STRICT: Partial<Record<string, readonly string[]>> = {
   documents: ['body', 'slides', 'design'],
 }
 
+export const JOINED: Partial<Record<string, readonly string[]>> = {
+  activity: ['replies', 'reactions'],
+}
+
 export const ASKED: Partial<Record<string, readonly string[]>> = {
   issues: ['title', 'status', 'description', 'priority', 'assignee'],
   projects: ['name', 'status'],

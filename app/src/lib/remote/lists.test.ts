@@ -55,3 +55,10 @@ test('what a page did holds the same when it is joined twice, and two pages in e
     }
   }
 })
+
+test('a reply taken away, and a person taken off one reaction, leave what others added meanwhile', () => {
+  const was = { id: 'c', replies: [{ id: 'r1' }, { id: 'r2' }], reactions: { up: ['me', 'you'], heart: ['me'] } }
+  const did = listChange([was], [{ ...was, replies: [{ id: 'r2' }], reactions: { up: ['you'], heart: ['me'] } }])
+  const now = { ...was, replies: [...was.replies, { id: 'theirs' }], reactions: { up: ['me', 'you', 'them'], heart: ['me', 'them'] } }
+  assert.deepEqual(changedList([now], did), [{ id: 'c', replies: [{ id: 'r2' }, { id: 'theirs' }], reactions: { up: ['you', 'them'], heart: ['me', 'them'] } }])
+})
