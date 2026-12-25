@@ -45,6 +45,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/test-results': () => ({ body: { id: 'tsr_late', run: 'run', case: 'case', status: 'passed', tested: { title: 'A paid invoice', preconditions: '', steps: [] }, recordedAt: '2027-01-10T08:00:00.000Z' } }),
   'POST /factory/test-results/:id/fix': () => ({ path: '/factory/test-results/tsr_1/fix', body: request }),
   'POST /factory/test-runs': () => ({ body: { ...request, project: 'portal', title: 'Release 1', cases: [] } }),
+  'POST /factory/test-runs/:id/agent': () => ({ path: '/factory/test-runs/trn_1/agent', body: { ...request, act: 'start' } }),
   'POST /factory/feedback': () => ({ body: { ...request, project: 'portal', title: 'Too late' } }),
   'POST /factory/feedback/many': () => ({ body: { ...request, project: 'portal', items: [{ title: 'Too late' }] } }),
   'POST /factory/feedback/work': () => ({ body: { ...request, project: 'portal', from: { kind: 'theme', id: 'thm' }, make: 'requirement', title: 'Reminders' } }),
@@ -101,21 +102,12 @@ test('a page can ask whether the factory is on and may build for the person who 
   await t.turn(binh, true)
   const chi = await t.person('chi@example.com')
   await t.turn(chi, false)
-  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: true }, { enabled: false, mayEnable: true, mayBuild: true }])
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: true, mayTest: true }, { enabled: false, mayEnable: true, mayBuild: true, mayTest: true }])
   t.mayBuild(binh, false)
-  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: false }, { enabled: false, mayEnable: true, mayBuild: true }])
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: false, mayTest: false }, { enabled: false, mayEnable: true, mayBuild: true, mayTest: true }])
   await t.turn(binh, false)
-  assert.deepEqual(await asked(binh), { enabled: false, mayEnable: true, mayBuild: false })
+  assert.deepEqual(await asked(binh), { enabled: false, mayEnable: true, mayBuild: false, mayTest: false })
   assert.equal((await t.request('/api/factory', {})).status, 401)
-})
-
-test('the server never says that a person may test with the agent while it has no route for that', async () => {
-  const t = await setup()
-  const binh = await t.person('binh@example.com')
-  await t.turn(binh, true)
-  t.mayBuild(binh, true)
-  assert.equal(t.routes.some(({ path }) => /test-runs\/[^/]+\/agent$/.test(path)), false)
-  assert.equal('mayTest' in (await t.call<object>(binh, 'GET', '/factory')).body, false)
 })
 
 test('every route that changes something is listed here, as refused or as allowed while the factory is off', async () => {

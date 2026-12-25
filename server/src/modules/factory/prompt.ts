@@ -22,7 +22,7 @@ export type BuildPrompt = {
 
 type Markdown = (body: Block[]) => Promise<string>
 
-const TAG = /<(?=\s*(?:\/\s*)?(?:work-order|not-included|acceptance-criteria|checks|check-result|language-sample|blueprint|requirement|feedback|notes|earlier-attempt|earlier-question|earlier-answer|project-records|record)\b)/gi
+const TAG = /<(?=\s*(?:\/\s*)?(?:work-order|test-case|not-included|acceptance-criteria|checks|check-result|language-sample|blueprint|requirement|feedback|notes|earlier-attempt|earlier-question|earlier-answer|project-records|record)\b)/gi
 
 const attribute = (value: string) => value.replace(/[&"<>\n]/g, ' ')
 

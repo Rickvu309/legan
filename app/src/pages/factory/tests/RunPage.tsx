@@ -4,6 +4,8 @@ import { ActionMenu, Button, Callout, CellText, EmptyState, NothingFound, Icon, 
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
+import { newRequestId } from '../../../lib/remote/index.ts'
+import { factoryApi } from '../api.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { recordMenu, useCopyKeys } from '../kit/recordMenu.ts'
@@ -128,7 +130,10 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
       title: `End ${run.title}?`, confirm: 'End run',
       body: <><p>{countsText(counts)}.</p><p>{left ? `${left === 1 ? '1 test case has' : `${left} test cases have`} no result and will stay untested. ` : ''}{unconfirmed ? `${unconfirmed === 1 ? '1 pass by the agent isn’t' : `${unconfirmed} passes by the agent aren’t`} confirmed and won’t count. ` : ''}{run.agentRun && isActive(run.agentRun) ? 'The agent stops testing. ' : ''}Results can’t change after a run ends. You can reopen it from its menu.</p></>,
     })
-    if (sure) editRecord('testRuns', run.id, { completedAt: nowISO(), completedBy: getState().session.me })
+    if (!sure) return
+    editRecord('testRuns', run.id, { completedAt: nowISO(), completedBy: getState().session.me })
+    const { agentRun } = getState().testRuns?.find(one => one.id === run.id) ?? run
+    if (agentRun && isActive(agentRun)) factoryApi().agentRun(run.id, { requestId: newRequestId('agent'), act: 'stop' }).catch(() => {})
   }
   const again = () => openNewTestRun({ project: run.project, attempt: run.attempt, cases: rows.filter(row => row.result?.status !== 'passed').map(row => row.id) })
   const attempt = useStore(s => run.attempt ? s.workAttempts?.find(one => one.id === run.attempt) : undefined)

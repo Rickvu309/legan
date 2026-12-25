@@ -49,15 +49,15 @@ export const recordedBy = (run: string, agentRun: Pick<TestAgentRun, 'run' | 'ca
 
 const counted = (n: number): string => `${n} ${n === 1 ? 'result' : 'results'}`
 
-export function stateText({ state, machineName, cases, reason }: TestAgentRun, done: number, ended: string): string {
+export function stateText({ state, machineName, cases, reason, note }: TestAgentRun, done: number, ended: string): string {
   switch (state) {
-    case 'queued': return `The agent is waiting for ${machineName}.${reason ? ` ${reason}` : ''}`
+    case 'queued': return [`The agent is waiting for ${machineName}.`, reason, note].filter(Boolean).join(' ')
     case 'planning': return `The agent is choosing the commands on ${machineName}.`
     case 'running': return `The agent is testing on ${machineName}. ${done} of ${cases.length} done.`
     case 'stopping': return 'The agent is stopping.'
     case 'ended': return `The agent finished ${ended} with ${counted(done)}.`
-    case 'stopped': return `The agent was stopped ${ended} after ${counted(done)}.`
-    case 'failed': return `The agent couldn’t start. ${reason ?? 'Try again.'}`
+    case 'stopped': return reason ? `The agent stopped ${ended} after ${counted(done)}. ${reason}` : `The agent was stopped ${ended} after ${counted(done)}.`
+    case 'failed': return `The agent couldn’t test. ${reason ?? 'Try again.'}`
   }
 }
 

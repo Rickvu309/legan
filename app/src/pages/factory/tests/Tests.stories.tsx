@@ -784,7 +784,9 @@ export const AgentEnded = saysOfAgent({ state: 'ended', ...ENDED }, 'The agent f
 
 export const AgentStopped = saysOfAgent({ state: 'stopped', ...ENDED }, 'The agent was stopped', /^The agent was stopped .* after 1 result\.$/, () => agentRan([3, 'passed'])())
 
-export const AgentFailed = saysOfAgent({ state: 'failed', reason: 'The sandbox on this computer didn’t start, and Legan runs no test without it.', endedAt: ENDED.endedAt }, 'The agent couldn’t start', /^The agent couldn’t start\. The sandbox/)
+export const AgentStoppedByItself = saysOfAgent({ state: 'stopped', reason: 'Legan lost contact with the computer.', ...ENDED }, 'The agent stopped before it was done', /^The agent stopped .* after 1 result\. Legan lost contact with the computer\.$/, () => agentRan([3, 'passed'])())
+
+export const AgentFailed = saysOfAgent({ state: 'failed', reason: 'The sandbox on this computer didn’t start, and Legan runs no test without it.', endedAt: ENDED.endedAt }, 'The agent couldn’t test', /^The agent couldn’t test\. The sandbox/)
 
 export const AgentRunsOnAPhone: Story = { ...phone('agent-runs') }
 
