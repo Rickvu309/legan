@@ -12,7 +12,7 @@ export type Account = {
   agent: AgentId
   name: string
   computer: Computer | null
-  on: string | null
+  on: (now: Date) => string | null
   called: 'account' | 'address' | 'hub'
   offered: boolean
   short: string | null
@@ -72,8 +72,7 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
     const computer = computers.find(({ id }) => id === address.machine)
     return computer && !isWindows(computer) ? [fromAddress(address, computer)] : []
   })
-  const names = namesApart(computers)
-  return [...signIns.map(fromSignIn), ...addresses, ...hubs.map(hub => fromHub(hub, computers))].map(one => ({ ...one, on: (one.computer && names.get(one.computer.id)) ?? null }))
+  return [...signIns.map(fromSignIn), ...addresses, ...hubs.map(hub => fromHub(hub, computers))].map(one => ({ ...one, on: now => (one.computer && namesApart(computers, { now }).get(one.computer.id)) ?? null }))
 }
 
 export function useAccounts(): Account[] {
@@ -108,19 +107,22 @@ export function namesApart(all: readonly Named[], { now = new Date(), seen = tru
   }))
 }
 
-const toldApart = ({ name, called, on }: Account): string => (on ? `${name}${called === 'hub' ? ', used by' : ' on'} ${on}` : name)
+function toldApart({ name, called, on }: Account, now: Date): string {
+  const place = on(now)
+  return place ? `${name}${called === 'hub' ? ', used by' : ' on'} ${place}` : name
+}
 
 function stateAndPrice({ short, stops, cost, canPick, paid }: Account): string | undefined {
   const state = short ?? stops
   return [state, (!state || (paid && canPick)) && cost].filter(Boolean).join('. ') || undefined
 }
 
-export function choicesFor(kind: WorkKind, accounts: readonly Account[], kept: string | null = null): { value: string; label: string; description: string | undefined; disabled: boolean }[] {
+export function choicesFor(kind: WorkKind, accounts: readonly Account[], kept: string | null = null, now: Date = new Date()): { value: string; label: string; description: string | undefined; disabled: boolean }[] {
   const offered = accounts.filter(one => (one.offered && takes(kind, one)) || one.source === kept)
   return offered.map(one => {
     return {
       value: one.source,
-      label: offered.some(other => other !== one && other.name === one.name) ? toldApart(one) : one.name,
+      label: offered.some(other => other !== one && other.name === one.name) ? toldApart(one, now) : one.name,
       description: stateAndPrice(one),
       disabled: !one.canPick && one.source !== kept,
     }

@@ -74,6 +74,14 @@ test('the number of a computer is the same where its last contact is left out', 
   assert.deepEqual([...namesApart(list, { seen: false }).values()], ['Laptop (1)', 'Laptop (2)', 'Laptop (3)'])
 })
 
+test('the same accounts say how long ago a computer was last seen at the moment the choices are made', () => {
+  const list = [LAPTOP, { ...DESKTOP, name: 'Laptop', lastSeenAt: '2026-12-24T07:00:00.000Z' }].map(one => ({ ...one, status: 'offline' as const }))
+  const accounts = listOf([gateway, { ...gateway, id: 'asrc_two', machine: 'desktop', source: 'asrc_two/1' }], list)
+  const labels = (now: string) => choicesFor('chat', accounts, null, new Date(now)).slice(1).map(one => one.label)
+  assert.deepEqual(labels('2026-12-24T10:05:00.000Z'), ['Claude Code, Team gateway on Laptop, last seen 5 minutes ago', 'Claude Code, Team gateway on Laptop, last seen 3 hours ago'])
+  assert.deepEqual(labels('2026-12-24T12:00:00.000Z'), ['Claude Code, Team gateway on Laptop, last seen 2 hours ago', 'Claude Code, Team gateway on Laptop, last seen 5 hours ago'])
+})
+
 test('each kind of work lists only what it can use', () => {
   const listed = (kind: WorkKind) => choicesFor(kind, listOf([gateway, { ...gateway, id: 'asrc_two', agent: 'codex', source: 'asrc_two/1' }])).map(one => one.value)
   assert.deepEqual(listed('message'), ['claude/mark/one', 'asrc_one/1', 'asrc_two/1'])
