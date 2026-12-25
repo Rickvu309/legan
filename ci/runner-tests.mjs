@@ -6,7 +6,6 @@ import { spec } from 'node:test/reporters'
 const RUNNER = resolve(import.meta.dirname, '../runner')
 const AT_ONCE = 4
 const USUAL_SECONDS = 2
-const INSTALL_CHECK_SECONDS = 68
 export const SECONDS = {
   linux: {
     builds: 124, runner: 117, poll: 64, 'codex-app': 61, restart: 57, 'hub-command': 57, 'hub-job': 54, packages: 48, proxy: 46, facts: 43, keeper: 36, check: 33, 'long-text': 31, accounts: 30, pieces: 27, tries: 26, press: 25, stranger: 24, deliver: 24, 'hub-service': 24, evidence: 20, source: 20, 'sign-in': 16, cli: 15, 'hub-near': 14, journal: 14, 'codex-source': 13, wiring: 13, 'own-place': 12, 'hub-join': 10, 'hub-run': 9, limits: 9, redirect: 9, said: 8, wake: 8, read: 8, copy: 8, left: 7, network: 7, 'hub-wire': 6, update: 6, redact: 6,
@@ -15,7 +14,7 @@ export const SECONDS = {
     runner: 125, copy: 96, poll: 67, accounts: 60, check: 40, journal: 31, stranger: 31, 'hub-near': 29, 'long-text': 27, cli: 24, redirect: 14, limits: 12, redact: 11, left: 11, network: 11, 'sign-in': 11, 'hub-wire': 10, update: 9, wake: 9, 'made-up-homes': 7, restart: 6, builds: 5,
   },
 }
-const LAST_PART_ALSO = { win32: INSTALL_CHECK_SECONDS * AT_ONCE }
+const LAST_PART_ALSO = { win32: 360 }
 
 export const testFiles = (runner = RUNNER) => readdirSync(join(runner, 'test')).filter(name => name.endsWith('.test.mjs')).sort()
 
