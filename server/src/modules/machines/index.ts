@@ -333,7 +333,7 @@ export const machines: Module<MachinesHandle> = {
           const repository = c.req.query('repository')?.slice(0, 200) || null
           const [computers, connected] = await Promise.all([store.list(accountId), records.list(accountId, 'agentAccounts')])
           const hubsOfMine = (await hubPlaces.places(platform.db, accountId, computers)).filter(({ owner }) => owner === accountId)
-          return c.json(workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository, hubsOfMine) satisfies WorkTargets)
+          return c.json(await ownSources.targets(platform.db, accountId, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository, hubsOfMine)) satisfies WorkTargets)
         })
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)
