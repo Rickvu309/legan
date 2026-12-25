@@ -377,3 +377,4 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
 }
 export { holdBack, outboxMessages } from './outbox.ts'
 export { outboxState } from './pipeline-state.ts'
+export { secondIn } from './secondIn.ts'

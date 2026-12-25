@@ -6,7 +6,7 @@ import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
-import type { SourceAnswer, SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
+import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
@@ -37,7 +37,7 @@ import {
   type RunEvent,
   type RunSettled,
   type RunState,
-  type ResolveAsk,
+  type Resolve,
   type RunView,
   type StartInput,
   type Handed,
@@ -69,7 +69,7 @@ export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; 
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
-  resolve(accountId: AccountId, ask: ResolveAsk, options?: { tx?: Tx }): Promise<SourceAnswer>
+  resolve: Resolve
   readPick(value: unknown): SourcePick | null
   answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
@@ -462,7 +462,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      resolve: (accountId, ask, options = {}) => store.resolve(accountId, ask, options.tx),
+      resolve: store.resolve,
       readPick,
       answer,
       rerun,

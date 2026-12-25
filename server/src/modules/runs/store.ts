@@ -993,13 +993,17 @@ const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before 
 type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'factory' | 'chat'>
 
 export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { sessionId?: string | null } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs'>>
+export type Resolve = {
+  (accountId: AccountId, ask: ResolveAsk): Promise<SourceAnswer>
+  (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx }): Promise<SourceAnswer>
+}
 
 type Machine = { machineId: MachineId; accountId: AccountId }
 
 export type Store = {
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
   queueWork(tx: Tx, accountId: AccountId, input: WorkInput): Promise<RunView>
-  resolve(accountId: AccountId, ask: ResolveAsk, tx?: Tx): Promise<SourceAnswer>
+  resolve: Resolve
   answerWork(accountId: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView>
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
@@ -1258,10 +1262,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
   }
 
-  async function resolve(accountId: AccountId, { sessionId, kind, pick, repository, machine, ...about }: ResolveAsk, tx?: Tx): Promise<SourceAnswer> {
+  async function resolve(accountId: AccountId, { sessionId, kind, pick, repository, machine, ...about }: ResolveAsk, { tx }: { tx?: Tx } = {}): Promise<SourceAnswer> {
     if (!platform.config.router) return { chosen: null, waiting: null, refused: null }
     const builds = kind === 'build' || kind === 'test'
-    const [computers, settings, latest] = await Promise.all([machines.list(accountId), settingsOf(accountId, tx), sessionId ? (kind === 'build' ? latestBuildOf : latestOf)(tx ?? db, accountId, sessionId) : null])
+    const computers = await machines.list(accountId, tx)
+    const settings = await settingsOf(accountId, tx)
+    const latest = sessionId ? await (kind === 'build' ? latestBuildOf : latestOf)(tx ?? db, accountId, sessionId) : null
     const [known, judged] = await Promise.all([chooserFacts(tx ?? db, accountId, computers, settings), builds ? null : wouldReach(accountId, { kind, latest, ...about })])
     if (judged?.refused) return { chosen: null, waiting: null, refused: { ...judged.refused, machine: null, account: null } }
     const run = { work: builds || null, mode: judged?.reach.mode ?? null }
@@ -1270,14 +1276,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return agent && refusesOutside({ ...run, agent }) ? { chosen: null, waiting: null, refused: { reason: NOT_HELD.reason, text: NOT_HELD.error, machine: null, account: null } } : answer
   }
 
-  async function computerName(row: RunRow): Promise<string | null> {
+  async function computerName(tx: Tx, row: RunRow): Promise<string | null> {
     if (!row.claimed_by) return null
-    return (await machines.get(row.account_id, row.claimed_by))?.name ?? null
+    return (await machines.get(row.account_id, row.claimed_by, tx))?.name ?? null
   }
 
-  async function lostContact(row: RunRow): Promise<LostContact | null> {
+  async function lostContact(tx: Tx, row: RunRow): Promise<LostContact | null> {
     const at = view(row).lostAt
-    return at ? { at, computer: await computerName(row) } : null
+    return at ? { at, computer: await computerName(tx, row) } : null
   }
 
   const folds = new Map<RunId, RunFold>()
@@ -1314,7 +1320,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function showSession(tx: Tx, row: RunRow, rev: number) {
-    const folded = shownFold(await foldedRun(tx, row), row.state, iso(row.ended_at), await lostContact(row))
+    const folded = shownFold(await foldedRun(tx, row), row.state, iso(row.ended_at), await lostContact(tx, row))
     const { rows } = await tx.query<SessionRow>(
       'select activities, runs, plan, agent_session_id from runs_sessions where account_id = $1 and session_id = $2 for update',
       [row.account_id, row.session_id],
@@ -1371,7 +1377,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const outcome = view(row).interrupted ? 'interrupted' : RUN_NOTICE[row.state]
     if (!outcome) return
     const at = row.ended_at ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
-    const computer = row.state === 'lost' ? await computerName(row) : null
+    const computer = row.state === 'lost' ? await computerName(tx, row) : null
     const detail = row.state === 'failed' ? shortReason(row.error) : null
     await records.notify(row.account_id, ORIGIN, {
       mutationId: `runs:${row.id}:${key}`,
@@ -2161,7 +2167,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if ((await stoppedBySwitch(tx, row)) || (await stoppedByIssue(tx, row))) continue
         const ended = ENDED_STATE[signInOf(row)?.refusal ?? '']
         if (ended) {
-          await endWithoutRunner(tx, row, accountEnding(ended, `${AGENT_NAMES[row.agent]} on “${await computerName(row) ?? 'its computer'}”`, row))
+          await endWithoutRunner(tx, row, accountEnding(ended, `${AGENT_NAMES[row.agent]} on “${await computerName(tx, row) ?? 'its computer'}”`, row))
           continue
         }
         const older = await heldHere(row)
@@ -2181,7 +2187,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           continue
         }
         if (isHubKey(row.source) && !hub) {
-          await endWithoutRunner(tx, row, { reason: 'hub_left', error: `“${await computerName(row) ?? 'The computer'}” no longer uses ${row.source_label ?? 'the hub'}, so this work did not start. Choose where it runs, then send it again.` })
+          await endWithoutRunner(tx, row, { reason: 'hub_left', error: `“${await computerName(tx, row) ?? 'The computer'}” no longer uses ${row.source_label ?? 'the hub'}, so this work did not start. Choose where it runs, then send it again.` })
           continue
         }
         const grant = await grantFor(tx, row, poll.machineId)
@@ -2223,7 +2229,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await save(tx, row)
           continue
         }
-        const name = await computerName(row)
+        const name = await computerName(tx, row)
         Object.assign(row, { queued_cause: 'still_held', queued_reason: `${name ? `“${name}”` : 'A computer'} took this work but hasn’t reported back. Stop it, then send it again.` })
         await show(tx, row, false)
         logFor(row).warn('runs.still_held', {})
@@ -2352,7 +2358,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const now = clock.now()
       const confirms = unconfirmed(row)
       row.confirmed_at ??= now
-      const named = events.some(e => e.type === 'failed') ? await computerName(row) : null
+      const named = events.some(e => e.type === 'failed') ? await computerName(tx, row) : null
       const heard = events.filter(e => e.seq > row.last_seq).map(e => inLeganWords(e, named))
       if (heard.length && heard[0]?.seq !== row.last_seq + 1) throw new HttpError(422, 'events_gap', `The next event must have seq ${row.last_seq + 1}.`)
       if (FINAL.has(row.state)) {
