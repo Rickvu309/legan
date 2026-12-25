@@ -16,7 +16,7 @@ const place = (machine: string, state: SourcePlace['state']): SourcePlace => ({ 
 const WITH = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }]
 
 const known = (desk: SourcePlace['state'], laptop: SourcePlace['state']): Known => ({
-  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(),
+  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), held: () => false,
   computers: [{ id: 'Desk', name: 'Desk', owner: 'me', state: desk === 'offline' ? 'offline' : 'ready', repositories: [] }, { id: 'Laptop', name: 'Laptop', owner: 'me', state: 'ready', repositories: [REPO] }],
 })
 
@@ -98,6 +98,47 @@ test('no computer with the repository can take it: the chat runs at once elsewhe
     await s.end(desk, spec!, { repository: REPO, commit: COMMIT })
     assert.deepEqual(await s.readOf(run.id), { repository: REPO, ...why })
   }
+})
+
+test('a waiting chat that a person sends to another account goes to the computer of that account that has the repository', async () => {
+  const s = await bench()
+  const mark = 'd'.repeat(64)
+  const [studio, desk, laptop] = [await s.computer('Studio'), await s.computer('Desk', { accounts: [account({ mark })] }), await s.computer('Laptop', { accounts: [account({ mark })] })]
+  await s.usual(studio)
+  await s.project()
+  const run = await s.ask()
+  await s.poll(laptop, { repos: WITH })
+  const sent = await s.request('POST', `/api/runs/${run.id}/rerun`, { headers: s.person.headers, body: { requestId: 'send-1', pick: { source: `claude/mark/${mark}` } } })
+  assert.equal(sent.status, 200, await sent.text())
+  assert.deepEqual([await s.claim(studio), await s.claim(desk)], [[], []])
+  const [spec] = await s.claim(laptop)
+  assert.deepEqual([spec?.id, spec?.read], [run.id, { repository: REPO }])
+  assert.equal((await s.runs.get(s.person.accountId, run.id))?.choice?.reason, 'sent_by_hand')
+})
+
+const BEFORE: [string, (s: Awaited<ReturnType<typeof bench>>, on: Paired, spec: { id: string; leaseToken: string }) => Promise<unknown>, boolean][] = [
+  ['back in line after its computer took it and went silent', async s => { s.platform.clock.advance(2 * 60_000); await s.runs.sweep() }, true],
+  ['that failed after it read the repository', async (s, on, spec) => s.report(on.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', read: { repository: REPO, commit: COMMIT } }, { seq: 2, type: 'failed', error: 'No more today.', reason: 'plan_limit' }]), false],
+  ['that waits after an earlier answer from the repository', async (s, on, spec) => { await s.end(on, spec); return (await s.ask()).id }, false],
+]
+for (const [what, before, same] of BEFORE) test(`a chat ${what} goes to the computer that has the repository when a person sends it to another account`, async () => {
+  const s = await bench()
+  const mark = 'd'.repeat(64)
+  const [studio, desk, laptop] = [await s.computer('Studio', { repos: WITH }), await s.computer('Desk', { accounts: [account({ mark })] }), await s.computer('Laptop', { repos: WITH, accounts: [account({ mark })] })]
+  await s.usual(studio)
+  await s.project()
+  const run = await s.ask()
+  const [taken] = await s.claim(studio)
+  assert.deepEqual([taken?.id, taken?.read], [run.id, { repository: REPO }])
+  const next = await before(s, studio, taken!)
+  await s.poll(desk)
+  await s.poll(laptop)
+  const sent = await s.request('POST', `/api/runs/${typeof next === 'string' ? next : run.id}/rerun`, { headers: s.person.headers, body: { requestId: 'send-1', pick: { source: `claude/mark/${mark}` } } })
+  const { run: moved } = (await sent.json()) as { run: { id: string } }
+  assert.deepEqual([sent.status, moved.id === run.id], [200, same])
+  assert.deepEqual(await s.claim(desk), [])
+  const [spec] = await s.claim(laptop)
+  assert.deepEqual([spec?.id, spec?.read], [moved.id, { repository: REPO }])
 })
 
 test('the computer with the repository goes offline while the chat waits: another one takes it', async () => {

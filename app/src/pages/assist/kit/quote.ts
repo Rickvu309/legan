@@ -1,3 +1,5 @@
+import { cutText } from '../../../lib/cutText.ts'
+
 const HEADER = /^> \*\*([^\n]+)\*\*$/
 
 type Quote = { label?: string | null; text?: string | null }
@@ -36,5 +38,5 @@ export const titledBy = (quote: Quote): boolean => !!quote.text && promptTitle(q
 
 export function promptTitle(text: string = ''): string {
   const line = askedText(text).split('\n')[0]!.trim().replace(/\s+/g, ' ')
-  return line.length > TITLE_LIMIT ? line.slice(0, TITLE_LIMIT - 1).trimEnd() + '…' : line
+  return cutText(line, TITLE_LIMIT)
 }

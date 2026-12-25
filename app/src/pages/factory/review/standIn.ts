@@ -1,4 +1,4 @@
-import type { GuidanceNote, SpecProposal, WorkReview } from '../../../../../shared/index.ts'
+import type { GuidanceNote, SpecProposal, WorkAttempt, WorkCheck, WorkReview } from '../../../../../shared/index.ts'
 import { getState, insert, patch, uid } from '../../../lib/store.ts'
 import type { ReviewRequest } from '../calls.ts'
 import { freeze, missing, refusal } from '../demoStore.ts'
@@ -27,9 +27,10 @@ function frozen({ kind, of }: SpecProposal): number {
   return freeze(kind, record, pins, 'proposal')
 }
 
-export function reviewAttempt(id: string, { decision, note, criteria, change, lesson, acceptUnproved, changesShown }: ReviewRequest): WorkReview {
+export function reviewAttempt(id: string, { decision, note, criteria, change, lesson, acceptUnproved, changesShown, checkedAt = null }: ReviewRequest): WorkReview {
   const attempt = getState().workAttempts?.find(item => item.id === id)
   if (!attempt) throw missing()
+  if ((attempt.evidence?.again?.at ?? null) !== checkedAt) throw refusal(409, 'checks_changed', 'The checks ran again meanwhile. Read their results, then decide.')
   const unproved = gapsOf(attempt, criteria, changesShown)
   if (decision === 'accepted' && unproved.length && !acceptUnproved) throw refusal(409, 'unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
   const facts = { order: attempt.order, attempt: id, project: attempt.project, at: nowISO(), decidedAt: null }
@@ -68,4 +69,29 @@ export function decideGuidance(id: string, decision: 'keep' | 'dismiss'): Guidan
   const note = getState().guidanceNotes?.find(item => item.id === id)
   if (!note) throw missing()
   return note
+}
+
+const PRESS_TAKES_MS = 4000
+
+export function checkAttempt(id: string, install: boolean): WorkAttempt {
+  const find = () => getState().workAttempts?.find(item => item.id === id)
+  const attempt = find()
+  if (!attempt?.evidence) throw missing()
+  const press = { run: uid('run'), at: nowISO(), state: 'running' as const, install, reason: null, error: null }
+  patch('workAttempts', id, { press })
+  setTimeout(() => {
+    const { evidence, press: now } = find() ?? {}
+    if (!evidence || now?.run !== press.run || now.state !== 'running') return
+    const ran = ({ name, command, online }: WorkCheck): WorkCheck => ({ name, command, status: 'passed', exitCode: 0, durationMs: 7_000, log: null, ...(online && { online }) })
+    const first = install ? 0 : evidence.checks.findIndex(check => check.online)
+    const installed = install ? ran({ ...evidence.checks[0]!, name: 'Install', command: 'npm ci' }) : null
+    patch('workAttempts', id, { press: { ...press, state: 'done' }, evidence: { ...evidence, checks: evidence.checks.map((check, i) => i < first ? check : ran(check)), again: { at: press.at, install: installed } } })
+  }, PRESS_TAKES_MS)
+  return { ...attempt, press }
+}
+
+export function stopPress(run: string): boolean {
+  const attempt = getState().workAttempts?.find(item => item.press?.run === run)
+  if (attempt?.press) patch('workAttempts', attempt.id, { press: { ...attempt.press, state: 'failed', reason: 'stopped', error: 'The checks were stopped.' } })
+  return !!attempt
 }

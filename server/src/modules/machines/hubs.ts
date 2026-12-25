@@ -25,14 +25,13 @@ type Link = Pick<JoinRow, 'id' | 'caller_id' | 'hub_id' | 'state' | 'hash' | 'ad
 type Standing = { answering: boolean | null; report: HubReport | null; links: Link[] }
 
 const refusalReason = z.enum(['other_user', 'tagged', 'subnet_router', 'not_found', 'tailscale_off', 'other_device', 'removed_on_hub', 'too_old', 'windows_hub'])
-const joinId = z.string().max(64)
 
 const accountSchema = z
   .object({ id: z.string().regex(/^[\w-]{1,64}$/), label: text(80), kind: z.enum(['key', 'local']), form: z.enum(['anthropic', 'responses']), on: z.boolean() })
   .refine(account => !holdsKey(account))
 
 const callerSchema = z.object({
-  join: joinId.refine(id => parseId('join', id) !== null),
+  join: z.string().refine(id => parseId('join', id) !== null),
   lastUsedAt: z.iso.datetime().transform(at => new Date(Math.floor(Date.parse(at) / USED_STEP_MS) * USED_STEP_MS).toISOString()).nullable().catch(null),
   refused: refusalReason.nullable().catch(null),
 })
@@ -61,9 +60,9 @@ const fieldSchema = z.looseObject({ rev: z.string().max(64).nullable().catch(nul
 const deviceAddress = (loopback: boolean) =>
   z.string().max(45).refine(value => (isIPv4(value) || isIPv6(value)) && hostAndPort(loopback).safeParse(`${isIPv6(value) ? `[${value}]` : value}:1`).success, 'must be this computer’s own Tailscale address')
 
-const chooseBody = z.object({ hub: z.string().max(64) })
-const offerBody = (loopback: boolean) => z.object({ join: joinId, hash: z.string().length(64).regex(/^[0-9a-f]+$/), address: deviceAddress(loopback) })
-const answerBody = z.union([z.object({ join: joinId, joined: z.literal(true) }), z.object({ join: joinId, refused: refusalReason })])
+const chooseBody = z.object({ hub: z.string() })
+const offerBody = (loopback: boolean) => z.object({ join: z.string(), hash: z.string().length(64).regex(/^[0-9a-f]+$/), address: deviceAddress(loopback) })
+const answerBody = z.union([z.object({ join: z.string(), joined: z.literal(true) }), z.object({ join: z.string(), refused: refusalReason })])
 
 export const closed = () => new HttpError(403, 'hub_closed', 'Hubs are not open for this workspace yet.')
 export const notFound = () => new HttpError(404, 'computer_not_found', 'This computer is not in your account.')
@@ -178,8 +177,10 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     if (!same || report !== row.report) await tx.query('update machines_hubs set report = $2, shown = $3 where machine_id = $1', [machineId, report && JSON.stringify(report), next && JSON.stringify(next)])
   }
 
-  async function choose(accountId: AccountId, callerId: string | undefined, hubId: string) {
+  async function choose(accountId: AccountId, from: string, to: string) {
     if (!open(accountId)) throw closed()
+    const [callerId, hubId] = [parseId('mach', from), parseId('mach', to)]
+    if (!callerId || !hubId) throw notFound()
     return db.tx(async tx => {
       const { rows } = await tx.query<{ id: MachineId; name: string; os: string; revoked_at: Date | null; paused_at: Date | null; answering: boolean | null; heard: HubReport['callers'] | null }>(
         `select c.id, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id
@@ -210,7 +211,9 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
-  async function stop(accountId: AccountId, callerId: string | undefined) {
+  async function stop(accountId: AccountId, from: string) {
+    const callerId = parseId('mach', from)
+    if (!callerId) throw notFound()
     await db.tx(async tx => {
       const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, callerId])
       if (!rowCount) throw notFound()
@@ -221,7 +224,9 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
-  async function settle(id: string, machineId: MachineId, decide: (join: JoinRow) => JoinRow) {
+  async function settle(asked: string, machineId: MachineId, decide: (join: JoinRow) => JoinRow) {
+    const id = parseId('join', asked)
+    if (!id) throw gone()
     return db.tx(async tx => {
       const { rows: [join] } = await tx.query<JoinRow>('select * from machines_hub_joins where id = $1 and (caller_id = $2 or hub_id = $2) for update', [id, machineId])
       if (!join) throw gone()

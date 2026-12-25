@@ -339,8 +339,8 @@ async function forget(home) {
   } catch (error) {
     if (!(error instanceof Revoked)) print(`Couldn't tell Legan to forget this computer (${error.message}). Remove it in Legan (Router).`)
   }
-  const keys = existsSync(home.home) ? readdirSync(home.home).filter(name => name !== OWN_KEY && holdsAccountKey(name)) : []
-  for (const name of keys) try { rmSync(join(home.home, name)) } catch (error) { print(`Couldn't remove ${name} (${error.code}). Delete it yourself: ${join(home.home, name)}`) }
+  const left = existsSync(home.home) ? readdirSync(home.home).filter(name => (name !== OWN_KEY && holdsAccountKey(name)) || /^hub-use\.json\.\d+\.tmp$/.test(name)) : []
+  for (const name of left) try { rmSync(join(home.home, name)) } catch (error) { print(`Couldn't remove ${name} (${error.code}). Delete it yourself: ${join(home.home, name)}`) }
   return 0
 }
 

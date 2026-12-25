@@ -41,7 +41,7 @@ async function replying(t: TestContext) {
   return { ...c, computer, put, item, say, talk, turn }
 }
 
-const under = (message: string, what: string, words: string) => new RegExp(`message ${message}:\\n  [^\\n]*\\nMessage ${message} is a reply to:\\n<<<MATERIAL ([0-9a-f]{16}) ${what}, [^\\n]*>>>\\n${words}\\n<<<END \\1>>>`)
+const under = (message: string, what: string, words: string) => new RegExp(`message ${message}:\\n  [^\\n]*\\nMessage ${message} is a reply to:\\n<<<MATERIAL mark:([0-9a-f]{16}) ${what}, [^\\n]*>>>\\n${words}\\n<<<END mark:\\1>>>`)
 
 const LEFT_OUT = 'is a reply to an earlier message that can’t be shown here.'
 

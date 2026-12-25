@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads'
 import type { Extracted, FileKind, TextStatus } from './text.ts'
 
-export const EXTRACT_LIMITS = { ms: 30_000, heapMb: 512, concurrent: 2 }
+export const EXTRACT_LIMITS = { ms: 15_000, heapMb: 512, concurrent: 2 }
 
 const IDLE_MS = 30_000
 const READABLE = new Set<FileKind>(['txt', 'md', 'csv', 'docx', 'pptx', 'xlsx', 'pdf'])

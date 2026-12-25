@@ -5,7 +5,7 @@ import test from 'node:test'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
 import { repo } from '../repos.mjs'
-import { calls, fakeAgent, fakeOldClaude } from './fake-agents.mjs'
+import { calls, fakeAgent, fakeOldClaude, saying } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
 import { alive, eventually, gated, hasPid, pidIn, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
@@ -82,7 +82,7 @@ test('a Codex run stays in its folder, has its own place for temporary files and
   const events = backend.events(run.id)
   assert.deepEqual(types(events), ['started', 'text', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
   assert.equal(events[0].model, 'gpt-5-codex-mini')
-  assert.deepEqual(events.at(-1).tokens, { input: 57398, output: 334 })
+  assert.deepEqual(events.at(-1).tokens, { total: { 'gpt-5-codex-mini': { fresh: 5269, cached: 52129, written: 0, output: 334 } } })
   const [call] = calls(dir, 'codex')
   assert.ok(call.args.some(a => a.startsWith('permissions.legan_document.filesystem=') && a.endsWith(`"write",${JSON.stringify(realpathSync.native(join(home.tasks, 'issue-c')))}="write"}`)), call.args.join(' '))
   assert.ok(!call.args.includes('--ignore-user-config'), 'the person’s own model provider stays')
@@ -390,7 +390,7 @@ test('stopping a run ends everything the agent started, so no process is left be
 test('a stopped Claude Code reports what it spent, and a result it prints on its way out neither ends the run as done nor sends its files', { skip: process.platform === 'win32' }, async t => {
   const { backend, start } = await setup(t)
   start({ killGraceMs: WIDE })
-  for (const [prompt, spent] of [['[interrupt] write', { costUsd: 0.02 }], ['[interrupt-done] write', { costUsd: 0.001, finished: true }]]) {
+  for (const [prompt, spent] of [['[interrupt] write', { costUsd: 0.02, tokens: { total: { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } } } }], ['[interrupt-done] write', { costUsd: 0.001, finished: true }]]) {
     const run = backend.queueRun({ prompt, folder: `late-${spent.costUsd}` })
     await backend.until(() => backend.events(run.id).some(e => e.type === 'text'), WIDE, 'the first words')
     backend.askStop(run.id)
@@ -399,6 +399,17 @@ test('a stopped Claude Code reports what it spent, and a result it prints on its
     assert.ok(seq > 1)
     assert.deepEqual(end, { type: 'stopped', ...spent })
     assert.deepEqual([run.status, run.uploads], ['stopped', []])
+  }
+})
+
+test('a key inside the name of a model leaves the computer hidden in the token counts, and the counts stay', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const counts = { inputTokens: 5, cacheReadInputTokens: 11, cacheCreationInputTokens: 13, outputTokens: 7 }
+  for (const more of [{ subtype: 'success', is_error: false, result: 'Done.' }, { subtype: 'error_during_execution', is_error: true, errors: ['No.'] }]) {
+    const run = backend.queueRun({ prompt: saying([{ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' }, { type: 'result', total_cost_usd: 0.01, modelUsage: { [`own/sk-${'a1B2'.repeat(6)}`]: counts }, ...more }]), folder: more.subtype })
+    await backend.settled(run.id)
+    assert.deepEqual(backend.events(run.id).at(-1).tokens, { total: { 'own/[redacted]': { fresh: 5, cached: 11, written: 13, output: 7 } } })
   }
 })
 
@@ -424,6 +435,80 @@ test('a stop that went out on a poll that was cut comes again, and the run stops
   const stopped = backend.events(run.id).filter(e => e.type === 'stopped')
   assert.deepEqual([run.status, stopped.length], ['stopped', 1])
   if (process.platform !== 'win32') assert.equal(stopped[0].costUsd, 0.02)
+})
+
+for (const kind of ['stop', 'look']) {
+  test(`a ${kind} handed out on a poll the runner has just cut comes with its next poll, once`, UNIX, async t => {
+    const { backend, dir, home, lookedAt, start } = await lookable(t, { wakeCheckMs: 50 })
+    start()
+    const run = backend.queueRun({ prompt: '[wait]', folder: 'cut-poll' })
+    await started(backend, run.id)
+    await eventually(() => lookedAt(), 'the first look')
+    await sleep(500)
+    const { promise, resolve } = Promise.withResolvers()
+    backend.answers.hold = promise
+    const asked = Date.now()
+    if (kind === 'stop') backend.askStop(run.id)
+    else backend.send({ type: 'look' })
+    await eventually(() => backend.given.some(([, type]) => type === kind), 'the command to go out')
+    const [cut] = backend.given.find(([, type]) => type === kind)
+    assert.equal(await repo(home, ['add', repository(dir).folder], () => {}), 0)
+    await eventually(() => backend.pollTimes.length > cut, 'the poll after the cut')
+    backend.answers.hold = null
+    resolve()
+    if (kind === 'stop') await backend.settled(run.id, 5000)
+    else await eventually(() => lookedAt() >= asked, 'the answer', 5000)
+    await sleep(500)
+    assert.deepEqual(backend.given.filter(([, type]) => type === kind), [[cut, kind], [cut + 1, kind]])
+    if (kind === 'stop') assert.deepEqual([run.status, types(backend.events(run.id)).filter(type => type === 'stopped')], ['stopped', ['stopped']])
+  })
+}
+
+test('one stop costs one poll and one look costs two, whether or not the server knows what the runner has heard', UNIX, async t => {
+  for (const hears of [true, false]) {
+    const { backend, lookedAt, start } = await lookable(t, { backend: { holdMs: 600000, hears } })
+    start()
+    const run = backend.queueRun({ prompt: '[wait]', folder: 'count-polls' })
+    await started(backend, run.id)
+    await eventually(() => lookedAt(), 'the first look')
+    await sleep(500)
+    const polls = async act => {
+      const before = backend.pollTimes.length
+      await act()
+      await sleep(500)
+      return backend.pollTimes.length - before
+    }
+    assert.equal(await polls(async () => {
+      backend.askStop(run.id)
+      await backend.settled(run.id)
+    }), 1)
+    assert.equal(await polls(async () => {
+      const asked = Date.now()
+      backend.send({ type: 'look' })
+      await eventually(() => lookedAt() >= asked, 'the answer')
+    }), 2)
+    assert.deepEqual(backend.given.map(([, type]) => type), ['run', 'stop', 'look'])
+  }
+})
+
+test('a runner that restarts between hearing a stop and ending the run is told again, and the run stops once', UNIX, async t => {
+  const { backend, start } = await setup(t, { backend: { holdMs: 600000 } })
+  const { runner } = start({ killGraceMs: WIDE })
+  const run = backend.queueRun({ prompt: '[wait] [ignore-term]', folder: 'stop-restart' })
+  await started(backend, run.id)
+  let away = true
+  run.onPost.push(() => away)
+  backend.askStop(run.id)
+  await eventually(() => machineOf(backend).stopping?.includes(run.id), 'the runner to say that it heard')
+  const stops = () => backend.given.filter(([, type]) => type === 'stop').length
+  assert.equal(stops(), 1)
+  await runner.close()
+  start({ killGraceMs: 300, retryMs: [50] })
+  await eventually(() => stops() === 2, 'the stop to come again')
+  await eventually(() => machineOf(backend).stopping?.includes(run.id), 'the new runner to say that it heard')
+  away = false
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, stops(), types(backend.events(run.id)).filter(type => type === 'stopped')], ['stopped', 2, ['stopped']])
 })
 
 test('{ stop: true } from an event post stops the run too', async t => {
@@ -494,6 +579,22 @@ test('a run whose saved conversation is gone is off the list of running ones at 
   await backend.settled(run.id)
   const [machine] = backend.machines.values()
   await eventually(() => !machine.running.includes(run.id), 'a poll without the ended run', 5000)
+})
+
+test('a run that a dropped poll took comes back with the next poll, also in the same tick of the clock', async t => {
+  const { backend, config } = await setup(t, { backend: { holdMs: 60_000 } })
+  const api = createApi(config)
+  const poll = signal => api.poll({ agents: [], running: [] }, signal ?? AbortSignal.timeout(5000)).catch(() => null)
+  t.mock.method(Date, 'now', () => 1_700_000_000_000)
+  const dropped = new AbortController()
+  void poll(dropped.signal)
+  await eventually(() => backend.pollTimes.length === 1, 'the first poll')
+  const newer = poll()
+  await eventually(() => backend.pollTimes.length === 2, 'the second poll')
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'tick' })
+  dropped.abort()
+  const answers = [await newer, await poll()]
+  assert.deepEqual(answers.flatMap(answer => answer?.commands ?? []).map(command => command.run.id), [run.id])
 })
 
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {

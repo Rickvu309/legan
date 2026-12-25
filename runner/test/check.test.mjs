@@ -135,6 +135,17 @@ test('a check that takes too long, or an agent that dies during it, still delive
   }
 })
 
+test('a check that takes too long says what the agent spent, and that it finished only when the agent printed its result', { skip: process.platform === 'win32' }, async t => {
+  const { backend, start } = await setup(t)
+  start({ checkMs: 900 })
+  for (const [prompt, spent] of [['[check] [cut]', [0.02, undefined, { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } }]], ['[check] [cut-done]', [0.001, true, undefined]]]) {
+    const run = backend.queueRun({ prompt, folder: `cut-${spent[0]}` })
+    await backend.settled(run.id)
+    const end = backend.events(run.id).at(-1)
+    assert.deepEqual([end.type, end.unchecked, end.costUsd, end.finished, end.tokens?.total], ['done', true, ...spent], prompt)
+  }
+})
+
 test('a deck’s check shows as its own step, and a stop sends only the note, even beside an older report', async t => {
   const { backend, start } = await setup(t)
   start()

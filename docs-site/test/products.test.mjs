@@ -54,6 +54,9 @@ test('the pages say what a reader must know before they rely on it', () => {
     ['resources/new-address', "If the other app doesn't answer, if you log out on the page to choose a product, or if you use another browser, that browser can keep them until you clear its data."],
     ['software-factory/work-with-the-agent', 'choose the repository for **Read in chats**.'],
     ['software-factory/work-with-the-agent', 'The line under the answer names the repository and the commit it could read.'],
+    ['software-factory/review-and-accept', "Everything under **Says the agent** is the agent's own words, and Legan hasn't checked them. They prove nothing by themselves, never count as passed, and never fill in your mark."],
+    ['software-factory/review-and-accept', 'The agent changed these files but named them nowhere. Look at them first'],
+    ['software-factory/review-and-accept', "A passed check doesn't judge a criterion for you"],
     ...['software-factory/index', 'software-factory/use-an-account-on-another-computer'].map(name => [name, 'Building is by invitation for now.']),
     ...['index', 'software-factory/index', 'your-computer/install', 'your-computer/claude-code-and-codex', 'channels/email', 'channels/telegram'].map(name => [name, 'Drafting in the Factory and the newest decks need Claude Code.']),
   ]

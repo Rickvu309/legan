@@ -143,8 +143,8 @@ for (const system of ['linux', 'darwin']) {
   })
 
   test(`the uninstaller on ${system} removes every key file of Legan and no other file`, POSIX, t => {
-    const files = ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.3456.tmp', 'accounts.json', 'accounts.signed-in']
-    const others = ['accounts.key.old', 'accounts.key.a.1.tmp', 'accounts.shared-key.12.tmp.txt', 'accounts.notes.12.tmp']
+    const files = ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.3456.tmp', 'accounts.json', 'accounts.signed-in', 'hub-use.json', 'hub-use.json.78.tmp']
+    const others = ['accounts.key.old', 'accounts.key.a.1.tmp', 'accounts.shared-key.12.tmp.txt', 'accounts.notes.12.tmp', 'hub-use.json.a1.tmp', 'hub-use.json.12.tmp.txt', 'my-hub-use.json.12.tmp']
     for (const kept of [others, []]) {
       const here = computer(t, { platform: system, name })
       for (const file of [...files, ...kept]) writeFileSync(join(here.home.home, file), 'made-up')
@@ -162,7 +162,7 @@ for (const system of ['linux', 'darwin']) {
     symlinkSync(process.execPath, join(here.home.home, 'node/bin/node'))
     symlinkSync(fileURLToPath(new URL('../cli.mjs', import.meta.url)), join(current, 'cli.mjs'))
     here.home.writeConfig({ server: 'http://127.0.0.1:1', machineId: 'mach_1', token: 'made-up-token' })
-    for (const file of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp']) writeFileSync(join(here.home.home, file), 'made-up')
+    for (const file of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(here.home.home, file), 'made-up')
     const { status, stderr } = uninstall(here, { stop: 'legan_uninstall >&2', before: true })
     assert.equal(status, 0, stderr)
     assert.equal(existsSync(here.home.home), false, stderr)
@@ -449,6 +449,7 @@ test('the wait is over as soon as the process has ended', { skip: process.platfo
   t.after(() => parent.kill('SIGKILL'))
   const [said] = await once(parent.stdout, 'data')
   const pid = Number(said)
+  await eventually(() => readFileSync(`/proc/${parent.pid}/comm`, 'utf8') === 'sleep\n', 'the parent that never looks after its child')
   const from = performance.now()
   assert.equal(await endLeft([await recordOf(pid)], 20_000), null)
   assert.ok(performance.now() - from < 10_000)

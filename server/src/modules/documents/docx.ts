@@ -3,7 +3,8 @@ import {
   Paragraph, ShadingType, Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType, type ISectionOptions,
 } from 'docx'
 import JSZip from 'jszip'
-import { blockRuns, isWebHref, nfc, tableRuns, withoutControls, type Run } from './inline.ts'
+import { nfc } from '../../platform/whole.ts'
+import { blockRuns, isWebHref, tableRuns, withoutControls, type Run } from './inline.ts'
 import { HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate, type Layout } from './docxLayout.ts'
 import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle, type FormattedTable } from './docxText.ts'
 import type { DocumentBody } from './model.ts'

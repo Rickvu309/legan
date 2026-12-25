@@ -30,7 +30,7 @@ const FIELDS = {
   guidanceNotes: ['project', 'text', 'order', 'attempt', 'state', 'at'],
   testCases: ['project', 'key', 'title', 'archivedAt'],
   testRuns: ['project', 'key', 'title', 'cases', 'completedAt', 'createdAt', 'archivedAt'],
-  testResults: ['project', 'run', 'case', 'status', 'workOrder', 'after', 'recordedAt', 'at'],
+  testResults: ['project', 'run', 'case', 'status', 'workOrder', 'after', 'undoes', 'recordedAt', 'at'],
   feedback: ['project', 'key', 'title', 'status', 'theme', 'receivedAt', 'createdAt', 'archivedAt'],
   feedbackThemes: ['project', 'key', 'title', 'status', 'archivedAt'],
 } as const
@@ -213,15 +213,16 @@ function newestFirst(a: TestResult, b: TestResult): number {
   return b.recordedAt.localeCompare(a.recordedAt) || b.id.localeCompare(a.id)
 }
 
-function currentResults(list: readonly TestResult[]): TestResult[] {
+function currentResults(list: readonly TestResult[], runs: Place['testRuns']): TestResult[] {
   const current: TestResult[] = []
   const seen = new Set<string>()
+  const undone = new Set(list.flatMap(one => one.undoes ?? []))
   let left = list.toSorted(newestFirst)
   while (left.length) {
     const replaced = new Set(left.flatMap(one => one.after ?? []))
     const next = left.find(one => !replaced.has(one.id)) ?? left[0]!
     left = left.filter(one => one !== next)
-    if (seen.has(next.run)) continue
+    if (next.undoes || undone.has(next.id) || seen.has(next.run) || runs.get(next.run)?.archivedAt) continue
     seen.add(next.run)
     if (next.status !== 'untested') current.push(next)
   }
@@ -236,7 +237,7 @@ function testRows(place: Place): Row[] {
   const failures = results.filter(one => one.status === 'failed')
   const current = [...Map.groupBy(results, one => one.case)].flatMap(([id, list]) => {
     const testCase = testCases.get(id)
-    return testCase && !testCase.archivedAt && list.some(one => one.status === 'failed') ? [currentResults(list)] : []
+    return testCase && !testCase.archivedAt && list.some(one => one.status === 'failed') ? [currentResults(list, testRuns)] : []
   })
   const isFixed = ({ workOrder }: TestResult): boolean => {
     const fix = workOrder ? orders.get(workOrder) : undefined

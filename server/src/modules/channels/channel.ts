@@ -42,6 +42,7 @@ export type Standard<A> = {
   from: string
   name: string | null
   text: string
+  asSent?: string
   subject: string | null
   origin: Origin
   at: Date
@@ -65,14 +66,16 @@ export type Thread<A> = { accountId: AccountId; workItemId: string | null; chann
 
 export type Drawn = { quoted: string[]; blocks: Block[] }
 
-export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true }
+export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
 
-export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted'
+export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted' | 'cut'
 
 export type SendKit = {
   intent<P>(said: string, part: string, thread: Thread<unknown>, payload: P): Promise<{ status: 'new' | 'sending' | 'sent' | 'deleted'; payload: P }>
   again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P): Promise<{ status: 'sending' | 'sent' | 'deleted' | 'unknown'; payload: P }>
   refused(key: string): Promise<void>
+  wasClosed(key: string): Promise<boolean>
+  onlyArrived(accountId: AccountId, key: string): Promise<void>
   sent(key: string): Promise<void>
   fitFiles(accountId: AccountId, files: Outgoing['files'], budget: number, single: boolean): Promise<{ fit: Outgoing['files']; left: string[] }>
   tooLarge(names: string[]): string

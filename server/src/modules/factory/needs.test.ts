@@ -63,7 +63,7 @@ test('each project’s rows equal what the Factory’s Home shows as needing the
     assert.deepEqual(shown(project, true), sorted(cases.building[project]))
   }
   assert.equal(new Set(found.map(one => one.id)).size, found.length)
-  assert.deepEqual(found.filter(one => one.project === 'portal' && one.reason === 'failed').map(one => one.step).toSorted(), ['Deliver it again', 'Look at 1 failed test', 'Look at 3 failed tests', ...Array(4).fill('See what went wrong')])
+  assert.deepEqual(found.filter(one => one.project === 'portal' && one.reason === 'failed').map(one => one.step).toSorted(), ['Deliver it again', 'Look at 3 failed tests', ...Array(4).fill('See what went wrong')])
 })
 
 test('with the Factory off there are no rows', async () => {
