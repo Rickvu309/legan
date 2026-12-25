@@ -14,7 +14,7 @@ const reader = (rows: Listed[]) => readNeeds({ zone: async () => null, list: asy
     asked.push(options)
     return [{ collection: 'projects', id: 'portal', data: { name: 'Client portal' }, rev: 1, deleted: false }, { collection: 'projects', id: 'crm', data: { name: 'CRM' }, rev: 1, deleted: false }]
   }) as never,
-})
+}, { latest: async () => [] })
 
 test('a row without an id names its project, so the same row of two projects can be told apart', async () => {
   const rows = [row('a', { title: '2 new pieces of feedback', step: 'Read and sort' }), row('b', { title: '2 new pieces of feedback', step: 'Read and sort', project: 'crm' }), row('c', { title: 'Tidy the logs', key: 'WO-3', step: 'Build it' })]
