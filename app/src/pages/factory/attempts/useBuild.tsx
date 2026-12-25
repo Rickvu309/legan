@@ -11,6 +11,7 @@ import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { useTarget } from '../target/useTarget.ts'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { CHECKING, useHold } from './hold.ts'
 import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
@@ -42,9 +43,11 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
-  const { choice: { machine, account, model }, state: { blocked, sends, warning, computer, account: shown } } = target
+  const { choice: { machine, account, model }, mayWait, state: { blocked, sends, warning, computer, account: shown } } = target
   const n = order.attempts + 1
   const shut = useShut(order)
+
+  const refuse = (text: string) => void toast(text, { tone: 'error' })
 
   const start = () => {
     if (shut) return void toast(shut, { tone: 'error' })
@@ -53,7 +56,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
       const { action } = blocked.fix
       return action ? target.act(action.does, target.about, action.at) : target.open(machine ? 'account' : 'computer')
     }
-    if (!target.ready || !machine || !account) return void toast(blocked?.says ?? 'Legan is still checking your computers. Try again in a moment.', { tone: 'error' })
+    if (!target.ready || !machine || !account) return void toast(blocked?.says ?? CHECKING, { tone: 'error' })
     const source = target.touched && shown?.account.source
     const answer = unsentAnswer(latest)
     before(() => send(`build:${order.id}:${n}`, async requestId => {
@@ -62,10 +65,20 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
       if (latest && answer) dropAnswer(latest.id, answer)
     }, error => toast(refusalOf(error), { tone: 'error' })))
   }
+  const { held, press: wait } = useHold(JSON.stringify([order.id, n, stage, order.repository, machine, account, model]), target.checking, () => {
+    if (blocked && mayBuild && !shut) refuse(blocked.says)
+    else start()
+  }, refuse)
+  const waiting = busy || held
+  const press = () => {
+    if (waiting) return
+    if (mayWait && mayBuild && !shut) wait()
+    else start()
+  }
   const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => {
     if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
-    const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={busy} reason={!mayBuild ? NOT_OPEN : target.ready ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={start}>{label}</ReasonButton>
+    const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={waiting} reason={!mayBuild ? NOT_OPEN : target.ready || mayWait ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={press}>{label}</ReasonButton>
     const note = (
       <>
         {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
@@ -85,7 +98,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     case 'queued': return step(runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)
     case 'running': return step(latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, stopButton)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
-    case 'delivery_failed': return { primary: null, note: targetNote, buildAgain: start }
+    case 'delivery_failed': return { primary: null, note: targetNote, buildAgain: { press, busy: waiting } }
     default: return null
   }
 }
