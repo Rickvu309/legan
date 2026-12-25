@@ -78,7 +78,7 @@ export const AREAS = [
     read: ['runner/README.md#Legan runner', 'ci/AGENTS.md#Proving a change'],
     find: [],
     check: ['bun run test (in runner/)', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
-    prove: ['node ci/dev.mjs remote server', 'node ci/dev.mjs remote journey connect-computer'],
+    prove: ['node ci/dev.mjs remote runner', 'node ci/dev.mjs remote journey connect-computer'],
   },
   {
     name: 'cli',
