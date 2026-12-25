@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import files from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fakeAgent } from './fake-agents.mjs'
@@ -94,6 +96,41 @@ test('a copy that a stopped runner left behind goes when the runner starts again
   assert.ok(existsSync(join(r.folder, 'repository')))
   r.start()
   await eventually(() => !existsSync(join(r.folder, 'repository')), 'the copy is gone')
+})
+
+test('the copy goes when the answer is done, also while Legan can’t be reached, and stays gone after a restart', POSIX, async t => {
+  const r = await reader(t)
+  const task = r.ask()
+  task.onPost.push(events => events.some(event => event.type === 'done'))
+  await eventually(() => r.lines.some(line => line.includes('uploading → settling')), 'the answer is done')
+  await eventually(() => !existsSync(join(r.folder, 'repository')), 'the copy is gone')
+  assert.notEqual(task.status, 'done')
+  await r.runner.close()
+  mkdirSync(join(r.folder, 'repository'), { recursive: true })
+  const state = r.home.readState()
+  r.home.writeState({ ...state, folders: { ...state.folders, 'chat-1': { ...state.folders['chat-1'], copy: true } } })
+  task.onPost.length = 0
+  r.start()
+  await r.backend.settled(task.id)
+  await eventually(() => !existsSync(join(r.folder, 'repository')), 'the copy is gone')
+  await eventually(() => !r.home.readState().folders['chat-1'].copy, 'nothing is left to remove')
+})
+
+test('the copy goes when the run is lost at the moment the copy is ready', POSIX, async t => {
+  const r = await reader(t)
+  const { rename } = files
+  const lost = () => r.lines.some(line => line.includes('preparing → lost'))
+  t.mock.method(files, 'rename', async (from, to) => {
+    await rename(from, to)
+    if (!String(to).endsWith('repository')) return
+    r.backend.loseLease(task.id)
+    await eventually(lost, 'the run is lost')
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  const task = r.ask()
+  await eventually(lost, 'the run is lost')
+  await eventually(() => !existsSync(join(r.folder, 'repository')) && !r.home.readState().folders['chat-1'].copy, 'the copy is gone')
 })
 
 test('when a chat ends, the files that its draft names go back with a mark, also with a question', POSIX, async t => {
