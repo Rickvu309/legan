@@ -479,7 +479,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     return last ? { b: last, sel: { start: end, end, collapsed: true } } : null
   }
   const wordAround = (text: string, at: number): Sel | null => {
-    const start = at - (/\S*$/.exec(text.slice(0, at))?.[0].length ?? 0), end = at + (/^\S*/.exec(text.slice(at))?.[0].length ?? 0)
+    const start = at - (/(?<!\S)\S*$/.exec(text.slice(0, at))?.[0].length ?? 0), end = at + (/^\S*/.exec(text.slice(at))?.[0].length ?? 0)
     return end > start ? { start, end, collapsed: false } : null
   }
   const viewNow = (): EditorView => {

@@ -8,7 +8,7 @@ const LABEL_LIMIT = 120
 const oneLine = (text: string | null | undefined) => (text || '').replace(/[\u200b\s]+/g, ' ').trim()
 
 export const tidyQuote = (text: string | null | undefined) => {
-  const lines = (text || '').replace(/\u200b/g, '').replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/[ \t]+$/, ''))
+  const lines = (text || '').replace(/\u200b/g, '').replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/(?<![ \t])[ \t]+$/, ''))
   const joined = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
   return cutText(joined, QUOTE_LIMIT)
 }

@@ -113,7 +113,7 @@ function takeLines(probe: HTMLElement, text: string, style: TextStyle, width: nu
     else hi = mid
   }
   if (lo < text.length) {
-    const cut = text.slice(0, lo).search(/\S+$/)
+    const cut = text.slice(0, lo).search(/(?<!\S)\S+$/)
     if (cut > 0 && fits(cut) && probe.offsetHeight >= px((lines - 1) * style.line)) lo = cut
     else {
       const part = new Intl.Segmenter().segment(text).containing(lo)!

@@ -30,15 +30,50 @@ export function decode(s: string) {
 export const escapeText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-const TOKEN = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<\?[^>]*>|<(\/?)([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|[^<]+|</g
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
-function* tokens(html: string | null | undefined): Generator<Token> {
-  for (const m of String(html || '').matchAll(TOKEN)) {
-    if (m[2]) {
+const NAME_END = /[\s/>]/
+
+function tagReader(html: string) {
+  const ends = new Int32Array(html.length + 1).fill(-1), nameEnds = new Int32Array(html.length + 1).fill(html.length)
+  let inDouble = -1, inSingle = -1
+  for (let at = html.length - 1; at >= 0; at--) {
+    const char = html[at]!, after = ends[at + 1]!
+    ends[at] = char === '>' ? at : char === '"' ? inDouble : char === "'" ? inSingle : after
+    if (char === '"') inDouble = after
+    if (char === "'") inSingle = after
+    nameEnds[at] = NAME_END.test(char) ? at : nameEnds[at + 1]!
+  }
+  const closable = new Int32Array(html.length + 1).fill(-1)
+  for (let at = 0; at <= html.length; at++) closable[at] = ends[at]! >= 0 ? at : closable[at - 1] ?? -1
+  return (at: number) => {
+    const close = html[at + 1] === '/', from = at + (close ? 2 : 1)
+    if (!/^[a-zA-Z]/.test(html[from] ?? '')) return null
+    const nameEnd = closable[nameEnds[from]!]!
+    return nameEnd > from ? { close, name: html.slice(from, nameEnd), attrs: html.slice(nameEnd, ends[nameEnd]), end: ends[nameEnd]! + 1 } : null
+  }
+}
+
+function* tokens(source: string | null | undefined): Generator<Token> {
+  const html = String(source || '')
+  const tagAt = html.includes('<') ? tagReader(html) : () => null
+  const lastEnd = html.lastIndexOf('>')
+  for (let at = 0; at < html.length;) {
+    if (html[at] !== '<') {
+      const next = html.indexOf('<', at), end = next < 0 ? html.length : next
+      yield { text: decode(html.slice(at, end)) }
+      at = end
+    } else if (html.startsWith('<!--', at)) {
+      const end = html.indexOf('-->', at + 4)
+      at = end < 0 ? html.length : end + 3
+    } else if ((html[at + 1] === '!' || html[at + 1] === '?') && lastEnd > at) at = html.indexOf('>', at) + 1
+    else {
+      const tag = tagAt(at)
+      if (!tag) { yield { text: '<' }; at++; continue }
       const attrs: Attrs = {}
-      if (!m[1]) for (const a of m[3]!.matchAll(ATTR)) attrs[a[1]!.toLowerCase()] = decode(a[2] ?? a[3] ?? a[4] ?? '')
-      yield { tag: m[2].toLowerCase(), close: !!m[1], attrs, selfClosing: /\/\s*$/.test(m[3]!) }
-    } else if (m[0][0] !== '<' || m[0] === '<') yield { text: m[0] === '<' ? '<' : decode(m[0]) }
+      if (!tag.close) for (const a of tag.attrs.matchAll(ATTR)) attrs[a[1]!.toLowerCase()] = decode(a[2] ?? a[3] ?? a[4] ?? '')
+      yield { tag: tag.name.toLowerCase(), close: tag.close, attrs, selfClosing: /\/\s*$/.test(tag.attrs) }
+      at = tag.end
+    }
   }
 }
 
@@ -54,7 +89,7 @@ export function safeHref(href: string | null | undefined) {
 export function normalizeHref(input: string | null | undefined) {
   const v = String(input ?? '').trim()
   if (!v) return null
-  if (/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(v)) return 'mailto:' + v
+  if (/^[^\s@/]+@[^\s@/][^\s@/.]*\.[^\s@/]+$/.test(v)) return 'mailto:' + v
   if (/^(https?:|mailto:|tel:|#|\/)/i.test(v)) return safeHref(v)
   if (/^[^\s]+\.[^\s]{2,}/.test(v) && !/\s/.test(v)) return 'https://' + v
   return null
@@ -90,15 +125,32 @@ function pushRun(runs: Run[], text: string, marks: Marks) {
 export const textOf = (runs: Run[]) => runs.map(r => r.text).join('')
 export const hasMarks = (runs: Run[]) => runs.some(r => ORDER.some(k => r[k]))
 
+type Opened = { tag: string; marks: Marks; all: Marks }
+function openTags<F extends { tag: string; marks: Marks }>() {
+  const stack: (F & Opened)[] = [], places = new Map<string, number[]>()
+  const cutTo = (length: number) => { while (stack.length > length) places.get(stack.pop()!.tag)!.pop() }
+  return {
+    stack,
+    cutTo,
+    marks: (): Marks => stack.at(-1)?.all ?? {},
+    open(frame: F) {
+      const at = places.get(frame.tag)
+      if (at) at.push(stack.length)
+      else places.set(frame.tag, [stack.length])
+      stack.push({ ...frame, all: { ...stack.at(-1)?.all, ...frame.marks } })
+    },
+    lastOf: (tag: string) => places.get(tag)?.at(-1) ?? -1,
+  }
+}
+
 export function parseInline(html: string | null | undefined, { keepZwsp = false } = {}) {
-  const runs: Run[] = [], stack: { tag: string; marks: Marks }[] = []
-  let skip = 0, brAtEnd = false
+  const runs: Run[] = [], open = openTags()
+  let skip = 0, brAtEnd = false, ended = ''
   const push = (text: string, br = false) => {
     if (!keepZwsp) text = text.replaceAll(ZWSP, '')
     if (!text) return
-    const marks: Marks = {}
-    for (const f of stack) Object.assign(marks, f.marks)
-    pushRun(runs, text, marks)
+    pushRun(runs, text, open.marks())
+    ended = text.at(-1)!
     brAtEnd = br
   }
   for (const t of tokens(html)) {
@@ -107,13 +159,13 @@ export function parseInline(html: string | null | undefined, { keepZwsp = false 
     if (skip) continue
     if (t.tag === 'br') { if (!t.close) push('\n', true); continue }
     if (t.close) {
-      const at = stack.findLastIndex(f => f.tag === t.tag)
-      if (at >= 0) stack.length = at
+      const at = open.lastOf(t.tag)
+      if (at >= 0) open.cutTo(at)
       continue
     }
     if (VOID.has(t.tag)) continue
-    if (BLOCK.has(t.tag) && runs.length && !textOf(runs).endsWith('\n')) push('\n', true)
-    if (!t.selfClosing) stack.push({ tag: t.tag, marks: tagMarks(t) })
+    if (BLOCK.has(t.tag) && runs.length && ended !== '\n') push('\n', true)
+    if (!t.selfClosing) open.open({ tag: t.tag, marks: tagMarks(t) })
   }
   if (brAtEnd) {
     const last = runs[runs.length - 1]!
@@ -231,19 +283,33 @@ export function inlineRule(runs: Run[], caret: number) {
   return null
 }
 
-const INLINE = /`([^`]+)`|\*\*([^*]+?)\*\*|__([^_]+?)__|~~([^~]+?)~~|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s](?:[^*]*?[^*\s])?)\*(?!\*)|(?<![\w_])_([^_\s](?:[^_]*?[^_\s])?)_(?![\w_])|(?<!~)~([^~\s](?:[^~]*?[^~\s])?)~(?!~)/g
+const INLINE = /`([^`]+)`|\*\*([^*]+?)\*\*|__([^_]+?)__|~~([^~]+?)~~|(\[)|(?<![\w*])\*([^*\s](?:[^*]*?[^*\s])?)\*(?!\*)|(?<![\w_])_([^_\s](?:[^_]*?[^_\s])?)_(?![\w_])|(?<!~)~([^~\s](?:[^~]*?[^~\s])?)~(?!~)/g
+function linkReader(md: string) {
+  let close = -1, stop = -1
+  const next = (from: number, end: RegExp) => { end.lastIndex = from; return end.exec(md)?.index ?? md.length }
+  return (at: number) => {
+    if (close <= at) close = next(at + 1, /\]/g)
+    const from = close + 2
+    if (close === at + 1 || md[close + 1] !== '(') return null
+    if (stop < from) stop = next(from, /[)\s]/g)
+    return stop > from && md[stop] === ')' ? { label: md.slice(at + 1, close), href: md.slice(from, stop), end: stop + 1 } : null
+  }
+}
 export function inlineMarkdown(md: string): Run[] {
   const out: Run[] = []
   let at = 0
   const add = (runs: Run[], key?: MarkKey | null, value: Run[MarkKey] | null = 1) => { for (const r of runs) pushRun(out, r.text, key ? { ...r, [key]: value } : r) }
-  for (const m of String(md).matchAll(INLINE)) {
+  const pattern = new RegExp(INLINE), linkFrom = linkReader(md)
+  for (let m = pattern.exec(md); m; m = pattern.exec(md)) {
+    const link = m[5] ? linkFrom(m.index) : null
+    if (m[5] && !link) continue
     add(plainRuns(md.slice(at, m.index)))
     if (m[1] != null) add(plainRuns(m[1]), 'code')
     else if (m[2] != null || m[3] != null) add(inlineMarkdown((m[2] ?? m[3])!), 'b')
-    else if (m[4] != null || m[9] != null) add(inlineMarkdown((m[4] ?? m[9])!), 's')
-    else if (m[5] != null) { const href = safeHref(m[6]); add(inlineMarkdown(m[5]), href ? 'href' : null, href) }
-    else add(inlineMarkdown((m[7] ?? m[8])!), 'i')
-    at = m.index + m[0].length
+    else if (m[4] != null || m[8] != null) add(inlineMarkdown((m[4] ?? m[8])!), 's')
+    else if (link) { const href = safeHref(link.href); add(inlineMarkdown(link.label), href ? 'href' : null, href) }
+    else add(inlineMarkdown((m[6] ?? m[7])!), 'i')
+    at = pattern.lastIndex = link?.end ?? m.index + m[0].length
   }
   add(plainRuns(md.slice(at)))
   return out
@@ -284,7 +350,9 @@ export function markdownToBlocks(text: string) {
 export const hasMarkdown = (text: string) => /[*_~`#>|[]|^\s*([-+]|\d+[.)])\s/.test(text)
 
 const truthy = (v: string | undefined) => v != null && v !== 'false' && v !== '0'
-type Frame = { tag: string; attrs: Attrs; marks: Marks; check?: boolean }
+type Frame = { tag: string; attrs: Attrs; check?: boolean }
+type Near = { [K in 'pre' | 'heading' | 'item' | 'list' | 'quote' | 'callout']?: Frame }
+const NEAR: Record<string, keyof Near> = { pre: 'pre', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', li: 'item', ol: 'list', ul: 'list', blockquote: 'quote' }
 const WIDEST = 50, TALLEST = 1000
 const span = (value: string | undefined, most: number) => Math.min(Math.max(Number.parseInt(value ?? '', 10) || 1, 1), most)
 function fillHeld({ rows, until }: { rows: Run[][][]; until: number[] }) {
@@ -293,28 +361,40 @@ function fillHeld({ rows, until }: { rows: Run[][][]; until: number[] }) {
 }
 function classStyles(html: string) {
   const styles = new Map<string, string>()
-  for (const [, css] of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) for (const [, name, rules] of css!.matchAll(/\.([\w-]+)\s*\{([^}]*)\}/g)) styles.set(name!, rules!)
+  const start = /<style[^>]*>/giy, near = /<style/gi, close = /<\/style>/gi
+  for (let at = near.exec(html); at && html.includes('>', at.index); at = near.exec(html)) {
+    start.lastIndex = at.index
+    start.exec(html)
+    const from = close.lastIndex = start.lastIndex, end = close.exec(html)
+    if (!end) break
+    const block = html.slice(from, end.index), css = block.slice(0, block.lastIndexOf('}') + 1)
+    for (const [, name, rules] of css.matchAll(/\.([\w-]+)\s*\{([^}]*)\}/g)) styles.set(name!, rules!)
+    near.lastIndex = close.lastIndex
+  }
   return (names: string | undefined) => (names ?? '').split(/\s+/).map(name => styles.get(name) ?? '').join(';')
 }
 export function htmlToBlocks(html: string) {
-  const out: PastedBlock[] = [], stack: Frame[] = []
-  let cur: (Kind & { runs: Run[] }) | null = null, skip = 0, table: { rows: Run[][][]; until: number[] } | null = null, cell: number | null = null
-  const within = (test: (f: Frame) => boolean) => stack.findLast(test)
+  const out: PastedBlock[] = [], open = openTags<{ tag: string; marks: Marks; near: Near }>()
+  let cur: (Kind & { runs: Run[] }) | null = null, skip = 0, table: { rows: Run[][][]; until: number[] } | null = null, cell: number | null = null, ended = ''
+  const near = (): Near => open.stack.at(-1)?.near ?? {}
+  const enter = ({ tag, attrs }: TagToken, marks: Marks) => {
+    const frame: Frame = { tag, attrs }, key = Object.hasOwn(NEAR, tag) && NEAR[tag]
+    open.open({ tag, marks, near: { ...near(), ...(key && { [key]: frame }), ...('data-callout' in attrs && { callout: frame }) } })
+  }
   const classed = classStyles(html)
   const kind = (): Kind => {
-    if (within(f => f.tag === 'pre')) return { type: 'code' }
-    const h = within(f => /^h[1-6]$/.test(f.tag))
+    const { pre, heading: h, item: li, list, callout, quote } = near()
+    if (pre) return { type: 'code' }
     if (h) return { type: 'h', ...(h.tag === 'h1' ? { level: 1 as const } : h.tag === 'h2' ? {} : { level: 3 as const }) }
-    const li = within(f => f.tag === 'li')
     if (li) {
       const a = li.attrs
       if (li.check != null || a['data-type'] === 'todo_item' || a['role'] === 'checkbox' || 'data-checked' in a || 'data-done' in a) {
         return { type: 'check', done: !!(li.check || truthy(a['data-checked']) || truthy(a['data-done']) || a['aria-checked'] === 'true') }
       }
-      return { type: within(f => f.tag === 'ol' || f.tag === 'ul')?.tag === 'ol' ? 'ol' : 'li' }
+      return { type: list?.tag === 'ol' ? 'ol' : 'li' }
     }
-    if (within(f => 'data-callout' in f.attrs)) return { type: 'callout' }
-    if (within(f => f.tag === 'blockquote')) return { type: 'quote' }
+    if (callout) return { type: 'callout' }
+    if (quote) return { type: 'quote' }
     return { type: 'p' }
   }
   const flush = () => {
@@ -326,45 +406,46 @@ export function htmlToBlocks(html: string) {
     }
     cur = null
   }
+  const add = (runs: Run[], text: string, marks: Marks) => {
+    pushRun(runs, text, marks)
+    ended = text.at(-1) ?? ended
+  }
   const push = (text: string) => {
     if (table) {
       if (cell == null) return
-      const runs = table.rows.at(-1)![cell]!, marks: Marks = {}
-      for (const f of stack) Object.assign(marks, f.marks)
+      const runs = table.rows.at(-1)![cell]!
       const flat = text.replace(/\s+/g, ' ')
-      pushRun(runs, !runs.length || textOf(runs).endsWith(' ') ? flat.replace(/^ /, '') : flat, marks)
+      add(runs, !runs.length || ended === ' ' ? flat.replace(/^ /, '') : flat, open.marks())
       return
     }
     const k = kind()
     if (k.type !== 'code') text = text.replace(/[\t\n\r ]+/g, ' ')
-    if (!cur) { if (k.type !== 'code' && !text.trim()) return; cur = { ...k, runs: [] } }
-    const marks: Marks = {}
-    for (const f of stack) Object.assign(marks, f.marks)
+    if (!cur) { if (k.type !== 'code' && !text.trim()) return; cur = { ...k, runs: [] }; ended = '' }
     if (cur.type === 'code') pushRun(cur.runs, text, {})
-    else pushRun(cur.runs, textOf(cur.runs).endsWith(' ') ? text.replace(/^ /, '') : text, marks)
+    else add(cur.runs, ended === ' ' ? text.replace(/^ /, '') : text, open.marks())
   }
   for (const t of tokens(html)) {
     if (t.text != null) { if (!skip) push(t.text.replace(/ /g, ' ')); continue }
     if (SKIP.has(t.tag)) { if (t.close) skip = Math.max(0, skip - 1); else if (!t.selfClosing) skip++; continue }
     if (skip) continue
-    if (t.tag === 'br') { if (within(f => f.tag === 'pre')) push('\n'); else if (!table) flush(); else if (cell != null) push(' '); continue }
+    if (t.tag === 'br') { if (near().pre) push('\n'); else if (!table) flush(); else if (cell != null) push(' '); continue }
     if (t.tag === 'input' && (t.attrs['type'] || '').toLowerCase() === 'checkbox') {
-      const li = within(f => f.tag === 'li')
+      const li = near().item
       if (li) li.check = 'checked' in t.attrs
       continue
     }
-    if (t.tag === 'table' && !table && !t.close) { flush(); table = { rows: [], until: [] }; stack.push({ tag: 'table', attrs: t.attrs, marks: {} }); continue }
+    if (t.tag === 'table' && !table && !t.close) { flush(); table = { rows: [], until: [] }; enter(t, {}); continue }
     if (table) {
-      const frame = { tag: t.tag, attrs: t.attrs, marks: t.close ? {} : tagMarks({ ...t, attrs: { ...t.attrs, style: [classed(t.attrs['class']), t.attrs['style']].join(';') } }) }
+      const marks = t.close ? {} : tagMarks({ ...t, attrs: { ...t.attrs, style: [classed(t.attrs['class']), t.attrs['style']].join(';') } })
       if (t.tag === 'tr' && !t.close) {
-        stack.length = stack.findLastIndex(f => f.tag === 'table') + 1
-        stack.push(frame)
+        open.cutTo(open.lastOf('table') + 1)
+        enter(t, marks)
         fillHeld(table)
         table.rows.push([])
         cell = null
       } else if ((t.tag === 'td' || t.tag === 'th') && !t.close) {
-        stack.length = stack.findLastIndex(f => f.tag === 'tr' || f.tag === 'table') + 1
-        stack.push(frame)
+        open.cutTo(Math.max(open.lastOf('tr'), open.lastOf('table')) + 1)
+        enter(t, marks)
         if (!table.rows.length) table.rows.push([])
         const row = table.rows.at(-1)!, at = table.rows.length
         while ((table.until[row.length] ?? 0) >= at) row.push([])
@@ -377,22 +458,22 @@ export function htmlToBlocks(html: string) {
         const width = Math.max(0, ...rows.map(r => r.length))
         if (width) out.push(pastedTable(rows, width))
         table = cell = null
-        stack.length = Math.max(0, stack.findLastIndex(f => f.tag === 'table'))
+        open.cutTo(Math.max(0, open.lastOf('table')))
       } else if (t.close) {
-        const at = stack.findLastIndex(f => f.tag === t.tag)
-        if (at > stack.findLastIndex(f => f.tag === 'table')) stack.length = at
-      } else if (!VOID.has(t.tag) && !t.selfClosing) stack.push(frame)
+        const at = open.lastOf(t.tag)
+        if (at >= 0 && at > open.lastOf('table')) open.cutTo(at)
+      } else if (!VOID.has(t.tag) && !t.selfClosing) enter(t, marks)
       continue
     }
     if (t.close) {
-      const at = stack.findLastIndex(f => f.tag === t.tag)
+      const at = open.lastOf(t.tag)
       if (BLOCK.has(t.tag)) flush()
-      if (at >= 0) stack.length = at
+      if (at >= 0) open.cutTo(at)
       continue
     }
     if (VOID.has(t.tag)) continue
     if (BLOCK.has(t.tag)) flush()
-    if (!t.selfClosing) stack.push({ tag: t.tag, attrs: t.attrs, marks: tagMarks(t) })
+    if (!t.selfClosing) enter(t, tagMarks(t))
   }
   flush()
   return out

@@ -36,7 +36,7 @@ function ShareBody({ id }: BodyProps) {
   const has = (p: Person) => access.some(a => a.person === p.id)
   const query = q.trim().toLowerCase()
   const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
-  const asEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
+  const asEmail = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
   const options: Option[] = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
   const add = (o: Option | undefined) => {
     if (!o) return
