@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentChoice, demoComputer, workTarget } from '../../lib/agent/computer.ts'
-import type { Computer, ThisComputer } from '../../../../shared/index.ts'
+import { agentChoice, demoComputer, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { runModel } from './runModel.ts'
+import { factsOf, severalOf, toAnswer } from './workTarget.ts'
+import type { AgentAccount, AiSource, Computer, ThisComputer } from '../../../../shared/index.ts'
 
 const settings = (c: Partial<ThisComputer>) => c as ThisComputer
 const claudeOnly = { id: 'mach_1', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer
@@ -34,4 +36,31 @@ test('a run on this computer never names a Codex model it does not offer', () =>
   assert.deepEqual(agentChoice(computer, 'codex'), { agent: 'codex', model: undefined })
   assert.deepEqual(agentChoice(computer, 'codex', 'gpt-6.2-sol'), { agent: 'codex', model: 'gpt-6.2-sol' })
   assert.deepEqual(agentChoice({ ...computer, models: { codex: 'gpt-6.2-sol' } }, 'codex', 'default'), { agent: 'codex', model: undefined })
+})
+
+const account = { id: 'agac_1', machine: 'mach_1', agent: 'claude', source: 'claude/mark/one', state: 'ready' } as AgentAccount
+const gateway: AiSource = { id: 'asrc_one', machine: 'mach_1', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_one/1', state: 'ready' }
+
+test('the rule is asked again when an address changes', () => {
+  const asks = (aiSources: AiSource[]) => factsOf({ computers: [claudeOnly], agentAccounts: [account], aiSources, computer: settings({}), agentSessions: [], issues: [], documents: [] }, {})
+  const before = asks([gateway])
+  assert.equal(asks([{ ...gateway }]), before)
+  for (const changed of [[], [{ ...gateway, state: 'off' as const }], [{ ...gateway, model: 'small-model' }], [{ ...gateway, source: 'asrc_one/2' }], [{ ...gateway, name: 'Renamed' }]]) assert.notEqual(asks(changed), before)
+})
+
+test('one sign-in and one address of the same program are several, and an address that is off or of another program is not', () => {
+  const several = (...aiSources: AiSource[]) => severalOf({ agentAccounts: [account], aiSources }, 'claude')
+  assert.deepEqual([several(), several(gateway), several({ ...gateway, state: 'off' }), several({ ...gateway, agent: 'codex' })], [false, true, false, false])
+})
+
+test('work that goes to an address shows the address’s model and no other, also on a computer that is signed out', () => {
+  const signedOut = { ...claudeOnly, agents: [{ ...claudeOnly.agents[0]!, problem: 'signed_out' }] } as Computer
+  const setting = settings({ agent: 'claude', enabled: { claude: true, codex: true }, models: { claude: 'opus' } })
+  const { target, agentIds } = workTarget(setting, [signedOut], toAnswer({ agent: 'claude', source: 'asrc_one/1', model: 'big-model', machine: 'mach_1' }))
+  assert.deepEqual([agentIds, modelsOf(target, 'claude').map(m => m.label), modelOf(target, 'claude').label], [['claude'], ['big-model'], 'big-model'])
+  const usual = { target, agentIds }
+  assert.equal(runModel({ ...usual, pick: { agent: 'claude', model: 'opus' } }).model, 'big-model')
+  assert.equal(runModel({ ...usual, session: { agent: 'claude', model: 'opus', runs: [] } }).model, 'big-model')
+  const signIn = workTarget(setting, [claudeOnly], toAnswer({ agent: 'claude', source: 'claude/mark/one', model: 'opus', machine: 'mach_1' }))
+  assert.equal(modelsOf(signIn.target, 'claude').length, 3)
 })

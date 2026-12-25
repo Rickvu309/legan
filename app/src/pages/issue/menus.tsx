@@ -1,10 +1,11 @@
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { useMemo, useState, type ComponentProps } from 'react'
-import { Avatar, DatePopover, LeganLogo, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES, parseDate, toDate, formatDate } from '../../design-system/index.ts'
-import { useStore, getState, type AppState } from '../../lib/store.ts'
+import { Avatar, confirmDialog, DatePopover, LeganLogo, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES, parseDate, toDate, toast, formatDate } from '../../design-system/index.ts'
+import { useStore, getState, update, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { agentIssue } from '../assist/access.ts'
-import { canStartWork, undelegate } from '../assist/sessions.ts'
+import { canStartWork, stopIssueWork, undelegate, workOnIssue } from '../assist/sessions.ts'
+import { detachIssue } from './lifecycle.ts'
 import { todayISO } from '../../lib/issueFields.ts'
 import type { Issue, Label, Person } from '../../../../shared/index.ts'
 import './icons.ts'
@@ -26,6 +27,46 @@ const useSelected = (ids: readonly string[]) => {
 const same = <V,>(sel: readonly Issue[], f: (i: Issue) => V, v: V) => sel.length > 0 && sel.every(i => f(i) === v)
 const isOn = <V,>(controlled: boolean, value: V | undefined, sel: readonly Issue[], f: (i: Issue) => V, v: V) => controlled ? value === v : same(sel, f, v)
 const WIDTH = 260
+
+type Deleted = { gone: () => void; back?: () => void }
+
+function removeIssues(ids: readonly string[], { gone, back }: Deleted): void {
+  const removed = ids.flatMap(id => {
+    const state = getState()
+    const issue = state.issues.find(i => i.id === id)
+    if (!issue) return []
+    const { changes, restore } = detachIssue(state, issue)
+    update(changes)
+    return [{ id, restore }]
+  })
+  if (!removed.length) return
+  gone()
+  toast(removed.length === 1 ? `${removed[0]!.id} deleted` : `${removed.length} issues deleted`, {
+    action: 'Undo', duration: 6000,
+    onAction: () => {
+      const restored = [...removed].reverse().filter(({ restore }) => {
+        const changes = restore(getState())
+        if (changes) update(changes)
+        return changes
+      })
+      if (restored.length) back?.()
+    },
+  })
+}
+
+export function deleteIssues(ids: readonly string[], then: Deleted): void {
+  const busy = ids.filter(id => workOnIssue(id).length > 0).length
+  if (!busy) return removeIssues(ids, then)
+  const one = ids.length === 1
+  void confirmDialog({
+    title: one ? `Delete ${ids[0]}?` : `Delete ${ids.length} issues?`,
+    body: one ? 'Legan is working on this issue. Deleting it stops the work.' : `Legan is working on ${busy === ids.length ? 'all' : busy} of them. Deleting them stops the work.`,
+    confirm: 'Stop and delete',
+    danger: true,
+    afterFailure: { retry: 'Try again', anyway: 'Delete anyway' },
+    onConfirm: () => Promise.all(ids.map(stopIssueWork)),
+  }).then(confirmed => { if (confirmed) removeIssues(ids, then) })
+}
 
 const MENU_STATUSES = [...STATUSES.filter(s => s.id !== 'triage'), ...STATUSES.filter(s => s.id === 'triage')]
 

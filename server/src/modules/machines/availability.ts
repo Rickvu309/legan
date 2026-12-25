@@ -57,6 +57,8 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   return null
 }
 
+export const needingNoSignIn = (computer: Computer): Computer => ({ ...computer, agents: computer.agents.map(agent => (agent.problem === 'signed_out' ? { ...agent, problem: undefined } : agent)) })
+
 export function warningFor(computer: Computer, agentComputer: Computer): string | null {
   const elsewhere = agentComputer.id !== computer.id
   if (computer.commands === false) return elsewhere
@@ -105,8 +107,8 @@ type Joined = { name: string } | null
 function hubBlock(computer: Computer, place: SourcePlace | null, joined: Joined = null): WorkBlock | null {
   if (!place?.hub && joined) return onAccount('hub_no_account', `The hub on ${joined.name} has no account that this program can use. Add one there, or turn one on, then try again.`)
   if (!place?.hub) return onAccount('hub_left', `${computer.name} doesn’t use this hub now. Connect it to the hub in Settings, Computers, or choose another account.`)
-  const program = agentBlock(place.agent, computer)
-  if (program && program.reason !== 'account_signed_out') return program
+  const program = agentBlock(place.agent, needingNoSignIn(computer))
+  if (program) return program
   if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. It updates itself when it is idle.`)
   return place.state === 'hub_off' ? onAccount('hub_off', `The hub on ${place.hub} doesn’t answer. Check that its computer is awake and the hub is on, then try again.`) : null
 }

@@ -238,7 +238,7 @@ const createBody = z.object({
   outOfScope: longText.optional(),
   criteria: criteria.optional(),
   repository: repository.nullish(),
-  target: z.object({ machine: recordId, account: recordId, model: z.string().max(64).nullable() }).nullish(),
+  target: z.object({ machine: recordId, account: recordId, model: z.string().max(100).nullable() }).nullish(),
   priority: priority.optional(),
   assignee: recordId.nullish(),
   phase: recordId.nullish(),

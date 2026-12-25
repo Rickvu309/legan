@@ -69,6 +69,8 @@ export const modelName = (value: unknown): string | null => modelEntry(value)?.l
 export const modelShortName = (value: unknown): string | null => modelEntry(value)?.short ?? null
 export const agentOf = (c: Partial<AgentFields>, id: AgentId): LocalAgentCheck => c.agents?.[id] ?? { version: null, state: 'unknown' }
 export function modelsOf(c: Partial<AgentFields>, id: AgentId): AgentModel[] {
+  const { only } = agentOf(c, id)
+  if (only !== undefined) return [{ value: only ?? OWN_DEFAULT.value, short: only ?? `${AGENTS[id].label} default`, label: only ?? `${AGENTS[id].label} default`, description: '' }]
   const reported = id === 'codex' ? agentOf(c, id).models ?? [] : []
   return [...AGENTS[id].models, ...reported.map(value => ({ ...(codexModel(value) ?? { short: value, label: value, description: '' }), value }))]
 }
@@ -93,7 +95,7 @@ export const recordAgents = (record: Pick<ComputerEntry, 'agents'> | null | unde
   return [id, a ? { version: a.version, state: a.problem ?? 'ready', model: a.model ?? null, ...(a.models && { models: a.models }) } : { version: null, state: 'missing' }]
 }))
 
-type WillRun = { agent?: AgentId | null; model?: string | null; machine?: string | null }
+type WillRun = { agent?: AgentId | null; model?: string | null; machine?: string | null; address?: boolean }
 
 const withAnswer = (computer: ThisComputer, { agent, model, machine }: WillRun): ThisComputer => ({
   ...computer,
@@ -101,11 +103,16 @@ const withAnswer = (computer: ThisComputer, { agent, model, machine }: WillRun):
   ...(agent && { agent, models: { ...Object.fromEntries(Object.entries(computer.models ?? {}).filter(([id]) => id !== agent)), ...(model && { [agent]: model }) } }),
 })
 
+const atAddress = (agents: ThisComputer['agents'], { agent, model = null, address }: WillRun): ThisComputer['agents'] => {
+  const check = agent && agents[agent]
+  return address && check ? { ...agents, [agent]: { ...check, only: model, state: check.state === 'signed_out' ? 'ready' : check.state } } : agents
+}
+
 export function workTarget(setting: ThisComputer, listed: Computer[] | undefined, answer: WillRun = {}): { synced: boolean; list: ComputerEntry[]; chosen: ComputerEntry | null; target: ComputerView; agentIds: AgentId[] } {
   const computer = withAnswer(setting, answer)
   const { synced, list } = computersOf({ computers: listed, computer })
   const chosen = chosenComputer(computer, list)
-  const target: ComputerView = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: recordAgents(chosen) } : computer
+  const target: ComputerView = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: atAddress(recordAgents(chosen), answer) } : computer
   const agentIds = AGENT_IDS.filter(id => agentOf(target, id).state === 'ready' && isEnabled(target, id))
   return { synced, list, chosen, target, agentIds }
 }
