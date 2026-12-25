@@ -51,7 +51,8 @@ async function proposalFor(tx: Tx, accountId: AccountId, turnId: string): Promis
        when exists (select 1 from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and (${seenFrom('e.channel', 'w.written_at')}) is not true)
          or exists (
            select 1 from bot_entries later where ${saidLater(`(select max(e.channel) from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and e.channel = '${APP}')`)} and later.key not like 'turn:' || m.turn_id || ':%'
-             and (later.at, later.seq) < (select e.at, e.seq from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id order by e.at desc, e.seq desc limit 1)) then 'not_last_word'
+             and (later.at, later.seq) < (select e.at, e.seq from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id order by e.at desc, e.seq desc limit 1)
+             and not exists (select 1 from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and e.belongs_to = q.id)) then 'not_last_word'
        end as why
      from bot_entries q join bot_turn_entries m on m.entry_id = q.answer
      where q.account_id = $1 and q.kind = 'question' and q.reason = 'turn' and m.turn_id = $2 order by q.at desc, q.seq desc limit 1`,

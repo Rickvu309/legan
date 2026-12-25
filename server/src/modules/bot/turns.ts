@@ -226,7 +226,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
        union all select 1 from bot_turns where account_id = $2 and state in ('waiting', 'running') limit 1`,
       [question.id, accountId, message.channel],
     )
-    if (rowCount || !(await answer(tx, accountId, question.id, given, message.at)).taken) return false
+    if ((rowCount && message.belongsTo !== question.id) || !(await answer(tx, accountId, question.id, given, message.at)).taken) return false
     await steps.decide(tx, accountId, message, question.turn, given === 'yes')
     return true
   }

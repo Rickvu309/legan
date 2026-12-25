@@ -448,3 +448,26 @@ for (const words of ['yes', 'no'] as const) test(`“${words}” as a reply answ
     assert.match(await res.text(), /short answer is about the message it replies to/)
   }
 })
+
+for (const between of ['a notice', 'another message'] as const) for (const pointed of [true, false]) test(`after ${between}, “yes” ${pointed ? 'as a reply to Legan’s question before it starts, starts the work once' : 'on its own goes to Legan’s next answer'}`, async t => {
+  const c = await asking(t)
+  const step = await c.ask('Write a plan')
+  if (between === 'a notice') await c.say('late', { ownOnly: true, channel: 'app', text: 'The memo is finished.' })
+  else await c.write('And how are you?', { channel: 'app' })
+  c.at(1000)
+  await c.write('yes', { channel: 'app', ...(pointed && { repliesTo: step }) })
+  const { answer } = (await c.history()).find(entry => entry.id === step) ?? {}
+  assert.deepEqual([c.taken.length, answer ?? null], pointed ? [1, 'yes'] : [0, null])
+})
+
+test('“Yes” as a reply to a proposal takes it, also after a notice, and “Yes” on its own does not', async t => {
+  for (const pointed of [true, false]) {
+    const c = await proposing(t)
+    await c.propose()
+    const proposal = (await c.history()).findLast(entry => entry.author === 'legan')?.id ?? ''
+    await c.say('late', { ownOnly: true, text: 'The memo is finished.' })
+    c.at(1000)
+    const yes = await c.turn('Yes', { ...(pointed && { repliesTo: proposal }) })
+    assert.match(await yes.start(), pointed ? /^Noted, and what you proposed goes with it\./ : /^Noted, but/)
+  }
+})
