@@ -123,6 +123,8 @@ address office
 open {link}
 url {office}{path}
 drawn
+note Control: signed in, so this step must fail
+asks-for-sign-in factory
 note Logging out at office. ends every sign-in and leaves nothing of this account at any address
 click button ~Workspace menu
 click menuitem ~Log out
