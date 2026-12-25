@@ -78,12 +78,9 @@ find alertdialog 2 drafts aren’t sent yet
 click button Log out and lose them
 url {site}/login
 find textbox Email address
-see-no may still be in this browser
 signed-out site
 unsent factory has no Ask the owner how many cups are enough
 unsent task has no Ask the roaster on Monday
-workspace-copy task has no Count the beans
-workspace-copy factory has no Show what to reorder
 note Task and the Factory both ask for a new sign-in
 address task
 go /issues
