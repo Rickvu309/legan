@@ -47,3 +47,23 @@ export const SnoozedStaysAway: Story = {
     await expect(panel.queryByText('Attempt 2 is ready for review'), 'the snoozed one').toBeNull()
   },
 }
+
+const PROJECTS = ['Cổng thông tin khách hàng doanh nghiệp có vốn đầu tư nước ngoài, năm tài chính 2026', 'Cổng thông tin khách hàng doanh nghiệp có vốn đầu tư nước ngoài, năm tài chính 2027'] as const
+
+export const ProjectsThatDifferAtTheEnd: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    smallProject()
+    update(({ projects }) => {
+      const first = projects.find(one => one.id === 'invoices')!
+      return { projects: [{ ...first, name: PROJECTS[0] }, { ...first, id: 'invoices-next', name: PROJECTS[1] }, ...projects.filter(one => one.id !== 'invoices')] }
+    })
+  } }),
+  name: 'Two projects whose names differ only at the end can be told apart in the list',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await sidebar(canvasElement)).getByRole('button', { name: `Project: ${PROJECTS[0]}` }))
+    for (const name of PROJECTS) {
+      const label = (await screen.findByRole('menuitemradio', { name })).querySelector('.menu-item-label')!
+      await expect(label.scrollWidth, `${name} is not cut`).toBeLessThanOrEqual(label.clientWidth)
+    }
+  },
+}
