@@ -497,6 +497,7 @@ async function main() {
         const said = check.stdout.split('\n').filter(line => /^(?:not )?ok \d+ - /.test(line))
         const passed = said.filter(line => line.startsWith('ok ') && !line.includes('# SKIP')).map(line => line.replace(/^ok \d+ - /, ''))
         assert.deepEqual({ ended: check.status ?? check.signal, missing: wanted.filter(name => !passed.includes(name)), others: said.length - passed.length }, { ended: 0, missing: [], others: 0 })
+        console.log(`Tested with the sandbox on, the commands of a test run: ${passed.length} of ${wanted.length} tests passed, ${said.length - passed.length} skipped`)
       })
     }
 
