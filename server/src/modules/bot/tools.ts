@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { answerTools, HttpError, tool, ToolRefused, type AccountId, type Env, type Platform, type Queryable, type Tool, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import { SAID_NOW, type Facts } from './facts.ts'
+import { listOf } from './hidden.ts'
 import { mark } from './marks.ts'
 import type { Reader, Shown } from './reading.ts'
 import { partAround, wantedIn } from './searching.ts'
@@ -25,7 +26,7 @@ type Turn = { id: string; account_id: AccountId; hash: string; zone: string | nu
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the answer that used them has ended.')
 
-export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'account_id' | 'zone'>, asked: string, now: Date, reader: Pick<Reader, 'closedParts'>): Promise<Shown> {
+export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'account_id' | 'zone'>, asked: string, now: Date, reader: Pick<Reader, 'closedParts' | 'unknownOrigin'>): Promise<Shown> {
   const wanted = wantedIn(asked)
   if (!wanted.length) throw new ToolRefused('Say which words to look for.')
   const { rows: all } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string; own_only: boolean | null; items: string[]; behind: string[] | null }>(
@@ -36,9 +37,9 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
      order by at desc, seq desc limit $4`,
     [turn.account_id, wanted, turn.id, MESSAGES.rows],
   )
-  const written = all.map(row => ({ row, at: row.at, ids: row.author === 'legan' ? [...(row.behind ?? []), ...row.items, ...idsIn(row.text)] : [] }))
+  const written = all.map(row => ({ row, at: row.at, ids: row.author === 'legan' ? [...listOf(reader, row.behind), ...row.items, ...idsIn(row.text)] : [] }))
   const isClosed = await reader.closedParts(turn.account_id, written)
-  const rows = written.filter(one => (one.row.author === 'person' || one.row.behind) && !one.ids.some(id => isClosed(one, id))).map(({ row }) => row)
+  const rows = written.filter(one => !one.ids.some(id => isClosed(one, id))).map(({ row }) => row)
   const kept: string[] = []
   const given = new Set<string>()
   let left: number = MESSAGES.tokens - 60
@@ -49,7 +50,7 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
     left -= tokens(said) + 1
     if (left < 0) break
     kept.push(said)
-    for (const id of row.author === 'legan' ? row.behind ?? [] : []) given.add(id)
+    for (const id of row.author === 'legan' ? listOf(reader, row.behind) : []) given.add(id)
   }
   return { outside: false, given: [...given], ownOnly: rows.every(row => row.author === 'person' || row.own_only === true), text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
 }

@@ -116,6 +116,13 @@ export async function readLastData(q: Queryable, accountId: AccountId, collectio
   return new Map(rows.map(({ id, data }) => [id, data]))
 }
 
+export const UNKNOWN_ORIGIN = 'unknown'
+
+async function hadPrivateIssue(q: Queryable, accountId: AccountId): Promise<boolean> {
+  const { rowCount } = await q.query("select 1 from workspace_changes where account_id = $1 and collection = 'issues' and coalesce(data ->> 'importedPrivate', 'false') <> 'false' limit 1", [accountId])
+  return !!rowCount
+}
+
 export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: readonly string[], { onlyKnown = false, onlyGone = false }: { onlyKnown?: boolean; onlyGone?: boolean } = {}): Promise<ReadonlySet<string>> {
   const asked = [...new Set(ids)]
   if (!asked.length) return new Set()
@@ -132,7 +139,8 @@ export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: 
     const data = row && !row.deleted ? row : last.get(id)
     return data ? !leganMayRead(data) : !!row || !onlyKnown
   }
-  return new Set((onlyGone ? gone : asked).filter(isClosed))
+  const mayBePrivate = !onlyKnown && asked.includes(UNKNOWN_ORIGIN) && (await hadPrivateIssue(q, accountId))
+  return new Set((onlyGone ? gone : asked).filter(id => (id === UNKNOWN_ORIGIN ? mayBePrivate : isClosed(id))))
 }
 
 async function readGivenAgain(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<{ id: string; seq: number; at: Date }[]> {
@@ -150,8 +158,6 @@ async function readGivenAgain(q: Queryable, accountId: AccountId, ids: readonly 
   )
   return rows.filter(({ last }) => !last || !leganMayRead(last)).map(({ id, seq, at }) => ({ id, seq: Number(seq), at }))
 }
-
-export const UNKNOWN_ORIGIN = 'unknown'
 
 export type Link = { id: string; issue: string }
 
@@ -256,6 +262,7 @@ export type Ref = { id: string; at: Date }
 export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: AccountId, refs: readonly R[]): Promise<(R & { gone: boolean; again: boolean })[]> {
   const ids = [...new Set(refs.map(({ id }) => id))]
   if (!ids.length) return []
+  const mayBePrivate = ids.includes(UNKNOWN_ORIGIN) && (await hadPrivateIssue(q, accountId))
   const [issues, gone, documents, again] = [
     await readClosedIssues(q, accountId, ids, { onlyKnown: true }),
     await readClosedIssues(q, accountId, ids, { onlyKnown: true, onlyGone: true }),
@@ -264,7 +271,7 @@ export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: Acc
   ]
   return refs.flatMap(ref => {
     const isOld = again.some(({ id, at }) => id === ref.id && ref.at < at)
-    return isOld || ref.id === UNKNOWN_ORIGIN || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || gone.has(ref.id), again: isOld }] : []
+    return isOld || (ref.id === UNKNOWN_ORIGIN && mayBePrivate) || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || gone.has(ref.id), again: isOld }] : []
   })
 }
 

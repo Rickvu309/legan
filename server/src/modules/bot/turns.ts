@@ -60,11 +60,11 @@ export type Turns = {
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
 
-export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
+export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
 
 const MOST_NAMED = 20
 
-const behindWith = (behind: string[] | null, named: readonly string[]): string[] | null => behind && [...new Set([...behind, ...named])]
+const madeFrom = ({ behind, given }: { behind: string[] | null; given: string[] }, named: readonly string[]) => (behind && !given.length ? { behind: [...behind, ...named] } : { behind: null, given: [...new Set([...(behind ?? []), ...given, ...named])] })
 
 const after = (at: Date, ms: number) => new Date(at.getTime() + ms)
 
@@ -115,11 +115,11 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     return given !== null
   }
 
-  async function sayOf(tx: Tx, turn: Pick<Waiting, 'id' | 'account_id' | 'channel'>, what: string, text: string, { asks, origin = 'legan', ownOnly = true, behind }: { asks?: { reason: string; expiresAt: Date }; origin?: 'legan' | 'outside'; ownOnly?: boolean; behind?: string[] | null } = {}): Promise<string | null> {
+  async function sayOf(tx: Tx, turn: Pick<Waiting, 'id' | 'account_id' | 'channel'>, what: string, text: string, { asks, origin = 'legan', ownOnly = true, behind, given }: { asks?: { reason: string; expiresAt: Date }; origin?: 'legan' | 'outside'; ownOnly?: boolean; behind?: string[] | null; given?: string[] } = {}): Promise<string | null> {
     const last = (await messagesOf(tx, turn.id)).at(-1)
     if (!last) return null
     return voice.say(tx, turn.account_id, {
-      key: `turn:${turn.id}:${what}`, channel: turn.channel, text, origin, ownOnly, ...(behind !== undefined && { behind }), belongsTo: last.id,
+      key: `turn:${turn.id}:${what}`, channel: turn.channel, text, origin, ownOnly, ...(behind !== undefined && { behind }), ...(given && { given }), belongsTo: last.id,
       ...(asks && { question: { ...asks, answers: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] } }),
     })
   }
@@ -365,8 +365,8 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     },
 
     async ended(tx, accountId, turnId, outcome) {
-      const { rows } = await tx.query<{ channel: string; outside: boolean; outside_read: boolean; own_only: boolean | null; behind: string[] | null }>(
-        `select channel, outside, outside_read, own_only, behind from bot_turns where id = $1 and account_id = $2 and (state = 'running' or (state = 'waiting' and $3 in ('failed', 'stopped'))) for update`,
+      const { rows } = await tx.query<{ channel: string; outside: boolean; outside_read: boolean; own_only: boolean | null; behind: string[] | null; given: string[] }>(
+        `select channel, outside, outside_read, own_only, behind, given from bot_turns where id = $1 and account_id = $2 and (state = 'running' or (state = 'waiting' and $3 in ('failed', 'stopped'))) for update`,
         [turnId, accountId, outcome.state],
       )
       const turn = rows[0]
@@ -381,12 +381,12 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       else if (outcome.state === 'stopped') await sayOf(tx, said, 'stopped', 'This answer was stopped.')
       else if (outcome.state === 'failed' || (!text && !proposed)) {
         const why = 'error' in outcome ? short((await clean(tx, accountId, outcome.error)).trim(), 300) : 'Claude Code ended without an answer.'
-        await sayOf(tx, said, 'failed', `I could not answer this. ${why}`, { origin, ownOnly: !('error' in outcome), behind: behindWith(turn.behind, await names.named(tx, accountId, why)) })
+        await sayOf(tx, said, 'failed', `I could not answer this. ${why}`, { origin, ownOnly: !('error' in outcome), ...madeFrom(turn, await names.named(tx, accountId, why)) })
       } else {
         const answers = (await messagesOf(tx, turnId)).map(message => message.id)
         const named = text ? await names.named(tx, accountId, text) : []
         if (text) await voice.say(tx, accountId, {
-          key: `turn:${turnId}:answer`, channel: turn.channel, text, markdown: true, ...(turn.outside && { items: named.slice(0, MOST_NAMED) }), behind: behindWith(turn.behind, named), belongsTo: answers.at(-1) ?? null, answers, origin, ownOnly: turn.own_only === true,
+          key: `turn:${turnId}:answer`, channel: turn.channel, text, markdown: true, ...(turn.outside && { items: named.slice(0, MOST_NAMED) }), ...madeFrom(turn, named), belongsTo: answers.at(-1) ?? null, answers, origin, ownOnly: turn.own_only === true,
           ...(outcome.state === 'asked' && { question: { reason: 'turn', answers: null, expiresAt: after(clock.now(), DAY) } }),
         })
         if (proposed && await steps.settle(tx, accountId, { turnId, channel: turn.channel, belongsTo: answers.at(-1) ?? null }, turn.outside) && turn.outside) log.info('bot.steps_asked', { turnId, accountId, onlyTitles: !turn.outside_read })

@@ -106,6 +106,25 @@ test('a step starts work once, when the answer ends, from the person’s own wor
   assert.match((await c.entries()).find(entry => entry.text?.startsWith('Write a memo'))?.itemId ?? '', /^ISS-1$/)
 })
 
+test('Legan knows its own receipt while its issue can be read', async t => {
+  const c = await talking(t)
+  await c.write('/new Write a memo on VAT')
+  assert.match((await c.settle()).join(), /new task, ISS-1/)
+  const change = (data: object) => c.records.mutate(c.accountId, 'browser', [{ mutationId: crypto.randomUUID(), collection: 'issues', id: 'ISS-1', op: 'patch', data }])
+  const ask = async () => {
+    await c.write('Which number did it get?')
+    const one = await c.turn()
+    const found = await one.use('find_messages', { words: 'new task' })
+    await one.done()
+    await c.settle()
+    return [/Got it\. This is a new task, ISS-1/.test(one.run.prompt), /This is a new task, ISS-1/.test(found)]
+  }
+  await change({ importedPrivate: true, project: 'p-1' })
+  assert.deepEqual(await ask(), [true, true])
+  await change({ project: null })
+  assert.deepEqual(await ask(), [false, false])
+})
+
 test('a hostile model can’t start work from its own words, an older message, a forward, a file, another account or a closed item', async t => {
   const c = await talking(t)
   const other = await signIn(c.s, 'binh@khachhang.vn')

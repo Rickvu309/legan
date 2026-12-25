@@ -216,7 +216,8 @@ for (const [how, replies] of [['said right after it', false], ['that replies to 
 })
 
 for (const [what, statement] of [
-  ['without a complete list of what it was made from', "update bot_entries set content = content - 'behind' where kind = 'question'"],
+  ['with more behind it than a list holds', "update bot_entries set content = jsonb_set(content, '{behind}', '[\"unknown\"]') where kind = 'question'"],
+  ['from before the lists that read a private issue', "update bot_entries set content = content - 'behind' || '{\"given\": [\"PAY-1\"]}' where kind = 'question'"],
   ['that names a private issue only in its text', "update bot_entries set text = text || ' as in PAY-1', content = jsonb_set(content, '{behind}', '[]') where kind = 'question'"],
 ] as const) test(`a proposal ${what} doesn’t go along with a “yes”`, async t => {
   const c = await proposing(t)
@@ -225,6 +226,20 @@ for (const [what, statement] of [
   await c.db.query(statement)
   assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, but/)
   assert.deepEqual(c.kept(), ['closed'])
+})
+
+test('a proposal from before the lists goes along with a “yes”, also when that was said before', async t => {
+  const c = await proposing(t)
+  await c.item('PAY-1', false, { importedPrivate: true })
+  await c.item('ISS-1', false)
+  const old = () => c.db.query("update bot_entries set content = content - 'behind' || '{\"given\": [\"ISS-1\"]}' where kind = 'question'")
+  await c.propose()
+  await old()
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), /goes with it\./)
+  await yes.reply('All right.')
+  assert.match((await c.handed(c.taken.flat())) ?? '', /I would cut/)
+  assert.deepEqual((await c.db.tx(tx => c.handle.proposed(tx, c.accountId, c.taken.flat())))?.given.includes('ISS-1'), true)
 })
 
 test('a proposal stays behind when words of someone else joined the message it answers, also when that names own work', async t => {

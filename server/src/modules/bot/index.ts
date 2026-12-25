@@ -121,7 +121,11 @@ export const bot: Module<BotHandle> = {
           for (const turn of (await db.tx(tx => turns.close(tx, accountId))).turns) await parts.thinking?.stop(accountId, turn)
         },
       },
-      record,
+      async record(tx, accountId, entry) {
+        if (entry.author !== 'legan' || entry.origin !== 'legan' || entry.kind !== 'message') return record(tx, accountId, entry)
+        const about = [...(entry.content.behind ?? []), ...(entry.itemId ? [entry.itemId] : []), ...(await reader.named(tx, accountId, entry.text ?? ''))]
+        return record(tx, accountId, { ...entry, content: { ...entry.content, behind: await records.withOrigins(accountId, about, { tx }) } })
+      },
       join,
       card,
       place,

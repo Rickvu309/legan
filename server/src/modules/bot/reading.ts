@@ -22,11 +22,12 @@ export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?:
 export type Reader = {
   find(accountId: AccountId, words: string): Promise<Shown>
   read(accountId: AccountId, id: string, ask: { file: string | null; from: number }): Promise<Shown | null>
-  named(tx: Tx, accountId: AccountId, text: string): Promise<string[]>
+  named(tx: Queryable, accountId: AccountId, text: string): Promise<string[]>
+  readonly unknownOrigin: string
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'oldLinks'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
@@ -109,6 +110,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
   }
 
   return {
+    unknownOrigin: records.unknownOrigin,
     closedParts: (accountId, written) => closedParts(records, accountId, written),
 
     async find(accountId, words) {

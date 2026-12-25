@@ -43,7 +43,7 @@ test('work is given what stands behind a document that its material was made fro
   const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   await s.poll(token)
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm-1', collection: 'issues', id: 'ISS-1', op: 'put', data: { title: 'Pay' } as never }, { mutationId: 'm-2', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Memo', issue: 'ISS-1', copiedFor: ['ISS-2', 'unknown'], body: [] } as never }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm-1', collection: 'issues', id: 'ISS-1', op: 'put', data: { title: 'Pay' } as never }, { mutationId: 'm-0', collection: 'issues', id: 'PAY-1', op: 'put', data: { title: 'Pay', importedPrivate: true } as never }, { mutationId: 'm-2', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Memo', issue: 'ISS-1', copiedFor: ['ISS-2', 'unknown'], body: [] } as never }])
   s.runs.material(async () => ({ text: 'Beside the request', given: ['doc-1'] }))
   const { id } = await s.start(accountId, { requestId: 'channels:inb_1' })
   await s.claim(token)

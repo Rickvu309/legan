@@ -1,5 +1,5 @@
 import type { DataOf } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Module, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
@@ -60,13 +60,14 @@ export type ChangesSince = { resync: false; seq: number; changes: Change[]; more
 export type Policy = { owner: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>; openWhile?: (settings: unknown) => boolean }
 
 type Options = { tx?: Tx }
+type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
   mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string): Promise<string[]>
-  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Tx; ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
+  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
@@ -77,11 +78,11 @@ export type WorkspaceHandle = {
   setIssueDocument(accountId: AccountId, origin: ServerOrigin, write: Write<{ document: string }>, options?: Options): Promise<MutationResult>
   isOutside(data: Readonly<Record<string, unknown>>): boolean
   leganMayRead(issue: Readonly<Record<string, unknown>>): boolean
-  closedIssues(accountId: AccountId, ids: readonly string[], options?: Options & { onlyKnown?: boolean }): Promise<ReadonlySet<string>>
-  closedDocuments(accountId: AccountId, ids: readonly string[], options?: Options): Promise<ReadonlyMap<string, string[]>>
-  closedRefs<R extends Ref>(accountId: AccountId, refs: readonly R[], options?: Options): Promise<(R & { gone: boolean; again: boolean })[]>
+  closedIssues(accountId: AccountId, ids: readonly string[], options?: Reading & { onlyKnown?: boolean }): Promise<ReadonlySet<string>>
+  closedDocuments(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<ReadonlyMap<string, string[]>>
+  closedRefs<R extends Ref>(accountId: AccountId, refs: readonly R[], options?: Reading): Promise<(R & { gone: boolean; again: boolean })[]>
   readonly unknownOrigin: string
-  withOrigins(accountId: AccountId, ids: readonly string[], options?: Options): Promise<string[]>
+  withOrigins(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<string[]>
   oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>
   known(accountId: AccountId, ids: readonly string[]): Promise<string[]>
   past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null }): Promise<Readonly<Record<string, unknown>>[]>

@@ -1,6 +1,6 @@
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { isClosedNow } from './hidden.ts'
+import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
 import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
@@ -46,16 +46,18 @@ export async function atHand(db: Queryable, turnId: string): Promise<string[]> {
 
 type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_last_word' | 'other_message' | 'closed' | null }
 
-type Asked = { text: string | null; at: Date; behind: string[] | null }
+type Asked = Noted & { text: string | null; at: Date }
 
 type Records = Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead' | 'closedRefs'>
 
+const madeOf = (asked: Asked): string[] => [...madeThen(asked), ...idsIn(asked.text ?? '')]
+
 const isClosed = (records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, asked: readonly Asked[]): Promise<boolean> =>
-  isClosedNow(records, accountId, asked.map(({ text, at, behind }) => ({ at, ids: behind && [...behind, ...idsIn(text ?? '')] })), tx)
+  isClosedNow(records, accountId, asked.map(one => ({ at: one.at, ids: madeOf(one) })), tx)
 
 async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnId: string): Promise<Proposal | null> {
   const { rows } = await tx.query<Proposal & Asked>(
-    `select q.id, q.text, q.at, q.content->'behind' as behind, case
+    `select q.id, q.text, q.at, ${notedIn('q')}, case
        when q.own_only is null then 'no_record'
        when not q.own_only or q.origin <> 'legan' then 'touched'
        when exists (select 1 from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and (${seenFrom('e.channel', 'w.written_at')}) is not true)
@@ -85,7 +87,7 @@ async function pointsAt(tx: Tx, turnId: string): Promise<{ given: 'yes' | 'no' |
 
 export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | null> {
   const { rows } = await tx.query<Asked & { text: string }>(
-    `select q.text, q.at, q.content->'behind' as behind from bot_entries q where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text is not null and exists (
+    `select q.text, q.at, ${notedIn('q')} from bot_entries q where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text is not null and exists (
        select 1 from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
        where s.proposal_id = q.id and s.state = 'taken' and m.account_id = $1 and m.key = any($2))
      order by q.at, q.seq`,
@@ -94,7 +96,7 @@ export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
   if (!rows.length) return null
   if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
-  return { text, given: [...new Set(rows.flatMap(({ behind }) => behind ?? []))] }
+  return { text, given: [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))] }
 }
 
 const stepsOf = async (tx: Tx, accountId: AccountId, turnId: string, state: 'proposed' | 'asked'): Promise<Step[]> => (await tx.query<Step>(

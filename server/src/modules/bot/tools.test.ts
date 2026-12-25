@@ -193,7 +193,7 @@ test('among 7,000 messages the search answers in time and within its cap', async
     [c.accountId, AT],
   )
   const from = performance.now()
-  const { text } = await findMessages(c.db, { id: newId('turn'), account_id: c.accountId, zone: null }, 'hop dong', AT, { closedParts: async () => () => false })
+  const { text } = await findMessages(c.db, { id: newId('turn'), account_id: c.accountId, zone: null }, 'hop dong', AT, { closedParts: async () => () => false, unknownOrigin: 'unknown' })
   const took = performance.now() - from
   t.diagnostic(`${Math.round(took)} ms`)
   assert.ok(took < 1000, `${took} ms`)

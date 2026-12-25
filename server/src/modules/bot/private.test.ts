@@ -455,18 +455,95 @@ test('an answer that follows an earlier one goes with what that one was made fro
   assert.doesNotMatch(await shut.use('find_messages', { words: 'nine' }), /raise is/)
 })
 
-test('an answer without its own complete list is not given again, and a fixed text is', async t => {
+const forget = (c: Awaited<ReturnType<typeof bench>>, words: string, given: string[] | null = null) => c.db.query("update bot_entries set content = content - 'behind' || $2 where text like $1", [`${words}%`, given ? { given } : {}])
+
+for (const [what, prepare] of [
+  ['from before answers had a list', (c: Awaited<ReturnType<typeof bench>>) => forget(c, 'An older answer')],
+  ['with more behind it than a list holds', (c: Awaited<ReturnType<typeof bench>>) => c.db.query("update bot_entries set content = content || '{\"behind\": [\"unknown\"]}' where text like 'An older answer%'")],
+] as const) test(`an answer ${what} follows the rule for its account, and later answers keep their own list`, async t => {
   const c = await bench(t)
-  const say = (key: string, text: string, content: object) => c.handle.record(c.db, c.accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [], ...content }, ownOnly: true, at: c.platform.clock.now() })
-  await say('old', 'An older answer.', {})
-  await say('old-list', 'Another older answer.', { given: [] })
-  await say('new', 'A newer answer.', { behind: [] })
-  const turn = await c.turn('Go on')
-  assert.match(turn.run.prompt, /A newer answer/)
-  assert.doesNotMatch(turn.run.prompt, /older answer/)
-  const found = await turn.use('find_messages', { words: 'answer' })
-  assert.match(found, /A newer answer/)
-  assert.doesNotMatch(found, /older answer/)
+  await (await c.turn('What is new?')).reply('An older answer.')
+  await prepare(c)
+  const open = await c.turn('Shorter')
+  assert.match(open.run.prompt, /An older answer/)
+  assert.match(await open.use('find_messages', { words: 'older answer' }), /An older answer/)
+  await open.reply('Built on it.')
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  const shut = await c.turn('And now?')
+  assert.doesNotMatch(shut.run.prompt, /An older answer|Built on it/)
+  assert.doesNotMatch(await shut.use('find_messages', { words: 'older answer' }), /An older answer/)
+  await shut.reply('A newer answer.')
+  assert.match((await c.turn('Go on')).run.prompt, /A newer answer/)
+})
+
+for (const id of ['ISS-1', 'ISS-2']) test(`an answer that follows a receipt goes with the issue it is about and with one it names: ${id}`, async t => {
+  const c = await bench(t)
+  await c.item('ISS-1', 'Pay review', SHARED)
+  await c.item('ISS-2', 'Lease', SHARED)
+  await c.db.tx(tx => c.handle.record(tx, c.accountId, { key: 'receipt', kind: 'message', channel: 'telegram', author: 'legan', origin: 'legan', itemId: 'ISS-1', text: 'Got it. To add this to ISS-2 instead, reply to my last message about it.', content: { files: [] }, at: c.platform.clock.now() }))
+  const first = await c.turn('What did you do?')
+  assert.match(first.run.prompt, /Got it\. To add this/)
+  await first.reply('I made a new one.')
+  const open = await c.turn('And now?')
+  assert.match(open.run.prompt, /I made a new one/)
+  await open.reply('Fine.')
+  await c.put('issues', id, { project: null }, 'patch')
+  assert.doesNotMatch((await c.turn('And then?')).run.prompt, /Got it|I made a new one/)
+})
+
+test('an answer notes only what the messages it was given were made from, not what was left out for its length', async t => {
+  const c = await bench(t)
+  await c.item('OPEN-1', 'Lease')
+  const first = await c.turn('What about the lease?')
+  await first.use('read_work', { id: 'OPEN-1' })
+  await first.reply('It ends in May.')
+  const behind = async () => (await c.db.query<{ behind: string[] }>("select behind from bot_turns where state = 'running'")).rows[0]?.behind
+  const near = await c.turn('And now?')
+  assert.deepEqual([near.run.prompt.includes('It ends in May.'), await behind()], [true, ['OPEN-1']])
+  await near.reply('Nothing new.')
+  await c.item('OPEN-2', 'Lunch')
+  for (let i = 0; i < 6; i++) await (await c.turn(`Write ${i}`)).reply(`${'A long text about nothing. '.repeat(300)}${i}`)
+  const far = await c.turn('And now?')
+  assert.deepEqual([far.run.prompt.includes('It ends in May.'), (await behind())?.length], [false, 1], 'what the long texts were made from still counts')
+  await c.db.query("update bot_entries set content = jsonb_set(content, '{behind}', '[]') where text like 'A long text%'")
+  await far.reply('Fine.')
+  await c.db.query("update bot_entries set content = jsonb_set(content, '{behind}', '[]') where text = 'Fine.'")
+  await c.turn('And today?')
+  assert.deepEqual(await behind(), [])
+})
+
+for (const closes of [false, true]) test(`an answer that began in one version and used the tools of another counts as one without a list, and ${closes ? 'stays in Legan once what it read is closed' : 'goes out'}`, async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  await c.item('OPEN-1', 'Lease')
+  const sent: string[] = []
+  c.handle.connect({ speak: async said => void sent.push(said.text) })
+  const turn = await c.turn('What does it say?')
+  await c.db.query("update bot_turns set given = '{OPEN-1,SHUT-1}' where state = 'running'")
+  if (closes) await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  await turn.reply('It is about May.')
+  assert.deepEqual(sent, closes ? [] : ['It is about May.'])
+  assert.doesNotMatch((await c.turn('And now?')).run.prompt, /It is about May/)
+})
+
+for (const [what, error, shows] of [['work under “Now” that was given it', 'It broke at nine.', true], ['its number', 'SHUT-1 broke at nine.', false]] as const) test(`what Legan says about an answer that failed goes with an issue that it knew only by ${what}`, async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  const { id: run } = await c.runs.start(c.accountId, { sessionId: 'ses-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
+  const [spec] = await c.poll()
+  assert.ok(spec)
+  await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
+  if (shows) c.work.needs = [{ ...row('OPEN-1', 'finished'), key: null, issue: null, title: 'Raise', behind: { issues: [], documents: [], runs: [run] } }]
+  const turn = await c.turn('What is new?')
+  assert.equal(turn.run.prompt.includes('Raise'), shows)
+  await c.report(turn.run, [{ type: 'started' }, { type: 'failed', error }])
+  await c.platform.outbox.drain()
+  c.work.needs = []
+  const open = await c.turn('Try again')
+  assert.match(open.run.prompt, /broke at nine/)
+  await open.reply('I tried again.')
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  assert.doesNotMatch((await c.turn('And now?')).run.prompt, /broke at nine|I tried again/)
 })
 
 test('what Legan says about an answer that failed goes with what that answer was given', async t => {
@@ -483,7 +560,7 @@ test('what Legan says about an answer that failed goes with what that answer was
   assert.doesNotMatch((await c.turn('And now?')).run.prompt, /raise of nine/)
 })
 
-test('an answer about an issue does not come back when its number belongs to another one', async t => {
+test('an answer about an issue keeps its rule when its number belongs to another one', async t => {
   const c = await bench(t)
   await c.item('SHUT-1', 'Pay review', SHARED)
   const first = await c.turn('What does it say?')
@@ -569,14 +646,18 @@ test('an answer goes with what a comment by Legan was made from', async t => {
   assert.doesNotMatch((await c.turn('And now?')).run.prompt, /of nine/)
 })
 
-for (const many of [500, 501]) test(`an answer with ${many} things behind it is ${many > 500 ? 'never' : 'still'} given to Legan again`, async t => {
+test('an answer with more behind it than a list holds follows the rule for its account when it is sent', async t => {
   const c = await bench(t)
-  const turn = await c.turn('What is new?')
-  await c.db.query("update bot_turns set behind = array(select 'OLD-' || n from generate_series(1, $1::int) n) where state = 'running'", [many])
-  await turn.reply('A great deal.')
-  const next = await c.turn('And now?')
-  assert.equal(next.run.prompt.includes('A great deal.'), many === 500)
-  assert.equal((await next.use('find_messages', { words: 'great deal' })).includes('A great deal.'), many === 500)
+  const sent: string[] = []
+  c.handle.connect({ speak: async said => void sent.push(said.text) })
+  for (const [most, words] of [[10_000, 'whole'], [10_001, 'cut'], [10_000, 'whole again'], [10_001, 'cut again']] as const) {
+    if (words === 'whole again') await c.item('SHUT-1', 'Pay review', SHARED)
+    const turn = await c.turn('What is new?')
+    await c.db.query("update bot_turns set behind = array(select 'OLD-' || n from generate_series(1, $1::int) n) where state = 'running'", [most])
+    await turn.reply(`All of it, ${words}.`)
+  }
+  assert.deepEqual(sent, ['All of it, whole.', 'All of it, cut.', 'All of it, whole again.'])
+  assert.ok((await c.history()).some(entry => entry.text === 'All of it, cut again.'), 'it stays in Legan')
 })
 
 test('work in “Now” goes by what it was given, before the question and after the answer', async t => {
@@ -740,7 +821,7 @@ test('an answer and a question are not sent for the first time either once what 
   }
 })
 
-for (const then of ['stays open', 'is closed', 'gives its number to another one']) test(`after an answer to a question about an issue that ${then}, its message ${then === 'stays open' ? 'shows' : 'does not show'} what was chosen`, async t => {
+for (const then of ['stays open', 'is closed', 'gives its number to another one']) test(`the message of an answered question about an issue that ${then} keeps the rule of that issue`, async t => {
   const c = await bench(t)
   await c.item('SHUT-1', 'Pay review', SHARED)
   await c.item('OUT-1', 'Mail', { outside: true })
