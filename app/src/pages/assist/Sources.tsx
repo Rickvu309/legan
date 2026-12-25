@@ -8,7 +8,7 @@ const PER_KIND = 30
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
-export const cutRow = (id: string, shown: number, total: number): MenuItem[] => total > shown ? [{ id, label: `Showing ${shown} of ${total}. Type to narrow.`, disabled: true }] : []
+export const cutRow = (id: string, shown: number, total: number): MenuItem[] => total > shown ? [{ id, label: `Showing ${shown} of ${total.toLocaleString('en-US')}. Type to narrow.`, disabled: true }] : []
 
 export function useSources(ids: string[], onChange: (ids: string[]) => void, { onFiles, project }: { onFiles?: ((files: File[]) => void) | undefined; project?: string | undefined } = {}) {
   const settings = useStore(s => s.settings)
