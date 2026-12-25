@@ -6,12 +6,12 @@ import { missingOf, missingParts } from './missing.ts'
 import { buildAnyway } from './OrderBlocked.tsx'
 import { OrderMissing } from './OrderMissing.tsx'
 import type { OrderRow } from './row.ts'
-import { slots, type Step } from './slots.ts'
+import { slots, type BuildAgain, type Step } from './slots.ts'
 import { useOrderAction } from './useOrderAction.ts'
 
 export const attemptsId = (order: string): string => `wo-attempts-${order}`
 
-export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attempts: readonly WorkAttempt[], row: OrderRow): { step: Step | null; buildAgain: (() => void) | undefined } {
+export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attempts: readonly WorkAttempt[], row: OrderRow): { step: Step | null; buildAgain: BuildAgain | undefined } {
   const order = edits.value
   const action = useOrderAction(saved, edits.saved)
   const build = slots.useBuild(order, attempts, edits.saved, buildAnyway(row))

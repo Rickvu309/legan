@@ -48,7 +48,9 @@ export function dueText(need: Need, now: Date, zone: string): string {
 
 export const replyHint = (state: RunView['state']): string => (state === 'waiting_input' ? ' Reply here with your answer.' : state === 'failed' || state === 'lost' || state === 'stopped' ? ' Reply to try again.' : '')
 
-export const ZONE_TEXT = 'I don’t know your time zone, so quiet hours and the morning message go by UTC. You can choose yours in the Bot settings in Legan.'
+export const ZONE_TEXT = 'I don’t know your time zone, so quiet hours and your daily messages go by UTC. You can choose yours in the Bot settings in Legan.'
+
+export const MESSAGE_SUBJECT = { morning: 'Your morning message', evening: 'The rest of today’s notices' }
 
 function groupsOf(told: readonly Told[], now: Date, zone: string): Array<[string, readonly Told[]]> {
   const named = told.filter(one => !one.hidden)

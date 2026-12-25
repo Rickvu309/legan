@@ -217,7 +217,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSources?: boolean; hub?: Partial<Config['hub']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -269,13 +269,14 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       taskEmailDomain: 'in.legan.app',
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',
+      telegramButtons: false,
       worker: false,
       perHour: { work: 20, chat: 60 },
       ...options.channels,
     },
     router: options.router ?? true,
     bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
-    ownSources: options.ownSources ?? true,
+    ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
     s3: null,

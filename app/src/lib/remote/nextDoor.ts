@@ -1,5 +1,6 @@
 import type { AppState } from '../store.ts'
-import { OF_FACTORY } from './drafts.ts'
+import { ownerOf } from './drafts.ts'
+import { REST } from './owners.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
 import { openKept } from './takeover.ts'
@@ -73,7 +74,8 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
   const keyOf = ({ collection, id }: Unsaved) => `${collection}\n${id}`
 
   function labelled(item: Unsaved): Unsaved {
-    const owner = item.collection === 'unsent' && OF_FACTORY.test(item.id) ? 'factory' : app
+    const byKey = item.collection === 'unsent' ? ownerOf(item.id) : REST
+    const owner = byKey === REST ? app : byKey
     return owner === here ? item : { ...item, app: owner }
   }
 

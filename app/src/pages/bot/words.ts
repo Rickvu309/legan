@@ -13,13 +13,15 @@ const HELD: Partial<Record<string, string>> = {
   kind_off: 'you turned off these notices',
   not_connected: 'it isn’t connected',
   mail_not_ready: 'mail isn’t ready yet',
-  morning_only: 'it comes in the morning message',
+  morning_only: 'it comes in the morning',
   paused: 'notices are paused',
   quiet_hours: 'quiet hours',
   daily_limit: 'the daily limit is reached',
   no_longer_true: 'it was no longer true',
   moved: 'you chose another place for notices',
+  too_late: 'it was too late',
   refused: 'it wasn’t accepted',
+  not_readable: 'I can’t open what it was about',
 }
 
 const DAY_MS = 86_400_000

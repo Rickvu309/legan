@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import type { PullRequest, WithoutChange, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+import type { CheckedCommit, PullRequest, WithoutChange, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
-export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest }
+export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit }
 
 const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const line = (max: number) => z.string().min(1).max(max)
@@ -53,6 +53,8 @@ const evidence = z.object({
   packages: z.object({ changed: z.array(line(4096)).min(1).max(100) }).optional().catch(undefined),
 }).transform(({ touched: files, without: comparison, packages, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(packages && { packages }) }))
 
+const checked = z.object({ commit, install: check.nullable(), checks: z.array(check).max(50) })
+
 const pullRequest = z.object({
   url: z.url({ protocol: /^https$/ }).max(500),
   number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
@@ -71,6 +73,10 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   if (work.action === 'deliver') {
     const found = pullRequest.safeParse(event['pullRequest'])
     return found.success ? { pullRequest: found.data } : null
+  }
+  if (work.action === 'checks') {
+    const found = checked.safeParse(event['checked'])
+    return found.success && [found.data.install, ...found.data.checks].every(item => !item?.log || isUploaded(item.log)) ? { checked: found.data } : null
   }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null

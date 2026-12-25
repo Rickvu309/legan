@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { useState } from 'react'
 import { OverlayHost } from '../../design-system/index.ts'
 import { atClock } from '../../design-system/testing/clock.ts'
@@ -231,8 +231,8 @@ const asks = (text: string, answers: [string, string], more: object = {}) => ent
 
 export const AsksFirst: Story = {
   ...show(() => ({ ...scripted({ entries: [
-    asks('Still want these answered?', ['Yes', 'No'], { at: at(8, 0), reason: 'still_wanted', expiresAt: at(9, 0).toISOString() }),
-    asks('Still want these answered?', ['Yes', 'No'], { at: at(8, 30), reason: 'still_wanted', answer: 'e-other-words', answeredAt: at(8, 40).toISOString() }),
+    asks('Still want these answered? Answer yes or no.', ['Yes', 'No'], { at: at(8, 0), reason: 'still_wanted', expiresAt: at(9, 0).toISOString() }),
+    asks('Still want these answered? Answer yes or no.', ['Yes', 'No'], { at: at(8, 30), reason: 'still_wanted', answer: 'e-other-words', answeredAt: at(8, 40).toISOString() }),
     entry({ at: at(10, 29), author: 'person', text: 'Read Mira’s mail and add what she asks for to the agenda.' }),
     asks('Start “Read Mira’s mail and add what she asks for to the agenda.”?\n\nI ask because I read text from someone else first. Answer yes or no.', ['Do it', 'Leave it']),
     entry({ at: at(10, 31), kind: 'notice', subkind: 'finished', text: 'The name tags are ready.' }),
@@ -319,6 +319,28 @@ export const BotSettings: Story = {
     await expect(limit).toHaveValue(10)
   },
 }
+
+export const DailyNote: Story = {
+  ...show(() => {
+    let now = notices()
+    return { ...scripted(), notices: () => Promise.resolve(now), changeNotices: wanted => Promise.resolve(now = { ...guess(wanted, now), noteTakesOver: wanted.note === '08:00' }) }
+  }),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await expect(pane.queryByLabelText('Daily note time')).toBeNull()
+    await userEvent.click(pane.getByRole('switch', { name: 'Daily note' }))
+    const time = await pane.findByLabelText('Daily note time')
+    await expect(time).toHaveValue('08:00')
+    await expect(await pane.findByRole('button', { name: 'Due: In the daily note' })).toBeVisible()
+    await expect(pane.getByText('Notices wait for the daily note.')).toBeInTheDocument()
+    time.focus()
+    fireEvent.change(time, { target: { value: '17:00' } })
+    pane.getByRole('switch', { name: 'Daily note' }).focus()
+    await expect(await pane.findByRole('button', { name: 'Due: In the morning' })).toBeVisible()
+    await expect(pane.getByLabelText('Daily note time')).toHaveValue('17:00')
+  },
+}
+export const DailyNotePhone: Story = inFrame('pages-bot--daily-note', 390, 'The daily note on a phone')
 
 export const LessWhileOpen: Story = {
   ...show(() => {

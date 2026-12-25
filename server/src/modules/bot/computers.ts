@@ -1,3 +1,4 @@
+import type { SourceState } from '../../../../shared/index.ts'
 import type { Computer } from '../machines/index.ts'
 
 export type Readiness = { is: 'ready' } | { is: 'codex_only' } | { is: 'off'; until: string; since: Date | null }
@@ -29,7 +30,7 @@ type Until = { about: string; until: string; since: Date | null }
 
 const ANY = 'Claude Code is ready on one of your computers'
 
-const RULE: Partial<Record<string, (computer: string) => string>> = {
+const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', (computer: string) => string> & Partial<Record<string, (computer: string) => string>> = {
   offline: computer => `${computer} is on`,
   paused: computer => `${computer} is no longer paused`,
   agent_missing: computer => `Claude Code is ready on ${computer}`,
@@ -42,6 +43,11 @@ const RULE: Partial<Record<string, (computer: string) => string>> = {
   changed: computer => `you connect Claude Code on ${computer} in Router`,
   disconnected: computer => `you connect Claude Code on ${computer} in Router`,
   hub_off: computer => `the hub on ${computer} answers`,
+  source_removed: () => 'you choose another AI for the conversation in Router. The AI address it used is gone',
+  source_off: computer => `you turn on the AI address on ${computer} in Settings, Computers`,
+  sources_off: () => 'you choose another AI for the conversation in Router. Legan isn’t using AI addresses of your own at the moment',
+  key_refused: computer => `you change the key of the AI address on ${computer}, because it was refused`,
+  company_settings: () => 'you choose another AI for the conversation in Router. Company settings on that computer decide which AI it uses',
   choose: () => 'you choose your default computer in Router',
 }
 

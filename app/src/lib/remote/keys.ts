@@ -72,6 +72,7 @@ export const SYNCED: SyncedKinds = {
   specProposals: 'records',
   guidanceNotes: 'records',
   workDeliveries: 'records',
+  checkTries: 'records',
   agentAccounts: 'records',
   hubs: 'records',
   aiSources: 'records',

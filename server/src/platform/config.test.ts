@@ -93,9 +93,13 @@ test('jobs follow the one rule unless ROUTER says off, and a misspelt value is r
   assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
-test('AI sources with a key stay off until OWN_SOURCES says on, and a misspelt value is refused', () => {
-  assert.deepEqual([loadConfig(base).ownSources, loadConfig({ ...base, OWN_SOURCES: 'on' }).ownSources], [false, true])
-  assert.throws(() => loadConfig({ ...base, OWN_SOURCES: 'yes' }), /OWN_SOURCES/)
+const ownSources = (env: Record<string, string>) => loadConfig({ ...base, ...env }).ownSourcesFor
+
+test('nobody uses an AI address with a key until OWN_SOURCES says so, its list holds workspace ids, and a misspelt value is refused', () => {
+  const workspace = `acct_${'0'.repeat(26)}`
+  assert.deepEqual([ownSources({}), ownSources({ OWN_SOURCES: 'on' })], [{ mode: 'off', accounts: new Set() }, { mode: 'on', accounts: new Set() }])
+  assert.deepEqual(ownSources({ OWN_SOURCES: 'list', OWN_SOURCES_ACCOUNTS: ` ${workspace}, ` }), { mode: 'list', accounts: new Set([workspace]) })
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => ownSources({ OWN_SOURCES: wrong }), /OWN_SOURCES/)
 })
 
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {
@@ -105,15 +109,21 @@ test('new decks come from the new engine unless the setting says off, and a miss
   assert.throws(() => loadConfig({ ...base, DECK_ENGINE: 'Off' }), /DECK_ENGINE/)
 })
 
-test('the workspaces that may build, those that may try Windows and those that may have a hub are the ids in their setting, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
+test('the workspaces that may build, those that may try Windows, those that may have a hub and those that may use an address of their own are the ids in their setting, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
   const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
-  for (const [name, read] of [['FACTORY_BUILDERS', (config: Config) => config.factoryBuilders], ['WINDOWS_TRIES', (config: Config) => config.windowsTries], ['HUB_ACCOUNTS', (config: Config) => config.hub.accounts]] as const) {
+  for (const [name, read] of [['FACTORY_BUILDERS', (config: Config) => config.factoryBuilders], ['WINDOWS_TRIES', (config: Config) => config.windowsTries], ['HUB_ACCOUNTS', (config: Config) => config.hub.accounts], ['OWN_SOURCES_ACCOUNTS', (config: Config) => config.ownSourcesFor.accounts]] as const) {
     for (const none of [undefined, '', ' ', ',']) assert.deepEqual([...read(loadConfig({ ...base, [name]: none }))], [])
     assert.deepEqual([...read(loadConfig({ ...base, [name]: ` ${one}, ${two},${one}` }))], [one, two])
     for (const wrong of ['owner@example.com', '*', `${one} ${two}`, `${one};${two}`]) {
       assert.throws(() => loadConfig({ ...base, [name]: wrong }), (error: Error) => error.message.includes(`${name}: must be workspace ids`) && !error.message.includes(wrong))
     }
   }
+})
+
+test('bots connected earlier are left alone unless TELEGRAM_BUTTONS is on', () => {
+  assert.equal(loadConfig(base).channels.telegramButtons, false)
+  assert.equal(loadConfig({ ...base, TELEGRAM_BUTTONS: 'on' }).channels.telegramButtons, true)
+  assert.throws(() => loadConfig({ ...base, TELEGRAM_BUTTONS: 'yes' }), /TELEGRAM_BUTTONS/)
 })
 
 test('the conversation is off unless BOT_THREAD says so, its list holds workspace ids, and a wrong entry stops the server without showing it', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -8,12 +8,12 @@ import { legan } from '../home.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { alive, eventually, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
 function cli(env, args) {
-  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', d => { output += d })
   child.stderr.on('data', d => { output += d })
@@ -87,13 +87,13 @@ async function pairedAgain(t, sameAccount, server = url => url) {
   return { ...ctx, output: run.output(), kept: [ctx.home.readRepos(), proxySwitch(ctx.home).on(), hubFiles(ctx.home).length, ctx.home.readSources()] }
 }
 
-test('paired by another account, a computer starts with no repositories, no sharing, no hub and no AI source or key, leaves the earlier account and says so', async t => {
+test('paired by another account, a computer starts with no repositories, no sharing, no hub and no AI address or key, leaves the earlier account and says so', async t => {
   const { backend, config, home, output, kept } = await pairedAgain(t, false)
   assert.deepEqual(kept, [[], false, 0, {}])
   assert.equal(backend.machines.get(config.machineId).revoked, true)
   assert.notEqual(home.readConfig().machineId, config.machineId)
   assert.match(output, /account it was connected to before no longer lists it/)
-  assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, removed its AI sources, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add, .* source add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
+  assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, removed its AI addresses, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add, .* source add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
   assert.doesNotMatch(output, /made-up-provider-key|PLANTED-source-key/)
   assert.deepEqual(readdirSync(home.sources), [])
 })
@@ -129,6 +129,15 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
   assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
 })
 
+const NAMELESS = `--import=data:text/javascript,${encodeURIComponent("import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module'; os.userInfo = () => { throw new Error('no entry') }; syncBuiltinESMExports()")}`
+
+test('a first pairing needs no entry in the computer’s list of users', async t => {
+  const ctx = await setup(t)
+  const run = cli({ ...envOf(ctx), NODE_OPTIONS: NAMELESS, LEGAN_HOME: join(ctx.dir, 'nameless'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url])
+  assert.equal(await run.exited, 0, run.output())
+  assert.match(run.output(), /Connected|connected/)
+})
+
 test('a first pairing with nothing to clear says nothing about it, and one that finds old settings but no key clears them and says so', async t => {
   const ctx = await setup(t)
   const pair = async name => {
@@ -147,7 +156,7 @@ test('a first pairing with nothing to clear says nothing about it, and one that 
   assert.equal(proxySwitch(uninstalled).on(), false)
   const sourced = legan(join(ctx.dir, 'sourced'))
   sourced.writeSources(SOURCES)
-  assert.match(await pair('sourced'), /it starts empty. Legan removed its AI sources, with their keys\. To set it up again, use \S+ source add\./)
+  assert.match(await pair('sourced'), /it starts empty. Legan removed its AI addresses, with their keys\. To set it up again, use \S+ source add\./)
   assert.deepEqual(sourced.readSources(), {})
 })
 
@@ -217,6 +226,30 @@ test('forget asks the server to drop this computer', async t => {
   const run = cli(envOf(ctx), ['forget'])
   assert.equal(await run.exited, 0, run.output())
   assert.equal(ctx.backend.machines.get(ctx.config.machineId).forgotten, true)
+})
+
+test('forget removes the shared key and what a broken-off save left, and keeps this computer’s own key', async t => {
+  const ctx = await setup(t)
+  const at = name => join(ctx.home.home, name)
+  const gone = ['accounts.shared-key', 'accounts.shared-key.12.tmp', 'accounts.key.3456.tmp']
+  const kept = ['accounts.key', 'accounts.json', 'accounts.key.old', 'accounts.shared-key.12.tmp.txt']
+  const forget = async () => {
+    for (const name of [...gone, ...kept]) writeFileSync(at(name), 'made-up')
+    const run = cli(envOf(ctx), ['forget'])
+    assert.equal(await run.exited, 0, run.output())
+    assert.deepEqual([...gone, ...kept].filter(name => existsSync(at(name))), kept)
+    return run.output()
+  }
+  await forget()
+  assert.equal(ctx.backend.machines.get(ctx.config.machineId).forgotten, true)
+  ctx.home.writeConfig({ ...ctx.config, server: 'http://127.0.0.1:1' })
+  assert.match(await forget(), /Couldn't tell Legan to forget this computer/)
+  rmSync(at('runner.json'))
+  await forget()
+  gone.shift()
+  rmSync(at('accounts.shared-key'), { force: true })
+  mkdirSync(at('accounts.shared-key'))
+  assert.match(await forget(), /Couldn't remove accounts\.shared-key \(\w+\)\. Delete it yourself: .*accounts\.shared-key/)
 })
 
 test('a runner that starts again ends the agent of a run that has no keeper any more', { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }, async t => {

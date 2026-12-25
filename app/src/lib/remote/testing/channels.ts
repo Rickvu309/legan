@@ -18,14 +18,15 @@ interface StandInChannelsOptions {
   address: string
   senders?: StandInSender[]
   held?: StandInHeldMail[]
+  telegram?: object
 }
 
-export function standInChannels({ address, senders = [], held = [] }: StandInChannelsOptions): () => void {
+export function standInChannels({ address, senders = [], held = [], telegram = { available: false } }: StandInChannelsOptions): () => void {
   const real = globalThis.fetch
   let known = senders
   globalThis.fetch = async (url: RequestInfo | URL, init: RequestInit = {}) => {
     const path = new URL(String(url), location.origin).pathname
-    if (path === '/api/channels') return json(200, { email: { available: true, address, senders: known }, telegram: { available: false } })
+    if (path === '/api/channels') return json(200, { email: { available: true, address, senders: known }, telegram })
     if (path === '/api/channels/email/held') return json(200, { held })
     const allow = /^\/api\/channels\/email\/held\/([^/]+)\/allow$/.exec(path)
     const mail = allow && init.method === 'POST' && held.find(m => m.id === decodeURIComponent(allow[1] ?? '') && m.reason === 'unknown_sender')

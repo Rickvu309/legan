@@ -9,7 +9,7 @@
     { "who": "{task} or {factory}", "text": "holds the work: the request, the files and the result." },
     { "who": "{router}", "text": "sends the work to a computer where the AI you chose is ready." },
     { "who": "Claude Code or Codex", "text": "does the work on that computer." },
-    { "who": "{bot}", "text": "answers your emails and Telegram messages when the work is done, or when it needs you." }
+    { "who": "{bot}", "text": "tells you when the work is done, or when it needs you." }
   ],
   "products": [
     {
@@ -22,6 +22,7 @@
       "open": true,
       "pages": "*",
       "home": "",
+      "drafts": "*",
       "oldAddresses": [],
       "stage": "Beta"
     },
@@ -34,6 +35,7 @@
       "open": true,
       "pages": ["factory", "requirement", "blueprint", "work-order", "test-case", "test-run", "feedback", "theme"],
       "home": "/factory",
+      "drafts": ["factory", "factory-chat", "attempt"],
       "oldAddresses": [],
       "stage": "Beta",
       "note": "Building is by invitation for now."
@@ -49,6 +51,7 @@
       "open": false,
       "pages": ["router"],
       "home": "/router",
+      "drafts": [],
       "oldAddresses": [],
       "stage": "Beta",
       "parts": [
@@ -66,6 +69,7 @@
       "open": false,
       "pages": ["bot"],
       "home": "/bot",
+      "drafts": [],
       "oldAddresses": [],
       "stage": "Beta"
     }

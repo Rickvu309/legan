@@ -211,7 +211,7 @@ export type AgentRun = {
   saving: boolean
   notKept: boolean
   unchecked?: boolean
-  work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'>
+  work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'> & { repository?: string }
 }
 
 export type LocalAgentCheck = {
@@ -219,6 +219,7 @@ export type LocalAgentCheck = {
   state: string
   model?: string | null
   models?: string[]
+  only?: string | null
 }
 
 export type ThisComputer = {

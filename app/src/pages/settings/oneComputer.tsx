@@ -12,9 +12,10 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, Settings
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { installedView } from './accountStates.ts'
+import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
 import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
+import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
 
@@ -264,8 +265,8 @@ function Sharing({ computer }: DetailProps) {
   )
 }
 
-const SECTIONS: readonly ComponentType<DetailProps>[] = [ComputerAccounts]
-const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, ComputerAccounts, Sharing]
+const SECTIONS: readonly ComponentType<DetailProps>[] = [ComputerAccounts, HubReach]
+const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, ComputerAccounts, Sharing, OtherComputers]
 
 function NothingYet() {
   return (

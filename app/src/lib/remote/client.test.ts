@@ -10,6 +10,7 @@ import type { Data } from './records.ts'
 import { MIRRORS } from './keys.ts'
 import { changes, project, same } from './records.ts'
 import { wipeText } from './device.ts'
+import { issueIdSource } from '../issueFields.ts'
 
 type Row = {
   id?: string
@@ -56,6 +57,7 @@ type State = {
   route: string
   projects: Row[]
   issues: Row[]
+  retiredIssues?: string[]
   documents: Row[]
   teams: Row[]
   activity: Record<string, Row[]>
@@ -70,7 +72,7 @@ type State = {
 
 type Patch = Partial<State> | ((state: State) => Partial<State>)
 
-function fakeServer({ strict = { documents: ['body'] }, stamp }: { strict?: Record<string, string[]>; stamp?: string } = {}) {
+function fakeServer({ strict = { documents: ['body'] }, stamp, counts = true }: { strict?: Record<string, string[]>; stamp?: string; counts?: boolean } = {}) {
   const records = new Map<string, StoredRow>()
   const done = new Map<string, Outcome>()
   const log: LogEntry[] = []
@@ -126,7 +128,12 @@ function fakeServer({ strict = { documents: ['body'] }, stamp }: { strict?: Reco
         const [collection, ...id] = k.split('/')
         return { collection, id: id.join('/'), data: r.data, rev: r.rev, deleted: false }
       })
-      return response(200, { seq, records: live })
+      const numbers: Record<string, number> = {}
+      for (const k of records.keys()) {
+        const [, key, n] = /^issues\/(.+)-(\d+)$/.exec(k) ?? []
+        if (key) numbers[key] = Math.max(numbers[key] ?? 0, Number(n))
+      }
+      return response(200, { seq, records: live, ...(counts && { numbers }) })
     }
     if (url.endsWith('/sync/mutations')) {
       const { mutations } = JSON.parse(init.body as string) as { mutations: SentMutation[] }
@@ -334,7 +341,7 @@ test('a cached snapshot fills the store before the server answers, then the serv
   }
   const written: unknown[] = []
   const cache = {
-    read: async () => ({ seq: 1, records: [{ collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Cached' }, rev: 1, deleted: false }] }),
+    read: async () => ({ seq: 1, records: [{ collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Cached' }, rev: 1, deleted: false }], numbers: {} }),
     write: async (snap: unknown) => void written.push(snap),
   }
   const tab = open({ ...server, fetch }, fakeStore(base()), { cache })
@@ -374,7 +381,7 @@ test('a prefetched 304 keeps the cached records only when the cache is at the se
       return server.fetch(url, init)
     }
     const snapshot = Promise.resolve({ res: { status: 304, ok: false, json: async () => ({}) }, seq: asked })
-    const cache = { read: async () => ({ seq: 1, records: [{ collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Server' }, rev: 1, deleted: false }] }), write: async () => {} }
+    const cache = { read: async () => ({ seq: 1, records: [{ collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Server' }, rev: 1, deleted: false }], numbers: {} }), write: async () => {} }
     const tab = open({ ...server, fetch }, fakeStore(base()), { snapshot, cache })
     assert.equal(await tab.client.start(), true)
     await settled(tab.client)
@@ -382,6 +389,97 @@ test('a prefetched 304 keeps the cached records only when the cache is at the se
     assert.deepEqual(tab.store.getState().projects, [{ id: 'p1', name: 'Server' }])
     tab.client.stop()
   }
+})
+
+const TEAMS = [{ id: 'mkt', name: 'Marketing', key: 'ADV' }]
+const nextNumber = (store: Store) => issueIdSource(store.getState() as unknown as Parameters<typeof issueIdSource>[0])('mkt')
+const deleteIssue = (store: Store, id: string) => {
+  const issue = store.getState().issues.find(i => i.id === id)!
+  store.update(s => ({ issues: s.issues.filter(i => i !== issue), retiredIssues: [...(s.retiredIssues ?? []), id] }))
+  return () => store.update(s => ({ issues: [issue, ...s.issues], retiredIssues: s.retiredIssues!.filter(x => x !== id) }))
+}
+const withIssues = (server: FakeServer, ...ids: string[]) => server.mutate([
+  { mutationId: 'team', op: 'put', collection: 'teams', id: 'mkt', data: TEAMS[0]! },
+  ...ids.map(id => ({ mutationId: `seed-${id}`, op: 'put' as const, collection: 'issues', id, data: { id, title: id, team: 'mkt' } })),
+])
+const issueTab = async (server: FakeServer, extra: Partial<ClientOptions> = {}) => {
+  const tab = open(server, fakeStore(base()), { defaults: () => ({}), ...extra })
+  await tab.client.start()
+  await settled(tab.client)
+  return tab
+}
+
+test('a number is used once: after a deletion the next issue gets a new number in the same tab, after a reload and on another device', async () => {
+  const server = fakeServer()
+  withIssues(server, 'ADV-1', 'ADV-2')
+  const [here, there] = [await issueTab(server), await issueTab(server)]
+  assert.deepEqual([nextNumber(here.store), nextNumber(there.store)], ['ADV-3', 'ADV-3'])
+  deleteIssue(here.store, 'ADV-2')
+  assert.equal(nextNumber(here.store), 'ADV-3')
+  await settled(here.client)
+  await settled(there.client)
+  assert.deepEqual(there.store.getState().issues.map(i => i.id), ['ADV-1'])
+  assert.equal(nextNumber(there.store), 'ADV-3', 'a tab that hears of the deletion')
+  assert.equal(nextNumber((await issueTab(server)).store), 'ADV-3', 'a page that opens after it')
+})
+
+test('a number is used once: the copy on the device keeps the numbers, also when the server says nothing has changed', async () => {
+  const server = fakeServer()
+  withIssues(server, 'ADV-1', 'ADV-2')
+  let copy: Data | null = null
+  const cache = { read: async () => copy as never, write: async (snap: unknown) => void (copy = structuredClone(snap) as Data) }
+  const first = await issueTab(server, { cache })
+  deleteIssue(first.store, 'ADV-2')
+  await settled(first.client)
+  await new Promise(resolve => setTimeout(resolve, 1600))
+  assert.deepEqual(copy!['numbers'], { ADV: 2 })
+  first.client.stop()
+  const asked: unknown[] = []
+  const fetch = async (url: string, init: Init = {}) => {
+    if (!url.endsWith('/sync/snapshot')) return server.fetch(url, init)
+    asked.push((init.headers as Record<string, string> | undefined)?.['if-none-match'])
+    return asked.at(-1) ? { status: 304, ok: false, json: async () => ({}) } : server.fetch(url, init)
+  }
+  const next = await issueTab(server, { cache, fetch })
+  assert.deepEqual([asked, nextNumber(next.store)], [[`W/"${copy!['seq']}"`], 'ADV-3'])
+  for (const [title, again] of [['One more change', false], ['And one after loading everything again', true]] as const) {
+    if (again) for (const source of [...server.sources]) source.emit('resync', {})
+    await settled(next.client)
+    next.store.update(s => ({ issues: s.issues.map(i => ({ ...i, title })) }))
+    await settled(next.client)
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    assert.deepEqual([(copy!['records'] as Data[]).some(r => (r['data'] as Data | null)?.['title'] === title), copy!['numbers']], [true, { ADV: 2 }], title)
+  }
+  next.client.stop()
+  asked.length = 0
+  delete copy!['numbers']
+  const older = await issueTab(server, { cache, fetch })
+  assert.deepEqual([asked, nextNumber(older.store)], [[undefined], 'ADV-3'], 'a copy from before the numbers is loaded in full once')
+  older.client.stop()
+})
+
+test('a number is used once, and Undo brings the issue back under its own number, also after the deletion is saved', async () => {
+  for (const saved of [false, true]) {
+    const server = fakeServer()
+    withIssues(server, 'ADV-1', 'ADV-2')
+    const tab = await issueTab(server)
+    const undo = deleteIssue(tab.store, 'ADV-2')
+    if (saved) await settled(tab.client)
+    undo()
+    await settled(tab.client)
+    assert.deepEqual([saved, server.records.get('issues/ADV-2').data.title, server.records.get('issues/ADV-2').deleted], [saved, 'ADV-2', false])
+    assert.equal(nextNumber(tab.store), 'ADV-3')
+  }
+})
+
+test('with a server that sends no numbers, the app counts the issues it sees and the deletions it hears of', async () => {
+  const server = fakeServer({ counts: false })
+  withIssues(server, 'ADV-1', 'ADV-2')
+  const [here, there] = [await issueTab(server), await issueTab(server)]
+  deleteIssue(here.store, 'ADV-2')
+  await settled(here.client)
+  await settled(there.client)
+  assert.deepEqual([nextNumber(here.store), nextNumber(there.store)], ['ADV-3', 'ADV-3'])
 })
 
 test('a deleted default stays deleted when a new tab opens', async () => {
@@ -6509,6 +6607,129 @@ test('nothing is stored after the saver has stopped, also when a late answer end
   b.client.stop()
 })
 
+for (const [what, texts] of [['the text an unanswered save carries', ['X']], ['newer text than an unanswered save carries', ['X', 'Y']], ['text brought back with undo to what an unanswered save carries', ['X', 'Y', 'X']]] as const) for (const stopped of [true, false]) {
+  test(`a page that closes ${stopped ? 'after its saver has stopped neither stores nor sends' : 'while its saver runs stores'} ${what}`, async () => {
+    const { route, storage, a, b, speak, type } = await twoTabs()
+    a.saver.stop()
+    const slow = slowSaves(route)
+    const answer = deferred()
+    slow.gate.after = answer
+    let asked = 0
+    const api: Route['api'] = { documents: { save: (...args) => {
+      asked++
+      return slow.api.documents.save(...args)
+    } } }
+    const saver = createSaver({ client: a.client, api, ...timerQueue(), storage, account: 'acct_1', now: () => 1 })
+    await speak()
+    await type(a, [texts[0]])
+    const saving = saver.save('d')
+    await ticks()
+    for (const text of texts.slice(1)) await type(a, [text])
+    assert.deepEqual([asked, a.client.held('documents', 'd') === null], [1, texts.length === 3])
+    if (stopped) saver.stop()
+    storage.removeItem(DRAFTS)
+    void saver.hide()
+    const kept = slots(storage)
+    answer.resolve()
+    await saving
+    await ticks()
+    assert.equal(kept.length, stopped ? 0 : 1)
+    if (stopped) assert.deepEqual([asked, storage.getItem(DRAFTS)], [1, null])
+    saver.stop()
+    a.client.stop()
+    b.saver.stop()
+    b.client.stop()
+  })
+}
+
+const countedSaves = (api: Route['api']) => {
+  const texts: unknown[] = []
+  return { texts, api: { documents: { save: (id, input, options) => {
+    texts.push(input.body)
+    return api.documents.save(id, input, options)
+  } } } satisfies Route['api'] }
+}
+
+for (const stopped of [true, false]) {
+  test(`a save that waits for the changes of this tab ${stopped ? 'is not sent after the saver has stopped' : 'is sent once they are through'}`, async () => {
+    const server = strictDocs()
+    const sync = slowSync(server)
+    const { api, texts } = countedSaves(saveRoute(server).api)
+    const a = await savingTab(server, api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['W1'] }])
+    const answer = deferred()
+    sync.gate.hold = answer
+    a.edit('d', { title: 'Plan 2' })
+    a.edit('d', { body: ['X'] })
+    await ticks()
+    assert.ok(a.client.busy())
+    const saving = a.saver.save('d').catch(() => null)
+    await ticks()
+    assert.deepEqual(texts, [])
+    if (stopped) a.saver.stop()
+    answer.resolve()
+    await saving
+    assert.deepEqual(texts, stopped ? [] : [['X']])
+    a.saver.stop()
+    a.client.stop()
+  })
+
+  test(`a save that waits for the one before it ${stopped ? 'is not sent after the saver has stopped' : 'is sent once that is answered'}`, async () => {
+    const { route, a, b, speak, type } = await twoTabs()
+    a.saver.stop()
+    const slow = slowSaves(route)
+    const { api, texts } = countedSaves(slow.api)
+    const answer = deferred()
+    slow.gate.after = answer
+    const saver = createSaver({ client: a.client, api, setTimer: () => 0, clearTimer: () => {}, wait: () => ticks(), storage: memoryStorage(), account: 'acct_1', now: () => 1 })
+    await speak()
+    await type(a, ['X'])
+    const first = saver.save('d')
+    await ticks()
+    await type(a, ['Y'])
+    const second = saver.save('d')
+    await ticks()
+    assert.deepEqual(texts, [['X']])
+    if (stopped) {
+      a.client.stop()
+      saver.stop()
+    }
+    answer.resolve()
+    await Promise.all([first, second])
+    assert.deepEqual(texts, stopped ? [['X']] : [['X'], ['Y']])
+    saver.stop()
+    a.client.stop()
+    b.saver.stop()
+    b.client.stop()
+  })
+
+  test(`of two versions of a document this device kept, the second ${stopped ? 'is not sent after the saver has stopped' : 'is sent once the first is answered'}`, async () => {
+    const { server, route, a, b } = await twoTabs()
+    a.saver.stop()
+    a.client.stop()
+    const storage = memoryStorage()
+    storage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(['one', 'two'].map(text => [`d\n${text}`, { requestId: text, baseRev: 1, content: { body: [text] }, base: null, at: 1 }]))))
+    const slow = slowSaves(route)
+    const { api, texts } = countedSaves(slow.api)
+    const answer = deferred()
+    slow.gate.after = answer
+    const page = await savingTab(server, api, server.fetch, storage)
+    const restoring = page.saver.restore()
+    await ticks()
+    assert.deepEqual(texts, [['one']])
+    if (stopped) {
+      page.client.stop()
+      page.saver.stop()
+    }
+    answer.resolve()
+    await restoring
+    assert.deepEqual(texts, stopped ? [['one']] : [['one'], ['two']])
+    page.saver.stop()
+    page.client.stop()
+    b.saver.stop()
+    b.client.stop()
+  })
+}
+
 function dice(seed: number) {
   let a = seed * 2_654_435_761 >>> 0
   const next = () => {
@@ -6642,10 +6863,12 @@ async function playUndo(seed: number, trouble: boolean, ending: 'logout' | 'clos
       return setItem(key, value)
     }
     while (waiting.length) {
+      if (roll.chance(0.3)) void gone.saver.hide(roll.chance(0.5))
       await gone.timers.pass(roll.below(2000))
       waiting.splice(roll.below(waiting.length), 1)[0]!.resolve()
       await ticks(3)
     }
+    void gone.saver.hide()
     await gone.timers.pass(AFTER_ALL_DELAYS_MS)
     if (ending === 'logout') stored.push(...[...gone.storage.map.keys()].filter(key => key.includes('acct_1')))
     calm = true

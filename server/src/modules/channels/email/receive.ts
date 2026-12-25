@@ -1,8 +1,9 @@
-import type { AccountId, Platform, Tx } from '../../../platform/index.ts'
+import type { AccountId, InboundId, Platform, Tx } from '../../../platform/index.ts'
 import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
 import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
+import { TELL_TOPIC, type Tell } from '../tell.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { emailHeard } from './heard.ts'
 import { lockRawFile, RAW_MAIL_FOLDER, storeInbound, type Decision, type Stored } from '../store.ts'
@@ -19,7 +20,7 @@ function headerMessageId(fields: readonly HeaderField[]): string | null {
   return /<[^<>\s]{1,500}>/.exec(value)?.[0] ?? null
 }
 
-type Effect = (tx: Tx) => Promise<void>
+type Effect = (tx: Tx, inboundId: InboundId) => Promise<void>
 
 const STRANGER_EVERY_MS = 24 * 60 * 60_000
 
@@ -106,6 +107,16 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
       [accountId, threadIds],
     )
     continuesItemId = sent.rows[0]?.work_item_id ?? null
+    const notice = continuesItemId === null && (await tx.query<{ id: string }>(
+      "select email_message_id as id from channels_outbound where account_id = $1 and channel = 'email' and work_item_id is null and email_message_id = any($2) order by created_at desc limit 1",
+      [accountId, parsed.inReplyTo.length ? parsed.inReplyTo : parsed.references],
+    )).rows[0]
+    if (notice) {
+      return {
+        decision: { status: 'ignored', reason: 'answers_notice', accountId, kind: 'reply', continuesItemId: null },
+        effect: (t, inboundId) => platform.outbox.add(t, TELL_TOPIC, `answers_notice:${notice.id}`, { accountId, inboundId, what: 'answers_notice' } satisfies Tell),
+      }
+    }
   }
   const text = parsed.text.trim()
   const content = Boolean(text) || parsed.attachmentCount > 0 || (continuesItemId === null && Boolean(parsed.subject.trim()))
@@ -135,7 +146,7 @@ export async function receiveEmail(platform: Platform, conversation: BotHandle, 
     if (!result.stored) return result
     await lockRawFile(tx, rawFileKey)
     await platform.files.put(rawFileKey, body)
-    if (effect) await effect(tx)
+    if (effect) await effect(tx, result.id)
     return result
   })
 }

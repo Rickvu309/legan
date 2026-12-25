@@ -3,15 +3,29 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { ownKeys, sharedKeys } from './account-keys.mjs'
+import { checkName } from './command.mjs'
 import { startOf } from './family.mjs'
+import { useSecrets } from './hub-join.mjs'
+import { hubSecrets } from './hub-store.mjs'
+import { hiding } from './redact.mjs'
+import { secretsOf } from './source.mjs'
 
 const WINDOWS = process.platform === 'win32'
+export const MAX_REPO_NAME = 100
 const system32 = (...names) => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', ...names)
 
 export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')) {
   const path = name => join(home, name)
   const ensure = () => mkdirSync(home, { recursive: true, mode: 0o700 })
   const journals = runJournals(path('runner-runs'))
+  const readConfig = () => readJson(path('runner.json'))
+  const readSources = () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {}
+  const seen = new Set()
+  const secrets = () => {
+    for (const read of [() => [readConfig()?.token].filter(Boolean), () => Object.values(readSources()).flatMap(secretsOf), () => hubSecrets({ home }), () => useSecrets({ home }), () => ownKeys(home), () => sharedKeys(home)]) try { for (const secret of read()) seen.add(secret) } catch {}
+    return [...seen]
+  }
 
   return {
     home,
@@ -21,7 +35,8 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     disconnected: path('disconnected'),
     background: path('background.pid'),
     ensure,
-    readConfig: () => readJson(path('runner.json')),
+    readConfig,
+    secrets,
     writeConfig(config) {
       ensure()
       writePrivate(path('runner.json'), config)
@@ -39,7 +54,12 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     repos: path('repos.json'),
     readRepos() {
       const saved = readJson(path('repos.json'), 'Fix it, or move it away and add your repositories again.')
-      return Array.isArray(saved?.repositories) ? saved.repositories : []
+      const known = secrets()
+      const whole = check => String(check?.name).endsWith('…') ? { ...check, name: checkName(check.command, known) } : check
+      const named = repo => repo && ({
+        ...repo, ...(repo?.name?.length >= MAX_REPO_NAME && { name: hiding({}, known).push(repo.name).trim() || repo.key }), ...(Array.isArray(repo?.checks) && { checks: repo.checks.map(whole) }),
+      })
+      return Array.isArray(saved?.repositories) ? saved.repositories.map(named) : []
     },
     writeRepos(repositories) {
       ensure()
@@ -47,7 +67,8 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     },
     sources: path('sources'),
     sourceList: path('sources/list.json'),
-    readSources: () => readJson(path('sources/list.json'), 'Move it away and add your AI sources again.') ?? {},
+    sessions: path('hub-sessions'),
+    readSources,
     writeSources(sources) {
       mkdirSync(path('sources'), { recursive: true, mode: 0o700 })
       writePrivate(path('sources/list.json'), sources)
@@ -80,6 +101,15 @@ export function alive(pid) {
   } catch (error) {
     return error.code === 'EPERM'
   }
+}
+
+export const startMark = (pid, start = startOf(pid)) => `${pid}-${createHash('sha256').update(String(start)).digest('hex').slice(0, 16)}`
+
+export function sameStart(mark) {
+  const pid = Number.parseInt(mark, 10)
+  if (!(pid > 1) || !alive(pid)) return false
+  const start = startOf(pid)
+  return !start || mark === startMark(pid, start)
 }
 
 function createdAt(pid) {

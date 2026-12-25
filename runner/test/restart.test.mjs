@@ -11,14 +11,14 @@ import { errorLine, redact } from '../redact.mjs'
 import { restarts, within } from '../restart.mjs'
 import { createUpdater } from '../update.mjs'
 import { calls } from './fake-agents.mjs'
-import { alive, eventually, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }
 const BAD_AGENT = { toString: 1, valueOf: 1 }
 
 function begin(t, ctx, command = 'service', env = {}) {
-  const child = spawn(process.execPath, [CLI, command], { env: { ...process.env, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [CLI, command], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', text => { output += text })
   t.after(() => child.kill('SIGKILL'))
@@ -63,7 +63,7 @@ test('an error nobody caught ends the service with a failed exit and one line th
   await polling(ctx)
 })
 
-test('an error that names the key of an AI source is logged without that key', POSIX, async t => {
+test('an error that names the key of an AI address is logged without that key', POSIX, async t => {
   const ctx = await setup(t)
   const key = 'made up key for this test'.replaceAll(' ', '-')
   ctx.home.writeSources({ 'source-1': { agent: 'claude', address: 'https://ai.example.com', key } })
@@ -249,16 +249,18 @@ test('the pause grows to five minutes, starts over after the runner worked well,
 })
 
 test('the runner counts how long its polls went well, from the first good one after a failure', async t => {
-  const ctx = await setup(t)
+  const ctx = await setup(t, { backend: { newest: '9.0.0' } })
   let now = 0
-  const { runner } = ctx.start({ clock: () => now })
+  let answered = 0
+  const { runner } = ctx.start({ clock: () => now, onNewest: () => { answered++ } })
+  const noted = () => { const from = answered; return eventually(() => answered > from, 'an answer that the runner has noted') }
   assert.equal(runner.wellFor(), 0)
-  await polling(ctx)
+  await noted()
   now = 5000
   assert.equal(runner.wellFor(), 5000)
   ctx.backend.pollModes.push({ status: 502 })
   await eventually(() => runner.wellFor() === 0, 'the count to start over')
-  await polling(ctx)
+  await noted()
   now = 8000
   assert.equal(runner.wellFor(), 3000)
 })

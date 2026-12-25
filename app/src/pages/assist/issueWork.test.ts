@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { heldStart, sameWork } from './issueWork.ts'
+import { goingOn, heldStart, sameWork } from './issueWork.ts'
+import { setElsewhere } from './pendingWork.ts'
 
 type State = Parameters<typeof heldStart>[0]
 const input = { requestId: 'req-1', issueId: 'ADV-1', tool: { id: 'client-memo' } }
@@ -22,4 +23,34 @@ test('the same work sent again is the same request, and another text, tool, file
   assert.equal(sameWork({ ...next, pick: { model: 'haiku', agent: 'claude' } }, next), true)
   assert.equal(sameWork({ message: 'Memo', tool: { id: 'client-memo' } }, { message: 'Memo', tool: { id: 'client-memo' }, files: [], sources: [], pick: null }), true)
   for (const changed of [{ message: 'Brief' }, { tool: { id: 'proposal', template: 'template-1' } }, { files: [] }, { sources: [] }, { pick: null }, { pick: { agent: 'codex', model: null } }] as const) assert.equal(sameWork(next, { ...next, ...changed } as Parameters<typeof sameWork>[1]), false, JSON.stringify(changed))
+})
+
+type Going = Parameters<typeof goingOn>[0]
+const going = (more: object) => goingOn({ agentSessions: [], composerDrafts: {}, stoppedWork: {}, pendingWork: {}, pendingReplies: {}, ...more } as unknown as Going, 'ADV-1')
+const chat = (state: string, more: object = {}) => ({ id: 'ses-1', issue: 'ADV-1', activities: [], runs: [{ id: 'run-1', state }], ...more })
+
+test('work goes on while a run waits in line or runs, and not once it stops, ends or waits for an answer', () => {
+  for (const state of ['queued', 'running']) assert.deepEqual(going({ agentSessions: [chat(state)] }), ['ses-1'], state)
+  for (const state of ['stopping', 'stopped', 'done', 'failed', 'waiting_input']) assert.deepEqual(going({ agentSessions: [chat(state)] }), [], state)
+  assert.deepEqual(going({ agentSessions: [chat('running', { issue: 'ADV-2' })] }), [])
+})
+
+test('work goes on while its first message is on its way, and not once that failed or was stopped', () => {
+  const start = { input, at: '2026-12-24T09:00:00.000Z' }
+  assert.deepEqual(going({ pendingWork: { 'ses-1': start } }), ['ses-1'])
+  assert.deepEqual(going({ pendingWork: { 'ses-1': { ...start, error: 'Your computer is offline.' } } }), [])
+  assert.deepEqual(going({ stoppedWork: { 'ses-1': { ...start, stopping: true } } }), [])
+  assert.deepEqual(going({ stoppedWork: { 'ses-1': { ...start, stoppedAt: start.at } } }), [])
+})
+
+test('work goes on while a reply is on its way, from this tab or another one', () => {
+  const reply = { requestId: 'req-2', text: 'Shorter', at: '2026-12-24T09:00:00.000Z' }
+  const agentSessions = [chat('done')]
+  assert.deepEqual(going({ agentSessions, pendingReplies: { 'ses-1': { ...reply, state: 'sending' } } }), ['ses-1'])
+  assert.deepEqual(going({ agentSessions, pendingReplies: { 'ses-1': { ...reply, state: 'failed' } } }), [])
+  const composerDrafts = { 'session:ses-1:unsent': JSON.stringify(reply) }
+  assert.deepEqual(going({ agentSessions, composerDrafts }), [])
+  setElsewhere('req-2', true)
+  assert.deepEqual(going({ agentSessions, composerDrafts }), ['ses-1'])
+  setElsewhere('req-2', false)
 })

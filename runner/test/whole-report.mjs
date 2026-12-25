@@ -1,0 +1,18 @@
+export const REPORT = {
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet', problem: 'signed_out', settings: 'too_wide', models: ['big-model', 'small'] }],
+  accounts: [{ agent: 'claude', method: 'claude.ai', plan: 'max', label: 'a•••@b•••.org', fingerprint: 'a'.repeat(64), mark: 'b'.repeat(64), address: { host: 'ai.example.net:8443', custom: true }, expiresAt: '2027-01-02T03:04:05.678Z', refused: false }],
+  sources: [{ id: 'src-0123456789abcdef', agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', rev: 1, model: 'big-model', problem: 'company_settings' }],
+  sourcesHeld: true,
+  repos: [{ key: 'git.example.com:8443/acme/app', name: 'app', defaultBranch: 'main', host: 'other', install: 'npm ci', env: ['SHOP_HOST'], checks: [{ name: 'test', command: 'npm test', online: false }], tests: ['checks/**'], problem: 'The folder is gone from this computer.' }],
+  commands: true,
+  left: [{ agent: 'codex', window: '300_minutes', used: 41, resetsAt: '2027-01-02T08:00:00.000Z', agoMs: 20 }],
+  proxy: { address: '100.64.0.1:4100', name: 'desk' },
+  hub: { rev: 'r1', state: { address: '[fd7a:115c:a1e0::1]:4200', version: '0.2.60', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'join_1', lastUsedAt: '2027-01-02T03:00:00.000Z', refused: 'tagged' }] } },
+  github: { host: 'github.com', state: 'signed_in' },
+  closes: true,
+  looked: { mark: 1.5, agoMs: 20 },
+  network: { tailscale: 'needs_approval', keyExpiresAt: '2027-03-01T10:00:00.000Z', blocksIncoming: false, mark: 'd'.repeat(64), sharing: true, addresses: [{ id: 'src-0123456789abcdef', rev: 1, on: 'this', open: false }] },
+  checking: ['check_1'],
+  running: ['run_1'],
+  version: '0.2.60',
+}

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { Revoked, Unreachable, createApi } from '../api.mjs'
-import { setup, WIDE } from './harness.mjs'
+import { NO_TAILSCALE, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const CODES = [301, 302, 303, 307, 308]
@@ -26,7 +26,7 @@ async function otherHost(t) {
 const redirected = (backend, route) => backend.stranger.sent.filter(sent => sent === route).length
 
 function command({ home, commands }, args, env = {}) {
-  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk })
   return { child, output: () => output, exited: new Promise(ok => child.on('close', ok)) }
