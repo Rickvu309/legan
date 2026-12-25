@@ -24,6 +24,7 @@
 .pc-name { display: inline-flex; align-items: center; gap: var(--space-2); }
 
 .setlist-card.is-flush.pc-list .setlist-row { min-height: var(--space-12); padding-block: var(--space-3); }
+.pc-join { scroll-margin-block: var(--space-4); }
 .pc-list .pc-join > .setlist-row { position: relative; padding-inline: var(--space-4); }
 .pc-list .setlist-row .setlist-icon { height: var(--space-6); }
 .pc-list .setlist-label { line-height: var(--space-6); }
