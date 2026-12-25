@@ -312,7 +312,10 @@ export function createRunner({
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
     if (!run.source && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
-    if (run.job && !run.source && agents.some(a => a.id === run.agent && a.ownProvider === null)) return dispatch(run, { type: 'fail', error: unasked(AGENTS[run.agent].name) })
+    if (run.job && !run.source && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
+      void probeNow()
+      return dispatch(run, { type: 'fail', error: unasked(AGENTS[run.agent].name) })
+    }
     if (run.job && !run.source && agents.some(a => a.id === run.agent && a.ownProvider)) return dispatch(run, { type: 'fail', error: 'Codex on this computer uses a provider of its own, and Legan uses that for documents only. To build with Codex, sign in to it there.', reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })
   }
