@@ -29,7 +29,6 @@ export const SYNCED: SyncedKinds = {
   runs: 'records',
   agentSessions: 'records',
   agentStarred: 'value',
-  issueFiles: 'map',
   orgPeople: 'map',
   invites: 'records',
   accessRequests: 'map',

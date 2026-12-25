@@ -162,10 +162,6 @@ export type ProjectsView = ListView & {
 
 export type ViewsView = ListView & { mine: boolean }
 
-export type IssueFilePreviewSection = { h: string; p: string }
-
-export type IssueFilePreview = { name: string; title: string; meta: string[]; sections: IssueFilePreviewSection[] }
-
 export type IssueFilter = { field: string; values: string[]; not?: boolean }
 
 export type IssueListPrefs = {
