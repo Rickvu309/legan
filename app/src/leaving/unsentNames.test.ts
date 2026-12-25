@@ -11,16 +11,16 @@ const named = (id: string, collection = 'unsent') => unsentName({ collection, id
 
 test('the question before logging out names what is unsent the way its own page does', () => {
   const names = {
-    'comment:ENG-1': 'A comment on ENG-1', 'comment:ENG-1:tool': 'Inputs for a tool on ENG-1', 'reply:c-1': 'A reply to a comment', 'issue:eng': 'A new issue', work: 'A message to Legan', 'session:s-1': 'A message to Legan', 'pr-1': 'A review',
-    'factory:comment:requirement:r-1': 'A comment on REQ-1', 'factory:comment:requirement:r-1:block-2': 'A comment on REQ-1', 'factory:reply:c-2': 'A reply to a comment',
-    'factory:edit:workOrders:w-1': 'An edit to WO-12', 'factory:edit:feedbackThemes:t-1': 'An edit to THM-3', 'factory:result:run:case': 'A test result', 'factory:review:a-1': 'A review',
+    'comment:ENG-1': 'An unfinished comment on ENG-1', 'comment:ENG-1:tool': 'Inputs for a tool on ENG-1', 'reply:c-1': 'An unfinished reply to a comment', 'issue:eng': 'A new issue', work: 'A message to Legan', 'session:s-1': 'A message to Legan', 'pr-1': 'A review',
+    'factory:comment:requirement:r-1': 'An unfinished comment on REQ-1', 'factory:comment:requirement:r-1:block-2': 'An unfinished comment on REQ-1', 'factory:reply:c-2': 'An unfinished reply to a comment',
+    'factory:edit:workOrders:w-1': 'An unfinished edit to WO-12', 'factory:edit:feedbackThemes:t-1': 'An unfinished edit to THM-3', 'factory:result:run:case': 'A test result', 'factory:review:a-1': 'A review',
     'attempt:a-1:answer': 'An answer to Legan', 'factory:p': 'A message to Legan', 'factory-chat:p': 'A message to Legan',
   }
   for (const [id, name] of Object.entries(names)) assert.equal(named(id), name, id)
 })
 
 test('a Factory record that is not in the store any more is still named', () => {
-  assert.deepEqual([named('factory:comment:blueprint:b-9'), named('factory:edit:blueprints:b-9')], ['A comment on a Factory record', 'An edit to a Factory record'])
+  assert.deepEqual([named('factory:comment:blueprint:b-9'), named('factory:edit:blueprints:b-9')], ['An unfinished comment on a Factory record', 'An unfinished edit to a Factory record'])
 })
 
 test('a test result that could not be sent is still called a test result', () => {
@@ -35,13 +35,13 @@ test('records, messages and tabs keep their names, and the rest has none', () =>
 test('what lies in the other app says where, and a record nobody knows any more is left out', () => {
   const where = (id: string, app: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app, where: { factory: 'the Factory', task: 'Office' }[app] ?? app }, state)
   assert.deepEqual([where('factory:comment:requirement:r-1', 'factory'), where('factory:edit:blueprints:b-9', 'factory'), where('work', 'task'), where('comment:ENG-1', 'task'), where('d', 'task', 'documents'), where('eng', 'task', 'started'), where('x', 'task', 'other-address')],
-    ['A comment on REQ-1 in the Factory', 'An edit in the Factory', 'A message to Legan in Office', 'A comment on ENG-1 in Office', '“Lease” in Office', 'A new item in Office', null])
+    ['An unfinished comment on REQ-1 in the Factory', 'An unfinished edit in the Factory', 'A message to Legan in Office', 'An unfinished comment on ENG-1 in Office', '“Lease” in Office', 'A new item in Office', null])
 })
 
 test('a key both apps use is named by the app it was typed in', () => {
   const inFactory = (id: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app: 'factory', where: 'the Factory' }, state)
   assert.deepEqual([inFactory('session:s-1'), inFactory('s-1', 'messages'), inFactory('work'), inFactory('comment:ENG-1'), inFactory('reply:c-1'), inFactory('s-1', 'stops'), inFactory('d', 'documents'), inFactory('ENG-1', 'issues')],
-    ['A message to Legan in the Factory', 'A message to Legan in the Factory', 'A message to Legan in the Factory', 'A comment on ENG-1 in the Factory', 'A reply to a comment in the Factory', 'A stop for a run in the Factory', '“Lease” in the Factory', 'ENG-1 Order cups in the Factory'])
+    ['A message to Legan in the Factory', 'A message to Legan in the Factory', 'A message to Legan in the Factory', 'An unfinished comment on ENG-1 in the Factory', 'An unfinished reply to a comment in the Factory', 'A stop for a run in the Factory', '“Lease” in the Factory', 'ENG-1 Order cups in the Factory'])
 })
 
 test('another product is named as the list names it, and text of a kind nobody knows is still a line', () => {

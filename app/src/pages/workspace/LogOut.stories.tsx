@@ -91,7 +91,7 @@ export const DraftsNotSent: Story = {
   render: () => <Page state="asking" unsaved={[{ collection: 'unsent', id: 'work', stuck: true }, { collection: 'unsent', id: 'comment:ADV-12', stuck: true }]} />,
   play: async ({ canvasElement }) => {
     const dialog = await page(canvasElement).findByRole('alertdialog', { name: '2 drafts aren’t sent yet' })
-    await waitFor(() => expect(within(dialog).getByText('A comment on ADV-12')).toBeVisible())
+    await waitFor(() => expect(within(dialog).getByText('An unfinished comment on ADV-12')).toBeVisible())
     await expect(within(dialog).getByText('Stay logged in to finish them.')).toBeVisible()
   },
 }
@@ -103,8 +103,8 @@ export const FactoryDraftsNotSent: Story = {
   render: () => <Page state="asking" unsaved={['factory:comment:requirement:r-1', 'factory:edit:workOrders:w-1', 'factory:result:run-1:case-1', 'attempt:a-1:answer', 'factory:edit:blueprints:gone'].map(id => ({ collection: 'unsent', id, stuck: true }))} />,
   play: async ({ canvasElement }) => {
     const dialog = await page(canvasElement).findByRole('alertdialog', { name: '5 drafts aren’t sent yet' })
-    await waitFor(() => expect(within(dialog).getByText('A comment on REQ-1048')).toBeVisible())
-    for (const name of ['An edit to WO-2093', 'A test result', 'An answer to Legan', 'An edit to a Factory record']) await expect(within(dialog).getByText(name)).toBeVisible()
+    await waitFor(() => expect(within(dialog).getByText('An unfinished comment on REQ-1048')).toBeVisible())
+    for (const name of ['An unfinished edit to WO-2093', 'A test result', 'An answer to Legan', 'An unfinished edit to a Factory record']) await expect(within(dialog).getByText(name)).toBeVisible()
   },
 }
 
@@ -113,17 +113,17 @@ export const DraftsInTheOtherApp: Story = {
   render: () => <Page state="asking" unsaved={[{ collection: 'unsent', id: 'comment:ENG-204', stuck: true }, ...['factory:comment:requirement:r-1', 'factory:edit:workOrders:w-1', 'factory-chat:p'].map(id => ({ collection: 'unsent', id, stuck: true, app: 'factory', where: 'the Factory' }))]} />,
   play: async ({ canvasElement }) => {
     const dialog = await page(canvasElement).findByRole('alertdialog', { name: '4 drafts aren’t sent yet' })
-    await waitFor(() => expect(within(dialog).getByText('A comment on REQ-1048 in the Factory')).toBeVisible())
-    for (const name of ['A comment on ENG-204', 'An edit to WO-2093 in the Factory', 'A message to Legan in the Factory']) await expect(within(dialog).getByText(name)).toBeVisible()
+    await waitFor(() => expect(within(dialog).getByText('An unfinished comment on REQ-1048 in the Factory')).toBeVisible())
+    for (const name of ['An unfinished comment on ENG-204', 'An unfinished edit to WO-2093 in the Factory', 'A message to Legan in the Factory']) await expect(within(dialog).getByText(name)).toBeVisible()
   },
 }
 
 export const AnIssueAndCommentsMadeOffline: Story = {
-  render: () => <Page state="asking" reachable={false} unsaved={[{ collection: 'issues', id: 'ADV-11', stuck: false }, { collection: 'storeOrder', id: 'issues', stuck: false }, { collection: 'activity', id: 'ADV-11', stuck: false }, { collection: 'comments', id: 'ADV-11', stuck: false }, { collection: 'unsent', id: 'comment:ADV-12', stuck: true }]} />,
+  render: () => <Page state="asking" reachable={false} unsaved={[{ collection: 'issues', id: 'ADV-11', stuck: false }, { collection: 'storeOrder', id: 'issues', stuck: false }, { collection: 'activity', id: 'ADV-11', stuck: false }, { collection: 'comments', id: 'ADV-11', stuck: false }, { collection: 'unsent', id: 'comment:ADV-11', stuck: true }]} />,
   play: async ({ canvasElement }) => {
     const dialog = await page(canvasElement).findByRole('alertdialog', { name: '3 changes aren’t saved yet' })
     await waitFor(() => expect(dialog).toBeVisible())
-    await expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['ADV-11 Draft the pricing copy for April', 'A comment on ADV-11', 'A comment on ADV-12'])
+    await expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['ADV-11 Draft the pricing copy for April', 'A comment on ADV-11', 'An unfinished comment on ADV-11'])
   },
 }
 

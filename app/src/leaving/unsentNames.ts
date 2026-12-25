@@ -12,13 +12,13 @@ const keyIn = (state: Known, id: string): string => FACTORY.flatMap(collection =
 function draftName(id: string, state: Known): string {
   const [first = '', kind = '', part = '', record = ''] = id.split(':')
   if (first === 'issue') return 'A new issue'
-  if (first === 'comment') return part === 'tool' ? `Inputs for a tool on ${kind}` : `A comment on ${kind}`
-  if (first === 'reply') return 'A reply to a comment'
+  if (first === 'comment') return part === 'tool' ? `Inputs for a tool on ${kind}` : `An unfinished comment on ${kind}`
+  if (first === 'reply') return 'An unfinished reply to a comment'
   if (first === 'attempt') return 'An answer to Legan'
   if (first !== 'factory') return ['work', 'bot', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : id.includes(':') ? 'Unsent text' : 'A review'
-  if (kind === 'comment') return `A comment on ${keyIn(state, record)}`
-  if (kind === 'reply') return 'A reply to a comment'
-  if (kind === 'edit') return `An edit to ${keyIn(state, record)}`
+  if (kind === 'comment') return `An unfinished comment on ${keyIn(state, record)}`
+  if (kind === 'reply') return 'An unfinished reply to a comment'
+  if (kind === 'edit') return `An unfinished edit to ${keyIn(state, record)}`
   if (kind.startsWith('result')) return 'A test result'
   return kind === 'review' ? 'A review' : 'A message to Legan'
 }
