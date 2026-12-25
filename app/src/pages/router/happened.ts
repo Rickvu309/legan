@@ -18,6 +18,7 @@ const isThread = ({ choice }: Run): boolean => choice?.kind === 'thread'
 function titleOf(run: Run, session: string | undefined): string {
   const { choice, work } = run
   if (choice?.kind !== 'checks') return jobTitle(run, session)
+  if (work?.key) return `Checks of ${work.key}`
   return work && 'repository' in work && typeof work.repository === 'string' ? `Tried the checks of ${work.repository}` : 'Tried the checks'
 }
 
