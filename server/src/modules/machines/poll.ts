@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import { readableAccounts } from './accounts.ts'
+import { modelName } from './model-name.ts'
 import { readableSources } from './own-sources.ts'
 import { withMinimum } from './minimum.ts'
 import { readableNetwork } from './network.ts'
@@ -22,7 +23,7 @@ const agentSchema = z.object({
   model: z.string().max(64).nullable().optional().transform(value => value ?? null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
-  models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
+  models: z.array(modelName).max(50).optional().catch(undefined),
 }).transform(({ models, settings, ...agent }) => withMinimum({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
