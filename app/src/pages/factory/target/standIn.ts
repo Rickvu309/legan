@@ -1,5 +1,7 @@
-import type { AgentAccount, AiSource, Computer, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
-import { getState } from '../../../lib/store.ts'
+import type { AgentAccount, AiSource, CheckTry, Computer, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { getState, uid, update } from '../../../lib/store.ts'
+import { refusal } from '../demoStore.ts'
+import { nowISO } from '../kit/clock.ts'
 import { fleet } from '../kit/fleet.ts'
 
 const FINE: WorkAvailability = { block: null, warning: null }
@@ -47,6 +49,28 @@ async function answer(repository: string | null): Promise<WorkTargets> {
     }),
     accounts: { ...Object.fromEntries(homes.map(({ account, home }) => [account.id, accountIs(account, home)])), ...addressesAt(addresses, null) },
   }
+}
+
+const TRY_TAKES_MS = 4000
+
+const keepTry = (tried: CheckTry) => update(s => ({ checkTries: [...(s.checkTries ?? []).filter(one => one.id !== tried.id), tried] }))
+
+export function tryChecks(machine: string, repository: string): CheckTry {
+  const checks = fleet().computers.find(one => one.id === machine)?.repos?.find(one => one.key === repository)?.checks
+  if (!checks?.length) throw refusal(409, 'no_checks', 'This repository has no checks on this computer.')
+  const tried: CheckTry = { id: `try-${machine}-${repository}`, machine, repository, run: uid('run'), state: 'running', reason: null, error: null, commit: null, at: nowISO(), install: null, checks: [] }
+  keepTry(tried)
+  setTimeout(() => {
+    if (!getState().checkTries?.some(one => one.run === tried.run && one.state === 'running')) return
+    keepTry({ ...tried, state: 'done', commit: '4f1c9d2aa01', at: nowISO(), checks: checks.map(({ name, command }, i) => ({ name, command, status: 'passed', exitCode: 0, durationMs: 6000 + i * 14_000, log: null })) })
+  }, TRY_TAKES_MS)
+  return tried
+}
+
+export function stopTry(run: string): boolean {
+  const tried = getState().checkTries?.find(one => one.run === run)
+  if (tried) keepTry({ ...tried, state: 'failed', reason: 'stopped', error: 'The checks were stopped.', at: nowISO() })
+  return !!tried
 }
 
 export const standIn = { answer }

@@ -3,7 +3,7 @@ import type { AccountId, Clock, Db, Queryable, Tx } from '../../platform/index.t
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
 import { fingerprint } from './fingerprint.ts'
 import { LIMITS } from './limits.ts'
-import { readLastData } from './read.ts'
+import { readLastData, readOne, readPast } from './read.ts'
 import { SETTINGS_RECORD } from './work.ts'
 
 export const CHANNEL = 'workspace_changes'
@@ -360,14 +360,26 @@ export async function applyBatch(
 
     const deleted = m.op === 'delete'
     const rev = Number(current?.rev ?? 0) + 1
-    const serialized = decision.data === null ? null : JSON.stringify(decision.data)
-    recordMap.set(key, { data: decision.data, rev: String(rev), deleted })
+    const earlier = pendingChanges.flatMap(change => (change.collection === m.collection && change.id === m.id && change.data !== null ? [JSON.parse(change.data) as Data] : []))
+    const data = decision.data && policy?.rewrite ? await policy.rewrite({
+      origin,
+      id: m.id,
+      before: current?.deleted ? earlier.at(-1) ?? (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null : current?.data ?? null,
+      next: decision.data,
+      read: async (collection, id) => {
+        const row = recordMap.get(recordKey(collection, id)) ?? await readOne(tx, accountId, collection, id)
+        return row && !row.deleted ? row.data : null
+      },
+      past: async fields => [...(await readPast(tx, accountId, m.collection, m.id, fields)), ...earlier],
+    }) : decision.data
+    const serialized = data === null ? null : JSON.stringify(data)
+    recordMap.set(key, { data, rev: String(rev), deleted })
     dirtyRecords.set(key, { collection: m.collection, id: m.id, data: serialized, rev, deleted })
     const appliedResult: Extract<MutationResult, { status: 'applied' }> = {
       mutationId: m.mutationId,
       status: 'applied',
       seq: 0,
-      record: { collection: m.collection, id: m.id, data: decision.data, rev, deleted },
+      record: { collection: m.collection, id: m.id, data, rev, deleted },
     }
     const mutationRow: PendingMutationRow = {
       mutationId: m.mutationId,
