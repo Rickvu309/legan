@@ -5,6 +5,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import { criteria as criteriaSchema, longText, title } from './content.ts'
 import { PROOFS } from './caseLinks.ts'
 import { wordsOf, type copiedFrom } from './caseWords.ts'
+import { firstPart } from './firstPart.ts'
 import { NOUN, withOpen, type OpenRecord, type Place, type Suggestions } from './suggestions.ts'
 
 export type ToolDesk = {
@@ -86,7 +87,7 @@ const missing = (wanted: string) => new ToolRefused(`${wanted} is not in this pr
 function edited(text: string, edits: readonly { find: string; replace: string }[]): string {
   return edits.reduce((now, { find, replace }) => {
     const parts = now.split(find)
-    const quoted = `“${find.length > 80 ? `${find.slice(0, 80)}…` : find}”`
+    const quoted = `“${find.length > 80 ? `${firstPart(find, 80)}…` : find}”`
     if (parts.length === 1) throw new ToolRefused(`${quoted} is not in the text. Copy it exactly as read_record gives it.`)
     if (parts.length > 2) throw new ToolRefused(`${quoted} occurs ${parts.length - 1} times. Add more of the text around it.`)
     return parts.join(replace)
