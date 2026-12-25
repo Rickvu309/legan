@@ -5,6 +5,7 @@ import { homedir, hostname, tmpdir, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { ownEnv } from './git.mjs'
+import { codexPrints } from './codex-app.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { CODEX_SYSTEM, closedNames, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
@@ -294,8 +295,8 @@ export async function probeAgents(commands, scratch) {
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
     const ownProvider = signedOut && id === 'codex' && await usesOwnProvider(commands[id], scratch)
-    const problem = signedOut && !ownProvider ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
-    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(!sandbox.ok && { noSandbox: true }), ...(ownProvider && { ownProvider }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().unheld && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
+    const problem = signedOut && ownProvider === false ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
+    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(!sandbox.ok && { noSandbox: true }), ...(ownProvider !== false && { ownProvider }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().unheld && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
 }
@@ -309,11 +310,11 @@ export async function withModels(commands, agents, scratch, { timeout = MODEL_LI
 
 async function modelsOf(command, { modelList, signInCheck }, scratch, timeout, signal) {
   if (!modelList) return []
-  const [list, signIn] = await Promise.all([quiet(command, modelList, scratch, timeout, signal), quiet(command, signInCheck, scratch, timeout, signal)])
-  if (list.failed) return []
+  const [list, signIn] = await Promise.all([codexPrints(command, modelList, scratch, { answerMs: timeout, signal }), quiet(command, signInCheck, scratch, timeout, signal)])
+  if (list === null) return []
   const withKey = /api key/i.test(signIn.stdout + signIn.stderr)
   try {
-    const { models } = JSON.parse(list.stdout)
+    const { models } = JSON.parse(list)
     return models.filter(m => m?.visibility === 'list' && typeof m.slug === 'string' && MODEL.test(m.slug) && !(withKey && m.supported_in_api === false)).map(m => m.slug).slice(0, MAX_MODELS)
   } catch {
     return []

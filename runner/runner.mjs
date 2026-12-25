@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { buildSignInProblem, keyDiffers, limitNow, signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, keyDiffers, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
@@ -13,6 +13,7 @@ import { alive } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, killTree, startKept } from './launch.mjs'
+import { closeCodex, openCodex } from './codex-app.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, hiding, redact, redactAll } from './redact.mjs'
@@ -51,7 +52,7 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
-  killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
+  killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
   buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedFor,
 } = {}) {
@@ -64,13 +65,13 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, onChange: () => refreshPoll() })
+  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll() })
   const gathering = { open: false, turn: 0 }
   const signedIn = async () => {
     const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
-  const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
+  const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), hears: accounts.hears, ...network })
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, everyMs: networkMs })
   let gitHub = null
@@ -311,6 +312,10 @@ export function createRunner({
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
     if (!run.source && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
+    if (run.job && !run.source && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
+      void probeNow()
+      return dispatch(run, { type: 'fail', error: unasked(AGENTS[run.agent].name) })
+    }
     if (run.job && !run.source && agents.some(a => a.id === run.agent && a.ownProvider)) return dispatch(run, { type: 'fail', error: 'Codex on this computer uses a provider of its own, and Legan uses that for documents only. To build with Codex, sign in to it there.', reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })
   }
@@ -377,8 +382,8 @@ export function createRunner({
     return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b|unexpected status 403\b/.test(error)) ? { error: 'The AI address refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }
 
-  async function signInProblem({ agent, signIn, source }) {
-    return await accounts.problem(agent, signIn) ?? (agent === 'claude' && !source ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
+  async function signInProblem({ agent, signIn, source, work }) {
+    return await accounts.problem(agent, signIn, work.signal) ?? (agent === 'claude' && !source ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
   }
 
   function agentFor(run, source) {
@@ -389,9 +394,10 @@ export function createRunner({
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
       return start(options)
     }
-    const limited = ended => needsAgentHere(run) && !source ? limitNow(agent, { command: commands[agent], home }) : ended.limit
-    if (!job.proxy) return { runAgent: runLocal, limited, agentEnded: error => agentEnded(run, error, source) }
+    const limited = ended => needsAgentHere(run) && !source ? limitNow(agent, { command: commands[agent], home, signal: run.work.signal }) : ended.limit
+    if (!job.proxy) return { runAgent: runLocal, limited, onLimits: source ? undefined : accounts.hears(agent), agentEnded: error => agentEnded(run, error, source) }
     return {
+      onLimits: needsAgentHere(run) ? accounts.hears(agent) : undefined,
       runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, ...network }),
       limited,
       agentEnded: needsAgentHere(run) ? error => accounts.ended(agent, error) : error => signInRefused(agent, error)
@@ -452,7 +458,7 @@ export function createRunner({
     try {
       await run.after
       if (run.state !== 'preparing') return
-      run.checked = accounts.problem(run.agent, run.signIn)
+      run.checked = accounts.problem(run.agent, run.signIn, run.work.signal)
       run.checked.catch(() => {})
       await mkdir(run.cwd, { recursive: true })
       if (run.chat && run.state !== 'preparing') return removeChatFolder(run)
@@ -493,6 +499,7 @@ export function createRunner({
     let reach
     try {
       const problem = await run.checked
+      if (lifetime.signal.aborted) return
       if (problem) return run.state === 'preparing' && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
     } catch (error) {
@@ -532,7 +539,7 @@ export function createRunner({
     const parse = parser({ cwd: run.cwd, streams: run.streams, secrets })
     run.rest = parse.rest
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
-    const ending = createEnding()
+    const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
     let differs = null
     const lines = createInterface({ input: child.stdout })
@@ -591,7 +598,7 @@ export function createRunner({
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
       run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
       const known = run.gone || run.overdue || refused || outcome?.reason
-      if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home })))
+      if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home, signal: (run.asking = new AbortController()).signal })))
       dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
@@ -724,6 +731,7 @@ export function createRunner({
 
   function kill(run) {
     if (run.job) return run.work.abort()
+    run.asking?.abort()
     run.stop?.()
   }
 
@@ -881,7 +889,7 @@ export function createRunner({
   function facts() {
     hideKeys()
     const sources = reportSources(home, { managed })
-    return { agents: agents.map(({ windowsSandbox: _sandbox, noSandbox: _none, ownProvider: _own, ...agent }) => agent), accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
+    return { agents: agents.map(({ windowsSandbox: _sandbox, noSandbox: _none, ownProvider: _own, ...agent }) => agent), accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), left: accounts.left(), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true }
   }
 
   let looking = null
@@ -969,7 +977,7 @@ export function createRunner({
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
         const news = facts()
         polling = { sent: JSON.stringify(news), cut }
-        answer = await api.poll({ ...news, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        answer = await api.poll({ ...news, left: news.left.map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) })), ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
@@ -1002,6 +1010,7 @@ export function createRunner({
     async run() {
       const holder = home.lock()
       if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
+      openCodex(commands.codex)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()
       const began = clock()
@@ -1034,7 +1043,7 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run) }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), host.close()])
+      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), host.close(), closeCodex(commands.codex, codexEndsMs)])
       if (saveTimer) saveAll()
       journals.closeAll()
     },
