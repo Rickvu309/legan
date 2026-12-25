@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Module, Platform, Use } from '../../platform/index.ts'
 import type { PullRequest, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../shared/index.ts'
-import type { MutationResult, Snapshot } from '../workspace/index.ts'
+import { workspace, type MutationResult, type Snapshot, type WorkspaceHandle } from '../workspace/index.ts'
 import { comesToNothing } from './fix.ts'
+import { factory } from './index.ts'
 import { setup } from './testing/bench.ts'
 import { setupOrders } from './testing/orders.ts'
 
@@ -12,8 +14,8 @@ const old = (id: string, op: 'put' | 'patch' | 'delete', data?: object) => ({ mu
 
 const refusal = (one: MutationResult | undefined) => one?.status === 'refused' && one.reason
 
-async function bench() {
-  const t = await setup()
+async function bench(module: Module<object> = factory) {
+  const t = await setup(module)
   const an = await t.person('an@example.com')
   const requirement = await t.requirement(an)
   const input = { project: 'portal', title: 'A paid invoice gets no reminder', preconditions: 'One invoice due in three days.', requirement: requirement.id, criterion: 'c1', steps: STEPS }
@@ -157,6 +159,49 @@ test('the undo of a page from before stays as a result, and a repeat adds nothin
   assert.deepEqual(await kept(), expected)
   await send(old('two', 'delete'), { ...old('two', 'delete'), mutationId: 'once-more' }, old('never-there', 'delete'))
   assert.deepEqual(await kept(), expected)
+})
+
+test('taking back many results reads the kept ones once, however many there are', async () => {
+  let reads = 0
+  const counted = (records: WorkspaceHandle): WorkspaceHandle => ({ ...records, list: (accountId, collection, options) => {
+    if (collection === 'testResults') reads++
+    return records.list(accountId, collection, options)
+  } })
+  const module: Module<object> = { ...factory, start: (platform: Platform, use: Use) => factory.start(platform, other => ((other as unknown) === workspace ? counted(use(other) as unknown as WorkspaceHandle) as never : use(other))) }
+  const { first, dataOf, send, all } = await bench(module)
+  const readsFor = async (name: string, many: number) => {
+    const ids = Array.from({ length: many }, (_, i) => `${name}-${i}`)
+    await send(...ids.map(id => old(id, 'put', dataOf(first, 'failed'))))
+    reads = 0
+    const answers = await send(...ids.map(id => old(id, 'delete')), { ...old(ids[0]!, 'delete'), mutationId: `${name}-twice` })
+    assert.ok(answers.every(one => refusal(one) === 'deleted'))
+    return reads
+  }
+  assert.deepEqual([await readsFor('few', 3), await readsFor('many', 20)], [1, 1])
+  const undone = (await all()).flatMap(one => one.undoes ?? [])
+  assert.deepEqual([undone.length, new Set(undone).size], [23, 23])
+})
+
+test('a result that waits while its run is being ended isn’t recorded', async () => {
+  const { t, an, first, record, send, end, all } = await bench()
+  const waiting = async (n: number) => {
+    for (let i = 0; i < 200; i++) {
+      const { rowCount } = await t.platform.db.query(`select 1 from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)
+      if ((rowCount ?? 0) >= n) return
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.fail(`${n} requests never waited`)
+  }
+  const asked: Promise<unknown>[] = []
+  await t.platform.db.tx(async tx => {
+    await tx.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [an.accountId])
+    asked.push(send(end()))
+    await waiting(1)
+    asked.push(record('late', first, 'passed'))
+    await waiting(2)
+  })
+  const [, late] = await Promise.all(asked) as [unknown, Awaited<ReturnType<typeof record>>]
+  assert.deepEqual([late.status, late.body.error?.code, await all()], [409, 'run_ended', []])
 })
 
 test('one account can’t record in the run of another', async () => {

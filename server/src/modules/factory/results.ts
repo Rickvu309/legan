@@ -42,14 +42,25 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return found?.data ? { ...found.data, id } : null
   }
 
+  const undone = new WeakMap<Tx, Map<AccountId, Promise<Set<string>>>>()
+
+  const undoneIn = (tx: Tx, accountId: AccountId): Promise<Set<string>> => {
+    const accounts = undone.get(tx) ?? new Map<AccountId, Promise<Set<string>>>()
+    undone.set(tx, accounts)
+    const ids = accounts.get(accountId) ?? records.list(accountId, 'testResults', { tx, fields: ['undoes'] }).then(all => new Set(all.flatMap(one => one.data?.undoes ?? [])))
+    accounts.set(accountId, ids)
+    return ids
+  }
+
   const insert = async (tx: Tx, accountId: AccountId, result: TestResult): Promise<Applied> => {
     const [made] = await records.mutate(accountId, ORIGIN, [{ mutationId: `factory:${newId('req', platform.clock.now().getTime())}`, collection: 'testResults', id: result.id, op: 'put', data: result }], { tx })
     if (made?.status === 'refused' && made.reason === 'too_large') throw new HttpError(413, 'too_large', 'This is too large to save. Write less.')
     if (made?.status !== 'applied') throw new Error(`The factory could not write a test result: ${made?.status ?? 'no result'}`)
+    if (result.undoes) (await undoneIn(tx, accountId)).add(result.undoes)
     return { status: 'applied', seq: made.seq, record: made.record }
   }
 
-  const isUndone: Results['isUndone'] = async (tx, accountId, id) => (await records.list(accountId, 'testResults', { tx, fields: ['undoes'] })).some(one => one.data?.undoes === id)
+  const isUndone: Results['isUndone'] = async (tx, accountId, id) => (await undoneIn(tx, accountId)).has(id)
 
   const wordsOf = async (tx: Tx, accountId: AccountId, { requirement, criterion }: Pick<TestCase, 'requirement' | 'criterion'>): Promise<string | null> => {
     const found = requirement ? await store.read(accountId, 'requirements', requirement, tx) : null
