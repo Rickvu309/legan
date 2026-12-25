@@ -186,8 +186,14 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         const deliver = async (partKey: string, part: TelegramPart, last: boolean): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
           const under = last && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
-          if (await isOver()) return 'cut'
+          const { rows } = await db.query<{ key: string }>('select key from channels_sends where key in ($1, $2)', [partKey, `${partKey}:0`])
+          if (rows.length && !rows.some(row => row.key === partKey)) return 'refused'
+          if (over || (!rows.length && (await isOver()))) return 'cut'
           const { status } = await kit.intent(key, partKey, thread, part)
+          if (status === 'new' && rows.length && (await isOver())) {
+            await db.query('delete from channels_sends where key = $1', [partKey])
+            return 'cut'
+          }
           if (status === 'sent' || status === 'deleted') return status
           if (status === 'sending') {
             log.warn('channels.telegram_send_unknown', told)

@@ -60,9 +60,14 @@ async function talking(t: TestContext) {
     const { answer, expiresAt } = await last()
     return answer === null && expiresAt !== null && new Date(expiresAt) > s.platform.clock.now()
   }
-  const sayAgain = async () => {
+  const sentKey = async () => {
     const { rows } = await s.platform.db.query<{ key: string }>("select regexp_replace(key, '(:[0-9]+)+$', '') as key from channels_sends where key like 'turn:%' order by created_at desc limit 1")
-    await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'bot.say', `${rows[0]?.key}:again-${++change}`, { accountId, key: rows[0]?.key }))
+    assert.ok(rows[0])
+    return rows[0].key
+  }
+  const sayAgain = async (more: { markdown?: true } = {}) => {
+    const key = await sentKey()
+    await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'bot.say', `${key}:again-${++change}`, { accountId, key, ...more }))
     await settleAll(s)
   }
   const answer = async (text = 'It is nine.', messages = ['What does it say?']) => {
@@ -253,6 +258,22 @@ test('an answer does not follow fixed words that may have arrived, also when its
   await c.shut(false)
   await c.sayAgain()
   assert.deepEqual(c.said(), [CANT_SEND])
+})
+
+const LONG = `It is nine. ${'More of it. '.repeat(700)}`
+const LONG_QUESTION = `${LONG}\nLEGAN_ASKS: Shall I raise it?`
+
+for (const plain of [false, true]) test(`a long question that arrived whole stays open when its issue becomes private${plain ? ', also when its parts went as plain words' : ''}`, async t => {
+  const c = await talking(t)
+  if (plain) c.answers({ status: 400, body: { ok: false, error_code: 400, description: 'Bad Request' } })
+  await c.answer(plain ? `**It is nine.** ${LONG_QUESTION}` : LONG_QUESTION)
+  await c.settle()
+  const all = c.calls().length
+  assert.ok(all > 1)
+  await c.shut()
+  await c.sayAgain({ markdown: true })
+  assert.equal(c.calls().length, all)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [true, null])
 })
 
 test('no other words follow the plain parts of an answer when the first of them may have arrived', async t => {
