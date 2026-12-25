@@ -1,6 +1,8 @@
-import { HttpError, newId, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import type { Context } from 'hono'
+import { HttpError, newId, whole, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DataOf } from '../../../../shared/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
 export type DraftKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
@@ -18,7 +20,9 @@ const KINDS = {
 
 export type CollectionOf<K extends DraftKind> = (typeof KINDS)[K]['collection']
 
-export type Draft<C extends DraftCollection> = { id: string; rev: number; data: DataOf<C> }
+type ReadCollection = DraftCollection | 'workAttempts'
+
+export type Draft<C extends ReadCollection> = { id: string; rev: number; data: DataOf<C> }
 
 type OwnFields = 'id' | 'key' | 'createdAt' | 'updatedAt'
 
@@ -30,7 +34,7 @@ export type FactoryStore = {
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
-  read<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
+  read<C extends ReadCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
   require<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C>>
   patch<C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: Partial<DataOf<C>>): Promise<Draft<C>>
   remove(tx: Tx, accountId: AccountId, collection: DraftCollection, id: string): Promise<void>
@@ -41,7 +45,13 @@ export const ORIGIN = 'server:factory'
 
 export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
 
-const live = <C extends DraftCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
+export function idIn(c: Context): string {
+  const id = recordId.safeParse(c.req.param('id'))
+  if (!id.success) throw notFound()
+  return id.data
+}
+
+const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
   record?.data && !record.deleted ? { id: record.id, rev: record.rev, data: record.data } : null
 
 const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T } | null> =>
@@ -83,7 +93,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
         const again = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (again) return again.response
         await requireOn(off, tx, accountId)
-        const response = await make(tx)
+        const response = whole(await make(tx))
         await tx.query('insert into factory_requests (account_id, key, response, created_at) values ($1, $2, $3, $4)', [accountId, key, JSON.stringify(response), clock.now()])
         return response
       })

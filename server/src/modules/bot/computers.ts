@@ -1,3 +1,4 @@
+import { hashOf } from './pages.ts'
 import type { SourceState } from '../../../../shared/index.ts'
 import type { Computer } from '../machines/index.ts'
 
@@ -56,7 +57,7 @@ export function answersWhen(wait: Wait | null, all: readonly Seen[], triesWindow
   const ready = readiness(all, triesWindows)
   if (wait.computer || wait.state === 'choose' || ready.is === 'ready') {
     const named = wait.state === 'offline' ? all.filter(c => c.name === wait.computer).toSorted((a, b) => seenAt(b) - seenAt(a))[0] : undefined
-    return { about: `waits:${wait.state}:${wait.computer ?? ''}`, until: RULE[wait.state]?.(wait.computer ?? 'your computer') ?? ANY, since: named?.lastSeenAt ? new Date(named.lastSeenAt) : null }
+    return { about: `waits:${wait.state}:${wait.computer ? hashOf(wait.computer) : ''}`, until: RULE[wait.state]?.(wait.computer ?? 'your computer') ?? ANY, since: named?.lastSeenAt ? new Date(named.lastSeenAt) : null }
   }
   return ready.is === 'off' ? { about: 'off', until: ready.until, since: ready.since } : { about: 'off', until: ANY, since: null }
 }

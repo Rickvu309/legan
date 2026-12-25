@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { cut } from '../../platform/index.ts'
 
 export const MARK = 'TEXT_FROM_OUTSIDE'
 const REMOVED_MARK = '[mark removed]'
@@ -60,15 +61,21 @@ function withoutMarks(text: string): string {
 
 export const cleaned = (text: string): string => withoutMarks(text).replace(MODEL_TOKEN, REMOVED_TOKEN)
 
-export const cut = (text: string, max: number): string => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+export const newMark = (): string => randomBytes(8).toString('hex')
 
-export function outsideBlock(text: string, max: number = Infinity): string {
+export function outsideBlock(text: string, max: number = Infinity, id: string = newMark()): string {
   const safe = cleaned(text)
-  const id = randomBytes(8).toString('hex')
   return [`<<<${MARK} id="${id}">>>`, safe.length > max ? `${cut(safe, max)} […]` : safe, `<<<END_${MARK} id="${id}">>>`].join('\n')
 }
 
 export type Span = [from: number, to: number]
+
+export function withoutEdges(text: string): { message: string; shift: (span: Span) => Span } {
+  const message = text.trim()
+  const before = text.length - text.trimStart().length
+  const place = (at: number) => Math.min(Math.max(at - before, 0), message.length)
+  return { message, shift: ([from, to]) => [place(from), place(to)] }
+}
 
 export function withBlocks(text: string, spans: readonly Span[], max: number = Infinity): string {
   const parts: string[] = []

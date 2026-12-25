@@ -198,9 +198,10 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       app.put('/machines/:id/sources/:sourceId', async (c: Context<Env>) => {
         const accountId = await requireAccount(c)
         const { on } = onBody.parse(await c.req.json())
-        if (!inUse(accountId)) throw missing()
+        const [machineId, sourceId] = [parseId('mach', c.req.param('id')), parseId('asrc', c.req.param('sourceId'))]
+        if (!inUse(accountId) || !machineId || !sourceId) throw missing()
         await platform.db.tx(async tx => {
-          const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [c.req.param('sourceId'), c.req.param('id'), accountId, on])
+          const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [sourceId, machineId, accountId, on])
           if (!rows[0]) throw missing()
           await mirror(tx, rows[0])
         })

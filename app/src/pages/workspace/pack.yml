@@ -14,4 +14,5 @@ dependencies:
   - app/src/pages/workspace/documents
   - app/src/pages/workspace/kit
   - app/src/shell
+  - app/src/shell/wait
 max_public_names: 4

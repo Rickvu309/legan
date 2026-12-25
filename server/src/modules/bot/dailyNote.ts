@@ -10,6 +10,7 @@ import type { Speak } from './voice.ts'
 const NOTE_TOPIC = 'bot.note'
 const MAY_HAVE_ARRIVED = 'lost_contact'
 const DAY_MS = 24 * 60 * 60_000
+const WAITED_FOR_MS = 2 * 60 * 60_000
 
 type Late = { accountId: AccountId; key: string; day: string; at: number; due: string[]; about: Behind[] }
 
@@ -28,7 +29,7 @@ type Deps = {
   askZone(tx: Tx, accountId: AccountId, person: Person, workspace: string | null, reached: Reached, channel: string): Promise<void>
 }
 
-export type DailyNote = { write(accountId: AccountId, day: string, zone: string | null, slug: string | null): Promise<void> }
+export type DailyNote = { isOnItsWay(accountId: AccountId): Promise<boolean>; write(accountId: AccountId, day: string, zone: string | null, slug: string | null): Promise<void> }
 
 const isNews = ({ reason, since }: FullNeed, last: number): boolean => reason !== 'working' && (reason !== 'finished' || Date.parse(since) > last)
 
@@ -42,9 +43,10 @@ const markTold = (tx: Tx, { accountId, day, writtenAt }: Pick<Told, 'accountId' 
 async function told(tx: Tx, person: Person, note: Told): Promise<void> {
   const { accountId, day, at, due, writtenAt } = note
   await markTold(tx, note)
-  if (!takesOver(quietOf(person), at)) return
+  const isMorningMessage = takesOver(quietOf(person), at)
+  await tx.query("delete from bot_notice_waits w using bot_entries e where e.id = w.entry_id and w.account_id = $1 and e.at <= $2 and ($3 or w.until = 'evening')", [accountId, writtenAt, isMorningMessage])
+  if (!isMorningMessage) return
   await tx.query("insert into bot_notice_told (account_id, fact, kind, at) select $1, fact, 'due', $3 from unnest($2::text[]) as fact on conflict do nothing", [accountId, due, writtenAt])
-  await tx.query('delete from bot_notice_waits w using bot_entries e where e.id = w.entry_id and w.account_id = $1 and e.at <= $2', [accountId, writtenAt])
   if (at >= MORNING) await tx.query('update bot_notice_people set morning_on = $2 where account_id = $1', [accountId, day])
 }
 
@@ -95,6 +97,14 @@ export function createDailyNote({ platform: { db, clock, outbox, log }, isSilent
   })
 
   return {
+    async isOnItsWay(accountId) {
+      const { rowCount } = await db.query(
+        "select 1 from bot_entries where account_id = $1 and starts_with(key, 'note:' || $1 || ':') and channel <> $2 and sent_at is null and held_back is null and at > $3 limit 1",
+        [accountId, APP, new Date(clock.now().getTime() - WAITED_FOR_MS)],
+      )
+      return rowCount > 0
+    },
+
     async write(accountId, day, zone, slug) {
       const due = await dueNow(accountId)
       const [list, reachable] = await Promise.all([needs.list(accountId), reached(accountId)])

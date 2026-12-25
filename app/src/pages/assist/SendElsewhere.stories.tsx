@@ -20,7 +20,7 @@ type Story = StoryObj
 
 type HostedRuns = NonNullable<Parameters<typeof scriptRuns>[0]>
 
-type Sent = { id: string; pick: unknown }
+type Sent = { id: string; pick: unknown; ifWaiting?: true }
 
 const SEEN = '2026-12-18T09:00:00.000Z'
 const ID = 'ses-send'
@@ -68,9 +68,13 @@ function Ruled({ Story, answer }: { Story: ComponentType; answer: SourceAnswer }
 const ruled = (answer = RULED) => (Story: ComponentType) => <Ruled Story={Story} answer={answer} />
 
 let sent: Sent[] = []
+const kept = (rerun: () => Promise<unknown>) => (id: string, { pick, ifWaiting }: { pick?: unknown; ifWaiting?: boolean }) => {
+  sent.push({ id, pick, ...(ifWaiting && { ifWaiting }) })
+  return rerun()
+}
 const taking = (rerun: () => Promise<unknown>) => () => {
   sent = []
-  scriptRuns({ rerun: (id: string, input: { pick?: unknown }) => { sent.push({ id, pick: input.pick }); return rerun() } } as unknown as HostedRuns)
+  scriptRuns({ rerun: kept(rerun) } as unknown as HostedRuns)
   return () => scriptRuns(null)
 }
 const never = () => new Promise(() => {})
@@ -134,6 +138,20 @@ export const SendWaitingElsewhereRefused: Story = {
     const { t, menu } = await open(canvasElement)
     await userEvent.click(within(menu).getByRole('menuitem', { name: /Codex, m…v/ }))
     await waitFor(() => expect(t.getByRole('alert')).toHaveTextContent('Choose Claude Code for this work.'))
+    await expect(t.getByRole('button', { name: ACTION })).toBeVisible()
+  },
+}
+
+const STOPPED_FIRST = 'This was stopped before it could move. To run it, send it to the account again.'
+export const SendWaitingElsewhereStopped: Story = {
+  ...page('/workbench', { setup: () => session('queued'), beforeEach: taking(() => Promise.reject(Object.assign(new Error(STOPPED_FIRST), { code: 'already_stopped' }))) }),
+  decorators: ruled(),
+  name: 'Send to another account, the job was stopped first',
+  play: async ({ canvasElement }) => {
+    const { t, menu } = await open(canvasElement)
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /o…e@kestrel/ }))
+    await waitFor(() => expect(t.getByRole('alert')).toHaveTextContent(STOPPED_FIRST))
+    await expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' }, ifWaiting: true }])
     await expect(t.getByRole('button', { name: ACTION })).toBeVisible()
   },
 }
@@ -231,7 +249,7 @@ const unsent = (name: string, play: Story['play']): Story => ({
       answer = down
       scriptRuns({
         start: (input: Input) => { starts.push(input); return answer() },
-        rerun: (id: string, input: { pick?: unknown }) => { sent.push({ id, pick: input.pick }); return never() },
+        rerun: kept(never),
       } as unknown as HostedRuns)
       return () => scriptRuns(null)
     },
@@ -306,7 +324,7 @@ export const SendUnsentElsewhereWaits = unsent('Send to another account, a start
   await waitFor(() => expect(starts).toHaveLength(2))
   await t.findByText('Legan couldn’t start')
   arrived('queued')
-  await waitFor(() => expect(sent).toEqual([{ id: 'run-send-unsent', pick: { source: SECOND } }]))
+  await waitFor(() => expect(sent).toEqual([{ id: 'run-send-unsent', pick: { source: SECOND }, ifWaiting: true }]))
   await expect(starts).toHaveLength(2)
 })
 

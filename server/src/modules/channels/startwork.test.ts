@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { keepForwardsAlone, lookAtQuiet } from './late.ts'
+import { STORED_DAYS } from './limits.ts'
 import { CLAIM_LEASE_MS } from './queue.ts'
+import { deleteOldText } from './retention.ts'
 import { an, buttonsOn, history, onTelegram, settleAll } from './testing/chatting.ts'
 import { BOT_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 import { MAIL, talking } from './testing/talking.ts'
@@ -361,7 +363,7 @@ test('what Legan proposed goes with the work that the person agrees to, as mater
   assert.deepEqual((await c.items()).map(item => [item.description, item.outside]), [['Cut the memo to half a page. Ask me first.\n\nYes, do that', false]])
   const [run] = await c.work()
   assert.ok(run)
-  assert.match(run.prompt, /What Legan proposed just before the person’s last words\. Those words decide: [^\n]*\n<<<MATERIAL ([0-9a-f]{16}) your earlier message>>>\nI would cut:\n1\. The history\n2\. The proof\n[^<]*Is that fine\?\n<<<END \1>>>$/)
+  assert.match(run.prompt, /What Legan proposed just before the person’s last words\. Those words decide: [^\n]*\n<<<MATERIAL mark:([0-9a-f]{16}) your earlier message>>>\nI would cut:\n1\. The history\n2\. The proof\n[^<]*Is that fine\?\n<<<END mark:\1>>>$/)
   assert.equal(run.prompt.split('<<<').length, 3)
   assert.deepEqual(await c.reach([run]), [['ISS-1', 'work', true]])
   await c.computer.finish(run, 'Done.')
@@ -694,7 +696,11 @@ async function besideWork(t: TestContext) {
     const said = (await c.entries()).find(entry => entry.text === text)
     assert.ok((await c.app.request(`/api/bot/entries/${said?.id}`, { method: 'DELETE', headers: c.headers })).ok)
   }
-  return { ...c, memo, reply, remove }
+  const removeDay = async () => {
+    const day = c.platform.clock.now().toISOString().slice(0, 10)
+    assert.ok((await c.app.request(`/api/bot/days/${day}?zone=UTC`, { method: 'DELETE', headers: c.headers })).ok)
+  }
+  return { ...c, memo, reply, remove, removeDay }
 }
 
 for (const others of [0, 1]) test(`a result names only the messages that Legan starts on next, ${others ? 'one' : 'none'} here`, async t => {
@@ -715,6 +721,22 @@ for (const others of [0, 1]) test(`a result names only the messages that Legan s
   else assert.doesNotMatch(result, /now starts/)
   assert.equal(said.filter(text => ASKS.test(text)).length, 1)
   assert.equal((await c.work()).length, others)
+})
+
+for (const cleaned of [true, false]) for (const deleted of ['the message', 'its day', 'nothing'] as const) test(`a message ${cleaned ? 'whose stored text was cleaned up' : 'that waits'}, ${deleted} deleted: ${deleted === 'nothing' ? 'its work starts' : 'nothing starts'}`, async t => {
+  const c = await besideWork(t)
+  await c.reply('Make it shorter')
+  await c.settle()
+  if (cleaned) {
+    await c.platform.db.query("update channels_inbound set received_at = received_at - $1 * interval '1 day'", [STORED_DAYS + 1])
+    await deleteOldText(c.platform)
+    assert.equal((await c.platform.db.query('select 1 from channels_inbound where waits_for is not null and text_deleted_at is not null')).rowCount, 1)
+  }
+  if (deleted === 'the message') await c.remove('Make it shorter')
+  if (deleted === 'its day') await c.removeDay()
+  await c.computer.finish(c.memo, 'The memo.')
+  await c.settle()
+  assert.equal((await c.work()).length, deleted === 'nothing' ? 1 : 0)
 })
 
 test('a forward gets its question also when the work ends just before Legan has saved the forward', async t => {
@@ -820,6 +842,85 @@ async function withButtons(t: TestContext) {
 const CLOSED = 'This question is closed already, so nothing has changed.'
 const GONE = 'This button no longer works.'
 const QUESTION = 'Start “Write a memo”?\n\nI ask because I read text from someone else first. Answer yes or no.'
+
+for (const [what, letters] of Object.entries(LETTERS)) test(`a forward still waits for the person’s words after 30 days: ${what}`, async t => {
+  const c = await besideWork(t)
+  await c.reply('Make it follow these')
+  for (const more of letters) await c.write('Their words', { ...THEIRS, ...more })
+  await c.settle()
+  await c.remove('Make it follow these')
+  const { db } = c.platform
+  await db.query("update channels_inbound set received_at = received_at - $1 * interval '1 day'", [STORED_DAYS + 1])
+  await deleteOldText(c.platform)
+  const { rows: kept } = await db.query<{ payload: unknown }>("select payload from channels_inbound where payload <> '{}'")
+  assert.deepEqual(kept.map(row => row.payload), letters.map(() => ({ bare: true })))
+  await c.computer.finish(c.memo, 'The memo.')
+  assert.doesNotMatch((await c.settle()).join('\n'), /now starts/)
+  assert.deepEqual(await c.work(), [])
+  await c.reply('Make it follow the letter')
+  await c.settle()
+  const runs = await c.work()
+  assert.equal(runs.length, 1)
+  assert.match(runs[0]?.prompt ?? '', /Make it follow the letter/)
+  assert.match(runs[0]?.prompt ?? '', /Their words/)
+})
+
+for (const [what, letters] of Object.entries(LETTERS)) for (const deleted of what === 'two forwards' ? ['all', 'the first', 'the last'] : ['all']) test(`a forward that is deleted while it waits starts nothing: ${what}, ${deleted}`, async t => {
+  const c = await besideWork(t)
+  await c.reply('Make it follow these')
+  for (const more of letters) await c.write('Their words', { ...THEIRS, ...more })
+  await c.settle()
+  await c.remove('Make it follow these')
+  const forwards = (await c.entries()).filter(entry => entry.text?.includes('Their words'))
+  assert.ok(forwards.length)
+  for (const { id } of deleted === 'all' ? forwards : [forwards.at(deleted === 'the first' ? 0 : -1)!]) assert.ok((await c.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers: c.headers })).ok)
+  await c.computer.finish(c.memo, 'The memo.')
+  assert.doesNotMatch((await c.settle()).join('\n'), /now starts/)
+  assert.deepEqual(await c.work(), [])
+  assert.equal((await c.platform.db.query("select 1 from channels_inbound where payload = '{\"bare\": true}'")).rowCount, 0)
+})
+
+test('words that wait on another issue don’t count for a forward', async t => {
+  const c = await besideWork(t)
+  await c.reply('Make it follow these')
+  await c.write('Their words', THEIRS)
+  await c.settle()
+  const { db } = c.platform
+  const alone = async () => {
+    const rolledBack = new Error('rolled back')
+    let size = -1
+    await db.tx(async tx => {
+      size = (await keepForwardsAlone(tx, c.accountId, 'ISS-1')).size
+      throw rolledBack
+    }).catch(error => assert.equal(error, rolledBack))
+    return size
+  }
+  assert.equal(await alone(), 0)
+  await db.query("update channels_inbound set waits_for = 'ISS-9' where payload->'message'->>'text' = 'Make it follow these'")
+  assert.equal(await alone(), 1)
+})
+
+test('a forward keeps nothing of a start that failed', async t => {
+  const c = await besideWork(t)
+  await c.reply('Make it follow these')
+  await c.write('Their words', THEIRS)
+  await c.settle()
+  const { start } = c.s.runs
+  c.s.runs.start = async () => {
+    c.s.runs.start = start
+    await c.remove('Make it follow these')
+    throw new Error('the server is going down')
+  }
+  await c.computer.finish(c.memo, 'The memo.')
+  await c.settle()
+  const steps = async () => (await c.platform.db.query<{ step: string | null }>("select step from channels_inbound where payload->>'bare' = 'true'")).rows.map(row => row.step)
+  assert.deepEqual((await steps()).map(Boolean), [true])
+  c.platform.clock.advance(60_000)
+  const said = await c.settle()
+  assert.deepEqual(await steps(), [null])
+  assert.equal(said.filter(text => ASKS.test(text)).length, 1, said.join('\n'))
+  assert.deepEqual(await c.work(), [])
+})
 
 test('a double press of “Do it” starts one piece of work, and the message then shows the choice without buttons', async t => {
   const c = await withButtons(t)

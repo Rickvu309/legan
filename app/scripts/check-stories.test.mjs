@@ -4,12 +4,14 @@ import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { A11Y_LEFT_OUT, readsA11y } from './a11y-width.mjs'
 
 const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 const catalog = [
   ['Introduction/Overview', []], ['Introduction/Composition', ['Playground']],
   ['Foundations/Color', ['Palette']], ['Foundations/Layout', ['Spacing']], ['Foundations/Motion lab', ['Playground']],
   ['Atoms/Actions/Button', ['Playground', 'Disabled']], ['Atoms/Forms/Checkbox', ['Playground']], ['Atoms/Brand/Legan logo', ['Playground']],
+  ['Atoms/Data display/Tag', ['Playground', 'Tones', 'Dark']],
   ['Molecules/Forms/Color field', ['Playground', 'Invalid']], ['Molecules/Navigation/Segmented control', ['Playground']],
   ['Pages/Workspace', ['Home', 'Documents']], ['Pages/Issues', ['Issue', 'Board', 'Empty']],
   ['Pages/Workflows', ['Plan issue', 'Pin documents']],
@@ -19,6 +21,8 @@ const entries = catalog.flatMap(([title, names]) => [
   { id: slug(title) + '--docs', title, name: 'Docs', type: 'docs' },
   ...names.map(name => ({ id: slug(title) + '--' + slug(name), title, name, type: 'story' })),
 ])
+const LEFT_OUT = 'components-actions-icon-button--count-at-rest'
+entries.push({ id: LEFT_OUT, title: 'Molecules/Actions/Icon button', name: 'Count At Rest', type: 'story' })
 
 function fixture(list) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-shard-'))
@@ -80,6 +84,22 @@ test('--concurrency keeps the selection and rejects anything but a positive whol
   const invalid = ['0', '-1', '1.5', 'two', '']
   const results = await Promise.all(invalid.map(n => run(build, '--concurrency', n)))
   for (const [i, r] of results.entries()) assert.notEqual(r.status, 0, '--concurrency ' + invalid[i])
+})
+
+test('the axe checks read every story of a Factory part, and exactly the set the width names', async () => {
+  const lines = (await run(build, '--with-a11y')).ids
+  const marked = new Set(lines.filter(line => line.endsWith(' a11y')).map(line => line.split(' ')[0]))
+  for (const name of ['playground', 'tones', 'dark']) assert.ok(marked.has('atoms-data-display-tag--' + name), name)
+  const counted = entries.filter(e => e.type === 'story' && readsA11y({ id: e.id, title: e.title, playground: e.name === 'Playground' })).map(e => e.id)
+  assert.deepEqual(marked, new Set([...counted, 'introduction-overview--docs']))
+})
+
+test('an entry left out by its id is still played, and no axe check reads it', async () => {
+  assert.ok(A11Y_LEFT_OUT.includes(LEFT_OUT))
+  assert.ok((await run(build, '--with-a11y')).ids.includes(LEFT_OUT))
+  const named = await run(build, '--a11y', '--only', '^(components-actions-icon-button|atoms-actions-button)--')
+  assert.ok(named.ids.includes('atoms-actions-button--playground'))
+  assert.ok(!named.ids.includes(LEFT_OUT))
 })
 
 test('--with-a11y shards every entry once and marks exactly the --a11y entries for the axe checks', async () => {

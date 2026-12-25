@@ -7,6 +7,7 @@ import { uid, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { pageLink } from '../../lib/pageLink.ts'
 import { Insights } from '../issues-list/SidePanels.tsx'
 import { useProjectHistory, useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.tsx'
@@ -40,7 +41,8 @@ export function ProjectPage({ params, query }: ProjectPageProps) {
   const factory = useStore(factoryOn)
   const moved = factory && p && FACTORY_LINKS.includes(query.tab) ? `/factory/${p.id}/${query.tab}` : null
   useEffect(() => { if (moved) navigate(moved, { replace: true }) }, [moved])
-  if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button>} /></Panel>
+  const wait = useWait(params.id, !!p)
+  if (!p) return wait ?? <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button>} /></Panel>
   const tab = query.tab === 'issues' ? 'issues' : ACTIVITY_TABS.includes(query.tab) ? 'activity' : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <ProjectBody key={p.id} p={p} tab={tab} compose={compose} />

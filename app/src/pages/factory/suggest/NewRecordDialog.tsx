@@ -6,6 +6,7 @@ import { outdated, proofOf } from '../caseLinks.ts'
 import { KINDS } from '../kit/kinds.ts'
 import { RecordBody } from '../kit/RecordPage.tsx'
 import { StepsList } from '../tests/CaseSteps.tsx'
+import { KnownCases } from '../tests/KnownCases.tsx'
 import { PROOF } from '../tests/pickers.tsx'
 
 export function NewRecordDialog({ suggestion, decide, close }: { suggestion: FactorySuggestion; decide: (decision: 'accept' | 'reject') => void; close: () => void }) {
@@ -28,8 +29,9 @@ export function NewRecordDialog({ suggestion, decide, close }: { suggestion: Fac
   return (
     <Dialog title={`New ${name}: ${record.title}`} width={640} onClose={close}
       footer={<><Button kind="ghost" onClick={() => decide('reject')}>Reject</Button>{!problem && <Button kind="primary" onClick={() => decide('accept')}>{`Create ${name}`}</Button>}</>}>
-      <div className="dialog-body fac-sug-new">
+      <div className="dialog-body fac-sug-new" tabIndex={0} role="region" aria-label={`New ${name}`}>
         <p className="fac-sug-why">{why}</p>
+        <KnownCases tests={suggestion.tests} />
         {problem && <Callout size="sm" title="Outdated"><p>{problem}</p></Callout>}
         {(kind !== 'testCase' || record.body.length > 0) && <RecordBody id={id} value={record.body} placeholder="No text" />}
         {!!record.checks?.length && <section><h3>Checks</h3><ul>{record.checks.map(one => <li key={`${one.requirement}:${one.criterion}`}>{one.text}</li>)}</ul></section>}

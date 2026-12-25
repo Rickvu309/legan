@@ -6,7 +6,7 @@ import { answerTools, HttpError, tool, ToolRefused, type AccountId, type Env, ty
 import type { RunsHandle } from '../runs/index.ts'
 import { SAID_NOW, type Facts } from './facts.ts'
 import { listOf } from './hidden.ts'
-import { mark } from './marks.ts'
+import { mark, marksIn } from './marks.ts'
 import type { Reader, Shown } from './reading.ts'
 import { partAround, wantedIn } from './searching.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -60,9 +60,10 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
     const { text, outside, ownOnly = !outside, given = [] } = await reading
     const behind = await records.withOrigins(turn.account_id, given)
     await db.tx(async (tx: Tx) => {
-      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind])
+      const { rowCount } = await tx.query("update bot_turns set has_read = true, outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end, marks = marks || $7::text[] where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind, marksIn(text)])
       if (!rowCount) throw closed()
-      await tx.query('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at', [turn.account_id, clock.now()])
+      const { rows } = await tx.query<{ on: boolean }>('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at returning may_read as on', [turn.account_id, clock.now()])
+      if (!rows[0]?.on) throw new ToolRefused('The person has just turned reading off.')
     })
     return text
   }

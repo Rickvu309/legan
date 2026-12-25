@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { DetectedAccount, PlansLeft } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
 import type { Part, PartContext } from './parts.ts'
+import { reportedTime } from './reported-time.ts'
 import { sourceKey } from './sources.ts'
 
 const SAVE_AGAIN_MS = 5 * 60_000
@@ -13,7 +14,7 @@ const windowSchema = z.object({
   agent: z.enum(['claude', 'codex']),
   window: z.string().regex(/^[a-z0-9_]{1,40}$/),
   used: z.int().min(0).max(100),
-  resetsAt: z.iso.datetime().nullable().catch(null),
+  resetsAt: reportedTime.nullable().catch(null),
   agoMs: z.int().min(0).max(OLDEST_MS),
 })
 type Reported = z.output<typeof windowSchema>

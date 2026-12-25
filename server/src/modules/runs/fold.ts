@@ -12,6 +12,7 @@ export type Activity = {
   type: 'prompt' | 'thought' | 'action' | 'elicitation' | 'response' | 'error'
   body?: string
   quoted?: Array<[from: number, to: number]>
+  answer?: [from: number, to: number]
   action?: { tool: string; label: string; detail: string; state: 'active' | 'done' | 'failed'; folded?: { tools: Record<string, number>; failed: number } }
   signal?: 'stop' | 'lost'
   title?: string

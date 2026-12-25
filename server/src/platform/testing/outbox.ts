@@ -8,6 +8,6 @@ export async function holdBack(platform: Pick<Platform, 'db'>, topic: string, ke
   }
 }
 
-export async function outboxMessages({ db }: Pick<Platform, 'db'>): Promise<Array<{ topic: string; delivered: boolean; payload: unknown }>> {
-  return (await db.query<{ topic: string; delivered: boolean; payload: unknown }>('select topic, delivered_at is not null as delivered, payload from platform_outbox order by id')).rows
+export async function outboxMessages({ db }: Pick<Platform, 'db'>): Promise<Array<{ topic: string; key: string; delivered: boolean; payload: unknown }>> {
+  return (await db.query<{ topic: string; key: string; delivered: boolean; payload: unknown }>('select topic, key, delivered_at is not null as delivered, payload from platform_outbox order by id')).rows
 }

@@ -45,6 +45,19 @@ test('trying the checks runs them on the newest commit of the default branch, wi
   assert.deepEqual(b.left(), [], 'neither the code nor the packages stay')
 })
 
+test('a try runs the online checks and every check after them by itself, and only they and the install get the internet', UNIX, async t => {
+  const calls = []
+  const contained = (command, place) => {
+    if (place.online !== undefined) calls.push([command, place.online])
+    return plainly.contained(command, place)
+  }
+  const b = await trying(t, { install: 'mkdir deps', sandbox: { ...plainly, contained } })
+  b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, checks: [['echo first'], ['echo sent', true], ['echo last']].map(([command, online = false]) => ({ name: command, command, online })) })))
+  const { checked } = await b.last(b.ask())
+  assert.deepEqual([checked.commit, checked.checks.map(({ status, waits }) => [status, waits])], [b.first, [['passed', undefined], ['passed', undefined], ['passed', undefined]]])
+  assert.deepEqual(calls, [['mkdir deps', true], ['echo first', false], ['echo sent', true], ['echo last', false]])
+})
+
 test('the note of a try holds for the same commit, checks, install command and runner only', UNIX, async t => {
   const b = await trying(t, { checks: ['true', 'exit 1'] })
   const { checked } = await b.last(b.ask())

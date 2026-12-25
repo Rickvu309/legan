@@ -43,23 +43,34 @@ const isSameUse = (a: Totals, b: Totals): boolean => Object.entries(a).every(([m
 
 const isTurn = (own: Totals, turn: TokenCounts): boolean => Object.values(own).some(one => isSame(one, turn))
 
-function afterFinished({ total, turn }: Reported, before: Totals): Totals | null {
-  const own = since(total, before)
-  if (!turn || (own && isTurn(own, turn))) return own ?? total
-  return isTurn(total, turn) ? total : own
+type Held = { total: Totals; cost: number | null }
+
+const NOTHING: Held = { total: {}, cost: 0 }
+
+function afterFinished({ total, turn }: Reported, before: Held): Held | null {
+  const own = since(total, before.total)
+  if (!turn || (own && isTurn(own, turn))) return own ? before : NOTHING
+  return isTurn(total, turn) ? NOTHING : own && before
 }
 
-function afterUnfinished({ total, turn }: Reported, before: readonly JobBefore[]): Totals | null {
+function afterUnfinished({ total, turn }: Reported, before: readonly JobBefore[]): Held | null {
   const at = before.findIndex(job => job.finished || job.began || !job.total)
   const oldest = before[at]
   if (!oldest?.total) return null
-  const totals: (Totals | null)[] = before.slice(0, at + 1).map(job => job.total)
-  if (!oldest.finished) totals.push({})
-  const possible = totals.map(one => one && since(total, one)).filter(own => own !== null)
-  const fitting = turn ? possible.filter(own => isTurn(own, turn)) : possible
-  const [own] = fitting
-  if (own) return fitting.every(one => isSameUse(one, own) && isSameUse(own, one)) ? own : null
-  return !turn || isTurn(total, turn) ? total : null
+  const held: Held[] = before.slice(0, at + 1).flatMap(job => job.total ? [{ total: job.total, cost: job.cost }] : [])
+  if (!oldest.finished) held.push(NOTHING)
+  const possible = held.flatMap(one => { const own = since(total, one.total); return own ? [{ one, own }] : [] })
+  const fitting = turn ? possible.filter(({ own }) => isTurn(own, turn)) : possible
+  const [first] = fitting
+  if (first && !fitting.every(({ own }) => isSameUse(own, first.own) && isSameUse(first.own, own))) return null
+  if (first) return fitting.every(({ one }) => one.cost === first.one.cost) ? first.one : { ...first.one, cost: null }
+  return !turn || isTurn(total, turn) ? NOTHING : null
+}
+
+export function heldBefore(reported: Reported, before: readonly JobBefore[]): Held | null {
+  const [last] = before
+  if (!last?.total) return null
+  return last.finished ? afterFinished(reported, { total: last.total, cost: last.cost }) : afterUnfinished(reported, before)
 }
 
 function ofCodex(total: Totals, before: Totals): Totals {
@@ -73,7 +84,8 @@ export function ownTokens(reported: Reported, { agent, resumed, before }: { agen
   const [last] = before
   if (!last?.total) return null
   if (agent === 'codex') return used(ofCodex(reported.total, last.total))
-  const own = last.finished ? afterFinished(reported, last.total) : afterUnfinished(reported, before)
+  const held = heldBefore(reported, before)
+  const own = held && since(reported.total, held.total)
   return own && used(own)
 }
 

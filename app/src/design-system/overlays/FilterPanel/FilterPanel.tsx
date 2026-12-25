@@ -3,6 +3,7 @@ import { Button } from '../../components/actions/Button/Button.tsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { Input } from '../../components/forms/Input/Input.tsx'
 import { SegmentedControl } from '../../components/navigation/SegmentedControl/SegmentedControl.tsx'
+import { fold } from '../../foundations/fold.ts'
 import { DURATION, EASE, reduced } from '../../foundations/motion.ts'
 import { Icon, registerIcons } from '../../icons/Icon.tsx'
 import { isViaKey } from '../modality.ts'
@@ -80,7 +81,6 @@ const DIRECTIONS = [{ id: 'asc', label: 'Ascending' }, { id: 'desc', label: 'Des
 
 const isChecks = (row: PanelRow): row is FilterPanelChecks => row.values !== undefined
 const isOn = (row: PanelRow, id: string) => isChecks(row) ? row.values.includes(id) : row.value === id
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase()
 const wordsOf = (query: string) => fold(query).split(/\s+/).filter(Boolean)
 const startsWord = (label: string, word: string) => (' ' + fold(label)).includes(' ' + word)
 

@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
+          node-version: '24'
       - id: map
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
@@ -234,10 +234,15 @@ jobs:
           retention-days: 1
 
   server:
+    name: server (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'server')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.lanes).server }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -255,12 +260,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bun-server-
       - run: bun install --frozen-lockfile --cwd server
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+      - if: matrix.part == 'static' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-cache.outputs.cache-primary-key }}
-      - run: node ci/run.mjs server
+      - if: matrix.part != 'static'
+        run: node ci/run.mjs server --shard "${{ matrix.part }}"
+      - run: node ci/run.mjs server:static
+        if: matrix.part == 'static'
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
@@ -473,11 +481,20 @@ jobs:
       - run: echo "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"
       - if: runner.os == 'Linux'
         run: |
-          sudo loginctl enable-linger "$USER"
+          sudo loginctl disable-linger "$USER"
+          sudo systemd-run --unit=legan-check-login --uid="$USER" --property=PAMName=login sleep infinity
           uid=$(id -u)
           for _ in $(seq 1 40); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.5; done
+          if [ ! -S "/run/user/$uid/bus" ]; then
+            echo "::error::The login session gave no session bus at /run/user/$uid/bus within 20 seconds, so the install check can't start."
+            sudo systemctl status --no-pager --full legan-check-login.service "user@$uid.service" || true
+            sudo journalctl --no-pager -n 40 -u legan-check-login.service -u "user@$uid.service" -u systemd-logind.service || true
+            loginctl list-sessions --no-pager || true
+            exit 1
+          fi
           echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
           echo "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"
+          echo "LEGAN_CHECK_LOGIN=legan-check-login" >> "$GITHUB_ENV"
       - run: node ci/run.mjs install
         env:
           LEGAN_CHECK_SUDO: '1'
@@ -520,7 +537,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
+          node-version: '24'
       - env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -539,7 +556,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
+          node-version: '24'
       - run: node ci/pr-body.mjs --pr "$PR"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -559,7 +576,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
+          node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: shaky-*

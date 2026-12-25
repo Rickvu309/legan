@@ -15,6 +15,7 @@ import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
+import { withoutEdges } from './outsideText.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   alreadyStarted,
@@ -23,6 +24,7 @@ import {
   RUNS_COLLECTION,
   SESSION_SERVER_FIELDS,
   SESSIONS_COLLECTION,
+  linkedSince,
   storedSession,
   type AccountEnded,
   type Agent,
@@ -40,6 +42,7 @@ import {
   type StartInput,
   type Handed,
   type NamedFiles,
+  type Written,
   type SlidesReady,
   type ToolCheck,
   type ToolsProvider,
@@ -61,8 +64,8 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
-export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
@@ -93,6 +96,7 @@ export type RunsHandle = {
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
   handed(provider: Handed): void
+  written(provider: Written): void
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
   material(provider: Material): void
@@ -207,7 +211,7 @@ const startBody = z.object({
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
 const answerBody = z.object({ requestId, pick, text: z.string().trim().min(1).max(100_000) })
-const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish() })
+const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
@@ -246,7 +250,11 @@ export const runs: Module<RunsHandle> = {
     const records = use(workspace)
     const stored = use(files)
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
-    records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: SESSION_SERVER_FIELDS, undeleted: storedSession })
+    const written: Written[] = []
+    records.policy(SESSIONS_COLLECTION, {
+      owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+    })
     const wake = createWake(platform.db, platform.log)
     const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
@@ -291,7 +299,7 @@ export const runs: Module<RunsHandle> = {
     }
 
     const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
-      const message = (input.message ?? '').trim()
+      const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const { work, machineId: computer } = input
         if (!message || !computer) throw new Error('A work run needs a message and a computer.')
@@ -316,7 +324,7 @@ export const runs: Module<RunsHandle> = {
         projectId: input.projectId ?? null,
         title: input.title ?? null,
         message,
-        quoted: input.quoted ?? [],
+        quoted: (input.quoted ?? []).map(shift),
         ask: message.length > 0,
         kind: input.kind ?? (input.factory ? 'factory_chat' : input.documentId ? 'document' : 'chat'),
         pick: input.pick ?? null,
@@ -342,6 +350,7 @@ export const runs: Module<RunsHandle> = {
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
+      const { message, shift } = withoutEdges(input.text)
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
@@ -349,8 +358,9 @@ export const runs: Module<RunsHandle> = {
         documentId: run.documentId,
         projectId: null,
         title: null,
-        message: input.text.trim(),
-        quoted: input.quoted ?? [],
+        message,
+        quoted: (input.quoted ?? []).map(shift),
+        answer: input.answer ? shift(input.answer) : null,
         ask: true,
         kind: kindOf(run),
         pick: input.pick ?? null,
@@ -375,6 +385,7 @@ export const runs: Module<RunsHandle> = {
       if (!run) throw notFound()
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
       if (input.pick && !platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
+      if (input.pick && input.ifWaiting) return store.move(accountId, runId, input.pick, true)
       if (!input.unlessMoved && (run.state === 'queued' || run.state === 'running' || run.state === 'stopping')) {
         if (input.pick) return store.move(accountId, runId, input.pick)
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
@@ -517,6 +528,9 @@ export const runs: Module<RunsHandle> = {
       },
       handed(provider) {
         rules.handed.push(provider)
+      },
+      written(provider) {
+        written.push(provider)
       },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')

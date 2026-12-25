@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { HttpError, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Clock, type Queryable, type Tx } from '../../platform/index.ts'
 import { clockText, DAY_MINUTES, inQuiet, isZone, localAt, minuteOf, noteDay, restWaitsFor, takesOver, type Local } from './day.ts'
 import { APP } from './entries.ts'
 
@@ -110,6 +110,7 @@ export const changeBody = z.strictObject({
   destination: z.string().max(31).optional(),
   note: time.nullable().optional(),
   zone: z.string().max(64).refine(isZone, 'Not a time zone.').nullable().optional(),
+  mayRead: z.boolean().optional(),
 })
 
 function noteAfter(person: Person, note: string | null | undefined, now: Date, zone: string): Pick<Person, 'note_at' | 'note_on'> {
@@ -151,6 +152,26 @@ export async function readsOf(db: Queryable, accountId: AccountId): Promise<Read
   const { rows } = await db.query<{ may_read: boolean; last_read_at: Date | null }>('select may_read, last_read_at from bot_people where account_id = $1', [accountId])
   return { on: rows[0]?.may_read ?? true, lastAt: rows[0]?.last_read_at?.toISOString() ?? null }
 }
+
+export async function lockReading(tx: Tx, accountId: AccountId): Promise<void> {
+  await tx.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [accountId])
+  await tx.query('select 1 from bot_people where account_id = $1 for update', [accountId])
+}
+
+export async function allowReading(tx: Tx, accountId: AccountId, on: boolean, clock: Pick<Clock, 'now'>): Promise<void> {
+  await lockReading(tx, accountId)
+  await tx.query("update bot_people set may_read = $2, read_off_at = case when $2 then null when may_read then greatest($3, (select max(at) from bot_entries where account_id = $1 and origin = 'legan')) else read_off_at end where account_id = $1", [accountId, on, clock.now()])
+}
+
+export async function readingOf(tx: Tx, accountId: AccountId): Promise<boolean> {
+  await lockReading(tx, accountId)
+  return (await readsOf(tx, accountId)).on
+}
+
+export const stillRecalled = (entry: string): string => `(${entry}.origin <> 'legan' or not exists (
+  select 1 from bot_people p where p.account_id = ${entry}.account_id and not p.may_read and case
+    when starts_with(${entry}.key, 'turn:') then not exists (select 1 from bot_turns t where t.id = split_part(${entry}.key, ':', 2) and t.account_id = p.account_id and t.has_read is false)
+    else ${entry}.at <= p.read_off_at end))`
 
 export function shown(person: Person, reached: Reached, workspace: string | null, reads: Reads, now: Date) {
   return {

@@ -372,6 +372,12 @@ function Invoke-LeganSetup {
     }
     Get-ChildItem -LiteralPath $LeganHome -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.setup.*' -or $_.Name -like 'runner*.tmp' -or $_.Name -cmatch '^(accounts\.(shared-)?key|hub-use\.json)\.[0-9]+\.tmp$' } | ForEach-Object { RemovePath $_.FullName }
     Say 'Legan is removed from this computer. Its background task, the runner and the key that linked this computer are gone.'
+    $unsent = Join-Path $LeganHome 'unsent'
+    if ((Test-Path -LiteralPath $unsent) -and @(Get-ChildItem -LiteralPath $unsent -Force).Count -gt 0) {
+      Say "Answers that Legan couldn$([char]0x2019)t store are still in $unsent. Delete that folder yourself when you no longer need them."
+    } else {
+      RemovePath $unsent
+    }
     $tasks = Join-Path $LeganHome 'tasks'
     if ((Test-Path -LiteralPath $tasks) -and @(Get-ChildItem -LiteralPath $tasks -Force).Count -gt 0) {
       Say "Your task folders are still in $tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
