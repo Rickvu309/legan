@@ -1,5 +1,5 @@
 export const FACTORY_PARTS = [
-  'Atoms/Data display/Tag', 'Molecules/Actions/Toolbar', 'Organisms/Layout/Record table', 'Organisms/Layout/Sheet',
+  'Molecules/Data display/Tag', 'Molecules/Actions/Toolbar', 'Organisms/Layout/Record table', 'Organisms/Layout/Sheet',
   'Organisms/Layout/Side pane', 'Organisms/Layout/Tree', 'Organisms/Overlays/Filter panel',
 ]
 export const A11Y_WIDTHS = {
