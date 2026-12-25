@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util'
 import { git, gitSaid } from './git.mjs'
 import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
-import { repository } from './report.mjs'
+import { repository, unnamed } from './report.mjs'
 import { sandboxLines } from './sandbox.mjs'
 import { ANYWHERE, checkName, leganHere, usage } from './command.mjs'
 import { MAX_REPO_NAME } from './home.mjs'
@@ -186,11 +186,11 @@ const shownRepo = ({ key, name, defaultBranch, host, install, env, checks, tests
   key, name, defaultBranch, host, ...(install && { install }), ...(env?.length && { env }), checks: checks.map(({ name: label, command, online }) => ({ name: label, command, online: online === true })), ...(tests?.length && { tests }),
 })
 
-function toShow(home, log = () => {}) {
+function toShow(home, log) {
   const secrets = home.secrets()
   const repos = home.readRepos()
-  const kept = repos.map(repo => ({ repo, shown: repository(shownRepo(repo), secrets) })).filter(({ shown }) => shown)
-  if (kept.length < repos.length) log('A repository is not shown in Legan, because its address holds a key that is saved on this computer.')
+  const kept = repos.map(repo => ({ repo, shown: repository(shownRepo(repo), secrets, unnamed(log)) })).filter(({ shown }) => shown)
+  if (kept.length < repos.length) log?.('A repository is not shown in Legan, because its address holds a key that is saved on this computer.')
   return kept
 }
 

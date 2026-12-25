@@ -274,7 +274,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(l => !!l)
 
   const sends = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && actions.BuildSends ? <actions.BuildSends issueId={id} /> : null
-  const uses = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && runTarget.uses?.several ? <AccountLine uses={runTarget.uses} /> : null
+  const uses = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && (runTarget.uses?.several || runTarget.uses?.why) ? <AccountLine uses={runTarget.uses} /> : null
   const build = formOpen || (making && !session) ? null : !canUseAgent ? (
     <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="More build actions">Build</SplitButton></span></Tooltip>
   ) : !canAgentRead(issue) ? <Button onClick={() => {
@@ -828,6 +828,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   const time = useTime()
   const meId = useStore(s => s.session.me)
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
+  const isPrivate = useStore(s => s.issues.some(i => i.id === issueId && !canAgentRead(i)))
   const outside = isSaidByOther(c, useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))), meId)
   const session = useStore(s => thread && sessionById(s, thread.id as string))
   const threadTime = useLatestTryTime(session, (thread && time(feedTime(thread))) as string)
@@ -845,7 +846,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
       <IconButton ref={options.ref} icon="more" size="sm" label="Comment options" pressed={options.open} onClick={options.toggle} />
       {options.open && <Menu anchor={options.anchor} onClose={options.close} align="end" width={244} items={([
         mine && { id: 'edit', label: 'Edit…', icon: 'pencil', onSelect: () => setEditing(c.text ?? null) },
-        { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text, ...(outside && { outside: true }) }) },
+        { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text, ...(outside && { outside: true }), ...(isPrivate && { importedPrivate: true }) }) },
         { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
         mine && { separator: true },
         mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)) },

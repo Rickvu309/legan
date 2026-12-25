@@ -50,6 +50,7 @@ export const SharedPartsStayInTheFactory: Story = {
     const may = within(main().getByRole('region', { name: 'What Legan may do' }))
     await expect(may.getByText('Change files, run commands or search the web in a Factory chat')).toBeVisible()
     await expect(may.queryByText(/issue|\.legan\/tasks/)).toBeNull()
+    await expect(may.getByText('Commands can’t, except your install command and checks you allowed to use it')).toBeVisible()
     const leaves = () => main().queryAllByRole('link').map(one => one.getAttribute('href') ?? '').filter(href => /\/settings\/(agents|computer)\b/.test(href) && !href.includes('/factory/'))
     await expect(leaves(), 'a row').toEqual([])
     await userEvent.click(main().getByRole('link', { name: /^Studio Mac/ }))

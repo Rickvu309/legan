@@ -14,6 +14,8 @@ export const summary = 'Check, push, open the PR, and merge it: through the merg
 
 const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] [--no-wait] | land --follow [--pr <n>] | land --status [--wait] [--pr <n>] [--json]'
 const QUEUE = { usual: 180000 }
+const CI = { usual: 330000, far: 60000 }
+const LOOKS_PER_ROUND = 4
 export const MAX_REFRESHES = 1
 export const REQUIRED_CHECK = 'ci'
 const CHECK_START_MS = 10 * 60 * 1000
@@ -327,8 +329,16 @@ async function mainGreen(gh, { pause, limit, clock = Date.now }) {
   }
 }
 
+async function untilVerdict(hub, head, known, wait) {
+  for (let look = 1; look < LOOKS_PER_ROUND; look++) {
+    await wait()
+    if ((await hub.finished(head, REQUIRED_CHECK)).some(url => url !== known)) return
+  }
+  await wait()
+}
+
 async function follow(io, { git, gh, hub }, number, first) {
-  const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS })
+  const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS, ...io.pace })
   const read = (...args) => git(...args).stdout.trim()
   let refreshes = 0
   let refusals = 0
@@ -343,8 +353,9 @@ async function follow(io, { git, gh, hub }, number, first) {
   let rerunUntil = 0
   let unstarted = { head: null, since: 0 }
   let applying = { head: null, since: 0 }
+  let running = { head: null, wait }
   const knob = io.env.LEGAN_LAND_POLL_MS
-  const mainPause = pacer({ near: MAIN_POLL_MS, late: MAIN_POLL_MS, knob })
+  const mainPause = pacer({ near: MAIN_POLL_MS, late: MAIN_POLL_MS, knob, ...io.pace })
   const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
   let trusted = first
   let asked = null
@@ -433,7 +444,10 @@ async function follow(io, { git, gh, hub }, number, first) {
     unstarted = { head: null, since: 0 }
     if (checks.some(c => c.state === 'wait') || !checks.some(c => c.name === REQUIRED_CHECK)) {
       say(`wait    CI is running on ${head.slice(0, 7)}`)
-      await wait()
+      const verdict = checks.find(c => c.name === REQUIRED_CHECK)
+      if (running.head !== head) running = { head, wait: pacer({ ...CI, knob, ...io.pace }) }
+      if (!verdict || verdict.state === 'wait') await untilVerdict(hub, head, verdict?.url, running.wait)
+      else await wait()
       continue
     }
     const queueNow = queue || await queueOn(gh, pull.baseRefName)

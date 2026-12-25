@@ -12,7 +12,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 | --- | --- | --- |
 | **The runner** | Your computer | Takes work from Legan, starts the agent, and sends the result back |
 | **Claude Code or Codex** | Your computer | Does the work in the task's folder, using its model |
-| **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex | Reads what the agent sends it and writes the answer |
+| **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex, or Legan sends the work through your own hub | Reads what the agent sends it and writes the answer |
 | **Legan's server** | Legan | Keeps your issues, documents and files, and hands work to your computer |
 
 ## What stays on your computer
@@ -21,7 +21,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 - **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. What the runner tells Legan about your accounts never includes your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
-- **The keys and the requests of a hub.** The keys and every request through [a hub on your own network](/your-computer/hub) stay on your network and with the providers you added.
+- **The keys of a hub, and what you ask through it yourself.** Both stay on your network and with the providers you added through [a hub on your own network](/your-computer/hub). When Legan itself sends work through the hub, Legan keeps the request and the result, as for any other work.
 - **The logs**, `.legan/runner.log` and, on a hub, `.legan/hub.log`.
 
 ## What Legan's server receives
@@ -40,6 +40,7 @@ From the runner:
 | You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, the names of the variables you added with `--env`, never their values, and any problem the runner found with it |
 | You run `legan source add` | The computer asks Legan whether your workspace may use AI addresses of your own. If not, nothing is saved |
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
+| That address is on your own network | Once your workspace may use it: whether it is on that computer or on another of your devices, and whether Tailscale opens it to the internet. When you select **Check address** in Legan, also what the check found, and that it is still running |
 | You share this computer's accounts with your other computers | Its Tailscale address and port, and its name in Tailscale if the runner sends one |
 | A build uses an AI account on another of your computers | From the computer that builds, its own Tailscale address. From the computer with the account, how that account is signed in, its fingerprint and when the sign-in expires. Both also send back the one-time permission Legan gave for the build, and a random id for it |
 | While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
@@ -76,7 +77,7 @@ The runner checks about every ten minutes, when you select **Check again** in th
 
 Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms.
 
-If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), the requests go to that address first. Whoever runs it can read them.
+If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), or Legan sends your work through your hub, the requests go to that address first. Whoever runs it can read them.
 
 Either way, they do not pass through Legan's server.
 

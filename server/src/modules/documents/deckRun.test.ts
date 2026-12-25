@@ -56,6 +56,11 @@ async function setup(engine: { on?: boolean } = {}) {
     newest = run.id
     return run
   }
+  const again = async (id: string) => {
+    const { run } = await post<{ run: RunView }>(`/api/runs/${id}/rerun`, { requestId: `ask-${++asked}` })
+    newest = run.id
+    return run
+  }
   const claim = async ({ version = LATEST_RUNNER_VERSION, agents = [CLAUDE, CODEX] }: { version?: string; agents?: unknown[] } = {}): Promise<RunSpec> => {
     const res = await app.request('/api/runner/poll', { method: 'POST', headers: auth, body: JSON.stringify({ agents, running: [], version, accounts: ACCOUNTS }) })
     const given = ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
@@ -93,7 +98,7 @@ async function setup(engine: { on?: boolean } = {}) {
     assert.equal(res.status, 200, await res.clone().text())
     return (await res.json()) as Painted
   }
-  return { ...handles, runnerAuth: auth.authorization, app, platform, browser, get, post, start, claim, report, finish, send, call, title, documentOf, painted, close: () => platform.close() }
+  return { ...handles, runnerAuth: auth.authorization, app, platform, browser, get, post, start, again, claim, report, finish, send, call, title, documentOf, painted, close: () => platform.close() }
 }
 
 const s = await setup()
@@ -270,6 +275,122 @@ test('slides that a failed run had begun are where the next run in that conversa
   await s.call(toolsOf(again), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(again), 'airdesign_get_app_state'))?.[1], script: 'insert({ kind: "slide" })' })
   assert.equal((await s.painted(`/api/decks/runs/${next.id}`)).slides[0]?.title, 'Half of the work')
   await ended(again)
+})
+
+test('slides begun from a source that is private now are not where the next run starts', async () => {
+  const change = async (id: string, op: 'put' | 'patch', data: Record<string, unknown>) => {
+    const [result] = await s.records.mutate(s.browser.accountId, 'browser', [{ mutationId: `begun-${id}-${op}`, op, collection: 'issues', id, data } as never])
+    assert.equal(result?.status, 'applied')
+  }
+  await change('PAY-1', 'put', { title: 'Salary' })
+  const run = await s.start('Make slides', { sessionId: 'ses-begun', sources: ['PAY-1'] })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Pay goes up by nine')
+  await s.report(spec, { type: 'failed', error: 'The connection dropped.' })
+  await change('PAY-1', 'patch', { importedPrivate: true })
+  assert.deepEqual([...(await s.runs.closedRuns(s.browser.accountId, [run.id]))], [run.id])
+  await s.start('Make the slides, please go on', { sessionId: 'ses-begun' })
+  const again = await s.claim()
+  await s.call(toolsOf(again), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(again), 'airdesign_get_app_state'))?.[1], script: 'insert({ kind: "slide" })' })
+  assert.doesNotMatch(JSON.stringify(await s.painted(`/api/decks/runs/${again.id}`)), /Pay goes up/)
+  await ended(again)
+})
+
+test('a run that was handed the slides an issue holds was given them, also when only the issue is named', async () => {
+  const made = await s.start('Make slides', { sessionId: 'ses-made' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Pay goes up by nine')
+  await s.finish(spec)
+  const deck = `deck-${made.id}`
+  const accountId = s.browser.accountId
+  const statuses = async (...changes: Parameters<WorkspaceHandle['mutate']>[2][number][]) => assert.deepEqual((await s.records.mutate(accountId, 'browser', changes)).map(({ status }) => status), changes.map(() => 'applied'))
+  await statuses(
+    { mutationId: 'held-1', op: 'put', collection: 'issues', id: 'PAY-2', data: { title: 'Salary' } as never },
+    { mutationId: 'held-2', op: 'put', collection: 'issues', id: 'OPEN-2', data: { title: 'Lunch', document: deck } as never },
+    { mutationId: 'held-3', op: 'patch', collection: 'documents', id: deck, data: { issue: 'PAY-2' } as never },
+  )
+  const run = await s.start('Shorter', { sessionId: 'ses-held', issueId: 'OPEN-2' })
+  await ended(await s.claim())
+  assert.deepEqual((await s.runs.givenTo(accountId, run.id)).toSorted(), ['OPEN-2', deck].toSorted())
+  assert.deepEqual([...(await s.runs.closedRuns(accountId, [run.id]))], [])
+  await statuses({ mutationId: 'held-4', op: 'patch', collection: 'issues', id: 'PAY-2', data: { importedPrivate: true } as never })
+  assert.deepEqual([...(await s.runs.closedRuns(accountId, [run.id]))], [run.id])
+})
+
+const writeAll = async (...changes: object[]) => assert.deepEqual((await s.records.mutate(s.browser.accountId, 'browser', changes.map((change, i) => ({ mutationId: `applied-${++edits}-${i}`, ...change })) as never)).map(({ status }) => status), changes.map(() => 'applied'))
+
+const twoSlides = async (sessionId: string): Promise<string> => {
+  const made = await s.start('Make slides', { sessionId })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Nine')
+  await s.call(toolsOf(spec), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(spec), 'airdesign_get_app_state'))?.[1], script: 'insert({ kind: "slide" })' })
+  await s.finish(spec)
+  return `deck-${made.id}`
+}
+
+const titlesOf = async (deck: string) => (await s.painted(`/api/documents/${deck}/slides`)).slides.map(({ title }) => title)
+
+const SHUT = { op: 'patch', data: { importedPrivate: true } }
+const GONE = { op: 'delete' }
+
+for (const [how, what, id, changes] of [
+  ['a change', 'stays open', 'PAY-open', []],
+  ['a change', 'becomes private', 'PAY-shut', [SHUT]],
+  ['a change', 'becomes private and is deleted', 'PAY-gone', [SHUT, GONE]],
+  ['a change asked on their own page', 'becomes private', 'PAY-own', [SHUT]],
+  ['“Start again” on a change', 'becomes private', 'PAY-again', [SHUT]],
+  ['“Try again” on a change', 'becomes private and is deleted', 'PAY-retry', [SHUT, GONE]],
+] as const) test(`${how} to slides that waits for a computer lands in those slides when their issue ${what} meanwhile`, async () => {
+  const deck = await twoSlides(`ses-first-${id}`)
+  const [, second] = await titlesOf(deck)
+  await writeAll(
+    { op: 'put', collection: 'issues', id, data: { title: 'Salary' } },
+    { op: 'put', collection: 'issues', id: `OPEN-${id}`, data: { title: 'Lunch', document: deck } },
+    { op: 'patch', collection: 'documents', id: deck, data: { issue: id } },
+  )
+  let run = await s.start('Change the slides', { sessionId: `ses-${id}`, ...(how.endsWith('page') ? { documentId: deck } : { issueId: `OPEN-${id}` }) })
+  if (how.startsWith('“')) {
+    await s.report(await s.claim(), how.startsWith('“Start') ? { type: 'done', text: 'Done.', files: [] } : { type: 'failed', error: 'It broke.' })
+    run = await s.again(run.id)
+  }
+  for (const change of changes) await writeAll({ collection: 'issues', id, ...change })
+  const spec = await s.claim()
+  assert.equal(spec.id, run.id)
+  await s.title(toolsOf(spec), 'Ten')
+  await s.finish(spec)
+  assert.deepEqual(await titlesOf(deck), ['Ten', second])
+  assert.equal(await s.documentOf(run.id), undefined)
+})
+
+test('slides asked for beside a text are made on their own when the issue of that text becomes private meanwhile', async () => {
+  await writeAll(
+    { op: 'put', collection: 'issues', id: 'PAY-text', data: { title: 'Salary' } },
+    { op: 'put', collection: 'documents', id: 'doc-text', data: { title: 'Pay list', issue: 'PAY-text', body: [{ id: 'x', type: 'p', text: 'Nine.' }] } },
+    { op: 'put', collection: 'issues', id: 'OPEN-text', data: { title: 'Lunch', document: 'doc-text' } },
+  )
+  const run = await s.start('Make slides of it', { sessionId: 'ses-text', issueId: 'OPEN-text' })
+  await writeAll({ collection: 'issues', id: 'PAY-text', ...SHUT })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Ten')
+  await s.finish(spec)
+  assert.deepEqual(await titlesOf(`deck-${run.id}`), ['Ten'])
+  assert.deepEqual([...(await s.records.closedDocuments(s.browser.accountId, [`deck-${run.id}`, 'doc-text'])).keys()].toSorted(), [`deck-${run.id}`, 'doc-text'].toSorted())
+  assert.match(JSON.stringify((await s.records.get(s.browser.accountId, 'documents', 'doc-text'))?.data), /Nine\./)
+})
+
+test('slides that work could not be handed are never replaced by what it began itself', async () => {
+  const deck = await twoSlides('ses-first-back')
+  const before = await titlesOf(deck)
+  const kept = (await s.records.get(s.browser.accountId, 'documents', deck))?.data
+  await writeAll({ op: 'put', collection: 'issues', id: 'BACK-1', data: { title: 'Lunch', document: deck } })
+  const run = await s.start('Change the slides', { sessionId: 'ses-away', issueId: 'BACK-1' })
+  await writeAll({ op: 'delete', collection: 'documents', id: deck })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Ten')
+  await writeAll({ op: 'put', collection: 'documents', id: deck, data: kept })
+  await s.finish(spec)
+  assert.deepEqual(await titlesOf(deck), before)
+  assert.deepEqual(await titlesOf(`deck-${run.id}`), ['Ten'])
 })
 
 const upload = async (spec: RunSpec, path: string, text: string, draft = true): Promise<string> => {

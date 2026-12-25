@@ -716,6 +716,31 @@ for (const [what, about, change] of [
   for (const text of [turn.prompt, ...texts(s)]) isSilent(text)
 })
 
+test('a new chat about a document that Legan made while its issue was shared is told in fixed words once the issue is private', async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, accountId, claimed, computer, drain, write } = work
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true, project: 'p-1' })
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-pay', op: 'put', data: { title: 'Salary memo', issue: 'SEC-1', body: [] } as never }])
+  await s.runs.start(accountId, { sessionId: 'ses-new', agent: 'claude', title: 'Report', message: 'Make a report of it', sources: ['doc-pay'] })
+  const making = await claimed()
+  await computer.finish(making, 'Ready.', [{ path: 'report.md', content: '# Salary report\n\nNine.\n' }])
+  await drain()
+  const made = `doc-${making.id}`
+  assert.equal((await s.records.get(accountId, 'documents', made))?.data?.['title'], 'Salary report')
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true })
+  s.telegramCalls.length = 0
+  for (const [sessionId, ends] of [['ses-ask', 'ask'], ['ses-end', 'finish']] as const) {
+    s.platform.clock.advance(1000)
+    await s.runs.start(accountId, { sessionId, documentId: made, agent: 'claude', title: 'Salary report', message: 'Check the Salary report' })
+    await computer[ends](await claimed(), 'Which HR salary?')
+    await drain()
+  }
+  assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
+  assert.match(texts(s)[1] ?? '', /^Legan: Work on one of your issues is finished\. Open Legan to see it\./)
+  await write('/now')
+  for (const text of texts(s)) isSilent(text)
+})
+
 test('a private issue gets its notice in fixed words, and /now only counts it beside the open issue', async t => {
   const work = await atWork(t, { thread: 'on' })
   const { s, begins, claimed, computer, drain, write } = work

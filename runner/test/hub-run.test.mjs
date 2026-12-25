@@ -28,8 +28,8 @@ const PROGRAM = `
   const file = process.argv[process.argv.indexOf('--settings') + 1]
   const settings = JSON.parse(readFileSync(file, 'utf8'))
   const key = execFileSync('sh', ['-c', settings.apiKeyHelper], { encoding: 'utf8' })
-  say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), env: process.env, tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { say({ signal: name }); if (!process.env.STAYS) process.exit(name === 'SIGINT' ? 7 : 0) })
+  say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), env: process.env, tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
   const then = process.env.THEN
   if (then === 'wait') setInterval(() => {}, 1000)
   else if (then === 'signal') process.kill(process.pid, 'SIGKILL')

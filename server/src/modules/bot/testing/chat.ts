@@ -86,8 +86,8 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
       return ((await res.json()) as { commands: RunnerCommand[] }).commands
     }
     const poll = async (running: string[] = [], legan = version): Promise<RunSpec[]> => (await commands(running, legan)).flatMap(command => (command.type === 'run' ? [command.run] : []))
-    const report = async (run: RunSpec, events: object[]) =>
-      (await app.request(`/api/runner/runs/${run.id}/events`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: run.leaseToken, events: events.map((event, i) => ({ seq: i + 1, ...event })) }) })).status
+    const report = async (run: RunSpec, events: object[], from = 1) =>
+      (await app.request(`/api/runner/runs/${run.id}/events`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: run.leaseToken, events: events.map((event, i) => ({ seq: from + i, ...event })) }) })).status
     await poll()
     return { machineId, token, commands, beat: async () => void (await poll()), poll, report }
   }

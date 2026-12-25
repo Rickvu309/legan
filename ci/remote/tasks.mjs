@@ -8,7 +8,8 @@ export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench', 'proof']
 
 const BROWSER = new Set(['ui', 'stories', 'a11y', 'parity', 'cli', 'site', 'docs', 'journeys', 'journey', 'drive', 'bench', 'proof'])
 const INSTALLS = {
-  server: ['server', 'runner'],
+  server: ['server'],
+  runner: ['runner'],
   site: ['site', 'server'],
   docs: ['docs-site'],
   image: ['.railway'],
