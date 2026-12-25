@@ -1,0 +1,53 @@
+name: scratch leg-352 codex at an address
+on:
+  push:
+    branches: ['remote/minhquanvu3902/leg-352-codex-address']
+permissions: {}
+jobs:
+  codex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - name: the server's packages and the real Codex
+        run: |
+          bun install --frozen-lockfile --cwd server > "$RUNNER_TEMP/bun.txt" 2>&1
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/tools" @openai/codex@0.177.3 > "$RUNNER_TEMP/npm.txt" 2>&1
+          "$RUNNER_TEMP/tools/node_modules/.bin/codex" --version
+      - name: the sandbox may start
+        run: |
+          node --input-type=module -e "import { sandboxState } from './runner/sandbox.mjs'; console.log(((await sandboxState())?.fix ?? []).join('\n'))" > "$RUNNER_TEMP/fix.sh"
+          if grep -q . "$RUNNER_TEMP/fix.sh"; then { sudo apt-get update -q; bash -e "$RUNNER_TEMP/fix.sh"; } > "$RUNNER_TEMP/fix.txt" 2>&1; fi
+          node --input-type=module -e "import { sandboxProblem } from './runner/sandbox.mjs'; const problem = await sandboxProblem(); console.log('sandbox:', problem === null ? 'starts' : 'does not start'); process.exit(problem === null ? 0 : 1)"
+      - name: a local model
+        run: |
+          mkdir -p "$RUNNER_TEMP/ollama/home"; cd "$RUNNER_TEMP/ollama"
+          curl -fsSL -o o.tar.zst https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-linux-amd64.tar.zst
+          echo 'af4d3fd9162092b20626fcf1c28903d45fffe4b32a58a10343121467122a802d  o.tar.zst' | sha256sum -c -
+          mkdir app; tar --zstd -xf o.tar.zst -C app --exclude='*cuda*' --exclude='*vulkan*'; rm o.tar.zst
+          export HOME="$RUNNER_TEMP/ollama/home" OLLAMA_HOST=127.0.0.1:11999 OLLAMA_MODELS="$RUNNER_TEMP/ollama/models" OLLAMA_CONTEXT_LENGTH=32768 OLLAMA_NUM_PARALLEL=1 OLLAMA_KEEP_ALIVE=60m OLLAMA_NO_CLOUD=1
+          nohup app/bin/ollama serve > serve.txt 2>&1 &
+          for _ in $(seq 60); do curl -fsS http://127.0.0.1:11999/api/version > version.txt 2> wait.txt && break; sleep 1; done
+          app/bin/ollama pull granite4:tiny-h > pull.txt 2>&1
+          app/bin/ollama list | grep -c 566b725534ea
+          printf 'FROM granite4:tiny-h\nPARAMETER num_ctx 32768\nPARAMETER temperature 0\n' > Modelfile
+          app/bin/ollama create own-model -f Modelfile > create.txt 2>&1
+          node -e "const began = Date.now(); fetch('http://127.0.0.1:11999/api/generate', { method: 'POST', body: JSON.stringify({ model: 'own-model', prompt: 'A lighthouse stands by the sea. '.repeat(150), stream: false, options: { num_predict: 16 } }) }).then(r => r.json()).then(r => console.log('model: ready after', Math.round((Date.now() - began) / 1000), 's, reads', Math.round(r.prompt_eval_count / r.prompt_eval_duration * 1e9), 'and writes', Math.round(r.eval_count / r.eval_duration * 1e9), 'tokens a second'))"
+      - name: Codex at an address, started by Legan
+        run: |
+          code=0
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP/ollama/home" RUNNER_TEMP="$RUNNER_TEMP" LANG=C.UTF-8 OWN_TREE="$GITHUB_WORKSPACE" OWN_CLAUDE=/bin/false OWN_CODEX="$RUNNER_TEMP/tools/node_modules/.bin/codex" OWN_MODEL=own-model OWN_BEHIND=http://127.0.0.1:11999 \
+            node ci/scratch/codex-own-address.mjs > "$RUNNER_TEMP/said.txt" 2> "$RUNNER_TEMP/errors.txt" || code=$?
+          grep -E '^(check|job|the answer|mark|outside the jobs|checks)[^/@]*$' "$RUNNER_TEMP/said.txt" || true
+          exit $code
