@@ -39,9 +39,9 @@ export function CommentComposer({ onSend, onCancel, placeholder = 'Leave a comme
   )
 }
 
-type CommentThreadProps = { comment: FactoryComment; state?: 'older'; onQuote?: () => void }
+type CommentThreadProps = { comment: FactoryComment; state?: 'older'; onQuote?: () => void; onUnfold?: () => void }
 
-export function CommentThread({ comment, state, onQuote }: CommentThreadProps) {
+export function CommentThread({ comment, state, onQuote, onUnfold }: CommentThreadProps) {
   const { id, quote, messages, resolvedAt } = comment
   return (
     <div className="fac-thread" data-resolved={!!resolvedAt || undefined}>
@@ -53,7 +53,7 @@ export function CommentThread({ comment, state, onQuote }: CommentThreadProps) {
       </div>
       <ol className="fac-thread-list">
         {messages.map((message, i) => (
-          <Message key={message.id} thread={id} message={message} end={!i && (
+          <Message key={message.id} thread={id} message={message} onUnfold={onUnfold} end={!i && (
             <IconButton size="sm" icon={resolvedAt ? 'back' : 'check'} label={resolvedAt ? 'Reopen thread' : 'Resolve thread'} onClick={() => {
               resolveThread(id, !resolvedAt)
               toast(resolvedAt ? 'Thread reopened' : 'Thread resolved', { action: 'Undo', onAction: () => resolveThread(id, !!resolvedAt) })
@@ -77,12 +77,16 @@ function EditMessage({ thread, message: { id, text }, onClose }: { thread: strin
   }} />
 }
 
-function Message({ thread, message, end }: { thread: string; message: FactoryCommentMessage; end: ReactNode }) {
+function Message({ thread, message, onUnfold, end }: { thread: string; message: FactoryCommentMessage; onUnfold: (() => void) | undefined; end: ReactNode }) {
   const { id, by, text, at, editedAt, agent } = message
   const [editing, setEditing] = useState(false)
   const time = useTime()
   const me = useStore(s => s.session.me)
   const name = useDisplayPeople().find(one => one.id === by)?.name
+  const edit = () => {
+    setEditing(true)
+    onUnfold?.()
+  }
   const drop = () => {
     const undo = deleteMessage(thread, id)
     toast('Comment deleted', { action: 'Undo', onAction: undo })
@@ -94,9 +98,9 @@ function Message({ thread, message, end }: { thread: string; message: FactoryCom
         <span className="fac-message-who"><span className="fac-message-name">{agent ? 'Legan' : name ?? 'Someone who left'}</span>
         <Tooltip label={time(whenText(at))}><time dateTime={at} className="fac-message-time">{shortTime(at)}{editedAt && ', edited'}</time></Tooltip></span>
         {end}
-        {by === me && !agent && <ActionMenu label="Comment options" items={[{ id: 'edit', label: 'Edit', icon: 'pencil', onSelect: () => setEditing(true) }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: drop }]} />}
+        {by === me && !agent && <ActionMenu label="Comment options" items={[{ id: 'edit', label: 'Edit', icon: 'pencil', onSelect: edit }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: drop }]} />}
       </div>
-      {editing
+      {editing && !onUnfold
         ? <EditMessage thread={thread} message={message} onClose={() => setEditing(false)} />
         : <p className="fac-message-text">{text}</p>}
     </li>
