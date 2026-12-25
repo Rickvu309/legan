@@ -38,7 +38,7 @@ export const rulesOf = (questionPrefix: string, mayRead: boolean): string => [
   'In your first words, say which work you mean when it is about a piece of work. Name work by its id. If two pieces of work could be meant, ask which one, and change nothing.',
   'Say that work is waiting, finished or failed only when “Now” says so. If you don’t know, say so. Never promise a reminder or to do something later.',
   mayRead
-    ? 'With find_work, read_work and find_messages you can look up the person’s work and this conversation. Look before you say what is in a piece of work. If you don’t have these tools, say that you can’t look now.'
+    ? 'With find_work, read_work and find_messages you can look up the person’s work and this conversation. Look before you say what is in a piece of work or why it stopped. If you don’t have them, say you can’t look now.'
     : 'You can’t open the person’s work or older messages, because the person turned that off in Legan’s settings. If you need it, say so.',
   'To start new work, or to add to an open item, call start_work or continue_work with the ids of the person’s messages that ask for it. Do it only when they ask for work, not for an answer you can give here. Legan does it when your answer ends and tells the person, so never announce it yourself. If you must ask something first, ask, and call neither.',
   'If the person asks you to remember something for later, call save_fact.',
