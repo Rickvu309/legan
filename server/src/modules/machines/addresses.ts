@@ -13,7 +13,8 @@ const ANSWER_WITHIN_MS = 45_000
 const RESULTS = ['answers', 'name', 'connection', 'certificate', 'silent', 'missing'] as const
 export type CheckResult = (typeof RESULTS)[number]
 
-const answerBody = z.object({ check: z.string().min(1).max(64), result: z.enum(RESULTS) })
+const checkId = z.string().regex(/^chk_[0-9a-f-]{36}$/)
+const answerBody = z.object({ check: checkId, result: z.enum(RESULTS) })
 
 type Row = {
   id: string
@@ -78,7 +79,7 @@ function shown(row: Row, now: Date): AddressState[] {
 export function createAddressing({ platform, requireAccount, requireMachine }: PartContext, inUse: (accountId: AccountId) => boolean): Addressing {
   const { db, clock } = platform
 
-  const rowsOf = async (accountId: AccountId, machineId: string) => (!inUse(accountId) ? [] : (await db.query<Row>(
+  const rowsOf = async (accountId: AccountId, machineId: MachineId) => (!inUse(accountId) ? [] : (await db.query<Row>(
     `select s.id, s.host, s.kind, s.local_id, s.rev, c.name, c.last_seen_at, n.facts, k.rev as check_rev, k.asked_at, k.result, k.checked_at
      from machines_sources s join machines_computers c on c.id = s.machine_id and c.revoked_at is null
        left join machines_networks n on n.machine_id = c.id left join machines_address_checks k on k.source_id = s.id
@@ -92,14 +93,16 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
       const { rows } = await db.query<{ id: string; local_id: string }>(
         `select k.id, s.local_id from machines_address_checks k join machines_sources s on s.id = k.source_id and s.rev = k.rev
          where s.machine_id = $1 and s.gone_at is null and k.result is null and k.asked_at > $2 and k.id <> all($3) order by k.id`,
-        [machineId, new Date(clock.now().getTime() - SEND_WITHIN_MS), checking],
+        [machineId, new Date(clock.now().getTime() - SEND_WITHIN_MS), checking.filter(id => checkId.safeParse(id).success)],
       )
       return rows.map(({ id, local_id }) => ({ type: 'check', check: id, source: local_id }))
     },
     part: {
       routes(app) {
         app.get('/machines/:id/addresses', async c => {
-          const rows = await rowsOf(await requireAccount(c), c.req.param('id'))
+          const accountId = await requireAccount(c)
+          const machineId = parseId('mach', c.req.param('id'))
+          const rows = machineId ? await rowsOf(accountId, machineId) : []
           const now = clock.now()
           return c.json({ addresses: rows.flatMap(row => shown(row, now)) } satisfies AddressStates, 200, { 'cache-control': 'no-store' })
         })
