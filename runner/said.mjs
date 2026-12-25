@@ -1,7 +1,10 @@
 import { redact } from './redact.mjs'
 
-const OPENING = /^[ \t]*```legan[ \t]*\r?$/gm
-const CLOSING = /^[ \t]*```[ \t]*\r?$/m
+const OPENING = /^[ \t>*-]*`{3,}[ \t]*legan(?![\w-]).*$/gim
+const CLOSING = /^[ \t>*-]*`{3,}[ \t]*\r?$/m
+const HALF_CLOSING = /^\s*`{0,2}\s*$/
+const JSON_PARTS = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|[{}[\]]/g
+const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY/
 const CLAIMS = new Set(['done', 'not_done', 'not_sure'])
 const LISTS = ['differs', 'notRun', 'missing', 'alsoFound']
 const AFTER_A_FILE = /::|:\s|:\d|#|\s[>›—–-]\s|\s\(/
@@ -12,24 +15,44 @@ const MAX_CRITERIA = 100
 const MAX_PLACES = 20
 const MAX_DECISIONS = 6
 const MAX_LINES = 20
-const MAX_BYTES = 32 * 1024
+const MAX_BYTES = 64 * 1024
+
+function endOfJson(text) {
+  let open = 0
+  for (const { 0: part, index } of text.matchAll(JSON_PARTS)) {
+    if (part[0] === '"') continue
+    open += '{['.includes(part) ? 1 : -1
+    if (open <= 0) return index + 1
+  }
+  return text.length
+}
 
 export function splitReport(text = '') {
   let report = text
   let list = null
-  for (;;) {
-    const at = [...report.matchAll(OPENING)].at(-1)
-    if (!at) break
+  for (const at of [...text.matchAll(OPENING)].toReversed()) {
     const inside = report.slice(at.index + at[0].length)
     const end = CLOSING.exec(inside)
     if (end && inside.slice(end.index + end[0].length).trim()) break
-    list ??= end ? inside.slice(0, end.index) : inside
+    const cut = end ? end.index : endOfJson(inside)
+    const after = end ? '' : inside.slice(cut)
+    list ??= inside.slice(0, cut)
     report = report.slice(0, at.index).trimEnd()
+    if (HALF_CLOSING.test(after)) continue
+    report = [report, after.trim()].filter(Boolean).join('\n\n')
+    break
   }
   return { report, list }
 }
 
 const itemsOf = value => Array.isArray(value) ? value : []
+
+const holdsKey = value => typeof value === 'string' ? KEY_BLOCK.test(value) : !!value && typeof value === 'object' && Object.values(value).some(holdsKey)
+
+function fitting(said) {
+  if (Buffer.byteLength(JSON.stringify(said)) > MAX_BYTES) throw new Error('it is too long')
+  return said
+}
 
 function reader(secrets) {
   const plain = value => typeof value === 'string' ? redact(value, secrets).replace(UNSEEN, ' ').trim().toWellFormed() : ''
@@ -48,6 +71,7 @@ export function readSaid(list, secrets = []) {
   const { words, place } = reader(secrets)
   const given = JSON.parse(list)
   if (!given || typeof given !== 'object' || Array.isArray(given)) throw new Error('it is not one object')
+  if (holdsKey(given)) throw new Error('it holds a private key')
   const criteria = new Map()
   for (const { n, claim, places } of itemsOf(given.criteria).filter(Boolean)) {
     const number = Number(n)
@@ -60,8 +84,7 @@ export function readSaid(list, secrets = []) {
   const lists = Object.fromEntries(LISTS.map(key => [key, itemsOf(given[key]).map(words).filter(Boolean).slice(0, MAX_LINES)]))
   const said = { criteria: [...criteria.values()], decisions, ...lists }
   if (![said.criteria, decisions, ...Object.values(lists)].some(items => items.length)) throw new Error('it says nothing Legan can use')
-  if (Buffer.byteLength(JSON.stringify(said)) > MAX_BYTES) throw new Error('it is too long')
-  return said
+  return fitting(said)
 }
 
 const inside = path => !/^(?:[\\/]|[a-z]:)/i.test(path) && !path.split('/').includes('..')
@@ -80,9 +103,9 @@ export async function withPlaces({ criteria, decisions, ...lists }, changed, fil
     const path = namesIn(place).find(name => files.has(name))
     return { path: path ?? place, found: path !== undefined, ...(path !== undefined && path !== place && { words: place }) }
   }
-  return {
+  return fitting({
     criteria: criteria.map(one => ({ ...one, places: one.places.map(placed) })),
     decisions: decisions.map(one => ({ ...one, path: one.path && placed(one.path) })),
     ...lists,
-  }
+  })
 }

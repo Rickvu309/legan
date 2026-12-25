@@ -318,7 +318,7 @@
     "says": {
       "path": "which files it names",
       "words": "which files it names",
-      "found": "whether that file is in the build"
+      "found": "whether that file is in the repository after the build or among the changed files"
     }
   },
   "../runs/work.ts checked": {

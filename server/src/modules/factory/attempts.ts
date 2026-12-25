@@ -40,8 +40,8 @@ export function createAttemptReader(db: Queryable, records: WorkspaceHandle): At
 
 type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'said' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt'>
 
-function saidOf({ said, state }: RunView, asked: readonly Criterion[]): WorkSaid | null {
-  if (!said || state !== 'done') return null
+function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null {
+  if (!said) return null
   const criteria = said.criteria.flatMap(({ n, ...rest }) => {
     const criterion = asked[n - 1]
     return criterion ? [{ id: criterion.id, ...rest }] : []

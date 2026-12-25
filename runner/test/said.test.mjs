@@ -22,7 +22,25 @@ test('only a block at the very end is taken out of the report, and of two the la
   assert.deepEqual(splitReport(`${quoted}\n${fenced('{"a":2}')}`), { report: quoted, list: '\n{"a":2}\n' })
   assert.deepEqual(splitReport(`Fixed sum.\n${FENCE}legan\n{"criteria":[`), { report: 'Fixed sum.', list: '\n{"criteria":[' })
   assert.deepEqual(splitReport(`Run ${FENCE}legan here`), { report: `Run ${FENCE}legan here`, list: null })
+  for (const open of [`${FENCE}Legan`, `${FENCE}\`legan`, `${FENCE}legan json`, `> ${FENCE}legan`, `- ${FENCE} legan`]) assert.deepEqual(splitReport(`Fixed sum.\n${open}\n{"a":1}\n${FENCE}`), { report: 'Fixed sum.', list: '\n{"a":1}\n' }, open)
+  for (const other of [`${FENCE}legan-config\nx\n${FENCE}`, `${FENCE}json\n{}\n${FENCE}`]) assert.deepEqual(splitReport(other), { report: other, list: null })
   assert.deepEqual([splitReport(''), splitReport(undefined)], [{ report: '', list: null }, { report: '', list: null }])
+})
+
+test('text after a block that is never closed stays in the report, and a closing fence that is still arriving does not', () => {
+  const open = `Fixed sum.\n${FENCE}legan\n{"differs":["a } and \\" here"]}`
+  for (const rest of ['', '\n', '\n`', '\n``', `\n${FENCE}`]) assert.equal(splitReport(open + rest).report, 'Fixed sum.', rest)
+  const { report, list } = splitReport(`${open}\n\nImportant: the migration was not run.`)
+  assert.equal(report, 'Fixed sum.\n\nImportant: the migration was not run.')
+  assert.deepEqual(readSaid(list).differs, ['a } and " here'])
+})
+
+test('a report full of fences is read at once', () => {
+  for (const text of [`${FENCE}legan\n`.repeat(8000), `${FENCE}legan\n{"\n`.repeat(8000), `${FENCE}legan\n"${'\\"'.repeat(40_000)}`]) {
+    const start = performance.now()
+    splitReport(text)
+    assert.ok(performance.now() - start < 1000, `${Math.round(performance.now() - start)} ms`)
+  }
 })
 
 test('a line Legan can’t use is dropped alone, and the first line for a criterion counts', () => {
@@ -34,7 +52,7 @@ test('a line Legan can’t use is dropped alone, and the first line for a criter
   assert.deepEqual(said.criteria, [{ n: 1, claim: 'done', places: [] }, { n: 3, claim: 'not_done', places: ['a.js'] }])
   assert.deepEqual(said.decisions.map(({ chose }) => chose), ['Choice 0', 'Choice 1', 'Choice 2', 'Choice 3', 'Choice 4', 'Choice 5'])
   assert.deepEqual([said.differs, said.notRun], [[], ['The browser tests on Safari']])
-  for (const bad of ['{"criteria":[', '[]', 'null', '{}', '"done"', JSON.stringify({ alsoFound: Array.from({ length: 20 }, () => 'ế'.repeat(600)) })]) assert.throws(() => readSaid(bad), bad)
+  for (const bad of ['{"criteria":[', '[]', 'null', '{}', '"done"', JSON.stringify({ alsoFound: Array.from({ length: 20 }, () => 'ế'.repeat(600)), notRun: Array.from({ length: 20 }, () => 'ế'.repeat(600)) })]) assert.throws(() => readSaid(bad), bad)
 })
 
 test('a text is cleaned of keys before it is shortened, so no half of a key is left', () => {
@@ -42,6 +60,14 @@ test('a text is cleaned of keys before it is shortened, so no half of a key is l
   const { alsoFound: [cut], notRun: [own] } = readSaid(JSON.stringify({ alsoFound: [`${'x '.repeat(290)}${key} and more words to cut away here`], notRun: ['The token is rt_secret.'] }), ['rt_secret'])
   assert.ok(!cut.includes('sk-') && cut.length <= 600, cut)
   assert.equal(own, 'The token is [redacted].')
+  const { alsoFound: [short] } = readSaid(JSON.stringify({ alsoFound: [`${'x '.repeat(295)}rt_secret_of_the_owner`] }), ['rt_secret_of_the_owner'])
+  assert.ok(!short.includes('rt_'), short)
+})
+
+test('a list that holds a private key is left out whole', () => {
+  const lines = [`-----BEGIN ${'PRIVATE'} KEY-----`, 'MIIEmadeUpLine', `-----END ${'PRIVATE'} KEY-----`]
+  assert.throws(() => readSaid(JSON.stringify({ ...LIST, alsoFound: lines })), /private key/)
+  assert.throws(() => readSaid(JSON.stringify({ ...LIST, decisions: [{ chose: 'x', why: lines[0] }] }).replaceAll('-----', '\\u002d----')), /private key/)
 })
 
 test('a place is looked up by its file, keeps the agent’s words, and never leaves the repository', async () => {
@@ -57,6 +83,22 @@ test('a place is looked up by its file, keeps the agent’s words, and never lea
   ])
   assert.equal(said.decisions[0].path, null)
   assert.ok(!asked.some(name => /passwd|secret|C:/.test(name)))
+})
+
+test('names Git would read as a pattern, and folders, are looked up as they stand and spoil nothing', UNIX, async t => {
+  const b = await builder(t, { files: { 'src/sum.js': 'export const sum = (a, b) => a - b\n', 'README.md': 'Sums.\n' } })
+  const places = [':(glob)src/**', ':!docs', ':/README.md', 'src', 'README.md']
+  const { said } = await b.last(b.order(ends(`Fixed sum.\n${fenced({ ...LIST, criteria: [{ n: 1, claim: 'done', places }] })}`)))
+  assert.deepEqual(said?.criteria[0].places, places.map(path => ({ path, found: path === 'README.md' })))
+})
+
+test('a list that grows too long with what the runner adds is left out, and the build is done', UNIX, async t => {
+  const b = await builder(t)
+  const criteria = Array.from({ length: 22 }, (_, i) => ({ n: i + 1, claim: 'done', places: Array.from({ length: 20 }, (__, j) => `src/sum.js: what test ${i}-${j} says about ${'x'.repeat(90)}`) }))
+  assert.ok(readSaid(JSON.stringify({ criteria })))
+  const done = await b.last(b.order(ends(`Fixed sum.\n${fenced({ criteria })}`)))
+  assert.deepEqual([done.type, done.text, done.said], ['done', 'Fixed sum.', undefined])
+  await assert.rejects(withPlaces({ ...EMPTY, criteria }, [{ path: 'src/sum.js' }], async () => []), /too long/)
 })
 
 test('a build sends the agent’s list beside the evidence, with each file looked up in the commit', UNIX, async t => {
@@ -76,6 +118,8 @@ test('a block that can’t be read gives no list and no JSON in the report, and 
   const done = await b.last(b.order(ends(`Fixed sum.\n${fenced('{"criteria": [oops')}`)))
   assert.deepEqual([done.type, done.text, done.said, done.evidence.checks[0].status], ['done', 'Fixed sum.', undefined, 'passed'])
   assert.deepEqual((await b.last(b.order(FIX, { attempt: 2 }))).said, undefined)
+  const broken = await b.last(b.order(ends(`Fixed sum.\n${fenced('{"alsoFound": ["a line\nLEGAN_QUESTION: is a word in a file"]}')}`), { attempt: 3 }))
+  assert.deepEqual([broken.type, broken.text, broken.said], ['done', 'Fixed sum.', undefined])
 })
 
 test('no part of the block reaches the live view, also when its fence arrives in two pieces', UNIX, async t => {

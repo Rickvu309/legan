@@ -442,7 +442,7 @@ export async function build(job, context) {
     const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log })
     const cost = spentOf(outcome)
     const { report, said } = saidIn(outcome.text, context)
-    const question = questionOf(said ? report : outcome.text)
+    const question = questionOf(report)
     if (question) return { type: 'question', text: question, ...cost }
 
     onDone()
@@ -678,14 +678,14 @@ async function factsOf(files, checks, { base, head }, place, packages, context) 
 async function placed(said, files, { mine }, { head }, { signal, log }) {
   const filesAmong = async names => {
     const found = []
-    for (let at = 0; at < names.length; at += MAX_PATHS) found.push(...(await mine(['ls-tree', '--full-tree', '-z', head, '--', ...names.slice(at, at + MAX_PATHS)])).split('\0'))
+    for (let at = 0; at < names.length; at += MAX_PATHS) found.push(...(await mine(['--literal-pathspecs', 'ls-tree', '--full-tree', '-z', head, '--', ...names.slice(at, at + MAX_PATHS)])).split('\0'))
     return found.map(entry => entry.split(/\t([\s\S]*)/, 2)).filter(([facts]) => facts.includes(' blob ')).map(([, path]) => path)
   }
   try {
     return { said: await withPlaces(said, files, filesAmong) }
   } catch (error) {
     signal.throwIfAborted()
-    log(`couldn't look up the files in the agent's list: ${error.message}`)
+    log(`couldn't use the agent's list: ${error.message}`)
     return {}
   }
 }
