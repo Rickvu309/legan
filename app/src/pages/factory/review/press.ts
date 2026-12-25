@@ -7,7 +7,7 @@ export type Press = {
   busy: boolean
   problem: string | null
   clear: () => void
-  press: <T>(send: (requestId: string) => Promise<T>, done?: (result: T) => void) => Promise<void>
+  press: <T>(send: (requestId: string) => Promise<T>, done?: (result: T) => void, failed?: (code: string | null) => void) => Promise<void>
 }
 
 export function usePress(): Press {
@@ -27,7 +27,7 @@ export function usePress(): Press {
       request.current = null
       setProblem(null)
     },
-    async press(send, done) {
+    async press(send, done, failed) {
       if (working.current) return
       working.current = true
       setBusy(true)
@@ -40,6 +40,7 @@ export function usePress(): Press {
       } catch (error) {
         const network = error instanceof ApiError && error.network
         if (!network) request.current = null
+        if (here.current) failed?.(error instanceof ApiError ? error.code : null)
         if (here.current) setProblem(network ? UNREACHABLE : error instanceof ApiError ? error.message : 'That didn’t work. Try again.')
       } finally {
         working.current = false

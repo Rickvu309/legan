@@ -38,7 +38,7 @@ const cameAs = (m: Message): NonNullable<Notice['came']> => [
 const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex')
 
 const fingerprintOf = (m: Message, addressed: string | null): string =>
-  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
+  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', (m.asSent ?? m.text).trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
 
 export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, records: Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead'>, work: Pick<RunsHandle, 'latestForIssue'>) {
   return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {

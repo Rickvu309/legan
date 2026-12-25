@@ -1321,7 +1321,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   return {
     start,
     keep(make: (queue: Queue) => Keeper): Keeper {
-      const made = keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })
+      const made = keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, pendingView, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })
       for (const [entry, outcome] of turnedAway) {
         entry.parked = false
         if (pending.includes(entry)) made.turnedAway(entry, outcome)

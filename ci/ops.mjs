@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { changesLive, takeLock } from './ops/release/lock.mjs'
+import { withinBudget } from './ops/release/budget.mjs'
 
 const folder = join(import.meta.dirname, 'ops')
 const io = { out: line => process.stdout.write(line + '\n'), err: line => process.stderr.write(line + '\n'), env: process.env, cwd: process.cwd() }
@@ -21,5 +22,5 @@ if (!command || command === '--help' || command === '-h') {
   await list(io.err)
   process.exitCode = 2
 } else {
-  process.exitCode = changesLive(command, argv) && !takeLock(command, argv, io) ? 1 : await (await load(command)).run(argv, io)
+  process.exitCode = changesLive(command, argv) && !takeLock(command, argv, io) ? 1 : await withinBudget((await load(command)).run)(argv, io)
 }

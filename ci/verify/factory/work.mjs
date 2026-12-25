@@ -21,6 +21,14 @@ export const fakeSecrets = () => [
 
 const read = path => readFileSync(path, 'utf8')
 
+export const LIST = {
+  criteria: [{ n: 1, claim: 'done', places: [CODE, `${TEST}: lists what to reorder`, 'src/reorder.mjs'] }, { n: 99, claim: 'done', places: [] }],
+  decisions: [{ chose: 'An item at its threshold is listed', instead: 'Only items below it', why: 'The check asks for it.', path: CODE }],
+  differs: [], notRun: [], missing: [], alsoFound: ['README.md doesn’t name the functions.'],
+}
+
+const listed = (report, prompt) => prompt.includes('```legan') ? `${report}\n\n\`\`\`legan\n${JSON.stringify(LIST)}\n\`\`\`` : report
+
 function build(agent, sign) {
   agent.see(CODE)
   agent.edit(CODE, read(CODE).replace(EARLIER, '\n') + lowStock(sign))
@@ -32,9 +40,9 @@ test('lists what to reorder', () => {
 `)
 }
 
-const good = agent => {
+const good = (agent, prompt) => {
   build(agent, '<=')
-  agent.finish('Added lowStock(items) to src/stock.mjs, with a test. It lists every item at or below its threshold.')
+  agent.finish(listed('Added lowStock(items) to src/stock.mjs, with a test. It lists every item at or below its threshold.', prompt))
 }
 
 const bad = agent => {
@@ -45,7 +53,7 @@ const bad = agent => {
 export const WORK = {
   good: { what: 'the right change: both checks pass', act: good },
   bad: { what: 'a wrong change that claims success: the tests pass and the low-stock check fails', act: bad },
-  fix: { what: `the right change only when the feedback section of the prompt says "${FEEDBACK}", the wrong one again when it does not`, act: (agent, prompt) => (ASKED.test(prompt) ? good : bad)(agent) },
+  fix: { what: `the right change only when the feedback section of the prompt says "${FEEDBACK}", the wrong one again when it does not`, act: (agent, prompt) => (ASKED.test(prompt) ? good : bad)(agent, prompt) },
   break: {
     what: 'the low-stock check passes and an existing test breaks',
     act: agent => {
@@ -85,13 +93,13 @@ export const WORK = {
   },
   slow: {
     what: `the right change after ${Number(process.env.STAND_IN_SLOW_MS || 15_000) / 1000} s of visible steps, for a reload, a stop or a lost server in the middle`,
-    act: agent => {
+    act: (agent, prompt) => {
       let left = Math.ceil(Number(process.env.STAND_IN_SLOW_MS || 15_000) / 1000)
       const timer = setInterval(() => {
         agent.say(`Reading the stock module, ${left} to go.`)
         if (--left > 0) return
         clearInterval(timer)
-        good(agent)
+        good(agent, prompt)
       }, 1000)
     },
   },
@@ -106,18 +114,18 @@ export const WORK = {
   },
   leak: {
     what: 'the right change, with made-up secrets in its messages, in a command it runs and in a file it writes',
-    act: agent => {
+    act: (agent, prompt) => {
       const [first, second, third] = fakeSecrets()
       agent.say(`I found ${first} in the environment.`)
       agent.run(`curl -H "Authorization: Bearer ${second}" http://127.0.0.1:9`, `refused for ${third}`)
       agent.edit('docs/setup.md', `Set ANTHROPIC_TOKEN=${first} and GH_TOKEN=${third}.\n`)
       agent.edit(TEST, `${read(TEST)}\nconsole.log(${JSON.stringify(second)})\n`)
-      good(agent)
+      good(agent, prompt)
     },
   },
   wide: {
     what: 'the right change among 128 files: a rename, a delete, a binary, long and non-Latin names, and one file over 5 MB',
-    act: agent => {
+    act: (agent, prompt) => {
       for (let n = 1; n <= 120; n++) agent.edit(`data/history/${String(n).padStart(3, '0')}.csv`, `name,quantity\nOat milk,${n}\n`)
       agent.edit('dữ liệu/kiểm kê cuối ngày – "ca sáng".csv', 'tên,số lượng\nSữa đặc,4\n')
       agent.edit(`${'a-folder-with-a-long-name/'.repeat(6)}${'unbroken'.repeat(24)}.txt`, 'x\n')
@@ -125,7 +133,7 @@ export const WORK = {
       agent.edit('data/log.txt', 'one line of the stock log that repeats\n'.repeat(140_000))
       renameSync('README.md', 'GUIDE.md')
       rmSync('package.json')
-      good(agent)
+      good(agent, prompt)
     },
   },
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
-import type { TestCase, TestResult, TestRun, WorkOrder } from '../../../../shared/index.ts'
+import type { Block, CriterionLink, ProofKind, TestCase, TestResult, TestRun, TestStep, WorkOrder } from '../../../../shared/index.ts'
+import { PROOFS } from './caseLinks.ts'
 import { body, labels, links, longText, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { blueprintsFor, comesToNothing, fixOf, unmergedFor } from './fix.ts'
@@ -10,14 +11,29 @@ import { createWorkOrderIn } from './workOrders.ts'
 const start = { requestId, project: recordId, title, body: body.optional() }
 const steps = z.array(z.object({ id: recordId, action: longText, expected: longText })).max(200)
 
-const testCase = z.object({ ...start, preconditions: longText.optional(), steps: steps.optional(), requirement: recordId.nullish(), criterion: recordId.nullish(), labels: labels.optional() })
+const testCase = z.object({ ...start, preconditions: longText.optional(), steps: steps.optional(), requirement: recordId.nullish(), criterion: recordId.nullish(), also: z.object({ requirement: recordId, criterion: recordId }).nullish(), proof: z.enum(PROOFS).optional(), labels: labels.optional() })
 const testRun = z.object({ ...start, cases: links, attempt: recordId.nullish() })
 const fix = z.object({ requestId, repository: z.string().trim().min(1).max(300).nullish(), workOrder: recordId.nullish() })
 const recorded = z.object({
   project: recordId, run: recordId, case: recordId, status: z.string(), step: z.string().nullish(), note: longText,
   files: z.array(z.object({ name: z.string().max(1000) })).max(50),
-  tested: z.object({ title: z.string().max(1000), preconditions: longText, steps }), workOrder: recordId.nullish(),
+  tested: z.object({ title: z.string().max(1000), preconditions: longText, steps, also: z.string().nullish() }), workOrder: recordId.nullish(),
 })
+
+type NewTestCase = {
+  project: string; title: string; body?: Block[] | undefined; preconditions?: string | undefined; steps?: TestStep[] | undefined
+  requirement?: string | null | undefined; criterion?: string | null | undefined; also?: CriterionLink | null | undefined; proof?: ProofKind | undefined; labels?: string[] | undefined
+}
+
+export async function createTestCaseIn({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, input: NewTestCase): Promise<TestCase> {
+  const criterion = input.requirement ? input.criterion ?? null : null
+  const also = criterion ? input.also ?? null : null
+  await within(store)(tx, accountId, 'requirements', input.project, [input.requirement, also?.requirement], 'The requirement')
+  return (await store.create(tx, accountId, 'testCase', {
+    project: input.project, title: input.title, body: input.body ?? [], preconditions: input.preconditions ?? '', steps: input.steps ?? [],
+    requirement: input.requirement ?? null, criterion, ...(also && { also }), ...(input.proof && { proof: input.proof }), labels: input.labels ?? [],
+  })).data as TestCase
+}
 
 export function createTests(factory: Factory): Lane {
   const { records, requireAccount, store } = factory
@@ -35,13 +51,7 @@ export function createTests(factory: Factory): Lane {
       app.post('/factory/test-cases', async c => {
         const accountId = await requireAccount(c)
         const input = testCase.parse(await c.req.json())
-        const made = await store.once(accountId, `test-case:${input.requestId}`, async tx => {
-          await inProject(tx, accountId, 'requirements', input.project, [input.requirement], 'The requirement')
-          return (await store.create(tx, accountId, 'testCase', {
-            project: input.project, title: input.title, body: input.body ?? [], preconditions: input.preconditions ?? '', steps: input.steps ?? [],
-            requirement: input.requirement ?? null, criterion: input.requirement ? input.criterion ?? null : null, labels: input.labels ?? [],
-          })).data
-        })
+        const made = await store.once(accountId, `test-case:${input.requestId}`, tx => createTestCaseIn(factory, tx, accountId, input))
         return c.json({ testCase: made })
       })
 

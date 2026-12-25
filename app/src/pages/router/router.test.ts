@@ -68,6 +68,12 @@ test('a person with only an address is ready for work, by the name they gave it'
   assert.equal(saysWith({ aiSources: [GATEWAY, { ...GATEWAY, id: 'asrc_b', machine: 'studio', source: 'asrc_b/1' }] })[1], '2 of 2 computers are online. My gateway is ready.')
 })
 
+test('the ready line names three places and counts the rest', () => {
+  const many = (n: number) => saysWith({ aiSources: Array.from({ length: n }, (_, i) => ({ ...GATEWAY, id: `asrc_${i}`, name: `Key ${i + 1}`, source: `asrc_${i}/1` as const })) })[1]
+  assert.equal(many(4), '2 of 2 computers are online. Key 1, Key 2, Key 3, and Key 4 are ready.')
+  assert.equal(many(5), '2 of 2 computers are online. Key 1, Key 2, Key 3, and 2 more are ready.')
+})
+
 test('a hub beside a program is named after it, and beside a signed-out program alone', () => {
   const claudeOn: Computer = { ...LAPTOP, agents: [LAPTOP.agents[0]!, { ...LAPTOP.agents[1]!, problem: 'signed_out' }] }
   assert.equal(saysWith({ hubs: [HUB] }, [claudeOn, out(HOME)], [CLAUDE])[1], '2 of 2 computers are online. Claude Code and the hub on Studio are ready.')

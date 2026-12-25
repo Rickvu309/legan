@@ -5,7 +5,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
 import type { SourceAnswer, SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -17,6 +17,7 @@ import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
+  alreadyStarted,
   ACCOUNT_ENDED_TOPIC,
   createStore,
   RUNS_COLLECTION,
@@ -48,6 +49,7 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
+import { tokenWeek } from './tokens.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
@@ -99,6 +101,7 @@ export type RunsHandle = {
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
   latest(accountId: AccountId): Promise<SessionLatest[]>
+  newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
 }
@@ -191,6 +194,7 @@ const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thr
 
 const startBody = z.object({
   requestId,
+  insteadOf: z.array(requestId).max(100).optional(),
   sessionId: recordId,
   ...about,
   title: z.string().max(200).nullish(),
@@ -306,6 +310,7 @@ export const runs: Module<RunsHandle> = {
       return store.queue(accountId, {
         sessionId: input.sessionId,
         requestId: input.requestId ?? null,
+        insteadOf: input.insteadOf ?? [],
         issueId: input.issueId ?? null,
         documentId: input.documentId ?? null,
         projectId: input.projectId ?? null,
@@ -369,9 +374,12 @@ export const runs: Module<RunsHandle> = {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
+      if (input.pick && !platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
       if (!input.unlessMoved && (run.state === 'queued' || run.state === 'running' || run.state === 'stopping')) {
+        if (input.pick) return store.move(accountId, runId, input.pick)
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
       }
+      if (input.pick && (run.state === 'done' || run.state === 'waiting_input')) throw alreadyStarted()
       const sameAgent = !input.agent || input.agent === run.agent
       return store.queue(accountId, {
         sessionId: run.sessionId,
@@ -385,6 +393,7 @@ export const runs: Module<RunsHandle> = {
         ask: false,
         kind: kindOf(run),
         pick: input.pick ?? null,
+        byHand: !!input.pick,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
         whenHeld: null,
@@ -488,6 +497,7 @@ export const runs: Module<RunsHandle> = {
       linkDocument,
       latestForIssue,
       latest: accountId => latestRuns(platform.db, accountId),
+      newestOn: store.newestOn,
       keepResults() {
         rules.keeper = true
       },
@@ -531,11 +541,12 @@ export const runs: Module<RunsHandle> = {
       routes(app) {
         app.post('/runs', async c => {
           const accountId = await accounts.requireAccount(c)
-          const body = startBody.parse(await c.req.json())
+          const body = startBody.parse(whole(await c.req.json()))
           const { inputs, missing } = await attached(accountId, body.files)
           if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
           const run = await start(accountId, {
             requestId: body.requestId,
+            insteadOf: body.insteadOf ?? [],
             sessionId: body.sessionId,
             issueId: body.issueId ?? null,
             documentId: body.documentId ?? null,
@@ -555,10 +566,11 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/resolve', async c => {
           const accountId = await accounts.requireAccount(c)
-          const { files: listed, ...ask } = resolveBody.parse(await c.req.json())
+          const { files: listed, ...ask } = resolveBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
           return c.json(await store.resolve(accountId, { ...ask, inputs }))
         })
+        app.get('/runs/tokens', async c => c.json(await tokenWeek(platform.db, await accounts.requireAccount(c), c.req.query())))
         app.get('/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const run = await store.find(accountId, runParam(c))
@@ -584,12 +596,12 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/:id/answer', async c => {
           const accountId = await accounts.requireAccount(c)
-          const body = answerBody.parse(await c.req.json())
+          const body = answerBody.parse(whole(await c.req.json()))
           return c.json({ run: await answer(accountId, runParam(c), body) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)
-          const body = rerunBody.parse(await c.req.json())
+          const body = rerunBody.parse(whole(await c.req.json()))
           return c.json({ run: await rerun(accountId, runParam(c), body) })
         })
         app.get('/runner/runs/:id/inputs/:fileId', async c => {
@@ -615,7 +627,7 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runner/runs/:id/names', async c => {
           const machine = await computers.requireMachine(c)
-          const { leaseToken } = namesBody.parse(await c.req.json())
+          const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
         })
         app.post('/runner/runs/:id/events', async c => {
@@ -623,7 +635,7 @@ export const runs: Module<RunsHandle> = {
           const runId = runParam(c)
           const length = Number(c.req.header('content-length') ?? 0)
           if (length > MAX_EVENTS_BODY) throw new HttpError(413, 'events_too_large', 'Send fewer events at once.')
-          const body = eventsBody.parse(await c.req.json())
+          const body = eventsBody.parse(whole(await c.req.json()))
           for (const event of body.events) {
             if (Buffer.byteLength(JSON.stringify(event)) > MAX_EVENT_BYTES) throw new HttpError(413, 'event_too_large', 'One event is too large.')
           }

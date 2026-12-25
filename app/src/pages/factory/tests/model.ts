@@ -1,4 +1,5 @@
 import type { PullRequest, Requirement, TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
+import { alsoOf } from '../caseLinks.ts'
 import { comesToNothing } from '../fix.ts'
 import type { Change } from '../kit/change.ts'
 
@@ -114,14 +115,24 @@ export function nextToTest(run: TestRun, results: Results, orders: Orders, after
   return untested ?? ahead.find(id => readyAgain(resultIn(results, run.id, id), orders)) ?? null
 }
 
-export type Coverage = { state: 'none' | TestStatus; cases: { testCase: TestCase; last: TestResult | null }[] }
+export type Coverage = { state: 'none' | TestStatus; cases: { testCase: TestCase; last: TestResult | null; status: TestStatus }[] }
 
 const WORST: readonly TestStatus[] = ['failed', 'blocked', 'untested', 'skipped']
 
-export function coverageOf(criterion: string, requirement: Pick<Requirement, 'id'>, cases: readonly TestCase[], results: Results): Coverage {
-  const checking = cases.filter(one => one.requirement === requirement.id && one.criterion === criterion).map(testCase => ({ testCase, last: lastOf(results, testCase.id) }))
+const countsFor = (last: TestResult | null, second: boolean, text: string | undefined): TestStatus =>
+  second && last?.status === 'passed' && (text === undefined || last.tested.also !== text) ? 'untested' : last?.status ?? 'untested'
+
+export function coverageOf(criterion: string, requirement: Pick<Requirement, 'id' | 'criteria'>, cases: readonly TestCase[], results: Results): Coverage {
+  const text = requirement.criteria.find(one => one.id === criterion)?.text
+  const checking = cases.flatMap(testCase => {
+    const also = alsoOf(testCase)
+    const first = testCase.requirement === requirement.id && testCase.criterion === criterion
+    if (!first && !(also?.requirement === requirement.id && also.criterion === criterion)) return []
+    const last = lastOf(results, testCase.id)
+    return [{ testCase, last, status: countsFor(last, !first, text) }]
+  })
   if (!checking.length) return { state: 'none', cases: [] }
-  const found = checking.map(one => one.last?.status ?? 'untested')
+  const found = checking.map(one => one.status)
   return { state: WORST.find(status => found.includes(status)) ?? 'passed', cases: checking }
 }
 

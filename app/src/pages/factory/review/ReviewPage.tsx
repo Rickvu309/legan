@@ -141,7 +141,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
             <Intro review={review} />
             <FollowUps order={order} attempts={attempts} only={attempt.id} />
             <Criteria review={review} />
-            <ShowFile value={showFile}><Checks attempt={attempt} section={checks} /></ShowFile>
+            <ShowFile value={showFile}><Checks attempt={attempt} section={checks} open={review.judging && !review.decided} /></ShowFile>
             <BuiltFrom attempt={attempt} />
             <History title="Earlier reviews" order={order} attempts={attempts} reviews={reviews} shown={review.decided?.id ?? null} />
           </div>
