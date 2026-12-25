@@ -1,0 +1,33 @@
+name: scratch leg-411
+on:
+  push:
+    branches: ['remote/minhquanvu3902/leg-411-mac-check']
+permissions:
+  contents: read
+jobs:
+  hub:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/tools" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3
+      - run: |
+          node --input-type=module -e "import { sandboxState } from './runner/sandbox.mjs'; console.log(((await sandboxState())?.fix ?? []).join('\n'))" > "$RUNNER_TEMP/fix.sh"
+          if [ -s "$RUNNER_TEMP/fix.sh" ] && grep -q . "$RUNNER_TEMP/fix.sh"; then sudo apt-get update -q; bash -e "$RUNNER_TEMP/fix.sh"; fi
+      - run: |
+          export LEGAN_REAL_CLAUDE="$RUNNER_TEMP/tools/node_modules/.bin/claude" LEGAN_REAL_CODEX="$RUNNER_TEMP/tools/node_modules/.bin/codex"
+          look() { grep -E '^ *(not ok|ok|# (pass|fail|skipped)|error:|# Tested)|CONNECT|asked|host' "$1" | cut -c1-300 | sed "s/^/$2 | /" || true; }
+          code() { echo "$2 | exit $1"; }
+          a=0; node --test --test-reporter=tap runner/test/hub-sandbox.test.mjs > with.txt || a=$?; look with.txt with; code $a with
+          b=0; node --test --test-reporter=tap runner/test/codex-source.test.mjs > codex.txt || b=$?; look codex.txt codex; code $b codex
+          sed -i.bak "s/(agent === 'claude' \&\& !session \&\& { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })/{}/" runner/source.mjs
+          test "$(grep -c CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC runner/source.mjs)" = 0
+          c=0; node --test --test-reporter=tap runner/test/hub-sandbox.test.mjs > without.txt || c=$?; look without.txt without; sed -n '1,60p' without.txt; code $c without
+          test "$a" = 0 && test "$b" = 0 && test "$c" != 0
