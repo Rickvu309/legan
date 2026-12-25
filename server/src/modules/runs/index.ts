@@ -99,6 +99,7 @@ export type RunsHandle = {
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
   latest(accountId: AccountId): Promise<SessionLatest[]>
+  newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
 }
@@ -488,6 +489,7 @@ export const runs: Module<RunsHandle> = {
       linkDocument,
       latestForIssue,
       latest: accountId => latestRuns(platform.db, accountId),
+      newestOn: store.newestOn,
       keepResults() {
         rules.keeper = true
       },
