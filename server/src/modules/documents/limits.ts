@@ -13,6 +13,7 @@ export const LIMITS = {
   markdownBracketDepth: 32,
   markdownBracketsPerParagraph: 500,
   markdownDelimitersPerParagraph: 500,
+  markdownOpenHtmlPerParagraph: 100,
 } as const
 
 export const CONVERT_LIMITS = { ms: 20_000, heapMb: 512, concurrent: 2 } as const

@@ -42,6 +42,7 @@ export type Standard<A> = {
   from: string
   name: string | null
   text: string
+  asSent?: string
   subject: string | null
   origin: Origin
   at: Date

@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
-import { Button, EmptyState, Icon, SkeletonRow, WorkSessionMark, toast } from '../../../design-system/index.ts'
+import { Button, EmptyState, Icon, SkeletonRow, Tooltip, WorkSessionMark, toast, useCut } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { ago } from '../../../lib/triage.ts'
@@ -18,13 +18,17 @@ function Mark({ reason }: { reason: TodayReason }) {
 
 function Row({ row }: { row: TodayRow }) {
   const project = useStore(s => s.projects.find(one => one.id === row.project)?.name)
+  const title = row.title.trim() || 'Untitled'
+  const [titleRef, cut] = useCut()
   return (
     <li>
-      <a href={hrefTo(row.path)}>
-        <span className="home-need-name"><strong>{row.title.trim() || 'Untitled'}</strong>{row.key && <> <span className="home-need-about">{row.key}</span></>}{project && <> <span className="home-need-about">{project}</span></>}</span>
-        <span className="home-need-step">{row.step}{row.reason !== 'due' && row.due && <> <span className="home-need-due">{dueText(row.due)}</span></>}</span>
-        <span className="home-date">{row.reason === 'due' && row.due ? dueText(row.due) : ago(row.since)}</span>
-      </a>
+      <Tooltip label={cut ? title : ''} align="start">
+        <a href={hrefTo(row.path)}>
+          <span className="home-need-name"><strong ref={titleRef}>{title}</strong>{row.key && <> <span className="home-need-about">{row.key}</span></>}{project && <> <span className="home-need-about">{project}</span></>}</span>
+          <span className="home-need-step">{row.step}{row.reason !== 'due' && row.due && <> <span className="home-need-due">{dueText(row.due)}</span></>}</span>
+          <span className="home-date">{row.reason === 'due' && row.due ? dueText(row.due) : ago(row.since)}</span>
+        </a>
+      </Tooltip>
     </li>
   )
 }
@@ -37,7 +41,7 @@ function Group({ group: { reason, label, rows, count }, onChecked }: { group: To
   return (
     <div className="home-need-group" role="group" aria-labelledby={id}>
       <div className="home-need-head">
-        <h3 id={id}><Mark reason={reason} />{label} <span className="home-need-count">{count}</span></h3>
+        <h3 id={id}><Mark reason={reason} />{label} <span className="home-need-count">{count.toLocaleString('en-US')}</span></h3>
         {reason === 'finished' && rows.length > first && <Button kind="ghost" size="sm" onClick={() => onChecked(rows)}>Mark all as checked</Button>}
       </div>
       <ul className="home-needs">{rows.slice(0, shown).map(row => <Row key={row.id} row={row} />)}</ul>
@@ -58,7 +62,7 @@ export function Today({ status, needs, retry, check }: Needs) {
   const checked = (rows: TodayRow[]) => {
     const undo = check(rows)
     heading.current?.focus()
-    toast(`${rows.length} marked as checked`, { action: 'Undo', onAction: undo })
+    toast(`${rows.length.toLocaleString('en-US')} marked as checked`, { action: 'Undo', onAction: undo })
   }
   return (
     <HomeSection title="Today" headingRef={heading}>

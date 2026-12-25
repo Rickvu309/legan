@@ -1,5 +1,5 @@
 import type { BotAnswering, BotState } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -12,7 +12,7 @@ import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
-import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, lockConversation, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
@@ -48,7 +48,7 @@ export type BotHandle = {
   press(accountId: AccountId, pressed: { data: string; channel: string; ref: string }): Promise<string>
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
-  isOpen(tx: Queryable, accountId: AccountId, keys: readonly string[]): Promise<boolean>
+  openAmong(tx: Queryable, accountId: AccountId, keys: readonly string[]): Promise<ReadonlySet<string>>
   route(accountId: AccountId, typed: string): Promise<Route>
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
@@ -90,7 +90,7 @@ export const bot: Module<BotHandle> = {
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
     const tools = createTools(platform, work, records, reader, steps, facts)
     const turns = createTurns({ ...outside, records, work, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
-    const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended })
+    const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended, cleaner: turns.cleaner })
     parts.thinking = chatTurns
     const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
       const turn = await turns.answering(accountId)
@@ -143,7 +143,7 @@ export const bot: Module<BotHandle> = {
         Object.assign(parts, more)
       },
       isOn,
-      isOpen,
+      openAmong,
       shownAt: (accountId, entryId) => shownAt(db, accountId, entryId),
       async route(accountId, typed) {
         if (commandIn(typed)) return 'command'
@@ -196,7 +196,7 @@ export const bot: Module<BotHandle> = {
           const { before, after, around } = ctx.req.query()
           if ([before, after, around].filter(given => given !== undefined).length > 1) throw new HttpError(400, 'invalid_cursor', 'Send only one place in the conversation.')
           if (around !== undefined) {
-            const page = await readAround(db, accountId, around)
+            const page = await readAround(db, accountId, whole(around))
             if (!page) throw new HttpError(404, 'not_found', 'This message is deleted.')
             return ctx.json(page)
           }

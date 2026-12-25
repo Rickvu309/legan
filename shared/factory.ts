@@ -133,11 +133,23 @@ export type WorkCheck = {
   reason?: string
   before?: 'failed' | 'passed' | 'not_run'
   beforeNote?: string
+  online?: true
+  waits?: true
 }
 
 export type TouchedFile = { path: string; how: 'added' | 'changed' | 'deleted' | 'switched_off' | 'decides' }
 
 export type WithoutChange = { result: 'fail' | 'pass' | 'none' | 'not_run'; log: string | null; note?: string }
+
+export type SaidPlace = { path: string; found: boolean; words?: string }
+
+export type SaidCriterion = { id: string; claim: 'done' | 'not_done' | 'not_sure'; places: SaidPlace[] }
+
+export type SaidDecision = { chose: string; instead: string; why: string; path: SaidPlace | null }
+
+export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; differs: string[]; notRun: string[]; missing: string[]; alsoFound: string[] }
+
+export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
 
 export type ChangedFile = {
   path: string
@@ -161,6 +173,18 @@ export type WorkEvidence = {
   touched?: TouchedFile[]
   without?: WithoutChange
   packages?: { changed: string[] }
+  again?: { at: string; install: WorkCheck | null }
+}
+
+export type ShownChecks = { checks: { command: string; online: boolean }[]; install: string | null }
+
+export type CheckPress = {
+  run: string
+  at: string
+  state: 'running' | 'done' | 'failed'
+  install: boolean
+  reason: WorkFailure | string | null
+  error: string | null
 }
 
 export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
@@ -205,6 +229,7 @@ export type WorkSpec =
     commit: string | null
     install: boolean
     online: boolean
+    shown?: ShownChecks
   }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
@@ -257,6 +282,7 @@ export type WorkFailure =
   | 'pull_request_closed'
   | 'branch_moved'
   | 'commit_missing'
+  | 'checks_changed'
   | 'not_github'
   | 'github_unreachable'
 
@@ -281,11 +307,13 @@ export type WorkAttempt = {
   answers?: WorkAnswer[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
+  said?: WorkSaid
   summary: string | null
   error: string | null
   reason: WorkFailure | string | null
   limit?: PlanLimit | null
   review: string | null
+  press?: CheckPress
   startedAt: string
   endedAt: string | null
 }
