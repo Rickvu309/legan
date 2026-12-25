@@ -218,7 +218,7 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
       </SettingsSection>
       <Callers hub={hub} name={name} />
       <Accounts hub={hub} name={name} online={state === 'online'} />
-      <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={now} description="Every request through this hub is counted, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
+      <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={now} description="This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
     </SettingsPage>
   )
 }
