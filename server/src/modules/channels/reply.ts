@@ -10,7 +10,7 @@ import { noticeKey, replyKey, waitingKey } from './keys.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
-import { isEnded, isStep, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
+import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
 import { channelsAsking, readThread, wasClosed } from './store.ts'
 import { TELEGRAM_TEXT_LIMIT } from './text.ts'
 
@@ -306,7 +306,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
     } else if (n.refused) {
-      text = (from.rows.flatMap(row => row.why ?? []).join('') + (n.busy ? '' : notes)).trim()
+      text = (from.rows.flatMap(row => row.why ?? []).join('').replace(ITEM, () => item) + (n.busy ? '' : notes)).trim()
     } else if (n.bare && n.quiet) {
       text = said.join('\n') || null
     } else if (n.bare) {
