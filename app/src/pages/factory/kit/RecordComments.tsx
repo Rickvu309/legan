@@ -47,8 +47,8 @@ export function CommentThread({ comment, state, onQuote }: CommentThreadProps) {
     <div className="fac-thread" data-resolved={!!resolvedAt || undefined}>
       <div className="fac-thread-top">
         {quote && (onQuote
-          ? <Button size="sm" kind="ghost" className="fac-thread-quote" onClick={onQuote}><span className="fac-thread-words">{quote.text}</span></Button>
-          : <blockquote className="fac-thread-quote"><span className="fac-thread-words">{quote.text}</span></blockquote>)}
+          ? <Button size="sm" kind="ghost" className="fac-thread-quote" onClick={onQuote}><span className="fac-thread-words" dir="auto">{quote.text}</span></Button>
+          : <blockquote className="fac-thread-quote"><span className="fac-thread-words" dir="auto">{quote.text}</span></blockquote>)}
         {state === 'older' && <span className="fac-thread-older">Points at older text</span>}
       </div>
       <ol className="fac-thread-list">
@@ -98,7 +98,7 @@ function Message({ thread, message, end }: { thread: string; message: FactoryCom
       </div>
       {editing
         ? <EditMessage thread={thread} message={message} onClose={() => setEditing(false)} />
-        : <p className="fac-message-text">{text}</p>}
+        : <p className="fac-message-text" dir="auto">{text}</p>}
     </li>
   )
 }

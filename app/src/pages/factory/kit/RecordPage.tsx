@@ -97,7 +97,7 @@ export function Section({ title, count, action, children }: { title: string; cou
 export function RefRow({ kind, record, mark, end }: { kind: RecordKind; record: { key: string; title: string }; mark?: ReactNode; end?: ReactNode }) {
   return (
     <a className="fac-ref" href={hrefTo(recordPath(kind, record.key))}>
-      {mark}<span className="type-id fac-ref-id">{record.key}</span><span className="fac-ref-title">{record.title}</span>{end && <span className="fac-ref-end">{end}</span>}
+      {mark}<span className="type-id fac-ref-id">{record.key}</span><span className="fac-ref-title" dir="auto">{record.title}</span>{end && <span className="fac-ref-end">{end}</span>}
     </a>
   )
 }

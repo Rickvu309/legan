@@ -14,6 +14,7 @@ type Story = StoryObj<typeof meta>
 const PATH = '/requirement/REQ-1'
 const now = atClock(STORY_NOW)
 const MANY = 200
+const ARABIC_COMMENT = 'ماذا عن فاتورة مدفوعة جزئيا.'
 
 const thread = (n: number, text: string, more: Partial<FactoryComment> = {}): FactoryComment => {
   const at = new Date(Date.UTC(2027, 0, 12, 2) - n * 60_000).toISOString()
@@ -29,6 +30,13 @@ async function openPane(canvasElement: HTMLElement) {
 }
 
 const many = () => Array.from({ length: MANY }, (_, i) => thread(i, `Question ${i + 1}: who checks this amount?`)).toReversed()
+
+function boxOf(el: Element, start: number, end: number): DOMRect {
+  const range = el.ownerDocument.createRange()
+  range.setStart(el.firstChild!, start)
+  range.setEnd(el.firstChild!, end)
+  return range.getBoundingClientRect()
+}
 
 export const TwoHundredComments: Story = {
   ...withThreads(...Array.from({ length: MANY }, (_, i) => thread(i, `Question ${i + 1}: who checks this amount?`))),
@@ -66,5 +74,15 @@ export const WritingKeepsItsPlace: Story = {
     await expect(await pane.findByText('A new question')).toBeVisible()
     await expect(answer).toHaveFocus()
     await expect(answer).toHaveValue('The accountant, on')
+  },
+}
+
+export const RightToLeftComment: Story = {
+  ...withThreads(thread(1, ARABIC_COMMENT)),
+  name: 'A right-to-left comment ends with its full stop on the left',
+  play: async ({ canvasElement }) => {
+    const text = await (await openPane(canvasElement)).findByText(ARABIC_COMMENT)
+    const end = ARABIC_COMMENT.length
+    await expect(boxOf(text, end - 1, end).left).toBeLessThan(boxOf(text, 0, 1).left)
   },
 }

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentSession } from '../../../../../shared/index.ts'
+import type { AgentSession, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 import { data } from '../demo.ts'
@@ -15,6 +15,7 @@ type Story = StoryObj<typeof meta>
 const PATH = '/factory/invoices/agents'
 const MANY = 200
 const CHANGED = 60
+const ARABIC_TITLE = 'إرسال تذكير واحد إلى كل عميل قبل ثلاثة أيام من تاريخ استحقاق الفاتورة، مع رابط يفتح الفاتورة دون تسجيل دخول جديد، وباللغة التي اختارها العميل في ملفه، ودون إرسال أي تذكير عن فاتورة مدفوعة أو ملغاة'
 
 const chat = (n: number): AgentSession => {
   const id = `chat-${n}`, at = new Date(Date.UTC(2027, 0, 12, 3) - n * 3_600_000).toISOString()
@@ -23,6 +24,20 @@ const chat = (n: number): AgentSession => {
     runs: [{ id: `${id}-run`, state: 'done', startedAt: at, agent: 'claude' }],
     activities: [{ id: `${id}-end`, runId: `${id}-run`, at, type: 'response', body: 'Three clients pay late.' }],
   }
+}
+
+type Change = { order?: Partial<WorkOrder>; attempt?: (attempt: WorkAttempt) => WorkAttempt }
+
+const show = (changes: Record<string, Change>) => () => {
+  smallProject()
+  const { workOrders, workAttempts, workDeliveries, agentRuns } = data()
+  const orders = workOrders.filter(one => Object.hasOwn(changes, one.key))
+  const change = new Map(orders.map(one => [one.id, changes[one.key]!]))
+  update({
+    workOrders: orders.map(one => ({ ...one, ...change.get(one.id)!.order })),
+    workAttempts: workAttempts.flatMap(one => change.has(one.order) ? [change.get(one.order)!.attempt?.(one) ?? one] : []),
+    workDeliveries: workDeliveries.filter(one => change.has(one.order)), agentRuns: agentRuns.filter(one => change.has(one.work!.order!)),
+  })
 }
 
 const manyPulls = () => {
@@ -49,6 +64,14 @@ const manyFiles = () => {
 }
 
 const workspace = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: 'Workspace' }))
+
+function boxOf(el: Element, start?: number, end?: number): DOMRect {
+  const range = el.ownerDocument.createRange()
+  range.selectNodeContents(el)
+  if (start !== undefined) range.setStart(el.firstChild!, start)
+  if (end !== undefined) range.setEnd(el.firstChild!, end)
+  return range.getBoundingClientRect()
+}
 
 export const TwoHundredChats: Story = {
   ...page(PATH, { setup: () => { smallProject(); update({ agentSessions: Array.from({ length: MANY }, (_, i) => chat(i)) }) } }),
@@ -92,5 +115,17 @@ export const ManyChangedFiles: Story = {
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(files.getAllByRole('link')).toHaveLength(CHANGED))
     await expect(files.getByRole('button', { name: 'Show fewer' })).toHaveFocus()
+  },
+}
+
+export const RightToLeftTitle: Story = {
+  ...page(PATH, { setup: show({ 'WO-10': {}, 'WO-8': { order: { title: ARABIC_TITLE } } }) }),
+  name: 'A right-to-left title that is cut still shows its first word',
+  play: async ({ canvasElement }) => {
+    const title = await (await workspace(canvasElement)).findByText(ARABIC_TITLE)
+    await expect(title.scrollWidth, 'the title is too long for its row').toBeGreaterThan(title.clientWidth)
+    const first = boxOf(title, 0, ARABIC_TITLE.indexOf(' ')), row = title.getBoundingClientRect()
+    await expect(first.left).toBeGreaterThanOrEqual(row.left - 1)
+    await expect(first.right).toBeLessThanOrEqual(row.right + 1)
   },
 }
