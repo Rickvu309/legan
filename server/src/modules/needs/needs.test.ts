@@ -316,3 +316,20 @@ test('a chat starts when its title was cut in the middle of an emoji', async () 
   await p.start('ses-emoji', { title: 'Please turn these notes into a memo for the board meeting 🙏'.slice(0, -1) + '…' })
   assert.equal((await p.list())[0]?.title, 'Please turn these notes into a memo for the board meeting \ufffd…')
 })
+
+test('the sample memo and the sample deck of a new workspace put nothing in Today, and an issue that is due today is there', async () => {
+  const who = await testSignIn(app, platform)
+  const call = (method: string, path: string, body?: unknown) => app.request(path, { method, headers: who.headers, ...(body !== undefined && { body: JSON.stringify(body) }) })
+  assert.equal((await call('POST', '/api/auth/workspace', { name: 'Corner Bakery Samples' })).status, 201)
+  const today = async () => {
+    const res = await call('GET', '/api/needs')
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { needs: Need[] }).needs.map(({ reason, key, title }) => [reason, key, title])
+  }
+  assert.deepEqual((await h.records.list<string>(who.accountId, 'documents')).map(one => one.id).toSorted(), ['sample-deck', 'sample-memo'])
+  assert.deepEqual(await today(), [])
+  const dueDate = platform.clock.now().toISOString().slice(0, 10)
+  const [saved] = await h.records.mutate<string>(who.accountId, 'browser', [{ mutationId: 'due-today', collection: 'issues', id: 'ADV-1', op: 'put', data: { title: 'Order flour', status: 'todo', dueDate } }])
+  assert.equal(saved?.status, 'applied')
+  assert.deepEqual(await today(), [['due', 'ADV-1', 'Order flour']])
+})
