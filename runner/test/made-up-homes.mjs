@@ -2,9 +2,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { nameProblem } from '../reach.mjs'
 import './only-made-up.cjs'
-import { watchValues } from './kept-values.mjs'
+import { looksLikeKey, watchValues } from './kept-values.mjs'
 
 const SESSION = /^(?:ANTHROPIC|CLAUDE|OPENAI|CODEX)|_PROXY$/i
 function opened(folder) {
@@ -24,7 +23,7 @@ for (const one of readdirSync(tmpdir(), { withFileTypes: true })) {
 const root = realpathSync(mkdtempSync(join(tmpdir(), `legan-t${process.pid}-`)))
 const [home, temp, said] = ['home', 't', 'opened'].map(name => join(root, name))
 for (const folder of [home, temp]) mkdirSync(folder)
-const removed = Object.fromEntries(Object.entries(process.env).filter(([name]) => SESSION.test(name) || (!/^LEGAN_/i.test(name) && nameProblem(name))))
+const removed = Object.fromEntries(Object.entries(process.env).filter(([name]) => SESSION.test(name) || (!/^LEGAN_/i.test(name) && looksLikeKey(name))))
 for (const name of Object.keys(removed)) delete process.env[name]
 const { found, look } = watchValues(root, removed)
 Object.assign(process.env, {

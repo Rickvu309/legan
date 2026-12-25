@@ -14,7 +14,7 @@ export const literal = text => text.replace(/[^\w]/g, '\\$&')
 export function lookFor(program, wanted) {
   writeFileSync(`${program}.looks-for`, JSON.stringify(wanted))
   return ({ names, holding }, who) => {
-    assert.ok(names.includes('PATH'), who)
+    assert.ok(names.some(name => /^path$/i.test(name)), who)
     assert.deepEqual(holding, Object.fromEntries(wanted.map(one => [one, []])), who)
   }
 }

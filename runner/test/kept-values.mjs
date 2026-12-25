@@ -5,7 +5,8 @@ import { nameProblem } from '../reach.mjs'
 
 const SHORTEST = 8
 const LARGEST = 16 * 1024 * 1024
-const isKey = (name, value) => /HEADERS$/i.test(name) || (/_PROXY$/i.test(name) && value.includes('@')) || nameProblem(name.replace(/^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|AWS|DBUS)_/i, '')) !== null
+export const looksLikeKey = name => [name.slice(0, 100), name.slice(-100)].some(part => nameProblem(part.replace(/\W/g, '_').replace(/^(?:\d|$)/, '_')) !== null)
+const isKey = (name, value) => /HEADERS$/i.test(name) || (/_PROXY$/i.test(name) && value.includes('@')) || looksLikeKey(name.replace(/^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|AWS|DBUS)_/i, ''))
 const partsOf = value => [value, ...value.split('\n').map(line => line.replace(/^[^:\s]+:\s*/, '').replace(/^Bearer\s+/i, ''))]
 const formsOf = value => [value, JSON.stringify(value).slice(1, -1)].flatMap(text => [Buffer.from(text), Buffer.from(text, 'utf16le')])
 

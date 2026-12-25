@@ -376,7 +376,7 @@ for (const kind of ['document', 'build']) {
 
 test('the install command, the checks and the program of a build get neither the key nor the address of a source in a variable', UNIX, async t => {
   const wanted = join(place(t), 'wanted')
-  const names = file => `awk 'BEGIN { while ((getline one < "${wanted}") > 0) list[one]; for (name in ENVIRON) { print name; for (one in list) if (index(ENVIRON[name], one)) print name " holds it" } }' > ../${file}.env`
+  const names = file => `awk 'BEGIN { while ((getline one < "${wanted}") > 0) { list[one]; count++ } print "read " count; for (name in ENVIRON) { print name; for (one in list) if (index(ENVIRON[name], one)) print name " holds it" } }' > ../${file}.env`
   const c = await computer(t, { sandbox: plainly, commands: ['--install', names('install'), '--check', names('check')] })
   writeFileSync(wanted, `${[KEY, c.model.address, c.home.sources].join('\n')}\n`)
   const held = lookFor(c.commands.claude, [KEY, c.model.address, c.home.sources].map(literal))
@@ -391,6 +391,7 @@ test('the install command, the checks and the program of a build get neither the
   for (const path of files) {
     const text = readFileSync(join(c.home.work, path), 'utf8')
     assert.match(text, /^PATH$/m, path)
+    assert.match(text, /^read 3$/m, path)
     assert.doesNotMatch(text, / holds it$/m, path)
   }
 })

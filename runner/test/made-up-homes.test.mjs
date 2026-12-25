@@ -5,7 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
-import { lookFor } from './recorded.mjs'
+import { resolveCommand } from '../launch.mjs'
+import { fakeSourceClaude } from './fake-source.mjs'
+import { literal, lookFor } from './recorded.mjs'
 
 const HERE = import.meta.dirname
 const ONE = join(HERE, 'made-up-homes.mjs')
@@ -32,26 +34,28 @@ test('every test file starts with folders of its own, and no program that the te
 test('a stand-in agent sees nothing that was set outside', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-outside-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY'].map(name => [name, `made-up-${name}`]))
-  const file = join(dir, 'claude-with-a-source')
-  const held = lookFor(file, ['made-up-'])
+  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY', 'DEPLOY-KEY(2)', '2_DEPLOY_KEY', `DEPLOY_KEY_${'A'.repeat(100)}`].map(name => [name, `made-up-${name}`]))
+  planted['ProgramFiles(x86)'] = 'a folder'
+  const { file, prefix, identity } = resolveCommand(fakeSourceClaude(dir))
+  const held = lookFor(identity, ['made-up-'])
   const record = (more = '') => {
     const { status, stderr } = started(`
 import { spawnSync } from 'node:child_process'
-const { fakeSourceClaude } = await import(${JSON.stringify(new URL('fake-source.mjs', import.meta.url).href)})
-fakeSourceClaude(${JSON.stringify(dir)})
+await import(${JSON.stringify(new URL('fake-source.mjs', import.meta.url).href)})
 ${more}
-spawnSync(${JSON.stringify(file)}, ['--settings', '{}'], { input: '' })`, planted)
+spawnSync(${JSON.stringify(file)}, ${JSON.stringify([...prefix, '--settings', '{}'])}, { input: '' })`, planted)
     assert.equal(status, 0, stderr)
-    const text = readFileSync(`${file}.calls`, 'utf8').trim().split('\n').at(-1)
+    const text = readFileSync(`${identity}.calls`, 'utf8').trim().split('\n').at(-1)
     assert.ok(!text.includes('made-up-key'))
     return JSON.parse(text)
   }
-  held(record())
+  const plain = record()
+  held(plain)
+  assert.ok(plain.names.includes('ProgramFiles(x86)'))
   const odd = record("process.env.ODD_PLACE = 'x made-up-key x'")
   assert.deepEqual([odd.holding, odd.names.includes('ODD_PLACE')], [{ 'made-up-': ['ODD_PLACE'] }, true])
   assert.throws(() => held(odd), assert.AssertionError)
-  rmSync(`${file}.looks-for`)
+  rmSync(`${identity}.looks-for`)
   assert.throws(() => held(record()), assert.AssertionError)
 })
 
@@ -69,10 +73,12 @@ test('a test that opens the settings of the person who runs it fails, also when 
   t.after(() => rmSync(person, { recursive: true, force: true }))
   mkdirSync(join(person, '.claude'))
   for (const name of ['.claude/settings.json', 'other.json']) writeFileSync(join(person, name), 'made up')
-  const open = name => `try { process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(join(person, name))}, 'utf8')) } catch {}`
+  const path = name => JSON.stringify(join(person, name))
+  const open = name => `try { process.stdout.write(require('node:fs').readFileSync(${path(name)}, 'utf8')) } catch {}`
+  const address = name => `import { readFileSync } from 'node:fs'\nimport { pathToFileURL } from 'node:url'\ntry { process.stdout.write(readFileSync(pathToFileURL(${path(name)}), 'utf8')) } catch {}`
   const itself = name => `import { createRequire } from 'node:module'\nconst require = createRequire(import.meta.url)\n${open(name)}`
   const program = name => `import { spawnSync } from 'node:child_process'\nprocess.stdout.write(spawnSync(process.execPath, ['-e', ${JSON.stringify(open(name))}], { encoding: 'utf8' }).stdout)`
-  for (const script of [itself, program]) {
+  for (const script of [itself, address, program]) {
     const [other, own] = ['other.json', '.claude/settings.json'].map(name => started(script(name), { LEGAN_PERSON: person }))
     assert.deepEqual([other.status, other.stdout], [0, 'made up'], other.stderr)
     assert.deepEqual([own.status, own.stdout], [1, ''], own.stderr)
@@ -96,15 +102,15 @@ ${more}`
     'on the error output': `console.error('it is ' + ${whole})`,
     'in the message of a failure': `import assert from 'node:assert'\nimport test from 'node:test'\ntest('one', () => assert.equal(${whole}, 'other'))`,
   }
-  for (const name of ['DEPLOY_KEY', 'ANTHROPIC_AUTH_TOKEN']) for (const [where, script] of Object.entries(kept)) {
+  for (const name of ['DEPLOY_KEY', 'ANTHROPIC_AUTH_TOKEN', 'DEPLOY-KEY(2)']) for (const [where, script] of Object.entries(kept)) {
     const { status, stdout, stderr } = started(script, { [name]: value })
     assert.deepEqual([status, (stdout + stderr).includes(value)], [1, false], where)
-    assert.match(stderr, new RegExp(`keep no copy of the environment.*: ${name}\n`), where)
+    assert.match(stderr, new RegExp(`keep no copy of the environment.*: ${literal(name)}\n`), where)
   }
   const header = started(write(whole), { ANTHROPIC_CUSTOM_HEADERS: `x-one: 1\nAuthorization: Bearer ${value}` })
   assert.deepEqual([header.status, header.stderr.includes(value)], [1, false])
-  const free = { 'something else': [write("'other'"), value], 'too short to mean anything': [write("'a short word'"), 'short'] }
-  for (const [what, [script, set]] of Object.entries(free)) assert.equal(started(script, { DEPLOY_KEY: set }).status, 0, what)
+  const free = { 'something else': [write("'other'"), value], 'too short to mean anything': [write("'a short word'"), 'short'], 'a folder under an odd name': [write(whole), value, 'CLAUDE_DIR(2)'] }
+  for (const [what, [script, set, name = 'DEPLOY_KEY']] of Object.entries(free)) assert.equal(started(script, { [name]: set }).status, 0, what)
 })
 
 test('the folders of a test that was stopped go with the next one, and nobody else’s', t => {
@@ -129,5 +135,5 @@ chmodSync(folder, 0o500)
   others.push(link, 'elsewhere')
   assert.equal(started('', env).status, 0)
   assert.deepEqual(readdirSync(dir).sort(), others.sort())
-  assert.equal(statSync(join(dir, 'elsewhere')).mode & 0o777, 0o755)
+  if (process.platform !== 'win32') assert.equal(statSync(join(dir, 'elsewhere')).mode & 0o777, 0o755)
 })
