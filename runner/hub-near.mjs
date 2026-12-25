@@ -25,26 +25,26 @@ function clock(until) {
   return until.toDateString() === new Date().toDateString() ? time : `${until.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${time}`
 }
 
-function labelIn(value) {
+function labelIn(value, secrets) {
   try {
-    return value ? plain(decodeURIComponent(value), 100) || null : null
+    return value ? plain(decodeURIComponent(value), 100, secrets) || null : null
   } catch {
     return null
   }
 }
 
-function restOf(headers) {
+function restOf(headers, secrets) {
   const at = new Date(headers['x-legan-until'])
   const until = Number.isNaN(at.getTime()) ? null : at
   return {
     reason: 'plan_limit',
     message: `Every account on the hub that you may use rests${until ? ` until ${clock(until)}` : ''}.`,
     until: until?.toISOString() ?? null,
-    account: labelIn(headers['x-legan-account']),
+    account: labelIn(headers['x-legan-account'], secrets),
   }
 }
 
-export async function openNear({ home, join, kind, network, limits, log = () => {} }) {
+export async function openNear({ home, join, kind, session = false, network, limits, log = () => {} }) {
   const { body: maxBody, connectMs, idleMs, lingerMs, silentMs } = { ...LIMITS, ...limits }
   const isHub = createHubCheck(network, { silentMs })
   const use = hubUse(home)
@@ -63,30 +63,35 @@ export async function openNear({ home, join, kind, network, limits, log = () => 
   let noted = null
   let closing = null
 
+  const answerOf = (status, { message }) => ({ status, outcome: 'refused', message, headers: { 'x-should-retry': 'false' } })
+
   function end(fact) {
     over ??= fact
     tell(over)
-    return { status: 403, outcome: 'refused', message: over.message, headers: { 'x-should-retry': 'false' } }
+    return answerOf(403, over)
   }
 
+  const pause = fact => (session && !over ? answerOf(503, fact) : end(fact))
+
   function ofHub(answer) {
-    if (!answer) return end(facts.off)
+    if (!answer) return pause(facts.off)
     const { statusCode: status, headers } = answer
     if (status === 401) return end(facts.refused)
-    if (status === 429 && headers[OWN] === 'all_rest') return end(restOf(headers))
+    if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers, home.secrets()))
     if (status === 403) noted ??= headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
     return null
   }
 
   const joined = () => use.read()?.join === join
   const going = () => !over && !closing
+  const reached = async (at, device) => await isHub(at.host, device, going) && await opens(at, connectMs)
 
   async function mayUse(res, host, device) {
     const good = await isHub(host, device, () => going() && !res.destroyed && joined())
     if (!going() || res.destroyed) return false
     if (!joined()) end(facts.left)
-    else if (!good) end(facts.off)
-    return !over
+    else if (!good) pause(facts.off)
+    return good && !over
   }
 
   const holdsKey = ({ headers }) => [headers['x-api-key'], BEARER.exec(headers.authorization ?? '')?.[1]]
@@ -109,10 +114,10 @@ export async function openNear({ home, join, kind, network, limits, log = () => 
     const at = splitAddress(now?.address)
     if (over || now?.join !== join || !at) return no(end(facts.left))
     const again = () => mayUse(res, at.host, now.device)
-    if (!await again()) return over && no(end(over))
-    const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}`, key: now.key, headers: { 'x-legan-work': kind } }
+    if (!await again()) return (over || session) && no(pause(facts.off))
+    const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}`, key: now.key, headers: kind ? { 'x-legan-work': kind } : {} }
     const { outcome } = await forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: ofHub, again })
-    if (outcome === 'cut' && !(await isHub(at.host, now.device, going) && await opens(at, connectMs))) end(facts.off)
+    if (outcome === 'cut' && !session && !await reached(at, now.device)) end(facts.off)
   }
 
   const server = newServer(async (req, res) => {
@@ -132,6 +137,11 @@ export async function openNear({ home, join, kind, network, limits, log = () => 
     address,
     key,
     ended,
+    async answers() {
+      const now = use.read()
+      const at = splitAddress(now?.address)
+      return !!at && await reached(at, now.device)
+    },
     close() {
       closing ??= new Promise(ok => {
         server.close(() => ok())

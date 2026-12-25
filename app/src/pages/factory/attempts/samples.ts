@@ -1,5 +1,6 @@
 import type { AgentAccount, AgentRun, AgentSession, Block, Computer, RunState, SessionActivity, WorkAttempt, WorkCheck, WorkEvidence, WorkOrder, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
+import { standIn as targets } from '../target/standIn.ts'
 
 export const ORDER = 'wor-1'
 const PROJECT = 'invoices'
@@ -96,3 +97,17 @@ export function show({ stage, attempts = [], reviews = [], steps = {}, order = {
     computers: [{ ...computer('studio', 'Studio Mac', 'macOS 16.2'), ...computers }, computer('desk', 'Workstation', 'Ubuntu 24.04')], agentAccounts: [account('a-studio', 'studio'), { ...account('a-desk', 'desk'), ...accounts }],
   }))
 }
+
+const answersNow = targets.answer
+
+export function slowAnswers(): () => void {
+  let arrive = () => {}
+  const wait = new Promise<void>(resolve => { arrive = resolve })
+  targets.answer = async repository => {
+    await wait
+    return answersNow(repository)
+  }
+  return arrive
+}
+
+export const answersAtOnce = (): void => { targets.answer = answersNow }

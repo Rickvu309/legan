@@ -17,6 +17,7 @@ import { answerStrangers } from './email/stranger.ts'
 import { joinConversation } from './chat.ts'
 import { createCopy } from './copy.ts'
 import { eraseRules } from './erase.ts'
+import { askAboutQuiet } from './late.ts'
 import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
@@ -81,6 +82,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       if (refused) await replies.notice({ ...payload, inboundId: refused, runId: null, busy: false, created: false, isPrivate: true })
     })
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
+    askAboutQuiet(platform, conversation)
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))

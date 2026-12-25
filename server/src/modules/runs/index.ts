@@ -9,7 +9,7 @@ import { HttpError, parseId, type AccountId, type Env, type FileId, type Machine
 import type { SourceAnswer, SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
-import { machines } from '../machines/index.ts'
+import { machines, modelName } from '../machines/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
@@ -22,6 +22,7 @@ import {
   RUNS_COLLECTION,
   SESSION_SERVER_FIELDS,
   SESSIONS_COLLECTION,
+  storedSession,
   type AccountEnded,
   type Agent,
   type BuildGate,
@@ -74,6 +75,7 @@ export type RunsHandle = {
   questionPrefix: string
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
+  givenTo(accountId: AccountId, runId: RunId): Promise<string[]>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
@@ -157,7 +159,6 @@ function receiveArtifact<T>(c: Context<Env>, take: (fields: Map<string, string>,
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
-const model = z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)
 const agent = z.enum(['claude', 'codex'])
 const machineId = z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').transform(value => value as MachineId)
 const fileId = z.string().refine(value => parseId('file', value) !== null, 'Not a file id.').transform(value => value as FileId)
@@ -187,13 +188,13 @@ const startBody = z.object({
   message: z.string().max(100_000).nullish(),
   pick,
   agent: agent.optional(),
-  model: model.nullish(),
+  model: modelName.nullish(),
   machineId: machineId.nullish(),
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
 const answerBody = z.object({ requestId, pick, text: z.string().trim().min(1).max(100_000) })
-const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: model.nullish() })
+const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish() })
 const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
   events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES) })).max(200),
@@ -231,7 +232,7 @@ export const runs: Module<RunsHandle> = {
     const records = use(workspace)
     const stored = use(files)
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
-    records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
+    records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: SESSION_SERVER_FIELDS, undeleted: storedSession })
     const wake = createWake(platform.db, platform.log)
     const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
@@ -323,6 +324,7 @@ export const runs: Module<RunsHandle> = {
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView> => {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
+      if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       return store.queue(accountId, {
@@ -444,6 +446,7 @@ export const runs: Module<RunsHandle> = {
         },
       },
       wroteOutside: store.wroteOutside,
+      givenTo: store.givenTo,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),

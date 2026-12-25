@@ -9,7 +9,7 @@ import { buildArgs, buildEnv, claudeArgs } from '../agents.mjs'
 import { secretFiles } from '../reach.mjs'
 import { redact } from '../redact.mjs'
 import { repo } from '../repos.mjs'
-import { OUTRANKS_A_KEY, checkedSource, managedSettings, openSource } from '../source.mjs'
+import { OUTRANKS_A_KEY, checkedSource, managedSettings, openSource, secretsOf } from '../source.mjs'
 import { plainly } from './builder.mjs'
 import { KEY, SIGN_IN, fakeSourceClaude, modelServer, settingsThatOutrankAKey, signedInHome } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
@@ -70,6 +70,7 @@ test('each name that outranks a key has a case of its own, and is emptied', UNIX
   const opened = openSource({ address: 'http://127.0.0.1:1', key: KEY }, { sources: place(t), managed: null })
   const { env } = JSON.parse(readFileSync(opened.settings({}), 'utf8'))
   assert.deepEqual(env, { ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [name, ''])), ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' })
+  assert.equal(JSON.parse(readFileSync(opened.settings({ customHeadersHelper: 'echo THEIRS' }), 'utf8')).customHeadersHelper, '')
   assert.deepEqual(opened.env({ PATH: '/bin', ANTHROPIC_AUTH_TOKEN: 'x', ANTHROPIC_BASE_URL: 'y' }), { PATH: '/bin' })
 })
 
@@ -123,13 +124,19 @@ test('an address without a key, or a key without an address, starts nothing', ()
   const problem = source => { try { return checkedSource(source) } catch (error) { return error.reason } }
   for (const source of [undefined, {}, { key: KEY }, { address: 'https://models.example' }, { address: 'https://models.example', key: '' }, { address: 'https://models.example', key: 'short' }, { address: 'https://127.models.example' }, { address: 'file:///x', key: KEY }, { address: 'https://a:b@models.example', key: KEY }, { address: 'https://models.example', key: 'two words of a key' }]) assert.equal(problem(source), 'source_incomplete', JSON.stringify(source))
   assert.deepEqual(problem({ address: 'http://localhost:11434' }), { address: 'http://localhost:11434', key: 'local' })
-  assert.deepEqual(openSourceSecrets('http://127.0.0.1:1234', 'lm'), [])
 })
 
-function openSourceSecrets(address, key) {
-  const dir = mkdtempSync(join(tmpdir(), 'legan-source-'))
-  try { return process.platform === 'win32' ? [] : openSource({ address, key }, { sources: dir, managed: null }).secrets } finally { rmSync(dir, { recursive: true, force: true }) }
-}
+test('every key that Legan takes is one it hides, wherever the address is', () => {
+  const taken = (address, key) => { try { return checkedSource({ address, key }) } catch (error) { return error.message } }
+  const here = ['http://localhost:11434', 'http://127.0.0.1:1234', 'http://127.8.8.8', 'http://[::1]:1', 'https://localhost']
+  const elsewhere = ['http://10.0.0.5', 'http://100.64.0.1:8317', 'http://studio.local', 'http://studio.tail1234.ts.net', 'http://hub:8317', 'https://models.example', 'https://8.8.8.8']
+  for (const address of [...here, ...elsewhere]) {
+    for (const key of ['x', 'lm', 'local', 'lm-made', '1234567']) assert.match(taken(address, key), /^A key needs at least 8 characters/, `${address} ${key}`)
+    for (const key of ['lm-made1', KEY]) assert.deepEqual(secretsOf(taken(address, key)), [key], `${address} ${key}`)
+    assert.equal(/leave the key empty/.test(taken(address, 'local')), here.includes(address), address)
+    for (const none of [undefined, null, '']) assert.equal(taken(address, none).key, here.includes(address) ? 'local' : undefined, address)
+  }
+})
 
 test('company settings on this computer stop a source, and an empty file does not', UNIX, t => {
   const dir = place(t)

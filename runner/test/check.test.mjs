@@ -239,3 +239,15 @@ test('the slides’ check waits for a change to the slides that is still being s
   backend.askStop(run.id)
   await backend.settled(run.id)
 })
+
+test('the first line of a check that does not finish holds no part of a stored value', async t => {
+  const { backend, config, home, start } = await setup(t)
+  start({ checkMs: 1500 })
+  const run = backend.queueRun({ prompt: '[check]', folder: 'check-stored' })
+  await said(backend, run.id, 'Correcting.')
+  writeFileSync(join(home.tasks, 'check-stored', '.legan-check.md'), `${'.'.repeat(1000 - config.token.length / 2)}${config.token}${'.'.repeat(100)}`)
+  await backend.settled(run.id)
+  const { text, unchecked } = backend.events(run.id).at(-1)
+  assert.equal(unchecked, true)
+  assert.ok(!text.includes(config.token.slice(0, 8)))
+})

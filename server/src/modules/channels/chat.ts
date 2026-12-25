@@ -6,6 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Accounts } from './accounts.ts'
 import type { Channels } from './channel.ts'
 import { createSent } from './forget.ts'
+import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { isStep, type Steps } from './steps.ts'
@@ -27,12 +28,12 @@ function keepingLines(markdown: string): string {
 }
 
 export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs, accounts, replies }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'>; accounts: Pick<Accounts, 'state'>; replies: Pick<Replies, 'tells'> }): void {
-  const { db, clock, log } = platform
+  const { config, db, clock, log } = platform
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
   async function named(accountId: AccountId, id: string): Promise<Item> {
-    const issue = (await records.get(accountId, 'issues', id))?.data
-    return issue && !records.leganMayRead(issue) ? { id: null, title: '', hidden: true } : { id, title: issue?.title ?? '' }
+    if ((await records.closedIssues(accountId, [id])).has(id)) return { id: null, title: '', hidden: true }
+    return { id, title: (await records.issue(accountId, id))?.title ?? '' }
   }
 
   const takeWork: TakeWork = async (tx, accountId, { id, keys, item }) => {
@@ -66,6 +67,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       [accountId, clock.now()],
     )
     const released = await steps.letGo(accountId, { items, channels: chats })
+    await db.tx(tx => lookAtQuiet(platform, tx, accountId))
     for (const { run_id } of active) await work.stop(accountId, run_id)
     return {
       stopped: await Promise.all(items.map(id => named(accountId, id))),
@@ -82,10 +84,19 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     return rows.length ? conversation.proposed(tx, accountId, rows.map(row => row.id)) : null
   })
 
+  const sent = createSent(platform, channels)
+
   conversation.connect({
     stopWork,
     takeWork,
-    sent: createSent(platform, channels),
+    over: (tx, accountId) => lookAtQuiet(platform, tx, accountId),
+    sent: {
+      about: sent.about,
+      async forget(tx, accountId, keys) {
+        await sent.forget(tx, accountId, keys)
+        if (keys !== 'all') await lookAtQuiet(platform, tx, accountId)
+      },
+    },
     async typing(accountId, channel) {
       await channels.of(channel).adapter.typing(accountId)
     },
@@ -94,15 +105,19 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       const { email, telegram } = await accounts.state(accountId)
       const linkedAt = telegram.available ? telegram.bot?.linked?.linkedAt : undefined
       return {
-        telegram: { name: 'Telegram', connected: !!linkedAt, linkedAt: linkedAt ? new Date(linkedAt) : null, carriesNotices: true },
-        email: { name: 'Email', connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: false },
+        telegram: { name: 'Telegram', chats: true, connected: !!linkedAt, linkedAt: linkedAt ? new Date(linkedAt) : null, carriesNotices: true },
+        email: { name: 'Email', chats: false, connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: config.channels.taskEmailFrom !== null },
       }
     },
-    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null }) {
-      const address = await channels.of(channel).adapter.chatAddress(accountId, replyTo)
-      if (!address) return
+    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice }) {
+      const { adapter } = channels.of(channel)
+      const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
+      if (!address) {
+        if (notice) await conversation.holdBack(db, accountId, key, 'not_connected')
+        return
+      }
       const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
-      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }) })
+      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }) })
       log.info('channels.said', { key, result, accountId })
     },
   })

@@ -8,7 +8,7 @@ import { messagesOf, writePrompt } from './context.ts'
 import { answer, couldBeSeen, lockConversation, saidLater } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
-import { atHand, type Steps } from './steps.ts'
+import { atHand, type Over, type Steps } from './steps.ts'
 import type { Voice } from './voice.ts'
 import { clockTime, QUESTION_CLOSED, QUESTION_EXPIRED, short } from './words.ts'
 
@@ -18,6 +18,7 @@ const DAY = 24 * HOUR
 
 export const WAIT = { quiet: SECOND, longest: 5 * SECOND, item: SECOND } as const
 const TYPING_AGAIN_MS = 4 * SECOND
+const EXPIRE_EVERY_MS = 60_000
 const LOOK_AGAIN_MS = 5 * SECOND
 const ITEM_AGAIN_MS = SECOND / 4
 const NOW_FRESH_MS = 60 * SECOND
@@ -53,7 +54,7 @@ export type Turns = {
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
 
-export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void }
+export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
 
 const NO = /^(no|nope|no thanks?|no,? thank you|không|khong|ko|thôi|thoi|không cần)[\s.!]*$/iu
 const YES = /^(yes|yes,? please|yep|yeah|ok|okay|sure|please do|có|co|vâng|vang|dạ|ừ|được)[\s.!]*$/iu
@@ -69,7 +70,7 @@ async function stillWaiting(tx: Tx, turnId: string): Promise<boolean> {
   return (await tx.query("select 1 from bot_turns where id = $1 and state = 'waiting' and held_by is null for update", [turnId])).rowCount === 1
 }
 
-export function createTurns({ platform, records, documents, names, steps, computers, voice, isOn, thinking, needs, typing }: TurnDeps): Turns {
+export function createTurns({ platform, records, documents, names, steps, computers, voice, isOn, thinking, needs, typing, over }: TurnDeps): Turns {
   const { db, clock, log } = platform
 
   async function waitingTurn(tx: Tx, accountId: AccountId, channel: string, at: Date, quietAt: Date): Promise<string> {
@@ -88,7 +89,8 @@ export function createTurns({ platform, records, documents, names, steps, comput
   }
 
   async function end(tx: Tx, turnId: string, state: Outcome['state']): Promise<void> {
-    await tx.query('update bot_turns set state = $2, ended_at = $3, held_by = null, now = null, now_at = null, tools_hash = null where id = $1', [turnId, state, clock.now()])
+    const { rows } = await tx.query<{ account_id: AccountId }>('update bot_turns set state = $2, ended_at = $3, held_by = null, now = null, now_at = null, tools_hash = null where id = $1 returning account_id', [turnId, state, clock.now()])
+    if (rows[0]) await over(tx, rows[0].account_id)
   }
 
   async function release(tx: Tx, accountId: AccountId, message: Heard): Promise<boolean> {
@@ -190,6 +192,15 @@ export function createTurns({ platform, records, documents, names, steps, comput
 
   const canAnswer = async (accountId: AccountId): Promise<boolean> => (await thinking()?.waits(accountId)) === null
 
+  let expiredAt = 0
+
+  async function letExpire(): Promise<void> {
+    const now = clock.now().getTime()
+    if (now - expiredAt < EXPIRE_EVERY_MS) return
+    expiredAt = now
+    await steps.expire()
+  }
+
   let typedAt = 0
 
   async function typeOn(now: Date): Promise<void> {
@@ -287,6 +298,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
     },
 
     async look() {
+      await letExpire()
       const mind = thinking()
       if (!mind) return 0
       const now = clock.now()

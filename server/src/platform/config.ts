@@ -38,20 +38,20 @@ const workspaceIds = z
   .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
   .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
 
-type ProductList = { site: string; products: readonly { key: string; address: string; open: boolean; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
+type ProductList = { site: string; products: readonly { key: string; address: string; nextAddress?: string | undefined; open: boolean; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
 
-const settingOf = (key: string) => `${key.toUpperCase().replaceAll('-', '_')}_ORIGIN`
+const nameOf = (address: string) => new URL(address).hostname.split('.')[0] ?? ''
+const settingOf = (name: string) => `${name.toUpperCase().replaceAll('-', '_')}_ORIGIN`
 
 function readAddresses(env: Record<string, string | undefined>, site: string, { site: published, products }: ProductList) {
   const open = products.filter(product => product.open)
-  const settings = open.map(({ key }) => ({ key, name: settingOf(key), set: optionalText.pipe(origin.optional()).safeParse(env[settingOf(key)]) }))
+  const listed = open.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
+  const settings = listed.map(one => ({ ...one, set: optionalText.pipe(origin.optional()).safeParse(env[one.name]) }))
   const problems = settings.flatMap(({ name, set }) => (set.success ? [] : set.error.issues.map(issue => `${name}: ${issue.message}`)))
-  const named = settings.flatMap(({ key, name, set }) => (set.data ? [{ key, name, address: set.data }] : []))
-  const isPublished = site === published
-  const apps: Record<string, string> = Object.fromEntries((isPublished ? open : named).filter(({ address }) => address !== site).map(({ key, address }) => [key, address]))
-  const main = open.find(product => product.pages === '*')?.key ?? ''
-  const old = isPublished ? open.flatMap(product => product.oldAddresses) : []
-  return { problems, named, apps, main: apps[main] ?? site, own: [...new Set([site, ...Object.values(apps), ...old, ...named.map(({ address }) => address)])] }
+  const named = settings.flatMap(({ app, name, set }) => (set.data ? [{ app, name, address: set.data }] : []))
+  const apps: Record<string, string> = Object.fromEntries((site === published ? listed : named).filter(({ address }) => address !== site).map(({ app, address }) => [app, address]))
+  const main = open.find(product => product.pages === '*')?.address
+  return { problems, named, apps, main: (main && apps[nameOf(main)]) ?? site, own: [...new Set([site, ...Object.values(apps), ...named.map(({ address }) => address)])] }
 }
 
 const schema = z.object({
