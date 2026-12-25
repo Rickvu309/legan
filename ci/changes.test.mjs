@@ -25,7 +25,7 @@ const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane ==
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
 const SERVER = JSON.stringify(['static', ...Array.from({ length: SERVER_PARTS }, (_, i) => `${i + 1}/${SERVER_PARTS}`)])
-const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))}`
+const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))},"site":["pages","stack"]`
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
 const packs = { lanes: ['static', 'cli-unit'], stories: null }
@@ -148,7 +148,8 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   assertSelects(['runner/bun.lock'], runner)
   assertSelects(['runner/install/check.mjs'], { lanes: ['static', ...runner.lanes], stories: null })
   for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
-  for (const path of ['site/package.json', 'site/bun.lock']) assertSelects([path], site)
+  for (const path of ['site/package.json', 'site/scripts/check-browser.mjs']) assertSelects([path], { lanes: ['static', 'site', 'journeys'], stories: null })
+  assertSelects(['site/bun.lock'], site)
   for (const path of ['docs-site/package.json', 'docs-site/bun.lock']) assertSelects([path], docsSite)
   assertSelects(['site/README.md'], site)
   assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null })
@@ -317,7 +318,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
@@ -395,7 +396,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
     assert.match(r.stderr, /^Usage: node ci\/run\.mjs /, args.join(' '))
   }
-  for (const args of [['journeys', '--only', 'no-such-journey'], ['factory', '--only', 'no-such-group'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance'], ['static', '--only', 'no-such-part']]) {
+  for (const args of [['journeys', '--only', 'no-such-journey'], ['factory', '--only', 'no-such-group'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance'], ['static', '--only', 'no-such-part'], ['site', '--only', 'no-such-part']]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
   }
