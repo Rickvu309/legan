@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, useHotkey } from '../../design-system/index.ts'
+import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { docsUrl } from '../../lib/docs/docs.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
@@ -98,7 +99,7 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
   const computers = useStore(s => s.computers) ?? NONE
   const accounts = useStore(s => s.agentAccounts) ?? NONE
   const running = useStore(s => runningNow(s.computers ?? NONE, s.agentRuns ?? NONE))
-  const { title, text } = headlineOf(computers, accounts, running)
+  const { title, text } = headlineOf(computers, accounts, running, useAccounts())
   const none = !computers.length
   const ran = useStore(s => !!s.agentRuns?.length)
   return (

@@ -393,6 +393,17 @@ const choices = async (canvasElement: HTMLElement, control: RegExp) => {
   return screen.findAllByRole('menuitemradio')
 }
 
+export const OnlyAHub: Story = {
+  ...goes([hubOn('studio', [caller('laptop')])], {}, { computers: [LAPTOP, STUDIO].map(one => ({ ...one, agents: one.agents.map(agent => ({ ...agent, problem: 'signed_out' })) })), agentAccounts: [] }),
+  name: 'Ready through a hub, with nobody signed in',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Ready for work')).toBeVisible()
+    await expect(within(canvasElement).getByText('2 of 2 computers are online. The hub on Studio is ready.')).toBeVisible()
+    const [laptop] = await rows(canvasElement, 'My computers')
+    await expect(laptop).toMatch(/Online$/)
+  },
+}
+
 export const WorkOneSignIn: Story = {
   ...goes([hubOn('desktop', [caller('laptop'), caller('studio')])]),
   name: 'What goes where, one sign-in and one hub',

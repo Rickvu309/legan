@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, Computer } from '../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
+import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
 import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
 
@@ -29,7 +30,7 @@ test('with builds off, the line never mentions repositories or work orders', () 
 test('a Windows computer says that no work starts on it, with builds on or off, and has no green mark', () => {
   for (const builds of [true, false]) assert.equal(line({ os: 'Windows 11' }, builds, [account]), 'Windows 11. Legan doesn’t start work on Windows yet.')
   assert.equal(line({ os: 'Windows 11', status: 'offline' }), 'Last seen 2 days ago. Wake it, or start Legan on it again.')
-  const { tone, label } = computerMark({ ...mac, os: 'Windows 11' })
+  const { tone, label } = computerMark({ ...mac, os: 'Windows 11' }, [])
   assert.deepEqual([tone, label], ['neutral', 'Online'])
 })
 
@@ -57,12 +58,33 @@ test('an offline computer shows when it was seen and none of its details', () =>
 })
 
 test('only a computer that can take work now has the green mark', () => {
-  const mark = (changes: Partial<Computer>) => { const { tone, label } = computerMark({ ...mac, ...changes }); return `${tone} ${label}` }
+  const mark = (changes: Partial<Computer>) => { const { tone, label } = computerMark({ ...mac, ...changes }, []); return `${tone} ${label}` }
   assert.equal(mark({}), 'review Online')
   assert.equal(mark({ pausedAt: mac.lastSeenAt }), 'neutral Paused')
   assert.equal(mark({ status: 'offline', pausedAt: mac.lastSeenAt }), 'neutral Offline')
   assert.equal(mark({ agents: [{ ...codex, problem: 'signed_out' }] }), 'pending Not ready')
   assert.equal(line({ agents: [{ ...codex, problem: 'signed_out' }] }), 'macOS 16.2, Claude Code not installed, Codex not signed in')
+})
+
+test('a computer nobody signed in on is online when a hub or an address can take work there, and never otherwise', () => {
+  const out = { ...claude, problem: 'signed_out' }
+  const hub: Hub = { id: 'h', machine: 'mach_hub', on: true, address: '', version: null, accounts: [{ id: 'k', label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j', machine: 'mach_a', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
+  const address: AiSource = { id: 'asrc_a', machine: 'mach_a', agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: null, source: 'asrc_a/1', state: 'ready' }
+  const mark = (own: { hubs?: Hub[]; aiSources?: AiSource[] }, changes: Partial<Computer> = {}) => {
+    const here = { ...mac, agents: [out], ...changes }
+    const { tone, label } = computerMark(here, accountsOf({ computers: [here, { ...mac, id: 'mach_hub', name: 'Hub' }], ...own }))
+    return `${tone} ${label}`
+  }
+  for (const own of [{ hubs: [hub] }, { aiSources: [address] }]) {
+    assert.equal(mark(own), 'review Online')
+    assert.equal(mark(own, { pausedAt: mac.lastSeenAt }), 'neutral Paused')
+    assert.equal(mark(own, { os: 'Windows 11' }), 'pending Not ready')
+    for (const problem of ['outdated', 'sandbox', 'brand_new']) assert.equal(mark(own, { agents: [{ ...claude, problem }] }), 'pending Not ready')
+    assert.equal(mark(own, { agents: [] }), 'pending Not ready')
+  }
+  assert.equal(mark({ hubs: [{ ...hub, on: false }] }), 'pending Not ready')
+  assert.equal(mark({ hubs: [{ ...hub, callers: [] }] }), 'pending Not ready')
+  assert.equal(mark({ aiSources: [{ ...address, state: 'off' }] }), 'pending Not ready')
 })
 
 test('a repository is named by its address, and a name of its own is kept beside it', () => {
@@ -84,6 +106,6 @@ test('a check that may use the internet says so', () => {
 test('a problem Legan doesn’t know, or a word every object answers to, is said as not ready', () => {
   for (const problem of ['constructor', '__proto__', 'toString', 'brand_new']) {
     assert.equal(line({ agents: [{ ...codex, problem }] }), 'macOS 16.2, Claude Code not installed, Codex not ready')
-    assert.equal(computerMark({ ...mac, agents: [{ ...codex, problem }] }).label, 'Not ready')
+    assert.equal(computerMark({ ...mac, agents: [{ ...codex, problem }] }, []).label, 'Not ready')
   }
 })

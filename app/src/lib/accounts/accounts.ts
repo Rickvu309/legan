@@ -4,7 +4,7 @@ import { AGENTS, isWindows } from '../agent/computer.ts'
 import { useStore } from '../store.ts'
 import { sourcesOf, type Source } from './accountStates.ts'
 import { fromHub } from './fromHub.ts'
-import { stoppedOn } from './states.ts'
+import { runsWithoutSignIn, stoppedOn } from './states.ts'
 
 export type Account = {
   source: string
@@ -21,6 +21,7 @@ export type Account = {
   paid: boolean
   price: string | null
   ownModel: boolean
+  own: { name: string; readyOn: readonly string[] } | null
 }
 
 export const isAddress = (source: string | null | undefined): boolean => !!source?.startsWith('asrc_')
@@ -31,7 +32,7 @@ const NOT_OFFERED: ReadonlySet<Source['situation']> = new Set(['disconnected', '
 
 function fromSignIn({ source, agent, label, who, held, situation, takesWork, state, paidByUse, price }: Source & { source: string }): Account {
   return {
-    source, agent, called: 'account', offered: true, short: null, ownModel: false,
+    source, agent, called: 'account', offered: true, short: null, ownModel: false, own: null,
     name: label === who ? who : `${label}, ${who}`,
     computer: held[0]?.computer ?? null,
     stops: takesWork ? null : situation === 'ready' ? 'Its computer is paused' : state,
@@ -49,6 +50,7 @@ function fromAddress({ source, agent, name, kind, state }: AiSource, computer: C
   return {
     source, agent, computer, called: 'address', offered: true, short: null, ownModel: true, mayStillWork: false,
     name: `${AGENTS[agent].label}, ${name}`,
+    own: { name, readyOn: state === 'ready' && runsWithoutSignIn(computer, agent) ? [computer.id] : [] },
     stops: state === 'ready' ? stoppedOn(computer, agent) : ADDRESS_STOPS[state],
     canPick: state === 'ready' || state === 'key_refused',
     cost: kind === 'key' ? 'Charged per use' : `Runs on ${computer.name}`,

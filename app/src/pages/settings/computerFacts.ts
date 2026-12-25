@@ -1,6 +1,7 @@
 import { createContext, type ComponentProps } from 'react'
 import type { actions } from '../../shell/actions.ts'
 import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
+import type { Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
@@ -25,10 +26,10 @@ const readyIds = (computer: Computer) => AGENT_IDS.filter(id => !problemOf(compu
 
 type Mark = { tone: 'review' | 'pending' | 'neutral'; label: string }
 
-export function computerMark(computer: Computer): Mark {
+export function computerMark(computer: Computer, list: readonly Account[]): Mark {
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
-  if (!readyIds(computer).length) return { tone: 'pending', label: 'Not ready' }
+  if (!readyIds(computer).length && !list.some(({ own }) => own?.readyOn.includes(computer.id))) return { tone: 'pending', label: 'Not ready' }
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
 }
 
