@@ -78,3 +78,26 @@ export function changedList(list: readonly Entry[], { added, gone, changed }: Li
   const alone = changed.filter(one => !there.has(one.id)).flatMap(afterDelete)
   return [...left, ...without([...alone, ...added], there)]
 }
+
+export type Said = { what: 'comment' | 'edit'; entry: Entry }
+
+const isComment = ({ kind, who }: Entry): boolean => kind === 'comment' && who !== 'legan'
+
+export function saidIn({ added, changed }: ListChange): Said[] {
+  const comment = (entry: Entry): Said => ({ what: 'comment', entry })
+  return [
+    ...added.filter(isComment).map(comment),
+    ...changed.flatMap(({ from, to }) => [
+      ...(isComment(to) && !same(from['text'], to['text']) ? [{ what: 'edit' as const, entry: to }] : []),
+      ...listChange(repliesOf(from), repliesOf(to)).added.map(comment),
+    ]),
+  ]
+}
+
+export function unsaid(said: readonly Said[], later: readonly ListChange[]): Said[] {
+  return said.flatMap(({ what, entry }) => {
+    if (later.some(({ gone }) => gone.includes(entry.id))) return []
+    const newer = later.flatMap(({ changed }) => changed).filter(one => one.id === entry.id).at(-1)?.to
+    return newer && what === 'edit' && !same(newer['text'], entry['text']) ? [] : [{ what, entry: newer ?? entry }]
+  })
+}

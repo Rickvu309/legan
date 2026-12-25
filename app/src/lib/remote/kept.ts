@@ -3,11 +3,12 @@ import type { AppState } from '../store.ts'
 import type { EnqueueOptions, Mutation, Outcome, PendingEntry } from './client.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
 import { ASKED, ORDER } from './keys.ts'
-import { changedList, doesNothing, entriesOf, listChange, withoutGone } from './lists.ts'
+import { changedList, doesNothing, entriesOf, listChange, saidIn, unsaid, withoutGone } from './lists.ts'
+import type { Entry, Said } from './lists.ts'
 import { belongsTo, groupOf, isKeptIssue, isNewIssue, namedIn, renumbered, staying, withoutIssue } from './newIssues.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { FORMAT, KEPT_PREFIX, isData, isKept } from './stored.ts'
-import type { AskKind, AskedChange, KeptChange } from './stored.ts'
+import type { AskKind, AskedChange, KeptChange, Unsaid } from './stored.ts'
 
 export { FORMAT, KEPT_PREFIX, isKept } from './stored.ts'
 
@@ -257,7 +258,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return copy && !copy.deleted ? copy.data : null
   }
 
-  const say = () => tell(asks.map(item => ({ id: item.id, collection: item.collection, record: item.record, kind: item.ask!, mine: item.data, theirs: copyOf(item), ...(item.ask === 'taken' && isKeptIssue(item) && item.follow && { stays: staying(item.follow, item.record) }) })))
+  const say = () => tell(asks.map(item => ({ id: item.id, collection: item.collection, record: item.record, kind: item.ask!, mine: item.data, theirs: item.said ? null : copyOf(item), ...(item.said && { said: item.said }), ...(item.ask === 'taken' && isKeptIssue(item) && item.follow && { stays: staying(item.follow, item.record) }) })))
 
   const history = new Map<string, { at: number; value: unknown }[]>()
   const madeOf = (k: string, field: string) => history.get(`${k}\n${field}`) ?? []
@@ -294,6 +295,23 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     else asks.push({ ...item, ask: kind })
     note()
     say()
+  }
+
+  const told = new Set<string>()
+
+  const namesOf = (files: unknown): string => (Array.isArray(files) ? files.flatMap(file => (typeof file === 'string' ? [file] : isData(file) && typeof file['name'] === 'string' ? [file['name']] : [])).join(', ') : '')
+
+  function tellSaid(entry: PendingEntry, said: Said[], why: Unsaid['why']) {
+    const list = pendingByRk.get(entry.rk) ?? []
+    const later = list.slice(list.indexOf(entry) + 1).flatMap(e => (e.list ? [e.list.did] : []))
+    if (list.slice(list.indexOf(entry) + 1).some(e => e.m.op === 'delete')) return
+    for (const { what, entry: { id, text, attach } } of unsaid(said, later)) {
+      if (told.has(id)) continue
+      if (what === 'comment') told.add(id)
+      const words = String(text ?? '').trim()
+      const data = { value: [{ id, kind: 'comment', text: words, ...(!words && { files: namesOf(attach) }) }] }
+      ask({ id: `${entry.list!.id}:${id}`, turn: 0, at: now(), op: 'put', collection: entry.m.collection, record: entry.m.id, data, from: {}, said: { what, why } }, why === 'deleted' ? 'gone' : 'refused')
+    }
   }
 
   function inUse(item: KeptChange): boolean {
@@ -404,6 +422,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       const [left] = withoutIssue([wholeOf(e)], id)
       markDirty(e.key)
       if (!left) {
+        if (e.list) tellSaid(e, saidIn(e.list.did), 'other')
         dropPending(e)
         continue
       }
@@ -427,6 +446,12 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
   }
 
   function settleAgain(entry: PendingEntry, outcome: Outcome, past = false) {
+    if (entry.list && outcome.status === 'refused') {
+      tellSaid(entry, saidIn(entry.list.did), outcome.reason === 'too_large' ? 'long' : 'other')
+      dropPending(entry)
+      markDirty(entry.key)
+      return
+    }
     const item = itemOf(entry)!
     const end = (applied = false) => {
       dropPending(entry, applied)
@@ -564,7 +589,12 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     },
     answer,
     withoutIt,
+    missed(entry: PendingEntry, record: ServerRecord | null) {
+      const left = new Set(entriesOf(record?.data).map(one => one.id))
+      tellSaid(entry, saidIn(entry.list!.did).filter(({ what, entry: { id } }) => what === 'edit' && !left.has(id)), 'deleted')
+    },
     turnedDown(entry: PendingEntry, item = itemOf(entry)) {
+      if (entry.list) return tellSaid(entry, saidIn(entry.list.did), 'other')
       if (item && !over.has(entry) && asked(item) && !deletedAfter(entry)) ask(item, 'refused')
     },
     stop() {
