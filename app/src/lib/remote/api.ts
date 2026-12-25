@@ -314,6 +314,7 @@ export function createApi({
         await request('DELETE', `/channels/email/senders/${segment(address)}`)
       },
       connectTelegram: async (token: string) => (await request<{ bot: Fields }>('POST', '/channels/telegram/bot', { json: { token } })).bot,
+      telegramPoints: async (options?: ReadOptions) => (await request<{ points: string }>('GET', '/channels/telegram/bot/points', options)).points,
       disconnectTelegram: async () => {
         await request('DELETE', '/channels/telegram/bot')
       },
