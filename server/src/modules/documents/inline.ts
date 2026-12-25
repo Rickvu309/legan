@@ -14,8 +14,6 @@ export function markOfTag(tag: string): Mark | null {
   return TAG_MARK[tag] ?? null
 }
 
-export const nfc = (s: string) => s.normalize('NFC')
-
 const isControl = (code: number) => (code < 0x20 && code !== 0x09 && code !== 0x0a) || code === 0x7f
 
 export function withoutControls(s: string): string {
@@ -71,44 +69,84 @@ function decodeEntities(s: string): string {
 const escapeText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const escapeAttr = (s: string) => escapeText(s).replace(/"/g, '&quot;')
 
-const HTML_TOKEN = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<!--[\s\S]*?-->|[^<]+|</g
+const TAG_START = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)/y
 
-export function hrefOfAttrs(attrs: string): string | null {
+type HtmlToken = { text: string } | { close: boolean; tag: string; attrs: string }
+
+function tagEndsIn(html: string): Int32Array {
+  const ends = new Int32Array(html.length + 1).fill(-1)
+  let [inDouble, inSingle] = [-1, -1]
+  for (let at = html.length - 1; at >= 0; at--) {
+    const char = html[at]
+    const after = ends[at + 1] ?? -1
+    ends[at] = char === '>' ? at : char === '"' ? inDouble : char === "'" ? inSingle : after
+    if (char === '"') inDouble = after
+    if (char === "'") inSingle = after
+  }
+  return ends
+}
+
+function* htmlTokens(html: string): Generator<HtmlToken> {
+  const ends = tagEndsIn(html)
+  const lastComment = html.lastIndexOf('-->')
+  for (let at = 0; at < html.length;) {
+    TAG_START.lastIndex = at
+    const [start, slash, tag] = TAG_START.exec(html) ?? []
+    const from = at + (start?.length ?? 0)
+    const end = ends[from] ?? -1
+    if (tag !== undefined && end >= 0) {
+      yield { close: slash === '/', tag: tag.toLowerCase(), attrs: html.slice(from, end) }
+      at = end + 1
+    } else if (html.startsWith('<!--', at) && lastComment >= at + 4) at = html.indexOf('-->', at + 4) + 3
+    else {
+      const next = html[at] === '<' ? at + 1 : html.indexOf('<', at)
+      yield { text: html.slice(at, next < 0 ? html.length : next) }
+      at = next < 0 ? html.length : next
+    }
+  }
+}
+
+function hrefOfAttrs(attrs: string): string | null {
   const m = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(attrs)
   return m ? safeHref(decodeEntities(m[1] ?? m[2] ?? m[3] ?? '')) : null
 }
 
 export function htmlToRuns(html: string): Run[] {
   const runs: Run[] = []
-  const stack: { tag: string; mark: Mark | null; href?: string }[] = []
-  for (const m of html.matchAll(HTML_TOKEN)) {
-    const [whole, close, rawTag, attrs] = m
-    if (rawTag === undefined) {
-      if (!whole.startsWith('<!--')) pushRun(runs, decodeEntities(whole), marksAt(stack))
+  const open = openMarks()
+  for (const token of htmlTokens(html)) {
+    if ('text' in token) {
+      pushRun(runs, decodeEntities(token.text), open.marks())
       continue
     }
-    const tag = rawTag.toLowerCase()
-    if (tag === 'br') { if (!close) pushRun(runs, '\n', marksAt(stack)); continue }
-    if (close) {
-      const at = stack.findLastIndex(f => f.tag === tag)
-      if (at >= 0) stack.length = at
-      continue
-    }
-    if (/\/\s*$/.test(attrs ?? '')) continue
-    const mark = markOfTag(tag)
-    const href = mark === 'href' ? hrefOfAttrs(attrs ?? '') : null
-    stack.push(href ? { tag, mark, href } : { tag, mark: mark === 'href' ? null : mark })
+    const { close, tag, attrs } = token
+    if (tag === 'br') { if (!close) pushRun(runs, '\n', open.marks()); continue }
+    if (close) { open.close(tag); continue }
+    if (/\/\s*$/.test(attrs)) continue
+    open.open(tag, attrs)
   }
   return runs
 }
 
-function marksAt(stack: { mark: Mark | null; href?: string }[]): Omit<Run, 'text'> {
-  const marks: Omit<Run, 'text'> = {}
-  for (const f of stack) {
-    if (f.mark === 'href') { if (f.href) marks.href = f.href }
-    else if (f.mark) marks[f.mark] = 1
+export function openMarks() {
+  const stack: { tag: string; marks: Omit<Run, 'text'> }[] = []
+  const counts = new Map<string, number>()
+  const marks = () => stack.at(-1)?.marks ?? {}
+  return {
+    marks,
+    open(tag: string, attrs: string) {
+      const mark = markOfTag(tag)
+      const href = mark === 'href' ? hrefOfAttrs(attrs) : null
+      const added = href ? { href } : mark && mark !== 'href' ? { [mark]: 1 } : {}
+      stack.push({ tag, marks: { ...marks(), ...added } })
+      counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    },
+    close(tag: string) {
+      for (let last = counts.get(tag) ? stack.pop() : undefined; last; last = last.tag === tag ? undefined : stack.pop()) {
+        counts.set(last.tag, (counts.get(last.tag) ?? 1) - 1)
+      }
+    },
   }
-  return marks
 }
 
 export function runsToHtml(runs: Run[]): string {

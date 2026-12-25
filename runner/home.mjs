@@ -1,8 +1,8 @@
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync, chmodSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync, chmodSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { ownKeys, sharedKeys } from './account-keys.mjs'
 import { checkName } from './command.mjs'
 import { startOf } from './family.mjs'
@@ -12,6 +12,8 @@ import { hiding } from './redact.mjs'
 import { secretsOf } from './source.mjs'
 
 const WINDOWS = process.platform === 'win32'
+const UNSENT_KEPT = 50
+const UNSENT_KEPT_MS = 30 * 24 * 60 * 60 * 1000
 export const MAX_REPO_NAME = 100
 const system32 = (...names) => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', ...names)
 
@@ -47,6 +49,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       return { ...state, runs: { ...state.runs, ...journals.read() } }
     },
     journals,
+    unsent: unsentAnswers(home),
     writeState(state) {
       ensure()
       writePrivate(path('runner-state.json'), state)
@@ -142,6 +145,28 @@ function readJson(file, fix = 'Move it away and pair again.') {
   } catch (error) {
     if (error.code === 'ENOENT') return null
     throw new Error(`${file} is not readable JSON. ${fix}`)
+  }
+}
+
+export function fromHome(path) {
+  const inside = relative(homedir(), path).split(sep)
+  return inside[0] === '..' || relative(homedir(), path) === path ? null : ['~', ...inside].join('/')
+}
+
+function unsentAnswers(home) {
+  const dir = join(home, 'unsent')
+  const nameOf = id => `${/^[\w-]{1,100}$/.test(id) ? id : createHash('sha256').update(String(id)).digest('hex').slice(0, 32)}.txt`
+  return {
+    place: id => fromHome(join(dir, nameOf(id))) ?? `the folder “unsent” of its Legan folder, as ${nameOf(id)}`,
+    write(id, text) {
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      chmodSync(dir, 0o700)
+      const file = join(dir, nameOf(id))
+      writeText(file, text, { toDisk: true, before: WINDOWS ? onlyMe : undefined })
+      for (const name of readdirSync(dir)) if (/\.txt\.\d+\.tmp$/.test(name)) rmSync(join(dir, name), { force: true })
+      const kept = readdirSync(dir).filter(name => name.endsWith('.txt') && name !== nameOf(id)).map(name => ({ name, at: statSync(join(dir, name)).mtimeMs })).sort((a, b) => b.at - a.at)
+      for (const { name, at } of kept.slice(UNSENT_KEPT - 1)) if (Date.now() - at > UNSENT_KEPT_MS) rmSync(join(dir, name), { force: true })
+    },
   }
 }
 
@@ -242,11 +267,13 @@ function writeAll(fd, text) {
   return bytes.length
 }
 
-function writeText(file, text) {
+function writeText(file, text, { toDisk = false, before } = {}) {
   const temp = `${file}.${process.pid}.tmp`
   const fd = openSync(temp, 'w', 0o600)
   try {
+    before?.(temp)
     writeAll(fd, text)
+    if (toDisk) fsyncSync(fd)
   } finally {
     closeSync(fd)
   }

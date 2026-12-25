@@ -171,7 +171,7 @@ test('while the server is unreachable, each streamed event is written to disk ab
   let back = false
   api.events = (...args) => {
     back ||= runner.runs.get(args[0])?.pending.length >= 300
-    return back ? events(...args) : Promise.reject(new Unreachable('outage'))
+    return back || !args[2].length ? events(...args) : Promise.reject(new Unreachable('outage'))
   }
   const { runner } = start({ home: counted, api, heartbeatMs: 60000 })
   const run = backend.queueRun({ prompt: '[drip]', folder: 'outage-1' })

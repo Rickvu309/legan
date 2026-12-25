@@ -13,7 +13,7 @@ import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import type { Behind } from './origins.ts'
 import { documentScope } from './visibility.ts'
-import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate } from './templates.ts'
+import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate, type KnownValues } from './templates.ts'
 import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
 import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
@@ -200,7 +200,7 @@ const LEFT_OUT = /^Legan left out (?:a private document|\d+ private documents)\.
 export const toldOutside = (text: string): string => text.split('\n\n').filter(part => !LEFT_OUT.test(part)).join('\n\n')
 
 function referencePath(title: string, kind: DocumentKind, taken: Set<string>): string {
-  const stem = title.normalize('NFC').replace(/[\p{Cc}\\/<>:"|?*]/gu, '').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80).trim() || 'Untitled'
+  const stem = title.normalize('NFC').replace(/[\p{Cc}\\/<>:"|?*]/gu, '').replace(/^[.\s]+|(?<![.\s])[.\s]+$/g, '').slice(0, 80).replace(/[\uD800-\uDBFF]$/, '').trim() || 'Untitled'
   for (let n = 1; ; n++) {
     const path = `${REFERENCE_FOLDER}/${n === 1 ? stem : `${stem} (${n})`}${EXTENSION[kind]}`
     if (!taken.has(path.toLocaleLowerCase())) {
@@ -248,7 +248,7 @@ export type AgentWork = {
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
 }
 
-export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle, behindRun: Behind): AgentWork {
+export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle, behindRun: Behind, known: (accountId: AccountId) => Promise<KnownValues>): AgentWork {
   const { db, clock, log } = platform
 
   const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> =>
@@ -387,10 +387,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     await runs.linkDocument(accountId, run.sessionId, documentId, { tx, behind: run.unchecked || newer, live: async id => (await liveDoc(accountId, id, { tx })) !== null })
   }
 
-  const toExisting = async (accountId: AccountId, run: RunView, documentId: string, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
+  const toExisting = async (accountId: AccountId, run: RunView, documentId: string, was: DocumentKind, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
     const before = await store.read(accountId, documentId)
-    const kind: DocumentKind = before?.kind ?? (rootFile(run, FILE_FOR.deck) ? 'deck' : 'document')
-    if (before && 'design' in before.content && documentId !== `deck-${run.id}` && (await decks.draft(accountId, run.id))?.beganEmpty) return makeOnce(accountId, run, 'deck', { key, slot, base: false })
+    const kind = before?.kind ?? was
+    if (kind === 'deck' && documentId !== `deck-${run.id}` && (await decks.draft(accountId, run.id))?.beganEmpty) return makeOnce(accountId, run, 'deck', { key, slot, base: false })
     const found = await resultFor(accountId, run, kind, before)
     if (!found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
@@ -405,7 +405,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       let result: Outcome
       if (!read.ok) result = await invalid(tx, accountId, run, kind, doc?.title ?? null, documentId, read.problems, slot)
       else if (!doc) {
-        await activity(tx, accountId, run, `Legan finished, but the ${noun(kind)} was deleted while it worked, so its changes were not applied. The file is attached.`, { attach: attachOf(run, FILE_FOR[kind]) }, slot)
+        const attach = fileId ? attachOf(run, FILE_FOR[kind]) : []
+        await activity(tx, accountId, run, `Legan finished, but the ${noun(kind)} was deleted while it worked, so its changes were not applied.${attach.length ? ' The file is attached.' : ''}`, { attach }, slot)
         result = { outcome: 'ignored', why: 'deleted' }
       } else {
         const baseRev = base ? Number(base.base_rev) : null
@@ -457,7 +458,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const opened = run.templateFile ? await stored.open(accountId, run.templateFile.fileId) : null
     const readable = opened !== null && opened.meta.size <= LIMITS.markdownBytes
     if (!readable) opened?.stream.destroy()
-    return chosenTemplate(records, accountId, readable ? new Uint8Array(await buffer(opened.stream)) : null, picked)
+    return chosenTemplate(records, accountId, readable ? new Uint8Array(await buffer(opened.stream)) : null, picked, await known(accountId))
   }
 
   const create = async (accountId: AccountId, run: RunView, issue: Issue | null, kind: DocumentKind | null, made: Made = { key: `run:${run.id}`, slot: 'first', base: true }): Promise<Outcome> => {
@@ -579,14 +580,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const own = [`doc-${run.id}`, `deck-${run.id}`]
     const written = rootFile(run, FILE_FOR.document)
     if (handed && !own.includes(handed.document_id)) {
-      const edited = await toExisting(accountId, run, handed.document_id)
+      const edited = await toExisting(accountId, run, handed.document_id, handed.kind)
       report(edited)
       if (!handed.creates) return
       const alone = edited.outcome === 'ignored' && edited.why === 'no_file'
       report(await makeOnce(accountId, run, handed.creates, { key: second, slot: alone ? 'first' : 'second', base: false }))
       return
     }
-    if (run.documentId && !run.tool && !run.unchecked) return report(await toExisting(accountId, run, run.documentId))
+    if (run.documentId && !run.tool && !run.unchecked) return report(await toExisting(accountId, run, run.documentId, rootFile(run, FILE_FOR.deck) ? 'deck' : 'document'))
     const kind: DocumentKind | null = written ? 'document' : rootFile(run, FILE_FOR.deck) || drafted ? 'deck' : run.unchecked ? 'document' : null
     report(await makeOnce(accountId, run, kind, { key: `run:${run.id}`, slot: 'first', base: !handed }))
     if (written && drafted) report(await makeOnce(accountId, run, 'deck', { key: second, slot: 'second', base: false }))
@@ -594,7 +595,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const makeOnce = async (accountId: AccountId, run: RunView, kind: DocumentKind | null, made: Made): Promise<Outcome> => {
     const [id, kept] = kind === 'deck' ? [`deck-${run.id}`, `run:${run.id}:draft-deck`] : [`doc-${run.id}`, `run:${run.id}:draft`]
-    if (kind && (await store.remembered(db, accountId, kept))) return toExisting(accountId, run, id, made.key, made.slot)
+    if (kind && (await store.remembered(db, accountId, kept))) return toExisting(accountId, run, id, kind, made.key, made.slot)
     return create(accountId, run, await liveIssue(accountId, run.issueId), kind, made)
   }
 
@@ -605,9 +606,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!run.draft && !slides) return
     const handed = await handedTo(accountId, runId)
     const kept = async (kind: DocumentKind, view: RunView, made: Made) => {
-      const target = handed && handed.document_id !== `doc-${runId}` ? await store.read(accountId, handed.document_id) : null
-      const result = target?.kind === kind
-        ? await toExisting(accountId, view, target.id, made.key, made.slot)
+      const result = handed?.kind === kind && handed.document_id !== `doc-${runId}`
+        ? await toExisting(accountId, view, handed.document_id, kind, made.key, made.slot)
         : await makeOnce(accountId, view, kind, made)
       log.info('documents.draft_kept', { runId, kind, outcome: result.outcome })
     }
@@ -634,7 +634,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const slides = tool.kind === 'deck' && decks.on
     const sourced = run.hasSources || read.given.length > 0
     return {
-      instructions: [toolRules(tool), slides ? toolDeckRules(toolResultRules(tool.kind)) : toolResultRules(tool.kind), templateId && (await toolTemplateRules(records, accountId, templateId)), read.given.length > 0 && givenRules(read.given)].filter(Boolean).join('\n'),
+      instructions: [toolRules(tool), slides ? toolDeckRules(toolResultRules(tool.kind)) : toolResultRules(tool.kind), templateId && (await toolTemplateRules(records, accountId, templateId, await known(accountId))), read.given.length > 0 && givenRules(read.given)].filter(Boolean).join('\n'),
       check: sourced && tool.kind === 'document' ? checkRules('list') : null,
       slidesCheck: sourced && slides ? deckCheckRules('list') : null,
       inputs: read.inputs,
@@ -653,7 +653,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const tool = toolOf(run.tool)
     if (tool) return toolPrompt(accountId, run, tool, target)
     const slides = decks.on && wantsSlides(run, target)
-    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? checkRules() : null, slidesCheck: run.hasSources && slides ? deckCheckRules() : null }
+    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId, await known(accountId))].filter(Boolean).join('\n'), check: run.hasSources ? checkRules() : null, slidesCheck: run.hasSources && slides ? deckCheckRules() : null }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await textOf(doc)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })

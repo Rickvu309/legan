@@ -119,6 +119,10 @@ export function pidIn(file) {
   if (pids.length !== 1) throw new Error(`${file} names ${pids.length} processes, not one`)
   return pids[0]
 }
+export function grantees(file) {
+  const { stdout } = spawnSync('icacls', [file], { encoding: 'utf8' })
+  return [...stdout.replace(file, '').matchAll(/^\s*(?:[^\s\\]+\\)?([^:\r\n]+):\(/gm)].map(m => m[1].trim().toLowerCase())
+}
 export const types = events => events.map(e => e.type)
 
 export const rememberAccounts = ({ commands, home }) => watchAccounts({ commands, home }).check()

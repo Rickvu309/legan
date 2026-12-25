@@ -190,7 +190,24 @@ test('the workflow runs only on a manual dispatch, and only the main site job se
   assert.ok(!/https?:\/\/(?!legan\.app)/.test(WORKFLOW.replace(/description: .*/g, '')))
 })
 
+test('live names the daily limit once, asks nothing again, and says how many requests it sent', async t => {
+  const asked = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    asked.push(String(url))
+    return new Response('error code: 1027', { status: 429 })
+  })
+  const { io, lines } = ioOf()
+  assert.equal(await run(['links'], io), 1)
+  const first = asked.length
+  assert.ok(first <= 6, `${first} requests, all sent before the first answer`)
+  assert.equal(lines.filter(line => /Error 1027/.test(line)).length, 1)
+  assert.ok(lines.some(line => line.startsWith(`sent    ${first} request`)), lines.join('\n'))
+  assert.equal(await run(['links'], io), 1)
+  assert.equal(asked.length, first)
+})
+
 test('the step summary names the verdict and the failing lines', () => {
+  assert.match(summaryMarkdown({ verdict: 'passed', target: 'site', line: 'Fine.', sent: '12 requests to public addresses' }), /Fine\.\n\nIt sent 12 requests to public addresses\./)
   const text = summaryMarkdown({ verdict: 'failed', target: 'site', line: 'A step failed.', failing: ['FAIL drawn'], passed: 3, total: 4 })
   assert.match(text, /### live site: failed\n\nA step failed\.\n\n3 of 4 steps passed\.\n\n```\nFAIL drawn\n```/)
 })

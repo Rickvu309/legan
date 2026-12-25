@@ -3,6 +3,7 @@ import type { IssueFile } from '../../../../shared/index.ts'
 import { saveDraft, useDraft } from '../drafts.ts'
 import { getState } from '../store.ts'
 import { fileGone } from './fileGone.ts'
+import { createTakenAway } from './takenAway.ts'
 import { useUploads } from './uploads.ts'
 
 type DraftKey = Parameters<typeof saveDraft>[0]
@@ -51,19 +52,64 @@ const shown = (saved: string, going: ReadonlyMap<string, number>): Upload[] => r
   return { ...file, state: 'failed', progress: 0, error: UNFINISHED }
 })
 
+const unstored = new Map<DraftKey, string>()
+const holds = (name: string | null, stored: string | null, key: DraftKey, text: string): boolean => !!name?.endsWith(`.composerDrafts.${key}`) && !!stored?.includes(JSON.stringify(text))
+
+function isStored(key: DraftKey, text: string): boolean {
+  try {
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).some(name => name && holds(name, localStorage.getItem(name), key, text))
+  } catch {
+    return false
+  }
+}
+
+globalThis.addEventListener?.('storage', ({ key: name, oldValue }) => {
+  for (const [key, text] of unstored) if (holds(name, oldValue, key, text)) unstored.delete(key)
+})
+
+function save(key: DraftKey, files: readonly Saved[]): void {
+  const text = files.length ? JSON.stringify(files) : ''
+  unstored.set(key, text)
+  saveDraft(key, text)
+}
+
+const takenAway = createTakenAway(() => {
+  for (const [key, text] of unstored) {
+    const files = readKept(text)
+    const left = files.filter(file => !takenAway.has(file.key))
+    if (left.length < files.length && !isStored(key, text)) save(key, left)
+  }
+  for (const fn of listeners) fn()
+})
+
+const filesOf = (saved: string): Upload[] => shown(saved, progress).filter(file => !takenAway.has(file.key))
+const filesIn = (key: DraftKey): Upload[] => filesOf(getState().composerDrafts?.[key] ?? '')
+const withoutProgress = (files: readonly Upload[]): Saved[] => files.map(({ progress: _progress, ...file }) => file)
+
 export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file?: string): void {
   const key = movedTo.get(file ?? '') ?? at
-  const saved = getState().composerDrafts?.[key] ?? ''
-  const before = shown(saved, progress)
+  const before = filesIn(key)
   const files = fn(before)
   track(files, before)
-  const next = files.length ? JSON.stringify(files.map(({ progress: _progress, ...file }) => file)) : ''
-  if (next !== saved) saveDraft(key, next)
+  const [was, now] = [withoutProgress(before), withoutProgress(files)]
+  if (JSON.stringify(was) === JSON.stringify(now)) return
+  save(key, was)
+  save(key, now)
+}
+
+export function removeFile(at: DraftKey, id: string): void {
+  changeFiles(at, list => list.filter(file => file.key !== id), id)
+  takenAway.say([{ key: id }])
+}
+
+export function clearFiles(at: DraftKey, files: readonly Upload[], sent: readonly { fileId?: string }[] = files): void {
+  changeFiles(at, () => [])
+  takenAway.say(files.filter(file => file.state === 'ready' && sent.some(({ fileId }) => fileId === file.fileId)))
 }
 
 export function moveFiles(from: DraftKey, to: DraftKey): void {
   if (from === to) return
-  const files = shown(getState().composerDrafts?.[from] ?? '', progress)
+  const files = filesIn(from)
   changeFiles(from, () => [])
   for (const file of files) if (file.state === 'uploading') movedTo.set(file.key, to)
   changeFiles(to, () => files)
@@ -77,16 +123,20 @@ export async function nameGone(key: DraftKey, saved: string): Promise<void> {
   }))
 }
 
-export function useKeptUploads(draft: DraftKey): Uploads & { moveTo: (draft: DraftKey) => void } {
+export function useKeptUploads(draft: DraftKey): Omit<Uploads, 'clear'> & { clear: (sent?: readonly IssueFile[]) => void; moveTo: (draft: DraftKey) => void } {
   const key = filesKey(draft)
   const [saved] = useDraft(key)
-  const now = useSyncExternalStore(listen, () => JSON.stringify(shown(saved, progress)))
+  const now = useSyncExternalStore(listen, () => JSON.stringify(filesOf(saved)))
   const files = useMemo(() => JSON.parse(now) as Upload[], [now])
   const checked = useSyncExternalStore(listen, () => seen)
   useEffect(() => { void nameGone(key, saved) }, [key, saved, checked])
   const uploads = useUploads({ kept: { files, change: (fn, file) => changeFiles(key, fn, file) } })
   const moveTo = useCallback((next: DraftKey) => moveFiles(key, filesKey(next)), [key])
-  return { ...uploads, moveTo }
+  const remove = (id: string) => {
+    uploads.remove(id)
+    removeFile(key, id)
+  }
+  return { ...uploads, remove, clear: sent => clearFiles(key, files, sent), moveTo }
 }
 
 export function putBackFiles(draft: DraftKey, files: readonly IssueFile[]): void {
@@ -94,6 +144,7 @@ export function putBackFiles(draft: DraftKey, files: readonly IssueFile[]): void
     ...files.filter(file => !list.some(f => f.fileId === file.fileId)).map((file): Upload => ({ ...file, key: file.fileId, state: 'ready', progress: 0 })),
     ...list,
   ])
+  for (const file of files) takenAway.back(file.fileId)
 }
 
 export const savedFiles = (saved: string): IssueFile[] => shown(saved, progress).filter(f => f.state === 'ready') as unknown as IssueFile[]
@@ -102,5 +153,7 @@ export function forgetProgress(): void {
   progress = new Map()
   seen = new Set()
   movedTo.clear()
+  unstored.clear()
+  takenAway.forget()
   for (const fn of listeners) fn()
 }

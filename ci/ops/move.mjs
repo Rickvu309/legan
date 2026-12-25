@@ -4,8 +4,9 @@ import { smoke, smokeLine } from '../smoke.mjs'
 import { MOVE, VALUES, hostOf, isNextSettled, isSettled, knowsCommit, moveLine, nextLine, readApps, settleMove, siteCanMove, siteCanSplit, unknownLine } from './release/address.mjs'
 import { backendDeployments, withDeployed } from './release/history.mjs'
 import { NEXT_VALUES, moveNext } from './release/next.mjs'
+import { DailyLimit, goOnPastLimit, leaveOut, limitSeen, storedAtLimit, withinBudget } from './release/budget.mjs'
 import { DEFAULT_SITE, MINUTE, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
-import { SETTLE } from './release/settle.mjs'
+import { AGREE } from './release/settle.mjs'
 import { SINCE, serverKnowsFamily, serverKnowsRule, serverTime, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { gitIn, repositoryRoot } from './release/state.mjs'
 import { releaseSteps, smokeLive } from './release/steps.mjs'
@@ -28,7 +29,9 @@ async function show({ io, root, siteUrl, config, live }) {
   return known && isSettled(move.state) && (next.state === 'none' || isNextSettled(next.state)) && results.every(result => result.ok) ? 0 : 1
 }
 
-export async function run(argv, io) {
+export const run = withinBudget(moveSite)
+
+async function moveSite(argv, io) {
   let values, positionals
   try {
     ({ values, positionals } = parseArgs({
@@ -36,7 +39,7 @@ export async function run(argv, io) {
       allowPositionals: true,
       options: {
         'dry-run': { type: 'boolean' }, 'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' },
-        'settle-answers': { type: 'string', default: String(SETTLE.answers) }, 'settle-gap': { type: 'string', default: String(SETTLE.gapSeconds) },
+        'settle-answers': { type: 'string', default: String(AGREE.answers) }, 'settle-gap': { type: 'string', default: String(AGREE.gapSeconds) },
       },
     }))
   } catch {
@@ -59,11 +62,13 @@ export async function run(argv, io) {
   }
   const siteUrl = values['site-url']
   const config = siteConfig(root)
+  leaveOut(config.backend)
   try {
     gitIn(root)('fetch', '--quiet', 'origin', 'main')
   } catch {
     io.out('note    git fetch failed, so this uses the commits this checkout already has')
   }
+  goOnPastLimit(isNext ? want === 'back' : want === 'on')
   let live = await readLive(siteUrl)
   if (![live.site.commit, live.backend.commit].some(commit => knowsCommit(root, commit))) live = withDeployed(live, await backendDeployments({ root, env: io.env }))
   if (isNext) return moveNext({ io, root, siteUrl, config, live, want, dryRun: values['dry-run'] === true, waitMs, answers, gapMs })
@@ -79,7 +84,9 @@ export async function run(argv, io) {
   const begun = unread && !signed ? await splitSeen({ root, env: io.env, wrangler: config.wrangler }) : false
   if (begun === null) refusals.push(`Wrangler did not list the secrets, so whether a split has begun is unknown, and without that nothing shows that going back to on is safe`)
   if (begun) io.out(`note    a split has begun, so this goes back to on without checking the addresses first`)
-  if (want === 'split' || (want === 'on' && !undoes && begun === false && !(unread && signed))) {
+  const isChecked = want === 'split' || (want === 'on' && !undoes && begun === false && !(unread && signed))
+  if (isChecked && limitSeen()) throw limitSeen()
+  if (isChecked) {
     if (!known) refusals.push(why)
     else if (!apps.length) refusals.push(`the live site ${live.site.commit.slice(0, 7)} has no address for an app: deploy the site first`)
     else if (!siteCanMove(root, live.site.commit)) refusals.push(`the Worker at the live commit ${live.site.commit.slice(0, 7)} does not know ${MOVE}: deploy the site first`)
@@ -93,6 +100,7 @@ export async function run(argv, io) {
     else if (want === 'split' && ['never', 'back'].includes(state)) refusals.push(`the split comes after the move, and ${moveLine({ state })}: run node ci/ops.mjs move on first`)
     else for (const result of await smoke({ site: siteUrl, apps, needAt: want, backend: config.backend, version: live.backend.commit, siteVersion: live.site.commit })) if (!result.ok && result.name !== 'move') refusals.push(`${result.name}: ${result.detail}`)
   }
+  if (isChecked && limitSeen()) throw limitSeen()
   const seen = want === 'split' && state === 'split' && !signed ? await splitSeen({ root, env: io.env, wrangler: config.wrangler }) : false
   if (seen === null) refusals.push(`Wrangler did not list the secrets, so whether the split already has its time is unknown, and a new one would sign everyone out again`)
   const keepsTime = seen === true
@@ -128,16 +136,25 @@ export async function run(argv, io) {
   io.out(`ok      Cloudflare took ${MOVE}=${value} after ${took()}`)
   const goBack = undoes || begun ? '' : BACK[want]
   const unconfirmed = why => `Cloudflare took ${MOVE}=${value}, but whether the move is ${want} is not confirmed: ${why}. See the state with node ci/ops.mjs move.${goBack}`
+  let isDone = false
+  const atLimit = error => storedAtLimit({ io, error, stored: `${since === null ? '' : `${SINCE}=${since} and `}${MOVE}=${value}`, claim: `the move is ${want}`, isSettled: isDone, goBack })
+  if (limitSeen()) return atLimit(limitSeen())
+  goOnPastLimit(false)
   if (!known && !apps.length) {
     io.out(unconfirmed(`${problem}, and the newest commit this checkout has does not name the other addresses`))
     return 1
   }
-  const settled = await settleMove({ io, site: siteUrl, apps, want: value, waitMs, answers, gapMs })
-  if (!settled) {
-    io.out(unconfirmed(`after ${took()} the answers of ${hostOf(siteUrl)} still disagree or cannot be read`))
-    return 1
+  try {
+    isDone = await settleMove({ io, site: siteUrl, apps, want: value, waitMs, answers, gapMs })
+    if (!isDone) {
+      io.out(unconfirmed(`after ${took()} the answers of ${hostOf(siteUrl)} still disagree or cannot be read`))
+      return 1
+    }
+    const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: live.site.commit, move: apps.length ? value : null, needAt: want === 'off' ? null : want })
+    io.out(failed ? `The move is ${want} after ${took()}, but the smoke check failed.${goBack}` : `The move is ${want}. It took ${took()}.`)
+    return failed ? 1 : 0
+  } catch (error) {
+    if (!(error instanceof DailyLimit)) throw error
+    return atLimit(error)
   }
-  const { failed } = await smokeLive({ io, root, siteUrl, backend: config.backend, fallback: live.site.commit, move: apps.length ? value : null, needAt: want === 'off' ? null : want })
-  io.out(failed ? `The move is ${want} after ${took()}, but the smoke check failed.${goBack}` : `The move is ${want}. It took ${took()}.`)
-  return failed ? 1 : 0
 }

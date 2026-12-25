@@ -6,6 +6,7 @@ import { navigate } from '../../lib/router.ts'
 import { patch, update, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { pageLink } from '../../lib/pageLink.ts'
 import { useProjects, ALT, HEALTH, INITIATIVE_STATUS, DateButton, healthId, pctOf, personItems, projectColor } from './common.tsx'
 import { PickButton } from './kit/pick.tsx'
@@ -73,7 +74,8 @@ export function InitiativePage({ params, query }: InitiativePageProps) {
   const projects = useProjects()
   const people = useDisplayPeople()
   const updates = useStore(s => s.updates)
-  if (!ini) return <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: 'Not found' }]} />}><EmptyState title="Initiative not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/initiatives')}>Back to initiatives</Button>} /></Panel>
+  const wait = useWait(params.id, !!ini)
+  if (!ini) return wait ?? <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: 'Not found' }]} />}><EmptyState title="Initiative not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/initiatives')}>Back to initiatives</Button>} /></Panel>
   const tab = ['projects', 'updates'].includes(query.tab!) ? query.tab! : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <InitiativeBody key={ini.id} ini={ini} projects={projects} people={people} updates={updates} tab={tab} compose={compose} />

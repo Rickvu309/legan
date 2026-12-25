@@ -586,6 +586,7 @@ export async function startRemote({
     }
     keeper?.save()
     void saver!.hide(closing && leaving)
+    if (closing && !leaving && !left()) void client?.closing()
   }
   globalThis.document?.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hidden() })
   globalThis.addEventListener?.('pagehide', () => hidden(true))

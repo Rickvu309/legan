@@ -425,6 +425,101 @@ test('a late note leaves what waits for the morning message', async t => {
   assert.match(mornings().at(-1) ?? '', /Finished\n• ABC-12 Client memo/)
 })
 
+const EVENING = 'Legan: the rest of today’s notices.'
+
+async function heldForEvening(t: TestContext, note: string) {
+  const work = await noted(t, { note })
+  const { s, due, patch, at, begins, computer, claimed, drain, notices } = work
+  await patch({ dailyLimit: 1 })
+  const ends = async (time: string, issueId: string) => {
+    await at(time)
+    await begins({ sessionId: `ses-${issueId}`, issueId })
+    await computer.finish(await claimed(), 'Ready.')
+    await drain()
+  }
+  for (const [id, title] of [['ABC-21', 'First memo'], ['ABC-22', 'Second memo'], ['ABC-23', 'Third memo']] as const) await due('2027-02-01', id, title)
+  await ends('2026-12-17T10:00:00Z', 'ABC-21')
+  await ends('2026-12-17T11:00:00Z', 'ABC-22')
+  assert.deepEqual((await notices()).map(notice => notice.heldBack), [null, 'daily_limit'], 'the second one waits for the evening')
+  return { ...work, ends, evenings: () => texts(s).filter(text => text.startsWith(EVENING)) }
+}
+
+test('after a late note the evening message stays out when nothing is new', async t => {
+  const { at, notes, evenings } = await heldForEvening(t, '17:00')
+  await at('2026-12-17T17:00:00Z')
+  assert.match(notes()[0] ?? '', /ABC-22 Second memo/)
+  for (const time of ['17T18:00', '17T19:00', '18T08:00', '18T18:00']) await at(`2026-12-${time}:00Z`)
+  assert.deepEqual([notes().length, evenings()], [1, []])
+})
+
+test('after a late note the evening message tells only what is new since the note', async t => {
+  const { at, ends, evenings } = await heldForEvening(t, '17:00')
+  await at('2026-12-17T17:00:00Z')
+  await ends('2026-12-17T17:30:00Z', 'ABC-23')
+  await at('2026-12-17T18:00:00Z')
+  assert.equal(evenings().length, 1)
+  assert.match(evenings()[0] ?? '', /ABC-23 Third memo/)
+  assert.doesNotMatch(evenings()[0] ?? '', /ABC-22/)
+})
+
+test('without a note the evening message tells everything that waited', async t => {
+  const { at, patch, ends, evenings } = await heldForEvening(t, '17:00')
+  await patch({ note: null })
+  await ends('2026-12-17T17:30:00Z', 'ABC-23')
+  await at('2026-12-17T18:00:00Z')
+  assert.match(evenings()[0] ?? '', /ABC-22 Second memo[\s\S]*ABC-23 Third memo/)
+})
+
+test('the evening message waits for a note that is still on its way, and tells only what the note does not', async t => {
+  const { s, at, ends, notes, evenings } = await heldForEvening(t, '17:30')
+  s.telegramAnswer.next = refusing(2400)
+  await at('2026-12-17T17:30:00Z')
+  s.telegramAnswer.next = null
+  const tried = notes().length
+  await ends('2026-12-17T17:45:00Z', 'ABC-23')
+  await at('2026-12-17T18:00:00Z')
+  assert.deepEqual([notes().length, evenings()], [tried, []])
+  await at('2026-12-17T18:11:00Z')
+  assert.equal(notes().length, tried + 1)
+  await at('2026-12-17T18:20:00Z')
+  assert.equal(evenings().length, 1)
+  assert.match(evenings()[0] ?? '', /ABC-23/)
+  assert.doesNotMatch(evenings()[0] ?? '', /ABC-22/)
+})
+
+test('when the note could not be sent, the evening message still tells everything', async t => {
+  for (const seconds of [2400, 4000, 40_000]) {
+    const { s, at, notes, evenings, patch } = await heldForEvening(t, '17:30')
+    s.telegramAnswer.next = refusing(seconds)
+    await at('2026-12-17T17:30:00Z')
+    s.telegramAnswer.next = null
+    const tried = notes().length
+    if (seconds === 2400) await patch({ note: null })
+    await at('2026-12-17T18:00:00Z')
+    assert.deepEqual(evenings(), [], String(seconds))
+    for (const time of ['18:11', '18:20', '18:45', '18:55', '19:31', '19:40']) await at(`2026-12-17T${time}:00Z`)
+    assert.deepEqual([notes().length, evenings().length], [tried, 1], String(seconds))
+    assert.match(evenings()[0] ?? '', /ABC-22 Second memo/)
+  }
+})
+
+test('the morning message does not repeat a note that goes out in the last second of its hour', async t => {
+  const { s, due, at, notes, mornings } = await noted(t)
+  await due('2026-12-17')
+  s.telegramAnswer.next = refusing(3590)
+  await at('2026-12-17T08:00:00Z')
+  const tried = notes().length
+  s.telegramAnswer.next = async () => {
+    s.telegramAnswer.next = null
+    s.platform.clock.advance(Date.parse('2026-12-17T09:00:01Z') - s.platform.clock.now().getTime())
+    await s.conversation.lookAtNotices()
+    return null
+  }
+  await at('2026-12-17T08:59:55Z')
+  await at('2026-12-17T09:10:00Z')
+  assert.deepEqual([notes().length, mornings()], [tried + 1, []])
+})
+
 test('two servers send one note', async t => {
   const { s, due, notes } = await noted(t)
   await due('2026-12-17')

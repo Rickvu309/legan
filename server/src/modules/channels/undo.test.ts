@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { startModules, type ModuleHandle } from '../../platform/index.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import type { RunView } from '../runs/index.ts'
 import { an, buttonsOn, history, settleAll, texts as sentTexts } from './testing/chatting.ts'
 import { inThisOrder } from './testing/holding.ts'
 import { MODULES, postUpdate, sendEmail, signIn } from './testing/support.ts'
@@ -13,6 +14,7 @@ const SHARED = 'Other messages of yours are in this work too, so I didn’t stop
 const EARLY = 'Not ready yet. Wait a moment, then press again.'
 const CLOSED = 'This question is closed already, so nothing has changed.'
 const INSTEAD = 'Send it again the way you meant it.'
+const NOT_AGAIN = /^Your message is saved on ISS-1 \(Write a memo\)\. You stopped this work, so Legan didn’t start it again\. To go on, send your message again\./
 const GONE = 'You deleted the message this work came from, so I can’t find the work. Send /stop to stop everything.'
 const THERE = 'Your message is still there; delete it if it doesn’t belong.'
 
@@ -68,9 +70,10 @@ async function picking(t: TestContext) {
     else await c.write('/stop')
     await settleAll(c.s)
   }
+  let mails = 0
   const byMail = async (item: string, text: string) => {
     const to = await c.handle.replyAddress(c.accountId, item)
-    assert.equal((await sendEmail(c.s, Buffer.from(`Content-Type: text/plain; charset=utf-8\r\nFrom: An <an@khachhang.vn>\r\nTo: ${to}\r\nSubject: Re: memo\r\nMessage-ID: <answer-${item}@khachhang.vn>\r\nAuthentication-Results: mx.cloudflare.net; dmarc=pass header.from=khachhang.vn\r\n\r\n${text}\r\n`), { to })).status, 202)
+    assert.equal((await sendEmail(c.s, Buffer.from(`Content-Type: text/plain; charset=utf-8\r\nFrom: An <an@khachhang.vn>\r\nTo: ${to}\r\nSubject: Re: memo\r\nMessage-ID: <answer-${item}-${++mails}@khachhang.vn>\r\nAuthentication-Results: mx.cloudflare.net; dmarc=pass header.from=khachhang.vn\r\n\r\n${text}\r\n`), { to })).status, 202)
     c.platform.clock.advance(3000)
   }
   return { ...c, pick, press, onPage, said, comments, open, asks, stateOf, ends, byMail }
@@ -379,6 +382,106 @@ test('an answer that stands below or between a quoted mail reaches the work, wit
     await c.computer.finish(next, 'Done.')
     await settleAll(c.s)
   }
+})
+
+test('an answer that was written before the press starts nothing when Legan passes it on after the press', async t => {
+  const c = await picking(t)
+  const { picked, run } = await c.asks('Write a memo')
+  await c.write('2026')
+  const turn = await c.turn()
+  assert.equal(await c.press(picked), 'All right.')
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /^Noted/)
+  assert.equal(await turn.done('I’ll go on.'), 200)
+  c.telegramCalls.length = 0
+  await settleAll(c.s)
+  assert.deepEqual([await c.stateOf(run.id), await c.work()], ['stopped', []])
+  assert.ok(sentTexts(c.s).some(text => NOT_AGAIN.test(text)), sentTexts(c.s).join())
+})
+
+for (const by of ['press', '/stop'] as const) {
+  const stop = async (c: Picking, picked: Awaited<ReturnType<Picking['pick']>>) => {
+    await (by === 'press' ? c.press(picked) : c.write('/stop'))
+    await c.platform.outbox.drain()
+  }
+  const stopped = (by === 'press' ? [`Stopped: ISS-1 Write a memo. ${INSTEAD}`] : ['Stopped:\n• ISS-1 Write a memo'])
+  const saidBy = async (c: Picking) => (await history(c.s, c.headers)).flatMap(entry => (entry.author === 'legan' && entry.text?.startsWith('Stopped') ? [entry.text] : []))
+
+  test(`an answer in the app and ${by} at the same moment: only one of them takes place`, async t => {
+    for (const first of ['the answer', by]) {
+      const c = await picking(t)
+      const { picked, run } = await c.asks('Write a memo')
+      const jobs = [() => c.runs.answer(c.accountId, run.id as RunView['id'], { text: '2026', requestId: 'app' }).then(({ id }) => id, (error: { code: string }) => error.code), () => stop(c, picked)]
+      const [one, two] = await inThisOrder(c.platform, tx => c.runs.stopTogether(tx, c.accountId, [run.id as RunView['id']], () => false), first === by ? jobs.toReversed() : jobs)
+      const answered = first === by ? two : one
+      if (first === by) assert.equal(answered, 'not_waiting')
+      else assert.equal(await c.stateOf(answered as string), 'stopped')
+      assert.deepEqual([await c.work(), await saidBy(c)], [[], stopped])
+    }
+  })
+
+  test(`an answer that came before ${by} and is read after it starts nothing, and Legan says so`, async t => {
+    const c = await picking(t)
+    const { picked, run, item } = await c.asks('Write a memo')
+    await c.byMail(item, '2026')
+    c.platform.clock.advance(1000)
+    await stop(c, picked)
+    await settleAll(c.s)
+    assert.deepEqual([await c.stateOf(run.id), await c.work(), await saidBy(c)], ['stopped', [], stopped])
+    assert.match(c.platform.mail.sent.at(-1)?.text ?? '', NOT_AGAIN)
+    c.platform.clock.advance(1000)
+    await c.byMail(item, '2026')
+    await settleAll(c.s)
+    assert.equal((await c.work()).length, 1, 'an answer sent after it starts the work')
+  })
+
+  test(`what Legan says about an answer that came before ${by} names no issue that is private by then`, async t => {
+    const c = await picking(t)
+    const { picked, run, item } = await c.asks('Write a memo')
+    await c.byMail(item, '2026')
+    await stop(c, picked)
+    await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'private', collection: 'issues', id: item, op: 'patch', data: { title: 'Salary of HR', importedPrivate: true } }])
+    const before = c.platform.mail.sent.length
+    await settleAll(c.s)
+    assert.deepEqual([await c.stateOf(run.id), await c.work()], ['stopped', []])
+    const said = c.platform.mail.sent.slice(before).map(mail => mail.text)
+    assert.equal(said.length, 1)
+    assert.match(said[0] ?? '', /^Your message is saved, and Legan has not started on it\. Its issue is private\./)
+    assert.doesNotMatch(said[0] ?? '', /ISS-1|Salary|memo/)
+  })
+
+  for (const first of ['the answer', by]) test(`an answer by mail and ${by} at the same moment: ${first} is first, nothing starts and Legan says so`, async t => {
+    const c = await picking(t)
+    const { picked, run, item } = await c.asks('Write a memo')
+    await c.byMail(item, '2026')
+    const jobs = [() => settleAll(c.s), () => stop(c, picked)]
+    await inThisOrder(c.platform, tx => c.runs.stopTogether(tx, c.accountId, [run.id as RunView['id']], () => false), first === by ? jobs.toReversed() : jobs)
+    await settleAll(c.s)
+    assert.deepEqual([(await c.runs.latestForIssue(c.accountId, item))?.state, await c.work(), await saidBy(c)], ['stopped', [], stopped])
+    assert.equal(NOT_AGAIN.test(c.platform.mail.sent.at(-1)?.text ?? ''), first === by)
+  })
+}
+
+for (const isPrivate of [false, true]) test(`messages that waited for work which then asked and was stopped start nothing, and Legan says so once${isPrivate ? ', without naming a private issue' : ''}`, async t => {
+  const c = await picking(t)
+  const picked = await c.pick(['Write a memo'])
+  await settleAll(c.s)
+  const [run] = await c.work()
+  assert.ok(run)
+  await c.byMail('ISS-1', 'For the board')
+  await c.byMail('ISS-1', 'In English')
+  await settleAll(c.s)
+  const before = c.platform.mail.sent.length
+  await c.computer.ask(run, 'Which year?')
+  assert.equal(await c.press(picked), 'All right.')
+  if (isPrivate) await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'private', collection: 'issues', id: 'ISS-1', op: 'patch', data: { title: 'Salary of HR', importedPrivate: true } }])
+  await settleAll(c.s)
+  assert.deepEqual([await c.stateOf(run.id), await c.work()], ['stopped', []])
+  const told = c.platform.mail.sent.slice(before).map(mail => mail.text.split('\n\n')[0])
+  assert.deepEqual(told, [isPrivate
+    ? 'Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then send your message again to go on.'
+    : 'Your last 2 messages are saved on ISS-1 (Write a memo). You stopped this work, so Legan didn’t start it again. To go on, send them again.'])
+  await settleAll(c.s)
+  assert.deepEqual([c.platform.mail.sent.length, await c.work()], [before + 1, []])
 })
 
 test('a tool that the person started on the item while a question was open goes on after “Not this” and /stop', async t => {

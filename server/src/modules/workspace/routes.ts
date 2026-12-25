@@ -91,7 +91,9 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       }
       const body = MutationBody.parse(raw)
       try {
-        return c.json({ results: await ws.mutate(accountId, 'browser', body.mutations as Mutation[]) })
+        const results = await ws.mutateInParts(accountId, body.mutations as Mutation[])
+        if (!results) throw new HttpError(413, 'answer_too_large', `Everything is saved, but the answer is too large. Send at most ${LIMITS.answeredInFull} mutations at once to read it.`)
+        return c.json({ results })
       } catch (error) {
         if (error instanceof WorkspaceError) throw new HttpError(400, error.code, error.message)
         throw error

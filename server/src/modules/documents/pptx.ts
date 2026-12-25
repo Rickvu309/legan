@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
 import PptxModule from 'pptxgenjs'
-import { nfc, withoutControls } from './inline.ts'
+import { nfc } from '../../platform/whole.ts'
+import { withoutControls } from './inline.ts'
 import type { Slide } from './model.ts'
 import { chartValueFormat } from './chartValues.ts'
 import { fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'

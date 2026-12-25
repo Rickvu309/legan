@@ -79,6 +79,8 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const [writing, setWriting] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const press = usePress()
+  const resultsAt = attempt.evidence?.again?.at ?? null
+  const seen = useRef(resultsAt)
 
   const stored = reviews.find(item => item.id === attempt.review) ?? null
   const decided = sent && (!stored || sent.n > stored.n) ? sent : stored
@@ -114,6 +116,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     requestId => factoryApi().reviewAttempt(attempt.id, {
       requestId,
       after: decided?.id ?? null,
+      checkedAt: draft.step ? seen.current : resultsAt,
       decision,
       changesShown,
       acceptUnproved: decision === 'accepted' && gaps.length > 0,
@@ -130,13 +133,18 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
       toast(`Attempt ${attempt.n} accepted`)
       accepted()
     },
+    code => { if (code === 'checks_changed') set({ step: null }) },
   )
 
   const accept = () => {
+    seen.current = resultsAt
     if (gaps.length || stop) change({ step: 'accept' })
     else void send('accepted')
   }
-  const request = () => change({ step: 'changes', ...(attempt.evidence?.redacted && !draft.note.trim() && { note: REMOVE_KEY }) })
+  const request = () => {
+    seen.current = resultsAt
+    change({ step: 'changes', ...(attempt.evidence?.redacted && !draft.note.trim() && { note: REMOVE_KEY }) })
+  }
   const confirm = () => {
     if (!judging || press.busy) return
     if (draft.step === 'accept') void send('accepted')
@@ -148,6 +156,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     else if (primary === 'accept') accept()
   }
   const reopen = () => {
+    seen.current = resultsAt
     if (decided) set({ verdicts: Object.fromEntries(decided.criteria.map(item => [item.id, item.verdict])), notes: Object.fromEntries(decided.criteria.flatMap(item => item.note ? [[item.id, item.note]] : [])), step: overtaken ? null : 'changes' })
     setAgain(true)
   }

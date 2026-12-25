@@ -68,7 +68,7 @@ type Judged = (criterion: Criterion) => string
 
 function unmetText(text: string, criteria: readonly Criterion[], judged: Judged): string {
   const asked = text.startsWith(NOT_CLEAR) ? text.slice(NOT_CLEAR.length) : text
-  const criterion = criteria.find(one => asked === one.text || asked.startsWith(`${one.text}\n${REVIEWER}`))
+  const criterion = criteria.find(({ text: own }) => asked === own || (asked.startsWith(`\n${REVIEWER}`, own.length) && asked.startsWith(own)))
   return [`- ${line(criterion?.text ?? text)}`, criterion && asked !== criterion.text && line(asked.slice(criterion.text.length)), criterion && `Now: **${judged(criterion)}**`].filter(Boolean).join('\n  ')
 }
 
@@ -78,15 +78,16 @@ const request = ({ attempt, note, unmet }: WorkFeedback, criteria: readonly Crit
   unmet.map(text => unmetText(text, criteria, judged)).join('\n'),
 ].filter(Boolean).join('\n\n')
 
-function newestThatFit(texts: readonly string[], room: number): string {
+function newestThatFit<T>(list: readonly T[], write: (one: T) => string, room: number): string {
   const shown: string[] = []
   let left = room
-  for (const text of texts.toReversed()) {
+  for (const one of list.toReversed()) {
+    const text = write(one)
     left -= text.length + 2
     if (left < 0) break
     shown.unshift(text)
   }
-  return [shown.length < texts.length && 'There are more requests than fit here. All of them are in Legan.', ...shown].filter(Boolean).join('\n\n')
+  return [shown.length < list.length && 'There are more requests than fit here. All of them are in Legan.', ...shown].filter(Boolean).join('\n\n')
 }
 
 export const pullRequestTitle = ({ key, title }: { key: string; title: string }): string => publicTitle(`${key} ${title}`)
@@ -114,5 +115,5 @@ export function pullRequestBody(facts: PullRequestFacts): string {
     ].join('\n')),
   ]
   const room = MAX_BODY - [...before, ...after].join('\n\n').length
-  return `${[...before, ...section('Asked for in review', newestThatFit(feedback.map(one => request(one, criteria, judged)), room)), ...after].join('\n\n')}\n`
+  return `${[...before, ...section('Asked for in review', newestThatFit(feedback, one => request(one, criteria, judged), room)), ...after].join('\n\n')}\n`
 }

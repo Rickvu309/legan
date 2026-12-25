@@ -7,4 +7,5 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/shell
+  - app/src/shell/wait
 max_public_names: 3

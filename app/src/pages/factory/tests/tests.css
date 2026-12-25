@@ -114,6 +114,7 @@
   .tst-step[data-new] { padding-inline-end: 44px; }
 }
 .tst-steps-box { container: tst-steps / inline-size; }
+.tst-hint + .tst-steps-box { margin-top: var(--space-3); }
 .tst-steps-head { font: var(--type-caption); color: var(--caption); }
 @container tst-steps (max-width: 559px) {
   .tst-steps-head { display: none; }
@@ -143,9 +144,16 @@
 .tst-form[data-over] { border-color: var(--selected-line); background: var(--accent-tint); }
 .tst-form textarea { width: 100%; font-size: var(--text-md); line-height: var(--leading-normal); }
 .tst-form-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.callout .tst-form-acts { margin-top: var(--space-2); }
 .tst-missing { font-size: var(--text-sm); color: var(--error-text); }
 .tst-make { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
-.tst-make > .tst-hint { flex-basis: 100%; }
+.tst-make > .tst-hint, .tst-make > .tst-include { flex-basis: 100%; }
+.tst-include { display: grid; gap: var(--space-1); }
+.tst-include > label { display: flex; align-items: center; gap: var(--space-2); justify-self: start; }
+
+.tst-attempt { font-size: var(--text-sm); color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
+
+.tst-ran { display: grid; gap: var(--space-2); }
 
 .tst-attach { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .tst-waiting { display: flex; flex-wrap: wrap; gap: var(--space-1-5); flex-basis: 100%; margin: 0; padding: 0; list-style: none; }

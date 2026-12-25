@@ -4,10 +4,11 @@ import type { RunId } from '../../platform/index.ts'
 import { LATEST_RUNNER_VERSION, setPollHold, type RunnerCommand } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { holdsRuns } from './store.ts'
-import { CLAUDE, newAccount, setup, sharedAccounts } from './testing/setup.ts'
+import { CLAUDE, newAccount, setup, sharedAccounts, type Setup } from './testing/setup.ts'
 
 const HOLD_MS = 12_000
 const AT_ONCE_MS = 6000
+const HELD_WITHIN_MS = 10_000
 const NOTHING: unknown[] = []
 const REPO = 'github.com/acme/app'
 const BUILDER = { commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
@@ -17,8 +18,33 @@ const BUILD: Partial<StartInput> = { prompt: 'Build it.', work: { action: 'build
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const runsOf = (commands: RunnerCommand[]) => commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
 
+function holder({ db }: Setup['platform']) {
+  let looks = 0
+  const { tx } = db
+  db.tx = async fn => {
+    let ofPoll = false
+    const result = await tx(inner => fn({
+      ...inner,
+      query: (sql, params) => {
+        ofPoll ||= sql.includes('set stop_sent_at')
+        return inner.query(sql, params)
+      },
+    }))
+    if (ofPoll) looks++
+    return result
+  }
+  return async <T>(ask: () => Promise<T>) => {
+    const before = looks
+    const isHeld = () => looks > before
+    const answer = ask()
+    for (const end = performance.now() + HELD_WITHIN_MS; !isHeld(); await pause(5)) assert.ok(performance.now() < end, 'the server never held the poll')
+    return { answer }
+  }
+}
+
 async function connected() {
   const s = await setup()
+  const held = holder(s.platform)
   const accountId = newAccount()
   const { token, machineId } = await s.pair(accountId)
   const poll = async (agents: unknown[] = [CLAUDE], running: string[] = [], of = token) => runsOf(await s.poll(of, running, agents, { ...BUILDER, accounts: sharedAccounts([CLAUDE]) }))
@@ -26,16 +52,14 @@ async function connected() {
   const start = (more: Partial<StartInput> = {}) => s.start(accountId, { machineId, ...more })
   const hold = async (apartMs: number, olderAgents: unknown[], newerAgents: unknown[], holdMs = HOLD_MS) => {
     setPollHold(s.platform, holdMs)
-    const older = poll(olderAgents)
-    await pause(200)
+    const { answer: older } = await held(() => poll(olderAgents))
     s.platform.clock.advance(apartMs)
-    const newer = poll(newerAgents)
-    await pause(200)
+    const { answer: newer } = await held(() => poll(newerAgents))
     return { older, newer }
   }
   const confirm = async (runId: string, leaseToken: string | undefined) => (await s.report(token, runId, leaseToken ?? '', [])).status
   const state = async (runId: RunId) => (await s.runs.get(accountId, runId))?.state
-  return { ...s, accountId, token, machineId, poll, start, hold, confirm, state }
+  return { ...s, accountId, token, machineId, poll, start, held, hold, confirm, state }
 }
 
 for (const [kind, more] of [['document run', DOCUMENT], ['build', BUILD]] as const) {
@@ -133,8 +157,8 @@ test('two computers of one account wake for each other’s runs and take only th
   const s = await connected()
   const desk = await s.pair(s.accountId, 'Desk')
   setPollHold(s.platform, 2000)
-  const [laptops, desks] = [s.poll(), s.poll([CLAUDE], [], desk.token)]
-  await pause(200)
+  const { answer: laptops } = await s.held(() => s.poll())
+  const { answer: desks } = await s.held(() => s.poll([CLAUDE], [], desk.token))
   s.platform.clock.advance(5000)
   const mine = await s.start()
   assert.deepEqual((await laptops).map(run => run.id), [mine.id])
@@ -158,4 +182,81 @@ test('the runner this server gives out holds a run, on every system but Windows'
     }
     assert.equal(holdsRuns(agent, { runnerVersion: LATEST_RUNNER_VERSION, os: 'Windows 11 Pro' }, true), true)
   }
+})
+
+async function stoppable() {
+  const s = await connected()
+  setPollHold(s.platform, 0)
+  const run = await s.start()
+  const [spec] = await s.poll()
+  assert.equal(await s.confirm(run.id, spec?.leaseToken), 200)
+  const ask = async (heard: string[] | null, { of = s.token, running = [run.id] as string[] } = {}) => {
+    s.platform.clock.advance(1000)
+    const res = await s.request('POST', '/api/runner/poll', { token: of, body: { agents: [CLAUDE], running, version: LATEST_RUNNER_VERSION, ...(heard && { stopping: heard }) } })
+    return ((await res.json()) as { commands: RunnerCommand[] }).commands
+  }
+  return { ...s, run, ask, stop: () => s.runs.stop(s.accountId, run.id), STOP: [{ type: 'stop', runId: run.id }] }
+}
+
+test('a stop taken by a poll the runner has cut comes with its next poll, and once the runner says it heard, never again', async () => {
+  const s = await stoppable()
+  setPollHold(s.platform, HOLD_MS)
+  const { answer: cut } = await s.held(() => s.ask([]))
+  await s.stop()
+  assert.deepEqual(await cut, s.STOP)
+  assert.deepEqual(await s.ask([]), s.STOP)
+  setPollHold(s.platform, 0)
+  for (const wait of [0, 9000, 60_000]) {
+    s.platform.clock.advance(wait)
+    assert.deepEqual(await s.ask([s.run.id]), [])
+  }
+  assert.equal(await s.state(s.run.id), 'stopping')
+})
+
+test('a stop taken by a poll the runner has cut reaches the newer poll that is held already', async () => {
+  for (let round = 0; round < 5; round++) {
+    const s = await stoppable()
+    setPollHold(s.platform, HOLD_MS)
+    await s.held(() => s.ask([]))
+    const { answer: newer } = await s.held(() => s.ask([]))
+    const began = performance.now()
+    await s.stop()
+    assert.deepEqual(await newer, s.STOP)
+    assert.ok(performance.now() - began < AT_ONCE_MS)
+  }
+})
+
+test('a runner that doesn’t say what it heard is told a stop again after ten seconds, as before', async () => {
+  const s = await stoppable()
+  await s.stop()
+  assert.deepEqual(await s.ask(null), s.STOP)
+  s.platform.clock.advance(8000)
+  assert.deepEqual(await s.ask(null), [])
+  assert.deepEqual(await s.ask(null), s.STOP)
+})
+
+test('a stop comes again when the runner restarts or is updated before the run has ended', async () => {
+  const s = await stoppable()
+  await s.stop()
+  assert.deepEqual(await s.ask(null), s.STOP)
+  assert.deepEqual(await s.ask([]), s.STOP, 'updated to a runner that says what it heard')
+  assert.deepEqual(await s.ask([s.run.id]), [])
+  assert.deepEqual(await s.ask([]), s.STOP, 'restarted')
+  assert.deepEqual(await s.ask([s.run.id]), [])
+  assert.deepEqual(await s.ask(null), [], 'back to an older runner')
+  s.platform.clock.advance(10_000)
+  assert.deepEqual(await s.ask(null), s.STOP)
+})
+
+test('what a computer says it heard changes nothing for another run or another computer, and stops no run', async () => {
+  const s = await stoppable()
+  const desk = await s.pair(s.accountId, 'Desk')
+  assert.deepEqual(await s.ask([s.run.id, 'run_made_up', 'x']), [])
+  assert.equal(await s.state(s.run.id), 'running')
+  await s.stop()
+  assert.deepEqual(await s.ask([], { of: desk.token }), [], 'only the computer that holds the run is told')
+  await s.ask([s.run.id], { of: desk.token })
+  assert.deepEqual(await s.ask(['run_made_up', 'x']), s.STOP)
+  assert.deepEqual(await s.ask([s.run.id]), [])
+  assert.equal(await s.state(s.run.id), 'stopping')
 })

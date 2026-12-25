@@ -6,11 +6,11 @@ import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { change, changeBody, enrol, keyOf, less, lessText, lockPerson, noteTakesOver, pause, quietOf, readsOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
+import { allowReading, change, changeBody, enrol, keyOf, less, lessText, lockPerson, noteTakesOver, pause, quietOf, readsOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
 import { createDailyNote } from './dailyNote.ts'
 import { EVENING, inQuiet, isMorning, localAt, nextLook, NOTE_MINUTES, noteDay, restWaitsFor, type Local } from './day.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
-import { dueText, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
+import { dueText, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, stoppedByPerson, ZONE_TEXT, type Told } from './noticeWords.ts'
 import { behindNeeds, closedAmong, type Behind, type FullReader, type Records } from './needs.ts'
 import { pressPage } from './pages.ts'
 import type { Stops } from './stops.ts'
@@ -68,8 +68,6 @@ export type Notices = {
 }
 
 const KINDS: Partial<Record<NeedReason, Kind>> = { waiting: 'needs_you', finished: 'finished', failed: 'failed' }
-
-const stoppedByPerson = (run: RunView): boolean => (run.state === 'stopped' && !run.interrupted && !run.reason) || run.lostWhile === 'stopping'
 
 const isWorking = (run: RunView): boolean => run.state === 'running' || run.state === 'stopping' || (run.state === 'queued' && !run.queuedCause)
 
@@ -367,9 +365,10 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const day = note === null ? null : noteDay(now, zoneFor(person, zone), note)
     if (day) await dailyNote.write(accountId, day, zone, account.slug)
     const noteMayCome = note !== null && noteTakesOver(person) && local.minute < note + NOTE_MINUTES
-    if (isMorning(quiet, local.minute) && !noteMayCome && (person.morning_on ?? '') < local.day) await together('morning', accountId, local, zone, account.slug)
-    else if (waits && local.minute >= EVENING && !inQuiet(quiet, local.minute)) await together('evening', accountId, local, zone, account.slug)
-    await db.query('update bot_notice_people set look_at = $2 where account_id = $1 and look_at = $3', [accountId, nextLook(now, quiet, local.minute, note), claimed])
+    const next = isMorning(quiet, local.minute) && !noteMayCome && (person.morning_on ?? '') < local.day ? 'morning' : waits && local.minute >= EVENING && !inQuiet(quiet, local.minute) ? 'evening' : null
+    const waitsForNote = next !== null && (await dailyNote.isOnItsWay(accountId))
+    if (next && !waitsForNote) await together(next, accountId, local, zone, account.slug)
+    await db.query('update bot_notice_people set look_at = $2 where account_id = $1 and look_at = $3', [accountId, waitsForNote ? after(LOOK_AGAIN_MS) : nextLook(now, quiet, local.minute, note), claimed])
   }
 
   let enrolAt = 0
@@ -449,9 +448,10 @@ export function createNotices({ platform, identity, work, records, voice, stops,
 
       app.patch('/bot/notices', async ctx => {
         const accountId = await identity.requireAccount(ctx)
-        const wanted = changeBody.parse(await ctx.req.json())
+        const { mayRead, ...wanted } = changeBody.parse(await ctx.req.json())
         const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
-        await db.tx(tx => change(tx, accountId, wanted, reachable, zone, clock.now()))
+        if (mayRead !== undefined) await db.tx(tx => allowReading(tx, accountId, mayRead, clock))
+        if (mayRead === undefined || Object.keys(wanted).length) await db.tx(tx => change(tx, accountId, wanted, reachable, zone, clock.now()))
         return ctx.json(await view(accountId))
       })
 

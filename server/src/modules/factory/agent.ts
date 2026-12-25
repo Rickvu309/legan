@@ -1,14 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { answerTools, HttpError, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
-import type { Blueprint, DataOf, FactoryRecordKind, FactorySuggestion } from '../../../../shared/index.ts'
+import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, FactorySuggestion, TestCase } from '../../../../shared/index.ts'
+import { coverOf, coverText, leftText } from './caseCover.ts'
+import { linksOf as checksOf, proofOf } from './caseLinks.ts'
+import { casesKnownTo, copiedFrom, keepRead, shownCases, wordsOf } from './caseWords.ts'
 import type { Factory, Lane } from './context.ts'
+import { firstPart } from './firstPart.ts'
 import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
 import { markOf } from './revisions.ts'
 import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
+import { atLeast } from './version.ts'
 import { toolNames, toolsFor, type ToolDesk } from './agentTools.ts'
 
 const TOOLS_PATH = '/api/factory/tools'
@@ -27,13 +32,6 @@ const FOUND_ROWS = 50
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the run that used them has ended.')
 const tooLarge = () => new HttpError(413, 'too_large', 'This is too much text for one suggestion. Send it in parts.')
-
-function atLeast(version: string | null, least: readonly number[]): boolean {
-  const have = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')?.slice(1).map(Number)
-  if (!have) return false
-  const at = least.findIndex((part, i) => part !== have[i])
-  return at < 0 || (have[at] ?? 0) > (least[at] ?? 0)
-}
 
 function tokenOf(c: Context<Env>): string {
   const token = /^Bearer (fact_[\w-]{43})$/.exec(c.req.header('authorization') ?? '')?.[1]
@@ -62,6 +60,10 @@ const RULES = [
   '- A good requirement says who needs it, the problem and what should happen, without saying how to build it. Each acceptance criterion is one thing a person can check, with numbers where they matter.',
   '- When a blueprint says where in the code something goes, write each file with its whole path from the top of the repository, such as src/stock.mjs. After a file that the work will add, write (new), in every language: src/low-stock.mjs (new). Name only files that you saw or that the work adds.',
   '- A good work order is one change that can be reviewed alone, with its own criteria and with what is out of scope. Together the work orders of a blueprint cover all of it, without overlap. Name what has to be done first in blocked_by.',
+  '- Suggest a test case with suggest_record for something that can be checked on a requirement that exists. Read the requirement first: it lists the test cases that each criterion has, and those you suggested. When you are asked for the test cases of a blueprint, read each requirement it is linked to. Suggest one for each acceptance criterion that has none, checking that criterion alone. On top of those, suggest at least one that checks two criteria together, where one could break the other. It never stands in for a criterion’s own test case.',
+  '- A good test case has exact steps, and every step says what should happen. Someone who never saw the project can follow it and always gets the same answer. Its proof is a command when a command in the repository can show it, a picture when it is about how something looks, and a person when only a person can judge it.',
+  '- When you suggested test cases, your last message names each criterion that still has none, with its requirement, and why. If every criterion has one, say that. A suggestion is not a test case until the person accepts it.',
+  '- A test case is there to check the work from the outside, so whoever builds the work must not learn how it is tested. Never put the steps of a test case, what it needs before the test or its expected results into a work order or a blueprint, not in other words either. The build reads both. Say what the product should do.',
   '- Never invent a fact, a number, a name or a decision. If the records don’t say it, leave it out and name it in your reply, or ask.',
   '- Write records in the language they already use. Talk to the person in the language of their newest message, also when the records are in another one: your last message, a question and its choices, and every why. Write no files for this: records are not files.',
   '- If a wrong guess would waste the work, ask one question as described above. If the answer is one of a few, add two to four short choices on the same line after the question, each after ||. For example: Who may export? || Only admins || Everyone in the team',
@@ -73,13 +75,12 @@ const RULES = [
 
 function cutTo(text: string, room: number, what: string, more: string): string {
   if (text.length <= room) return text
-  const end = /[\ud800-\udbff]/.test(text.charAt(room - 1)) ? room - 1 : room
-  return `${text.slice(0, end)}\n[Cut here. The ${what} is ${text.length} characters. ${more}]`
+  return `${firstPart(text, room)}\n[Cut here. The ${what} is ${text.length} characters. ${more}]`
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 200)
+const oneLine = (text: string) => firstPart(text.replace(/\s+/g, ' ').trim(), 200)
 
-type Row = { kind: FactoryRecordKind; id: string; key: string; title: string; state: string; words: string }
+type Row = { kind: FactoryRecordKind; id: string; key: string; title: string; state: string; words: string; links: CriterionLink[]; criteria: readonly Criterion[] }
 
 const versionOf = (record: OpenRecord, open: FactorySuggestion | null) => contentMark([record.title, record.body, record.criteria, open?.changes.filter(change => change.state === 'open').map(change => change.id) ?? []])
 
@@ -90,7 +91,21 @@ const rowText = ({ key, title, state, kind }: Row) => `${key} ${title} (${[NOUN[
 function rowOf(kind: FactoryRecordKind, id: string, data: DataOf<(typeof KINDS)[number][1]>, texts: Texts): Row {
   const state = 'stage' in data ? data.stage.replaceAll('_', ' ') : 'status' in data ? data.status : 'approved' in data ? blueprintWords(id, data, texts) : 'revision' in data ? requirementWords(data) : ''
   const text = (data.body ?? []).map(block => ('text' in block ? block.text ?? '' : '')).join(' ')
-  return { kind, id, key: data.key, title: oneLine(data.title ?? ''), state, words: `${data.key} ${data.title} ${text}`.toLocaleLowerCase() }
+  const links = kind === 'testCase' ? checksOf(data as TestCase) : []
+  const criteria = kind === 'requirement' && 'criteria' in data ? data.criteria ?? [] : []
+  return { kind, id, links, criteria, key: data.key, title: oneLine(data.title ?? ''), state, words: `${data.key} ${data.title} ${text}`.toLocaleLowerCase() }
+}
+
+const PROOF = { command: 'a command', picture: 'a picture', person: 'a person' } as const
+
+function checkedText({ data, kind }: OpenRecord, rows: readonly Row[]): string | false {
+  if (kind !== 'testCase') return false
+  const lines = checksOf(data as unknown as TestCase).flatMap(link => {
+    const requirement = rows.find(row => row.id === link.requirement)
+    const text = requirement?.criteria.find(one => one.id === link.criterion)?.text
+    return requirement && text ? [`- ${requirement.key}: ${text}`] : []
+  })
+  return [lines.length > 0 && `Checks:\n${lines.join('\n')}`, `Proof: ${PROOF[proofOf(data)]}`].filter(Boolean).join('\n\n')
 }
 
 function moreOf(data: Record<string, unknown>): string | false {
@@ -159,6 +174,8 @@ export function createAgentLane(factory: Factory): Lane {
     const more = room < READ_CHARS ? 'Read it with read_record.' : 'read_record gives no more than this, so tell the person that you read only the first part.'
     const rest = [
       (record.kind === 'requirement' || record.kind === 'workOrder') && `Acceptance criteria:\n${text.criteria.map((item, i) => `${i + 1}. ${item.text}`).join('\n') || '[None yet]'}`,
+      record.kind === 'requirement' && coverText(coverOf(record.id, text.criteria, rows, mine)),
+      checkedText(record, rows),
       moreOf(record.data),
       links.length > 0 && `Linked to:\n${links.map(line => `- ${line}`).join('\n')}`,
       waiting > 0 && `[This text includes ${waiting} of your own suggested changes that the person hasn’t decided on.]`,
@@ -180,6 +197,7 @@ export function createAgentLane(factory: Factory): Lane {
     })
     const parts: string[] = []
     const leftOut: string[] = []
+    const given: string[] = []
     let left = CONTEXT_CHARS - LIST_CHARS
     const add = (part: string) => {
       left -= part.length + 2
@@ -191,9 +209,11 @@ export function createAgentLane(factory: Factory): Lane {
         leftOut.push(record.key)
         continue
       }
+      given.push(...shownCases(record.kind, record.id, record.data))
       add(`${ids[0] === record.id ? 'The person has this record open. “This” in their message means it.' : 'The person mentioned this record.'}\n${text}`)
     }
     if (leftOut.length) add(`[Left out, because this message would get too long: ${leftOut.join(', ')}. Read them with read_record.]`)
+    await db.tx(tx => keepRead(tx, place.accountId, place.session, given))
     add(rows.length ? `What the project has. Use read_record for the text of one.\n${section('project-records', {}, listOf(rows, left + LIST_CHARS - AROUND_CHARS))}` : 'The project has no requirements, blueprints or work orders yet.')
     return parts.join('\n\n')
   }
@@ -254,9 +274,23 @@ export function createAgentLane(factory: Factory): Lane {
       return row ? suggestions.record(tx, place, row.id) : null
     },
     show: async (tx, record) => {
+      await keepRead(tx, place.accountId, place.session, shownCases(record.kind, record.id, record.data))
       const mine = await suggestions.mine(tx, place)
       const rows = await rowsOf(tx, place.accountId, place.project)
       return () => shown(record, mine, rows, READ_CHARS)
+    },
+    uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsOf(tx, place.accountId, place.project), await suggestions.mine(tx, place))),
+    tests: async (tx, texts) => {
+      const mine = await suggestions.mine(tx, place)
+      const inProject = async (collection: 'testCases' | 'requirements' | 'blueprints') =>
+        (await records.list(place.accountId, collection, { tx })).flatMap(({ data, deleted }) => (data && !deleted && data.project === place.project ? [data] : []))
+      const cases = (await inProject('testCases')) as TestCase[]
+      const own = mine.flatMap(({ kind, state, record }) => (kind === 'testCase' && state === 'open' && record ? [record] : []))
+      const known = [...(await inProject('requirements')), ...(await inProject('blueprints'))].map(wordsOf)
+      return {
+        known: await casesKnownTo(tx, place.accountId, place.session, mine),
+        copied: copiedFrom(texts, [...cases.map(({ key, preconditions, steps }) => ({ name: key, preconditions, steps })), ...own.map(({ title, preconditions, steps }) => ({ name: `your test case “${title}”`, preconditions, steps }))], known),
+      }
     },
     approval: async (tx, { id, data }) => {
       const blueprint = data as unknown as Blueprint

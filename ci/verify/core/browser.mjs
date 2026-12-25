@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CHROME_ARGS, chromeStopper, findChrome } from '../../../app/scripts/chrome.mjs'
+import { countRequests } from '../../ops/release/budget.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
 import { cookiesOf, FAMILY_COOKIE, SESSION_COOKIE } from './session.mjs'
 
@@ -103,6 +104,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     const requests = new Map()
     const inflight = new Map()
     cdp.on('Network.requestWillBeSent', ({ requestId, request, type }) => {
+      if (/^https?:/.test(request.url)) countRequests(request.url)
       if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
       if (/\/api\//.test(request.url) && request.method !== 'GET') requests.set(requestId, `${request.method} ${shortPath(request.url)}`)
     })

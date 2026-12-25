@@ -1,4 +1,5 @@
 import type { Block, Slide } from '../../../../../shared/index.ts'
+import { cutText } from '../../../lib/cutText.ts'
 import { isPainted, paintedText, type AnySlide } from './anySlide.ts'
 import { chartValues } from './deckSlides.ts'
 const QUOTE_LIMIT = 1200
@@ -9,12 +10,11 @@ const oneLine = (text: string | null | undefined) => (text || '').replace(/[\u20
 export const tidyQuote = (text: string | null | undefined) => {
   const lines = (text || '').replace(/\u200b/g, '').replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/[ \t]+$/, ''))
   const joined = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
-  return joined.length > QUOTE_LIMIT ? joined.slice(0, QUOTE_LIMIT - 1).trimEnd() + '…' : joined
+  return cutText(joined, QUOTE_LIMIT)
 }
 
 export const tidyLabel = (text: string | null | undefined) => {
-  const line = oneLine(text)
-  return line.length > LABEL_LIMIT ? line.slice(0, LABEL_LIMIT - 1).trimEnd() + '…' : line
+  return cutText(oneLine(text), LABEL_LIMIT)
 }
 
 export function sectionOf(blocks: Block[], blockId: string) {

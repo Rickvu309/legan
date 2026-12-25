@@ -1296,6 +1296,77 @@ test('versions store content_sha256 for fast matching and still match legacy row
 const DECK_JSON = JSON.stringify({ slides: [{ layout: 'title', title: 'Thị trường quý 1' }, { layout: 'action', title: 'Giá thuê', body: 'Tăng 12%.' }] })
 const headOf = (spec: RunSpec) => spec.prompt.split('---')[0] ?? ''
 
+async function deletedWithChat() {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const laptop = s.runner(await s.pair(browser.accountId))
+  let n = 0
+  const change = async (...changes: object[]) => (await s.sync(browser, changes.map(each => ({ mutationId: `gone-${++n}`, ...each })))).map(({ status }) => status)
+  const issue = { collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Thị trường', description: 'Viết báo cáo.' } }
+  assert.deepEqual(await change(issue), ['applied'])
+  const start = (message: string) => startWork(s, browser, { sessionId: 'ses-gone', issueId: 'MKT-9', message })
+  const chat = () => sessionOf(s, browser.accountId, 'ses-gone')
+  const shown = async () => {
+    const { document, documents: all } = await chat()
+    return [document, all]
+  }
+  const remove = async () => {
+    const held = await chat()
+    assert.deepEqual(await change({ collection: 'issues', id: 'MKT-9', op: 'delete' }, { collection: 'agentSessions', id: 'ses-gone', op: 'delete' }), ['applied', 'applied'])
+    return async () => assert.deepEqual(await change(issue, { collection: 'agentSessions', id: 'ses-gone', op: 'put', data: held }), ['applied', 'applied'])
+  }
+  return { ...s, browser, laptop, change, start, shown, remove }
+}
+
+test('Undo shows a document that was made while its issue was deleted, and a follow-up changes that document', async () => {
+  const s = await deletedWithChat()
+  const first = await s.start('Viết báo cáo thị trường')
+  const spec = await s.laptop.claim()
+  const undo = await s.remove()
+  await s.laptop.finish(spec, { 'report.md': '# Thị trường văn phòng\n\nGiá thuê tăng.\n' })
+  const id = `doc-${first.id}`
+  assert.deepEqual(await liveDocuments(s, s.browser.accountId), [id])
+  await undo()
+  assert.deepEqual(await s.shown(), [id, [id]])
+
+  const second = await s.start('Rút gọn')
+  const next = await s.laptop.claim()
+  assert.deepEqual(next.inputs.map(i => i.path), ['report.md'])
+  await s.laptop.finish(next, { 'report.md': 'Giá tăng.\n' })
+  assert.deepEqual(await liveDocuments(s, s.browser.accountId), [id])
+  assert.deepEqual((await s.versions(s.browser, id)).map(v => v.run), [second.id, first.id])
+})
+
+test('Undo puts slides made while the issue was deleted next to the report the chat had, once', async () => {
+  const s = await deletedWithChat()
+  const first = await s.start('Viết báo cáo thị trường')
+  await s.laptop.finish(await s.laptop.claim(), { 'report.md': '# Thị trường văn phòng\n\nGiá thuê tăng.\n' })
+  const report = `doc-${first.id}`
+  const second = await s.start('Làm slide')
+  const spec = await s.laptop.claim()
+  const undo = await s.remove()
+  await s.laptop.finish(spec, { 'deck.json': DECK_JSON })
+  const deck = `deck-${second.id}`
+  assert.deepEqual(await liveDocuments(s, s.browser.accountId), [deck, report].toSorted())
+  await undo()
+  assert.deepEqual(await s.shown(), [deck, [report, deck]])
+
+  const again = await s.remove()
+  await again()
+  assert.deepEqual(await s.shown(), [deck, [report, deck]])
+})
+
+test('Undo leaves out a document that was made while the issue was deleted and then deleted itself', async () => {
+  const s = await deletedWithChat()
+  const first = await s.start('Viết báo cáo thị trường')
+  const spec = await s.laptop.claim()
+  const undo = await s.remove()
+  await s.laptop.finish(spec, { 'report.md': '# Thị trường văn phòng\n\nGiá thuê tăng.\n' })
+  assert.deepEqual(await s.change({ collection: 'documents', id: `doc-${first.id}`, op: 'delete' }), ['applied'])
+  await undo()
+  assert.deepEqual(await s.shown(), [null, []])
+})
+
 test('in one conversation a report and then “make slides” makes a deck and keeps the report; each tab then edits its own document with the other to read', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

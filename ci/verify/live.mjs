@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { appsIn, answerOf, asSwitched, hostOf, isSettled, moveLine, placesOf, readMove, readNext, sendsTo, servedAt } from '../ops/release/address.mjs'
+import { DailyLimit, sentLine } from '../ops/release/budget.mjs'
 import { ask as look, DEFAULT_SITE } from '../ops/release/platform.mjs'
 import { readList } from '../products.mjs'
 import { openBrowser } from './core/browser.mjs'
@@ -19,6 +20,7 @@ export const summary = 'follow old links and walk the live app signed in as the 
 
 export const LIVE_SITE = DEFAULT_SITE
 export const APPS = appsIn(readList(repo))
+const PUBLIC = [LIVE_SITE, ...placesOf(APPS).map(place => place.address)]
 const CHOICES = ['auto', 'site', ...APPS.map(app => app.key)].join('|')
 export const WORKSPACE_NAME = 'Legan CI check'
 export const WORKSPACE_SLUGS = ['legancicheck', 'legan-ci-check']
@@ -108,11 +110,12 @@ export function failingLines(lines) {
   return lines.filter(line => !line.startsWith('ok ')).flatMap(line => line.split('\n')).map(line => line.trimEnd()).filter(Boolean)
 }
 
-export function summaryMarkdown({ verdict, target, line, failing = [], passed = 0, total = 0 }) {
+export function summaryMarkdown({ verdict, target, line, sent, failing = [], passed = 0, total = 0 }) {
   return [
     `### live ${target}: ${verdict}`,
     '',
     line,
+    ...(sent ? ['', `It sent ${sent}.`] : []),
     ...(total ? ['', `${passed} of ${total} steps passed.`] : []),
     ...(failing.length ? ['', '```', ...failing, '```'] : []),
     '',
@@ -215,8 +218,17 @@ async function liveNow() {
 }
 
 async function links(values, io) {
-  const { apps, move } = await liveNow()
   const done = (verdict, code, line, result) => report({ io, values, out: null, target: 'links', verdict, code, line, result })
+  try {
+    return await walkLinks(done)
+  } catch (error) {
+    if (!(error instanceof DailyLimit)) throw error
+    return done('failed', 1, `${error.message}.`)
+  }
+}
+
+async function walkLinks(done) {
+  const { apps, move } = await liveNow()
   if (!isSettled(move.state)) return done('failed', 1, `${moveLine(move)}.`)
   const steps = await followLinks({ site: LIVE_SITE, apps, move: move.state })
   const passed = steps.every(step => step.ok)
@@ -264,7 +276,7 @@ function report({ io, values, out, target, verdict, code, line, result = null })
     ...steps.filter(step => !step.ok).flatMap(step => [`FAIL ${step.step}`, `     ${step.error}`, ...(step.near?.length ? [`     on screen: ${step.near.join(' | ')}`] : []), ...(step.shot ? [`     picture: ${step.shot} in the evidence folder`] : [])]),
     ...(steps.length ? [] : failingLines(result.other ?? [])),
   ] : []
-  const record = { target, verdict, code, line, passed: steps.filter(step => step.ok).length, total: steps.length, failing }
+  const record = { target, verdict, code, line, ...(target === 'stack' ? {} : { sent: sentLine(PUBLIC) }), passed: steps.filter(step => step.ok).length, total: steps.length, failing }
   if (out) {
     mkdirSync(out, { recursive: true })
     writeFileSync(join(out, 'summary.json'), `${JSON.stringify(record, null, 2)}\n`)
@@ -273,6 +285,7 @@ function report({ io, values, out, target, verdict, code, line, result = null })
   if (values.json) io.out(JSON.stringify(record))
   else {
     for (const failed of failing) io.out(failed)
+    if (record.sent) io.out(`sent    ${record.sent}`)
     io.out(`live ${target}: ${verdict}. ${line}`)
   }
   return code
