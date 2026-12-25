@@ -84,8 +84,9 @@
 .fac-rv-packages { margin-top: var(--space-2); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
 .fac-rv-online { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); margin-top: var(--space-4); padding: var(--space-3); border-radius: var(--r-item); box-shadow: inset 0 0 0 1px var(--rule); font-size: var(--text-sm); line-height: 20px; color: var(--body); text-wrap: pretty; overflow-wrap: anywhere; }
 .fac-rv-online-says:empty { display: none; }
-.fac-rv-online-says b { display: inline-flex; align-items: center; gap: var(--space-1-5); font-weight: var(--weight-medium); color: var(--heading); }
-.fac-rv-online-says .ico { flex: none; color: var(--muted); }
+.fac-rv-online-says b { display: inline-flex; align-items: flex-start; gap: var(--space-1-5); font-weight: var(--weight-medium); color: var(--heading); }
+.fac-rv-online-mark { display: inline-flex; flex: none; align-items: center; height: 20px; }
+.fac-rv-online-says .ico { color: var(--muted); }
 .fac-rv-online-says[data-kind=open] .ico { color: var(--warning-text); }
 .fac-rv-online code { font: 400 var(--text-xs)/18px var(--font-mono); overflow-wrap: anywhere; }
 .fac-rv-checks .fac-rv-online ul { gap: var(--space-0-5); margin-top: 0; }
@@ -93,7 +94,7 @@
 .fac-rv-online-block { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 .fac-rv-online-acts { display: flex; flex-wrap: wrap; gap: var(--space-1-5); margin-top: var(--space-1); }
 .fac-rv-passed { margin-top: var(--space-1-5); }
-.fac-rv-passed > .btn, .fac-rv-touched > .btn { margin-inline-start: calc(-1 * var(--space-2)); }
+.fac-rv-passed > .btn, .fac-rv-touched > .btn, .fac-rv-online-files > .btn { justify-self: start; margin-inline-start: calc(-1 * var(--space-2)); }
 .fac-rv-touched { margin-top: var(--space-4); }
 .fac-rv-checks .fac-rv-touched ul { gap: 0; margin-top: var(--space-0-5); }
 .fac-rv-touched li { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); min-height: 24px; font-size: var(--text-xs); line-height: 20px; color: var(--muted); }
