@@ -152,6 +152,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   app.use(edgeGuard(platform.config.edgeSecret))
   app.use(browserMutationGuard(platform.config))
   app.use(responseCompression())
+  app.use((c, next) => /^[^?]*%00/.test(c.req.url) ? Promise.resolve(fail(c, 404, 'not_found', 'Nothing is here.')) : next())
 
   const api = new Hono<Env>()
   api.get('/health', async c => {

@@ -289,7 +289,7 @@ test('typed text is work of its own when the open question is about a forward wh
   assert.match((await c.write(MARA)).join('\n'), ASKS)
   c.s.platform.clock.advance((STORED_DAYS + 1) * 24 * 60 * 60_000)
   await deleteOldText(c.s.platform)
-  assert.equal((await c.s.platform.db.query("select 1 from channels_inbound where waits_for = 'ISS-1' and payload = '{}'")).rowCount, 1)
+  assert.equal((await c.s.platform.db.query("select 1 from channels_inbound where waits_for = 'ISS-1' and payload->>'bare' = 'true' and payload - 'bare' = '{}'")).rowCount, 1)
   c.later((STORED_DAYS + 1) * 86_400)
   await c.write({ text: 'Book the flights' })
   assert.deepEqual(await c.items(), ['ISS-1', 'ISS-2'])

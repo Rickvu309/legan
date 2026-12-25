@@ -30,7 +30,7 @@ const PROGRAM = `${RECORDED}
   const settings = JSON.parse(readFileSync(file, 'utf8'))
   const key = execFileSync('sh', ['-c', settings.apiKeyHelper], { encoding: 'utf8' })
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { say({ signal: name }); if (!process.env.STAYS) process.exit(name === 'SIGINT' ? 7 : 0) })
-  say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), ...recorded(process.env, ['OWN', 'NO_PROXY', 'no_proxy']), tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
+  say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), ...recorded(process.env, ['OWN', 'NO_PROXY', 'no_proxy', 'CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK']), tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
   const then = process.env.THEN
   if (then === 'wait') setInterval(() => {}, 1000)
   else if (then === 'signal') process.kill(process.pid, 'SIGKILL')
@@ -96,6 +96,7 @@ test('the key is in no argument, no environment and no output, and names that ou
   assert.match(key, /^lgj_/)
   for (const text of [JSON.stringify(args), JSON.stringify(settings), out, err]) assert.doesNotMatch(text, /lg[jh]_/)
   assert.equal(env.OWN, 'stays')
+  assert.deepEqual([env.CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK, settings.env.CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK], [undefined, undefined])
   for (const name of OUTRANKS_A_KEY) assert.deepEqual([names.includes(name), settings.env[name]], [false, ''], name)
   assert.ok(!names.includes('ANTHROPIC_BASE_URL'))
   assert.match(settings.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/)

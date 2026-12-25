@@ -184,7 +184,7 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
       `wait until ${siteUrl}/api/health answers version ${sha.slice(0, 7)}, then check that the backend accepts changes from ${[siteUrl, ...places.map(place => place.origin)].map(hostOf).join(' and ')}`,
     ],
     site: [
-      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun run --cwd site deploy',
+      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun install --frozen-lockfile --cwd server', 'bun run --cwd site deploy',
       `wait until ${siteUrl}/version.json answers commit ${sha.slice(0, 7)}, ${siteUrl}/ loads and new hashed files answer 200, in turn with it, ${settle.answers} answers in a row, ${settle.gapMs / 1000}s apart at first and longer each time`,
       ...places.map(app => `at the same time wait the same way for ${app.origin}/version.json, ${app.pages}, for at most ${waitMs / 1000}s${app.needed ? '' : '; nobody is sent there yet, so the deploy goes on without it'}`),
       ...(runnerVersion ? [`wait until ${siteUrl}/runner/manifest.json answers version ${runnerVersion} from runner/package.json`] : []),
@@ -227,6 +227,7 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
     site: async () =>
       (await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { timeout: 15 * MINUTE })) &&
       (await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { timeout: 15 * MINUTE })) &&
+      (await step('server-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'server'], { timeout: 15 * MINUTE })) &&
       carried(join(logs, 'site-deploy.log'), await step('site-deploy', 'bun', ['run', '--cwd', 'site', 'deploy'], { timeout: 30 * MINUTE })) &&
       (await settleAll()) &&
       (!runnerVersion || (await waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion))),
