@@ -78,3 +78,20 @@ export const FixCommandIsWhole: Story = {
     for (const line of [first, ...options]) await expect(line, 'no line ends in the middle of an option').not.toMatch(/-$/)
   },
 }
+
+const MODELS = ['kestrel-finance/invoice-reminder-assistant-large-context-2026-12-01', 'kestrel-finance/invoice-reminder-assistant-large-context-2026-12-15']
+
+export const ModelsThatDifferAtTheEnd: Story = {
+  ...scene({
+    desk: { agents: [{ id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: MODELS }] },
+    account: { agent: 'codex', plan: 'Plus' }, target: { machine: 'desk', account: 'a-desk', model: null },
+  }),
+  name: 'Two models whose names differ only at the end can be told apart',
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement, 'Model')
+    for (const model of MODELS) await whole(menu.getByText(model), `${model} is not cut`)
+    await userEvent.click(menu.getByText(MODELS[1]!))
+    const chosen = (await within(canvasElement).findByRole('button', { name: `Model: ${MODELS[1]}` })).querySelector('.proplist-value')!
+    await expect(chosen.scrollWidth, 'the chosen model is not cut').toBeLessThanOrEqual(chosen.clientWidth)
+  },
+}

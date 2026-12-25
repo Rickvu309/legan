@@ -98,11 +98,11 @@ function ModelRow({ target, fixed }: { target: Target; fixed: boolean }) {
   if (!account) return null
   const options = modelOptions(account)
   const value = options.find(m => m.value === target.choice.model)?.name ?? target.choice.model
-  if (fixed) return <PropertyRow icon="asModel" label="Model">{value}</PropertyRow>
+  if (fixed) return <PropertyRow className="ft-model" icon="asModel" label="Model">{value}</PropertyRow>
   return (
     <>
-      <PropertyRow ref={menu.ref} icon="asModel" label="Model" chevron aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{value}</PropertyRow>
-      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={229} label="Model" items={options.map(m => ({
+      <PropertyRow ref={menu.ref} className="ft-model" icon="asModel" label="Model" chevron aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{value}</PropertyRow>
+      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={229} className="ft-menu" label="Model" items={options.map(m => ({
         id: m.value ?? 'default', label: m.name, iconNode: <ModelLogo {...(m.value && { model: m.value })} agent={account.account.agent} />, radio: true, checked: target.choice.model === m.value, onSelect: () => target.pick({ model: m.value }),
       }))} />}
     </>
@@ -130,7 +130,7 @@ export function BuiltWith({ target: { machineName, account, accountLabel, accoun
     <PropertySection title="Built with">
       <PropertyRow icon="computer" label="Computer">{machineName}</PropertyRow>
       <PropertyRow icon={<ModelLogo agent={agent} />} label="Account">{accountMachine === machine ? name : `${name} on ${accountMachineName}`}</PropertyRow>
-      {model && <PropertyRow icon="asModel" label="Model">{model}</PropertyRow>}
+      {model && <PropertyRow className="ft-model" icon="asModel" label="Model">{model}</PropertyRow>}
     </PropertySection>
   )
 }
