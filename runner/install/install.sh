@@ -150,7 +150,7 @@ legan_is_hub() {
   kill -0 "$1" 2>/dev/null || return 1
   if [ "$LEGAN_OS" = linux ]; then
     while IFS= read -r -d '' said; do
-      case "$program $command $said" in *"$cli hub service"|*"$cli hub background") legan_is_home "${program%"$cli"}"; return ;; esac
+      case "$program $command $said" in *"$cli hub service"|*"$cli hub background") legan_is_home "${program%"$cli"}" || return 2; return 0 ;; esac
       program="$command"
       command="$said"
     done 2>/dev/null <"/proc/$1/cmdline"
@@ -159,7 +159,7 @@ legan_is_hub() {
   said=$(ps -ww -o command= -p "$1" 2>/dev/null || true)
   case "$said" in *"$cli hub service"|*"$cli hub background") said="${said%"$cli hub "*}" ;; *) return 1 ;; esac
   until legan_is_home "$said"; do
-    case "$said" in *' '*) said="${said#* }" ;; *) return 1 ;; esac
+    case "$said" in *' '*) said="${said#* }" ;; *) return 2 ;; esac
   done
 }
 
@@ -170,31 +170,68 @@ legan_hub_pids() {
   done
 }
 
-legan_hub_owner() {
-  local file="$1" names="$2" loaded="$3"
-  if [ -f "$file" ] && grep -q 'runner/current/cli\.mjs' "$file"; then
-    if grep -qF -- "$names" "$file"; then printf this; else printf another; fi
-    return 0
+legan_hub_folder() {
+  local text value again
+  if [ "$LEGAN_OS" = darwin ]; then
+    text=$(sed -n 's|^ *<string>\(.*/runner/current/cli\.mjs\)</string>$|\1|p' "$1" 2>/dev/null || true)
+    value=$(printf '%s' "$text" | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g')
+    again=$(legan_xml "$value")
+  else
+    text=$(sed -n 's/^ExecStart=".*" \("[^ ].*"\) "hub" "service"$/\1/p' "$1" 2>/dev/null || true)
+    value=$(printf '%s' "$text" | sed -e 's/^"//' -e 's/"$//' -e 's/\\\(["\\]\)/\1/g' -e 's/%%/%/g' -e 's/\$\$/$/g')
+    again=$(legan_unit_exec "$value")
   fi
-  case "$loaded" in
-    *[[:space:]]"$LEGAN_HOME/runner/current/cli.mjs"[[:space:]]*) printf this ;;
-    *runner/current/cli.mjs*) printf another ;;
-    *) if [ -f "$file" ]; then printf this; fi ;;
+  case "$text" in *$'\n'*) return 0 ;; "$again") ;; *) return 0 ;; esac
+  case "$value" in /*/runner/current/cli.mjs) printf '%s' "${value%/runner/current/cli.mjs}" ;; esac
+}
+
+legan_hub_owner() {
+  local file="$1" names="$2" loaded="$3" pid="$4" folder='' says=''
+  if [ -f "$file" ] && grep -q 'runner/current/cli\.mjs' "$file"; then
+    if grep -qF -- "$names" "$file"; then printf this; return 0; fi
+    folder=$(legan_hub_folder "$file")
+  else
+    case "$loaded" in
+      *[[:space:]]"$LEGAN_HOME/runner/current/cli.mjs"[[:space:]]*) printf this; return 0 ;;
+      *runner/current/cli.mjs*) ;;
+      *) if [ -f "$file" ]; then printf this; fi; return 0 ;;
+    esac
+  fi
+  if [ -n "$folder" ]; then
+    if legan_is_home "$folder"; then says=this; else says=another; fi
+  fi
+  if [ "${pid:-0}" -gt 0 ]; then
+    if legan_is_hub "$pid"; then says="$says this"; elif [ "$?" = 2 ]; then says="$says another"; fi
+  fi
+  case "$says" in
+    this|' this'|'this this') printf this ;;
+    another|' another'|'another another') printf another ;;
+    *) printf unknown ;;
   esac
 }
 
+legan_hub_unsure() {
+  legan_say "The background service of a hub on this login may belong to another Legan, so it stays as it is. If no other Legan uses it, delete its file: $1"
+}
+
 legan_stop_hub() {
-  local i=0 name pid loaded cli="$LEGAN_HOME/runner/current/cli.mjs"
+  local i=0 name pid loaded owner cli="$LEGAN_HOME/runner/current/cli.mjs"
   if [ "$LEGAN_OS" = darwin ]; then
     loaded=$(launchctl print "$LEGAN_DOMAIN/app.legan.hub" </dev/null 2>/dev/null || true)
-    if [ "$(legan_hub_owner "$LEGAN_HUB_PLIST" "<string>$(legan_xml "$cli")</string>" "$loaded")" = this ]; then
+    pid=$(printf '%s\n' "$loaded" | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | sed -n 1p)
+    owner=$(legan_hub_owner "$LEGAN_HUB_PLIST" "<string>$(legan_xml "$cli")</string>" "$loaded" "$pid")
+    if [ "$owner" = unknown ]; then legan_hub_unsure "$LEGAN_HUB_PLIST"; fi
+    if [ "$owner" = this ]; then
       launchctl bootout "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 || true
       while launchctl print "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 && [ "$i" -lt 100 ]; do sleep 0.5; i=$((i + 1)); done
       rm -f "$LEGAN_HUB_PLIST"
     fi
   else
     loaded=$(systemctl --user show legan-hub.service --property=ExecStart </dev/null 2>/dev/null || true)
-    if [ "$(legan_hub_owner "$LEGAN_HUB_UNIT_FILE" "$(legan_unit_exec "$cli")" "$loaded")" = this ]; then
+    pid=$( (systemctl --user show legan-hub.service --property=MainPID </dev/null 2>/dev/null || true) | sed -n 's/^MainPID=\([0-9][0-9]*\)$/\1/p' | sed -n 1p)
+    owner=$(legan_hub_owner "$LEGAN_HUB_UNIT_FILE" "$(legan_unit_exec "$cli")" "$loaded" "$pid")
+    if [ "$owner" = unknown ]; then legan_hub_unsure "$LEGAN_HUB_UNIT_FILE"; fi
+    if [ "$owner" = this ]; then
       if ! systemctl --user show-environment </dev/null >/dev/null 2>&1; then
         legan_fail "The hub on this computer runs as a service of systemd, and this terminal can't reach it, so nothing was changed. Run this, then try again: export XDG_RUNTIME_DIR=/run/user/$(id -u)
 If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try again."
