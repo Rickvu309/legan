@@ -4,7 +4,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useBuild } from '../attempts/useBuild.tsx'
 import { CheckList } from '../attempts/Evidence.tsx'
-import { filesOf, untested } from '../attempts/checks.ts'
+import { filesOf, linesOf, untested } from '../attempts/checks.ts'
 import type { HomeFacts } from '../home/home.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
@@ -105,7 +105,7 @@ function Files({ built }: { built: Built }) {
               <li key={path}>
                 <a href={to}>
                   <Icon name="file" /><span className="fac-work-path">{path}</span>
-                  <span className="fac-at-diff">{change === 'deleted' ? 'Deleted' : added === null ? 'Not text' : <><span className="sr-only">{added} lines added, {removed ?? 0} removed</span><span aria-hidden="true">{signed('+', added)} {signed('−', removed ?? 0)}</span></>}</span>
+                  <span className="fac-at-diff">{change === 'deleted' ? 'Deleted' : added === null ? 'Not text' : <><span className="sr-only">{linesOf(added, removed ?? 0)}</span><span aria-hidden="true">{signed('+', added)} {signed('−', removed ?? 0)}</span></>}</span>
                 </a>
               </li>
             ))}
