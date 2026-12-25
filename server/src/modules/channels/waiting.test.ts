@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { ALBUM_QUIET_MS } from './queue.ts'
-import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
+import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
@@ -12,6 +13,7 @@ const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itse
 const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Router on it again, and the work begins.'
 const OFFLINE_AFTER = 60_000
 const SAVED = 'Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.'
+const SAVED_OR_NEW = `${SAVED} To make this a new task instead, send /new and your request.`
 const open = (id: string) => `\n\nOpen ${id} in Legan: https://legan.test/an-legal/issue/${id}`
 
 const drain = (s: Setup) => s.platform.outbox.drain()
@@ -89,6 +91,20 @@ test('a person with only Codex who sends a mail reads that Claude Code is missin
   assert.deepEqual([run.agent, run.state, run.queuedReason], ['claude', 'queued', `No online computer has Claude Code ready. ${why} Set it up on one, and the work begins.`])
   assert.equal(s.platform.mail.sent.length, 1)
   assert.ok(s.platform.mail.sent[0]?.text?.includes(`Claude Code is not ready on any online computer. ${why} Set it up on a computer, and the work starts by itself.`), s.platform.mail.sent[0]?.text)
+})
+
+test('a mail’s work runs with the Claude model saved in Default agent, also one with a slash, and an invalid name gives the default', async t => {
+  const modelFor = async (claude: string) => {
+    const s = await setup(t, { router: false })
+    const accountId = await account(s)
+    await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: { claude } } }])
+    await sendEmail(s, NEW)
+    while (await s.handle.processNext()) {}
+    const { agent, model } = await onlyRun(s, accountId)
+    return [agent, model]
+  }
+  assert.deepEqual(await modelFor('open-models/big-model:free'), ['claude', 'open-models/big-model:free'])
+  assert.deepEqual(await modelFor('not a model'), ['claude', null])
 })
 
 test('the waiting message names Router and links to the workspace’s computers on both channels', async t => {
@@ -198,7 +214,7 @@ test('a message on an issue that is private again starts nothing and is kept: Le
   await share(true)
   s.telegramCalls.length = 0
   await deliver(s, privateMessage(an, { text: '2025' }))
-  assert.deepEqual(texts(s), [SAVED])
+  assert.deepEqual(texts(s), [SAVED_OR_NEW])
   assert.deepEqual(await computer.claim(), [])
   assert.equal((await s.runs.get(accountId, first.id))?.state, 'waiting_input')
   await share(false)
@@ -207,6 +223,31 @@ test('a message on an issue that is private again starts nothing and is kept: Le
   while (await s.handle.processNext()) {}
   const [next] = await computer.claim()
   assert.match(next?.prompt ?? '', /2025\n\nGo on$/)
+})
+
+for (const shared of [true, false]) test(`more than a day after a message was kept on a private issue, ${shared ? 'the issue is shared and the next message goes on with it' : 'the issue is still private and the next message is work of its own'}`, async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  await s.handle.recordSent(accountId, { channel: 'telegram', workItemId: 'ISS-1', botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9001 })
+  const share = (importedPrivate: boolean) => s.records.mutate(accountId, 'browser', [{ mutationId: `m-${importedPrivate}`, op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate } }])
+  await share(true)
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: 'Make it shorter', reply_to_message: { message_id: 9001, from: { id: 1, is_bot: true } } }))
+  assert.deepEqual(texts(s), [SAVED])
+  if (shared) await share(false)
+  s.platform.clock.advance(25 * 60 * 60_000)
+  await deliver(s, privateMessage(an, { text: shared ? 'Go on' : 'Book the flights' }))
+  const [next] = await computer.claim()
+  assert.match(next?.prompt ?? '', shared ? /Make it shorter\n\nGo on$/ : /Book the flights$/)
+  assert.doesNotMatch(shared ? '' : next?.prompt ?? '', /Make it shorter/)
+  assert.equal((await s.records.list(accountId, 'issues')).length, shared ? 1 : 2)
 })
 
 test('a message that waited for running work is kept and asked about when the issue is private by then', async t => {
@@ -225,6 +266,164 @@ test('a message that waited for running work is kept and asked about when the is
   await drain(s)
   assert.deepEqual(texts(s).toSorted(), ['Work on one of your issues is done. Open Legan to see it.', SAVED].toSorted())
   assert.deepEqual(await computer.claim(), [])
+})
+
+test('work that ends after its private issue was deleted names nothing of it', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }, { mutationId: 'gone', op: 'delete', collection: 'issues', id: 'ISS-1' }])
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  assert.deepEqual(texts(s), ['Work on one of your issues is done. Open Legan to see it.'])
+})
+
+test('the result, the files and the question of work whose private issue was deleted go out nowhere, and the question takes no answer from Telegram', async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  await deliver(s, privateMessage(an, { text: '/new Plan the audit' }))
+  const [second] = await computer.claim()
+  assert.ok(first && second)
+  await s.records.mutate(accountId, 'browser', ['ISS-1', 'ISS-2'].flatMap(id => [{ mutationId: `shut-${id}`, op: 'patch' as const, collection: 'issues', id, data: { importedPrivate: true } }, { mutationId: `gone-${id}`, op: 'delete' as const, collection: 'issues', id }]))
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Salary memo ready.', [{ path: 'salary.txt', content: 'Salary' }])
+  await computer.ask(second, 'Whose salary?')
+  await drain(s)
+  assert.deepEqual(s.telegramCalls.map(call => call.method), ['sendMessage', 'sendMessage'])
+  assert.deepEqual(texts(s).toSorted(), ['Work on one of your issues is done. Open Legan to see it.', 'Work on one of your issues needs you. Open Legan to see it.'])
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: 'Everyone' }))
+  assert.equal((await s.runs.get(accountId, second.id))?.state, 'waiting_input')
+  assert.doesNotMatch(JSON.stringify(texts(s)), /alary|ISS-[12]|audit/)
+  assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /alary/)
+})
+
+for (const asks of [false, true]) test(`the ${asks ? 'question' : 'result'} of work on an open issue is told in fixed words when a source of it became private while it ran`, async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which year?')
+  await drain(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
+  await s.runs.start(accountId, { sessionId: first.sessionId, agent: 'claude', message: 'Use the salary too', sources: ['PAY-1'] })
+  const [middle] = await computer.claim()
+  assert.ok(middle)
+  await computer.ask(middle, 'Which month?')
+  await drain(s)
+  await deliver(s, privateMessage(an, { text: '2025' }))
+  const [second] = await computer.claim()
+  assert.equal(second?.sessionId, first.sessionId)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'PAY-1', data: { importedPrivate: true } }])
+  s.telegramCalls.length = 0
+  if (asks) await computer.ask(second, 'Whose salary?', 'The salary is nine.')
+  else await computer.finish(second, 'The salary is nine.', [{ path: 'salary.txt', content: 'nine' }])
+  await drain(s)
+  assert.deepEqual(s.telegramCalls.map(call => call.method), ['sendMessage'])
+  assert.deepEqual(texts(s), [`Work on one of your issues ${asks ? 'needs you' : 'is done'}. Open Legan to see it.`])
+  if (!asks) return
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: 'What is for lunch?' }))
+  const [fresh] = await computer.claim()
+  assert.doesNotMatch(JSON.stringify(fresh), /Whose salary|Which year|is nine/)
+  await computer.finish(fresh as never, 'Soup.')
+  await drain(s)
+  assert.deepEqual(texts(s).slice(1), ['Soup.\n\nLegan started fresh here, because this chat used something that is private now.'])
+})
+
+test('the result of work whose private source was left out from the start is told in full', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a menu' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which day?')
+  await drain(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], importedPrivate: true } }])
+  await s.runs.start(accountId, { sessionId: first.sessionId, agent: 'claude', message: 'Look here too', sources: ['PAY-1'] })
+  const [middle] = await computer.claim()
+  assert.ok(middle)
+  assert.doesNotMatch(JSON.stringify(middle), /Salary/)
+  await computer.ask(middle, 'Which month?')
+  await drain(s)
+  await deliver(s, privateMessage(an, { text: 'May' }))
+  const [second] = await computer.claim()
+  assert.ok(second)
+  await computer.finish(second, 'Soup on Monday.')
+  await drain(s)
+  assert.equal(texts(s).at(-1), 'Soup on Monday.')
+})
+
+test('a result that is told outside Legan does not name what was left out, and Legan itself does', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a menu' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which day?')
+  await drain(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', importedPrivate: true } as never }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', op: 'put', collection: 'documents', id: 'doc-pay', data: { title: 'Salary memo', issue: 'PAY-1', body: [] } as never }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'held', op: 'patch', collection: 'issues', id: 'ISS-1', data: { document: 'doc-pay' } }])
+  await deliver(s, privateMessage(an, { text: 'Monday' }))
+  const [second] = await computer.claim()
+  assert.ok(second)
+  assert.doesNotMatch(JSON.stringify(second), /Salary/)
+  await computer.finish(second, 'Soup on Monday.')
+  await drain(s)
+  assert.equal(texts(s).at(-1), 'Soup on Monday.')
+  assert.equal((await s.runs.get(accountId, second.id))?.text, 'Soup on Monday.\n\nLegan left out a private document. To work on it, ask on its own page.')
+})
+
+for (const [what, ends, said] of [
+  ['result and files', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.finish(run, 'The salary memo.', [{ path: 'salary.txt', content: 'salary' }]), 'is done'],
+  ['question', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.ask(run, 'Whose salary?'), 'needs you'],
+] as const) test(`the ${what} of work whose private issue was deleted are not mailed, and an answer by mail does not reach that work`, async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  const computer = await runner(s, accountId)
+  const incoming = async (file: string, options?: Parameters<typeof sendEmail>[2]) => {
+    await sendEmail(s, file, options)
+    while (await s.handle.processNext()) {}
+    await drain(s)
+  }
+  await incoming(NEW)
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'First answer.')
+  await drain(s)
+  const to = s.platform.mail.sent.at(-1)?.replyTo ?? ''
+  await incoming(REPLY, { to })
+  const [second] = await computer.claim()
+  assert.ok(second)
+  const [item] = await s.records.list(accountId, 'issues')
+  const id = item?.id ?? ''
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id, data: { importedPrivate: true } }, { mutationId: 'gone', op: 'delete', collection: 'issues', id }])
+  s.platform.mail.sent.length = 0
+  await ends(computer, second)
+  await drain(s)
+  assert.deepEqual(s.platform.mail.sent.map(mail => [mail.text.split('\n')[0], mail.attachments ?? []]), [[`Work on one of your issues ${said}. Open Legan to see it.`, []]])
+  assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /salary/)
+  await incoming(fixture('2-reply.eml').replace(/^Message-ID: .*$/im, 'Message-ID: <again@khachhang.vn>'), { to })
+  const fresh = await computer.claim()
+  assert.ok(fresh.every(run => run.sessionId !== second.sessionId))
+  assert.doesNotMatch(JSON.stringify([fresh, s.platform.mail.sent]), /salary/)
 })
 
 test('a message whose work has started while its issue became private is not told that nothing started', async t => {
@@ -315,7 +514,7 @@ test('the late message about work that has not started does not name a private i
   assert.deepEqual(texts(s), [`Work on one of your issues has not started yet. ${OFFLINE}`])
 })
 
-test('a forward that joins work on a private issue is kept, and Legan asks to share the issue without naming it', async t => {
+for (const [when, answer] of [['with a message', 'write again'], ['alone', 'reply to this message']] as const) test(`a forward sent ${when} on a private issue is kept, and Legan asks to share the issue without naming it`, async t => {
   const s = await setup(t)
   const accountId = await account(s)
   await telegram(s, accountId)
@@ -325,7 +524,15 @@ test('a forward that joins work on a private issue is kept, and Legan asks to sh
   assert.ok(first)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
   s.telegramCalls.length = 0
-  await deliver(s, privateMessage(an, { text: 'Their words', forward_origin: { type: 'hidden_user' } }))
-  assert.deepEqual(texts(s), [SAVED])
+  await deliver(s, privateMessage(an, { text: 'Their words', forward_origin: { type: 'hidden_user' }, ...(when === 'alone' && { date: 1797400060 }) }))
+  assert.deepEqual(texts(s), [SAVED_OR_NEW.replace('write again', answer)])
   assert.deepEqual((await s.records.list(accountId, 'issues')).map(issue => issue.id), ['ISS-1'])
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'share', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: false } }])
+  s.platform.clock.advance(25 * 60 * 60_000)
+  const { rows } = await s.platform.db.query<{ message: number }>('select telegram_message_id::int as message from channels_outbound order by created_at')
+  await deliver(s, privateMessage(an, { text: 'Go on', date: 1797500000, ...(when === 'alone' && { reply_to_message: { message_id: rows[0]?.message, from: { id: 1, is_bot: true } } }) }))
+  const [next] = await computer.claim()
+  assert.match(next?.prompt ?? '', /Their words[\s\S]*Go on$/)
 })

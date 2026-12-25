@@ -62,6 +62,13 @@ click button Mark ready
 find button Build
 see Starts attempt 1 on Verify computer.
 shot a-ready-to-build
+note 2.1: before the first build, the checks are tried with no agent, and the one that fails is named
+click button Try the checks
+wait run settled done
+see node checks/low-stock.mjs failed, 1 passed
+server checkTries has "state":"done"
+server workOrders has "attempts":0
+shot a-checks-tried
 twice click button Build
 wait run settled done
 server workOrders has "attempts":1

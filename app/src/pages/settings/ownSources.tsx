@@ -37,6 +37,7 @@ function SourceRow({ source, computer }: { source: AiSource; computer: Computer 
       description={(
         <>
           <span className="pc-line">{[host, model, `works with ${AGENTS[agent].label}`].filter(Boolean).join(', ')}</span>
+          {agent === 'codex' && <span className="pc-line">The address must speak OpenAI’s Responses API.</span>}
           <span className="pc-line">{kind === 'key' ? 'Costs money per use. Legan uses it only when you choose it.' : `Runs on ${computer.name}. Good for drafts and small jobs. Legan uses it only when you choose it.`}</span>
           {state === 'company_settings' && <span className="pc-line">Company settings on this computer decide which AI {AGENTS[agent].label} uses, so Legan sends no work here.</span>}
           {state === 'key_refused' && <span className="pc-line">To give it a new key, add it again with the same name.</span>}

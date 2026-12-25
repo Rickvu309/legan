@@ -247,6 +247,8 @@ test('a new work order keeps the computer and account the person picked, and has
   const made = async (requestId: string, more: object) => (await t.call<{ workOrder: WorkOrder }>(t.an, 'POST', '/factory/work-orders', { requestId, project: 'portal', title: 'x', ...more })).body.workOrder.target
   const target = { machine: 'studio', account: 'claude', model: null }
   assert.deepEqual(await made('with', { target }), target)
+  const longest = { ...target, model: `open-models/${'m'.repeat(88)}` }
+  assert.deepEqual(await made('long', { target: longest }), longest)
   assert.equal(await made('without', {}), null)
 })
 

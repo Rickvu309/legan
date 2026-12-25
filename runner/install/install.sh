@@ -423,7 +423,7 @@ legan_prune() {
 
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
-  local hub=no sources=no
+  local hub=no sources=no file
   if [ -d "$LEGAN_HOME/hub" ]; then hub=yes; fi
   if [ -f "$LEGAN_HOME/sources/list.json" ] && [ ! -L "$LEGAN_HOME/sources" ]; then sources=yes; fi
   legan_stop_hub
@@ -439,12 +439,15 @@ legan_uninstall() {
     LEGAN_HOME="$LEGAN_HOME" "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true
   fi
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
-  rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/sources" "$LEGAN_HOME/proxy-sessions" "$LEGAN_HOME/hub" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
-  rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.lock.started" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
+  rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/sources" "$LEGAN_HOME/proxy-sessions" "$LEGAN_HOME/hub-sessions" "$LEGAN_HOME/hub" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
+  rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.shared-key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.lock.started" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
     "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME/proxy.json" "$LEGAN_HOME/proxy-live.json" "$LEGAN_HOME/proxy-check" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json" "$LEGAN_HOME"/runner*.tmp
+  for file in "$LEGAN_HOME"/accounts.*.tmp; do
+    if [[ "${file##*/}" =~ ^accounts\.(shared-)?key\.[0-9]+\.tmp$ ]]; then rm -f "$file"; fi
+  done
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ "$hub" = yes ]; then legan_say 'The hub on this computer is gone too, with every account and key in it. A key still works at its provider until you end it there.'; fi
-  if [ "$sources" = yes ]; then legan_say 'The AI sources on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi
+  if [ "$sources" = yes ]; then legan_say 'The AI addresses on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
     legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
   else

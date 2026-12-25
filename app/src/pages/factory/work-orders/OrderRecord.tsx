@@ -87,7 +87,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
             </Callout>
           )}
           {orphan && <Callout tone="pending" size="sm" icon="alert" title="This project was deleted"><p>{key} is kept, and you can still read, edit and copy it. Nothing new can start from it.</p></Callout>}
-          <DeliveryProblem order={order} attempts={attempts} {...(buildAgain && { onBuildAgain: buildAgain })} />
+          <DeliveryProblem order={order} attempts={attempts} {...(buildAgain && { buildAgain })} />
           <OrderBlocked row={row} rows={rows} />
           {newer && <NewerCallout order={order} newer={newer} building={stageIs(stage, 'beingBuilt') ? order.attempts : null} saved={edits.saved} />}
         </div>

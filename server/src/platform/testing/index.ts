@@ -269,6 +269,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       taskEmailDomain: 'in.legan.app',
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',
+      telegramButtons: false,
       worker: false,
       perHour: { work: 20, chat: 60 },
       ...options.channels,

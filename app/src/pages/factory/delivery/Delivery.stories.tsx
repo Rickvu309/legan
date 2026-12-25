@@ -1,15 +1,17 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentRun, Computer, PullRequest, SpecRevision, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
-import { update } from '../../../lib/store.ts'
+import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
+import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
 
 const meta = {
   title: 'Pages/Factory delivery',
   id: 'pages-factory-delivery',
   tags: ['!autodocs'],
   parameters: pageParameters,
+  beforeEach: () => answersAtOnce,
 } satisfies Meta
 
 export default meta
@@ -172,6 +174,28 @@ export const ComputerRemoved: Story = {
     await expect(canvas.getByText('No Claude Code or Codex account is connected yet.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
     await waitFor(() => expect(screen.getByRole('menu')).toBeVisible())
+  },
+}
+
+export const BuildAgainWaits: Story = {
+  ...failed('branch_moved', 'The branch has other commits.'),
+  name: 'Delivery failed: Build again pressed while Legan checks the computer builds once',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const again = await canvas.findByRole('button', { name: 'Build again' })
+    const arrive = slowAnswers()
+    update(s => ({
+      computers: s.computers!.map(one => ({ ...one, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
+      agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+      workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
+    }))
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await userEvent.dblClick(again)
+    await waitFor(() => expect(again, 'the press is waiting').toHaveAttribute('aria-busy', 'true'))
+    await expect(getState().workAttempts).toHaveLength(1)
+    arrive()
+    await waitFor(() => expect(getState().workAttempts).toHaveLength(2))
+    await expect(getState().workOrders?.[0]?.stage).toBe('queued')
   },
 }
 

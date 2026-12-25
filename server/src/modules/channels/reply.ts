@@ -80,7 +80,19 @@ const notApplied = (attached: boolean) =>
 
 const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${files.map(f => f.name).join(', ')}.` : '')
 
-function compose(run: RunView, item: string, waiting: number, result: Result | null, open: string, again: string): Outgoing {
+const LEAST_ABOVE = 200
+
+function questionText(question: string, above: string, item: string, room: number): string {
+  if (!above) return question
+  const whole = `${above}\n\n${question}`
+  if (whole.length <= room) return whole
+  const note = `Legan wrote more above this question. Open ${item} in Legan to read it.`
+  const left = room - question.length - note.length - 5
+  if (note.length + 2 + question.length > room) return question
+  return left < LEAST_ABOVE ? `${note}\n\n${question}` : `${note}\n\n…${above.slice(-left).replace(/^[\uDC00-\uDFFF]/, '')}\n\n${question}`
+}
+
+function compose(run: RunView, item: string, waiting: number, result: Result | null, open: string, again: string, above: string, limit: number): Outgoing {
   const sent = waiting === 1 ? 'the message you sent' : `the ${waiting} messages you sent`
   const later = waiting ? `\n\nLegan now starts on ${sent} in the meantime.` : ''
   if (run.state === 'done') {
@@ -92,7 +104,12 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
     const checks = checkList(result?.checks ?? null, { unchecked: run.unchecked, room: TELEGRAM_TEXT_LIMIT - NOTICE_ROOM - before.length - after.length })
     return { text: before + checks + after, files }
   }
-  if (run.state === 'waiting_input') return { text: `Legan has a question about ${item}:\n\n${run.question?.trim() || 'It needs more detail from you to continue.'}\n\n${again} with your answer.${waiting ? ` Legan reads ${sent} in the meantime together with it.` : ''}${open}`, files: [] }
+  if (run.state === 'waiting_input') {
+    const before = `Legan has a question about ${item}:\n\n`
+    const after = `\n\n${again} with your answer.${waiting ? ` Legan reads ${sent} in the meantime together with it.` : ''}${open}`
+    const question = run.question?.trim() || 'It needs more detail from you to continue.'
+    return { text: before + questionText(question, above, item, limit - before.length - after.length) + after, files: [] }
+  }
   if (run.unchecked && result?.files.length) {
     const ended = run.state === 'stopped' ? `The work on ${item} was stopped` : `Legan could not finish ${item}`
     return { text: `${ended}, but the file was already written. ${UNCHECKED}${result.note}${later}${attached(result.files)}${open}`, files: result.files }
@@ -121,6 +138,7 @@ export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: Ru
 
 export function createReplies({ platform, records, work, sender, steps, channels, docs, stored, links }: ReplyDeps) {
   const { db, log } = platform
+  const { isPrivate } = steps
 
   async function waitingLine(accountId: AccountId, run: RunView | null): Promise<string | null> {
     const line = untilItStarts(run)
@@ -191,12 +209,12 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '', renamed: replaced(taken.results, working).map(from => [from, exported.fileName]), checks: first.checks }
   }
 
-  async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; repliesByMessage: boolean }>> {
+  async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {
     const row = await readThread(db, accountId, workItemId)
     if (!row) return []
     return asking.map(channel => {
       const { adapter } = channels.of(channel)
-      return { accountId, workItemId, channel, address: adapter.address(row.columns), confirmsEveryMessage: adapter.confirmsEveryMessage, repliesByMessage: adapter.repliesByMessage }
+      return { accountId, workItemId, channel, address: adapter.address(row.columns), confirmsEveryMessage: adapter.confirmsEveryMessage, chats: adapter.chats, repliesByMessage: adapter.repliesByMessage }
     })
   }
 
@@ -208,11 +226,6 @@ export function createReplies({ platform, records, work, sender, steps, channels
   async function label(accountId: AccountId, workItemId: string): Promise<string> {
     const title = (await records.issue(accountId, workItemId))?.title ?? ''
     return title ? `${workItemId} (${short(title, 60)})` : workItemId
-  }
-
-  async function isPrivate(accountId: AccountId, workItemId: string): Promise<boolean> {
-    const issue = (await records.get(accountId, 'issues', workItemId))?.data
-    return !!issue && !records.leganMayRead(issue)
   }
 
   async function opener({ accountId, repliesByMessage }: { accountId: AccountId; repliesByMessage: boolean }, workItemId: string): Promise<string> {
@@ -241,18 +254,19 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (!rows[0] && isStep(run.requestId)) return
     const workItemId = rows[0]?.work_item_id ?? (run.factory ? null : run.issueId)
     if (!workItemId) return
-    const left = await steps.waiting(accountId, workItemId)
+    const { messages, starting } = await steps.waiting(accountId, workItemId)
     const starts = run.state !== 'waiting_input'
-    const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : left
-    if (left && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
+    const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : starting
+    if (messages && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const to = await threads(accountId, workItemId, asking)
     if (!to.length) return
-    const hidden = await isPrivate(accountId, workItemId)
+    const hidden = (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const files = !hidden && (run.state === 'done' || run.unchecked) ? await resultFiles(accountId, run, attempt) : null
+    const above = (!hidden && run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || ''
     const item = await label(accountId, workItemId)
     for (const [index, t] of to.entries()) {
-      const outgoing = hidden ? { text: `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [] } : compose(run, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here')
+      const outgoing = hidden ? { text: `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [] } : compose({ ...run, text: docs.toldOutside(run.text ?? '') }, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here', above, t.chats ? TELEGRAM_TEXT_LIMIT : Infinity)
       const also = index ? `:${t.channel}` : ''
       const result = await sender.send(replyKey(runId, index ? t.channel : null), t, outgoing, 'outside')
       if (result !== 'deleted') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [], also)
@@ -261,13 +275,14 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function notice(n: Notice): Promise<void> {
-    const from = await db.query<{ channel: string; notes: string[] }>("select channel, coalesce(outcome->'notes', '[]') as notes from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
+    const from = await db.query<{ channel: string; notes: string[]; why: string | null }>("select channel, coalesce(outcome->'notes', '[]') as notes, outcome->>'why' as why from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
-    const key = noticeKey(n.inboundId, n.isPrivate)
+    const key = noticeKey(n.inboundId, n.isPrivate ? 'private' : n.refused ? 'refused' : n.late ? 'late' : null)
+    const asNew = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : ''
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
-      const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then write again to go on.`
+      const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
       await sender.send(key, t, { text: text + (await home(t)), files: [] }, 'legan')
       return
     }
@@ -277,11 +292,13 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const line = await waitingLine(n.accountId, run)
     const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
     const said = from.rows.flatMap(row => row.notes)
-    const notes = said.length ? `\n\n${said.join('\n')}` : ''
-    const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.'  : n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
+    const notes = said.length && !n.late ? `\n\n${said.join('\n')}` : ''
+    const instead = asNew || (n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : '')
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
+    } else if (n.refused) {
+      text = (from.rows.flatMap(row => row.why ?? []).join('') + (n.busy ? '' : notes)).trim()
     } else if (n.bare && n.quiet) {
       text = said.join('\n') || null
     } else if (n.bare) {

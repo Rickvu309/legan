@@ -50,6 +50,8 @@ export const replyHint = (state: RunView['state']): string => (state === 'waitin
 
 export const ZONE_TEXT = 'I don’t know your time zone, so quiet hours and the morning message go by UTC. You can choose yours in the Bot settings in Legan.'
 
+export const MESSAGE_SUBJECT = { morning: 'Your morning message', evening: 'The rest of today’s notices' }
+
 function groupsOf(told: readonly Told[], now: Date, zone: string): Array<[string, readonly Told[]]> {
   const named = told.filter(one => !one.hidden)
   const due = [...Map.groupBy(named.filter(one => one.kind === 'due'), one => dueOf(one.need, now, zone).day)].toSorted(([a], [b]) => b.localeCompare(a))

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Need } from '../../../../shared/index.ts'
 import { Button, Callout, Icon, IconButton, Panel, SidePane, Spinner, Stack, Text } from '../../design-system/index.ts'
+import { navigate, useRoute } from '../../lib/router.ts'
 import { getState, subscribe } from '../../lib/store.ts'
 import type { Source } from './conversation.ts'
 import { Conversation } from './Conversation.tsx'
 import { removeConversation } from './removing.tsx'
+import { addressOf, paneAt, type Pane } from './pane.ts'
 import { saidIn } from './controls.ts'
 import { Settings } from './Settings.tsx'
 import { AllWork, Now } from './Work.tsx'
@@ -63,10 +65,11 @@ export const LoadFailed = ({ retry }: { retry: () => void }) => (
   </Stack>
 )
 
-export function Bot({ source, open = null }: { source: Source; open?: 'settings' | null }) {
+export function Bot({ source }: { source: Source }) {
   const { store, loaded } = useConversation(source)
   const { needs, failed } = useNeeds(source)
-  const [pane, setPane] = useState<'now' | 'settings' | null>(open)
+  const pane = paneAt(useRoute().query)
+  const setPane = (next: Pane | null) => navigate(addressOf(next), { replace: !next })
   const now = useNow()
   const rows = useMemo(() => needs && nowRows(needs), [needs])
   return (
@@ -75,12 +78,12 @@ export function Bot({ source, open = null }: { source: Source; open?: 'settings'
         actions={loaded.status === 'ready' && <IconButton icon="gear" label="Bot settings" aria-expanded={pane === 'settings'} onClick={() => setPane(pane === 'settings' ? null : 'settings')} />}>
         {loaded.status === 'loading' ? <Stack padding={8} align="center"><Spinner label="Loading Bot" /></Stack>
           : loaded.status === 'failed' ? <LoadFailed retry={() => void store.retry()} /> : <>
-            <Now rows={rows} failed={failed} all={() => setPane('now')} />
+            <Now rows={rows} failed={failed} all={() => setPane('work')} />
             <Conversation loaded={loaded} store={store} source={source} needs={needs} now={now} settings={() => setPane('settings')} />
           </>}
       </Panel>
-      {pane && <SidePane id="bot" initial={432} title={pane === 'now' ? 'Now' : 'Bot settings'} onClose={() => setPane(null)}>
-        {pane === 'now' ? <AllWork rows={rows ?? []} /> : <Settings source={source} said={saidIn(loaded.entries)} on={loaded.state?.on ?? false} clear={loaded.state?.on && loaded.entries.length ? () => void removeConversation(source, store) : null} />}
+      {pane && <SidePane id="bot" initial={432} title={pane === 'work' ? 'All work' : 'Bot settings'} onClose={() => setPane(null)}>
+        {pane === 'work' ? <AllWork rows={rows ?? []} /> : <Settings source={source} said={saidIn(loaded.entries)} on={loaded.state?.on ?? false} clear={loaded.state?.on && loaded.entries.length ? () => void removeConversation(source, store) : null} />}
       </SidePane>}
     </div>
   )

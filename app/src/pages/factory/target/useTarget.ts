@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import type { WorkOrder } from '../../../../../shared/index.ts'
+import type { AiSource, WorkOrder } from '../../../../../shared/index.ts'
 import { remote } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -11,7 +11,7 @@ import { recordPath } from '../kit/kinds.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
 import { standIn } from './standIn.ts'
-import { filledIn, lastTarget, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
+import { lastTarget, picked, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
 async function answerOf(repository: string | null, session: string | null) {
   const [answer, usual] = await Promise.all([serverCalls().targets(repository), serverCalls().usualTarget(repository, session)])
@@ -23,13 +23,16 @@ const asks = createAsks(about => {
   return remote() ? answerOf(repository, session) : standIn.answer(repository)
 })
 
+const NO_ADDRESSES: AiSource[] = []
+
 type TargetFacts = Facts & { checking: boolean; retry: () => void }
 
 export function useTargetFacts(repository: string | null, session: string | null = null): TargetFacts {
   const about = JSON.stringify([repository, session])
   const { computers, accounts } = useFleet()
+  const addresses = useStore(s => s.aiSources) ?? NO_ADDRESSES
   const setting = useStore(s => s.computer)
-  const key = useMemo(() => JSON.stringify([computers, accounts, setting?.machine, setting?.agent, setting?.models, setting?.routes]), [computers, accounts, setting])
+  const key = useMemo(() => JSON.stringify([computers, accounts, addresses, setting?.machine, setting?.agent, setting?.models, setting?.routes]), [computers, accounts, addresses, setting])
   useEffect(() => asks.open(about), [about])
   useEffect(() => asks.ask(about, key), [about, key])
   const asked = useSyncExternalStore(asks.subscribe, () => asks.read(about))
@@ -39,7 +42,7 @@ export function useTargetFacts(repository: string | null, session: string | null
     window.addEventListener('online', again)
     return () => window.removeEventListener('online', again)
   }, [about])
-  return { computers, accounts, answer: asked.answer, failed: asked.failed, checking: asked.answered !== key, retry }
+  return { computers, accounts, addresses, answer: asked.answer, failed: asked.failed, checking: asked.answered !== key, retry }
 }
 
 export type Opened = 'computer' | 'account' | null
@@ -81,6 +84,7 @@ export type Target = {
   act: (does: FixAction, machine?: string | null, at?: string) => void
   retry: () => void
   checking: boolean
+  mayWait: boolean
 }
 
 export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'>, picks = true): Target {
@@ -98,10 +102,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
   const open = (opened: Opened) => setView(order.id, { draft: views.get(order.id)?.draft ?? null, opened })
 
   const pick = (next: Partial<Choice>) => {
-    const agentOf = (id: string | null) => facts.accounts.find(a => a.id === id)?.agent
-    const now = { ...choice, ...next }
-    if (agentOf(now.account) !== agentOf(choice.account)) now.model = null
-    const full = filledIn(facts, order.repository, now)
+    const full = picked(facts, order.repository, choice, next)
     const { machine, account, model } = full
     if (!machine || !account) return setView(order.id, { draft: full, opened: null })
     setView(order.id, null)
@@ -120,5 +121,6 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
   }
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
-  return { facts, repository: order.repository, choice, touched: !!wanted, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking }
+  const mayWait = checking && !!choice.machine && !!choice.account && !readTarget({ ...facts, answer: null, failed: false }, order.repository, choice).blocked
+  return { facts, repository: order.repository, choice, touched: !!wanted, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
 }
