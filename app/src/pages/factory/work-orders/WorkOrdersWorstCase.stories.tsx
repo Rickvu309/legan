@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { WorkOrdersView } from '../../../../../shared/index.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { demoOrders } from '../demoOrders.ts'
 import { DEFAULT_VIEW } from './view.ts'
 
@@ -12,6 +12,9 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
+const PHASE = 'Giai đoạn 2: Cổng thông tin cho khách hàng doanh nghiệp nước ngoài'
+const PAYMENTS = `${PHASE}, phần thanh toán`
+const REPORTS = `${PHASE}, phần báo cáo`
 const LABEL = 'Khách hàng doanh nghiệp có vốn đầu tư nước ngoài'
 
 const showing = (view: Partial<WorkOrdersView>, setup?: () => void) => page('/factory/invoices/work-orders', {
@@ -78,5 +81,30 @@ export const LongLabel: Story = {
     await expect(label.getBoundingClientRect().right, 'the label stays in its column').toBeLessThanOrEqual(cell.right)
     await userEvent.hover(label)
     await waitFor(() => expect(isWhole(label) || screen.queryByRole('tooltip')?.textContent.includes(LABEL), 'the label fits, or a tooltip says it').toBe(true))
+  },
+}
+
+export const LongPhases: Story = {
+  ...showing({ show: 'board' }, () => {
+    patch('factoryPhases', 'phs-2', { name: PAYMENTS })
+    patch('factoryPhases', 'phs-3', { name: REPORTS })
+  }),
+  name: 'Two long phases on the board, the page of the next story',
+}
+
+export const LongPhasesNarrow: Story = {
+  ...inFrame('pages-work-orders-worst-case--long-phases', 320, 'Board at 320 px'),
+  name: 'Two phases with the same start can be told apart at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-work-orders-worst-case--long-phases', (found: Document) => found.querySelector('.wob-switch-tab'))
+    for (const phase of [PAYMENTS, REPORTS]) {
+      await waitFor(() => expect([...doc.querySelectorAll('.wob-switch-name, .board-col-title, .wob-lane-name')].some(one => one.textContent === phase && isWhole(one)), `${phase} is shown whole`).toBe(true))
+      const lane = doc.querySelector(`.board-col[aria-label="${phase}"]`)!
+      const name = lane.querySelector('.wob-lane-name')!.getBoundingClientRect()
+      await expect(name.top, 'the name stays under the progress').toBeGreaterThanOrEqual(lane.parentElement!.querySelector('.wob-lane-share')!.getBoundingClientRect().bottom)
+      await expect(name.bottom, 'the name stays above the cards').toBeLessThanOrEqual(lane.querySelector('.wob-lane-cards')!.getBoundingClientRect().top)
+    }
+    await expect(doc.querySelectorAll('.wob-lane-name'), 'a name that fits its tab is not said twice').toHaveLength([...doc.querySelectorAll('.wob-switch-name')].filter(one => !isWhole(one)).length)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
   },
 }
