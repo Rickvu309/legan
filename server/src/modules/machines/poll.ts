@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import { cut } from '../../platform/index.ts'
 import { readableAccounts } from './accounts.ts'
 import { readableLeft } from './left.ts'
 import { modelName } from './model-name.ts'
@@ -21,7 +22,7 @@ const agentSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   name: text(80),
   version: text(40),
-  model: z.string().max(64).nullable().optional().transform(value => value ?? null),
+  model: modelName.nullable().catch(null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(modelName).max(50).optional().catch(undefined),
@@ -41,7 +42,7 @@ const repoSchema = z.object({
   tests: z.array(text(200)).max(10).optional().catch(undefined),
   env: z.array(z.string().regex(/^[a-z_][a-z0-9_]{0,99}$/i)).max(50).optional().catch(undefined),
   checks: z.array(checkSchema).max(MAX_CHECKS).optional().transform(value => value ?? []),
-  problem: z.string().optional().transform(value => value === undefined ? undefined : readable(value) ? value.trim().slice(0, 300) || 'Something is wrong with it.' : 'Something is wrong with it.'),
+  problem: z.string().optional().transform(value => value === undefined ? undefined : readable(value) ? cut(value.trim(), 300) || 'Something is wrong with it.' : 'Something is wrong with it.'),
 }).transform(({ problem, install, tests, env, ...repo }): MachineRepository => ({ ...repo, ...(install && { install }), ...(tests?.length && { tests }), ...(env?.length && { env }), ...(problem && { problem }) }))
 
 function readableRepos(value: unknown): MachineRepository[] | null {

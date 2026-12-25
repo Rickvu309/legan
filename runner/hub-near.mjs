@@ -1,12 +1,15 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { connect } from 'node:net'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { MODEL } from './agents.mjs'
 import { createHubCheck } from './hub-callers.mjs'
 import { hubUse } from './hub-join.mjs'
-import { OWN, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
+import { OWN, askModel, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { LIMITS } from './hub.mjs'
 import { plain } from './proxy-wire.mjs'
 import { splitAddress, withPort } from './tailscale.mjs'
 
+const AGAIN_MS = 250
 const BEARER = /^Bearer +(\S+)$/i
 
 const opens = ({ host, port }, connectMs) => new Promise(ok => {
@@ -45,7 +48,7 @@ function restOf(headers, secrets) {
 }
 
 export async function openNear({ home, join, kind, session = false, network, limits, log = () => {} }) {
-  const { body: maxBody, connectMs, idleMs, lingerMs, silentMs } = { ...LIMITS, ...limits }
+  const { body: maxBody, connectMs, idleMs, lingerMs, modelMs, silentMs } = { ...LIMITS, ...limits }
   const isHub = createHubCheck(network, { silentMs })
   const use = hubUse(home)
   const hubName = use.read()?.name ?? 'your other computer'
@@ -99,6 +102,26 @@ export async function openNear({ home, join, kind, session = false, network, lim
     return good && !over
   }
 
+  async function model(stopped) {
+    const over = AbortSignal.any([AbortSignal.timeout(modelMs), stopped])
+    const late = new Promise(ok => over.aborted ? ok(null) : over.addEventListener('abort', () => ok(null), { once: true }))
+    async function ask() {
+      while (!over.aborted && going() && joined()) {
+        const now = use.read()
+        const at = splitAddress(now.address)
+        if (!at || !await isHub(at.host, now.device, () => going() && !over.aborted) || over.aborted) return null
+        try {
+          const name = (await askModel({ ...at, key: now.key, signal: over }))?.model
+          return typeof name === 'string' && MODEL.test(name) ? name : null
+        } catch {
+          await sleep(AGAIN_MS, null, { signal: over })
+        }
+      }
+      return null
+    }
+    return Promise.race([ask().catch(() => null), late])
+  }
+
   const holdsKey = ({ headers }) => [headers['x-api-key'], BEARER.exec(headers.authorization ?? '')?.[1]]
     .map(given => Buffer.from(given ?? ''))
     .some(given => given.length === keyBytes.length && timingSafeEqual(given, keyBytes))
@@ -142,6 +165,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
     address,
     key,
     ended,
+    model,
     async answers() {
       const now = use.read()
       const at = splitAddress(now?.address)

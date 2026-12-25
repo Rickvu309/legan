@@ -26,6 +26,11 @@ test('a hub that nobody named says why, before the work and after it', () => {
   assert.equal(hubStandsIn({ ...there, because: 'no_sign_in' }, null), 'None of your computers had a connected Claude Code account, so the hub was used.')
 })
 
+test('a computer keeps the name its person gave it, also as the first word', () => {
+  assert.equal(hubStandsIn({ because: 'no_sign_in_there', agent: 'claude', computer: 'iMac' }, null), 'iMac had no connected Claude Code account, so the hub was used.')
+  assert.equal(ended('hub_left', { computer: 'máy trạm' })?.title, 'máy trạm stopped using the hub on Desktop')
+})
+
 test('the price counts only the accounts Claude Code can use there', () => {
   const key: HubAccount = { id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }
   const local: HubAccount = { ...key, id: 'l', kind: 'local' }

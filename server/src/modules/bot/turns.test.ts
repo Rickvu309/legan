@@ -295,9 +295,9 @@ test('“Now” is read again while a turn waits, and the prompt says when', asy
     await c.handle.look()
   }
   const prompt = await c.take(id)
-  assert.match(prompt ?? '', /- 2 new pieces of feedback in Client portal: Read and sort\n/)
+  assert.match(prompt ?? '', /- no id, “2 new pieces of feedback” in Client portal: Read and sort\n/)
   assert.match(prompt ?? '', /Now, as of 17:01:/)
-  assert.match(prompt ?? '', /Done lately\n- ABC-12 Client memo: Open the result/)
+  assert.match(prompt ?? '', /Done lately\n- ABC-12 Client memo: finished/)
   assert.doesNotMatch(prompt ?? '', /Working\n/)
   assert.equal((await c.db.query('select 1 from bot_turns where now is not null and ended_at is not null')).rowCount, 0)
 })
