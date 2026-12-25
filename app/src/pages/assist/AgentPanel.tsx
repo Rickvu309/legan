@@ -697,7 +697,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       {session && (
         <RecordLinks value={place && factory ? factory.link : null}>
         <div className="ap-session">
-          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} />
+          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} replyBox={input} />
           <SessionFiles session={session} />
         </div>
         </RecordLinks>
