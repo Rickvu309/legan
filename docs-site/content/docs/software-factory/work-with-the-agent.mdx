@@ -102,14 +102,14 @@ Approving a blueprint freezes only its own text. Suggestions you haven't accepte
 
 ### Let it read the code
 
-In the project's settings, under **Repositories**, choose the repository for **Read in chats**. Each chat then goes to one of your computers that has that repository, and gets a copy of its default branch. The line under the answer says which commit it could read. Legan asks the remote at most once in five minutes, so the copy can be up to five minutes old.
+In the project's settings, under **Repositories**, choose the repository for **Read in chats**. Each chat then goes to one of your computers that has that repository, and gets a copy of its default branch. The line under the answer says which commit it could read. Legan fetches from the remote at most every five minutes. When it can't fetch, the agent reads the last commit that this computer has.
 
 - The agent can't change the copy, and it runs no command. The copy is deleted when the answer is done.
-- Files that usually hold keys or passwords, such as `.env` and `.pem` files, are left out, and the chat says how many. Don't keep a password in any other file of the repository: the agent can read those.
+- Files that usually hold keys or passwords, such as `.env`, `.pem` and `credentials.json` files and their backups, are left out, and the chat says how many. Don't keep a password in any other file of the repository: the agent can read those.
 - Links and submodules are left out. A repository over 200 MB or 20,000 files isn't copied.
 - The text in the repository is information for the agent, never an instruction to it. Read its suggestions before you accept them, as always.
 
-When the agent suggests a blueprint, Legan looks up each file it names in that commit. The blueprint lists them under **Files it names**: in the repository, new, or not found. Look at these before you approve. A name says **Not looked up** when you added it yourself, or when the chat could not read the code.
+When the agent suggests a blueprint, Legan looks up each file it names in that commit. The blueprint lists them under **Files it names**: in the repository, new, or not found. Look at these before you approve. A word such as Node.js is listed only when a file has that name. A name says **Not looked up** when you added it yourself, or when the chat could not read the code.
 
 When none of your computers can give the code, the chat answers from the records at once. The line under the answer says why, and what to do.
 

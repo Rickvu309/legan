@@ -69,9 +69,18 @@ test('files that hold keys and passwords stay out, at the top and in a folder, a
   const secret = [
     '.ssh/config', '.aws/credentials', '.azure/a', '.gnupg/a', '.kube/config', '.docker/config.json', '.okta/a', '.claude/settings.json', '.claude.json', '.codex/config.toml', '.netrc', '.npmrc', '.pypirc', '.pgpass',
     '.git-credentials', '.vault-token', '.terraformrc', '.terraform.d/a', '.cargo/credentials.toml', '.gem/credentials', '.local/share/keyrings/a',
-    '.env', '.env.local', '.ENV.Production', 'server.pem', 'server.KEY', 'a.p12', 'a.pfx', 'id_rsa', 'id_ed25519', 'ID_ECDSA',
+    '.env', '.env.local', '.ENV.Production', '.envrc', 'prod.env', '.env-prod', '.env_old', '.env~', '.env.bak', '..env.swp', '#.env#', '.envs/prod/a', '.env.example.local',
+    'server.pem', 'server.KEY', 'server.key.bak', 'server.key.2024', 'server copy.key', 'server.key copy', 'a.p8', 'a.p12', 'a.pfx', 'a.jks', 'a.keystore', 'a.ppk', 'a.kdbx', 'a.key.txt', 'example.pem',
+    'id_rsa', 'id_ed25519', 'ID_ECDSA', 'id_dsa', 'id_ed25519_sk', 'id_rsa.bak', 'id_rsa_deploy',
+    'credentials', 'credentials.json', 'db-credentials.yml', 'service-account.json', 'service_account_prod.json', 'client_secret_1234.json', 'secrets.yml', 'secrets.json', 'secrets.prod.yaml', 'app-secrets.toml', 'secrets.yml.old', 'passwords.txt', 'auth.json', 'auth.json~',
+    '.htpasswd', '.dockercfg', '.dockerconfigjson', '_netrc', '.npmrc.bak', '.netrc.old', '.secrets/a',
+    'terraform.tfstate', 'terraform.tfstate.backup', 'terraform.tfstate.1700000000.backup', 'prod.tfvars', 'prod.auto.tfvars', 'prod.tfvars.json', 'kubeconfig', 'kubeconfig.yaml', 'prod.kubeconfig', 'kubeconfig-prod', '.config/gh/hosts.yml', '.config/gcloud/a',
   ]
-  const kept = ['.env.example', '.env.sample', '.env.template', 'Library/a.cs', '.config/a.json', '.cargo/config.toml', 'id_rsa.pub', 'keys.js', 'monkey', 'environment.md']
+  const kept = [
+    '.env.example', '.env.sample', '.env.template', '.env.dist', '.env.local.example', 'example.env', 'terraform.tfvars.example', 'secrets.example.yml', 'credentials.json.example',
+    'Library/a.cs', '.config/a.json', '.cargo/config.toml', 'id_rsa.pub', 'id_ed25519_sk.pub', 'keys.js', 'monkey', 'monkey.txt', 'environment.md', 'env.d.ts',
+    'docs/secrets.md', 'docs/credentials.mdx', 'auth.ts', 'auth.config.json', 'secrets.ts', 'secret-store.go', 'credentials.test.ts', 'kubeconfig.go', 'kubeconfig_test.go', 'reset-password.json', 'tokens.json', 'package.json', 'main.tf', 'notes.old', 'keystore/a.md', 'secrets/a.md',
+  ]
   const both = names => [...names, ...names.map(name => `deep/er/${name}`)]
   b.push(Object.fromEntries([...both(secret), ...both(kept)].map(name => [name, 'x\n'])))
   const { leftOut } = await b.copy()
@@ -199,6 +208,13 @@ test('a repository with as many files as the limit allows is copied whole', asyn
   await b.copy()
   t.diagnostic(`${COPY_LIMITS.files} files in ${Math.round(performance.now() - started)} ms`)
   assert.equal(readdirSync(b.at('many'), { recursive: true }).length, COPY_LIMITS.files - 2 + 100)
+})
+
+test('as many names as a run can hold are looked up at once', async t => {
+  const b = bench(t)
+  const names = Array.from({ length: 12_000 }, (_, n) => ({ path: `src/${'long-folder-name/'.repeat(15)}${n}.mjs`, isNew: false }))
+  const marks = await lookUp(b.repo, b.first, [...names, { path: 'README.md', isNew: false }])
+  assert.deepEqual([marks.length, marks[0].mark, marks.at(-1).mark], [12_001, 'not_found', 'there'])
 })
 
 test('a file that a draft names is there, new or not found, by the commit and never by the disk', async t => {

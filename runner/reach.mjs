@@ -76,14 +76,28 @@ export function installOf(command) {
 export const toolHomes = () => Object.fromEntries(Object.entries(TOOL_HOMES).map(([name, folder]) => [name, join(homedir(), folder)]).filter(([, folder]) => existsSync(folder)))
 
 const ORDINARY = new Set(['Library', '.config'])
-const SECRET_INSIDE = SECRET_PATHS.filter(path => !ORDINARY.has(path)).map(path => `/${path.toLowerCase()}/`)
-const SECRET_FILE = /^(?:\.env(?:\..+)?|.+\.(?:pem|key|p12|pfx)|\.(?:pem|key|p12|pfx)|id_(?:rsa|ed25519|ecdsa))$/
-const EXAMPLE = /^\.env\.(?:example|sample|template)$/
+const SECRET_INSIDE = [
+  ...SECRET_PATHS.filter(path => !ORDINARY.has(path)), '.env', '.envs', '.secrets', '.password-store', '.htpasswd', '.dockercfg', '.dockerconfigjson', '_netrc', '.s3cfg', '.boto', '.my.cnf',
+  ...['gh', 'hub', 'gcloud', 'doctl', 'rclone', 'op', 'stripe'].map(name => `.config/${name}`),
+].map(path => `/${path.toLowerCase()}/`)
+const BACKUP = /(?:~|#| copy| \(\d+\)|[._-](?:bak|backup|old|orig|original|save|saved|copy|swp|swo|tmp|enc|\d{1,14}))+$/
+const KEY_FILE = /^(?:.*\.(?:pem|key|p8|p12|pfx|jks|jceks|bks|keystore|keytab|ppk|kdb|kdbx|agekey|ovpn)(?:\.txt)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:[._-].*)?)$/
+const DATA = String.raw`\.(?:json|ya?ml|toml|ini|xml|properties|cfg|conf|csv|txt)`
+const SETTINGS_FILE = [
+  /^\.env(?:rc|[._-].*)$|^.+\.env$|^\.flaskenv$/,
+  /\.tfstate(?:\..*)?$|\.tfvars(?:\.json)?$/,
+  new RegExp(String.raw`^auth\.json$|^(?:.*[._-])?kubeconfig(?:[_-][a-z0-9_-]+)?(?:${DATA})?$`),
+  new RegExp(String.raw`^(?:.*[._-])?(?:credentials?|secrets?|passwords|service[_-]?account)(?:[._-].*)?${DATA}$|^(?:credentials|secrets|passwords)$`),
+]
+const EXAMPLE = new RegExp(String.raw`^(?:example|sample|template)\.(?:env|tfvars)$|[._-](?:example|sample|template|dist)(?:${DATA}|\.env|\.tfvars)?$`)
 
 export function secretInRepository(path) {
   const lower = path.toLowerCase()
-  const name = lower.slice(lower.lastIndexOf('/') + 1)
-  return SECRET_INSIDE.some(secret => `/${lower}/`.includes(secret)) || (SECRET_FILE.test(name) && !EXAMPLE.test(name))
+  const at = lower.lastIndexOf('/') + 1
+  const name = lower.slice(at).replace(/^#/, '').replace(BACKUP, '')
+  if (SECRET_INSIDE.some(secret => `/${lower.slice(0, at)}${name}/`.includes(secret))) return true
+  if (KEY_FILE.test(name) && !name.endsWith('.pub')) return true
+  return SETTINGS_FILE.some(kind => kind.test(name)) && !EXAMPLE.test(name)
 }
 
 const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', OWN_KEY, SHARED_KEY]
