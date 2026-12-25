@@ -81,7 +81,7 @@ export const bot: Module<BotHandle> = {
     const typing = (accountId: AccountId, channel: string): void => {
       if (channel !== APP) parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
-    const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files) })
+    const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files), work })
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
@@ -166,7 +166,7 @@ export const bot: Module<BotHandle> = {
       lookAtNotices: notices.look,
       begin: turns.begin,
       ended: turns.ended,
-      proposed,
+      proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount, isOn)

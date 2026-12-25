@@ -37,6 +37,7 @@ import {
   type ResolveAsk,
   type RunView,
   type StartInput,
+  type Handed,
   type SlidesReady,
   type ToolCheck,
   type ToolsProvider,
@@ -77,6 +78,8 @@ export type RunsHandle = {
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   givenTo(accountId: AccountId, runId: RunId): Promise<string[]>
+  issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
+  closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
@@ -84,6 +87,7 @@ export type RunsHandle = {
   tools(provider: ToolsProvider): void
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
+  handed(provider: Handed): void
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
   material(provider: Material): void
@@ -235,7 +239,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: SESSION_SERVER_FIELDS, undeleted: storedSession })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -381,7 +385,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: null,
         machineId: run.requestedMachineId,
         sources: run.sources,
-        inputs: run.inputs,
+        inputs: await store.ownFiles(accountId, run.id),
         retry: run.state !== 'done',
         previous: run.id,
         repeats: run.id,
@@ -417,7 +421,10 @@ export const runs: Module<RunsHandle> = {
     }
 
     const latestForIssue = async (accountId: AccountId, issueId: string): Promise<LatestRun | null> => {
-      const sessions = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const named = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })))
+      const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
+      const sessions = named.filter(s => !before.has(s.id))
       let best: (LatestRun & { at: string }) | null = null
       for (const s of sessions) {
         const runList = Array.isArray(s.data?.['runs']) ? (s.data['runs'] as Array<{ id?: string; state?: string; startedAt?: string }>) : []
@@ -449,6 +456,8 @@ export const runs: Module<RunsHandle> = {
       },
       wroteOutside: store.wroteOutside,
       givenTo: store.givenTo,
+      issueOf: store.issueOf,
+      closedRuns: store.closedRuns,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
@@ -488,6 +497,9 @@ export const runs: Module<RunsHandle> = {
       checkTool(check, file) {
         rules.toolCheck = check
         rules.toolFile = file ?? null
+      },
+      handed(provider) {
+        rules.handed.push(provider)
       },
       slidesReady(listener) {
         if (rules.slidesReady) throw new Error('runs already has a slides listener')

@@ -39,7 +39,7 @@ async function bench(t: TestContext) {
     }
     return { run, use, reply, message }
   }
-  return { ...c, put, item, remove, turn, poll: () => computer.poll() }
+  return { ...c, put, item, remove, turn, poll: () => computer.poll(), report: computer.report }
 }
 
 type Use = (name: string, args: object) => Promise<string>
@@ -218,7 +218,11 @@ test('an open issue is read without what Legan said about a document it may not 
   await c.item('SHUT-1', 'Pay', { importedPrivate: true })
   await c.put('documents', 'doc-1', { title: 'Lease memo', issue: 'OPEN-1', body: [] })
   await c.put('documents', 'doc-9', { title: 'Salary memo', issue: 'OPEN-1', copiedFor: ['SHUT-1'], body: [] })
-  for (const [id, title] of [['doc-1', 'Lease memo'], ['doc-9', 'Salary memo']] as const) await c.records.addActivity(c.accountId, 'server:documents', { mutationId: `documents:${id}`, id: `act-${id}`, entry: { issue: 'OPEN-1', kind: 'comment', who: 'legan', text: `Legan made the document “${title}” for this work item.`, at: AT.toISOString(), replies: [], attach: [], document: id } })
+  const made = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go' })
+  const [spec] = await c.poll()
+  assert.ok(spec)
+  await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
+  for (const [id, title] of [['doc-1', 'Lease memo'], ['doc-9', 'Salary memo']] as const) await c.records.addActivity(c.accountId, 'server:documents', { mutationId: `documents:${id}`, id: `act-${id}`, entry: { issue: 'OPEN-1', kind: 'comment', who: 'legan', text: `Legan made the document “${title}” for this work item.`, at: AT.toISOString(), replies: [], attach: [], document: id, run: made.id } })
   const turn = await c.turn('What about the lease?')
   const read = await turn.use('read_work', { id: 'OPEN-1' })
   assert.match(read, /Lease memo/)
@@ -246,7 +250,7 @@ test('a document of a private issue is not found, opened or named until the issu
   const notes = await turn.use('read_work', { id: 'doc-4' })
   assert.match(notes, /Own notes[\s\S]*Mine/, 'a link in the text does not hide a document')
   assert.doesNotMatch(notes, /Salary/)
-  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => '' }, decks: { outline: async () => [] }, files: c.files })
+  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => '' }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
   const named = (text: string) => c.db.tx(tx => reader.named(tx, c.accountId, text))
   assert.deepEqual(await named('See doc-1 and doc-9.'), ['doc-1'])
 
@@ -356,4 +360,68 @@ test('a copy of a document is read by the same rule as the document it came from
   await c.item('SHUT-1', 'Salary review', { importedPrivate: true })
   await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
   for (const id of ['copy-1', 'copy-2', 'copy-3']) assert.match(await turn.use('read_work', { id }), /Salary/, id)
+})
+
+test('an open issue is read without what Legan wrote there from a private source, and with what the person wrote', async t => {
+  const c = await bench(t)
+  await c.item('OPEN-1', 'Lease', { parent: 'SHUT-1' })
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true, project: 'p-1' })
+  await c.put('documents', 'doc-9', { title: 'Salary memo', issue: 'SHUT-1', body: body('Secret pay') })
+  const work = async (sessionId: string, text: string, more: object = {}) => {
+    const run = await c.runs.start(c.accountId, { sessionId, issueId: 'OPEN-1', agent: 'claude', message: 'Go', ...more })
+    const [spec] = await c.poll()
+    assert.equal(spec?.id, run.id)
+    await c.report(spec, [{ type: 'started' }, { type: 'done', text, files: [] }])
+    return run
+  }
+  const made = await work('ses-1', 'The wage goes up by nine.', { sources: ['doc-9'] })
+  await work('ses-1', 'Nine, in short.')
+  await work('ses-2', 'The lease ends in May.')
+  await c.put('activity', 'own', { issue: 'OPEN-1', kind: 'comment', who: null, text: 'My own words', at: AT.toISOString(), replies: [{ id: 'r-1', who: 'legan', text: 'Legan’s reply: nine', at: AT.toISOString() }, { id: 'r-2', who: null, text: 'My own reply', at: AT.toISOString() }], attach: [], run: made.id })
+  for (const [id, run] of [['nobody', 'run_nobody'], ['none', undefined]]) await c.put('activity', `by-${id}`, { issue: 'OPEN-1', kind: 'comment', who: 'legan', text: `Unknown ${id}`, at: AT.toISOString(), replies: [], attach: [], ...(run && { run }) })
+  await c.put('activity', 'mine', { issue: 'OPEN-1', kind: 'comment', who: null, text: 'Another of mine', at: AT.toISOString(), replies: [{ id: 'r-3', who: 'legan', text: 'Unknown reply', at: AT.toISOString() }], attach: [] })
+  await c.put('activity', 'line', { issue: 'OPEN-1', kind: 'event', who: null, text: 'moved it under Salary review', at: AT.toISOString(), attach: [] })
+  const turn = await c.turn('What about the lease?')
+  const read = () => turn.use('read_work', { id: 'OPEN-1' })
+  const before = await read()
+  assert.match(before, /Another of mine/)
+  assert.doesNotMatch(before, /Unknown/)
+  for (const words of [/goes up by nine/, /Nine, in short/, /ends in May/, /My own words/, /Legan’s reply/, /My own reply/]) assert.match(before, words)
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  for (const when of ['private', 'deleted']) {
+    if (when === 'deleted') await c.remove('issues', 'SHUT-1')
+    const shut = await read()
+    assert.match(shut, /My own words[\s\S]*My own reply/, when)
+    assert.match(shut, /ends in May/, when)
+    assert.doesNotMatch(shut, /nine|Nine|Salary|SHUT-1/, when)
+  }
+})
+
+test('a new issue with the number of a deleted private one is read without the comments of the old one, also one that comes late', async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true, project: 'p-1' })
+  const comment = (id: string, text: string) => c.put('activity', id, { issue: 'SHUT-1', kind: 'comment', who: c.accountId, text, at: c.platform.clock.now().toISOString(), replies: [], attach: [] })
+  await comment('old', 'Secret comment')
+  await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'SHUT-1', agent: 'claude', message: 'Go' })
+  const [spec] = await c.poll()
+  assert.ok(spec)
+  await c.report(spec, [{ type: 'started' }])
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  c.at(1000)
+  await c.remove('issues', 'SHUT-1')
+  await c.item('SHUT-1', 'Lunch')
+  c.at(2000)
+  await comment('new', 'Soup')
+  await c.report(spec, [{ type: 'done', text: 'Secret result', files: [] }], 2)
+  const read = await (await c.turn('What is for lunch?')).use('read_work', { id: 'SHUT-1' })
+  assert.match(read, /Lunch[\s\S]*Soup/)
+  assert.doesNotMatch(read, /Secret/)
+})
+
+test('the subject and the file names of a mail are in no prompt and no search', async t => {
+  const c = await bench(t)
+  await c.db.query("insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, content, at, changed_at) values ('ent_mail', $1, 'mail', 'card', 'mail', 'legan', 'outside', 'email', $2, $3, $3)", [c.accountId, JSON.stringify({ subject: 'Salary offer', files: ['Salary.pdf'] }), AT])
+  const turn = await c.turn('What is new?')
+  assert.doesNotMatch(turn.run.prompt, SECRET)
+  assert.match(await turn.use('find_messages', { words: 'salary' }), /^No earlier message/)
 })
