@@ -11,8 +11,10 @@ import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packa
 import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, placeProblem, unsupported } from './repos.mjs'
+import { readSaid, splitReport, withPlaces } from './said.mjs'
 import { uncontained } from './sandbox.mjs'
 import { forgetTried, keepPassed, triedOn } from './tried.mjs'
+import { spentOf } from './tokens.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -259,14 +261,21 @@ function onlineNote(repo, command) {
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
-async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, limitMs, log }) {
+const reportOf = text => splitReport(text).report
+
+async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log }) {
   const { name, parser } = AGENTS[agent]
-  const parse = parser({ cwd: place.code, streams: [], secrets })
+  const parse = parser({ cwd: place.code, streams: [], model, secrets })
   const limit = AbortSignal.timeout(limitMs)
   const ending = createEnding(onLimits)
   const onLine = line => {
     for (const event of parse(line)) {
-      if (!ending.take(event)) emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
+      if (ending.take(event)) {
+        if (event === ending.outcome) onSpent(event)
+        continue
+      }
+      if (event.type !== 'text') emit(event.type === 'started' && !event.model && model ? { ...event, model } : event)
+      else if (reportOf(event.text)) emit({ ...event, text: reportOf(event.text) })
     }
   }
   const tooLong = () => new WorkError('timed_out', `${name} was still working after ${Math.round(limitMs / 60000)} minutes, so Legan stopped it. What it wrote is kept on this computer.`)
@@ -281,7 +290,7 @@ async function talk({ agent, model, prompt, place, base, reads, names, packages,
   stillRuns(ended.left, place, { log })
   signal.throwIfAborted()
   const { outcome } = ending
-  const cost = outcome?.costUsd === undefined ? {} : { costUsd: outcome.costUsd }
+  const cost = spentOf(outcome ?? {})
   if (outcome?.type === 'done') {
     agentEnded(null)
     return { ...outcome, ...cost }
@@ -318,7 +327,16 @@ async function step({ emit }, id, label, work, okOf = () => true) {
   }
 }
 
-const costOf = ({ costUsd }) => costUsd === undefined ? {} : { costUsd }
+function saidIn(text, { log, secrets }) {
+  const { report, list } = splitReport(text)
+  if (list === null) return { report }
+  try {
+    return { report, said: readSaid(list, secrets) }
+  } catch (error) {
+    log(`couldn't read the agent's list: ${error instanceof SyntaxError ? 'it is not JSON' : error.message}`)
+    return { report }
+  }
+}
 
 function cleaner({ dir, code }, secrets) {
   const paths = [[code, '.'], [join(dir, 'home'), '~'], [dir, '..'], [homedir(), '~']].flatMap(([path, short]) => [[path, short], [real(path), short]]).filter(([path]) => path).sort(([a], [b]) => b.length - a.length)
@@ -401,7 +419,7 @@ async function packagesFor(job, base, place, kept, context) {
 }
 
 export async function build(job, context) {
-  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
+  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onSpent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
   await mayBuild(job, context, agent === 'codex' && !job.proxy?.address)
   const wanted = branchOf(job)
   const { dir, kept, release } = await claimFolder(job, context)
@@ -421,17 +439,18 @@ export async function build(job, context) {
 
     onAgent()
     place.used = true
-    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, limitMs, log })
-    const cost = costOf(outcome)
-    const question = questionOf(outcome.text)
+    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log })
+    const cost = spentOf(outcome)
+    const { report, said } = saidIn(outcome.text, context)
+    const question = questionOf(report)
     if (question) return { type: 'question', text: question, ...cost }
 
     onDone()
     saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
-    if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${outcome.text ? ` It said: ${redact(outcome.text, secrets).slice(0, 1000)}` : ''}`, cost)
+    if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${redact(report, secrets).slice(0, 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
-    const built = { job: { action, order, key, attempt, repository }, base, ...saved, text: outcome.text, ...cost }
+    const built = { job: { action, order, key, attempt, repository }, base, ...saved, text: report, ...(said && { said }), ...cost }
     onBuilt(built)
     return await checked(built, place, packages, context)
   } finally {
@@ -442,7 +461,7 @@ export async function build(job, context) {
 export async function checkAgain(built, context) {
   const { repo, blocked, signal, contained, log } = context
   await mayBuild(built.job, context)
-  if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, costOf(built))
+  if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, spentOf(built))
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
@@ -656,7 +675,22 @@ async function factsOf(files, checks, { base, head }, place, packages, context) 
   return { touched, without: await withoutChange(newTests(files, rules), { base, head }, place, packages, context) }
 }
 
-async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, place, packages, context) {
+async function placed(said, files, { mine }, { head }, { signal, log }) {
+  const filesAmong = async names => {
+    const found = []
+    for (let at = 0; at < names.length; at += MAX_PATHS) found.push(...(await mine(['--literal-pathspecs', 'ls-tree', '--full-tree', '-z', head, '--', ...names.slice(at, at + MAX_PATHS)])).split('\0'))
+    return found.map(entry => entry.split(/\t([\s\S]*)/, 2)).filter(([facts]) => facts.includes(' blob ')).map(([, path]) => path)
+  }
+  try {
+    return { said: await withPlaces(said, files, filesAmong) }
+  } catch (error) {
+    signal.throwIfAborted()
+    log(`couldn't use the agent's list: ${error.message}`)
+    return {}
+  }
+}
+
+async function checked({ job: _job, text, said, costUsd, tokens, restarts = 0, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
@@ -665,7 +699,8 @@ async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, pla
   const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
   const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
-  return { type: 'done', text, files: [], evidence, ...costOf({ costUsd }) }
+  const list = said && await placed(said, files, place, saved, context)
+  return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
 }
 
 export async function forgetOld(root, active, { olderThanMs, now = Date.now(), log }) {

@@ -50,8 +50,10 @@ function destroyWorker(entry: PoolWorker) {
   clearTimeout(entry.idleTimer)
   const idx = idle.indexOf(entry)
   if (idx >= 0) idle.splice(idx, 1)
-  totalWorkers--
-  void entry.worker.terminate()
+  void entry.worker.terminate().finally(() => {
+    totalWorkers--
+    pump()
+  })
 }
 
 function finishJob(entry: PoolWorker, reply: ConvertReply, keepAlive: boolean) {
@@ -62,7 +64,6 @@ function finishJob(entry: PoolWorker, reply: ConvertReply, keepAlive: boolean) {
   active.resolve(reply)
   if (!keepAlive || entry.dead) {
     destroyWorker(entry)
-    pump()
     return
   }
   const next = queue.shift()

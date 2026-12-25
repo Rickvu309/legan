@@ -39,12 +39,18 @@ async function mailbox(t: TestContext) {
     await s.platform.outbox.drain()
   }
   const deliveries = async () => (await s.records.list(accountId, 'activity')).map(record => record.data as unknown as { delivery?: { channel: string; outcome: string }; attach?: Array<{ name: string }> } | null).flatMap(data => (data?.delivery ? [[data.delivery.channel, data.delivery.outcome, (data.attach ?? []).map(file => file.name)]] : []))
-  const history = async () => ((await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Array<{ id: string; author: string; kind: string; heldBack: string | null; content: { files: string[] } }> }).entries
+  const delivery = async (run: string) => {
+    const record = (await s.records.list(accountId, 'activity')).find(one => one.id === `act-reply-${run}`)
+    assert.ok(record)
+    const { delivery: to, attach } = record.data as unknown as { delivery: { channel: string; outcome: string }; attach?: Array<{ name: string }> }
+    return [to.channel, to.outcome, (attach ?? []).map(file => file.name)]
+  }
+  const history = async () => ((await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Array<{ id: string; author: string; kind: string; channel: string; heldBack: string | null; content: { files: Array<string | { name: string }> } }> }).entries
   const held = async () => (await history()).flatMap(entry => entry.heldBack ?? [])
   const remove = async (id: string) => (await s.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers })).status
   const mailed = async () => (await history()).find(entry => entry.kind === 'card' && entry.author === 'legan')
   const card = async () => (await mailed())?.content.files
-  return { s, accountId, tries, answers, settle, isPrivate, again, deliveries, held, mailed, card, remove }
+  return { s, accountId, tries, answers, settle, isPrivate, again, deliveries, delivery, held, mailed, card, history, remove }
 }
 
 async function byMail(t: TestContext) {
@@ -270,6 +276,110 @@ test('a Telegram message in parts follows the state on the next try', async t =>
   await c.again()
   assert.equal(c.chats().length, 2)
   assert.deepEqual(said(c), [[FIXED, []]])
+})
+
+const LONG = `The rent is nine. ${'More of it. '.repeat(700)}`
+const TOLD = 'Read it.'
+const BUSY = { status: 429, body: { ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } } }
+const FILES = ['rent.txt', 'deposit.txt'].map(path => ({ path, content: 'nine' }))
+const filesOf = (c: Case) => c.s.telegramCalls.filter(call => call.method === 'sendDocument').map(call => /filename="([^"]+)"/.exec(call.raw.toString('latin1'))?.[1])
+const cardFiles = async (c: Case) => (await c.history()).find(entry => entry.channel === 'telegram' && entry.author === 'legan')?.content.files.map(file => (typeof file === 'string' ? file : file.name))
+const rentIn = (c: Case & { next: RunSpec }, text: string) => c.computer.finish(c.next, text, FILES.slice(0, 1))
+const during = (c: Case, part: number, act: () => Promise<unknown>) => {
+  let parts = 0
+  c.s.telegramAnswer.next = async () => {
+    if (++parts === part) await act()
+    return null
+  }
+}
+
+for (const [what, text, files, part, arrives, named] of [
+  ['the file after its text', TOLD, FILES.slice(0, 1), 1, 1, []],
+  ['the second file', TOLD, FILES, 2, 2, ['rent.txt']],
+  ['the next part of a long text', LONG, [], 1, 1, []],
+  ['the file after a long text', LONG, FILES.slice(0, 1), 2, 2, []],
+] as const) test(`a Telegram message in parts stops where its issue becomes private: ${what}`, async t => {
+  const c = await bothAsk(t, 'telegram')
+  during(c, part, () => c.isPrivate('ISS-2', true))
+  await c.computer.finish(c.next, text, [...files])
+  await c.settle()
+  assert.equal(c.chats().length, arrives)
+  assert.ok(!c.chats().includes(FIXED))
+  assert.deepEqual(filesOf(c), named)
+  assert.deepEqual(await cardFiles(c), named)
+  assert.deepEqual(await c.delivery(c.next.id), ['telegram', 'sent', []])
+  await c.again()
+  assert.equal(c.chats().length, arrives)
+})
+
+for (const [which, part, text] of [['first', 1, 'The rent is nine.'], ['second', 2, LONG]] as const) test(`a Telegram message whose ${which} part may have arrived keeps saying so when its issue becomes private`, async t => {
+  const c = await bothAsk(t, 'telegram')
+  let parts = 0
+  c.s.telegramAnswer.next = async () => {
+    if (++parts < part) return null
+    await c.isPrivate('ISS-2', true)
+    return { status: 500, body: { ok: false, error_code: 500, description: 'Internal' } }
+  }
+  await rentIn(c, text)
+  await c.settle()
+  assert.equal(c.chats().length, part)
+  assert.ok(!c.chats().includes(FIXED))
+  assert.deepEqual(await c.delivery(c.next.id), ['telegram', 'unknown', []])
+  assert.deepEqual(await cardFiles(c), [])
+})
+
+test('the card of a Telegram message names only the files that went when its issue is private on the next try', async t => {
+  const c = await bothAsk(t, 'telegram')
+  let parts = 0
+  c.s.telegramAnswer.next = () => (++parts === 3 ? BUSY : null)
+  await c.computer.finish(c.next, TOLD, FILES)
+  await c.settle()
+  await c.isPrivate('ISS-2', true)
+  await c.again()
+  assert.equal(c.chats().length, 3)
+  assert.deepEqual(await cardFiles(c), ['rent.txt'])
+})
+
+test('a Telegram message whose issue becomes private before its first part goes out in the fixed words alone', async t => {
+  const c = await bothAsk(t, 'telegram')
+  const meta = c.s.files.meta.bind(c.s.files)
+  let closes = true
+  c.s.files.meta = async (...args) => {
+    if (closes) await c.isPrivate('ISS-2', true)
+    closes = false
+    return meta(...args)
+  }
+  await rent(c, c.next)
+  await c.settle()
+  assert.deepEqual(c.chats(), [FIXED])
+})
+
+test('no part of a result follows the fixed words, also when its issue is shared again', async t => {
+  const c = await bothAsk(t, 'telegram')
+  await c.isPrivate('ISS-2', true)
+  c.answers.push(REFUSED)
+  await c.computer.finish(c.next, LONG, FILES)
+  await c.settle()
+  assert.deepEqual(c.chats(), [FIXED])
+  await c.isPrivate('ISS-2', false)
+  await c.again()
+  assert.deepEqual(c.chats(), [FIXED])
+  assert.deepEqual(said(c), [[FIXED, []], [FIXED, []]])
+})
+
+for (const busy of [0, 2, 3]) test(`a Telegram message in parts on a shared issue arrives whole and once${busy ? `, also when part ${busy} has to wait` : ''}`, async t => {
+  const c = await bothAsk(t, 'telegram')
+  let parts = 0
+  c.s.telegramAnswer.next = () => (++parts === busy ? BUSY : null)
+  await c.computer.finish(c.next, LONG, FILES)
+  await c.settle()
+  await c.again()
+  const all = c.chats()
+  assert.equal(all.length, busy ? 6 : 5)
+  const arrived = all.filter((_, at) => at !== busy - 1)
+  assert.equal(arrived.slice(0, 3).join(' ').match(/More of it\./g)?.length, 700)
+  assert.equal(new Set(arrived.slice(0, 3)).size, 3)
+  assert.deepEqual(filesOf(c), ['rent.txt', 'deposit.txt'])
 })
 
 test('two servers that look at one refused mail at the same time count both tries', async t => {

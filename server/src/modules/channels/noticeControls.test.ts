@@ -712,7 +712,7 @@ for (const [what, about, change] of [
   s.platform.clock.advance(1000)
   await s.conversation.look()
   const turn = await claimed()
-  assert.match(turn.prompt, /Done lately\n- Before: Check the result\n2 more in Legan/)
+  assert.match(turn.prompt, /Done lately\n- a chat, no id, “Before”: finished\n2 more in Legan/)
   for (const text of [turn.prompt, ...texts(s)]) isSilent(text)
 })
 
@@ -754,6 +754,32 @@ test('a private issue gets its notice in fixed words, and /now only counts it be
   await write('/now')
   assert.equal(texts(s).at(-1), 'Needs you\n• ABC-12 Client memo: Answer Legan\n\nDone lately\n• Before: Check the result\n\n1 more in Legan')
   for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
+})
+
+test('with reading off, an issue whose notice the person answered is named with its title and state, and no other', async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, claimed, computer, drain, finishes, patch, write } = work
+  await puts(work, 'ABC-20', { title: 'Fire the accountant' })
+  await patch({ mayRead: false })
+  s.telegramAnswer.next = call => (call.method === 'sendMessage' ? { status: 200, body: { ok: true, result: { message_id: 4242, chat: { id: call.body['chat_id'] } } } } : null)
+  await finishes()
+  await drain()
+  const asked = async (text: string) => {
+    await write(text)
+    s.platform.clock.advance(2000)
+    await s.conversation.look()
+    const run = await claimed()
+    await computer.finish(run, 'All right.')
+    await drain()
+    return run.prompt
+  }
+  assert.doesNotMatch(await asked('What is new?'), /Client memo|Fire the accountant/)
+  await write('Thanks', { reply_to_message: { message_id: 4242 } })
+  await computer.finish(await claimed(), 'Ready.')
+  await drain()
+  const prompt = await asked('And now?')
+  assert.match(prompt, /ABC-12 \| todo \| Client memo/)
+  assert.doesNotMatch(prompt, /ABC-20|Fire the accountant/)
 })
 
 test('work on an issue that is gone is told in fixed words, also in the morning message', async t => {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import type { TestResult } from '../../../../shared/index.ts'
 import type { DraftStorage } from './drafts.ts'
 import { textLeft } from './leftText.ts'
 
@@ -45,6 +46,12 @@ test('a draft that is kept as a form shows its words, not its ids', () => {
   }
   const all = textLeft(deviceWith({ 'legan.drafts.acct_1': { composerDrafts: drafts } }), 'acct_1')
   assert.deepEqual(all.map(({ text }) => text), ['Login\nBy mail', 'Slow\nAgain\nNew\nWords\nWorks\nBecause', 'Mine\ndraft', 'Hello', 'my plan.pdf'])
+})
+
+test('a test result that was not sent yet shows its words, not its ids', () => {
+  const result: TestResult = { id: 'tsr_1', project: 'p1', run: 'run-1', case: 'case-1', status: 'failed', step: 's1', note: 'The email went out.', files: [{ fileId: 'file_1', name: 'shot.png', size: 9 }], tested: { title: 'No reminder', preconditions: 'One invoice.', steps: [{ id: 's1', action: 'Pay it.', expected: 'It shows as paid.' }] }, recordedAt: '2026-12-25T10:00:00.000Z' }
+  const composerDrafts = { 'factory:result-unsent:run-1:case-1:tsr_1': JSON.stringify({ result }) }
+  assert.deepEqual(textLeft(deviceWith({ 'legan.drafts.acct_1': { composerDrafts } }), 'acct_1').map(({ text }) => text), ['The email went out.\nshot.png\nNo reminder\nOne invoice.\nPay it.\nIt shows as paid.'])
 })
 
 test('a broken value is passed over', () => {

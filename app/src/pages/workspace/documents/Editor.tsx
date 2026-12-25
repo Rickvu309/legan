@@ -356,10 +356,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (!c) return
     carry.current = null
     const after = shownFields()
-    const start = carried(c.before, after, { field: c.id, offset: c.sel.start })
+    const start = carried(c.before, after, { field: c.id, offset: c.sel.start }, !c.sel.collapsed)
     const end = c.sel.collapsed ? start : carried(c.before, after, { field: c.id, offset: c.sel.end })
     if (start && end?.field === start.field) return select(refs.current[start.field], start.offset, end.offset)
-    if (!c.sure) return select(refs.current[c.id], c.sel.start, c.sel.end)
+    if (!c.sure && refs.current[c.id]) return select(refs.current[c.id], c.sel.start, c.sel.end)
     const near = pressedOrBefore(c.before, after, c.id)
     if (near) placeCaret(refs.current[near], 'end')
   })
@@ -383,7 +383,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const active = Object.keys(refs.current).find(id => refs.current[id] && refs.current[id] === document.activeElement)
     const keeps = (id: string) => kept.has(cellAt(id)?.table ?? id)
     const sure = !!pressed?.current
-    const sel = active && (sure || keeps(active)) ? selectionIn(refs.current[active]) : null
+    const sel = active ? selectionIn(refs.current[active]) : null
     if (sel && active) carry.current = { before: shownFields(), id: active, sel, sure }
     lastRule.current = null
     history.clear()

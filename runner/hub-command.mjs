@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Revoked, Unreachable, createApi } from './api.mjs'
 import { leganHere, usage } from './command.mjs'
 import { alive } from './home.mjs'
-import { FORMS, hiddenBy, named, newAccount, readAddress, readForm, readKey, readLabel, readModels, switched, without } from './hub-accounts.mjs'
+import { FORMS, hiddenBy, named, newAccount, readAddress, readForm, readKey, readLabel, readModels, readNamedModels, switched, without } from './hub-accounts.mjs'
 import { newKey } from './hub-callers.mjs'
 import { createHub } from './hub-listen.mjs'
 import { hubRun } from './hub-run.mjs'
@@ -323,7 +323,9 @@ export async function hubCommand(home, argv, print, options = {}) {
       const usual = kind === 'key' ? FORMS[form].address : null
       const hub = { port: store.settings().port, own: host => network.allowed(host) && network.held(host) }
       const address = await questions.ask(usual ? `Address (Enter for ${usual}):` : 'Address of the model, such as http://127.0.0.1:11434:', text => readAddress(text.trim() || usual || '', { hub }))
-      const models = await questions.ask('Models, with a comma between two (Enter for every model):', readModels)
+      const models = kind === 'key'
+        ? await questions.ask('Models, with a comma between two (Enter for every model):', readModels)
+        : await questions.ask('Name of the model (for several, a comma between two):', readNamedModels)
       const key = kind === 'key' ? await questions.ask('Key (it isn’t shown while you paste it):', readKey, { secret: true }) : null
       const account = newAccount({ kind, label, form, address, models, key })
       const now = store.accounts()

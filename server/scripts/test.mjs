@@ -3,9 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
+import { filesOf } from './parts.mjs'
 
 const userArgs = process.argv.slice(2)
-const testArgs = ['--test', ...(userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
+const reporters = ['spec', join(import.meta.dirname, 'ran.mjs')].flatMap(name => [`--test-reporter=${name}`, '--test-reporter-destination=stdout'])
+const inPart = userArgs[0] === '--shard'
+const testArgs = ['--test', ...reporters, ...(inPart ? filesOf(...userArgs.slice(1)) : userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
 const heavySlotScript = join(import.meta.dirname, '../../app/scripts/heavy-slot.mjs')
 const postgresWatcher = join(import.meta.dirname, '../src/platform/testing/postgres-watcher.ts')
 
@@ -30,8 +33,8 @@ function runNode(args, env) {
   })
 }
 
-if (!userArgs.length && !process.env.CI && !process.env.LEGAN_HEAVY_HELD) {
-  process.exitCode = await runNode([heavySlotScript, 'bun run --cwd server test', '--', process.execPath, import.meta.filename], process.env)
+if ((inPart || !userArgs.length) && !process.env.CI && !process.env.LEGAN_HEAVY_HELD) {
+  process.exitCode = await runNode([heavySlotScript, 'bun run --cwd server test', '--', process.execPath, import.meta.filename, ...userArgs], process.env)
 } else if (process.env.LEGAN_TEST_PG_URL?.trim() || process.env.LEGAN_TEST_PG_HOST?.trim()) {
   process.exitCode = await runNode(testArgs, process.env)
 } else {

@@ -199,5 +199,3 @@ export function describeMove(sections: TreeSection[], index: TreeIndex, move: Tr
   const at = move.before == null ? others.length : others.findIndex(item => item.id === move.before)
   return `${index.get(move.id)?.item.label} moved to ${at + 1} of ${others.length + 1} in ${parent?.label ?? section?.label ?? label}`
 }
-
-export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase()

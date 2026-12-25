@@ -9,7 +9,7 @@ import { recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
@@ -20,10 +20,6 @@ function cli(env, args) {
   child.stderr.on('data', d => { output += d })
   const exited = new Promise(ok => child.on('close', code => ok(code)))
   return { child, exited, output: () => output }
-}
-function grantees(file) {
-  const { stdout } = spawnSync('icacls', [file], { encoding: 'utf8' })
-  return [...stdout.replace(file, '').matchAll(/^\s*(?:[^\s\\]+\\)?([^:\r\n]+):\(/gm)].map(m => m[1].trim().toLowerCase())
 }
 const envOf = ({ home, commands }) => ({ LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex })
 
@@ -81,6 +77,7 @@ async function pairedAgain(t, sameAccount, server = url => url) {
   ctx.home.writeRepos(REPOS)
   asHub(ctx.home)
   ctx.home.writeSources(SOURCES)
+  ctx.home.unsent.write('run_1', 'made-up')
   proxySwitch(ctx.home).turn(true)
   ctx.backend.behave({ sameAccount })
   const run = cli({ ...envOf(ctx), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', server(ctx.backend.url), '--name', 'Again'])
@@ -97,6 +94,7 @@ test('paired by another account, a computer starts with no repositories, no shar
   assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, removed its AI addresses, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add, .* source add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
   assert.doesNotMatch(output, /made-up-provider-key|PLANTED-source-key/)
   assert.deepEqual(readdirSync(home.sources), [])
+  assert.equal(readFileSync(join(home.home, 'unsent/run_1.txt'), 'utf8'), 'made-up', 'an answer that nobody may have read stays')
 })
 
 test('paired again by the same account, everything stays and nothing is said about it', async t => {

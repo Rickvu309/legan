@@ -32,5 +32,6 @@ dependencies:
   - app/src/lib
   - app/src/lib/remote
   - app/src/shell
+  - app/src/shell/wait
   - app/src/pages/workspace/kit
 max_public_names: 39

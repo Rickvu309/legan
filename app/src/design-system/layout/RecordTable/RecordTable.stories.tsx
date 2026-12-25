@@ -10,6 +10,8 @@ import { PriorityIcon, priorityLabel } from '../../components/data-display/Prior
 import { Tag, type Tone } from '../../components/data-display/Tag/Tag.tsx'
 import type { MenuItem } from '../../overlays/Menu/Menu.tsx'
 
+const dark = { globals: { theme: 'dark' } }
+
 type State = 'backlog' | 'ready' | 'building' | 'review' | 'blocked' | 'done'
 type Level = 'urgent' | 'high' | 'medium' | 'low'
 
@@ -197,6 +199,8 @@ const withPointer = (kind: 'mouse' | 'touch') => () => {
 }
 
 export const Playground: Story = { args: { more: true, rowActions: actionsOf } }
+
+export const Dark: Story = { ...dark, args: { more: true, rowActions: actionsOf, openId: 'WO-7', selectedIds: ['WO-13'] } }
 
 export const GroupedByPhase: Story = {
   play: async ({ canvasElement, args }) => {

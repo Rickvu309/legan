@@ -11,7 +11,7 @@ import { onGitHub } from '../kit/repository.ts'
 import { ALL_STAGES, factsOf } from '../kit/stages.ts'
 import { reviewPath } from '../review/paths.ts'
 import { joinItems } from '../feedback/model.ts'
-import { casesIn, isUnfixed, lastOf, readyAgain, resultIn, resultsOf, whenOf } from '../tests/model.ts'
+import { archivedIn, casesIn, isUnfixed, keptAt, lastOf, passesToConfirm, readyAgain, resultIn, resultsOf } from '../tests/model.ts'
 
 export type HomeFacts = {
   project: string
@@ -135,14 +135,25 @@ const waitingProposals = (facts: HomeFacts): HomeRow[] => facts.proposals.filter
 function failedTests({ testCases, testResults, every }: HomeFacts): HomeRow[] {
   const results = resultsOf(testResults)
   const orders = byId(every.orders)
+  const archived = archivedIn(every.testRuns)
   const failed = testCases.flatMap(({ id }) => {
-    const last = lastOf(results, id)
+    const last = lastOf(results, id, archived)
     return last?.status === 'failed' && isUnfixed(last, orders) ? [last] : []
   })
   return every.testRuns.flatMap((run): HomeRow[] => {
     const here = failed.filter(one => one.run === run.id)
-    return here.length ? [{ id: run.id, module: 'tests', to: recordPath('testRun', run.key), title: run.title, key: run.key, mark: { of: 'session', status: 'failed' }, step: `Look at ${many(here.length, 'failed test', 'failed tests')}`, at: here.map(whenOf).toSorted().at(-1)! }] : []
+    return here.length ? [{ id: run.id, module: 'tests', to: recordPath('testRun', run.key), title: run.title, key: run.key, mark: { of: 'session', status: 'failed' }, step: `Look at ${many(here.length, 'failed test', 'failed tests')}`, at: here.map(keptAt).toSorted().at(-1)! }] : []
   })
+}
+
+function passes({ project, testCases, testRuns, testResults }: HomeFacts): HomeRow[] {
+  const results = resultsOf(testResults)
+  const cases = byId(testCases)
+  const waiting = testRuns.filter(run => !run.completedAt).flatMap(run => passesToConfirm(run, results).filter(one => cases.has(one.case)).map(one => ({ run, at: keptAt(one) })))
+  const [first] = waiting
+  if (!first) return []
+  const to = waiting.every(one => one.run === first.run) ? recordPath('testRun', first.run.key) : listPath('testRun', project)
+  return [{ id: 'to-confirm', count: waiting.length, module: 'tests', to, title: many(waiting.length, 'pass to confirm', 'passes to confirm'), key: null, mark: { of: 'icon', icon: 'facTests' }, step: 'Look and confirm', at: waiting.map(one => one.at).toSorted().at(-1)! }]
 }
 
 function testAgain({ project, testCases, testRuns, testResults, every, deliveries }: HomeFacts): HomeRow[] {
@@ -201,6 +212,7 @@ export const needsYou = (facts: HomeFacts): HomeRow[] => [
   ...waitingProposals(facts),
   ...waitingLessons(facts),
   ...failedTests(facts),
+  ...passes(facts),
   ...testAgain(facts),
   ...newFeedback(facts),
 ].toSorted(newest)

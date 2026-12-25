@@ -106,6 +106,10 @@ type Planning = {
   order?: number
 }
 
+export type OrderSource = { attempt: string; finding: number }
+
+export type KnownCases = { cases: string[]; how: 'included' | 'read' }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -119,6 +123,8 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestAttempt: string | null
   acceptedAttempt: string | null
   latestDelivery: string | null
+  from?: OrderSource | null
+  tests?: KnownCases
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -140,6 +146,16 @@ export type WorkCheck = {
 export type TouchedFile = { path: string; how: 'added' | 'changed' | 'deleted' | 'switched_off' | 'decides' }
 
 export type WithoutChange = { result: 'fail' | 'pass' | 'none' | 'not_run'; log: string | null; note?: string }
+
+export type SaidPlace = { path: string; found: boolean; words?: string }
+
+export type SaidCriterion = { id: string; claim: 'done' | 'not_done' | 'not_sure'; places: SaidPlace[] }
+
+export type SaidDecision = { chose: string; instead: string; why: string; path: SaidPlace | null }
+
+export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; differs: string[]; notRun: string[]; missing: string[]; alsoFound: string[] }
+
+export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
 
 export type ChangedFile = {
   path: string
@@ -297,6 +313,7 @@ export type WorkAttempt = {
   answers?: WorkAnswer[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
+  said?: WorkSaid
   summary: string | null
   error: string | null
   reason: WorkFailure | string | null
@@ -517,7 +534,9 @@ export type TestStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'skipped
 
 export type TestFile = { fileId: string; name: string; size: number }
 
-export type TestedText = { title: string; preconditions: string; steps: TestStep[]; also?: string | null }
+export type TestedText = { title: string; preconditions: string; steps: TestStep[]; criterion?: string | null; also?: string | null }
+
+export type AgentCheck = { run: string; command: string; expected: string; exitCode: number | null; log: string | null; durationMs: number | null }
 
 export type TestResult = {
   id: string
@@ -531,6 +550,9 @@ export type TestResult = {
   tested: TestedText
   workOrder?: string | null
   after?: string[]
+  undoes?: string
+  agent?: AgentCheck
+  confirms?: string
   recordedAt: string
   at?: string
   by?: string
@@ -539,6 +561,7 @@ export type TestResult = {
 export type TestRun = FactoryRecord & {
   cases: string[]
   attempt: string | null
+  workOrder?: string | null
   completedAt: string | null
   completedBy?: string | null
 }
@@ -634,6 +657,7 @@ export type FactorySuggestion = {
   state: SuggestionState
   changes: SuggestedChange[]
   record: SuggestedRecord | null
+  tests?: KnownCases
   read?: FilesRead
   made: string | null
   at: string

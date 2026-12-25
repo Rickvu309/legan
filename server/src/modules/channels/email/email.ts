@@ -1,5 +1,8 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import PostalMime, { addressParser } from 'postal-mime'
+import { whole } from '../../../platform/index.ts'
+import { cut } from '../text.ts'
+import { base32Token } from '../crypto.ts'
 import { longHtmlToText } from './html.ts'
 
 export const MAX_EMAIL_BYTES: number = 20 * 1024 * 1024
@@ -10,7 +13,6 @@ const MAX_TEXT_CHARS = 200_000
 const MAX_SUBJECT_CHARS = 1000
 const MAX_ATTACHMENTS = 50
 const MAX_IDS = 50
-export const MAX_LINES = 500_000
 
 export type Envelope = { from: string; to: string; rawSize: number }
 
@@ -87,7 +89,7 @@ export const CLOUDFLARE_AUTHSERV_ID: string = 'mx.cloudflare.net'
 export function cloudflareDmarc(fields: readonly HeaderField[], fromDomain: string): DmarcVerdict {
   const first = fields.find(field => field.name === 'authentication-results')
   if (!first) return { pass: false, why: 'no_results' }
-  const parts = stripComments(first.value).replace(/\s*=\s*/g, '=').split(';').map(part => part.trim()).filter(Boolean)
+  const parts = stripComments(first.value).split('=').map(side => side.trim()).join('=').split(';').map(part => part.trim()).filter(Boolean)
   const [authserv, ...results] = parts
   if ((authserv ?? '').split(/\s+/)[0]?.toLowerCase() !== CLOUDFLARE_AUTHSERV_ID) return { pass: false, why: 'not_cloudflare' }
   const dmarc = results
@@ -121,6 +123,8 @@ export type Recipient = { kind: 'task' } | { kind: 'notice' } | { kind: 'reply';
 
 export const NOTICE_MAILBOX = 'task+n'
 
+const QUESTION_BYTES = 20
+
 export const TOKEN_PATTERN: RegExp = /^[a-z2-7]{16}$/
 
 export function recipient(address: string, domain: string): Recipient {
@@ -153,6 +157,11 @@ export type ParsedEmail = {
   automatic: string[]
 }
 
+export const questionAddress = (address: string): string => address.replace(/^(task\+w-[a-z2-7]{16})@/, (_, work: string) => `${work}-${base32Token(QUESTION_BYTES)}@`)
+
+export const withoutQuestionPart = (text: string, domain: string): string =>
+  text.replace(/(task\+w-[a-z2-7]{16})-[a-z2-7]+@([a-z0-9.-]+)/gi, (found, address: string, at: string) => (at.toLowerCase().startsWith(domain) ? `${address}@${at}` : found))
+
 export function namesRecipient(fields: readonly HeaderField[], address: string): boolean {
   return fields
     .filter(field => field.name === 'to' || field.name === 'cc')
@@ -161,20 +170,11 @@ export function namesRecipient(fields: readonly HeaderField[], address: string):
     .some(mailbox => normalizeAddress(mailbox.address ?? '') === address)
 }
 
-const ADDRESS = /^[^\s@<>()",;:]+@[a-z0-9.-]+\.[a-z0-9-]+$/
+const ADDRESS = /^[^\s\0@<>()",;:]+@[a-z0-9.-]+\.[a-z0-9-]+$/
 
 export function normalizeAddress(value: string): string | null {
   const address = value.trim().toLowerCase()
   return address.length <= 254 && ADDRESS.test(address) ? address : null
-}
-
-export function hasTooManyLines(raw: Uint8Array): boolean {
-  let at = -1
-  for (let lines = 0; lines <= MAX_LINES; lines++) {
-    at = raw.indexOf(10, at + 1)
-    if (at < 0) return false
-  }
-  return true
 }
 
 export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]): Promise<ParsedEmail> {
@@ -183,21 +183,21 @@ export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]
   const address = mailbox ? normalizeAddress(mailbox.address) : null
   const text = email.text?.trim() ? email.text : await longHtmlToText(email.html ?? '', MAX_TEXT_CHARS)
   const messageId = messageIds(email.messageId)[0] ?? null
-  return {
+  return whole({
     messageId,
-    from: address ? { address, name: (mailbox?.name ?? '').slice(0, 200) } : null,
+    from: address ? { address, name: cut(mailbox?.name ?? '', 200) } : null,
     fromCount: fields.filter(field => field.name === 'from').length,
-    subject: (email.subject ?? '').slice(0, MAX_SUBJECT_CHARS),
+    subject: cut(email.subject ?? '', MAX_SUBJECT_CHARS),
     date: email.date ?? null,
     inReplyTo: messageIds(email.inReplyTo),
     references: messageIds(email.references),
-    text: text.slice(0, MAX_TEXT_CHARS),
+    text: cut(text, MAX_TEXT_CHARS),
     textTruncated: text.length > MAX_TEXT_CHARS,
     attachments: email.attachments.slice(0, MAX_ATTACHMENTS).map((attachment, index) => {
       const bytes = typeof attachment.content === 'string' ? Buffer.from(attachment.content) : new Uint8Array(attachment.content)
       return {
         index,
-        filename: attachment.filename ? attachment.filename.slice(0, 255) : null,
+        filename: attachment.filename ? cut(attachment.filename, 255) : null,
         mimeType: attachment.mimeType.slice(0, 255),
         size: bytes.byteLength,
         sha256: createHash('sha256').update(bytes).digest('hex'),
@@ -205,5 +205,18 @@ export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]
     }),
     attachmentCount: email.attachments.length,
     automatic: automaticReasons(fields),
+  })
+}
+
+export type MailFiles = { files: { filename: string | null; body: Uint8Array }[]; total: number }
+
+const MAX_FILES = 20
+
+export async function mailFiles(raw: Uint8Array): Promise<MailFiles> {
+  const mail = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' })
+  const kept = mail.attachments.filter(a => !(a.disposition === 'inline' && a.contentId && !a.filename))
+  return {
+    files: kept.slice(0, MAX_FILES).map(({ filename, content }) => ({ filename, body: typeof content === 'string' ? Buffer.from(content) : new Uint8Array(content) })),
+    total: kept.length,
   }
 }

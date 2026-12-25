@@ -500,6 +500,27 @@ test('ROUTER=off: work that names a joined computer without a sign-in of its own
   assert.deepEqual((await s.beat(studio)).map(spec => [spec.id, spec.hub]), [[free.id, undefined]])
 })
 
+test('a waiting job and one at a plan’s limit can be sent to the hub by hand, and from the hub to an account', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  const send = async (id: string, source: string) => {
+    const { status, body } = await s.post(`/api/runs/${id}/rerun`, { pick: { source } })
+    assert.deepEqual([status, body.run.choice?.source, body.run.choice?.reason], [200, source, 'sent_by_hand'])
+    return body.run.id as string
+  }
+  const waiting = await s.start({ pick: { source: SHARED } })
+  assert.equal(await send(waiting.id, s.HUB), waiting.id)
+  const [through] = await s.beat(s.laptop)
+  assert.deepEqual([through?.id, through?.hub?.name], [waiting.id, 'Desktop'])
+  await s.finish(s.laptop, through!.id, through!.leaseToken, { type: 'failed', error: 'Every account rests.', reason: 'plan_limit' })
+  const back = await send(waiting.id, SHARED)
+  const [own] = await s.beat(s.laptop)
+  assert.deepEqual([own?.id, own?.hub], [back, undefined])
+  await s.finish(s.laptop, own!.id, own!.leaseToken, { type: 'failed', error: 'No more today.', reason: 'plan_limit' })
+  const again = await send(back, s.HUB)
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[again, 'Desktop']])
+})
+
 test('work sent to a hub waits when the join is stopped or hubs are closed for the workspace, and never moves to the computer’s own sign-in', async () => {
   const s = await hubBench({ laptop: SIGNED_IN })
   await s.join()
@@ -715,4 +736,20 @@ test('a job through a hub never names the computer’s own sign-in to it, also w
     assert.deepEqual(given.map(spec => [spec.hub?.name, spec.hub?.kind, 'signIn' in spec]).toSorted(), [['Desktop', 'build', false], ['Desktop', 'chat', false]])
     s.platform.clock.advance(60_000)
   }
+})
+
+test('a job can be sent to a hub by hand without the model of its account, and back with the person’s own model', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  await s.set({ models: { claude: 'opus' } })
+  const run = await s.start(DOCUMENT)
+  assert.deepEqual([run.requestedModel, run.choice?.source], ['opus', SHARED])
+  const moved = await s.post(`/api/runs/${run.id}/rerun`, { pick: { source: s.HUB } })
+  assert.deepEqual([moved.body.run.id, moved.body.run.requestedModel, moved.body.run.choice?.source, moved.body.run.choice?.reason], [run.id, null, s.HUB, 'sent_by_hand'])
+  const [spec] = await s.beat(s.laptop)
+  assert.deepEqual([spec?.id, spec?.hub?.name], [run.id, 'Desktop'])
+  await s.finish(s.laptop, run.id, spec!.leaseToken, { type: 'failed', error: 'No.' })
+  const back = await s.post(`/api/runs/${run.id}/rerun`, { pick: { source: SHARED } })
+  assert.deepEqual([back.body.run.requestedModel, back.body.run.choice?.source, back.body.run.choice?.reason], ['opus', SHARED, 'sent_by_hand'])
+  assert.equal((await s.beat(s.laptop))[0]?.hub, undefined)
 })
