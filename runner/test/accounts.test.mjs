@@ -9,7 +9,7 @@ import test, { after } from 'node:test'
 import { claudeAddress, follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
 import { ANYWHERE } from '../command.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { CACHED, setup, withEnv } from './harness.mjs'
+import { CACHED, NO_TAILSCALE, setup, withEnv } from './harness.mjs'
 
 const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
 process.env.CLAUDE_CONFIG_DIR = settingsDir
@@ -31,7 +31,7 @@ const machine = ctx => ctx.backend.machines.get(ctx.config.machineId)
 const reported = (ctx, agent) => machine(ctx).accounts?.find(a => a.agent === agent)
 
 async function cli(ctx, args, env = {}) {
-  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', d => { output += d })
   child.stderr.on('data', d => { output += d })
