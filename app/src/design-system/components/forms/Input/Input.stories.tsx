@@ -140,3 +140,21 @@ export const ManyFieldsLayOutOnce: Story = {
     await expect(turns, 'layouts to open, then to narrow').toBeLessThanOrEqual(6)
   },
 }
+
+const TITLE = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp, kèm biên bản họp Hội đồng thành viên và phương án điều chỉnh vốn điều lệ'
+export const NoEmptyLine: Story = {
+  name: 'Auto size leaves no empty line where scrollbars take room',
+  render: () => <>{Array.from({ length: 24 }, (_, i) => <div key={i} style={{ width: 300 + i * 8 }}><Textarea bare autoSize rows={1} aria-label={'Title ' + i} style={{ display: 'block', width: '100%', resize: 'none' }} defaultValue={TITLE} /></div>)}</>,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const field of within(canvasElement).getAllByRole('textbox')) {
+      const same = field.cloneNode(true) as HTMLTextAreaElement
+      same.style.height = '0'
+      same.style.overflow = 'hidden'
+      field.after(same)
+      const text = same.scrollHeight
+      same.remove()
+      await expect(field.getBoundingClientRect().height, field.getAttribute('aria-label')!).toBeLessThanOrEqual(text + 1)
+    }
+  },
+}
