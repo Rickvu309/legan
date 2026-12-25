@@ -3,6 +3,7 @@ import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { RevisionDialog } from './RevisionDialog.tsx'
+import { addCongVan } from './storySetups.ts'
 import type { Block, Doc, HeadingBlock, Person } from '../../../../../shared/index.ts'
 
 const meta = {
@@ -275,5 +276,21 @@ export const RevisionsAYearApart: Story = {
     const [newer, older] = d.getAllByRole('option').map(row => row.querySelector('.ws-vh-note')!.textContent)
     await expect(newer).toContain('Dec 20')
     await expect(older, 'the older revision says that it is from another year').not.toBe(newer)
+  },
+}
+
+const LONG_LABEL = 'Umsatzsteueridentifikationsnummer'
+
+export const TemplateLongLabel: Story = {
+  ...page('/document/cong-van-gia-han', { setup: () => {
+    addCongVan()
+    update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === 'cong-van' ? { ...t, fields: [{ id: 'taxId', label: LONG_LABEL, required: true }, ...t.fields] } : t) }))
+  } }),
+  name: 'Template fields, a label of one long word stays clear of its value',
+  play: async ({ canvasElement }) => {
+    const value = await within(canvasElement).findByRole('textbox', { name: LONG_LABEL })
+    const label = textBox(canvasElement.querySelector(`label[for="${value.id}"]`)!).getBoundingClientRect()
+    const field = value.getBoundingClientRect()
+    await expect(label.right <= field.left || label.bottom <= field.top, `the label ends at ${Math.round(label.right)}px, its value starts at ${Math.round(field.left)}px`).toBe(true)
   },
 }
