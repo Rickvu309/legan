@@ -157,7 +157,7 @@ function userName() {
 
 const linksOf = home => ({ node: join(home.home, 'node', 'bin', 'node'), linked: join(home.home, LINKED) })
 
-export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000 } = {}) {
+export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000, endMs, killMs } = {}) {
   const { node, linked } = linksOf(home)
   const wanted = { command: [node, linked, 'hub', 'service'], env: serviceEnv(home, env), home: home.home }
   const uid = process.getuid?.()
@@ -240,7 +240,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
       await manager.stop()
       if (!keep) await manager.forget()
     }
-    const stuck = await endLeft([store.loop(), ...store.leftBehind()].filter(Boolean))
+    const stuck = await endLeft([store.loop(), ...store.leftBehind()].filter(Boolean), endMs, killMs)
     if (stuck) throw new Error(`The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`)
   }
 

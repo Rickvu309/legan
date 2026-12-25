@@ -493,6 +493,15 @@ test('a hub that can’t be ended keeps the next one from starting, and status s
   assert.deepEqual([await start(), await start()], [1, 1])
   assert.deepEqual(here.store.live(), { ...theirs, address: null, stuck: true })
   assert.deepEqual([...new Set(lines)], ['An earlier hub can’t be ended (process 2), so this one doesn’t start.'])
+  for (let round = 0; round < 2; round++) {
+    const service = hubServiceOf(here.home, here.store, { userHome: join(here.dir, 'person'), env: { ...process.env, ...here.env }, endMs: 50, killMs: 50 })
+    const off = []
+    assert.equal(await hubCommand(here.home, ['off'], line => off.push(line), { network: here.network, service, finishMs: 0 }), 1)
+    assert.equal(off.at(-1), 'The hub that runs on this computer can’t be ended (process 2). Restart this computer, then try again.')
+    assert.doesNotMatch(off.join('\n'), /The hub is off/)
+    assert.deepEqual([here.store.settings().on, here.store.live().pid], [false, 2])
+  }
+  here.store.saveSettings({ ...here.store.settings(), on: true })
   const { code, said } = await here.run(['status'])
   assert.deepEqual([code, /can’t start, because an earlier one can’t be ended \(process 2\)\. Restart this computer/.test(said)], [1, true], said)
 })

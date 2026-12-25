@@ -121,8 +121,8 @@ for (const system of ['linux', 'darwin']) {
     const shown = join(tools, 'shown')
     writeFileSync(shown, here.shown())
     for (const tool of ['systemctl', 'launchctl']) writeFileSync(join(tools, tool), `#!/bin/bash\ncase "$*" in *show-environment*) exit ${answers} ;; print*|*' show '*) [ -s '${shown}' ] || exit 1; cat '${shown}'; exit 0 ;; *bootout*|*' stop '*) : > '${shown}' ;; esac\necho "$*" >> '${calls}'\n`, { mode: 0o755 })
-    const { status, stderr } = spawnSync('bash', ['-c', `${source}\nLEGAN_OS=${system}\nlegan_paths\n${stop}`], { encoding: 'utf8', env: { PATH: `${tools}:/usr/bin:/bin`, HOME: join(here.dir, 'person'), LEGAN_HOME: folder } })
-    return { status, stderr, calls: readFileSync(calls, 'utf8') }
+    const { status, stderr, stdout } = spawnSync('bash', ['-c', `${source}\nLEGAN_OS=${system}\nlegan_paths\n${stop}`], { encoding: 'utf8', env: { PATH: `${tools}:/usr/bin:/bin`, HOME: join(here.dir, 'person'), LEGAN_HOME: folder } })
+    return { status, stderr, stdout, calls: readFileSync(calls, 'utf8') }
   }
   const place = here => join(here.dir, 'person', system === 'linux' ? '.config/systemd/user/legan-hub.service' : 'Library/LaunchAgents/app.legan.hub.plist')
 
@@ -167,6 +167,31 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(existsSync(here.home.home), false, stderr)
   })
 
+  test(`the uninstaller on ${system} ends every hub the record names, and removes nothing while one still runs`, POSIX, async t => {
+    const here = computer(t, { platform: system, name })
+    const cli = join(here.home.home, 'runner/current/cli.mjs')
+    writeFileSync(cli, 'setInterval(() => {}, 1000)')
+    const hubs = []
+    for (let i = 0; i < 2; i++) {
+      const child = spawn(process.execPath, [cli, 'hub', 'service'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      t.after(() => child.kill('SIGKILL'))
+      await once(child, 'spawn')
+      hubs.push(await recordOf(child.pid))
+    }
+    here.store.saveAccounts([{ key: 'sk-made-up' }])
+    here.store.setLive({ ...hubs[0], address: null, before: [hubs[1]] })
+    writeFileSync(join(here.home.home, 'runner.json'), '{}')
+    const held = uninstall(here, { stop: 'kill() { if [ "$1" = -0 ]; then builtin kill "$@"; fi; }; sleep() { :; }; legan_uninstall' })
+    assert.equal(held.status, 1)
+    assert.equal(held.stderr.trim(), `The hub on this computer can't be ended (process ${hubs[0].pid}), so Legan was not removed. Restart this computer, then run the command again.`)
+    assert.equal(held.stdout, '')
+    assert.deepEqual(['hub/accounts.json', 'hub/live.json', 'runner.json', 'runner/current/cli.mjs'].filter(file => !existsSync(join(here.home.home, file))), [])
+    const again = uninstall(here, { stop: 'legan_uninstall' })
+    assert.equal(again.status, 0, again.stderr)
+    assert.match(again.stdout, /The hub on this computer is gone too/)
+    assert.deepEqual([hubs.some(({ pid }) => alive(pid)), existsSync(join(here.home.home, 'hub'))], [false, false])
+  })
+
   test(`the uninstaller on ${system} says so when it can’t reach systemd, and knows a hub only by its own two commands`, { skip: POSIX.skip || (system !== 'linux' && 'only systemd can be out of reach') }, async t => {
     const here = computer(t, { platform: system, name })
     await here.make().start()
@@ -180,8 +205,8 @@ for (const system of ['linux', 'darwin']) {
       t.after(() => child.kill('SIGKILL'))
       await once(child, 'spawn')
       here.store.setLive({ pid: child.pid, started: 1, address: null })
-      const { stderr } = uninstall(here, { stop: 'legan_hub_pid live >&2' })
-      assert.equal(stderr, known ? String(child.pid) : '', command)
+      const { stderr } = uninstall(here, { stop: 'legan_hub_pids live >&2' })
+      assert.equal(stderr, known ? `${child.pid}\n` : '', command)
     }
   })
 }
