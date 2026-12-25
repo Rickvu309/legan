@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import os, { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { alive, legan } from '../home.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
@@ -107,8 +108,11 @@ test('forgetting this computer takes the hub with it, its service, its keys and 
 
 for (const system of ['linux', 'darwin']) {
   const name = 'a $c 100% <d> & e'
-  const uninstall = (here, { folder = here.home.home, answers = 0, stop = 'legan_stop_hub' } = {}) => {
-    const source = readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8').replace('@@NODE_CASES@@', '').replace(/legan_main "\$@"\s*$/, '')
+  const uninstall = (here, { folder = here.home.home, answers = 0, stop = 'legan_stop_hub', before = false } = {}) => {
+    const now = readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8')
+    const older = now.replace(' "$LEGAN_HOME/accounts.shared-key"', '').replace(/ {2}for file in "\$LEGAN_HOME"\/accounts[^]*?\n {2}done\n/, '')
+    assert.doesNotMatch(older, /shared-/)
+    const source = (before ? older : now).replace('@@NODE_CASES@@', '').replace(/legan_main "\$@"\s*$/, '')
     const tools = mkdtempSync(join(here.dir, 'managers-'))
     const calls = join(tools, 'calls')
     writeFileSync(calls, '')
@@ -146,6 +150,19 @@ for (const system of ['linux', 'darwin']) {
       assert.deepEqual(existsSync(here.home.home) ? readdirSync(here.home.home).sort() : [], kept.toSorted())
       assert.equal(existsSync(here.home.home), kept.length > 0)
     }
+  })
+
+  test(`an uninstaller on ${system} from before, which knows no shared key, leaves no key file either`, POSIX, t => {
+    const here = computer(t, { platform: system, name })
+    const current = join(here.home.home, 'runner/current')
+    mkdirSync(join(here.home.home, 'node/bin'), { recursive: true })
+    symlinkSync(process.execPath, join(here.home.home, 'node/bin/node'))
+    symlinkSync(fileURLToPath(new URL('../cli.mjs', import.meta.url)), join(current, 'cli.mjs'))
+    here.home.writeConfig({ server: 'http://127.0.0.1:1', machineId: 'mach_1', token: 'made-up-token' })
+    for (const file of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp']) writeFileSync(join(here.home.home, file), 'made-up')
+    const { status, stderr } = uninstall(here, { stop: 'legan_uninstall >&2', before: true })
+    assert.equal(status, 0, stderr)
+    assert.equal(existsSync(here.home.home), false, stderr)
   })
 
   test(`the uninstaller on ${system} says so when it can’t reach systemd, and knows a hub only by its own two commands`, { skip: POSIX.skip || (system !== 'linux' && 'only systemd can be out of reach') }, async t => {
