@@ -8,7 +8,7 @@ import type { TelegramPress } from './telegram.ts'
 const NOT_YOURS = 'Only the person who connected this bot can use its buttons.'
 const TOO_OLD = 'This button no longer works.'
 const OFF = 'Buttons are off right now, so nothing has changed. Write to me or open Legan instead.'
-const FAILED = 'That didn’t work, so nothing has changed. Press again.'
+const UNSURE = 'I’m not sure that worked. You can safely press again.'
 
 const isOwner = (hook: Hook, { from, message }: TelegramPress): boolean =>
   hook.chatId !== null && !from.is_bot && from.id === hook.userId && (!message || (message.chat.type === 'private' && message.chat.id === hook.chatId))
@@ -24,7 +24,7 @@ export async function takePress({ config, log }: Pick<Platform, 'config' | 'log'
       return await conversation.press(accountId, { data: press.data, channel: 'telegram', ref: telegramRef(botId, press.message.chat.id, press.message.message_id) })
     } catch (error) {
       log.warn('channels.telegram_press_failed', { accountId, botId, error })
-      return FAILED
+      return UNSURE
     }
   }
   const text = await said()

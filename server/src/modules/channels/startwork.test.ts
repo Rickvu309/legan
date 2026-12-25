@@ -4,6 +4,7 @@ import { keepForwardsAlone, lookAtQuiet } from './late.ts'
 import { STORED_DAYS } from './limits.ts'
 import { CLAIM_LEASE_MS } from './queue.ts'
 import { deleteOldText } from './retention.ts'
+import { answerLost } from './testing/holding.ts'
 import { an, buttonsOn, history, onTelegram, settleAll } from './testing/chatting.ts'
 import { BOT_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 import { MAIL, talking } from './testing/talking.ts'
@@ -840,6 +841,7 @@ async function withButtons(t: TestContext) {
 }
 
 const CLOSED = 'This question is closed already, so nothing has changed.'
+const UNSURE = 'I’m not sure that worked. You can safely press again.'
 const GONE = 'This button no longer works.'
 const QUESTION = 'Start “Write a memo”?\n\nI ask because I read text from someone else first. Answer yes or no.'
 
@@ -971,10 +973,20 @@ test('a button of a bot that was connected before by another account does nothin
   assert.equal((await c.items()).length, 1)
 })
 
+test('a yes whose saving gets no answer is not called undone, and a second press starts nothing twice', async t => {
+  const c = await withButtons(t)
+  const lost = answerLost(t, c.platform, /update bot_entries set answer/)
+  assert.equal(await c.press(c.yes), UNSURE)
+  assert.equal(lost(), 1)
+  assert.equal(await c.press(c.yes), CLOSED)
+  await settleAll(c.s)
+  assert.equal((await c.items()).length, 2)
+})
+
 test('when the work can’t be put in line the button still works, and a message that can’t be changed starts nothing twice', async t => {
   const c = await withButtons(t)
   await c.platform.db.query('alter table channels_inbound rename column album to away')
-  assert.equal(await c.press(c.yes), 'That didn’t work, so nothing has changed. Press again.')
+  assert.equal(await c.press(c.yes), UNSURE)
   await c.platform.db.query('alter table channels_inbound rename column away to album')
   assert.equal(await c.press(c.yes), 'All right.')
   c.telegramAnswer.next = call => (call.method === 'editMessageText' ? { status: 400, body: { ok: false, error_code: 400, description: 'Bad Request: message can\'t be edited' } } : null)
