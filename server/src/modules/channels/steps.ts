@@ -162,6 +162,10 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     return gone
   }
 
+  async function giveBack(members: Member[], key: string): Promise<void> {
+    await db.query('update channels_inbound set step = null where id = any($1) and step = $2 and run_id is null', [members.map(m => m.id), key])
+  }
+
   async function begin(accountId: AccountId, workItemId: string, { key, members, last }: Step): Promise<Begun> {
     const latest = await work.latestForIssue(accountId, workItemId)
     const files = members.flatMap(m => m.files)
@@ -209,7 +213,7 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
         if (causes.length) return { ...NOT_STARTED, refused, causes }
       }
       if (!(error instanceof HttpError) || error.code !== 'session_busy') throw error
-      await db.query('update channels_inbound set step = null where id = any($1) and step = $2 and run_id is null', [members.map(m => m.id), key])
+      await giveBack(members, key)
       return { run: null, busy: true, blockedBy: latest?.runId ?? null }
     }
     for (const { id } of members.filter(m => m.comment)) {
@@ -293,6 +297,10 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     if (latest && isBusy && !(await isOwnStep(accountId, workItemId, latest.runId))) return null
     const step = await take(accountId, workItemId)
     if (!step) return null
+    if (isBusy && !step.resumed) {
+      await giveBack(step.members, step.key)
+      return null
+    }
     const { run, isPrivate: hidden, refused, causes = [step.last] } = await begin(accountId, workItemId, step)
     if (refused) {
       await letDown(accountId, workItemId, step, refused, causes)

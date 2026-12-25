@@ -30,7 +30,7 @@ const out = m => console.log(JSON.stringify(m))
 const wait = ms => new Promise(ok => setTimeout(ok, ms))
 const say = text => out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text }] } })
 const write = () => fs.writeFileSync(fs.existsSync('src/sum.js') ? 'src/sum.js' : 'note.md', 'export const sum = (a, b) => a + b\\n')
-const done = (text = 'Done.') => { write(); out({ type: 'result', subtype: 'success', is_error: false, result: text }) }
+const done = (text = 'Done.', modelUsage) => { write(); out({ type: 'result', subtype: 'success', is_error: false, result: text, modelUsage }) }
 const fail = text => { out({ type: 'result', subtype: 'success', is_error: true, result: text }); process.exitCode = 1 }
 const ask = async (model = 'm') => {
   const answer = await fetch(own.env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model }) })
@@ -47,12 +47,12 @@ process.stdin.on('data', d => prompt += d).on('end', async () => {
 const WORKS = 'const { status, text } = await ask(); status === 200 ? done() : fail("API Error: " + status + " " + text)'
 const LINGERS = 'await ask(); write(); say("asked"); while (true) { await wait(50); if (fs.existsSync(process.argv[1] + ".again")) { fs.rmSync(process.argv[1] + ".again"); await ask() } }'
 
-async function standInHub(t, { answer, models = null } = {}) {
+async function standInHub(t, { answer, models = null, accounts } = {}) {
   const provider = await standInProvider(t, answer)
   const saw = []
   const door = createDoor({
     admit: async req => { saw.push(req.headers); return req.headers['x-api-key'] === HUB_KEY ? { caller: { id: 'c1', name: 'Laptop' }, done() {} } : { status: 401, reason: 'wrong_key' } },
-    accounts: () => [{ id: 'a', label: 'Work key', form: 'anthropic', address: provider.address, key: PROVIDER_KEY, models, on: true }],
+    accounts: () => (accounts?.() ?? [{ models }]).map(more => ({ id: 'a', label: 'Work key', form: 'anthropic', address: provider.address, key: PROVIDER_KEY, on: true, models: null, ...more })),
   })
   const port = await listen(door.server)
   t.after(() => door.close({ waitMs: 0 }))
@@ -213,6 +213,50 @@ for (const kind of KINDS) {
     await c.shut()
   })
 }
+
+const OWN_MODEL = 'const model = process.argv[process.argv.indexOf("--model") + 1]; const { status, text } = await ask(model); status === 200 ? done("Done.", { [model]: { inputTokens: 5, outputTokens: 7 } }) : fail("API Error: " + status + " " + text)'
+const JOBS = {
+  'a document': ['document', {}], 'a chat turn': ['document', { mode: 'chat' }], 'a build': ['build', {}],
+  'a check of a build': ['document', { closed: true, hub: { join: 'join-1', name: 'Desktop', kind: 'check' } }],
+}
+const modelsAsked = provider => provider.requests.map(({ body }) => JSON.parse(body).model)
+
+for (const [what, [kind, spec]] of Object.entries(JOBS)) {
+  test(`${what} that names no model asks for the model the hub’s account names, and is counted under it`, UNIX, async t => {
+    const hub = await standInHub(t, { models: ['qwen3:30b', 'another'] })
+    const c = await computer(t, hub)
+    const end = await c.ask(kind, { ...spec, model: null, prompt: OWN_MODEL })
+    assert.deepEqual([end.type, end.reason ?? null], ['done', null])
+    assert.deepEqual(modelsAsked(hub.provider), ['qwen3:30b'])
+    assert.deepEqual(end.tokens, { total: { 'qwen3:30b': { fresh: 5, cached: 0, written: 0, output: 7 } } })
+    await c.shut()
+  })
+
+  test(`${what} keeps the model it names`, UNIX, async t => {
+    const hub = await standInHub(t, { models: ['qwen3:30b', 'haiku'] })
+    const c = await computer(t, hub)
+    assert.equal((await c.ask(kind, { ...spec, prompt: OWN_MODEL })).type, 'done')
+    assert.deepEqual([modelsAsked(hub.provider), hub.saw.length], [['haiku'], 1])
+  })
+
+  test(`${what} on a hub whose account takes every model asks as before`, UNIX, async t => {
+    const hub = await standInHub(t)
+    const c = await computer(t, hub)
+    assert.equal((await c.ask(kind, { ...spec, model: null, prompt: OWN_MODEL })).type, 'done')
+    assert.deepEqual(modelsAsked(hub.provider), ['sonnet'])
+  })
+}
+
+test('the first account that is on decides the model of a job that names none', UNIX, async t => {
+  let accounts = [{ form: 'responses', models: ['for-codex'] }, { models: ['first'] }, { models: ['second'] }]
+  const hub = await standInHub(t, { accounts: () => accounts })
+  const c = await computer(t, hub)
+  const job = { model: null, prompt: OWN_MODEL }
+  assert.equal((await c.ask('document', job)).type, 'done')
+  accounts = accounts.map(account => ({ ...account, on: account.models[0] !== 'first' }))
+  assert.equal((await c.ask('document', job)).type, 'done')
+  assert.deepEqual(modelsAsked(hub.provider), ['first', 'second'])
+})
 
 function setEnv(t, names) {
   const before = Object.keys(names).map(name => [name, process.env[name]])
