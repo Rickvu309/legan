@@ -119,7 +119,7 @@ export const STEPS = [
   },
   {
     "who": "Legan",
-    "text": "tells you when the work is done, or when it needs you."
+    "text": "answers your emails and Telegram messages when the work is done, or when it needs you."
   }
 ]
 

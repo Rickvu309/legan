@@ -1,4 +1,4 @@
-export const OPEN = { conversation: false, notices: true, mailNotices: true }
+export const OPEN = { conversation: false, notices: false, mailNotices: false }
 
 export const EVERYTHING = Object.fromEntries(Object.keys(OPEN).map(name => [name, true]))
 
