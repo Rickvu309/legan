@@ -42,8 +42,9 @@ export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVers
   ? holdsBuild(computer, work.repository)
   : work.action === 'checks' && isBehind(computer.runnerVersion ?? '0.0.0', work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
 
-const holdsLoan = (agent: AgentId, { status, runnerVersion }: Pick<Computer, 'status' | 'runnerVersion'>): boolean =>
-  agent === 'codex' && status === 'online' && isBehind(runnerVersion ?? null, LENDS_CODEX_FROM)
+export const tooOldToLend = (agent: AgentId, version: string | null): boolean => agent === 'codex' && isBehind(version, LENDS_CODEX_FROM)
+
+const holdsLoan = (agent: AgentId, { status, runnerVersion }: Pick<Computer, 'status' | 'runnerVersion'>): boolean => status === 'online' && tooOldToLend(agent, runnerVersion ?? null)
 
 export type Asker = Partial<Pick<Computer, 'repos' | 'runnerVersion'>> & Pick<Computer, 'id' | 'name'>
 

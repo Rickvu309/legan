@@ -1,6 +1,8 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import files from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -45,6 +47,18 @@ test('every personal skill file is on the list, once and by its real path', POSI
   assert.deepEqual(await personalSkills(copy), [...outside.map(folder => join(folder, 'SKILL.md')), 'away/one-file.md', 'home/.agents/skills/file/Skill.md'].map(path => join(dir, path)).toSorted())
   assert.equal(withoutSkills(['/a "b"/SKILL.md']), 'skills.config=[{path="/a \\"b\\"/SKILL.md",enabled=false}]')
   await assert.rejects(personalSkills(copy, { most: 3 }), /too many folders/)
+})
+
+test('a folder that goes away while it is looked at refuses the list', POSIX, async t => {
+  const { dir, work, skill } = computer(t)
+  skill('home/.agents/skills/a', 'x')
+  const going = join(dir, 'home/.agents/skills/a')
+  const { readdir } = files
+  t.mock.method(files, 'readdir', (path, options) => { if (path === going) rmSync(going, { recursive: true, force: true }); return readdir(path, options) })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  await assert.rejects(personalSkills(work), { code: 'ENOENT' })
+  assert.deepEqual(await personalSkills(work), [])
 })
 
 const bytes = (...parts) => Buffer.concat(parts.map(part => typeof part === 'string' ? Buffer.from(part) : Buffer.from([part])))
@@ -181,6 +195,16 @@ require('node:fs').writeFileSync(${JSON.stringify(ran)}, JSON.stringify({ args: 
     await refused(program(), /^A link in the skill folders of this repository .* leads out of the repository.*Take the link out/)
     rmSync(join(work, '.agents'), { recursive: true })
   }
+  const many = join(work, '.agents/skills')
+  mkdirSync(many, { recursive: true })
+  for (let n = 0; n < 5000; n++) mkdirSync(join(many, String(n)))
+  await refused(program(), /^The skill folders of this repository .* hold too many folders to look through/)
+  rmSync(join(work, '.agents'), { recursive: true })
+  const started = join(dir, 'home/.legan/proxy-check')
+  rmSync(started)
+  const before = AbortSignal.abort(new Error('stopped before the look'))
+  await assert.rejects(start(program(), { signal: before }), error => error === before.reason)
+  assert.equal(existsSync(started), false, 'a stopped build ends at the look at the copy')
   const long = 'x'.repeat(200)
   for (let n = 0; n < 600; n++) skill(`home/.agents/skills/${long}${n}`, 'x')
   await refused(program(), /too many personal Codex skills to switch them off/)

@@ -245,6 +245,7 @@ test('a long answer arrives whole through a slow reader', POSIX, async t => {
 for (const [reason, message] of [
   ['grant_refused', 'This permission was used already.'], ['account_expired', 'The sign-in ran out.'], ['account_disconnected', 'The account was disconnected.'],
   ['account_changed', 'Somebody else signed in.'], ['machine_revoked', 'The computer was removed.'],
+  ['runner_outdated', 'Legan there is too old.'],
 ]) {
   test(`Legan's refusal ${reason} reaches the build computer in its own words, and nothing runs`, POSIX, async t => {
     const { run, seen, dir, repo } = await setup(t, { legan: { redeem: new Refused(403, reason, message) } })
