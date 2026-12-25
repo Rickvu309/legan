@@ -112,7 +112,7 @@ export type RunsHandle = {
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   keepResults(): void
-  resultsKept(accountId: AccountId, runId: RunId): Promise<void>
+  resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
 }
 
@@ -528,7 +528,7 @@ export const runs: Module<RunsHandle> = {
       keepResults() {
         rules.keeper = true
       },
-      resultsKept: (accountId, runId) => store.kept(accountId, runId),
+      resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
       explain: store.explain,
       promptRules(provider) {
         rules.providers.push(provider)

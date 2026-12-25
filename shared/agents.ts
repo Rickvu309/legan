@@ -145,6 +145,7 @@ export type SessionRun = {
   interrupted?: true
   saving?: true
   notKept?: true
+  noDocument?: true
   unchecked?: true
   continued?: true
   startedFrom?: string

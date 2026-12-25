@@ -95,6 +95,8 @@ const renamedIn = (text: string, renamed: Result['renamed']) => renamed.reduce((
 
 const UNCHECKED = 'Legan did not finish checking the report against your files, so look it over before you use it.'
 
+const NO_DOCUMENT = 'Legan didn’t change or add a document.'
+
 const NOTICE_ROOM = 300
 
 const notApplied = (attached: boolean) =>
@@ -245,7 +247,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       return { ...plain, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
     }
     const [first, ...rest] = taken.results
-    if (!first) return null
+    if (!first) return taken.noDocument ? { ...plain, note: `\n\n${NO_DOCUMENT}` } : null
     if (rest.length) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
     const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
