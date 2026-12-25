@@ -133,7 +133,7 @@ test('the server starts the painter of a run, and no deck process may start a pr
   for (const pid of processes) {
     assert.deepEqual(await childrenNow(pid), [])
     const flags = await flagsOf(pid)
-    assert.deepEqual([flags.includes('--permission'), flags.includes('--allow-child-process'), flags.includes('--allow-worker')], [true, false, !painters.includes(pid)])
+    assert.deepEqual([flags.includes('--permission'), flags.includes('--allow-child-process'), flags.includes('--allow-worker'), flags.includes('--no-experimental-sqlite')], [true, false, !painters.includes(pid), true])
   }
   engine.end()
 })
@@ -216,7 +216,6 @@ test('a run that is ended for what it asks of its painters says so in the log', 
 })
 
 const PROBE = fileURLToPath(new URL('./testing/probe.ts', import.meta.url))
-const PLAIN_PROBE = fileURLToPath(new URL('./testing/plainProbe.ts', import.meta.url))
 const THREAD_PROBE = fileURLToPath(new URL('./testing/threadProbe.ts', import.meta.url))
 const LOAD_PROBE = fileURLToPath(new URL('./testing/loadProbe.ts', import.meta.url))
 const SERVER_FILE = join(process.cwd(), 'src/main.ts')
@@ -230,9 +229,9 @@ test('a deck process reads only what its list names, from its own folder and fro
 })
 
 test('a deck process and the painter read only the engine and their own code, write nothing, start no programs and have no network', async () => {
-  const only = { ownCode: 'allowed', engine: 'allowed', secrets: 'ERR_ACCESS_DENIED', server: 'ERR_ACCESS_DENIED', write: 'ERR_ACCESS_DENIED', fetch: 'no network', socket: 'no network', spawn: 'no network', lookup: 'no network' }
+  const only = { ownCode: 'allowed', engine: 'allowed', secrets: 'ERR_ACCESS_DENIED', server: 'ERR_ACCESS_DENIED', write: 'ERR_ACCESS_DENIED', fetch: 'The deck engine has no network.', socket: 'The deck engine does not load node:net.', spawn: 'The deck engine starts no programs.', lookup: 'The deck engine does not load node:dns.' }
   assert.deepEqual(await foundBy(startConfined(PROBE, [SERVER_FILE], { heapMb: 256, threads: true })), only)
-  const painter = await foundBy(startConfined(PLAIN_PROBE, [SERVER_FILE], { heapMb: 256, threads: false, first: SETUP }))
+  const painter = await foundBy(startConfined(PROBE, [SERVER_FILE], { heapMb: 256, threads: false, first: SETUP }))
   assert.deepEqual(deserialize(painter as Uint8Array), only)
 })
 
@@ -243,7 +242,7 @@ async function foundBy(probe: ChildProcess): Promise<unknown> {
 }
 
 test('a deck process, its threads and the painter cannot load the database module and may start no program', { timeout: 30_000 }, async () => {
-  const none = { database: 'ERR_UNKNOWN_BUILTIN_MODULE', programs: false }
+  const none = { database: 'ERR_DECK_LIMIT', programs: false }
   const plain = { database: 'loaded', programs: true }
   assert.deepEqual(await foundBy(startConfined(LOAD_PROBE, [], { heapMb: 256, threads: true })), { process: none, thread: none })
   assert.deepEqual(await foundBy(startConfined(LOAD_PROBE, [], { heapMb: 256, threads: false })), { process: none, thread: 'ERR_ACCESS_DENIED' })

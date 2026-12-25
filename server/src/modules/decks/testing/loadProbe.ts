@@ -1,4 +1,3 @@
-import '../confined.ts'
 import { once } from 'node:events'
 import { isMainThread, parentPort, Worker } from 'node:worker_threads'
 

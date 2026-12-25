@@ -1,4 +1,4 @@
-import './confined.ts'
+import { threads } from './confined.ts'
 import './far-painter.ts'
 import { createDeckEngine, type DeckFile, type DeckSession } from 'legan-deck-engine'
 import type { EngineJob, EngineReply } from './engine.ts'
@@ -40,6 +40,8 @@ async function run(job: EngineJob): Promise<EngineReply> {
     }
   }
 }
+
+threads.refused = () => process.send?.({ limit: true })
 
 process.on('disconnect', () => process.exit(0))
 

@@ -1,4 +1,3 @@
-import './confined.ts'
 import { deserialize, serialize } from 'node:v8'
 
 const send = process.send?.bind(process)

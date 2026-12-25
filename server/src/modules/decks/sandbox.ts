@@ -9,6 +9,7 @@ const PACKAGE = realpathSync(resolve(dirname(fileURLToPath(import.meta.resolve('
 const MODULES = PACKAGE.slice(0, PACKAGE.lastIndexOf(`${sep}node_modules${sep}`) + `${sep}node_modules`.length)
 const READABLE = [HERE, PACKAGE, join(MODULES, '@napi-rs'), join(dirname(MODULES), 'package.json')]
 export const PAINTER = join(PACKAGE, 'dist/server/picture-child.js')
+const CONFINED = new URL('./confined.ts', import.meta.url).href
 const V8_THREADS = 2
 const IO_THREADS = 2
 
@@ -22,6 +23,7 @@ const sandboxFlags = ({ heapMb, threads, first }: Allowed): string[] => [
   ...(threads ? ['--allow-worker'] : []),
   '--allow-addons',
   '--no-experimental-sqlite',
+  `--import=${CONFINED}`,
   ...(first ? [`--import=${first}`] : []),
 ]
 

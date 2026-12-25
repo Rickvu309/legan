@@ -125,6 +125,7 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs }: Limit
 
   worker.on('message', message => {
     if (isForPainter(message)) return ended ? undefined : painters.heard(message)
+    if ((message as { limit?: unknown } | null)?.limit) return end('limit')
     const { n, reply } = (message ?? {}) as { n: number; reply: EngineReply }
     settle(n, reply)
   })
@@ -223,7 +224,7 @@ export function createEngine({ working, awake, memoryMb }: EngineLimits, log: Pi
     const made: Lane = createLane(limits, {
       rest: sleepExtra,
       gone(reason, peakMb) {
-        log[['memory', 'unread', 'painter_name'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, reason, peakMb, processes: lanes.size - 1 })
+        log[['memory', 'unread', 'painter_name', 'limit'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, reason, peakMb, processes: lanes.size - 1 })
         if (lanes.get(key) === made) lanes.delete(key)
       },
     })
