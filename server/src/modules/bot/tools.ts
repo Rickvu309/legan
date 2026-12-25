@@ -8,6 +8,7 @@ import { SAID_NOW, type Facts } from './facts.ts'
 import { mark } from './marks.ts'
 import type { Reader, Shown } from './reading.ts'
 import { partAround, wantedIn } from './searching.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Steps } from './steps.ts'
 import { clockTime, folded, idsIn, tokens } from './words.ts'
 
@@ -53,11 +54,12 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
   return { outside: false, given: [...given], ownOnly: rows.every(row => row.author === 'person' || row.own_only === true), text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
 }
 
-export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
+export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, records: Pick<WorkspaceHandle, 'withOrigins'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
   async function shown(turn: Turn, reading: Promise<Shown>, readsWords = false): Promise<string> {
     const { text, outside, ownOnly = !outside, given = [] } = await reading
+    const behind = await records.withOrigins(turn.account_id, given)
     await db.tx(async (tx: Tx) => {
-      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, given])
+      const { rowCount } = await tx.query("update bot_turns set outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind])
       if (!rowCount) throw closed()
       await tx.query('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at', [turn.account_id, clock.now()])
     })

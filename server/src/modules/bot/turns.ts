@@ -8,7 +8,6 @@ import type { Buttons, Decide, Decided, Question } from './buttons.ts'
 import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
 import { answer, couldBeSeen, idOf, lockConversation, saidLater } from './entries.ts'
-import { MOST_BEHIND } from './hidden.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
 import { type Dropped, atHand, type Over, type Steps } from './steps.ts'
@@ -61,14 +60,11 @@ export type Turns = {
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
 
-export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
+export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
 
 const MOST_NAMED = 20
 
-function behindWith(behind: string[] | null, named: readonly string[]): string[] | null {
-  const all = behind && [...new Set([...behind, ...named])]
-  return all && all.length <= MOST_BEHIND ? all : null
-}
+const behindWith = (behind: string[] | null, named: readonly string[]): string[] | null => behind && [...new Set([...behind, ...named])]
 
 const after = (at: Date, ms: number) => new Date(at.getTime() + ms)
 

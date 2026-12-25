@@ -3,7 +3,7 @@ import { APP, holdBack, keepInApp, lockConversation, record, type Choice } from 
 import type { Button, Buttons } from './buttons.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Kind } from './controls.ts'
-import { isClosedNow } from './hidden.ts'
+import { isClosedNow, MOST_BEHIND } from './hidden.ts'
 import type { Behind } from './needs.ts'
 import type { StopKind, StopLink, Stops } from './stops.ts'
 import { firstWords } from './words.ts'
@@ -26,7 +26,7 @@ export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<strin
 
 type CloseUnsent = (tx: Tx, accountId: AccountId, question: string) => Promise<void>
 
-export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs'>, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
+export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins'>, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
   const { db, clock, outbox, config } = platform
 
   outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[]; notice?: About }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, told = [], notice } }) => {
@@ -53,7 +53,9 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
   })
 
   return {
-    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind = origin === 'legan' ? [] : null, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
+    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = origin === 'legan' ? [] : null, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
+      const all = madeFrom && await records.withOrigins(accountId, madeFrom, { tx })
+      const behind = all && all.length <= MOST_BEHIND ? all : null
       const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now() }
       const id = question
         ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(behind && { behind }) }, expiresAt: question.expiresAt })

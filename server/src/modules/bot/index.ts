@@ -86,7 +86,7 @@ export const bot: Module<BotHandle> = {
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
-    const tools = createTools(platform, work, reader, steps, facts)
+    const tools = createTools(platform, work, records, reader, steps, facts)
     const turns = createTurns({ ...outside, records, work, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended })
     parts.thinking = chatTurns

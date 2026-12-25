@@ -1431,18 +1431,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles, held })).outside
   }
 
-  type Given = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'without'> & { n: string; given: string[] }
+  type Given = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'without' | 'document_id'> & { n: string; given: string[]; named: string[] }
 
   async function givenIn(accountId: AccountId, runIds: readonly string[], tx: Queryable = db): Promise<Given[]> {
     if (!runIds.length) return []
     const { rows } = await tx.query<Given>(
-      `select id, session_id, n, created_at, without, coalesce(given, array(
-         select given.id from (
+      `select id, session_id, n, created_at, without, document_id, coalesce(given, named) as given, named
+       from runs_runs cross join lateral (select array(
+         select own.id from (
            select issue_id as id union select document_id union select jsonb_array_elements_text(sources)
            union select input ->> 'document' from jsonb_array_elements(inputs) as input
-         ) as given where given.id is not null
-       )) as given
-       from runs_runs where account_id = $1 and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
+         ) as own where own.id is not null
+       ) as named) as directly where account_id = $1 and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
       [accountId, [...new Set(runIds)]],
     )
     const handed = (await Promise.all(rules.handed.map(provider => provider(accountId, rows.map(({ id }) => id), tx)))).flat()
@@ -1463,7 +1463,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function closedRuns(accountId: AccountId, runIds: readonly string[], { asked = null, tx }: { asked?: string | null; tx?: Tx } = {}): Promise<ReadonlySet<string>> {
     const rows = await givenIn(accountId, runIds, tx)
-    const refs = rows.flatMap(({ id: run, given, created_at: at }) => given.filter(id => id !== asked).map(id => ({ run, id, at })))
+    const onPage = new Set(asked === null ? [] : await records.withOrigins(accountId, [asked], { ...(tx && { tx }) }))
+    const isOfPage = (row: Given, id: string): boolean => id === asked || (row.document_id === asked && onPage.has(id) && !row.named.includes(id))
+    const refs = rows.flatMap(row => row.given.filter(id => !isOfPage(row, id)).map(id => ({ run: row.id, id, at: row.created_at })))
     const closed = new Set((await records.closedRefs(accountId, refs, { ...(tx && { tx }) })).map(({ run }) => run))
     return new Set(runIds.filter(id => !rows.some(row => row.id === id) || upTo(rows, id).some(run => closed.has(run.id))))
   }
@@ -1569,7 +1571,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news].filter(Boolean).join('\n\n') || null
     const inputs = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
-    const noted = [...new Set([input.issueId, input.documentId, ...gathered.given, ...inputs.map(file => file.document)].filter(known => typeof known === 'string'))]
+    const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...gathered.given, ...inputs.map(file => file.document)].filter(known => typeof known === 'string'))
     const instructions = added?.instructions ?? null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
@@ -1883,7 +1885,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     try {
       const first = row.repeats ? await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]) : row
       const read = first?.request_id && first.started_by === row.started_by ? await rules.material(tx, { accountId: row.account_id, runId: first.id, requestId: first.request_id }) : null
-      if (read) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, read.given])
+      if (read) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, await records.withOrigins(row.account_id, read.given, { tx })])
       await tx.query('release savepoint material')
       unreadSince.delete(row.id)
       return { text: read?.text ?? null }

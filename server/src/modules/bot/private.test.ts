@@ -521,6 +521,38 @@ test('an open issue is read without the number of a document that may not be rea
   assert.doesNotMatch(await shut.use('read_work', { id: 'OPEN-1' }), /doc-9|nine/)
 })
 
+for (const how of ['read', 'named', 'was told of under “Now”', 'read a comment about']) for (const when of ['later', 'while Legan answers']) if (how !== 'named' || when === 'later') test(`an answer about a document that Legan ${how} stays away when only the document is moved to an open issue ${when}`, async t => {
+  const c = await bench(t)
+  await c.item('SHUT-1', 'Pay review', SHARED)
+  await c.item('OPEN-1', 'Lease')
+  await c.item('OPEN-2', 'Lunch')
+  await c.put('documents', 'doc-9', { title: 'Pay memo', issue: 'SHUT-1', body: body('Nine') })
+  if (how === 'was told of under “Now”') c.work.needs = [{ ...row('OPEN-2'), key: null, issue: null, title: 'Pay memo', behind: { issues: [], documents: ['doc-9'] } }]
+  if (how === 'read a comment about') {
+    const { id: run } = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['doc-9'] })
+    const [spec] = await c.poll()
+    assert.ok(spec)
+    await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
+    await c.records.addActivity(c.accountId, 'server:documents', { mutationId: 'documents:said', id: 'act-1', entry: { issue: 'OPEN-1', kind: 'comment', who: 'legan', text: 'The raise is nine.', at: AT.toISOString(), replies: [], attach: [], run } })
+  }
+  const first = await c.turn('What does the memo say?')
+  if (how === 'read') assert.match(await first.use('read_work', { id: 'doc-9' }), /Nine/)
+  if (how === 'read a comment about') assert.match(await first.use('read_work', { id: 'OPEN-1' }), /nine/)
+  if (when !== 'later') await c.put('documents', 'doc-9', { issue: 'OPEN-2' }, 'patch')
+  await first.reply(how === 'named' ? 'It says nine in doc-9.' : 'It says nine.')
+  c.work.needs = []
+  const open = await c.turn('And the weather?')
+  assert.match(open.run.prompt, /It says nine/)
+  await open.reply('Sunny.')
+  await c.put('issues', 'SHUT-1', { project: null }, 'patch')
+  if (when === 'later') await c.put('documents', 'doc-9', { issue: 'OPEN-2' }, 'patch')
+  const shut = await c.turn('And now?')
+  assert.match(await shut.use('read_work', { id: 'doc-9' }), /Nine/)
+  assert.doesNotMatch(shut.run.prompt, /It says nine/)
+  assert.doesNotMatch(await shut.use('find_messages', { words: 'says nine' }), /It says nine/)
+  assert.doesNotMatch(await shut.use('read_work', { id: 'OPEN-1' }), /nine/)
+})
+
 test('an answer goes with what a comment by Legan was made from', async t => {
   const c = await bench(t)
   await c.item('SHUT-1', 'Pay review', SHARED)

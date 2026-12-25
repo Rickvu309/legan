@@ -151,6 +151,8 @@ async function readGivenAgain(q: Queryable, accountId: AccountId, ids: readonly 
   return rows.filter(({ last }) => !last || !leganMayRead(last)).map(({ id, seq, at }) => ({ id, seq: Number(seq), at }))
 }
 
+export const UNKNOWN_ORIGIN = 'unknown'
+
 export type Link = { id: string; issue: string }
 
 const isLinked = ({ issue, copiedFor }: { issue: unknown; copiedFor: unknown }, id: string): boolean => issue === id || (Array.isArray(copiedFor) && copiedFor.includes(id))
@@ -190,7 +192,7 @@ export async function readKnown(q: Queryable, accountId: AccountId, ids: readonl
     `select distinct id from workspace_records where account_id = $1 and collection in ($2, 'documents') and id = any($3::text[])`,
     [accountId, ISSUES_COLLECTION, ids],
   )
-  return rows.map(({ id }) => id)
+  return [...rows.map(({ id }) => id), ...ids.filter(id => id === UNKNOWN_ORIGIN).slice(0, 1)]
 }
 
 async function readHolders(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<Link[]> {
@@ -217,7 +219,7 @@ async function readBehind(q: Queryable, accountId: AccountId, ids: readonly stri
   return new Map(documents.map(({ id, issue, copiedFor }) => [id, [issue, ...(Array.isArray(copiedFor) ? copiedFor : []), ...(held.get(id) ?? []).map(holder => holder.issue)].filter((one): one is string => typeof one === 'string' && one !== '')]))
 }
 
-export async function readClosedDocuments(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<ReadonlyMap<string, string[]>> {
+async function readAllBehind(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<{ behind: Map<string, string[]>; links: Link[]; old: ReadonlySet<Link> }> {
   const behind = new Map<string, string[]>()
   const seen = new Set<string>()
   for (let next = [...new Set(ids)]; next.length; next = [...new Set([...behind.values()].flat())].filter(id => !seen.has(id))) {
@@ -225,7 +227,18 @@ export async function readClosedDocuments(q: Queryable, accountId: AccountId, id
     for (const [id, about] of await readBehind(q, accountId, next)) behind.set(id, about)
   }
   const links = [...behind].flatMap(([id, about]) => about.filter(one => !behind.has(one)).map(issue => ({ id, issue })))
-  const [closed, old] = [await readClosedIssues(q, accountId, links.map(({ issue }) => issue)), await readOldLinks(q, accountId, 'documents', links)]
+  return { behind, links, old: await readOldLinks(q, accountId, 'documents', links) }
+}
+
+export async function readOrigins(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
+  if (!ids.length) return []
+  const { behind, old } = await readAllBehind(q, accountId, ids)
+  return [...new Set([...ids, ...[...behind.values()].flat(), ...(old.size ? [UNKNOWN_ORIGIN] : [])])]
+}
+
+export async function readClosedDocuments(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<ReadonlyMap<string, string[]>> {
+  const { behind, links, old } = await readAllBehind(q, accountId, ids)
+  const closed = await readClosedIssues(q, accountId, links.map(({ issue }) => issue))
   const shut = new Map([...Map.groupBy(links.filter(link => closed.has(link.issue) || old.has(link)), ({ id }) => id)].map(([id, about]) => [id, about.map(({ issue }) => issue)]))
   for (let grew = true; grew;) {
     grew = false
@@ -251,7 +264,7 @@ export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: Acc
   ]
   return refs.flatMap(ref => {
     const isOld = again.some(({ id, at }) => id === ref.id && ref.at < at)
-    return isOld || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || gone.has(ref.id), again: isOld }] : []
+    return isOld || ref.id === UNKNOWN_ORIGIN || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || gone.has(ref.id), again: isOld }] : []
   })
 }
 

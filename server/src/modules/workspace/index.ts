@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Module, type Tx } from '../../platform/
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readOldLinks, readOne, readPast, readSnapshot, readValue, type Link, type Ref } from './read.ts'
+import { readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readValue, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -80,6 +80,8 @@ export type WorkspaceHandle = {
   closedIssues(accountId: AccountId, ids: readonly string[], options?: Options & { onlyKnown?: boolean }): Promise<ReadonlySet<string>>
   closedDocuments(accountId: AccountId, ids: readonly string[], options?: Options): Promise<ReadonlyMap<string, string[]>>
   closedRefs<R extends Ref>(accountId: AccountId, refs: readonly R[], options?: Options): Promise<(R & { gone: boolean; again: boolean })[]>
+  readonly unknownOrigin: string
+  withOrigins(accountId: AccountId, ids: readonly string[], options?: Options): Promise<string[]>
   oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>
   known(accountId: AccountId, ids: readonly string[]): Promise<string[]>
   past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null }): Promise<Readonly<Record<string, unknown>>[]>
@@ -134,6 +136,8 @@ export const workspace: Module<WorkspaceHandle> = {
       closedIssues: (accountId, ids, options = {}) => readClosedIssues(options.tx ?? platform.db, accountId, ids, options),
       closedDocuments: (accountId, ids, options = {}) => readClosedDocuments(options.tx ?? platform.db, accountId, ids),
       closedRefs: (accountId, refs, options = {}) => readClosedRefs(options.tx ?? platform.db, accountId, refs),
+      unknownOrigin: UNKNOWN_ORIGIN,
+      withOrigins: (accountId, ids, options = {}) => readOrigins(options.tx ?? platform.db, accountId, ids),
       oldLinks: (accountId, collection, links) => readOldLinks(platform.db, accountId, collection, links),
       known: (accountId, ids) => readKnown(platform.db, accountId, ids),
       past: (accountId, collection, id, fields, { tx, upTo } = {}) => readPast(tx ?? platform.db, accountId, collection, id, fields, upTo),
