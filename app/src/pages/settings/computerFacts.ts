@@ -24,12 +24,17 @@ export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: strin
 
 const readyIds = (computer: Computer) => AGENT_IDS.filter(id => !problemOf(computer, id))
 
+const NO_FAULT: ReadonlySet<string> = new Set(['signed_out', 'missing'])
+
 type Mark = { tone: 'review' | 'pending' | 'neutral'; label: string }
 
 export function computerMark(computer: Computer, list: readonly Account[]): Mark {
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
-  if (!readyIds(computer).length && !list.some(({ own }) => own?.readyOn.includes(computer.id))) return { tone: 'pending', label: 'Not ready' }
+  if (!readyIds(computer).length && !list.some(({ own }) => own?.readyOn.includes(computer.id))) {
+    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own }) => own?.heldBy === computer.id && own.readyOn.length)
+    return holdsReady ? { tone: 'neutral', label: 'Online' } : { tone: 'pending', label: 'Not ready' }
+  }
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
 }
 

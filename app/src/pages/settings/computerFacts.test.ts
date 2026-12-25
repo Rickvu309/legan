@@ -87,6 +87,30 @@ test('a computer nobody signed in on is online when a hub or an address can take
   assert.equal(mark({ aiSources: [{ ...address, state: 'off' }] }), 'pending Not ready')
 })
 
+test('a computer that holds a ready hub and can take no work itself is online without the green mark', () => {
+  const out = { ...claude, problem: 'signed_out' }
+  const user: Computer = { ...mac, id: 'mach_user', name: 'Laptop', agents: [out] }
+  const hub: Hub = { id: 'h', machine: 'mach_a', on: true, address: '', version: null, accounts: [{ id: 'k', label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j', machine: 'mach_user', name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }] }
+  const mark = ({ on = hub, holder = {}, uses = {} }: { on?: Hub; holder?: Partial<Computer>; uses?: Partial<Computer> }) => {
+    const here = { ...mac, agents: [out], ...holder }
+    const { tone, label } = computerMark(here, accountsOf({ computers: [here, { ...user, ...uses }], hubs: [on] }))
+    return `${tone} ${label}`
+  }
+  assert.equal(mark({}), 'neutral Online')
+  assert.equal(mark({ holder: { agents: [] } }), 'neutral Online')
+  assert.equal(mark({ holder: { agents: [claude] } }), 'review Online')
+  for (const problem of ['outdated', 'sandbox', 'brand_new', 'constructor']) {
+    assert.equal(mark({ holder: { agents: [{ ...claude, problem }] } }), 'pending Not ready')
+    assert.equal(mark({ holder: { agents: [out, { ...codex, problem }] } }), 'pending Not ready')
+  }
+  assert.equal(mark({ holder: { status: 'offline' } }), 'neutral Offline')
+  assert.equal(mark({ holder: { pausedAt: mac.lastSeenAt } }), 'neutral Paused')
+  assert.equal(mark({ on: { ...hub, on: false } }), 'pending Not ready')
+  assert.equal(mark({ on: { ...hub, callers: [] } }), 'pending Not ready')
+  assert.equal(mark({ uses: { status: 'offline' } }), 'pending Not ready')
+  assert.equal(mark({ uses: { agents: [] } }), 'pending Not ready')
+})
+
 test('a repository is named by its address, and a name of its own is kept beside it', () => {
   assert.equal(repositoryName(repo('github.com/kestrel/client-portal')), 'kestrel/client-portal')
   assert.equal(repositoryName(repo('git.kestrel.example/tools/api')), 'git.kestrel.example/tools/api')

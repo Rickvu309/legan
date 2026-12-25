@@ -21,7 +21,7 @@ export type Account = {
   paid: boolean
   price: string | null
   ownModel: boolean
-  own: { name: string; readyOn: readonly string[] } | null
+  own: { name: string; heldBy: string; readyOn: readonly string[] } | null
 }
 
 export const isAddress = (source: string | null | undefined): boolean => !!source?.startsWith('asrc_')
@@ -50,7 +50,7 @@ function fromAddress({ source, agent, name, kind, state }: AiSource, computer: C
   return {
     source, agent, computer, called: 'address', offered: true, short: null, ownModel: true, mayStillWork: false,
     name: `${AGENTS[agent].label}, ${name}`,
-    own: { name, readyOn: state === 'ready' && runsWithoutSignIn(computer, agent) ? [computer.id] : [] },
+    own: { name, heldBy: computer.id, readyOn: state === 'ready' && runsWithoutSignIn(computer, agent) ? [computer.id] : [] },
     stops: state === 'ready' ? stoppedOn(computer, agent) : ADDRESS_STOPS[state],
     canPick: state === 'ready' || state === 'key_refused',
     cost: kind === 'key' ? 'Charged per use' : `Runs on ${computer.name}`,

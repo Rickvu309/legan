@@ -406,8 +406,32 @@ export const OnlyAHub: Story = {
   play: async ({ canvasElement }) => {
     await expect(await heading(canvasElement, 'Ready for work')).toBeVisible()
     await expect(within(canvasElement).getByText('2 of 2 computers are online. The hub on Studio is ready.')).toBeVisible()
-    await expect((await rows(canvasElement, 'My computers'))[0]).toMatch(/Online$/)
+    const [laptop, studio] = await rows(canvasElement, 'My computers')
+    await expect([laptop, studio].every(row => row!.endsWith('Online'))).toBe(true)
+    await expect(canvasElement.querySelector('[data-part="computer:laptop"] .badge-dot')).toHaveClass('tone-review')
+    await expect(canvasElement.querySelector('[data-part="computer:studio"] .badge-dot')).toHaveClass('tone-neutral')
     await expect(within(canvasElement).queryByRole('button', { name: DOCUMENTS })).toBeNull()
+  },
+}
+
+export const SignInCommandsFolded: Story = {
+  ...goes([STUDIO_HUB], {}, NOBODY),
+  name: 'My AI, the sign-in commands are folded while a hub is ready',
+  play: async ({ canvasElement }) => {
+    const ai = within(await within(canvasElement).findByRole('region', { name: 'My AI' }))
+    await expect(ai.getByText('No account found')).toBeVisible()
+    await expect(ai.getByText('Legan can still work through a hub or an AI address that is ready.')).toBeVisible()
+    await expect(ai.queryByText(/account login/)).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getAllByText(/account login claude/)).toHaveLength(2)
+    await expect(ai.queryByText('No account found')).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.getByText('No account found')).toBeVisible()
+    update({ hubs: [{ ...STUDIO_HUB, on: false }] })
+    await waitFor(() => expect(ai.getAllByText(/account login claude/)).toHaveLength(2))
+    await expect(ai.queryByRole('button', { name: 'Sign-in commands' })).toBeNull()
+    update({ hubs: [STUDIO_HUB] })
+    await waitFor(() => expect(ai.getByText('No account found')).toBeVisible())
   },
 }
 
