@@ -253,6 +253,14 @@
       "beforeNote": "each check with its command, result and log"
     }
   },
+  "../runs/work.ts checked": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "commit": "The commit they ran on",
+      "install": "For the install command, its result and, if it failed, the end of what it printed",
+      "checks": "each check with its command, result and log"
+    }
+  },
   "../runs/work.ts pullRequest": {
     "page": "your-computer/what-runs-where",
     "says": {

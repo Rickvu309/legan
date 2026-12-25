@@ -20,7 +20,7 @@ export type Asked = { answers: Choice[] | null; card?: { id: string; version: nu
 type Said =
   | { kind: 'message'; text: string | null; content: Words }
   | { kind: 'card'; subkind: 'mail'; content: MailCard }
-  | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory'; retry?: string } }
+  | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory'; retry?: string; about?: { issues: readonly string[]; documents: readonly string[] } } }
   | { kind: 'question'; text: string; reason: string; content: Asked; expiresAt: Date }
 
 type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null }

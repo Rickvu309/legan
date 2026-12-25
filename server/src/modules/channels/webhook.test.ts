@@ -42,7 +42,7 @@ test('a bot connected earlier is asked again for presses at the same address, an
   assert.deepEqual(during, ['accepted', 'accepted', 401], 'both secrets work while Telegram has not answered yet')
   const [asked] = askedOf(s)
   assert.deepEqual([asked?.['allowed_updates'], asked?.['drop_pending_updates'], new URL(String(asked?.['url'])).pathname], [['message', 'callback_query'], false, path])
-  assert.deepEqual(s.telegramCalls.map(call => call.method), ['setWebhook', 'setMyCommands'])
+  assert.deepEqual(s.telegramCalls.map(call => call.method), ['getWebhookInfo', 'setWebhook', 'setMyCommands'])
   const secret = webhookOf(s).secret
   assert.notEqual(secret, old)
   const [row] = await rowsOf(s)
@@ -56,6 +56,19 @@ test('a bot connected earlier is asked again for presses at the same address, an
   assert.equal(await s.renewNext(), true)
   assert.deepEqual([await arrives(old), await arrives(secret)], [401, 'accepted'])
   assert.equal(await s.renewNext(), false)
+  assert.equal(askedOf(s).length, 1)
+})
+
+for (const where of ['another service', 'nowhere']) test(`a bot that points to ${where} by now is left alone, and is asked once it points here again`, async t => {
+  const { s, path, old } = await connectedEarlier(t)
+  if (where === 'nowhere') s.webhooks.delete(BOT_TOKEN)
+  else s.webhooks.set(BOT_TOKEN, { path: '/their/own/address', secret: 'theirs' })
+  assert.equal(await s.renewNext(), true)
+  assert.deepEqual([askedOf(s), s.webhooks.get(BOT_TOKEN)?.path, (await rowsOf(s))[0]?.updates], [[], where === 'nowhere' ? undefined : '/their/own/address', 1])
+  assert.equal(await s.renewNext(), false)
+  s.webhooks.set(BOT_TOKEN, { path, secret: old })
+  s.platform.clock.advance(24 * HOUR)
+  assert.equal(await s.renewNext(), true)
   assert.equal(askedOf(s).length, 1)
 })
 
@@ -86,7 +99,7 @@ test('a bot whose token no longer works is tried once a day, and does not hold u
   s.rejected.add(BOT_TOKEN)
   while (await s.renewNext()) {}
   assert.deepEqual((await rowsOf(s)).map(row => row.updates), [1, 2])
-  const tries = () => s.telegramCalls.filter(call => call.token === BOT_TOKEN && call.method === 'setWebhook').length
+  const tries = () => s.telegramCalls.filter(call => call.token === BOT_TOKEN && call.method === 'getWebhookInfo').length
   assert.equal(tries(), 1)
   s.platform.clock.advance(HOUR)
   assert.equal(await s.renewNext(), false)

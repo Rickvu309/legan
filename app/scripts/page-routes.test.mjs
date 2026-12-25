@@ -71,3 +71,8 @@ test('a page carries no other product’s layout, and every page of an open prod
 test('every open product with pages of its own has a sidebar size, so the first paint leaves room for it', () => {
   for (const { key } of own.filter(product => product.open)) assert.equal(SIDEBARS[key]?.id, key)
 })
+
+test('each of Bot’s pages carries Bot’s layout, so they all change frame together when Bot opens', () => {
+  const pages = readPageRoutes(APP).filter(route => first(route) === 'bot')
+  assert.deepEqual(pages.map(route => [route.path, route.layout]).sort(), [['/bot', 'bot'], ['/bot/email', 'bot'], ['/bot/telegram', 'bot']])
+})

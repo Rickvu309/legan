@@ -994,6 +994,40 @@ test('a press answers the question of its own message: an older one is closed, a
   assert.deepEqual((await c.items()).map(item => item.title), ['Client memo', 'Write a letter'])
 })
 
+test('a question whose buttons could not be stored at first goes out once, a little later, with its buttons', async t => {
+  const c = await talking(t)
+  await c.mailed()
+  const { db } = c.platform
+  const { query } = db
+  let failed = 0
+  db.query = (async (text: string, values?: unknown[]) => {
+    if (text.includes('set token_hashes = ') && !failed++) throw new Error('The database does not answer.')
+    return query(text, values)
+  }) as typeof query
+  await c.asked('Write a memo')
+  await settleAll(c.s)
+  assert.deepEqual([failed, c.telegramCalls.filter(call => call.body['text'] === QUESTION).length], [1, 0])
+  c.platform.clock.advance(10_000)
+  await settleAll(c.s)
+  assert.deepEqual(c.telegramCalls.filter(call => call.body['text'] === QUESTION).map(call => buttonsOn(call).map(button => button.text)), [['Do it', 'Leave it']])
+})
+
+test('after an answer to a question about an issue that has changed, its buttons go away', async t => {
+  const c = await talking(t)
+  await c.mailed()
+  await c.asked('Make it shorter', 'ISS-1')
+  await settleAll(c.s)
+  const asked = c.telegramCalls.findLast(call => buttonsOn(call).length > 0)
+  const { rows } = await c.platform.db.query<{ id: string }>('select max(telegram_message_id) as id from channels_outbound')
+  assert.match(String(asked?.body['text']), /Client memo/)
+  await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'private', collection: 'issues', id: 'ISS-1', op: 'patch', data: { importedPrivate: true } }])
+  c.telegramCalls.length = 0
+  await postUpdate(c.s, { update_id: 5900, callback_query: { id: 'press-private', from: { id: an.id, is_bot: false }, message: { message_id: Number(rows[0]?.id), chat: { id: an.id, type: 'private' }, date: 0 }, data: buttonsOn(asked)[1]?.callback_data } })
+  await settleAll(c.s)
+  assert.deepEqual(c.telegramCalls.filter(call => call.method.startsWith('editMessage')).map(call => [call.method, call.body['reply_markup']]), [['editMessageReplyMarkup', undefined]])
+  assert.doesNotMatch(JSON.stringify(c.telegramCalls), /Client memo/)
+})
+
 test('a bot that Telegram was not yet asked to send presses for gets the question without buttons', async t => {
   const c = await talking(t)
   await c.mailed()
