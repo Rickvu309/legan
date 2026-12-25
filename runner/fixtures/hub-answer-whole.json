@@ -1,0 +1,36 @@
+{
+  "model": "made_up_model",
+  "id": "made_up_id",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+    {
+      "type": "text",
+      "text": "made_up_text"
+    }
+  ],
+  "container": null,
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 138,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+    },
+    "output_tokens": 6,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "service_tier": "made_up_service_tier",
+    "inference_geo": "made_up_inference_geo",
+    "speed": "made_up_speed"
+  },
+  "diagnostics": null,
+  "context_management": {
+    "applied_edits": []
+  }
+}
