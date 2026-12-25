@@ -211,3 +211,66 @@ test('bytes that got no record go when a look-up fails, and stay when nobody kno
   assert.equal(await textOf(s, run.accountId, again.fileId), 'the report')
   assert.deepEqual(await storedFiles(s, run.accountId), [again.fileId])
 })
+
+const keyOf = (runId: string, path: string, text: string) => `runs:result:${sha(JSON.stringify([runId, path]))}:${sha(text)}`
+
+test('a result whose key another file already has is stored and listed with its own words, and the other file stays as it is', async () => {
+  const s = await setup()
+  for (const words of ['something else', 'the report']) {
+    const run = await claimedRun(s)
+    const uploaded = await s.files.put(run.accountId, { name: 'mine.md', body: Buffer.from(words), source: 'upload', idempotencyKey: keyOf(run.spec.id, 'report.md', 'the report') })
+    const sent = await send(s, run, 'the report', { hash: null })
+    assert.equal(sent.status, 200)
+    assert.notEqual(sent.fileId, uploaded.id)
+    assert.equal(await textOf(s, run.accountId, sent.fileId), 'the report')
+    assert.deepEqual((await s.files.origins(run.accountId, [sent.fileId])).map(({ name, source }) => [name, source]), [['report.md', 'run']])
+    assert.equal((await send(s, run, 'the report', { hash: null })).fileId, sent.fileId)
+    assert.equal((await storedFiles(s, run.accountId)).length, 2)
+    assert.equal(await textOf(s, run.accountId, uploaded.id), words)
+    assert.equal((await s.files.meta(run.accountId, uploaded.id))?.outside, false)
+    const done = await s.report(run.token, run.spec.id, run.spec.leaseToken, [{ seq: 1, type: 'done', text: 'Ready.', files: [sent.fileId] }])
+    assert.equal(done.status, 200)
+    assert.deepEqual((await s.runs.get(run.accountId, run.spec.id))?.files.map(file => file.fileId), [sent.fileId])
+  }
+})
+
+test('a listed file with other words is never the answer for the words just sent', async () => {
+  const s = await setup()
+  const run = await claimedRun(s)
+  const other = await s.files.put(run.accountId, { name: 'report.md', body: Buffer.from('other words'), source: 'run', outside: true })
+  await s.platform.db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, $2, $3, $4, $5)', [run.spec.id, 'report.md', sha('the report'), other.id, s.platform.clock.now()])
+  const sent = await send(s, run, 'the report', { hash: null })
+  assert.notEqual(sent.fileId, other.id)
+  assert.equal(await textOf(s, run.accountId, sent.fileId), 'the report')
+  assert.equal(await textOf(s, run.accountId, other.id), 'other words')
+})
+
+test('when the run is gone, a send takes back the file it made and leaves one that was there before', async () => {
+  const s = await setup()
+  const { db } = s.platform
+  const { query } = db
+  const beforeListing = (act: (runId: string) => Promise<unknown>) => {
+    db.query = (async (sql: string, params: unknown[] = []) => {
+      if (!sql.trimStart().startsWith('insert into runs_artifacts')) return query(sql, params)
+      db.query = query
+      await act(String(params[0]))
+      return query(sql, params)
+    }) as typeof query
+  }
+  const removeRun = (runId: string) => query('delete from runs_runs where id = $1', [runId])
+
+  const fresh = await claimedRun(s)
+  beforeListing(removeRun)
+  assert.equal((await send(s, fresh, 'the report', { hash: null })).status, 404)
+  assert.deepEqual(await readdir(join(s.platform.config.filesDir, fresh.accountId)), [])
+
+  const run = await claimedRun(s)
+  beforeListing(async () => { throw new Error('The database does not answer.') })
+  assert.equal((await send(s, run, 'the report', { hash: null })).status, 500)
+  const [first] = await storedFiles(s, run.accountId)
+  assert.ok(first)
+  beforeListing(removeRun)
+  assert.equal((await send(s, run, 'the report', { hash: null })).status, 404)
+  assert.deepEqual(await storedFiles(s, run.accountId), [first])
+  assert.equal(await textOf(s, run.accountId, first), 'the report')
+})

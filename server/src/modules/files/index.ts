@@ -9,7 +9,7 @@ export type { FileKind, TextLine, TextStatus } from './text.ts'
 export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.ts'
 
 export type FilesHandle = {
-  put(accountId: AccountId, input: PutInput): Promise<FileRef>
+  put(accountId: AccountId, input: PutInput): Promise<FileRef & { isNew: boolean }>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
@@ -27,7 +27,10 @@ export const files: Module<FilesHandle> = {
     void sweep()
     platform.every(PARTIAL_IDLE_MS, sweep)
     return {
-      put: async (accountId, input) => toRef(await store.put(accountId, input)),
+      put: async (accountId, input) => {
+        const file = await store.put(accountId, input)
+        return { ...toRef(file), isNew: file.isNew }
+      },
       meta: store.meta,
       origins: store.origins,
       open: store.open,

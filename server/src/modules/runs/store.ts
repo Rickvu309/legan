@@ -2432,7 +2432,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       [runId, path, ref.sha256, ref.id, clock.now()],
     )
     if (!recorded) {
-      await stored.remove(row.account_id, ref.id)
+      if (ref.isNew) await stored.remove(row.account_id, ref.id)
       throw notFound()
     }
     const fileId = recorded.file_id
