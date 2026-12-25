@@ -28,7 +28,7 @@ export class ProxyFailure extends Error {
 }
 
 const KNOWN = new Set([
-  'proxy_unreachable', 'proxy_off', 'proxy_version', 'proxy_busy', 'proxy_cut', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_disconnected',
+  'proxy_unreachable', 'proxy_off', 'proxy_version', 'proxy_busy', 'proxy_cut', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'account_folder',
   'machine_revoked', 'machine_offline', 'machine_paused', 'agent_missing', 'agent_outdated', 'agent_signed_out', 'sandbox_unavailable', 'tree_too_large', 'patch_refused', 'change_holds_key', 'timed_out',
 ])
 

@@ -6,11 +6,11 @@ import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 
-type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable'
+type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable' | 'computer_folder'
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_left' | 'hub_no_account' | 'hub_unused'
+  | 'account_windows' | 'account_sandbox' | 'account_folder' | 'account_computer_folder' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_left' | 'hub_no_account' | 'hub_unused'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
 
@@ -62,6 +62,8 @@ const wake = (name: string): Fix => ({ text: `Turn on ${name} and check that it�
 const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os), action: { does: 'open_computers', label: 'Open account', at: `account:${n.agent}` } })
 const CHOOSE = { computer: { does: 'choose_computer', label: 'Choose computer' }, account: { does: 'choose_account', label: 'Choose account' } } as const
 const sandbox = (name: string): Fix => ({ text: `The page of ${name} in Settings has the steps.`, action: { does: 'open_computers', label: 'How to fix', at: 'commands' } })
+const folder = (at: string): Fix => ({ text: 'Settings shows which folder to change.', action: { does: 'open_computers', label: 'How to fix', at } })
+const wrongFolder = (name: string) => ({ says: `A folder setting on ${name} names a folder that also holds other files, so Legan starts nothing there.`, short: 'A folder setting there names a folder that also holds other files, so Legan starts nothing.', fix: folder('folder') })
 
 const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: string; fix: Fix }> = {
   windows: n => ({ says: `${n.computer} runs Windows, and builds need macOS or Linux.`, short: 'Runs Windows, and builds need macOS or Linux.', fix: { text: 'Choose a Mac or a Linux computer.' } }),
@@ -87,6 +89,9 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_paused: n => ({ says: `${n.accountComputer} is paused, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open computer', at: 'take' } } }),
   account_windows: n => ({ says: `${n.accountComputer} runs Windows, so builds can’t use its ${agentName(n)} account.`, fix: { text: 'Sign in on a Mac or a Linux computer.' } }),
   account_sandbox: n => ({ says: `${n.accountComputer} can’t start its sandbox, so builds can’t use its ${agentName(n)} account.`, fix: sandbox(n.accountComputer) }),
+  account_folder: n => ({ says: `${agentName(n)} on ${n.accountComputer} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there.`, short: 'Its settings folder also holds other files, so Legan doesn’t use it.', fix: folder(`folder:${n.agent}`) }),
+  computer_folder: n => wrongFolder(n.computer),
+  account_computer_folder: n => wrongFolder(n.accountComputer),
   proxy_off: n => ({ says: `The proxy on ${n.accountComputer} is off, so only builds on ${n.accountComputer} can use this account.`, fix: { text: `Turn it on with this command on ${n.accountComputer}.`, command: leganCommand('proxy on') } }),
   proxy_unreachable: n => ({ says: `${n.computer} couldn’t reach ${n.accountComputer} over Tailscale.`, fix: { text: `Check that both are connected. Run this on ${n.computer}.`, command: 'tailscale status' } }),
   grant_refused: n => ({ says: `${n.accountComputer} refused the build because its one-time permission was used or ran out.`, fix: { text: 'Build again. Legan makes a new permission each time.' } }),
@@ -117,7 +122,7 @@ export const explain = (reason: TargetReason, names: Partial<TargetNames> = {}):
 
 const ON_COMPUTER: Partial<Record<WorkBlock['reason'], TargetReason>> = { machine_unsupported: 'windows' }
 const ON_ACCOUNT: Partial<Record<WorkBlock['reason'], TargetReason>> = {
-  machine_unsupported: 'account_windows', machine_offline: 'account_unknown', machine_paused: 'account_paused', machine_revoked: 'account_removed', sandbox_unavailable: 'account_sandbox',
+  machine_unsupported: 'account_windows', machine_offline: 'account_unknown', machine_paused: 'account_paused', machine_revoked: 'account_removed', sandbox_unavailable: 'account_sandbox', computer_folder: 'account_computer_folder',
 }
 
 const known = (reason: string): reason is TargetReason => Object.hasOwn(WORDS, reason)

@@ -4,7 +4,7 @@ import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { buildSignInProblem } from './accounts.mjs'
-import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
+import { AGENTS, MODEL, agentFolderProblem, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 
@@ -46,6 +46,8 @@ async function codexHolds(command, { home, work }) {
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
 
 export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, onKept }) {
+  const wide = agentFolderProblem(agent, commands[agent])
+  if (wide) throw new ProxyFailure('account_folder', `On the computer with the account: ${wide.error}`)
   await HOLDS[agent](commands[agent], { home, work, signIn })
   const folder = await realpath(work)
   signal?.throwIfAborted()

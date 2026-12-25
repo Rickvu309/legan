@@ -29,6 +29,7 @@ const ON_COMPUTER: Partial<Record<TargetReason, (name: string) => [string, strin
   machine_paused: name => [`${name} is paused`, 'Resume'],
   machine_revoked: () => ['Removed from Legan', 'Choose another'],
   runner_outdated: name => [`${name} needs an update`, 'Update'],
+  computer_folder: name => [`${name} uses a wrong folder`, 'How to fix'],
 }
 
 const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => [string, string]>> = {
@@ -40,6 +41,8 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   account_paused: (_, home) => [`${home} is paused`, 'Resume'],
   account_removed: () => ['Removed from Legan', 'Choose another'],
   account_windows: (_, home) => [`${home} runs Windows`, 'Choose another'],
+  account_folder: agent => [`${agent} uses a wrong folder`, 'How to fix'],
+  account_computer_folder: (_, home) => [`${home} uses a wrong folder`, 'How to fix'],
   agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
   hub_off: () => ['Its hub doesn’t answer', 'How to fix'],
@@ -74,7 +77,7 @@ function computerRow({ facts, choice, state: { computer } }: Asked): ReadyRow {
   return row('computer', 'fix', value, fixOf(blocked, verb, choice.machine))
 }
 
-const ITS_COMPUTER: ReadonlySet<TargetReason> = new Set(['account_unknown', 'account_paused', 'account_windows'])
+const ITS_COMPUTER: ReadonlySet<TargetReason> = new Set(['account_unknown', 'account_paused', 'account_windows', 'account_computer_folder'])
 
 const IN_STATE: Record<AgentAccount['state'], TargetReason | null> = { ready: null, unknown: null, signed_out: 'account_signed_out', expired: 'account_expired', changed: 'account_changed', disconnected: 'account_disconnected' }
 

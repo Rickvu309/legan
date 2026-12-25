@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
-import { CODEX_SYSTEM, closedNames, closedToCodex, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
+import { CODEX_SYSTEM, closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, namedEnv, openNames, secretFiles, toolFolders } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -283,6 +283,18 @@ export function questionOf(text = '') {
   return question || null
 }
 
+const MOST_BYTES = 96 * 1024
+export function agentFolderProblem(agent, command = agent) {
+  if (process.platform === 'win32') return null
+  const found = folderProblem(agent)
+  if (found) return found
+  const args = buildArgs({ agent, commands: true, folder: homedir(), reads: agent === 'codex' ? [...toolFolders(), ...installOf(command)] : toolFolders() })
+  if (args.every(arg => Buffer.byteLength(arg) <= MOST_BYTES)) return null
+  const [name, owner] = holdingWork(agent)
+  const own = owner === agent
+  return { problem: own ? 'own_folder' : 'system_folder', error: folderSaid(name, own ? agent : null, AGENTS[agent].name, 'a folder that holds too many other files') }
+}
+
 export async function probeAgents(commands, scratch) {
   const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck }]) => {
     if (!commands[id]) return null
@@ -295,7 +307,7 @@ export async function probeAgents(commands, scratch) {
     const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
     const ownProvider = signedOut && id === 'codex' && await usesOwnProvider(commands[id], scratch)
-    const problem = signedOut && ownProvider === false ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox'
+    const problem = agentFolderProblem(id, commands[id])?.problem ?? (signedOut && ownProvider === false ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox')
     return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(!sandbox.ok && { noSandbox: true }), ...(ownProvider !== false && { ownProvider }), ...(id === 'claude' && process.platform !== 'win32' && personalGrants().unheld && { settings: 'too_wide' }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)

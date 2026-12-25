@@ -23,6 +23,7 @@ export function computerBlock(computer: Computer, about: WorkBlock['about']): Wo
   if (/^windows\b/i.test(computer.os)) return say('machine_unsupported', `${computer.name} runs Windows, and builds need macOS or Linux. Choose a Mac or a Linux computer.`)
   if (computer.pausedAt) return say('machine_paused', `${computer.name} is paused, so it takes no new work. Resume it in Settings, Computers.`)
   if (computer.status !== 'online') return say('machine_offline', `${computer.name} is offline. Turn it on and check that it’s connected to the internet.`)
+  if (computer.agents.some(({ problem }) => problem === 'legan_folder' || problem === 'system_folder')) return say('computer_folder', `A folder setting on ${computer.name} names a folder that also holds other files, so Legan starts nothing there. Settings, Computers says which folder to change.`)
   return null
 }
 
@@ -53,6 +54,7 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const tooOld = id === 'claude' && !agent.problem && isBehind(agent.version, OLDEST_BUILDER)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
+  if (agent.problem === 'own_folder') return onAccount('account_folder', `${label} on ${computer.name} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there. Settings, Computers says which folder to change.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }
