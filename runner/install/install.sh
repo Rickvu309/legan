@@ -271,7 +271,7 @@ If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try ag
 }
 
 legan_service_of_another() {
-  local file="$LEGAN_UNIT_FILE" pid folder=''
+  local file="$LEGAN_UNIT_FILE" pid folder='' line='The background service on this login belongs to Legan in another folder, so it stays as it is'
   if [ "$LEGAN_OS" = darwin ]; then
     file="$LEGAN_PLIST"
     pid=$( (launchctl print "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null 2>/dev/null || true) | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | sed -n 1p)
@@ -281,8 +281,10 @@ legan_service_of_another() {
   if [ -f "$file" ]; then folder=$(legan_service_folder "$file"); fi
   if [ -z "$folder" ] || legan_is_home "$folder"; then
     if [ "${pid:-0}" = 0 ] || legan_runs "$pid" service; then return 1; elif [ "$?" != 2 ]; then return 1; fi
+    legan_say "$line."
+  else
+    legan_say "$line: $file"
   fi
-  legan_say "The background service on this login belongs to Legan in another folder, so it stays as it is: $file"
 }
 
 legan_stop_service() {

@@ -378,11 +378,13 @@ for (const system of ['Linux', 'Darwin']) {
       'only its file': { written: 'second' },
       'a file changed by hand, and its process': { written: 'second', edit: byHand, runs: 'second' },
       'only its process': { runs: 'second' },
+      'a file of the other, and a process of this one': { written: 'second', runs: 'home/.legan' },
       'a file of this one, and its process': { written: 'home/.legan', runs: 'second' },
     })) {
       const { file, output, managers, signals, kept } = await serviceOf(t, system, options)
       assert.deepEqual([managers, signals, kept], ['', '', !!options.written], what)
-      assert.equal(output.split('\n').filter(line => line === `The background service on this login belongs to Legan in another folder, so it stays as it is: ${file}`).length, 1, output)
+      const named = options.written === 'second' && !options.edit
+      assert.deepEqual(output.split('\n').filter(line => line.includes('in another folder')), [`The background service on this login belongs to Legan in another folder, so it stays as it is${named ? `: ${file}` : '.'}`], what)
     }
   })
 
