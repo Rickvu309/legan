@@ -409,3 +409,21 @@ test('pull requests that were open before the server could ask are taken up once
   await restart()
   assert.equal(await t.row(), undefined)
 })
+
+test('odd text in a computer’s answer is stored whole, also when the answer comes again, and a failure keeps its text', async () => {
+  const t = await counted()
+  const title = `Hợp đồng 👨‍👩‍👧 \ud83d và\0 \udc4b`
+  const kept = `Hợp đồng 👨‍👩‍👧 \ufffd và \ufffd`
+  await t.answer(await t.next(), { title })
+  assert.equal((await t.delivery())?.pullRequest?.title, kept)
+  const written = await t.writes()
+  await t.answer(await t.next(), { title })
+  assert.equal(await t.writes(), written)
+  await t.answer(await t.next(), { title: 'ă'.repeat(1001) })
+  assert.deepEqual([(await t.delivery())?.pullRequest?.title, (await t.delivery())?.unseen], [kept, undefined])
+  for (let i = 0; i < 3; i++) await t.fail(await t.next(), title)
+  const unseen = (await t.delivery())?.unseen
+  assert.deepEqual([unseen?.reason, unseen?.error], ['delivery_failed', `It said ${kept}.`])
+  await t.answer(await t.next(), { state: 'merged', title })
+  assert.deepEqual([(await t.delivery())?.pullRequest?.state, (await t.delivery())?.unseen], ['merged', undefined])
+})
