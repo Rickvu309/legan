@@ -7,10 +7,11 @@ import { buildSignInProblem } from './accounts.mjs'
 import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
+import { MAC_PERL } from './reach.mjs'
 
 const PROFILE = [
   '-c', 'default_permissions="legan_proxy"',
-  '-c', 'permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",":workspace_roots"={"."="write"}}',
+  '-c', `permissions.legan_proxy.filesystem={":minimal"="read",${existsSync(MAC_PERL) ? `"${MAC_PERL}"="read",` : ''}"~"="deny",":workspace_roots"={"."="write"}}`,
   '-c', 'permissions.legan_proxy.network.enabled=false',
 ]
 

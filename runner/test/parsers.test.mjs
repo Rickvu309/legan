@@ -243,7 +243,7 @@ test('a closed run can’t reach the person’s own MCP servers, apps, hooks or 
 
 const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
 const UNTRUSTED = `projects={"${TASK}"={"trust_level"="untrusted"}}`
-const SYSTEM = ['/usr', '/opt', '/nix'].filter(path => existsSync(path)).map(path => `"${path}"="read",`).join('')
+const SYSTEM = ['/usr', '/opt', '/nix', '/System/Library/Perl'].filter(path => existsSync(path)).map(path => `"${path}"="read",`).join('')
 
 test('every Codex run is held inside its folder, first time and resumed', () => {
   const reads = ['/home/user/.nvm/lib/node_modules/@openai']

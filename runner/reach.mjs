@@ -38,7 +38,8 @@ export const closedNames = (added, env = process.env) => {
   return Object.keys(namedEnv(env)).filter(name => !open.has(name))
 }
 
-export const CODEX_SYSTEM = ['/usr', '/opt', '/nix']
+export const MAC_PERL = '/System/Library/Perl'
+export const CODEX_SYSTEM = ['/usr', '/opt', '/nix', MAC_PERL]
 export const SYSTEM = [...CODEX_SYSTEM, '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc']
 export const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
 
