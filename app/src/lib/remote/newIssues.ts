@@ -8,7 +8,7 @@ const WORDS: readonly string[] = ['activity', 'auditLog']
 
 export const isNewIssue = ({ m, again }: Pick<PendingEntry, 'm' | 'again'>): boolean => m.op === 'put' && m.collection === ISSUES && (!!again || m.baseRev === 0)
 
-export const isKeptIssue = (kept: Pick<KeptChange, 'op' | 'collection'>): boolean => kept.op === 'put' && kept.collection === ISSUES
+export const isKeptIssue = (kept: Pick<KeptChange, 'op' | 'collection' | 'rev'>): boolean => kept.op === 'put' && kept.rev === undefined && kept.collection === ISSUES
 
 export function namedIn({ collection, id, data }: Pick<Change, 'collection' | 'id'> & { data?: Data | undefined }): string[] {
   if (collection === VALUES || collection === ORDER) return []
