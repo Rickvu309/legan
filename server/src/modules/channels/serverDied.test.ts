@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { AccountId, MailMessage } from '../../platform/index.ts'
+import { an, settleAll } from './testing/chatting.ts'
+import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
+
+const STRANGER = 'From: Bao <bao@example.com>\r\nTo: task@in.legan.app\r\nSubject: Hi\r\nMessage-ID: <x1@example.com>\r\nAuthentication-Results: mx.cloudflare.net; dkim=pass header.d=example.com; dmarc=pass header.from=example.com\r\nContent-Type: text/plain\r\n\r\nHello\r\n'
+
+async function working(t: TestContext, by: 'email' | 'telegram') {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  if (by === 'telegram') await linkBot(s, accountId, an)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  if (by === 'email') await sendEmail(s, fixture('1-new-request.eml'))
+  else await postUpdate(s, privateMessage(an, { text: 'Write the report' }, 6001))
+  await settleAll(s)
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  const couldNotRead = async () => {
+    const { rows } = await s.platform.db.query<{ id: string }>('select id from channels_inbound order by seq limit 1')
+    await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'channels.tell', 'unread', { accountId, inboundId: rows[0]?.id, what: 'failed' }))
+  }
+  return { s, accountId, reply: () => computer.finish(spec, 'The report is ready.'), couldNotRead }
+}
+
+async function diesWhileSending(t: TestContext, s: Setup): Promise<{ telegram: number; mailKeys: Array<string | undefined> }> {
+  const next = await setup(t, { database: s.platform.database })
+  next.platform.clock.advance(s.platform.clock.now().getTime() - next.platform.clock.now().getTime() + 60_001)
+  const sending = Promise.withResolvers<void>()
+  const end = Promise.withResolvers<void>()
+  const mailKeys: Array<string | undefined> = []
+  const before = s.telegramCalls.length
+  s.telegramAnswer.next = async () => {
+    sending.resolve()
+    await end.promise
+    return { status: 500, body: { ok: false } }
+  }
+  s.platform.mail.send = async (message: MailMessage) => {
+    mailKeys.push(message.idempotencyKey)
+    sending.resolve()
+    await end.promise
+  }
+  next.platform.mail.send = async (message: MailMessage) => void mailKeys.push(message.idempotencyKey)
+  const died = s.platform.outbox.drain()
+  await sending.promise
+  const later = next.telegramCalls.length
+  await next.platform.outbox.drain()
+  const told = { telegram: s.telegramCalls.length - before + next.telegramCalls.length - later, mailKeys: [...mailKeys] }
+  end.resolve()
+  await died
+  return told
+}
+
+const deliveries = async (s: Setup, accountId: AccountId) => (await s.records.list<string>(accountId, 'activity')).filter(({ id }) => id.startsWith('act-reply-')).map(({ data }) => data?.['text'])
+
+test('a reply on Telegram whose server died while sending is not sent again, and the issue says it may not have arrived', async t => {
+  const { s, accountId, reply } = await working(t, 'telegram')
+  await reply()
+  assert.equal((await diesWhileSending(t, s)).telegram, 1)
+  assert.deepEqual(await deliveries(s, accountId), ['Legan lost contact with Telegram while sending the result, so it may not have arrived.'])
+})
+
+test('a reply by email whose server died while sending goes again with the same key', async t => {
+  const { s, accountId, reply } = await working(t, 'email')
+  await reply()
+  const { mailKeys } = await diesWhileSending(t, s)
+  assert.equal(mailKeys.length, 2)
+  assert.ok(mailKeys[0])
+  assert.equal(new Set(mailKeys).size, 1)
+  assert.deepEqual(await deliveries(s, accountId), ['Sent the result by email.'])
+})
+
+test('Legan’s “could not read” whose server died while sending goes again, by email with the same key', async t => {
+  const chat = await working(t, 'telegram')
+  await chat.couldNotRead()
+  assert.equal((await diesWhileSending(t, chat.s)).telegram, 2)
+  const mail = await working(t, 'email')
+  await mail.couldNotRead()
+  const { mailKeys } = await diesWhileSending(t, mail.s)
+  assert.equal(mailKeys.length, 2)
+  assert.ok(mailKeys[0])
+  assert.equal(new Set(mailKeys).size, 1)
+})
+
+test('the greeting of a linked chat goes again when its server died while sending it', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await linkBot(s, accountId, an)
+  assert.equal((await diesWhileSending(t, s)).telegram, 2)
+})
+
+test('the answer to an unknown address goes again with the same key when its server died while sending it', async t => {
+  const s = await setup(t)
+  await sendEmail(s, STRANGER)
+  const { mailKeys } = await diesWhileSending(t, s)
+  assert.equal(mailKeys.length, 2)
+  assert.ok(mailKeys[0])
+  assert.equal(new Set(mailKeys).size, 1)
+})
