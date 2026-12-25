@@ -187,7 +187,7 @@ export function Conversation({ loaded: { entries, more, older, state }, store, s
   const stop = () => {
     if (answering) source.stop(answering.turn).catch(() => toast('Couldn’t stop the answer', { tone: 'error' }))
   }
-  const remove = async (id: string) => { if (await removeMessage(id, source, store)) pane.current?.focus({ preventScroll: true }) }
+  const remove = async (entry: BotEntry) => { if (await removeMessage(entry, source, store)) pane.current?.focus({ preventScroll: true }) }
   const give: Give = (entry, choice) => {
     outbox.send(choice.label, [], last?.id ?? null, { to: entry.id, is: choice.id })
     pane.current?.focus({ preventScroll: true })
@@ -217,7 +217,7 @@ export function Conversation({ loaded: { entries, more, older, state }, store, s
               {(i > 0 || !more) && <Break entry={entry} before={entries[i - 1]} needs={needs} now={now} />}
               <Message entry={entry} work={entry.itemId && places.get(entry.itemId) === entry.id ? itemWork(entry.itemId, issues, sessions) : null}
                 give={on && !waiting.some(message => message.answer?.to === entry.id) ? give : null}
-                latest={i === entries.length - 1 && !waiting.length && !answering} shown={shown === entry.id} show={() => setShown(shown === entry.id ? null : entry.id)} remove={() => void remove(entry.id)} settings={settings}
+                latest={i === entries.length - 1 && !waiting.length && !answering} shown={shown === entry.id} show={() => setShown(shown === entry.id ? null : entry.id)} remove={() => void remove(entry)} settings={settings}
                 less={() => { source.less(entry.id).then(store.refresh, () => toast('Couldn’t change these notices', { tone: 'error' })) }} />
             </Fragment>
           ))}

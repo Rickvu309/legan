@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git, gitSaid } from './git.mjs'
-import { mayOpen } from './reach.mjs'
+import { mayOpen, nameProblem } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { sandboxLines } from './sandbox.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
@@ -17,6 +17,7 @@ const MAX_CHECKS = 10
 const MAX_COMMAND = 500
 const MAX_TESTS = 10
 const MAX_PATTERN = 200
+const MAX_NAMES = 50
 const REMOTE_MS = 20000
 
 const USAGE = `Usage:
@@ -26,13 +27,15 @@ const USAGE = `Usage:
       --online-check "<command>"        run this after each build, with the internet
       --tests "<pattern>"               files that hold tests, such as "checks/**", beside the usual names
       --tools <folder>                  let builds read this folder, for a tool they need
+      --env <NAME>                      let builds see this variable of the runner
       --name <name>                     what Legan calls it
   legan repo remove <folder or name>    stop letting it
   legan repo list                       what Legan may build in here
 
 A build can read only its own copy of the repository and the tools on this computer.
 The install command runs on your default branch, and Legan keeps what it installs for later
-attempts. To take it off, add the repository again with --install "".
+attempts. To take it off, add the repository again with --install "". To take off every
+variable, add it again with --env "".
 Checks run in the order you give them. To change them, add the repository again with
 all of its checks. What you leave out stays as it was. To start over, remove it first.`
 
@@ -115,8 +118,8 @@ async function problemOf(repo) {
   }
 }
 
-const shownRepo = ({ key, name, defaultBranch, host, install, checks, tests }) => ({
-  key, name, defaultBranch, host, ...(install && { install: redact(install) }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })), ...(tests?.length && { tests }),
+const shownRepo = ({ key, name, defaultBranch, host, install, env, checks, tests }) => ({
+  key, name, defaultBranch, host, ...(install && { install: redact(install) }), ...(env?.length && { env }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })), ...(tests?.length && { tests }),
 })
 
 export const savedRepos = home => home.readRepos().map(shownRepo)
@@ -128,7 +131,7 @@ export async function reportRepos(home) {
   }))
 }
 
-const SAVED = ['name', 'install', 'checks', 'tests', 'tools']
+const SAVED = ['name', 'install', 'checks', 'tests', 'tools', 'env']
 
 const checkOf = ({ command, online }) => ({ name: command.length > 80 ? `${command.slice(0, 79)}…` : command, command, online })
 const checkLines = checks => checks.map(({ command, online }) => `  ${command}${online ? '  (with the internet)' : ''}`)
@@ -144,12 +147,24 @@ export const installLines = repos => repos.filter(({ install, checks }) => !inst
 function toolsOf(folders) {
   return folders.map(folder => {
     const open = mayOpen(resolve(folder))
-    if (!open) throw new Error(`Legan can't open ${resolve(folder)} to builds. It must exist, and it can't be your home folder or hold saved sign-ins.`)
+    if (!open) throw new Error(`Legan can't open ${resolve(folder)} to builds. It must exist, and it can't be your home folder, or a folder that holds, or is inside, Legan's own folder or your saved sign-ins.`)
     return open
   })
 }
 
-async function add(home, target, { asked, install, name, tests, tools }, print) {
+const variables = names => `the variable${names.length === 1 ? '' : 's'} ${names.join(', ')}`
+
+function namesOf(wanted) {
+  const names = [...new Set(wanted.map(name => name.trim()).filter(Boolean))]
+  if (names.length > MAX_NAMES) throw new Error(`A repository can have at most ${MAX_NAMES} variables.`)
+  for (const name of names) {
+    const problem = nameProblem(name)
+    if (problem) throw new Error(`Legan can't open ${name} to builds, because ${problem}.${/=/.test(name) ? ' Give only the name, and set its value where the runner starts.' : ''}`)
+  }
+  return names
+}
+
+async function add(home, target, { asked, install, name, tests, tools, env }, print) {
   const known = home.readRepos()
   const folder = existsSync(resolve(target)) ? target : known.find(({ key }) => key === target)?.path ?? target
   const wanted = new Map(asked.map(({ command, online }) => [command.trim(), online]))
@@ -163,7 +178,7 @@ async function add(home, target, { asked, install, name, tests, tools }, print) 
   const before = known.find(({ key }) => key === found.key)
   const given = {
     name: name?.trim().slice(0, 100) || null, install: install?.trim(),
-    checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) })) : null, tests: patterns, tools: tools ? toolsOf(tools) : null,
+    checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) })) : null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
   }
   const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value?.length)
   const repo = { ...found, name: found.key.split('/').at(-1), checks: [], ...Object.fromEntries(kept) }
@@ -174,6 +189,7 @@ async function add(home, target, { asked, install, name, tests, tools }, print) 
   if (repo.install) print(`Before the agent starts it runs, with the internet: ${repo.install}`)
   if (repo.checks.length) for (const line of [`After each build it runs these checks${given.checks ? '' : ', as before'}:`, ...checkLines(repo.checks)]) print(line)
   else print('It has no checks yet. To have Legan run your tests after each build, add it again with --check "<command>".')
+  if (repo.env) print(`Builds can also see ${variables(repo.env)}.`)
   if (process.platform === 'darwin' && repo.checks.length) print('On macOS a check can still reach servers that run on this computer.')
   for (const line of await sandboxLines()) print(line)
   return 0
@@ -194,13 +210,14 @@ async function list(home, print) {
   const repos = home.readRepos()
   if (!repos.length) print(`Legan can’t build in any repository on this computer. Add one with: ${leganHere()} repo add <folder>`)
   const problems = await Promise.all(repos.map(problemOf))
-  for (const [index, { key, path, install, checks, tests = [], tools = [] }] of repos.entries()) {
+  for (const [index, { key, path, install, checks, tests = [], tools = [], env = [] }] of repos.entries()) {
     print(`${key} in ${path.replace(homedir(), '~')}`)
     if (problems[index]) print(`  Not usable: ${problems[index]}`)
     if (install) print(`  Installs with ${install}  (with the internet)`)
     for (const line of checks.length ? checkLines(checks) : ['  no checks']) print(line)
     if (tests.length) print(`  Test files also match ${tests.join(', ')}`)
     if (tools.length) print(`  Builds can also read ${tools.map(folder => folder.replace(homedir(), '~')).join(', ')}`)
+    if (env.length) print(`  Builds can also see ${variables(env)}`)
   }
   return 0
 }
@@ -208,7 +225,7 @@ async function list(home, print) {
 export async function repo(home, argv, print) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { install: { type: 'string' }, check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tests: { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, name: { type: 'string' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { install: { type: 'string' }, check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tests: { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, env: { type: 'string', multiple: true }, name: { type: 'string' } } })
   } catch {
     print(usage(USAGE))
     return 64

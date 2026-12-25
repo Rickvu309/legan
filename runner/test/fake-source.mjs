@@ -72,11 +72,12 @@ export function signedInHome(dir, settings = {}) {
 const PROGRAM = `
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
-if (process.argv[2] === 'auth') { const said = process.env.LEGAN_FAKE_AUTH; console.log(said ?? '{"loggedIn":false}'); process.exit(said ? 0 : 1) }
+if (process.argv.includes('auth')) { const said = process.env.LEGAN_FAKE_AUTH; console.log(said ?? '{"loggedIn":false}'); process.exit(said ? 0 : 1) }
 const flag = name => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null
 const json = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return {} } }
-const user = json((process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME + '/.claude') + '/settings.json')
-const repository = flag('--setting-sources') === 'user' ? {} : json('.claude/settings.json')
+const sources = (flag('--setting-sources') ?? 'user,project').split(',')
+const user = sources.includes('user') ? json((process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME + '/.claude') + '/settings.json') : {}
+const repository = sources.includes('project') ? json('.claude/settings.json') : {}
 const given = flag('--settings')
 const own = given.startsWith('{') ? JSON.parse(given) : json(given)
 const env = { ...process.env, ...user.env, ...repository.env, ...own.env }

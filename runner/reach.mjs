@@ -12,19 +12,42 @@ const TOOLS = [
 ]
 const TOOL_HOMES = { NVM_DIR: '.nvm', VOLTA_HOME: '.volta', ASDF_DATA_DIR: '.asdf', MISE_DATA_DIR: '.local/share/mise', PYENV_ROOT: '.pyenv', RBENV_ROOT: '.rbenv', RUSTUP_HOME: '.rustup' }
 const SECRET_NAME = /token|secret|passw|credential|api_?key|private_?key|auth_sock|^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|LEGAN|AWS|DBUS)_/i
-const PROXY_NAME = /^(?:https?|all|ftp)_proxy$/i
+const SECRET_WORDS = new Set(['KEY', 'KEYS', 'PAT', 'AUTH', 'PASS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'DSN', 'CREDS', 'JWT'])
+const SECRET_ADDRESS = /(?:^|_)(?:DATABASE|DB|PG|POSTGRES|POSTGRESQL|MYSQL|MARIADB|MONGO|MONGODB|REDIS|AMQP|RABBITMQ|WEBHOOK)(?:_[A-Z0-9]+)*_(?:URL|URI)$|(?:^|_)CONNECTION_?STRING$/
+const FOLDERS = new Set(['PWD', 'OLDPWD'])
+const OPEN_NAMES = new Set([
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TERM', 'LANG', 'LANGUAGE', 'TZ', 'TMPDIR', 'TMP', 'TEMP',
+  'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NIX_SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+  ...Object.keys(TOOL_HOMES), 'JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'DOTNET_ROOT', 'GOROOT', 'GOTOOLCHAIN', 'PNPM_HOME', 'BUN_INSTALL', 'HOMEBREW_PREFIX',
+  'SDKROOT', 'DEVELOPER_DIR', 'MACOSX_DEPLOYMENT_TARGET',
+])
+const NAME = /^[a-z_][a-z0-9_]{0,99}$/i
 
-export const secretNames = (env = process.env) => Object.keys(env).filter(name => SECRET_NAME.test(name))
-export const quietEnv = env => Object.fromEntries(Object.entries(env).filter(([name]) => !SECRET_NAME.test(name) && !PROXY_NAME.test(name)))
+export function nameProblem(name) {
+  if (!NAME.test(name)) return 'it isn’t the name of a variable'
+  const parts = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()
+  if (SECRET_NAME.test(name) || (!FOLDERS.has(name) && parts.split('_').some(part => SECRET_WORDS.has(part.replace(/\d+$/, ''))))) return 'its name looks like a password, a key or a token'
+  return SECRET_ADDRESS.test(parts) ? 'an address with such a name often holds a password' : null
+}
+export const namedEnv = env => Object.fromEntries(Object.entries(env).filter(([name]) => NAME.test(name)))
+export const openNames = (added = [], env = process.env) => Object.keys(env).filter(name => OPEN_NAMES.has(name) || /^LC_[A-Z]+$/.test(name) || added.includes(name))
+export const openEnv = (added, env = process.env) => Object.fromEntries(openNames(added, env).map(name => [name, env[name]]))
+export const closedNames = (added, env = process.env) => {
+  const open = new Set(openNames(added, env))
+  return Object.keys(namedEnv(env)).filter(name => !open.has(name))
+}
 
 export const real = path => { try { return realpathSync(path) } catch { return null } }
 const holds = (outer, inner) => outer === '/' || inner === outer || inner.startsWith(`${outer}/`)
+
+const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
+const leganHomes = home => [join(home, '.legan'), ownHome()]
 
 export function mayOpen(path) {
   const home = real(homedir())
   const folder = real(path)
   if (!folder || holds(folder, home)) return null
-  const secrets = SECRET_PATHS.map(name => join(home, name)).flatMap(name => [name, real(name)]).filter(Boolean)
+  const secrets = [...SECRET_PATHS.map(name => join(home, name)), ...leganHomes(home)].flatMap(name => [name, real(name)]).filter(Boolean)
   return secrets.some(secret => holds(secret, folder) || holds(folder, secret)) ? null : folder
 }
 
@@ -45,4 +68,4 @@ export function installOf(command) {
 
 export const toolHomes = () => Object.fromEntries(Object.entries(TOOL_HOMES).map(([name, folder]) => [name, join(homedir(), folder)]).filter(([, folder]) => existsSync(folder)))
 
-export const secretFiles = () => [...SECRET_PATHS.map(path => `~/${path}`), ...['runner.json', 'hub', 'hub-use.json', 'sources'].map(name => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'), name))]
+export const secretFiles = () => [...SECRET_PATHS.map(path => `~/${path}`), ...['runner.json', 'hub', 'hub-use.json', 'sources'].map(name => join(ownHome(), name))]

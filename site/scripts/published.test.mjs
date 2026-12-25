@@ -30,20 +30,63 @@ test('a page that waits for a name nobody publishes, or shares a file with anoth
 })
 
 test('a part of a page waits for its own line, and nothing of it is left before', () => {
-  const page = '<p>One.<span data-when="hub"> Two.</span></p><section data-when="hub" id="b"><p>Three.</p></section>'
+  const page = '<p>One.<span data-when="hub"> Two.</span></p><section data-when="hub" id="b"><p>Three.</p></section><p data-when="hub">Four.</p>'
   const html = published => pagesFor([{ file: 'a.html', html: () => page }], published)[0].html
   assert.equal(html({ hub: false }), '<p>One.</p>')
-  assert.equal(html({ hub: true }), '<p>One.<span> Two.</span></p><section id="b"><p>Three.</p></section>')
+  assert.equal(html({ hub: true }), '<p>One.<span> Two.</span></p><section id="b"><p>Three.</p></section><p>Four.</p>')
   assert.throws(() => html({}), /does not say whether "hub" is published/)
-  assert.throws(() => pagesFor([{ file: 'a.html', html: () => '<div data-when="hub">Two.</div>' }], { hub: false }), /Only a section or a span can wait/)
+  assert.throws(() => pagesFor([{ file: 'a.html', html: () => '<div data-when="hub">Two.</div>' }], { hub: false }), /Only a section, a paragraph or a span can wait/)
 })
 
 test('Privacy and Terms can open before the hub, and then say nothing about it', () => {
   for (const file of ['privacy.html', 'terms.html']) {
     const source = readFileSync(join(import.meta.dirname, '../src', file), 'utf8')
-    const [{ html }] = pagesFor([{ file, html: () => source }], { legal: true, hub: false }, { draft: true })
+    const [{ html }] = pagesFor([{ file, html: () => source }], { ...EVERYTHING, hub: false }, { draft: true })
     assert.match(source, /\bhub\b/i)
     assert.doesNotMatch(html, /\bhub\b|time:hubRecord/i)
+  }
+})
+
+test('Privacy says that notices pass through Telegram, and that one not sent is stored too', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const block = start => source.split('\n').find(line => line.includes(start)) ?? ''
+  assert.match(block('<li><strong>Telegram.</strong>'), /notices/)
+  assert.match(block('<strong>Mail and Telegram.</strong>'), /notices[^.]*not sen[dt]/)
+  assert.match(block('<strong>Mail and Telegram.</strong>').replace(/<span data-when=.*?<\/span>/g, ''), /record of which notices/)
+})
+
+test('Privacy says that the number of a chat goes after the days the server keeps an answer, with no exception', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const section = source.slice(source.indexOf('id="if-you-do-not-have-an-account"')).split('</section>')[0]
+  assert.match(section, /number of your chat for \{\{time:botAnswer\}\}/)
+  assert.doesNotMatch(section, /until the account|without a time limit/)
+})
+
+test('Privacy says what the log of a hub names and when it goes', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  for (const fact of [/ log on that computer[^.]*computer[^.]*account[^.]*result/, /no limit in days/, /goes when you remove Legan/]) assert.match(source, fact)
+})
+
+test('Privacy says how to delete a message once notices open, and the rest once the conversation opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const shownWith = open => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, ...open }, { draft: true })[0].html
+  const notices = [/delete a message or a notice/, /until you delete it/, /hold a deleted message/, /stays when you delete the notice/, /issue it started or was added to stays[^.]*text of your message/, /jobs of the issue/, /address Legan answers to/, /record that the message arrived/]
+  const conversation = [/delete the whole conversation/, /what you ask Legan to remember/]
+  const said = open => [notices, conversation].map(facts => facts.map(fact => fact.test(shownWith(open))))
+  assert.deepEqual(said({ notices: false, conversation: false }), [[false, false, false, false, false, false, false, false], [false, false]])
+  assert.deepEqual(said({ notices: true, conversation: false }), [[true, true, true, true, true, true, true, true], [false, false]])
+  assert.deepEqual(said({ notices: true, conversation: true }), [[true, true, true, true, true, true, true, true], [true, true]])
+})
+
+test('Privacy names notices by mail only once they open, and its sentence on mail reads well both times', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const shownWith = mailNotices => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, mailNotices }, { draft: true })[0].html.replace(/<\/?span>/g, '')
+  const [held, open] = [false, true].map(shownWith)
+  assert.ok(held.includes('which is sign-in codes, replies with their files, and answers to senders we did not accept. It keeps'))
+  assert.ok(open.includes('which is sign-in codes, replies with their files, and answers to senders we did not accept, and also notices, if you choose to get them by mail. It keeps'))
+  for (const fact of [/mark of its unsubscribe link/, /copies of mailed replies and notices/]) {
+    assert.doesNotMatch(held, fact)
+    assert.match(open, fact)
   }
 })
 

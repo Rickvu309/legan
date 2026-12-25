@@ -11,6 +11,17 @@
   container: bot / inline-size;
 }
 
+.bot-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.bot-panel-wait {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .bot-talk {
   display: flex;
   flex: 1;

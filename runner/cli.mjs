@@ -296,10 +296,7 @@ export function agentLines(agents) {
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
-    if (agent.settings) {
-      const { unheld, tooWide } = personalGrants()
-      return `${name}: installed (version ${agent.version}). Legan ${unheld ? "doesn't start work" : "doesn't build"} with it, because its own settings give it access to ${tooWide}. Remove that from ~/.claude/settings.json, then run this again.`
-    }
+    if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`
     return `${name}: ready (version ${agent.version}).`
   })
   if (!agents.some(a => !a.problem)) lines.push('Legan needs Claude Code or Codex ready on this computer to do work here.')

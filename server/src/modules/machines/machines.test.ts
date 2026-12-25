@@ -460,7 +460,7 @@ test('a computer says how long ago it looked, and a runner that never says so ha
   for (const bad of [{}, { looked: { mark: 9 } }, { looked: { mark: 9, agoMs: -1 } }, { looked: { mark: 'now', agoMs: 0 } }]) assert.equal(await looked(bad), null)
 })
 
-test('a poll says that an agent’s own settings stop a build with one word, and nothing else is kept', async () => {
+test('a poll says that an agent’s own settings stop its chats and documents with one word, and nothing else is kept', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)
   const account = newId('acct')
@@ -766,6 +766,8 @@ test('a poll keeps the repositories, whether commands can run, and the proxy, an
   assert.deepEqual((await details({ repos: [{ ...REPO, install: 'npm ci' }] }))[0], [{ ...REPO, install: 'npm ci' }])
   assert.deepEqual((await details({ repos: [{ ...REPO, tests: ['checks/**'] }] }))[0], [{ ...REPO, tests: ['checks/**'] }])
   for (const tests of [[], 'checks/**', ['x'.repeat(201)]]) assert.deepEqual((await details({ repos: [{ ...REPO, tests }] }))[0], [REPO])
+  assert.deepEqual((await details({ repos: [{ ...REPO, env: ['DATABASE_HOST'] }] }))[0], [{ ...REPO, env: ['DATABASE_HOST'] }])
+  for (const env of [[], ['A=b'], 'A']) assert.deepEqual((await details({ repos: [{ ...REPO, env }] }))[0], [REPO], 'variable names Legan can’t read are left out, and the repository stays')
   for (const install of ['', 7, 'x'.repeat(501)]) assert.deepEqual((await details({ repos: [{ ...REPO, install }] }))[0], [REPO], 'an install command Legan can’t read is left out, and the repository stays')
   assert.deepEqual(await details({}), [null, null, null])
 })

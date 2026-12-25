@@ -29,7 +29,7 @@ const ROWS = [
   { name: 'product list docs copy', match: p => p === 'docs-site/src/products.mjs', selects: { lanes: ['static', 'docs'], stories: null } },
   {
     name: 'workspace address',
-    match: p => /^server\/src\/modules\/(identity\/(address\.json|(testing\/)?address\.ts|(handover|index|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json)$/.test(p),
+    match: p => /^server\/src\/(platform\/days\.json|modules\/(identity\/(address\.json|(testing\/)?address\.ts|(handover|index|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json))$/.test(p),
     selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
   },
   {

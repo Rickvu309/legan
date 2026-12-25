@@ -44,7 +44,19 @@ export async function lockPerson(tx: Tx, accountId: AccountId, now: Date): Promi
 
 export const quietOf = (person: Person) => ({ from: person.quiet_from, to: person.quiet_to })
 
-export const zoneFor = (person: Person, workspace: string | null): string => person.zone ?? workspace ?? FALLBACK_ZONE
+export const zoneFor = (person: Pick<Person, 'zone'>, workspace: string | null): string => person.zone ?? workspace ?? FALLBACK_ZONE
+
+export const ownZone = async (db: Queryable, accountId: AccountId): Promise<string | null> =>
+  (await db.query<{ zone: string | null }>('select zone from bot_notice_people where account_id = $1', [accountId])).rows[0]?.zone ?? null
+
+export type ZoneShown = { zone: string; isAsked: boolean }
+
+export const zoneIn = async (db: Queryable, accountId: AccountId, workspace: string | null): Promise<string> => zoneFor({ zone: await ownZone(db, accountId) }, workspace)
+
+export function askedZone(asked: string): string {
+  if (!/^[A-Za-z][\w+/-]{0,63}$/.test(asked) || !isZone(asked)) throw new HttpError(400, 'invalid_zone', 'That is not a time zone.')
+  return asked
+}
 
 export const isPaused = (person: Person, now: Date): boolean => person.paused_at !== null && (person.paused_until === null || person.paused_until > now)
 
@@ -119,7 +131,14 @@ export async function change(tx: Tx, accountId: AccountId, wanted: z.infer<typeo
   if (wanted.pause) await pause(tx, accountId, wanted.pause, now, zoneFor(next, workspace))
 }
 
-export function shown(person: Person, reached: Reached, workspace: string | null, now: Date) {
+export type Reads = { on: boolean; lastAt: string | null }
+
+export async function readsOf(db: Queryable, accountId: AccountId): Promise<Reads> {
+  const { rows } = await db.query<{ may_read: boolean; last_read_at: Date | null }>('select may_read, last_read_at from bot_people where account_id = $1', [accountId])
+  return { on: rows[0]?.may_read ?? true, lastAt: rows[0]?.last_read_at?.toISOString() ?? null }
+}
+
+export function shown(person: Person, reached: Reached, workspace: string | null, reads: Reads, now: Date) {
   return {
     kinds: { needs_you: person.needs_you, finished: person.finished, failed: person.failed, due: person.due },
     quiet: { from: clockText(person.quiet_from), to: clockText(person.quiet_to) },
@@ -129,6 +148,7 @@ export function shown(person: Person, reached: Reached, workspace: string | null
     connected: Object.fromEntries(Object.entries(reached).map(([id, { connected }]) => [id, connected])),
     carries: Object.fromEntries(Object.entries(reached).map(([id, { carriesNotices }]) => [id, carriesNotices])),
     zone: { own: person.zone, workspace, used: zoneFor(person, workspace) },
+    reads,
   }
 }
 
@@ -136,8 +156,19 @@ const PLURAL: Record<Kind, string> = { needs_you: '“Needs you” notices', fin
 
 export const lessText = (kind: Kind, now: Mode): string => (now === 'off' ? `${PLURAL[kind]} are off now. You can turn them on again in the Bot settings.` : `${PLURAL[kind]} now come only in the morning message.`)
 
+export const keyOf = (accountId: AccountId, fact: string): string => `notice:${accountId}:${fact}`
+
+export const takeOver = (tx: Tx, accountId: AccountId, { fact, entryIds }: { fact?: string; entryIds?: readonly string[] } = {}) =>
+  tx.query(
+    `insert into bot_notice_told (account_id, fact, entry_id, kind, less, at)
+     select account_id, substr(key, length($2) + 1), id, subkind, content->>'less', at from bot_entries
+     where account_id = $1 and kind = 'notice' and starts_with(key, $2) and ($3::text is null or key = $3) and ($4::text[] is null or id = any($4)) on conflict do nothing`,
+    [accountId, keyOf(accountId, ''), fact === undefined ? null : keyOf(accountId, fact), entryIds ?? null],
+  )
+
 export async function less(tx: Tx, accountId: AccountId, entryId: string, now: Date): Promise<{ kind: Kind; now: Mode; first: boolean; shown: boolean } | null> {
   const person = await lockPerson(tx, accountId, now)
+  await takeOver(tx, accountId, { entryIds: [entryId] })
   const { rows } = await tx.query<{ kind: Kind; less: Mode | null }>('select kind, less from bot_notice_told where entry_id = $2 and account_id = $1', [accountId, entryId])
   const [told] = rows
   if (!told) return null

@@ -1,0 +1,84 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { OPEN, isOpen, keepOpen, withoutHeld } from '../src/held.mjs'
+import { mdxToMarkdown } from '../src/mdx/markdown.mjs'
+import { ON_FOR_EVERYONE } from '../src/products.mjs'
+
+const words = (source, conversation) => mdxToMarkdown(source, { open: { conversation } }).trim()
+
+test('a sentence shows its present words until its switch is on, then the new ones', () => {
+  const source = 'Before. <When held="conversation">Old **words**.</When><When open="conversation">New [words](/product/work).</When> After.'
+  assert.equal(words(source, false), 'Before. Old **words**. After.')
+  assert.equal(words(source, true), 'Before. New [words](/product/work). After.')
+})
+
+test('a section, a card and a table row can wait too', () => {
+  const source = '<When open="conversation">\n\n## Later\n\nText.\n\n</When>\n\n<Cards>\n<When open="conversation"><Card title="Later" href="/x">Soon.</Card></When>\n<Card title="Now" href="/y">Here.</Card>\n</Cards>\n\n| A | B |\n| --- | --- |\n| One | <When held="conversation">old</When><When open="conversation">new</When> |'
+  assert.doesNotMatch(words(source, false), /Later|Soon|new/)
+  for (const said of ['## Later', '[Later](/x): Soon.', '[Now](/y): Here.', 'new']) assert.ok(words(source, true).includes(said), said)
+})
+
+test('a table row whose cells all wait is gone until its switch is on', () => {
+  const source = '| A | B |\n| --- | --- |\n| One | |\n| <When open="conversation">Two</When> | <When open="conversation">Later</When> |'
+  assert.equal(words(source, false).split('\n').length, 3)
+  assert.match(words(source, true), /\| Two \| Later \|/)
+})
+
+test('a page that waits leaves the content and its folder list, and comes back when its switch is on', () => {
+  const entries = [
+    { path: 'docs/channels/meta.json', meta: { pages: ['later', 'email'] } },
+    { path: 'docs/product/meta.json', meta: { pages: ['later'] } },
+    { path: 'docs/channels/later.mdx', frontmatter: { title: 'Later', waits: 'conversation' } },
+    { path: 'docs/channels/email.mdx', frontmatter: { title: 'Email' } },
+  ]
+  const held = withoutHeld(entries, { conversation: false })
+  assert.deepEqual(held.map(({ path }) => path), ['docs/channels/meta.json', 'docs/product/meta.json', 'docs/channels/email.mdx'])
+  assert.deepEqual(held.slice(0, 2).map(({ meta }) => meta.pages), [['email'], ['later']])
+  assert.deepEqual(withoutHeld(entries, { conversation: true }), entries)
+})
+
+test('a name that is no switch, and a When without one side, stop the build', () => {
+  assert.throws(() => isOpen('conversatoin'), /has no "conversatoin"/)
+  assert.throws(() => withoutHeld([{ path: 'docs/a.mdx', frontmatter: { waits: 'nothing' } }]), /has no "nothing"/)
+  for (const attributes of [[], [{ name: 'open', value: 'conversation' }, { name: 'held', value: 'conversation' }]]) {
+    assert.throws(() => keepOpen({ children: [{ name: 'When', attributes, children: [] }] }), /takes one of/)
+  }
+})
+
+test('the agent page and the Teams page say what the conversation reads only once it is open', () => {
+  const page = name => readFileSync(join(import.meta.dirname, '../content/docs', name + '.mdx'), 'utf8')
+  for (const name of ['product/agent', 'admin/people']) {
+    assert.doesNotMatch(words(page(name), false), /conversation with Legan/, name)
+    assert.match(words(page(name), true), /conversation with Legan, it can also search your items/, name)
+  }
+  assert.match(words(page('product/agent'), false), /It does not browse the rest of your workspace on its own\./)
+  assert.doesNotMatch(words(page('product/agent'), true), /does not browse/)
+})
+
+test('the Telegram page says where a message goes: a new issue now, an answer once the conversation is open', () => {
+  const page = readFileSync(join(import.meta.dirname, '../content/docs/channels/telegram.mdx'), 'utf8')
+  const [now, later] = [words(page, false), words(page, true)]
+  assert.match(now, /\| Any other message +\| A new issue +\|/)
+  assert.doesNotMatch(now, /your-conversation|Legan answers it/)
+  assert.match(later, /\| Any other message +\| Legan answers it, /)
+  assert.doesNotMatch(later, /\| Any other message +\| A new issue +\|/)
+})
+
+test('the Telegram page names notices and /pause only once notices are on', () => {
+  const page = readFileSync(join(import.meta.dirname, '../content/docs/channels/telegram.mdx'), 'utf8')
+  for (const conversation of [false, true]) {
+    const now = mdxToMarkdown(page, { open: { conversation, notices: false } })
+    assert.doesNotMatch(now, /pause|notice/i)
+    assert.match(now, /## Connect your bot\n\nOpen \*\*Bot\*\*, then \*\*Bot settings\*\*\./)
+    const later = mdxToMarkdown(page, { open: { conversation, notices: true } })
+    assert.match(later, /## Notices/)
+    assert.equal(later.match(/^\| `\/pause/gm).length, 3)
+    assert.equal(later.includes('/channels/your-conversation#choose-your-notices'), conversation)
+  }
+})
+
+test('the docs do not name the conversation in the product list while its page still waits', () => {
+  assert.ok(OPEN.conversation || !ON_FOR_EVERYONE.BOT_THREAD, 'BOT_THREAD is on for everyone: set conversation to true in docs-site/src/held.mjs too')
+})

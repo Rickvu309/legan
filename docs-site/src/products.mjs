@@ -76,7 +76,7 @@ export const PRODUCTS = [
     "minor": true,
     "name": "Bot",
     "line": "Send Legan work by email or Telegram, and get the result back there.",
-    "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards, and notices can come by mail. Ask what is waiting, start work in your own words, hear when it is done.",
+    "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.",
     "setting": "BOT_THREAD",
     "address": "https://bot.legan.app",
     "open": false,
@@ -111,7 +111,7 @@ export const STEPS = [
   },
   {
     "who": "Legan",
-    "text": "tells you when the work is done, or when it needs you."
+    "text": "answers your emails and Telegram messages when the work is done, or when it needs you."
   }
 ]
 

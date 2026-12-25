@@ -1,1 +1,1 @@
-{ "product": "bot", "pages": ["email", "telegram"] }
+{ "product": "bot", "pages": ["your-conversation", "email", "telegram"] }

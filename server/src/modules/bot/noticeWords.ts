@@ -1,16 +1,26 @@
 import type { Need } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Kind } from './controls.ts'
+import { localAt } from './day.ts'
+import { moreInLegan } from './needs.ts'
 import { safeTitle } from './words.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 const MOST_SHOWN = 8
 
-export type Told = { kind: Kind; need: Need }
+export type Told = { kind: Kind; need: Need; hidden: boolean }
 
 const nameOf = (need: Need): string => `${need.key ? `${need.key} ` : ''}${safeTitle(need.title)}`
 
-const isToday = (need: Need, now: Date): boolean => now.getTime() - Date.parse(need.since) < DAY_MS
+type Due = { day: string; said: 'today' | 'yesterday' | null }
+
+function dueOf(need: Need, now: Date, zone: string): Due {
+  const { day } = localAt(new Date(need.since), zone)
+  const days = Math.round((Date.parse(localAt(now, zone).day) - Date.parse(day)) / DAY_MS)
+  return { day, said: days <= 0 ? 'today' : days === 1 ? 'yesterday' : null }
+}
+
+const dateText = (day: string): string => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day))
 
 function because(run: RunView): string {
   if (run.state === 'lost') return ', because I lost contact with its computer'
@@ -27,29 +37,40 @@ export function noticeText(kind: Kind, need: Need, run: RunView): string {
   return `${name} needs you. ${need.step}.`
 }
 
-export const dueText = (need: Need, now: Date): string => `${nameOf(need)} ${isToday(need, now) ? 'is due today and still open' : 'was due yesterday and is still open'}.`
+const HIDDEN = 'Work on one of your issues'
+
+export const hiddenText = (kind: Kind): string => `${kind === 'due' ? 'One of your issues is due' : `${HIDDEN} ${kind === 'finished' ? 'is finished' : kind === 'failed' ? 'did not finish' : 'needs you'}`}. Open Legan to see it.`
+
+export function dueText(need: Need, now: Date, zone: string): string {
+  const { day, said } = dueOf(need, now, zone)
+  return `${nameOf(need)} ${said === 'today' ? 'is due today and' : `was due ${said ?? `on ${dateText(day)}`} and is`} still open.`
+}
 
 export const replyHint = (state: RunView['state']): string => (state === 'waiting_input' ? ' Reply here with your answer.' : state === 'failed' || state === 'lost' || state === 'stopped' ? ' Reply to try again.' : '')
 
 export const ZONE_TEXT = 'I don’t know your time zone, so quiet hours and the morning message go by UTC. You can choose yours in the Bot settings in Legan.'
 
-const groupsOf = (told: readonly Told[], now: Date): Array<[string, readonly Told[]]> => [
-  ['Due today', told.filter(one => one.kind === 'due' && isToday(one.need, now))],
-  ['Due yesterday', told.filter(one => one.kind === 'due' && !isToday(one.need, now))],
-  ['Needs you', told.filter(one => one.kind === 'needs_you')],
-  ['Failed', told.filter(one => one.kind === 'failed')],
-  ['Finished', told.filter(one => one.kind === 'finished')],
-]
+function groupsOf(told: readonly Told[], now: Date, zone: string): Array<[string, readonly Told[]]> {
+  const named = told.filter(one => !one.hidden)
+  const due = [...Map.groupBy(named.filter(one => one.kind === 'due'), one => dueOf(one.need, now, zone).day)].toSorted(([a], [b]) => b.localeCompare(a))
+  return [
+    ...due.map(([day, list]): [string, Told[]] => [`Due ${dueOf(list[0]!.need, now, zone).said ?? dateText(day)}`, list]),
+    ['Needs you', named.filter(one => one.kind === 'needs_you')],
+    ['Failed', named.filter(one => one.kind === 'failed')],
+    ['Finished', named.filter(one => one.kind === 'finished')],
+  ]
+}
 
-export function itemsIn(told: readonly Told[], now: Date): string[] | null {
-  const items = groupsOf(told, now).flatMap(([, list]) => list.slice(0, MOST_SHOWN).map(({ need }) => need.issue))
+export function itemsIn(told: readonly Told[], now: Date, zone: string): string[] | null {
+  const items = groupsOf(told, now, zone).flatMap(([, list]) => list.slice(0, MOST_SHOWN).map(({ need }) => need.issue))
   return items.every(item => typeof item === 'string') ? items : null
 }
 
-export function messageText(at: 'morning' | 'evening', told: readonly Told[], now: Date): string {
-  const parts = groupsOf(told, now).flatMap(([heading, list]) => {
+export function messageText(at: 'morning' | 'evening', told: readonly Told[], now: Date, zone: string): string {
+  const parts = groupsOf(told, now, zone).flatMap(([heading, list]) => {
     const lines = list.slice(0, MOST_SHOWN).map(({ need }) => `• ${nameOf(need)}`)
     return lines.length ? [[heading, ...lines, ...(list.length > MOST_SHOWN ? [`and ${list.length - MOST_SHOWN} more`] : [])].join('\n')] : []
   })
-  return [at === 'morning' ? 'Legan: your morning message.' : 'Legan: the rest of today’s notices.', ...parts].join('\n\n')
+  const hidden = told.filter(one => one.hidden).length
+  return [at === 'morning' ? 'Legan: your morning message.' : 'Legan: the rest of today’s notices.', ...parts, ...(hidden ? [moreInLegan(hidden)] : [])].join('\n\n')
 }
