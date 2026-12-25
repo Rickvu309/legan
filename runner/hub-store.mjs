@@ -104,7 +104,7 @@ export function hubStore(home) {
       }
     },
     live,
-    setLive: ({ pid, started, start, address, stuck, before }) => write('live.json', { pid, started, start, address, stuck, before: before?.map(one => ({ pid: one.pid, started: one.started, start: one.start })) }),
+    setLive: ({ pid, started, start, address, stuck, before }) => write('live.json', { pid, started, start, address, stuck, before: before?.map(one => ({ pid: one.pid, started: one.started, start: one.start, stuck: one.stuck })) }),
     clearLive: () => live()?.pid === process.pid && rmSync(path('live.json'), { force: true }),
     leftBehind() {
       const now = live()

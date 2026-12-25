@@ -195,6 +195,7 @@ If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try ag
   fi
   for name in background live; do
     for pid in $(legan_hub_pids "$name"); do
+      legan_is_hub "$pid" || continue
       kill "$pid" 2>/dev/null || true
       i=0
       while legan_is_hub "$pid" && [ "$i" -lt 70 ]; do sleep 0.5; i=$((i + 1)); done

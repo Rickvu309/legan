@@ -14,7 +14,7 @@ import { hubStore } from '../hub-store.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { WITH_ME } from './hub-provider.mjs'
-import { eventually } from './harness.mjs'
+import { eventually, sleep } from './harness.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
 const alive = pid => !!startOfLiving(pid)
@@ -187,6 +187,10 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(held.stderr.trim(), `The hub on this computer can't be ended (process ${hubs[0].pid}), so Legan was not removed. Restart this computer, then run the command again.`)
     assert.equal(held.stdout, '')
     assert.deepEqual(['hub/accounts.json', 'hub/live.json', 'runner.json', 'runner/current/cli.mjs'].filter(file => !existsSync(join(here.home.home, file))), [])
+    const signals = join(here.dir, 'signals')
+    const last = uninstall(here, { stop: `kill() { if [ "$1" = -0 ]; then builtin kill "$@"; else echo "$*" >> '${signals}'; builtin kill -9 ${hubs[0].pid} ${hubs[1].pid}; fi; }; legan_stop_hub` })
+    assert.equal(last.status, 0, last.stderr)
+    assert.equal(readFileSync(signals, 'utf8'), `${hubs[0].pid}\n`)
     const again = uninstall(here, { stop: 'legan_uninstall' })
     assert.equal(again.status, 0, again.stderr)
     assert.match(again.stdout, /The hub on this computer is gone too/)
@@ -381,6 +385,39 @@ for (const [name, ...moves] of [['ahead', HOURS], ['back', -HOURS], ['ahead and 
     assert.equal(alive(deaf.pid), false)
   })
 }
+
+test('on macOS a process is gone only when that is sure, and is signalled only when it is sure which one it is', POSIX, async t => {
+  const ends = async (onTerm, fails) => {
+    const child = await stubborn(t, `console.log("asked"); ${onTerm}`)
+    let asked = 0
+    child.stdout.on('data', said => { asked += String(said).split('asked').length - 1 })
+    const script = `import child from 'node:child_process'
+      import { syncBuiltinESMExports } from 'node:module'
+      Object.defineProperty(process, 'platform', { value: 'darwin' })
+      const fails = ${fails}
+      let look = 0
+      child.spawnSync = () => ({ stdout: fails(++look) ? '' : 'Fri Dec 25 00:00:00 2026' })
+      syncBuiltinESMExports()
+      const { endLeft } = await import(${JSON.stringify(new URL('../hub-service.mjs', import.meta.url).href)})
+      const stuck = await endLeft([{ pid: ${child.pid}, started: 1, start: 'Fri Dec 25 00:00:00 2026' }], 1500, 500)
+      let there = true
+      try { process.kill(${child.pid}, 0) } catch { there = false }
+      console.log(JSON.stringify({ stuck: stuck?.pid ?? null, there }))`
+    const run = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const [said] = await once(run.stdout, 'data')
+    await sleep(100)
+    return { ...JSON.parse(said), asked, me: child.pid }
+  }
+  const slowly = 'setTimeout(() => process.exit(), 700)'
+  for (const fails of ['look => look === 4', 'look => look < 4', 'look => look % 2']) {
+    const { stuck, there, asked } = await ends(slowly, fails)
+    assert.deepEqual([stuck, there, asked], [null, false, 1], fails)
+  }
+  const unread = await ends('', 'look => look > 1')
+  assert.deepEqual([unread.stuck, unread.there, unread.asked], [unread.me, true, 1])
+  const never = await ends('', 'look => true')
+  assert.deepEqual([never.stuck, never.there, never.asked], [never.me, true, 0])
+})
 
 test('the wait is over as soon as the process has ended', { skip: process.platform !== 'linux' && 'only read from /proc' }, async t => {
   const parent = spawn('/bin/sh', ['-c', 'sleep 60 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] })

@@ -49,25 +49,37 @@ export const recordOf = async pid => ({ pid, started: await bornAt(pid), start: 
 
 export async function foundAgain({ pid, started, start, ...rest } = {}) {
   if (!Number.isInteger(pid) || pid <= 1 || !alive(pid)) return null
+  if (!start && !Number.isFinite(started)) return null
   const now = startOfLiving(pid)
-  if (!now) return null
+  if (now === null) return null
+  if (now === undefined) return { ...rest, pid, started, start, sure: false }
   const same = start ? start === now : Math.abs(await bornAt(pid) - started) <= CLOCK_SLIP
-  return same ? { ...rest, pid, started, start: now } : null
+  return same ? { ...rest, pid, started, start: now, sure: true } : null
 }
 
 export const isStill = async one => !!await foundAgain(one)
 
+async function leftOf(one, signal, ms) {
+  let sent = false
+  for (const end = performance.now() + ms; ; await sleep(50)) {
+    const now = await foundAgain(one)
+    if (!now) return null
+    one = now
+    if (one.sure && !sent) {
+      signalTo(one.pid, signal)
+      sent = true
+    }
+    if (performance.now() >= end) return one
+  }
+}
+
 export async function endLeft(left, waitMs = STOP_MS, killMs = KILL_MS) {
   let stuck = null
   for (const one of left) {
-    const old = one.pid === process.pid ? null : await foundAgain(one)
-    if (!old) continue
-    const ends = async (signal, ms) => {
-      signalTo(old.pid, signal)
-      for (const end = performance.now() + ms; performance.now() < end; await sleep(50)) if (!await isStill(old)) return true
-      return false
-    }
-    if (!await ends('SIGTERM', waitMs) && !await ends('SIGKILL', killMs)) stuck ??= old
+    if (one.pid === process.pid) continue
+    const old = await leftOf(one, 'SIGTERM', waitMs)
+    const held = old && await leftOf(old, 'SIGKILL', killMs)
+    stuck ??= held
   }
   return stuck
 }

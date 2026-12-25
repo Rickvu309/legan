@@ -51,7 +51,9 @@ export function startOf(pid) {
 }
 
 export function startOfLiving(pid) {
-  return LINUX && linuxProcess(pid)?.dead ? null : startOf(pid)
+  if (!LINUX) return startOf(pid) ?? undefined
+  const one = linuxProcess(pid)
+  return one && !one.dead ? one.start : null
 }
 
 export function bootOf() {

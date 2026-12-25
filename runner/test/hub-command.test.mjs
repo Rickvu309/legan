@@ -547,7 +547,7 @@ test('a hub that can’t be ended keeps the next one from starting, and status s
   const lines = []
   const start = () => hubService({ home: here.home, store: here.store, network: here.network, log: line => lines.push(line), endMs: 100, killMs: 100 })
   assert.deepEqual([await start(), await start()], [1, 1])
-  assert.deepEqual(here.store.live(), { ...theirs, address: null, stuck: true })
+  assert.deepEqual(here.store.live(), { ...theirs, address: null, stuck: true, before: [] })
   assert.deepEqual([...new Set(lines)], ['An earlier hub can’t be ended (process 2), so this one doesn’t start.'])
   for (let round = 0; round < 2; round++) {
     const service = hubServiceOf(here.home, here.store, { userHome: join(here.dir, 'person'), env: { ...process.env, ...here.env }, endMs: 50, killMs: 50 })
@@ -560,6 +560,35 @@ test('a hub that can’t be ended keeps the next one from starting, and status s
   here.store.saveSettings({ ...here.store.settings(), on: true })
   const { code, said } = await here.run(['status'])
   assert.deepEqual([code, /can’t start, because an earlier one can’t be ended \(process 2\)\. Restart this computer/.test(said)], [1, true], said)
+
+  const again = hubService({ home: here.home, store: here.store, network: here.network, log: line => lines.push(line), endMs: 1500, killMs: 100 })
+  await eventually(() => here.store.live().pid === process.pid, 'the next try')
+  assert.equal((await here.run(['status'])).said, said)
+  assert.equal(await again, 1)
+})
+
+test('a hub says what it waits for, and opens only while it is wanted and is the last one', POSIX, async t => {
+  for (const change of [here => here.store.saveSettings({ ...here.store.settings(), on: false }), (here, other) => here.store.setLive({ ...other, address: null })]) {
+    const here = await desk(t)
+    here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+    const begin = async () => {
+      const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      t.after(() => child.kill('SIGKILL'))
+      await once(child.stdout, 'data')
+      return { child, record: await recordOf(child.pid) }
+    }
+    const [slow, other] = [await begin(), await begin()]
+    here.store.setLive({ ...slow.record, address: null })
+    const lines = []
+    const hub = hubService({ home: here.home, store: here.store, network: here.network, log: line => lines.push(line), lookMs: 10 })
+    await eventually(() => here.store.live().pid === process.pid, 'the hub to write itself down')
+    const { code, said } = await here.run(['status'])
+    assert.deepEqual([code, said], [1, `The hub is turned on, and starts by itself when the one before it has ended (process ${slow.child.pid}). That one may still finish its open answers.\n`])
+    change(here, other.record)
+    slow.child.kill('SIGKILL')
+    assert.equal(await hub, 0)
+    assert.ok(!lines.some(line => /hub: on, at/.test(line)), lines.join('\n'))
+  }
 })
 
 test('off lets an open answer finish, and takes no new request', POSIX, async t => {

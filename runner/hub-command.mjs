@@ -181,7 +181,7 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
     store.setLive({ ...me, before: left.filter(({ pid }) => alive(pid)) })
     const stuck = await endLeft(left, endMs, killMs)
     if (stuck) {
-      if (!await another()) store.setLive({ ...stuck, address: null, stuck: true })
+      if (!await another()) store.setLive({ ...stuck, address: null, stuck: true, before: left.filter(({ pid }) => pid !== stuck.pid && alive(pid)) })
       log(`An earlier hub can’t be ended (process ${stuck.pid}), so this one doesn’t start.`)
       return 1
     }
@@ -229,7 +229,10 @@ export async function hubCommand(home, argv, print, options = {}) {
 
   async function waits() {
     const live = await living(store)
-    if (live?.stuck) return `The hub is turned on, but it can’t start, because an earlier one can’t be ended (process ${live.pid}). Restart this computer, then run: ${command('on')}`
+    const earlier = (await Promise.all([live?.stuck && live, ...(live?.before ?? [])].map(one => one && foundAgain(one)))).filter(Boolean)
+    const stuck = earlier.find(one => one.stuck)
+    if (stuck) return `The hub is turned on, but it can’t start, because an earlier one can’t be ended (process ${stuck.pid}). Restart this computer, then run: ${command('on')}`
+    if (earlier.length) return `The hub is turned on, and starts by itself when the one before it has ended (process ${earlier[0].pid}). That one may still finish its open answers.`
     const own = await network.address()
     if (!own) return 'The hub is turned on, and waits for Tailscale, which isn’t running or signed in on this computer. Start Tailscale, and the hub goes on by itself.'
     const { port } = store.settings()
