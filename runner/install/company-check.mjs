@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { claudeArgs, codexArgs } from '../agents.mjs'
 import { installOf } from '../reach.mjs'
 import { managedFor, openSource, withoutNames } from '../source.mjs'
-import { KEY, codexThatOutranksASource, modelServer } from '../test/fake-source.mjs'
+import { KEY, codexThatOutranksASource, modelServer } from '../test/model-server.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') {
   console.error('This check writes company settings for the whole computer, so it runs only on a machine that GitHub made for one job.')
