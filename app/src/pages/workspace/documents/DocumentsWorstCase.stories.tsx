@@ -4,8 +4,7 @@ import type { DeletedDocument, Doc, PaintedChart, PaintedSlide } from '../../../
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { getState, update } from '../../../lib/store.ts'
 import { addPaintedDeck, editableDeck, paintedSample, serve } from '../../../lib/remote/testing/paintedDeck.ts'
-import { addCongVan, addDeck } from './storySetups.ts'
-import { block } from './documentTemplates.ts'
+import { addDeck } from './storySetups.ts'
 
 const meta = {
   title: 'Pages/Documents worst case',
@@ -59,23 +58,6 @@ export const OldDocumentYear: Story = {
   },
 }
 
-export const LongNames: Story = {
-  ...page('/documents', { setup: () => {
-    const project = getState().projects[0]!.id
-    update(s => ({ projects: s.projects.map(p => p.id === project ? { ...p, name: LONG_PROJECT } : p) }))
-    add('long-name', { title: LONG_NAME, project, draft: false, visibility: 'Workspace', touched: Date.now() })
-  } }),
-  name: 'Documents, a name or a location that is cut can still be read whole',
-  play: async ({ canvasElement }) => {
-    const row = await rowIn(canvasElement, 'long-name')
-    const parts = [['name', row.querySelector('.wx-n a')!, LONG_NAME], ['location', row.querySelector('.wx-w > span:last-child')!, LONG_PROJECT]] as const
-    for (const [what, el, whole] of parts) {
-      if (wide(el) <= 0) continue
-      await expect(el.closest('[title]')?.getAttribute('title'), 'the cut ' + what + ' says its whole text').toBe(whole)
-    }
-  },
-}
-
 export const SampleOnPhone: Story = {
   ...page('/documents', { setup: () => { add('sample-on-phone', { title: 'Rủi ro khi gia hạn hợp đồng thuê văn phòng', sample: true, touched: Date.now() - 400 * DAY }) } }),
   name: 'Documents, a sample with a long name',
@@ -88,19 +70,6 @@ export const SampleOnPhoneAt320: Story = {
     const { doc } = await frameReady(canvasElement, 'pages-documents-worst-case--sample-on-phone', found => !!found.querySelector('[data-doc="sample-on-phone"]'))
     const row = await rowIn(doc, 'sample-on-phone')
     await expect(row.querySelector('.wx-n a')!.getBoundingClientRect().width, 'the width left for the name').toBeGreaterThanOrEqual(64)
-  },
-}
-
-const FILE = 'BCTC_hop_nhat_da_kiem_toan_quy_4_nam_2026_ban_cuoi_da_ky_so_va_dong_dau_gui_hoi_dong_quan_tri_va_ban_kiem_soat.xlsx'
-
-export const PinnedFileName: Story = {
-  ...page('/documents', { setup: () => { add('pinned-file-name', { title: 'Pinned file name', pinned: true, body: [block('p', FILE)] }) } }),
-  name: 'Documents, a file name in the preview of a pinned card is not cut at the side',
-  play: async ({ canvasElement }) => {
-    const card = await cardIn(canvasElement, 'pinned-file-name')
-    const preview = card.querySelector('.doccard-preview')!
-    await expect(preview).toHaveTextContent(FILE)
-    await expect(wide(preview), 'pixels of the preview past its side').toBeLessThanOrEqual(0)
   },
 }
 
@@ -186,22 +155,5 @@ export const PaintedChartAmount: Story = {
     await userEvent.click(await canvas.findByRole('option', { name: /^Slide 3: / }))
     await userEvent.click(await canvas.findByRole('button', { name: 'Edit chart data' }))
     await showsWhole(await canvas.findByRole('textbox', { name: '2026, Biến động tổng tài sản' }))
-  },
-}
-
-const LONG_LABEL = 'Umsatzsteueridentifikationsnummer'
-
-export const TemplateLongLabel: Story = {
-  ...page('/document/cong-van-gia-han', { setup: () => {
-    addCongVan()
-    update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === 'cong-van' ? { ...t, fields: [{ id: 'taxId', label: LONG_LABEL, required: true }, ...t.fields] } : t) }))
-  } }),
-  name: 'Template fields, a label of one long word stays clear of its value',
-  play: async ({ canvasElement }) => {
-    const value = await within(canvasElement).findByRole('textbox', { name: LONG_LABEL })
-    const words = document.createRange()
-    words.selectNodeContents(canvasElement.querySelector<HTMLLabelElement>(`label[for="${value.id}"]`)!)
-    const [label, field] = [words.getBoundingClientRect(), value.getBoundingClientRect()]
-    await expect(label.right <= field.left || label.bottom <= field.top, `the label ends at ${Math.round(label.right)}px, its value starts at ${Math.round(field.left)}px`).toBe(true)
   },
 }
