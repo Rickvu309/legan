@@ -3,7 +3,9 @@ import { Input } from '../../components/forms/Input/Input.tsx'
 import { Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
+import { isCut } from '../../hooks/useCut.ts'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
+import { Tooltip } from '../Tooltip/Tooltip.tsx'
 import './Menu.css'
 
 export type MenuShortcut = string | string[]
@@ -149,6 +151,10 @@ export function Menu({
   const active = index != null && enabled.includes(index) ? index : highlightFirst ? current ?? enabled.find(i => !list[i]!.back) ?? enabled[0] : undefined
   const activeId = active != null ? id + '-' + active : undefined
   const name = String(label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions')
+  const cutLabel = (i: number) => () => {
+    const text = document.getElementById(id + '-' + i)?.querySelector<HTMLElement>('.menu-item-label')
+    return text && isCut(text) ? text.textContent : ''
+  }
   const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
   useLayoutEffect(() => { if (!inline && drill == null) focus() }, [search, inline, drill])
   const [opened, setOpened] = useState<number | null>(null)
@@ -255,33 +261,35 @@ export function Menu({
         aria-activedescendant={search ? undefined : activeId} className="menu-list">
         {list.map((it, i) => it.separator ? <div key={'s' + i} className="menu-sep" role="separator" /> :
           it.header ? <div key={'h' + i} className="menu-label" role="presentation">{it.header}</div> :
-          <div key={it.id ?? i} id={id + '-' + i}
-            className={'menu-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '') + (it.back ? ' menu-back' : '')}
-            role={it.checked == null ? 'menuitem' : it.radio ? 'menuitemradio' : 'menuitemcheckbox'} aria-label={it.ariaLabel}
-            aria-checked={it.checked} aria-disabled={it.disabled || undefined}
-            aria-haspopup={it.submenu ? 'menu' : undefined} aria-expanded={it.submenu ? sub?.i === i : undefined}
-            onMouseEnter={() => {
-              clearTimeout(intent.current)
-              const enter = () => {
-                if (it.disabled) { setSub(null); return }
-                move(i, true)
-                if (it.submenu && !inline) openSub(i, true)
-              }
-              if (sub?.i === i) return
-              if (sub && !inline) intent.current = setTimeout(enter, 150)
-              else enter()
-            }}
-            onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
-            {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
-            {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
-            <span className="menu-item-label">{it.label}</span>
-            <span className="trail">
-              {it.trail}
-              {it.switch ? <ToggleMark on={it.checked} /> : it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
-              {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
-              {it.submenu && <Icon name="caretRight" />}
-            </span>
-          </div>)}
+          <Tooltip key={it.id ?? i} label={typeof it.label === 'string' && cutLabel(i)} active={index === i && active === i} side={it.submenu ? 'top' : 'right'}>
+            <div id={id + '-' + i}
+              className={'menu-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '') + (it.back ? ' menu-back' : '')}
+              role={it.checked == null ? 'menuitem' : it.radio ? 'menuitemradio' : 'menuitemcheckbox'} aria-label={it.ariaLabel}
+              aria-checked={it.checked} aria-disabled={it.disabled || undefined}
+              aria-haspopup={it.submenu ? 'menu' : undefined} aria-expanded={it.submenu ? sub?.i === i : undefined}
+              onMouseEnter={() => {
+                clearTimeout(intent.current)
+                const enter = () => {
+                  if (it.disabled) { setSub(null); return }
+                  move(i, true)
+                  if (it.submenu && !inline) openSub(i, true)
+                }
+                if (sub?.i === i) return
+                if (sub && !inline) intent.current = setTimeout(enter, 150)
+                else enter()
+              }}
+              onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
+              {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
+              {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
+              <span className={typeof it.label === 'string' ? 'menu-item-label is-text' : 'menu-item-label'}>{it.label}</span>
+              <span className="trail">
+                {it.trail}
+                {it.switch ? <ToggleMark on={it.checked} /> : it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
+                {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
+                {it.submenu && <Icon name="caretRight" />}
+              </span>
+            </div>
+          </Tooltip>)}
       </div>
       {search && list.length === 0 && <div className="menu-label" role="status">No results</div>}
       {footer && <div className="menu-around">{footer}</div>}

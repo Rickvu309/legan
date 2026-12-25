@@ -1,4 +1,5 @@
 .tooltip { position: fixed; z-index: var(--z-tooltip); pointer-events: none; background: var(--raised); color: var(--body); font-size: var(--text-2xs); font-weight: var(--weight-normal); line-height: 1.5; padding: 5px var(--space-2); border: 1px solid var(--separator); border-radius: var(--r-item); box-shadow: var(--shadow-control); max-width: calc(100vw - 16px); overflow-wrap: anywhere; display: flex; gap: var(--space-2); align-items: center; transform-origin: top center; animation: tip var(--duration-fast) var(--ease-out); }
+.tooltip.beside { max-width: min(360px, calc(100vw - 16px)); }
 .tooltip.up { transform-origin: bottom center; }
 .tooltip.tip-right { transform-origin: left center; }
 .tooltip.tip-left { transform-origin: right center; }
