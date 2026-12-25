@@ -1,4 +1,5 @@
 import { ONE_WRITER, OWN, PREFIX, keysOf } from './device.ts'
+import { OWNERS, REST } from './owners.ts'
 import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
 import { SLICES, VALID, isData, keyOf, olderOf, printOf, read, readDraft, readDrafts } from './stored.ts'
@@ -23,7 +24,7 @@ export type DraftPage = {
 }
 
 export const TAKEN_PREFIX = 'legan.taken.'
-export const OF_FACTORY = /^(?:factory(?:-chat)?|attempt):/
+export const ownerOf = (key: string, owners: typeof OWNERS = OWNERS) => owners.find(([, words]) => words.some(word => key === word || key.startsWith(`${word}:`)))?.[0] ?? REST
 
 const ALONE_WITHIN_MS = 1000
 const soon = () => new Promise<void>(resolve => { setTimeout(resolve) })

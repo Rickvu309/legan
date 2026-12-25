@@ -317,7 +317,7 @@ async function withList(change, run) {
 const OFFICE = 'https://office.legan.app'
 const CRM = 'https://crm.legan.app'
 const officeOpens = products => Object.assign(products.find(product => product.key === 'task'), { name: 'Office', address: OFFICE, nextAddress: null, oldAddresses: [TASK] })
-const crmOpens = products => products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: CRM, open: true, pages: ['customers'], home: '/customers', oldAddresses: [], stage: 'Beta' })
+const crmOpens = products => products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: CRM, open: true, pages: ['customers'], home: '/customers', drafts: [], oldAddresses: [], stage: 'Beta' })
 
 test('every pair of addresses and every kind of page of the list: one step to the page’s own address, two at most through a sign-in, and no circle, with Office and a new product in the list', async () => {
   for (const change of [() => {}, officeOpens, crmOpens, products => (officeOpens(products), crmOpens(products))]) {
