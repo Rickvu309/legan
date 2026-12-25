@@ -80,6 +80,14 @@ Your chat with the bot is [your conversation with Legan](/channels/your-conversa
 
 </When>
 
+<When open="telegramButtons"><When open="conversation">
+
+A question from Legan can have buttons for its answers. You can always type your answer instead.
+
+When Legan starts work from your message by itself, its answer has the button **Not this**. Press it to stop that work. If other messages of yours are in the same work, it goes on, and Legan says so. If your message was already added to an issue, it can stay there. Legan tells you, and you can delete it.
+
+</When></When>
+
 If you send `/new` on its own, the bot asks for the request, and your next message starts a new issue.
 
 If Legan is still working when you add to a task, your message is saved on the issue, and the bot tells you so. When the current work finishes, Legan starts on every message that waited, in one go.
@@ -111,6 +119,16 @@ The bot also writes first, for work you started in the chat, in the app or in th
 For an imported issue that is private, Legan doesn't say which one it is. Open Legan to see it. If a reply here or by email already told you, no notice comes.
 
 From 9 PM to 7 AM no notice comes, and you get at most 6 single notices a day. What waited comes in one morning message at 8 AM, or when your quiet hours end if that is later. After the daily limit, the rest comes at 6 PM, or in the next morning message if it is later than that. Until you choose a time zone, these times are UTC.
+
+<When open="telegramButtons">
+
+A notice about one piece of work has buttons:
+
+- **Open** opens the work in Legan.
+- **Try again** starts failed work once more, for 7 days after the notice. After that, open the work in Legan. Work in the Factory doesn't have it. If the issue has become private, share it with Legan first.
+- **Less of this** moves this kind of notice to the morning message. If it comes there already, this turns it off. You can change it back in **Bot settings**.
+
+</When>
 
 <When open="dailyNote">
 

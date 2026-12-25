@@ -56,6 +56,17 @@ const orders = () => ['Pick the invoices that are due in three days', 'Send one 
   record: { title, body: [para('a', 'Add the query and its test. Send nothing yet.')], criteria: [{ id: 'c1', text: 'An invoice due in three days is picked once.' }], blueprint: 'bpr-1', outOfScope: 'The email template.', blockedBy: i ? [`sug-order-${i - 1}`] : [] },
 }))
 
+const caseOf = (id: string, second: number, title: string, texts: number[], proof: 'command' | 'picture' | 'person'): FactorySuggestion => {
+  const { id: of, criteria } = requirement()
+  const checks = texts.map(n => ({ requirement: of, criterion: criteria[n]!.id, text: criteria[n]!.text }))
+  return suggestion(id, { kind: 'testCase', at: at(second), why: 'Nothing checks this yet.', record: {
+    title, body: [], criteria: [], checks, proof, preconditions: 'One invoice that is due in three days.',
+    steps: [{ id: 's1', action: 'Mark the invoice as paid.', expected: 'It shows as paid in the portal.' }, { id: 's2', action: 'Run the reminder job.', expected: 'No email goes out for this invoice.' }],
+  } })
+}
+const cases = () => [caseOf('sug-case-1', 11, 'One reminder goes out three days before', [0], 'command'), caseOf('sug-case-2', 12, 'The reminder reads well on a phone', [2], 'picture'), caseOf('sug-case-3', 13, 'A paid invoice stays quiet when the job runs twice', [1, 3], 'command')]
+const CASES: Setup = { path: '/blueprint/BP-1', ask: 'Suggest a test case for each acceptance criterion of this blueprint’s requirements.', activities: [...READ, step(9, 'suggest_record', 'Suggested “One reminder goes out three days before”'), ended({ body: 'I suggested three test cases for REQ-1. One of them checks two criteria together. Every criterion of REQ-1 has one.' })], suggestions: cases }
+
 type Setup = { state?: RunState; activities?: SessionActivity[]; ask?: string; suggestions?: () => FactorySuggestion[]; run?: Partial<AgentSession['runs'][number]>; path?: string; also?: () => void; beforeEach?: () => () => void }
 
 const chat = ({ state = 'done', activities = [], ask = 'Draft this requirement. Use what finance told us in December.', suggestions = () => [], run = {}, path = PATH, also }: Setup) => () => {
@@ -210,6 +221,63 @@ export const NewRecord: Story = story('A new work order can be read before it is
   const count = getState().workOrders!.length
   await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
   await waitFor(() => expect(getState().workOrders).toHaveLength(count + 1))
+})
+
+export const TestCases: Story = story('A suggested test case says what it checks, how it is proved and each step', CASES, async () => {
+  const waiting = await box()
+  await expect(waiting.getByText('3 suggestions')).toBeVisible()
+  await userEvent.click(waiting.getByRole('button', { name: 'A paid invoice stays quiet when the job runs twice New test case' }))
+  const dialog = within(await screen.findByRole('dialog', { name: /New test case/ }))
+  for (const at of [1, 3]) await waitFor(() => expect(dialog.getByText(requirement().criteria[at]!.text)).toBeVisible())
+  await waitFor(() => expect(dialog.getByText('A command')).toBeVisible())
+  await waitFor(() => expect(dialog.getByText('No email goes out for this invoice.')).toBeVisible())
+  const left = (text: string) => Math.round(dialog.getByText(text).getBoundingClientRect().left)
+  await waitFor(() => expect(left('Run the reminder job.')).toBe(left('What to do')))
+  await expect(left('No email goes out for this invoice.')).toBe(left('What should happen'))
+  await expect(dialog.getByRole('button', { name: 'Create test case' })).toBeEnabled()
+})
+
+const tabTo = async (name: RegExp, toast = '') => {
+  for (let left = 150; left; left--) {
+    await userEvent.tab()
+    const now = document.activeElement
+    if (now && (!toast || now.closest('.toast')?.textContent?.includes(toast)) && name.test(now.getAttribute('aria-label') ?? now.textContent ?? '')) return now
+  }
+  throw new Error(`Tab never reached ${name}`)
+}
+
+export const TestCasesByKeyboard: Story = story('Test cases are accepted, rejected and brought back by keyboard', CASES, async () => {
+  const waiting = await box()
+  const count = getState().testCases!.length
+  waiting.getByRole('button', { name: /^One reminder goes out/ }).focus()
+  await tabTo(/^Accept new test case One reminder/)
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(getState().testCases).toHaveLength(count + 1))
+  await expect(getState().testCases!.at(-1)).toMatchObject({ requirement: requirement().id, criterion: requirement().criteria[0]!.id, proof: 'command' })
+  await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/^The reminder reads well/))
+  await tabTo(/^Reject new test case The reminder reads well/)
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/^A paid invoice stays quiet/))
+  await expect(waiting.getByText('1 suggestion')).toBeVisible()
+  await expect(getState().testCases).toHaveLength(count + 1)
+  await tabTo(/^Undo$/, '1 test case created')
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(getState().testCases).toHaveLength(count))
+  await expect(waiting.getByText('2 suggestions')).toBeVisible()
+})
+
+export const OutdatedTestCase: Story = story('A test case for a criterion that changed since can only be rejected', {
+  ...CASES, also: () => patch('requirements', requirement().id, { criteria: requirement().criteria.map((one, i) => i === 3 ? { ...one, text: 'The job never sends twice in one week.' } : one) }),
+}, async () => {
+  const waiting = await box()
+  await expect(waiting.getByText('Outdated')).toBeVisible()
+  await expect(waiting.queryByRole('button', { name: /^Accept new test case A paid invoice/ })).toBeNull()
+  await userEvent.click(waiting.getByRole('button', { name: /^A paid invoice stays quiet/ }))
+  const dialog = within(await screen.findByRole('dialog', { name: /New test case/ }))
+  await waitFor(() => expect(dialog.getByText('A criterion of REQ-1 changed after this test case was written. Ask Legan to write it again.')).toBeVisible())
+  await expect(dialog.queryByRole('button', { name: 'Create test case' })).toBeNull()
+  await userEvent.click(dialog.getByRole('button', { name: 'Reject' }))
+  await expect(await waiting.findByText('2 suggestions')).toBeVisible()
 })
 
 export const ChangedWhileReading: Story = story('A new record that changed while you read it is not created', { activities: [...WORKED, ended({ body: 'I cut the blueprint into three work orders.' })], suggestions: orders }, async () => {

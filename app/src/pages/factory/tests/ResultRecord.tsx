@@ -17,6 +17,7 @@ import { Awaiting, RESULT, ResultTag } from './marks.tsx'
 import { STATUSES, changedSince, isUnfixed, whenOf } from './model.ts'
 import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
+import { alsoOf } from '../caseLinks.ts'
 import { draftKey, record, useResultDraft, type ResultDraft } from './recording.ts'
 import { StepsList } from './CaseSteps.tsx'
 import { fixResult, useOrders, useTester } from './store.ts'
@@ -34,6 +35,8 @@ export function ResultRecord({ run, testCase, result, again, waiting }: ResultRe
   useFreshPulls(result?.status === 'failed' && result.workOrder ? [result.workOrder] : NONE)
   const requirement = useStore(s => s.requirements?.find(one => one.id === testCase.requirement))
   const criterion = criterionText(requirement?.criteria ?? [], testCase.criterion)
+  const second = alsoOf(testCase)
+  const other = useStore(s => s.requirements?.find(one => one.id === second?.requirement && one.criteria.some(each => each.id === second.criterion)))
   const [draft, setDraft] = useResultDraft(run.id, testCase.id)
   const form = running && !draft?.away ? draft : null
   const kept = running && draft?.away && draft.note.trim() ? draft : null
@@ -55,6 +58,7 @@ export function ResultRecord({ run, testCase, result, again, waiting }: ResultRe
       <div className="tst-main tst-single">
         <h1 className="tst-title">{testCase.title}</h1>
         {requirement && <Proves requirement={requirement} criterion={criterion} />}
+        {other && <Proves requirement={other} criterion={criterionText(other.criteria, second!.criterion)} />}
         {again && <Callout size="sm" icon="tstAgain" title="Ready to test again"><p>The fix is merged. This result stays failed until someone tests it.</p></Callout>}
         {waiting && <Awaiting pull={waiting} />}
         {running && <ResultButtons now={form?.status ?? result?.status ?? 'untested'} clear={!!result} onPress={press} />}

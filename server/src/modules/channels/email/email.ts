@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import PostalMime, { addressParser } from 'postal-mime'
-import { htmlToText } from './html.ts'
+import { longHtmlToText } from './html.ts'
 
 export const MAX_EMAIL_BYTES: number = 20 * 1024 * 1024
 export const MAX_SIGNED_BYTES: number = MAX_EMAIL_BYTES + 1024
@@ -10,6 +10,7 @@ const MAX_TEXT_CHARS = 200_000
 const MAX_SUBJECT_CHARS = 1000
 const MAX_ATTACHMENTS = 50
 const MAX_IDS = 50
+export const MAX_LINES = 500_000
 
 export type Envelope = { from: string; to: string; rawSize: number }
 
@@ -167,11 +168,20 @@ export function normalizeAddress(value: string): string | null {
   return address.length <= 254 && ADDRESS.test(address) ? address : null
 }
 
+export function hasTooManyLines(raw: Uint8Array): boolean {
+  let at = -1
+  for (let lines = 0; lines <= MAX_LINES; lines++) {
+    at = raw.indexOf(10, at + 1)
+    if (at < 0) return false
+  }
+  return true
+}
+
 export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]): Promise<ParsedEmail> {
   const email = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer', maxPartCount: 500, maxNestingDepth: 50 })
   const mailbox = email.from && !email.from.group ? email.from : null
   const address = mailbox ? normalizeAddress(mailbox.address) : null
-  const text = email.text?.trim() ? email.text : htmlToText(email.html ?? '')
+  const text = email.text?.trim() ? email.text : await longHtmlToText(email.html ?? '', MAX_TEXT_CHARS)
   const messageId = messageIds(email.messageId)[0] ?? null
   return {
     messageId,

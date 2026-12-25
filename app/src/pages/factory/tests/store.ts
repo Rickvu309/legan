@@ -6,6 +6,7 @@ import { ApiError, remote } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, insert, remove, uid, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
+import { alsoOf } from '../caseLinks.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { casesIn, latestIds, readyAgain, resultIn, resultsOf, type Orders, type Results } from './model.ts'
@@ -40,9 +41,11 @@ export type Outcome = { status: TestStatus; step?: string | null; note?: string;
 
 export function recordResult(run: TestRun, testCase: TestCase, { status, step = null, note = '', files = [] }: Outcome): TestResult {
   const now = nowISO()
+  const second = alsoOf(testCase)
+  const also = second && getState().requirements?.find(one => one.id === second.requirement)?.criteria.find(one => one.id === second.criterion)?.text
   const result: TestResult = {
     id: uid('tsr'), project: run.project, run: run.id, case: testCase.id, status, step, note: note.trim(), files,
-    tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps }, after: latestIds((getState().testResults ?? []).filter(one => one.case === testCase.id)), recordedAt: now, ...(!remote() && { at: now, by: getState().session.me }),
+    tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps, ...(also && { also }) }, after: latestIds((getState().testResults ?? []).filter(one => one.case === testCase.id)), recordedAt: now, ...(!remote() && { at: now, by: getState().session.me }),
   }
   insert('testResults', result)
   return result

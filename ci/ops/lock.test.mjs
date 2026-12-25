@@ -39,7 +39,7 @@ async function setup(t) {
     }
     return one
   }
-  return { platform, repo, home, other, file, start, holding }
+  return { platform, repo, fakes, home, other, file, start, holding }
 }
 
 describe('the release lock', { concurrency: 4 }, () => {
@@ -97,6 +97,31 @@ describe('the release lock', { concurrency: 4 }, () => {
     assert.equal(unnamed.code, 1)
     assert.match(unnamed.text, /holds the release lock, and it does not say for which command/)
     assert.equal(existsSync(file), true)
+  })
+
+  test('a deploy refused by the day\'s count, or stopped by the daily limit, gives the lock back', async t => {
+    const { platform, repo, file, home, fakes } = await setup(t)
+    repo.commit({ 'app/src/App.jsx': 'export const a = 7\n' })
+    fakes.set({ token: 'stand-in-token' })
+    const script = `import { existsSync } from 'node:fs'
+import { run } from ${JSON.stringify(join(import.meta.dirname, 'deploy.mjs'))}
+import { takeLock } from ${JSON.stringify(join(import.meta.dirname, 'release/lock.mjs'))}
+const io = { out: line => console.log(line), err: line => console.log(line), env: process.env, cwd: process.cwd() }
+if (!takeLock('deploy', [], io)) process.exit(9)
+console.log('held ' + existsSync(${JSON.stringify(file)}))
+process.exitCode = await run(['--site-url', ${JSON.stringify(platform.site)}], io, { cloudflare: ${JSON.stringify(platform.cloudflare)} })`
+    for (const [state, said] of [[{ used: 99_500 }, /^refuse {2}Cloudflare counts 99,500 requests today/m], [{ used: 1200, limitAfter: 0 }, /^stopped .*Error 1027/m]]) {
+      Object.assign(platform.state, state)
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: repo.work, env: { ...fakes.env, HOME: home } })
+      t.after(() => child.kill('SIGKILL'))
+      let text = ''
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { text += chunk })
+      const code = await new Promise(resolve => child.on('close', resolve))
+      assert.equal(code, 1, text)
+      assert.match(text, /^held true$/m)
+      assert.match(text, said)
+      assert.equal(existsSync(file), false)
+    }
   })
 
   test('a command does not remove a lock that another one has taken since', async t => {

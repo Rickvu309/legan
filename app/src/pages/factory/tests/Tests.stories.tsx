@@ -106,6 +106,22 @@ export const CommentOnACase: Story = {
 
 export const CaseOnAPhone: Story = { ...phone('case-over-the-list') }
 
+export const TwoCriteriaTogether: Story = {
+  ...page('/test-case/TC-5', { setup: () => patch('testCases', 'tcs-5', { also: { requirement: 'rqm-1', criterion: 'c2' }, proof: 'command' }) }),
+  name: 'A test case can check two criteria, and says how it is proved',
+  play: async ({ canvasElement }) => {
+    const record = within(await within(canvasElement).findByRole('region', { name: /^TC-5 / }))
+    await userEvent.click(record.getByRole('button', { name: /^Together with/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Nothing else' }))
+    await waitFor(() => expect(getState().testCases!.find(one => one.id === 'tcs-5')).toMatchObject({ also: null }))
+    await userEvent.click(record.getByRole('button', { name: /^Proof/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'A person' }))
+    await waitFor(() => expect(getState().testCases!.find(one => one.id === 'tcs-5')).toMatchObject({ proof: 'person' }))
+    patch('testCases', 'tcs-5', { also: { requirement: 'rqm-1', criterion: 'c2' }, proof: 'command' })
+    await expect(await record.findByText('A command')).toBeVisible()
+  },
+}
+
 export const WriteSteps: Story = {
   ...page('/test-case/TC-3'),
   name: 'Enter goes from what to do, to what should happen, to a new step',
