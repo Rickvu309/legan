@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.run_id || github.sha }}
+  cancel-in-progress: false
 
 env:
   PLAYWRIGHT: 1.65.0
