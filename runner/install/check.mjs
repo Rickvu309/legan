@@ -491,6 +491,13 @@ async function main() {
         assert.ok(told, 'the test says how many commands ran')
         console.log(told)
       })
+      await step('the commands of a test run stay inside their own copy', async () => {
+        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/tests-sandbox.test.mjs')], { encoding: 'utf8' })
+        const wanted = ['a command that an agent chose reads no private file, writes nowhere else, and still tests its own copy', 'a test case that talks the agent into reading outside its copy never ends as passed']
+        const said = check.stdout.split('\n').filter(line => /^(?:not )?ok \d+ - /.test(line))
+        const passed = said.filter(line => line.startsWith('ok ') && !line.includes('# SKIP')).map(line => line.replace(/^ok \d+ - /, ''))
+        assert.deepEqual({ ended: check.status ?? check.signal, missing: wanted.filter(name => !passed.includes(name)), others: said.length - passed.length }, { ended: 0, missing: [], others: 0 })
+      })
     }
 
     console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)
