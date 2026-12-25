@@ -30,7 +30,11 @@ type Stopped = { stopped: string[]; removed: string[]; runs: RunId[] }
 
 class NoLongerFree extends Error {}
 
-const TURNED_OFF: LineReason = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }
+const TURNED_OFF: LineReason & { kind: 'refused' } = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }
+
+const CLOSED: LineReason & { kind: 'refused' } = { kind: 'refused', reason: 'build_not_open', text: 'Building was closed for your account, so the rest of this press was not built. When it is open again, press Build again.' }
+
+const ENDS: ReadonlyMap<string, LineReason> = new Map([TURNED_OFF, CLOSED].map(why => [why.reason, why]))
 
 const reviewsText = (count: number): string => `${count === 1 ? '1 result waits' : `${count} results wait`} for your review. Review ${count === 1 ? 'it' : 'them'} first, or build anyway.`
 
@@ -114,7 +118,9 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
 
   const inLineOf = async (tx: Tx, accountId: AccountId, pressId: string, id: string): Promise<WorkOrder | null> => {
     const order = (await store.read(accountId, 'workOrders', id, tx))?.data as WorkOrder | undefined
-    return order?.line?.press === pressId ? order : null
+    if (order?.line?.press !== pressId) return null
+    const { rowCount } = await tx.query('select 1 from factory_presses where account_id = $1 and id = $2 and ended_at is null', [accountId, pressId])
+    return rowCount ? order : null
   }
 
   const heldBy = async (tx: Tx, accountId: AccountId, order: WorkOrder): Promise<LineReason | null> => {
@@ -128,7 +134,16 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     if (order.line) await orders.line(tx, accountId, order.id, { ...order.line, why })
   }
 
-  const take = async (accountId: AccountId, { id: pressId, switchRev }: OpenPress, { order: id, pick }: Waiting): Promise<void> => {
+  const end = async (tx: Tx, accountId: AccountId, { id, waiting }: OpenPress, why: LineReason): Promise<void> => {
+    for (const { order } of waiting) {
+      const own = await inLineOf(tx, accountId, id, order)
+      if (own) await say(tx, accountId, own, why)
+    }
+    await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
+  }
+
+  const take = async (accountId: AccountId, open: OpenPress, { order: id, pick }: Waiting): Promise<void> => {
+    const { id: pressId, switchRev } = open
     const free = await db.tx(async tx => {
       await store.lock(tx, accountId)
       const order = await inLineOf(tx, accountId, pressId, id)
@@ -151,6 +166,8 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
       if (!(error instanceof HttpError)) throw error
       await db.tx(async tx => {
         await store.lock(tx, accountId)
+        const ends = ENDS.get(error.code)
+        if (ends) return end(tx, accountId, open, ends)
         const order = await inLineOf(tx, accountId, pressId, id)
         if (order) await say(tx, accountId, order, { kind: 'refused', reason: error.code, text: error.message })
       })
@@ -163,19 +180,16 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
   })
 
-  const stillOn = (accountId: AccountId, { id, waiting, switchRev }: OpenPress): Promise<number | null> => db.tx(async tx => {
+  const stillOpen = (accountId: AccountId, open: OpenPress): Promise<number | null> => db.tx(async tx => {
     await store.lock(tx, accountId)
-    const now = await onEverSince(records, tx, accountId, switchRev)
-    if (now !== null) {
-      await tx.query('update factory_presses set switch_rev = $3 where account_id = $1 and id = $2', [accountId, id, now])
-      return now
+    const now = await onEverSince(records, tx, accountId, open.switchRev)
+    const ends = now === null ? TURNED_OFF : (await buildGate(tx, accountId)) && CLOSED
+    if (ends) {
+      await end(tx, accountId, open, ends)
+      return null
     }
-    for (const { order } of waiting) {
-      const own = await inLineOf(tx, accountId, id, order)
-      if (own) await say(tx, accountId, own, TURNED_OFF)
-    }
-    await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
-    return null
+    await tx.query('update factory_presses set switch_rev = $3 where account_id = $1 and id = $2', [accountId, open.id, now])
+    return now
   })
 
   const lookedAt = new Map<string, number>()
@@ -186,7 +200,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     const on = rows.length ? await switchedOnAt(records, accountId) : null
     for (const row of rows) {
       if (platform.shutdown.aborted) return
-      const switchRev = on !== null && row.switchRev === on ? on : await stillOn(accountId, row).catch((error: unknown) => {
+      const switchRev = on !== null && row.switchRev === on && platform.config.factoryBuilders.has(accountId) ? on : await stillOpen(accountId, row).catch((error: unknown) => {
         log.warn('factory.switch_failed', { accountId, press: row.id, error })
         return null
       })
@@ -224,7 +238,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     } finally {
       looking = false
     }
-  })
+  }, { atOnce: true })
 
   const stopAll = async (tx: Tx, accountId: AccountId, project: string): Promise<Stopped> => {
     await store.requireProject(tx, accountId, project)

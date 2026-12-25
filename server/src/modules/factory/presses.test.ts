@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { startModules, type ModuleHandle } from '../../platform/index.ts'
+import { intervals, startModules, type ModuleHandle } from '../../platform/index.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { reviewLimitOf } from './line.ts'
-import { withFactory } from './testing/bench.ts'
+import { setup, withFactory } from './testing/bench.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
 
 type Bench = Awaited<ReturnType<typeof setupPresses>>
@@ -211,16 +211,23 @@ test('an order whose pick can’t run stays in line with the reason, and trying 
   assert.deepEqual(await laptop.claim(), [])
 })
 
+const hold = async (s: Bench, id: string) => {
+  const { criteria } = (await s.orderOf(id)).data
+  const save = async (mutationId: string, next: unknown) => assert.equal((await s.sync(s.person, { mutationId, collection: 'workOrders', id, op: 'patch', data: { criteria: next } }))?.status, 'applied')
+  await save(`hold-${id}`, [])
+  return () => save(`free-${id}`, criteria)
+}
+
 const refusedThenAllowed = async () => {
   const s = await setupPresses()
   const id = await s.add([s.id])
   await s.pressAll([id])
   const delivery = await s.open()
-  s.mayBuild(s.person, false)
+  const free = await hold(s, id)
   await s.see(delivery, 'merged')
   const held = await s.why(id)
-  assert.equal(held?.kind === 'refused' && held.reason, 'build_not_open')
-  s.mayBuild(s.person, true)
+  assert.equal(held?.kind === 'refused' && held.reason, 'criteria_required')
+  await free()
   return { s, id, delivery }
 }
 
@@ -317,12 +324,12 @@ test('a raised review limit frees an order in line within a minute', async () =>
   assert.equal(await s.stage(id), 'queued')
 })
 
-test('every later start asks again who may build, the text and the computer', async () => {
+test('every later start asks again about the text and the computer', async () => {
   const s = await setupPresses()
   const id = await s.add([s.id])
   await s.pressAll([id])
   const delivery = await s.open()
-  s.mayBuild(s.person, false)
+  const free = await hold(s, id)
   await s.see(delivery, 'merged')
   const reason = async () => {
     await s.minuteLater()
@@ -330,12 +337,8 @@ test('every later start asks again who may build, the text and the computer', as
     const held = await s.why(id)
     return held?.kind === 'refused' && held.reason
   }
-  assert.equal(await reason(), 'build_not_open')
-  s.mayBuild(s.person, true)
-  const criteria = (await s.orderOf(id)).data.criteria
-  await s.sync(s.person, { mutationId: 'empty', collection: 'workOrders', id, op: 'patch', data: { criteria: [] } })
   assert.equal(await reason(), 'criteria_required')
-  await s.sync(s.person, { mutationId: 'filled', collection: 'workOrders', id, op: 'patch', data: { criteria } })
+  await free()
   await s.machines.setPaused(s.person.accountId, s.desk.machineId, true)
   assert.equal(await reason(), 'machine_paused')
   assert.deepEqual([await s.attemptOf(id), (await s.orderOf(id)).data.attempts], [undefined, 0])
@@ -367,10 +370,10 @@ test('a press without a pick keeps what the rule chose then, also when another s
   assert.deepEqual(((row?.waiting ?? []) as { pick: { machine: string } }[]).map(one => one.pick.machine), [s.desk.machineId])
   await s.computer(s.person, 'Laptop')
   const delivery = await s.open()
-  s.mayBuild(s.person, false)
+  const free = await hold(s, id)
   await s.see(delivery, 'merged')
   await s.machines.setPaused(s.person.accountId, s.desk.machineId, true)
-  s.mayBuild(s.person, true)
+  await free()
   await s.minuteLater()
   await s.look()
   const held = await s.why(id)
@@ -447,9 +450,10 @@ test('an account that is being erased starts nothing from its line, and none of 
   const s = await setupPresses()
   const id = await s.add([s.id])
   await s.pressAll([id])
-  s.mayBuild(s.person, false)
-  await s.see(await s.open(), 'merged')
-  s.mayBuild(s.person, true)
+  const delivery = await s.open()
+  const free = await hold(s, id)
+  await s.see(delivery, 'merged')
+  await free()
   await s.minuteLater()
   const own = await testPlatform({ database: s.platform.database })
   t.after(() => own.close())
@@ -597,4 +601,61 @@ test('an order waits when another server gives the last review place away just b
   await s.minuteLater()
   await s.look()
   assert.deepEqual(await s.why(second), { kind: 'reviews', count: 2 })
+})
+
+const CLOSED = { kind: 'refused', reason: 'build_not_open', text: 'Building was closed for your account, so the rest of this press was not built. When it is open again, press Build again.' }
+
+test('a press ends when the account may not build, says so on its orders, and starts nothing when it may again', async () => {
+  const { s, id } = await freedNotStarted()
+  s.mayBuild(s.person, false)
+  await s.look()
+  assert.deepEqual([await s.why(id), await ended(s)], [CLOSED, [true]])
+  assert.equal(await s.countQueries(s.look), 0)
+  s.mayBuild(s.person, true)
+  await weekLater(s)
+  await s.look()
+  assert.deepEqual([await s.stage(id), await s.why(id), await s.desk.claim()], ['ready', CLOSED, []])
+  assert.deepEqual((await s.pressAll([id])).body.press.started, [id])
+})
+
+test('a press ends when the account may no longer build at the moment an order starts', async () => {
+  const s = await setupPresses()
+  const [first, second] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([first, second])
+  const delivery = await s.open()
+  await whenItStarts(s, first, async () => s.mayBuild(s.person, false), () => s.see(delivery, 'merged'))
+  s.mayBuild(s.person, true)
+  await s.look()
+  assert.deepEqual([await s.stage(first), await s.why(first), await s.stage(second), await s.why(second), await ended(s)], ['ready', CLOSED, 'ready', CLOSED, [true]])
+})
+
+test('a press that one server ends is not started by another that is about to', async () => {
+  const { s, id } = await freedNotStarted()
+  const other = await s.secondServer()
+  other.mayBuild(s.person, false)
+  await whenItStarts(s, id, other.look, s.look)
+  assert.deepEqual([await s.stage(id), (await s.orderOf(id)).data.attempts, await s.why(id), await ended(s)], ['ready', 0, CLOSED, [true]])
+})
+
+test('a server looks at the open presses as soon as it starts', async t => {
+  const { s, id } = await freedNotStarted()
+  const stopped = new AbortController()
+  t.after(() => stopped.abort())
+  const at = Date.now()
+  await setup(undefined, { database: s.platform.database, every: intervals(stopped.signal, s.platform.log) })
+  while (!(await ended(s))[0]) {
+    assert.ok(Date.now() - at < 5000, 'no look within five seconds')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.deepEqual(await s.why(id), CLOSED)
+})
+
+test('an order can leave the line, and stop all empties it, while the account may not build', async () => {
+  const s = await setupPresses()
+  const [leaves, stays] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([leaves, stays])
+  s.mayBuild(s.person, false)
+  assert.equal((await s.post(`/factory/work-orders/${leaves}/leave-line`)).status, 200)
+  const { status, body } = await s.post<{ removed: string[] }>('/factory/projects/portal/stop-all')
+  assert.deepEqual([status, body.removed, await s.why(leaves), await s.why(stays)], [200, [stays], null, null])
 })
