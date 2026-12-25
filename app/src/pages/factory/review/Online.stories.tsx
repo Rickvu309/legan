@@ -169,6 +169,23 @@ const INSTALL_OUTPUT = `The install command ended with code 1, so no check ran. 
 const LONG_TARGET = { ...attempt(1).target, machineName: LONG_NAME }
 const manyPackages = { files: PACKAGE_LISTS.map(path => ({ path, change: 'modified' as const, added: 1, removed: 1 })), touched: PACKAGE_LISTS.map(path => ({ path, how: 'decides' as const })), packages: { changed: PACKAGE_LISTS.slice(0, 50) } }
 
+export const LongWaiting: Story = {
+  ...story(() => show({ evidence: { checks: manyChecks(100, false), ...manyPackages }, attempt: { target: LONG_TARGET }, computer: { name: LONG_NAME, pausedAt: '2026-07-24T05:00:00Z' }, install: LONG_INSTALL })),
+  name: 'A hundred checks with long commands wait for a yes',
+  play: async ({ canvasElement }) => {
+    const found = await block(canvasElement)
+    await expect(found.getByText('These 84 changed files decide what runs:')).toBeVisible()
+    await expect(found.getAllByRole('button', { name: /package\.json$/ }), 'the files stay a short list').toHaveLength(8)
+    const more = found.getByRole('button', { name: 'Show all 84' })
+    more.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(found.getAllByRole('button', { name: /package\.json$/ })).toHaveLength(84)
+    await expect(more, 'the button keeps the focus').toHaveFocus()
+    await expect(more).toHaveTextContent('Show fewer')
+    await expect(found.getAllByRole('listitem').filter(item => /^(docker|make|npm)/.test(item.textContent)), 'every command the person says yes to is there').toHaveLength(100)
+  },
+}
+
 export const LongResults: Story = {
   ...story(() => show({ evidence: { checks: manyChecks(100, true), ...manyPackages, again: { at: PRESSED.at, install: null } }, attempt: { target: LONG_TARGET, press: { ...PRESSED, state: 'failed', install: true, reason: 'install_failed', error: INSTALL_OUTPUT } }, computer: { name: LONG_NAME }, install: LONG_INSTALL })),
   name: 'A hundred results, and a long output of an install that failed',
@@ -192,4 +209,5 @@ const at320 = (id: string, name: string): Story => ({
   },
 })
 
+export const LongWaitingAt320: Story = at320('pages-factory-online--long-waiting', 'A hundred long checks at 320')
 export const LongResultsAt320: Story = at320('pages-factory-online--long-results', 'A hundred results at 320')

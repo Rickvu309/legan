@@ -14,6 +14,7 @@ import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { onlineOf, pressSays } from './onlineChecks.ts'
 import { PathLink } from './Place.tsx'
+import { ShortList } from './ShortList.tsx'
 
 const complain = (error: unknown) => toast(refusalOf(error), { tone: 'error' })
 
@@ -56,7 +57,7 @@ export function OnlineChecks({ attempt }: { attempt: WorkAttempt }) {
       <p>{offers ? `${commands.length === 1 ? 'This command runs' : 'These commands run'} with the internet, on the files this build changed, on ${machine}:` : `Installing runs this command with the internet, on the files this build changed, on ${machine}:`}</p>
       <ul className="fac-rv-online-commands">{offers ? commands.map(code) : install && code(install, 0)}</ul>
       {offers && install && <p>Installing again also runs <code><VisibleText text={install} /></code> with the internet, and then every check.</p>}
-      {decides.length > 0 && <div className="fac-rv-online-files"><p>{decides.length === 1 ? 'This changed file decides' : 'These changed files decide'} what runs:</p><ul>{decides.map(path => <li key={path}><PathLink path={path} /></li>)}</ul></div>}
+      {decides.length > 0 && <div className="fac-rv-online-files"><p>{decides.length === 1 ? 'This changed file decides' : `These ${decides.length} changed files decide`} what runs:</p><ShortList rows={decides.map(path => <li key={path}><PathLink path={path} /></li>)} /></div>}
       <p>Legan can’t know every file that decides what runs. Read the changes before you start it.</p>
       {movable && waits && <p>If {commands.length === 1 ? 'it' : 'one of them'} installs packages, add it with <code>--install</code> instead. It then runs before the agent starts, and you don’t have to press for it.</p>}
       {block && <p className="fac-rv-online-block"><span>{block.says}</span>{block.fix && <Button size="sm" to={computersPath(project, id, block.fix.at)}>{block.fix.label}</Button>}</p>}
