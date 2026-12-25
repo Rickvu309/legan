@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkAttempt, WorkCheck, WorkEvidence } from '../../../../shared/index.ts'
+import type { SaidByNumber, WorkAttempt, WorkCheck, WorkEvidence } from '../../../../shared/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
@@ -16,7 +16,7 @@ const failed: WorkCheck = { ...lint, name: 'Size', command: 'npm run size', stat
 
 type Answer = { attempt?: WorkAttempt; error?: { code: string; message: string } }
 
-async function setup(more: Partial<WorkEvidence> = {}) {
+async function setup(more: Partial<WorkEvidence> = {}, said?: SaidByNumber) {
   const s = await setupBuilds()
   await s.desk.claim([], RUNNER)
   const claimed = async (): Promise<RunSpec> => {
@@ -28,7 +28,7 @@ async function setup(more: Partial<WorkEvidence> = {}) {
     assert.equal((await s.press(`b${n}`, choice)).status, 200)
     const run = await claimed()
     const branch = run.work?.action === 'build' ? run.work.branch ?? '' : ''
-    await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ branch, checks: [lint, waiting, last], ...more }) }])
+    await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', ...(said && { said }), evidence: evidence({ branch, checks: [lint, waiting, last], ...more }) }])
     return run
   }
   const first = await build(1)
@@ -47,7 +47,8 @@ async function setup(more: Partial<WorkEvidence> = {}) {
     return [status, body.error?.code]
   }
   const names = async (n = 1) => (await s.attempt(n)).evidence?.checks.map(({ name, status, waits }) => [name, status, waits])
-  return { ...s, first, build, claimed, ask, refused, answer, review, names }
+  const lateNews = (name: string) => s.settle(s.inTx(tx => s.platform.outbox.add(tx, 'runs.changed.factory', `${first.id}:${name}`, { runId: first.id, accountId: s.person.accountId })))
+  return { ...s, first, lateNews, build, claimed, ask, refused, answer, review, names }
 }
 
 const SHOWN = [{ command: 'npm run lint', online: false }, { command: 'npm test', online: true }, { command: 'npm run size', online: false }]
@@ -80,6 +81,18 @@ test('after an install by press every row is new, and the install is kept with i
   assert.deepEqual([now?.checks.map(({ status }) => status), now?.again?.install, now?.packages], [['failed', 'passed', 'failed'], install, { changed: ['package.json'] }])
   assert.deepEqual(await t.refused('p2'), [409, 'install_again'], 'the first rows and the later ones come from the same packages')
   assert.equal((await t.ask('p3', { install: 'npm ci' })).status, 200)
+})
+
+test('the list the agent wrote and the results of a press both stay, whichever is written last', async () => {
+  const t = await setup({}, { criteria: [{ n: 1, claim: 'done', places: [] }], decisions: [], differs: ['One mail a day.'], notRun: [], missing: [], alsoFound: [] })
+  const { said } = await t.attempt(1)
+  assert.equal(said?.criteria[0]?.claim, 'done')
+  await t.ask('p1')
+  await t.answer(await t.claimed())
+  const kept = async () => { const { said: list, evidence: facts, press } = await t.attempt(1); return [list, facts?.checks, press?.state] }
+  assert.deepEqual(await kept(), [said, [lint, passed, failed], 'done'])
+  await t.lateNews('again')
+  assert.deepEqual(await kept(), [said, [lint, passed, failed], 'done'])
 })
 
 test('a press that fails, is stopped or is lost changes no row, says why, and may be pressed again', async () => {
@@ -210,6 +223,6 @@ test('a late word about the build does not bring back the rows that waited', asy
   const t = await setup()
   await t.ask('p1')
   await t.answer(await t.claimed())
-  await t.settle(t.inTx(tx => t.platform.outbox.add(tx, 'runs.changed.factory', `${t.first.id}:late`, { runId: t.first.id, accountId: t.person.accountId })))
+  await t.lateNews('late')
   assert.deepEqual((await t.names())?.map(([, status]) => status), ['passed', 'passed', 'failed'])
 })

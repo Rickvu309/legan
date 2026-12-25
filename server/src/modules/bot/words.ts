@@ -55,6 +55,6 @@ export function givenIn(text: string | null): 'yes' | 'no' | null {
 }
 
 export const idsIn = (text: string): string[] => [...new Set((text.match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) ?? []).flatMap(token => {
-  const plain = token.replace(/[_-]+$/, '')
+  const plain = token.replace(/(?<![_-])[_-]+$/, '')
   return [token, plain, ...(/^[\p{L}\p{N}]+-\d+(?=[_-])/u.exec(plain) ?? [])]
 }))].filter(id => /[\d-]/.test(id))

@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib'
 import { legan } from '../home.mjs'
 import { createUsage, readTotals } from '../hub-usage.mjs'
 import { createDoor } from '../hub.mjs'
+import { fixture } from './fake-agents.mjs'
 import { ask, begin, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
@@ -92,6 +93,18 @@ for (const [what, [form, body, count]] of Object.entries(SHAPES)) {
     const records = await counted(t, { form, body })
     assert.deepEqual(records.map(facts), [count])
     assert.deepEqual([records[0].caller, records[0].account, records[0].kind, records[0].result], ['c1', `account-${form}`, null, 'done'])
+  })
+}
+
+const RECORDED = {
+  'streamed, with thinking and a tool': ['hub-answer-streamed', 'sse', { model: 'made_up_model', fresh: 2, cached: 0, written: 7920, output: 284, counted: true }],
+  whole: ['hub-answer-whole', 'json', { model: 'made_up_model', fresh: 138, cached: 0, written: 0, output: 6, counted: true }],
+}
+
+for (const [what, [name, kind, count]] of Object.entries(RECORDED)) {
+  test(`the count of an answer in the form a provider really sent: ${what}`, async t => {
+    const records = await counted(t, { body: fixture(name, kind) })
+    assert.deepEqual(records.map(facts), [count])
   })
 }
 

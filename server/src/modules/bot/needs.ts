@@ -76,20 +76,32 @@ export const readNeeds = (needs: Pick<NeedsHandle, 'list' | 'zone'>, records: Re
   },
 })
 
-function lineOf({ key, title, place, step }: Need): string {
-  const about = [key, safeTitle(title) || 'Untitled', place && `in ${safeTitle(place)}`].filter(Boolean).join(' ')
-  const next = short(safeTitle(step), 80)
+type Told = { name(need: Need): string; step(need: Need): string }
+
+const nameOf = ({ key, title }: Need): string => [key, safeTitle(title) || 'Untitled'].filter(Boolean).join(' ')
+
+const TO_PERSON: Told = { name: nameOf, step: ({ step }) => step }
+
+const TO_MODEL: Told = {
+  name: need => (need.key ? nameOf(need) : `${need.behind?.runs?.length ? 'a chat, no id' : 'no id'}, “${safeTitle(need.title) || 'Untitled'}”`),
+  step: ({ reason, step }) => (reason === 'finished' ? 'finished' : step),
+}
+
+function lineOf(need: Need, told: Told): string {
+  const { place } = need
+  const about = [told.name(need), place && `in ${safeTitle(place)}`].filter(Boolean).join(' ')
+  const next = short(safeTitle(told.step(need)), 80)
   return next ? `${/[?!…]$/.test(about) ? about : `${about.replace(/[.:;,]+$/, '')}:`} ${next}` : about
 }
 
 export const shownIn = <N extends Need>(needs: readonly N[]): N[] => GROUPS.flatMap(({ reasons }) => needs.filter(need => !need.hidden && reasons.includes(need.reason)).slice(0, MOST_SHOWN))
 
-function groupsOf(needs: readonly Need[], bullet: string, most: number): string[] {
+function groupsOf(needs: readonly Need[], bullet: string, most: number, told: Told = TO_PERSON): string[] {
   const hidden = needs.filter(need => need.hidden).length
   return [...GROUPS.flatMap(({ heading, reasons }) => {
     const here = needs.filter(need => !need.hidden && reasons.includes(need.reason))
     const more = here.length - most
-    return here.length ? [[heading, ...here.slice(0, most).map(need => `${bullet} ${lineOf(need)}`), ...(more > 0 ? [`and ${more} more`] : [])].join('\n')] : []
+    return here.length ? [[heading, ...here.slice(0, most).map(need => `${bullet} ${lineOf(need, told)}`), ...(more > 0 ? [`and ${more} more`] : [])].join('\n')] : []
   }), ...(hidden ? [moreInLegan(hidden)] : [])]
 }
 
@@ -100,8 +112,8 @@ export function nowText(needs: readonly Need[] | null): string {
 
 export function nowWithin(needs: readonly Need[], cap: number): string {
   for (let most = MOST_SHOWN; most > 1; most--) {
-    const text = groupsOf(needs, '-', most).join('\n')
+    const text = groupsOf(needs, '-', most, TO_MODEL).join('\n')
     if (tokens(text) <= cap) return text
   }
-  return fit(groupsOf(needs, '-', 1).join('\n'), cap)
+  return fit(groupsOf(needs, '-', 1, TO_MODEL).join('\n'), cap)
 }

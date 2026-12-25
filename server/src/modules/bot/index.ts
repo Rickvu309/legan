@@ -90,7 +90,7 @@ export const bot: Module<BotHandle> = {
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
     const tools = createTools(platform, work, records, reader, steps, facts)
     const turns = createTurns({ ...outside, records, work, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
-    const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended })
+    const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended, cleaner: turns.cleaner })
     parts.thinking = chatTurns
     const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
       const turn = await turns.answering(accountId)

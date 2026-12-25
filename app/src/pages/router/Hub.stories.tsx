@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AiSource, Computer, Hub, HubAccount, HubCaller, HubRefusal, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AiSource, Computer, Hub, HubAccount, HubCaller, HubRefusal, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
@@ -139,7 +139,7 @@ export const TokensByDay: Story = {
     await expect(c.getByText('3 requests not counted')).toBeVisible()
     await expect(c.getByText('No token count arrived with these answers, so the totals leave them out.')).toBeVisible()
     await expect(c.getByText('Includes 4 requests from your own tools.')).toBeVisible()
-    await expect(c.getByText('Every request through this hub is counted, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ.')).toBeVisible()
+    await expect(c.getByText('This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ.')).toBeVisible()
     await expect((await c.findAllByRole('columnheader')).map(head => head.textContent)).toEqual(['Day', 'Total', 'New input', 'Cached input', 'Saved to cache', 'Output'])
   },
 }
@@ -598,3 +598,80 @@ export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A
 export const WorkOffOnAPhone: Story = phone('pages-router-hub--work-hub-off', 'What goes where with a hub that is off on a phone', /The hub on Desktop is off/)
 export const WorkLongNamesOnAPhone: Story = phone('pages-router-hub--work-long-names', 'What goes where with a long hub name on a phone', /is offline\. New work/)
 export const OffOnAPhone: Story = phone('pages-router-hub--off', 'A hub that is off on a phone', /Turn the hub back on/)
+
+const cut = (doc: ParentNode) => [...doc.querySelectorAll('.s-page :is(.setlist-text, .setlist-label, .setlist-note, .setlist-page-desc, .setlist-page-title, .btn)')].filter(box => box.scrollWidth > box.clientWidth + 1).map(box => box.textContent)
+const whole = async (canvasElement: HTMLElement, name: RegExp) => {
+  await within(canvasElement).findByRole('heading', { level: 1, name })
+  await waitFor(() => expect(cut(canvasElement)).toEqual([]))
+}
+const UNBROKEN = 'WAREHOUSE_WORKSTATION_CATALOGUE.PRODUCTION.northwind_industries_holdings.example.test'
+const HOLDER = { ...DESKTOP, name: UNBROKEN }
+const jobOn = (id: string, more: Partial<AgentRun>): AgentRun => ({ id, session: `session-${id}`, machine: 'laptop', agent: 'claude', state: 'done', createdAt: ago(30), choice: { kind: 'document', source: 'claude/hub/desktop', label: `the hub on ${UNBROKEN}`, reason: 'your_setting', computer: 'same_source' }, ...more } as AgentRun)
+
+export const WorstOff: Story = {
+  ...shows([{ ...FULL, on: false }], { computers: [HOLDER, LAPTOP] }),
+  name: 'Worst case, a hub that is off on a computer with an unbroken name',
+  play: ({ canvasElement }) => whole(canvasElement, /^Hub on WAREHOUSE/),
+}
+
+export const WorstOffline: Story = {
+  ...shows([FULL], { computers: [{ ...HOLDER, ...AWAY }, LAPTOP, { ...STUDIO, name: 'J' }] }),
+  name: 'Worst case, an offline hub with an unbroken name and a computer with one letter',
+  play: ({ canvasElement }) => whole(canvasElement, /^Hub on WAREHOUSE/),
+}
+
+export const WorstHappened: Story = {
+  ...page('/router', { setup: () => update({ computers: [HOLDER, LAPTOP], hubs: [FULL], agentAccounts: [SIGNED_IN], agentRuns: [
+    jobOn('saved', {}), jobOn('stood', { choice: { kind: 'document', source: 'claude/hub/desktop', label: `the hub on ${UNBROKEN}`, reason: 'default_agent', computer: 'same_source', hubBecause: 'no_sign_in' } }),
+    jobOn('waits', { state: 'queued', queuedReason: `Waiting until ${UNBROKEN} is online.` }),
+  ] as AgentRun[] }) }),
+  name: 'Worst case, What happened through a hub with an unbroken name',
+  play: async ({ canvasElement }) => {
+    const section = await within(canvasElement).findByRole('region', { name: 'What happened' })
+    section.scrollIntoView({ block: 'start' })
+    await whole(canvasElement, /./)
+  },
+}
+
+export const WorstHeadline: Story = {
+  ...goes([hubOn('desktop', [caller('laptop')])], {}, { ...NOBODY, computers: [LAPTOP, HOLDER].map(signedOut) }),
+  name: 'Worst case, the ready line names a hub with an unbroken name',
+  play: ({ canvasElement }) => whole(canvasElement, /^Ready for work$/),
+}
+
+const ADDRESSES = ['Team gateway', 'Qwen on the workstation', 'Máy chủ mô hình của Đặng Thị Ngọc Hân', '👩🏽‍💻 Priya', 'J', 'Backup key', 'Office key'].map((name, i): AiSource => ({ ...GATEWAY, id: `asrc_${i}`, name, source: `asrc_${i}/1` }))
+export const WorstManySources: Story = {
+  ...goes([STUDIO_HUB], {}, { ...NOBODY, aiSources: ADDRESSES }),
+  name: 'Worst case, many AI addresses are ready',
+  play: async ({ canvasElement }) => {
+    await whole(canvasElement, /^Ready for work$/)
+    await expect(within(canvasElement).getByText('2 of 2 computers are online. Team gateway, Qwen on the workstation, Máy chủ mô hình của Đặng Thị Ngọc Hân, and 5 more are ready.')).toBeVisible()
+  },
+}
+
+const NAMES = ['J', 'Máy tính xách tay của Nguyễn Thị Thuỳ Dương ở Đà Nẵng', '🦊 Fox', '👩🏽‍💻 Priya’s MacBook', 'نور الهدى', '王秀英的电脑', 'iMac', 'MacBook Pro', 'MacBook Pro', '<b>Lab</b> &amp; **shop**']
+const CROWD = [...NAMES, ...Array.from({ length: 40 }, (_, i) => `build-agent-${String(i + 1).padStart(3, '0')}`)].map((name, i) => computer(`c${i}`, name, i % 7 === 6 ? AWAY : {}))
+const MANY_ACCOUNTS = [...NAMES, UNBROKEN.slice(0, 60)].map((label, i): HubAccount => ({ id: `a${i}`, label, kind: i % 3 ? 'key' : 'local', form: i % 4 ? 'anthropic' : 'responses', on: i % 5 !== 4 }))
+const huge: Calls['usage'] = async (_hub, from) => weekOf(from, CROWD.slice(0, 30).map((one, i) => count(14 + i % 5, one.id, 'a1', 'claude-sonnet-5', 'build', [987_654_321, 9_876_543_210, 123_456_789, 98_765_432], 48_211)), { callers: CROWD.map(({ id, name }) => ({ id, machine: id, name })), accounts: MANY_ACCOUNTS.map(({ id, label }) => ({ id, name: label })) })
+const SHORT_WIDE = { ...DESKTOP, name: 'WORKSTATION-WAREHOUSE-01' }
+export const WorstCrowd: Story = {
+  ...shows([hubOn('desktop', CROWD.map((one, i) => i < 9 ? refused(one.id, i % 2 ? 'hub' : 'caller', REFUSED[i]![2]) : caller(one.id, i === 9 ? { state: 'asked' } : i % 3 ? { lastUsedAt: ago(i * 400) } : {})), { accounts: MANY_ACCOUNTS })], { computers: [SHORT_WIDE, ...CROWD, SPARE], calls: { usage: huge } }),
+  name: 'Worst case, fifty computers, every kind of name and huge counts',
+  play: ({ canvasElement }) => whole(canvasElement, /^Hub on WORKSTATION-WAREHOUSE-01$/),
+}
+
+const worstAt = (width: number, id: string, title: string, ready: RegExp): Story => ({
+  ...inFrame(`pages-router-hub--${id}`, width, title),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `pages-router-hub--${id}`, found => ready.test(found.querySelector('.s-page')?.textContent ?? ''))
+    await waitFor(() => expect(cut(doc)).toEqual([]))
+    const body = doc.querySelector('.s-panel')!
+    await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+  },
+})
+export const WorstOffOnAPhone: Story = worstAt(320, 'worst-off', 'Worst case, a hub that is off on a phone', /Turn the hub back on/)
+export const WorstHappenedOnAPhone: Story = worstAt(320, 'worst-happened', 'Worst case, What happened on a phone', /through the hub/)
+export const WorstHeadlineOnAPhone: Story = worstAt(320, 'worst-headline', 'Worst case, the ready line on a phone', /Ready for work/)
+export const WorstCrowdOnAPhone: Story = worstAt(320, 'worst-crowd', 'Worst case, fifty computers on a phone', /build-agent-040/)
+export const WorstOffOnATablet: Story = worstAt(600, 'worst-off', 'Worst case, a hub that is off on a tablet', /Turn the hub back on/)
+export const WorstHappenedOnATablet: Story = worstAt(600, 'worst-happened', 'Worst case, What happened on a tablet', /through the hub/)

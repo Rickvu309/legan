@@ -7,7 +7,9 @@ type Headline = { title: string; text: string }
 
 const PEOPLE: ReadonlySet<string> = new Set(['claude.ai', 'chatgpt'])
 
-const and = (names: readonly string[]): string => new Intl.ListFormat('en').format(names)
+const NAMED = 3
+
+const and = (names: readonly string[]): string => new Intl.ListFormat('en').format(names.length > NAMED + 1 ? [...names.slice(0, NAMED), `${names.length - NAMED} more`] : names)
 
 export function headlineOf(computers: readonly Computer[], accounts: readonly AgentAccount[], running: number, list: readonly Account[]): Headline {
   const [first] = computers

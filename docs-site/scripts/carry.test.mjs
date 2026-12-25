@@ -142,6 +142,8 @@ test('an answer 429 or 5xx, or none, stops the carry at that request, so the upl
     [{ [file]: () => new Response('', { status: 503 }) }, /answered 503$/, 2],
     [{ [file]: () => { throw new TypeError('fetch failed') } }, /did not answer \(fetch failed\)$/, 2],
     [{ '/version.json': missing }, /\/version\.json answered 404, although a release from this computer is live$/, 1, store],
+    [{ '/version.json': () => Response.json({ commit: 'a'.repeat(40) }) }, /\/version\.json names no files, although a release from this computer is live$/, 1, store],
+    [{ '/version.json': () => Response.json(null) }, /\/version\.json names no files, although a release from this computer is live$/, 1, store],
   ]) {
     const next = folder(release('b'))
     const site = counting(live(old), answers)
