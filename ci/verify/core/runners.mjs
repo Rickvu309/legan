@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { baseEnv } from '../../../runner/install/check.mjs'
+import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { readCalls } from './call-log.mjs'
 import { processesUnder, SERVICE_FILES, isThrowawayHome } from './homes.mjs'
 import { ownsPid, readAccount, readState, repo, scratchDir, scratchRoot } from './runs.mjs'
@@ -13,7 +14,6 @@ const RECORD = 'verify-runner.json'
 export const STAND_INS = ['slow', 'wait-once', 'real']
 export const runnerRoot = run => (run ? join(scratchDir(run), 'runners') : join(scratchRoot, 'live', 'runners'))
 
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_|ACCEPTANCE_)/.test(key)))
 const quote = value => `'${String(value).replaceAll("'", `'\\''`)}'`
 
 export function refuseOnlineComputers(computers) {
@@ -153,7 +153,7 @@ export function runnerBack(id) {
 }
 
 export function runnerEnv(home, shim, { real }) {
-  return { ...cleanEnv(), ...(real ? {} : { HOME: home }), LEGAN_HOME: join(home, '.legan'), LEGAN_CODEX: join(home, 'no-codex'), LEGAN_CLAUDE: shim }
+  return { ...cleanEnv(process.env, { real }), ...(real ? {} : { HOME: home }), LEGAN_HOME: join(home, '.legan'), LEGAN_CODEX: join(home, 'no-codex'), LEGAN_CLAUDE: shim }
 }
 
 export async function runnerUp({ target, standIn = null, model = null, install = false, name, computerName: chosenName = null, code = null, alongside = false, cookieFile = null, say = () => {} }) {

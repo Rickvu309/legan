@@ -498,6 +498,11 @@ legan_uninstall() {
     ours) legan_say "The services of your user account still run while you are logged out. Legan turned that on and leaves it, because other programs may need it. To turn it off, run: loginctl disable-linger $(legan_quote "$(id -un)")" ;;
     theirs) legan_say "The services of your user account still run while you are logged out. That setting stays on, because other programs may need it. To turn it off, run: sudo loginctl disable-linger $(legan_quote "$(id -un)")" ;;
   esac
+  if [ -n "$(ls -A "$LEGAN_HOME/unsent" 2>/dev/null)" ]; then
+    legan_say "Answers that Legan couldn’t store are still in $LEGAN_HOME/unsent. Delete that folder yourself when you no longer need them."
+  else
+    rm -rf "$LEGAN_HOME/unsent"
+  fi
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
     legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
   else

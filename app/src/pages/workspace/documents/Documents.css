@@ -7,3 +7,9 @@
   .ws-dgrid .doccard { width: 100%; }
 }
 .ws-docs > .collapse .ws-dgrid { margin-inline: var(--space-4); }
+@container documents-list (max-width: 360px) {
+  .ws-docs:not(.lib) .ws-row { grid-template-columns: 40px minmax(0, 1fr) 8px; align-content: center; }
+  .ws-docs:not(.lib) .ws-row .wx-c { grid-area: 1 / 1 / 3; }
+  .ws-docs:not(.lib) .ws-row .wx-n { grid-area: 1 / 2; }
+  .ws-docs:not(.lib) .ws-row .wx-d { grid-area: 2 / 2; padding-inline-start: var(--space-6); }
+}

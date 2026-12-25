@@ -7,6 +7,7 @@ import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
+import { LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
 const A = 'a'.repeat(64)
 const B = 'b'.repeat(64)
@@ -370,4 +371,33 @@ test('asking about a grant before the sign-in is read uses nothing up', async t 
   assert.deepEqual(await redeem(grant, { signedIn: undefined }), { status: 200, body: { ok: true } })
   assert.equal((await redeem(grant)).status, 200)
   denied(await redeem(grant, { signedIn: undefined }), 'grant_refused', /used already/)
+})
+
+test('the Legan that lends its Codex is looked at when a grant is given, opened and redeemed, and a run that has started goes on', async t => {
+  const { poll, mac, build, connect, awake, issue, granted, open, redeem, beat, live } = await setup(t)
+  const codex: DetectedAccount = { ...claude(), agent: 'codex', method: 'chatgpt', plan: 'plus' }
+  const lending = (version?: string) => poll(mac, { version, accounts: [claude(), codex], proxy: { address: HOLDER, name: null } })
+  await lending(LENDS_CODEX_FROM)
+  const account = await connect(mac, codex)
+  const signedInThere = { signedIn: [{ agent: 'codex', method: 'chatgpt', fingerprint: A, expiresAt: null }] }
+  const why = /^Legan on Mac mini is too old to lend its Codex account to a build\. Update it there/
+  const [unopened, opened, running] = [await granted({ account }), await granted({ account }), await granted({ account })]
+  for (const { grant } of [opened, running]) assert.equal((await open(grant)).status, 200)
+  const session = randomUUID()
+  assert.equal((await redeem(running.grant, { session, ...signedInThere })).status, 200)
+  for (const version of [oneBefore(LENDS_CODEX_FROM), undefined]) {
+    await lending(version)
+    failed(await issue({ account }), 'runner_outdated', why)
+    denied(await open(unopened.grant), 'runner_outdated', why)
+    denied(await redeem(opened.grant, signedInThere), 'runner_outdated', why)
+    denied(await redeem(opened.grant, { signedIn: undefined }), 'runner_outdated', why)
+    assert.equal((await beat(session)).status, 200)
+    await live()
+  }
+  await lending(LENDS_CODEX_FROM)
+  assert.equal((await open(unopened.grant)).status, 200)
+  assert.equal((await redeem(opened.grant, signedInThere)).status, 200)
+  await awake()
+  await poll(build, { version: oneBefore(LENDS_CODEX_FROM), accounts: [codex] })
+  assert.equal((await granted({ account: await connect(build, codex) })).address, null)
 })

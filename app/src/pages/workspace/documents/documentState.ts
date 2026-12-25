@@ -98,8 +98,6 @@ export function documentsForTab({ documents, library, projects, me, place = () =
   return available.filter(doc => !doc.unlisted || doc.viewed || doc.pinned || doc.touched)
 }
 
-export const activityTime = (doc: Pick<Doc, 'viewed' | 'touched'>): number => Math.max(doc.viewed || 0, doc.touched || 0)
-
 const retention = 30 * 24 * 60 * 60 * 1000
 
 const sameDeletion = (row: DeletedDocument | undefined, entry: DeletedDocument): boolean => row === entry || row?.doc?.id === entry.doc.id

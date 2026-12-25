@@ -88,7 +88,7 @@ export const FitsLikeItsMeasuredSize: Story = {
     for (const field of within(canvasElement).getAllByRole<HTMLTextAreaElement>('textbox')) {
       const shown = field.getBoundingClientRect()
       const was = field.getAttribute('style')
-      field.style.cssText = 'height: auto'
+      field.style.cssText = 'height: auto; overflow: hidden'
       const measured = field.scrollHeight + field.offsetHeight - field.clientHeight
       field.setAttribute('style', was ?? '')
       await expect([field.getAttribute('aria-label'), shown.height]).toEqual([field.getAttribute('aria-label'), measured])
@@ -138,5 +138,23 @@ export const ManyFieldsLayOutOnce: Story = {
     await waitFor(() => expect(fields[0]!.clientHeight).toBeGreaterThan(tall))
     await expect(whole()).toBe(true)
     await expect(turns, 'layouts to open, then to narrow').toBeLessThanOrEqual(6)
+  },
+}
+
+const TITLE = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp, kèm biên bản họp Hội đồng thành viên và phương án điều chỉnh vốn điều lệ'
+export const NoEmptyLine: Story = {
+  name: 'Auto size leaves no empty line where scrollbars take room',
+  render: () => <>{Array.from({ length: 24 }, (_, i) => <div key={i} style={{ width: 300 + i * 8 }}><Textarea bare autoSize rows={1} aria-label={'Title ' + i} style={{ display: 'block', width: '100%', resize: 'none' }} defaultValue={TITLE} /></div>)}</>,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const field of within(canvasElement).getAllByRole('textbox')) {
+      const same = field.cloneNode(true) as HTMLTextAreaElement
+      same.style.height = '0'
+      same.style.overflow = 'hidden'
+      field.after(same)
+      const text = same.scrollHeight
+      same.remove()
+      await expect(field.getBoundingClientRect().height, field.getAttribute('aria-label')!).toBeLessThanOrEqual(text + 1)
+    }
   },
 }

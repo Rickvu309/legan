@@ -2,7 +2,7 @@ import type { AccountId, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, writeReport } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
-import { parseDocumentBody } from './model.ts'
+import { parseDocumentBody, type DocumentBody } from './model.ts'
 import type { DocState } from './store.ts'
 import type { VersionContent } from './versions.ts'
 
@@ -121,11 +121,27 @@ export async function toolTemplateRules(records: WorkspaceHandle, accountId: Acc
 
 const folded = (text: string) => oneLine(text.normalize('NFC'), VALUE_CHARS).toLowerCase()
 
+const written = (blocks: DocumentBody) => blocks.filter(block => block.type !== 'p' || str(block.text))
+const levelsOf = (blocks: DocumentBody) => blocks.flatMap(block => (block.type === 'h' ? [block.level ?? 2] : []))
+
+function opensWithSection(body: DocumentBody, outline: DocumentBody): boolean {
+  const [lead, next] = written(body)
+  const [first] = written(outline)
+  if (lead?.type !== 'h' || first?.type !== 'h') return false
+  const level = lead.level ?? 2
+  if (level === 1 || level !== (first.level ?? 2) || next?.type === 'h') return false
+  const [own, planned] = [levelsOf(body), levelsOf(outline)]
+  const movedDown = own.some(l => l > level) && !planned.some(l => l > level)
+  return !movedDown && own.filter(l => l === level).length <= planned.filter(l => l === level).length
+}
+
 export async function titleBesideTemplate(records: WorkspaceHandle, accountId: AccountId, id: string, content: VersionContent): Promise<string> {
-  const lead = 'body' in content ? content.body[0] : undefined
-  const title = lead?.type === 'h' ? str(lead.text) : ''
+  const body = 'body' in content ? content.body : []
+  const title = body[0]?.type === 'h' ? str(body[0].text) : ''
   const outline = parseDocumentBody(live(await records.get(accountId, TEMPLATES_COLLECTION, id))?.['blocks'])
-  return outline.ok && outline.value.some(block => block.type === 'h' && folded(block.text) === folded(title)) ? '' : title
+  if (!outline.ok) return title
+  const named = outline.value.some(block => block.type === 'h' && folded(block.text) === folded(title))
+  return named || opensWithSection(body, outline.value) ? '' : title
 }
 
 export async function exportTemplate(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<DocxTemplate | null> {
