@@ -93,6 +93,12 @@ kbd { font-family: inherit; }
 .as-sources .as-progress { display: inline-block; min-width: 5ch; text-align: end; font-variant-numeric: tabular-nums; }
 .as-sources.scroll-fade { display: block; --scroll-fade-end: var(--space-2); --scroll-fade-bg: var(--panel); }
 .as-sources-list { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.as-sources-list .reslink:has(.reslink-sub) { height: auto; min-height: var(--control-md); }
+.as-sources-list .reslink-main:has(> .reslink-sub) { position: relative; flex-wrap: wrap; row-gap: 0; height: auto; padding-block: var(--space-1-5); padding-inline-start: calc(var(--space-2) + 14px + var(--space-1-5)); line-height: var(--space-4); }
+.as-sources-list .reslink-main:has(> .reslink-sub):has(> .reslink-dot) { padding-inline-end: calc(var(--space-1) + var(--space-0-5) + 6px + var(--space-1-5)); }
+.as-sources-list .reslink-main:has(> .reslink-sub) > .reslink-icon { position: absolute; inset-block-start: 7px; inset-inline-start: var(--space-2); }
+.as-sources-list .reslink-main > .reslink-sub { flex-shrink: 1; white-space: normal; }
+.as-sources-list .reslink-main > .reslink-sub ~ .reslink-dot { position: absolute; inset-block-start: 11px; inset-inline-end: var(--space-1); }
 .as-sources:not(:has(.reslink)) { display: none; }
 .as-sources + .as-reply { margin-top: var(--space-1); }
 .popover.as-attach { max-height: 340px; }

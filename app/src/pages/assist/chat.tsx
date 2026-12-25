@@ -210,7 +210,7 @@ export function ToolsFold({ steps: given, flat = false, className = '' }: { step
           {s.status === 'error' && <span className="as-tool-state">Failed</span>}
         </li>
       ))}
-      {rest > 0 && <li className="as-tool more"><Button variant="ghost" size="sm" onClick={showAll}>{`Show ${rest} more`}</Button></li>}
+      {rest > 0 && <li className="as-tool more"><Button variant="ghost" size="sm" onClick={showAll}>{`Show ${rest.toLocaleString('en-US')} more`}</Button></li>}
     </ul>
   )
   if (flat) return listed
