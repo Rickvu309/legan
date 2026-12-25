@@ -19,6 +19,7 @@ const MANY = 200
 const CHANGED = 60
 const LONG_TITLE = 'Gửi một lời nhắc duy nhất cho từng khách hàng ba ngày trước khi hóa đơn đến hạn, bằng đúng ngôn ngữ mà khách hàng đã chọn trong hồ sơ'
 const LONG_CHECK = 'integration_tests_postgres_read_replica_eu_west'
+const SUMMARY_LINES = ['Added the link.', 'It works once.', 'It ends after one day.']
 
 const chat = (n: number): AgentSession => {
   const id = `chat-${n}`, at = new Date(Date.UTC(2027, 0, 12, 3) - n * 3_600_000).toISOString()
@@ -168,5 +169,17 @@ export const LongCheckNameAt320: Story = {
     const result = doc.querySelector('.fac-work .fac-at-check-words')!.getBoundingClientRect()
     await expect(name.width).toBeGreaterThan(0)
     await expect(name.right <= result.left + 1 || name.bottom <= result.top + 1, `the name ends at ${name.right}, the result starts at ${result.left}`).toBe(true)
+  },
+}
+
+export const SummaryInLines: Story = {
+  ...page(PATH, { setup: show({ 'WO-10': { attempt: one => ({ ...one, summary: SUMMARY_LINES.join('\n') }) } }) }),
+  name: 'What the agent says keeps its lines',
+  play: async ({ canvasElement }) => {
+    const said = await (await workspace(canvasElement)).findByText(/^Added the link\./)
+    const text = said.textContent
+    const [first, second, third] = SUMMARY_LINES.map(line => boxOf(said, text.indexOf(line), text.indexOf(line) + line.length))
+    await expect(second!.top).toBeGreaterThanOrEqual(first!.bottom - 4)
+    await expect(third!.top).toBeGreaterThanOrEqual(second!.bottom - 4)
   },
 }
