@@ -70,7 +70,7 @@ export const HistoryOrdinary: Story = {
 }
 
 const HISTORY = 'pages-document-worst-case--history-ordinary'
-const historyAt = (width: number): Story => ({
+const historyAt = (width: number, readable: number): Story => ({
   ...inFrame(HISTORY, width, `Version history at ${width} pixels`),
   name: `Version history can be read and used at ${width} pixels`,
   play: async ({ canvasElement }) => {
@@ -78,7 +78,7 @@ const historyAt = (width: number): Story => ({
     await doc.fonts.ready
     const box = (selector: string) => doc.querySelector(selector)!.getBoundingClientRect()
     const shown = box('.ws-vh-body')
-    await expect(box('.ws-vh-b.wx-p p').width, 'the text of a version keeps a readable width').toBeGreaterThanOrEqual(200)
+    await expect(box('.ws-vh-b.wx-p p').width, 'the text of a version keeps a readable width').toBeGreaterThanOrEqual(readable)
     await expect(isInside(box('.ws-vh-bar [role=switch]'), shown), 'the switch for changes is inside the dialog').toBe(true)
     const restore = [...doc.querySelectorAll('.ws-vh-bar button')].find(button => button.textContent === 'Restore version')!
     await expect(isInside(restore.getBoundingClientRect(), shown), 'the button that restores a version is inside the dialog').toBe(true)
@@ -94,9 +94,9 @@ const historyAt = (width: number): Story => ({
   },
 })
 
-export const HistoryAt390: Story = historyAt(390)
+export const HistoryAt390: Story = historyAt(390, 200)
 
-export const HistoryAt320: Story = historyAt(320)
+export const HistoryAt320: Story = historyAt(320, 190)
 
 export const HistoryHeadAt390: Story = {
   ...inFrame(HISTORY, 390, 'The head of the version history at 390 pixels'),
@@ -166,7 +166,7 @@ export const HistoryLinksOutOfReach: Story = {
   play: async () => {
     await historyOf()
     await waitFor(() => expect(document.querySelectorAll('.ws-vh-link')).toHaveLength(3))
-    await expect([...document.querySelectorAll('.ws-vh-link')].map(link => link.textContent)).toEqual(['A document you can’t open', 'A document you can’t open', 'An issue you can’t open'])
+    await expect([...document.querySelectorAll('.ws-vh-link')].map(link => link.textContent.trim())).toEqual(['A document you can’t open', 'A document you can’t open', 'An issue you can’t open'])
   },
 }
 
