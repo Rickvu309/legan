@@ -24,13 +24,18 @@ test('with more than one account and nothing that names one, a build asks on the
   assert.deepEqual(saysWaiting(choose, { ...asked, source: null }), { cause: 'sign_in', text: 'You have more than one Codex account. Choose your default computer in Router, and the work begins.' })
 })
 
-const gone = (page: string) => `The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or choose another account, then`
+const gone = (page: string) => `The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or`
 
 test('with no place, the wait says whether a computer, the picked account or a program is missing', () => {
   const wait = { state: 'no_place', computer: null } as const
   assert.equal(saysWaiting(wait, { ...asked, computers: [] }).cause, 'no_computer')
-  assert.deepEqual(saysWaiting(wait, asked), { cause: 'source_gone', text: `${gone('Router')} send this again.` })
-  assert.deepEqual(saysWaiting(wait, { ...asked, kind: 'build' }), { cause: 'source_gone', text: `${gone('Settings, Computers')} build again.` })
+  assert.deepEqual(saysWaiting(wait, asked), { cause: 'source_gone', text: `${gone('Router')} send this to another account.` })
+  assert.deepEqual(saysWaiting(wait, { ...asked, kind: 'build' }), { cause: 'source_gone', text: `${gone('Settings, Computers')} choose another account, then build again.` })
+  const address = { ...wait, name: 'My gateway' }
+  const theirs = { ...asked, source: `${newId('asrc', 0)}/1` }
+  const missing = '“My gateway” isn’t on a computer that can do this work now.'
+  assert.equal(saysWaiting(address, theirs).text, `${missing} Add it there again, or send this to another account.`)
+  assert.equal(saysWaiting(address, { ...theirs, kind: 'build' }).text, `${missing} Choose another AI, then build again.`)
   assert.equal(saysWaiting(wait, { ...asked, source: null }).cause, 'agent_not_ready')
   assert.equal(saysWaiting(wait, { ...asked, source: null, computers: [{ state: 'offline' }] }).cause, 'all_offline')
   assert.equal(saysWaiting(wait, { ...asked, source: null, computers: [{ state: 'offline' }, { state: 'paused' }] }).cause, 'all_paused')
