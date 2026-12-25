@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { MenuItem } from '../Menu.tsx'
-import { findItems, firstMatch, isNamed } from './search.ts'
+import { findItems, firstMatch, isNamed, startingWith } from './search.ts'
 
 const rows = (...labels: string[]): MenuItem[] => labels.map(label => ({ label }))
 const found = (labels: string[], query: string) => findItems(rows(...labels), query).map(item => item.label)
@@ -35,6 +35,20 @@ test('a word that does not occur finds nothing', () => {
 test('the search reads searchText before the label, and leaves out headings and dividers', () => {
   const items: MenuItem[] = [{ header: 'Công văn' }, { separator: true }, { label: 'LEG', searchText: 'Công văn' }, { label: 'Công văn', searchText: 'LEG' }]
   assert.deepEqual(findItems(items, 'cong van'), [items[2]])
+})
+
+test('a lone accent finds nothing', () => {
+  assert.deepEqual(found(['Công văn'.normalize('NFD'), 'Do'], '\u0301'), [])
+})
+
+test('the first letters jump to a name without its accents, and to the letters as typed first', () => {
+  const jump = (labels: string[], letters: string) => startingWith(rows(...labels), letters)?.label
+  assert.equal(jump(['Lê', 'Công văn'.normalize('NFD')], 'co'), 'Công văn'.normalize('NFD'))
+  assert.equal(jump(['Lê', 'Đỗ'], 'd'), 'Đỗ')
+  assert.equal(jump(['Đỗ', 'Do'], 'd'), 'Do')
+  assert.equal(jump(['Do', 'Đỗ'], 'đ'), 'Đỗ')
+  assert.equal(jump(['Do', 'Đỗ'], '\u0301'), undefined)
+  assert.equal(jump(['Công văn'], 'van'), undefined)
 })
 
 test('found rows keep the order of the menu', () => {
