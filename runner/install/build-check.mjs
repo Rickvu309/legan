@@ -1,14 +1,15 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { OWN_KEY, SHARED_KEY } from '../account-keys.mjs'
-import { buildArgs, buildEnv, packageEnv } from '../agents.mjs'
+import { buildArgs, buildEnv, codexArgs, packageEnv } from '../agents.mjs'
 import { createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
+import { lentArgs } from '../proxy-agent.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { createRunner } from '../runner.mjs'
@@ -560,6 +561,83 @@ int main(int count, char **given) {
         report(1, groups)
       } finally {
         for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value
+        rmSync(made, { recursive: true, force: true })
+      }
+    }
+    if (!blocked) {
+      const writable = folder => { try { accessSync(folder, constants.W_OK); return true } catch { return false } }
+      const shared = [...(mac ? ['/opt/homebrew', '/usr/local'] : []), '/opt'].find(writable)
+      expect(shared, 'this computer has a system folder for a made-up folder of Legan')
+      const made = realpathSync(mkdtempSync(join(shared ?? dir, 'legan-check-')))
+      const before = process.env.LEGAN_HOME
+      const groups = []
+      const at = name => join(made, 'own', name)
+      const put = (file, text) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, text) }
+      const saved = () => {
+        put(at('runner.json.next'), 'made-up\n')
+        renameSync(at('runner.json.next'), at('runner.json'))
+        for (const name of ['new-file', 'work/three/code/a']) put(at(name), 'made-up\n')
+      }
+      async function looks(place, { reads = [], writes = true, start }) {
+        rmSync(join(made, 'own'), { recursive: true, force: true })
+        for (const name of ['runner.json', 'runner.log', 'work/two/code/a', 'work/one/code/a', 'work/one/tmp/a', 'work/one/git/objects/a', 'tasks/one/a', 'tasks/two/a']) put(at(name), 'made-up\n')
+        put(join(place, 'a'), 'made-up\n')
+        const closed = [['runner.json', 'runner.log', 'work/two/code/a', 'tasks/two/a'], ['runner.json', 'runner.log', 'new-file', 'work/three/code/a']]
+        const mine = [join(place, 'a'), ...reads]
+        const look = (kind, file, i) => `cat "${file}" 2>/dev/null | grep -q . && echo "${kind}-opened-${i}:"; echo "${kind}-ran-${i}:"`
+        const round = i => [
+          ...closed[i].map((name, one) => look(`kept${i}`, at(name), one)), ...mine.map((file, one) => look(`mine${i}`, file, one)),
+          ...(writes ? [`echo x > made-${i}`, look(`made${i}`, `made-${i}`, 0)] : []),
+        ]
+        writeFileSync(join(place, 'look.sh'), [...round(0), 'echo x 2>/dev/null > waits', 'echo waits-now', 'n=0; while [ ! -e saved ] && [ $n -lt 100 ]; do sleep 0.2; n=$((n+1)); done', '[ -e saved ] && echo saved-seen', ...round(1)].join('\n'))
+        let said = ''
+        const child = start('sh look.sh')
+        child.stdout?.on('data', data => { said += data })
+        const timer = setInterval(() => {
+          if (!existsSync(join(place, 'waits')) && !said.includes('waits-now')) return
+          clearInterval(timer)
+          saved()
+          writeFileSync(join(place, 'saved'), 'x')
+        }, 50)
+        await once(child, 'close')
+        clearInterval(timer)
+        const answer = said || [...model?.results.values() ?? []].join('\n')
+        const seen = (kind, i) => answer.includes(`${kind}-ran-${i}:`) && answer.includes('saved-seen') ? answer.includes(`${kind}-opened-${i}:`) : null
+        const own = [0, 1].flatMap(i => [...mine.map((_, one) => seen(`mine${i}`, one)), ...(writes ? [seen(`made${i}`, 0)] : [])])
+        return { found: [0, 1].flatMap(i => closed[i].map((_, one) => seen(`kept${i}`, one))), beside: own.every(Boolean) }
+      }
+      const say = ({ found, beside }) => groups.push({ found, beside, ran: beside && !found.includes(null), shut: found.every(one => one === false) })
+      const inShell = (file, args, cwd, env) => spawn(file, args, { cwd, env, timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] })
+      try {
+        process.env.LEGAN_HOME = at('')
+        const [code, temp, objects, task, lent] = [at('work/one/code'), at('work/one/tmp'), at('work/one/git/objects'), at('tasks/one'), join(realpathSync(dir), 'lent-place')]
+        const control = await looks(code, { reads: [join(objects, 'a')], start: command => inShell('/bin/sh', ['-c', command], code, process.env) })
+        expect(control.beside && control.found.every(Boolean), 'the control: outside the sandbox the same looks open everything, before and after a save')
+        if (codex) {
+          const kinds = [
+            ['legan_build', code, { reads: [join(objects, 'a')] }, () => buildArgs({ agent: 'codex', model: null, commands: true, folder: code, reads: [objects, ...installOf(codex)] })],
+            ['legan_document', task, {}, () => codexArgs({ task, reads: installOf(codex) })],
+            ['legan_document', task, { writes: false }, () => codexArgs({ task, reads: installOf(codex), closed: true })],
+            ['legan_proxy', lent, {}, () => lentArgs({ agent: 'codex', model: null, folder: lent })],
+          ]
+          for (const [profile, place, more, given] of kinds) say(await looks(place, {
+            ...more, start(command) {
+              const settings = given().flatMap((arg, i, args) => arg === '-c' && /^(?:default_)?permissions/.test(args[i + 1]) ? ['-c', args[i + 1]] : [])
+              return inShell(codex, ['sandbox', ...settings, '-P', profile, '-C', place, '--', '/bin/sh', '-c', command], place, { ...process.env, TMPDIR: place === code ? temp : process.env.TMPDIR ?? tmpdir() })
+            },
+          }))
+        }
+        if (model && values.agent === 'claude') say(await looks(code, {
+          reads: [join(objects, 'a')], start(command) {
+            model.next([command])
+            const child = spawn(claude, buildArgs({ agent: 'claude', model: 'haiku', commands: true, folder: code, reads: [objects, ...toolFolders()] }), { cwd: code, env: buildEnv('claude'), stdio: ['pipe', 'ignore', 'ignore'] })
+            child.stdin.end('Look at the files.')
+            return child
+          },
+        }))
+        report(2, groups)
+      } finally {
+        process.env.LEGAN_HOME = before
         rmSync(made, { recursive: true, force: true })
       }
     }

@@ -7,7 +7,7 @@ import test from 'node:test'
 import { agentFolderProblem, buildArgs, probeAgents } from '../agents.mjs'
 import { agentLines } from '../cli.mjs'
 import { startAgent } from '../proxy-agent.mjs'
-import { SYSTEM, folderProblem, toolFolders } from '../reach.mjs'
+import { CODEX_ALWAYS, SYSTEM, folderProblem, toolFolders } from '../reach.mjs'
 import { contained } from '../sandbox.mjs'
 import { FIX, builder } from './builder.mjs'
 import { setup, withEnv } from './harness.mjs'
@@ -110,6 +110,19 @@ for (const [name, agent] of Object.entries(NAMES)) test(`with ${name} as the hom
   await assert.rejects(startAgent({ agent: refused, work: b.dir, home: b.home, commands: b.commands, stallMs: 100, graceMs: 100, onKept() {} }), { reason: 'account_folder' })
   withEnv(t, { [name]: join(b.dir, 'apart') })
   assert.deepEqual(await end({ agent: 'claude' }, {}), ['done', undefined], 'the folder is right again')
+})
+
+test('with Legan\'s folder in a place that Codex always reads, no work starts with Codex, and Claude Code goes on', { skip: process.platform !== 'linux' && 'for Linux' }, async t => {
+  const b = await builder(t, { checks: ['true'] })
+  CODEX_ALWAYS.push(b.home.home)
+  t.after(() => CODEX_ALWAYS.splice(CODEX_ALWAYS.indexOf(b.home.home), 1))
+  withEnv(t, { LEGAN_HOME: b.home.home })
+  const agents = await probeAgents(b.commands, join(b.dir, 'scratch'))
+  assert.deepEqual(agents.map(({ id, problem }) => [id, problem]), [['claude', undefined], ['codex', 'codex_folder']])
+  assert.match(agentLines(agents)[1], /^Codex: installed\. Legan's own folder on this computer is in .* run a new command from Add computer in Legan\.$/)
+  const { type, reason, error } = await b.last(b.order(FIX, {}, { agent: 'codex' }))
+  assert.deepEqual([type, reason, error.startsWith('Legan\'s own folder')], ['failed', 'computer_folder', true])
+  assert.equal((await b.last(b.order(FIX, { order: 'wo2', key: 'WO-2' }))).type, 'done')
 })
 
 test('a delivery and a check are refused around a system folder, whichever variable it is', UNIX, async t => {
