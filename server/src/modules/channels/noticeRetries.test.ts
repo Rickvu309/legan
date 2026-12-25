@@ -76,6 +76,46 @@ for (const [what, change] of Object.entries(CHANGES)) {
   })
 }
 
+test('an issue that a morning message only counted is counted again when the message is not sent', async t => {
+  const work = await atWork(t)
+  const { s, at, drain, finishes, notices, patch } = work
+  await patch({ kinds: { finished: 'morning' } })
+  await closes(work, 'SEC-2', { title: 'Salary review', dueDate: '2026-12-17' })
+  await finishes()
+  await drain()
+  refuses(work)
+  await at('2026-12-17T08:00:00Z')
+  assert.match(texts(s)[0] ?? '', /ABC-12[\s\S]*1 more in Legan/)
+  s.telegramCalls.length = 0
+  await closes(work, 'ABC-12', { title: 'Client memo' })
+  await at('2026-12-17T14:00:00Z')
+  assert.deepEqual(texts(s), [])
+  assert.deepEqual((await notices()).map(one => [one.text, one.itemId, one.heldBack]).at(-1), ['One of your issues is due. Open Legan to see it.', null, 'not_readable'])
+  await at('2026-12-17T18:00:00Z')
+  assert.deepEqual(texts(s), ['Legan: the rest of today’s notices.\n\n2 more in Legan\n\nOpen Legan: https://legan.test/khach-hang'])
+  await at('2026-12-18T08:00:00Z')
+  assert.equal(texts(s).length, 1)
+})
+
+for (const which of ['notice', 'morning message']) test(`a ${which} that was queued without what it is about is held back and counted`, async t => {
+  const work = await atWork(t)
+  const { s, at, drain, finishes, notices, patch } = work
+  const { outbox } = s.platform
+  const { add } = outbox
+  outbox.add = (tx, topic, key, payload) => add(tx, topic, key, JSON.parse(JSON.stringify(payload, (name, value: unknown) => (name === 'about' ? undefined : value))))
+  if (which === 'morning message') await patch({ kinds: { finished: 'morning' } })
+  await finishes()
+  await drain()
+  const day = which === 'notice' ? '2026-12-16' : '2026-12-17'
+  if (which === 'morning message') await at(`${day}T08:00:00Z`)
+  outbox.add = add
+  assert.deepEqual(texts(s), [])
+  if (which === 'notice') assert.deepEqual((await notices()).map(one => one.heldBack), ['not_readable'])
+  await at(`${day}T18:00:00Z`)
+  assert.equal(texts(s).length, 1)
+  assert.match(texts(s)[0] ?? '', /^Legan: the rest of today’s notices\.[\s\S]*ABC-12/)
+})
+
 test('an evening message that is sent later follows its issues as they are then', async t => {
   const work = await atWork(t)
   const { s, at, drain, finishes, patch } = work

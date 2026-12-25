@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Need as Listed } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
-import { nowText, readNeeds, type Records } from './needs.ts'
+import { behindNeeds, nowText, readNeeds, type Records } from './needs.ts'
 
 const row = (id: string, more: Partial<Listed>): Listed =>
   ({ id, since: '2026-12-16T10:00:00.000Z', reason: 'waiting', product: 'factory', title: '', key: null, project: 'portal', path: '/', step: '', count: 1, issue: null, session: null, run: null, ...more })
@@ -32,4 +32,10 @@ test('a line reads well when the title is empty or ends a sentence', () => {
     row('d', { key: 'WO-16', title: 'Send it at 9 a.m.' }),
   ]).split('\n').slice(1)
   assert.deepEqual(lines, ['• WO-3 Untitled: Build it', '• WO-14 Run the tests twice: Keep this lesson?', '• WO-15 Is the total right? Answer the agent', '• WO-16 Send it at 9 a.m.'])
+})
+
+test('what is behind a row is also read from its run, when neither the row nor its chat names it', async () => {
+  const records = { list: async () => [] } as Partial<Records> as Records
+  const behind = await behindNeeds(records, { latest: async () => [{ id: 'run-1', issueId: 'ABC-12', documentId: 'doc-1' }] as never }, 'acct_1' as AccountId, [row('a', { session: 'ses-1', run: 'run-1' }), row('b', {})])
+  assert.deepEqual([behind('a'), behind('b')], [{ issues: ['ABC-12'], documents: ['doc-1'] }, { issues: [], documents: [] }])
 })

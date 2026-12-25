@@ -11,7 +11,7 @@ export type Spoken = { accountId: AccountId; key: string; channel: string; text:
 
 export type About = { subject: string; kind: Kind | null }
 
-export type Waiting = { kind: Kind; needId: string; entryId: string | null; about: Behind }
+export type Waiting = { kind: Kind; needId: string; entryId: string | null; about?: Behind }
 
 export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[], more?: { alone?: Kind; items?: readonly string[] | null; tried?: boolean }) => Promise<boolean>
 

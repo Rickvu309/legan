@@ -115,7 +115,7 @@ test('loading the address changes nothing, and the press from the mail program t
 
   const pressed = await oneClick(link)
   assert.equal(pressed.status, 200)
-  assert.match(pressed.page, /“Failed” notices are off\.[\s\S]*turn them on again in the Bot settings/)
+  assert.match(pressed.page, /<h1>Request received<\/h1><p>If you opened the whole link, “Failed” notices are off now\. If they still arrive, turn them off in the Bot settings in Legan\.<\/p>/)
   assert.deepEqual((await controls()).kinds, { needs_you: 'at_once', finished: 'at_once', failed: 'off', due: 'morning' })
   s.platform.clock.advance(60_000)
   assert.equal((await oneClick(link)).page, pressed.page)
@@ -150,7 +150,7 @@ test('the morning message by mail moves notices to the app, and an old one leave
   assert.equal(mails[0]?.subject, 'Your morning message')
   const link = linkIn(mails[0])
   assert.match(link, /\?t=all\./)
-  assert.match((await oneClick(link)).page, /Notices no longer come by email\./)
+  assert.match((await oneClick(link)).page, /If you opened the whole link, notices no longer come by email\./)
   assert.deepEqual([(await controls()).destination, (await controls()).kinds['failed']], ['app', 'morning'])
 
   const telegram = { name: 'Telegram', chats: true, connected: true, linkedAt: null, carriesNotices: true }
@@ -169,7 +169,7 @@ test('an old “Stop notices by email” leaves Telegram alone when the bot was 
   assert.match(link, /\?t=all\./)
   await onTelegram(s, accountId)
   assert.equal((await controls()).destination, 'telegram')
-  assert.match((await oneClick(link)).page, /<h1>Notices no longer come by email\.<\/h1><p>What is waiting still shows in Legan\. You can choose where notices go in the Bot settings there\.<\/p>/)
+  assert.match((await oneClick(link)).page, /<h1>Request received<\/h1><p>If you opened the whole link, notices no longer come by email\. If they still do, choose another place for them in the Bot settings in Legan\.<\/p>/)
   assert.equal((await controls()).destination, 'telegram')
   await patch({ kinds: { failed: 'at_once' } })
   s.telegramCalls.length = 0
@@ -252,6 +252,10 @@ test('an unknown or changed token gets the same page and changes nothing, and an
   await fails()
   const link = linkIn(mails[0])
   const calm = (await oneClick(`${link.split('failed.')[0]}failed.${'A'.repeat(43)}`)).page
+  assert.equal((await oneClick(link.slice(0, -20))).page, calm, 'a link that was cut off says the same as a whole one')
+  assert.equal((await controls()).kinds['failed'], 'at_once')
+  const cut = (await oneClick(link.slice(0, link.indexOf('failed.') + 3))).page
+  assert.match(cut, /<p>If you opened the whole link, these notices are off now\. If they still arrive, turn them off in the Bot settings in Legan\.<\/p>/)
   await oneClick(link.replace('failed.', 'finished.'))
   await oneClick(link.replace('failed.', 'all.'))
   assert.equal((await controls()).kinds['finished'], 'at_once')
