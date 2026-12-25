@@ -311,13 +311,56 @@ test('a run that was handed the slides an issue holds was given them, also when 
   )
   const run = await s.start('Shorter', { sessionId: 'ses-held', issueId: 'OPEN-2' })
   await ended(await s.claim())
-  assert.deepEqual((await s.runs.givenTo(accountId, run.id)).toSorted(), ['OPEN-2', deck].toSorted())
+  assert.deepEqual((await s.runs.givenTo(accountId, run.id)).toSorted(), ['OPEN-2', 'PAY-2', deck].toSorted())
   assert.deepEqual([...(await s.runs.closedRuns(accountId, [run.id]))], [])
   await statuses({ mutationId: 'held-4', op: 'patch', collection: 'issues', id: 'PAY-2', data: { importedPrivate: true } as never })
   assert.deepEqual([...(await s.runs.closedRuns(accountId, [run.id]))], [run.id])
 })
 
 const writeAll = async (...changes: object[]) => assert.deepEqual((await s.records.mutate(s.browser.accountId, 'browser', changes.map((change, i) => ({ mutationId: `applied-${++edits}-${i}`, ...change })) as never)).map(({ status }) => status), changes.map(() => 'applied'))
+
+for (const closing of ['becomes private', 'is deleted']) test(`what was said about slides stays closed when only the slides are moved after their issue ${closing}`, async () => {
+  const [pay, open, other] = ['PAY', 'OPEN', 'OTHER'].map(name => `${name}-${closing === 'is deleted' ? 41 : 42}`) as [string, string, string]
+  const session = `ses-${pay}`
+  await writeAll(...[[pay, { title: 'Salary', importedPrivate: true, project: 'p-1' }], [open, { title: 'Lunch' }], [other, { title: 'Dinner' }]].map(([id, data]) => ({ op: 'put', collection: 'issues', id, data })))
+  const made = await s.start('Make slides', { sessionId: `${session}-made`, issueId: pay })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Pay goes up by nine')
+  await s.finish(spec)
+  const deck = `deck-${made.id}`
+  await writeAll({ op: 'patch', collection: 'issues', id: open, data: { document: deck } })
+  const first = await s.start('What do they say?', { sessionId: session, issueId: open })
+  await s.report(await s.claim(), { type: 'done', text: 'The raise is nine.', files: [] })
+  await s.start('Go on', { sessionId: session, issueId: open })
+  const next = await s.claim()
+  assert.match(next.prompt, /The raise is nine/)
+  await ended(next)
+  await writeAll({ op: 'patch', collection: 'issues', id: pay, data: { project: null } }, ...(closing === 'is deleted' ? [{ op: 'delete', collection: 'issues', id: pay }] : []), { op: 'patch', collection: 'documents', id: deck, data: { issue: other } })
+  assert.equal((await s.runs.closedRuns(s.browser.accountId, [first.id])).has(first.id), true)
+  await s.start('And now?', { sessionId: session, issueId: open })
+  const last = await s.claim()
+  assert.doesNotMatch(last.prompt, /The raise is nine/)
+  await ended(last)
+})
+
+test('slides that an issue gets while work on it waits are not opened by that work, which makes its own', async () => {
+  await writeAll({ op: 'put', collection: 'issues', id: 'PAY-43', data: { title: 'Salary' } }, { op: 'put', collection: 'issues', id: 'OPEN-43', data: { title: 'Lunch' } })
+  const made = await s.start('Make slides', { sessionId: 'ses-43-made', issueId: 'PAY-43' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Pay goes up by nine')
+  await s.finish(spec)
+  const run = await s.start('Make slides', { sessionId: 'ses-43', issueId: 'OPEN-43' })
+  await writeAll({ op: 'patch', collection: 'issues', id: 'OPEN-43', data: { document: `deck-${made.id}` } })
+  const waited = await s.claim()
+  assert.equal(waited.id, run.id)
+  const opened = await s.call(toolsOf(waited), 'airdesign_get_app_state')
+  assert.match(opened, /Lunch/)
+  assert.doesNotMatch(opened, /Salary/)
+  await s.title(toolsOf(waited), 'Lunch at noon')
+  await s.finish(waited)
+  assert.match(JSON.stringify(await s.painted(`/api/documents/deck-${run.id}/slides`)), /Lunch at noon/)
+  assert.match(JSON.stringify(await s.painted(`/api/documents/deck-${made.id}/slides`)), /Pay goes up by nine/)
+})
 
 const twoSlides = async (sessionId: string): Promise<string> => {
   const made = await s.start('Make slides', { sessionId })

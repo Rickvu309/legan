@@ -1459,6 +1459,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   type Given = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'without' | 'document_id'> & { n: string; given: string[]; named: string[] }
 
+  const handedTo = async (accountId: AccountId, runIds: readonly RunId[], tx: Queryable = db) => (await Promise.all(rules.handed.map(provider => provider(accountId, runIds, tx)))).flat()
+
   async function givenIn(accountId: AccountId, runIds: readonly string[], tx: Queryable = db): Promise<Given[]> {
     if (!runIds.length) return []
     const { rows } = await tx.query<Given>(
@@ -1471,8 +1473,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
        ) as named) as directly where account_id = $1 and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
       [accountId, [...new Set(runIds)]],
     )
-    const handed = (await Promise.all(rules.handed.map(provider => provider(accountId, rows.map(({ id }) => id), tx)))).flat()
-    const also = Map.groupBy(handed, ({ run }) => run)
+    const also = Map.groupBy(await handedTo(accountId, rows.map(({ id }) => id), tx), ({ run }) => run)
     return rows.map(row => ({ ...row, given: [...new Set([...row.given, ...(also.get(row.id) ?? []).map(({ id }) => id)])] }))
   }
 
@@ -1597,7 +1598,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news].filter(Boolean).join('\n\n') || null
     const inputs = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
-    const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...gathered.given, ...inputs.map(file => file.document)].filter(known => typeof known === 'string'))
+    const handed = await handedTo(accountId, [id])
+    const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...gathered.given, ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
     const instructions = added?.instructions ?? null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
