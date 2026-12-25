@@ -314,7 +314,7 @@ for (const system of ['linux', 'darwin']) {
     const run = async from => {
       const cli = join(from, 'runner/current/cli.mjs')
       writeFileSync(cli, 'setInterval(() => {}, 1000)')
-      const child = spawn(process.execPath, [cli, 'hub', 'service'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      const child = spawn(process.execPath, [cli, ...options.command ?? ['hub', 'service']], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
       t.after(() => child.kill('SIGKILL'))
       await once(child, 'spawn')
       return child.pid
@@ -329,7 +329,7 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(status, 0, stderr)
     return { stdout, stopped: /stop legan-hub|bootout/.test(calls), calls, signals: readFileSync(signals, 'utf8'), kept: existsSync(file) && readFileSync(file, 'utf8') === text, file }
   }
-  const LINE = file => `The background service of a hub on this login may belong to another Legan, so it stays as it is. If no other Legan uses it, delete its file: ${file}\n`
+  const LINE = file => `The background service of a hub on this login may belong to another Legan, so it stays as it is.${file ? ` If no other Legan uses it, delete its file: ${file}` : ''}\n`
   const byHand = text => text.replace(/^ExecStart=.*$/m, 'ExecStart=/bin/sh -c "exec node $HOME/runner/current/cli.mjs hub service"').replace(/<string>.*(?=\/runner\/current)/, '<string>~')
 
   test(`the uninstaller on ${system} takes the hub service of its own Legan however its folder is written`, POSIX, async t => {
@@ -360,10 +360,11 @@ for (const system of ['linux', 'darwin']) {
       ['a file that names two', 'a link', { edit: text => text.replace(/^.*runner\/current\/cli\.mjs.*$/m, '$&\n$&') }, true],
       ['a file of this one, and a process of another', 'a link', { loaded: second, runs: second }, true],
       ['a file of another, and a process of this one', second, { loaded: 'a link', runs: 'a link' }, true],
-      ['no file and no process', null, { loaded: second }, true],
+      ['no file, and a process that is no hub', null, { loaded: second, runs: second, command: ['hub', 'status'] }, true],
+      ['no file and no process', null, { loaded: second }],
     ]) {
       const { stdout, calls, signals, kept, file } = await serviceIn(t, folder, { others, ...options })
-      assert.deepEqual([stdout, calls, signals, kept], [unsure ? LINE(file) : '', '', '', !!folder], what)
+      assert.deepEqual([stdout, calls, signals, kept], [unsure ? LINE(folder && file) : '', '', '', !!folder], what)
     }
   })
 

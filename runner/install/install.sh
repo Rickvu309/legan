@@ -211,7 +211,10 @@ legan_hub_owner() {
 }
 
 legan_hub_unsure() {
-  legan_say "The background service of a hub on this login may belong to another Legan, so it stays as it is. If no other Legan uses it, delete its file: $1"
+  local line='The background service of a hub on this login may belong to another Legan, so it stays as it is.'
+  if [ -f "$1" ]; then legan_say "$line If no other Legan uses it, delete its file: $1"
+  elif [ "${2:-0}" -gt 0 ]; then legan_say "$line"
+  fi
 }
 
 legan_stop_hub() {
@@ -220,7 +223,7 @@ legan_stop_hub() {
     loaded=$(launchctl print "$LEGAN_DOMAIN/app.legan.hub" </dev/null 2>/dev/null || true)
     pid=$(printf '%s\n' "$loaded" | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | sed -n 1p)
     owner=$(legan_hub_owner "$LEGAN_HUB_PLIST" "<string>$(legan_xml "$cli")</string>" "$loaded" "$pid")
-    if [ "$owner" = unknown ]; then legan_hub_unsure "$LEGAN_HUB_PLIST"; fi
+    if [ "$owner" = unknown ]; then legan_hub_unsure "$LEGAN_HUB_PLIST" "$pid"; fi
     if [ "$owner" = this ]; then
       launchctl bootout "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 || true
       while launchctl print "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 && [ "$i" -lt 100 ]; do sleep 0.5; i=$((i + 1)); done
@@ -230,7 +233,7 @@ legan_stop_hub() {
     loaded=$(systemctl --user show legan-hub.service --property=ExecStart </dev/null 2>/dev/null || true)
     pid=$( (systemctl --user show legan-hub.service --property=MainPID </dev/null 2>/dev/null || true) | sed -n 's/^MainPID=\([0-9][0-9]*\)$/\1/p' | sed -n 1p)
     owner=$(legan_hub_owner "$LEGAN_HUB_UNIT_FILE" "$(legan_unit_exec "$cli")" "$loaded" "$pid")
-    if [ "$owner" = unknown ]; then legan_hub_unsure "$LEGAN_HUB_UNIT_FILE"; fi
+    if [ "$owner" = unknown ]; then legan_hub_unsure "$LEGAN_HUB_UNIT_FILE" "$pid"; fi
     if [ "$owner" = this ]; then
       if ! systemctl --user show-environment </dev/null >/dev/null 2>&1; then
         legan_fail "The hub on this computer runs as a service of systemd, and this terminal can't reach it, so nothing was changed. Run this, then try again: export XDG_RUNTIME_DIR=/run/user/$(id -u)
