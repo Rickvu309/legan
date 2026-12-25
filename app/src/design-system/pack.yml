@@ -9,5 +9,5 @@ public:
   boot: [frameSizes.ts]
   docs: [docs/Composition.tsx, docs/Guide.tsx, docs/Specimens.tsx]
   tooling: [foundations/brand.ts, foundations/motion.ts, icons/icons.ts, tokens/contrast.ts, tokens/palette.ts]
-  testing: [testing/clock.ts, testing/motion.ts, testing/toolbar.ts]
+  testing: [testing/backToTop.ts, testing/clock.ts, testing/motion.ts, testing/toolbar.ts]
 dependencies: []
