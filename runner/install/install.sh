@@ -145,23 +145,32 @@ legan_is_home() {
   case "$1/" in /*) [ "$(legan_resolve "$1/")" = "$(legan_resolve "$LEGAN_HOME")" ] ;; *) return 1 ;; esac
 }
 
-legan_is_hub() {
-  local cli=/runner/current/cli.mjs program='' command='' said=''
-  kill -0 "$1" 2>/dev/null || return 1
+legan_runs() {
+  local pid="$1" cli=/runner/current/cli.mjs program='' command='' said='' wanted
+  shift
+  kill -0 "$pid" 2>/dev/null || return 1
   if [ "$LEGAN_OS" = linux ]; then
     while IFS= read -r -d '' said; do
-      case "$program $command $said" in *"$cli hub service"|*"$cli hub background") legan_is_home "${program%"$cli"}" || return 2; return 0 ;; esac
-      program="$command"
-      command="$said"
-    done 2>/dev/null <"/proc/$1/cmdline"
+      if [ -n "$program" ]; then command="$command $said"
+      else case "$said" in *"$cli") program="${said%"$cli"}/" ;; esac
+      fi
+    done 2>/dev/null <"/proc/$pid/cmdline"
+    for wanted in "$@"; do
+      if [ "$command" = " $wanted" ]; then legan_is_home "$program" || return 2; return 0; fi
+    done
     return 1
   fi
-  said=$(ps -ww -o command= -p "$1" 2>/dev/null || true)
-  case "$said" in *"$cli hub service"|*"$cli hub background") said="${said%"$cli hub "*}" ;; *) return 1 ;; esac
-  until legan_is_home "$said"; do
-    case "$said" in *' '*) said="${said#* }" ;; *) return 2 ;; esac
+  said=$(ps -ww -o command= -p "$pid" 2>/dev/null || true)
+  for wanted in "$@"; do
+    case "$said" in *"$cli $wanted") program="${said%"$cli $wanted"}/" ;; esac
+  done
+  if [ -z "$program" ]; then return 1; fi
+  until legan_is_home "$program"; do
+    case "$program" in *' '*) program="${program#* }" ;; *) return 2 ;; esac
   done
 }
+
+legan_is_hub() { legan_runs "$1" 'hub service' 'hub background'; }
 
 legan_hub_pids() {
   local pid
@@ -273,7 +282,7 @@ legan_stop_service() {
   if [ -f "$LEGAN_HOME/background.pid" ]; then
     local pid
     pid=$(cat "$LEGAN_HOME/background.pid" 2>/dev/null || true)
-    case "$pid" in ''|*[!0-9]*) ;; *) kill "$pid" 2>/dev/null || true ;; esac
+    case "$pid" in ''|*[!0-9]*) ;; *) if legan_runs "$pid" background; then kill "$pid" 2>/dev/null || true; fi ;; esac
     rm -f "$LEGAN_HOME/background.pid"
   fi
   local lock
