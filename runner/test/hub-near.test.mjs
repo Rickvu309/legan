@@ -424,3 +424,63 @@ test('the hub key is in nothing the job can see', async t => {
   const holds = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(file => file.isFile() && readFileSync(join(file.parentPath, file.name), 'utf8').includes(HUB_KEY))
   assert.deepEqual(holds.map(({ name }) => name), ['hub-use.json'])
 })
+
+const session = { session: true, kind: null, limits: { connectMs: 300, silentMs: 300 } }
+
+test('a session: a hub that is off is said for each request, and the next one is answered when it is back', async t => {
+  const provider = await standInProvider(t)
+  const server = createServer((_, res) => res.end('{}'))
+  const at = await listen(server)
+  const { port, headers, facts } = await near(t, at, session)
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  server.closeAllConnections()
+  await new Promise(ok => server.close(ok))
+  for (let turn = 0; turn < 2; turn++) {
+    const off = await ask(port, { headers, body: '{}' })
+    assert.deepEqual([off.status, off.headers['x-should-retry'], said(off)], [503, 'false', 'The hub on Desktop can’t be reached.'])
+  }
+  const back = createServer((_, res) => res.end('{"back":1}'))
+  await new Promise(ok => back.listen(at, '127.0.0.1', ok))
+  t.after(() => back.close())
+  assert.equal(String((await ask(port, { headers, body: '{}' })).body), '{"back":1}')
+  assert.deepEqual([facts, provider.requests.length], [[], 0])
+})
+
+test('a session: Tailscale that doesn’t know the hub for a while ends nothing', async t => {
+  let known = false
+  const { port, headers, facts, hubSaw } = await chain(t, { ...session, network: tailnet({ whois: async () => (known ? DESKTOP : null) }) })
+  assert.deepEqual([(await ask(port, { headers, body: '{}' })).status, hubSaw.length], [503, 0])
+  known = true
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual(facts, [])
+})
+
+test('a session: accounts that rest are said once per request, and work again after it', async t => {
+  let rests = true
+  const { port, headers, facts } = await standInHub(t, (_, res) => rests ? res.writeHead(429, { 'x-legan-hub': 'all_rest' }).end('{}') : res.end('{}'), session)
+  const rest = await ask(port, { headers, body: '{}' })
+  assert.deepEqual([rest.status, said(rest)], [503, 'Every account on the hub that you may use rests.'])
+  rests = false
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual(facts, [])
+})
+
+test('a session: an answer that is cut ends nothing', async t => {
+  let cut = true
+  const { port, headers, facts } = await standInHub(t, (_, res) => { if (!cut) return res.end('{}'); res.write('one '); setTimeout(() => res.destroy(), 20) }, session)
+  await assert.rejects(ask(port, { headers, body: '{}' }))
+  cut = false
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual(facts, [])
+})
+
+test('a session ends when the hub turns this computer away, or this computer uses it no more', async t => {
+  const away = await standInHub(t, (_, res) => res.writeHead(401).end(), session)
+  const left = await standInHub(t, (_, res) => res.end('{}'), session)
+  left.use.clear()
+  for (const [{ port, headers, door }, reason] of [[away, 'hub_refused'], [left, 'hub_left']]) {
+    assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+    assert.equal((await door.ended).reason, reason)
+    assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
+  }
+})

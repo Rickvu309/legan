@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+import os, { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { alive, legan } from '../home.mjs'
@@ -156,7 +157,15 @@ for (const system of ['linux', 'darwin']) {
 test('each computer says when its hub comes back', POSIX, async t => {
   const says = options => computer(t, options).make().lasts()
   assert.match(await says({}), /by itself after a restart/)
-  assert.match(await says({ linger: 'no' }), /stops when you log out\. .*run: loginctl enable-linger$/)
+  const own = await says({ linger: 'no' })
+  assert.match(own, /stops when you log out\. /)
+  assert.ok(own.endsWith(`run: sudo loginctl enable-linger ${userInfo().username}`), own)
+  const mocked = t.mock.method(os, 'userInfo', () => { throw new Error('no entry') })
+  syncBuiltinESMExports()
+  const nameless = await says({ linger: 'no' })
+  mocked.mock.restore()
+  syncBuiltinESMExports()
+  assert.ok(nameless.endsWith(`enable-linger ${process.getuid()}`), nameless)
   assert.match(await says({ platform: 'darwin' }), /by itself when you log in/)
   assert.match(await says({ manager: false }), /no user service manager.*hub on$/)
   assert.match(await says({ installed: false }), /isn’t installed.*hub on$/)

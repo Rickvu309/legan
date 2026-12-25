@@ -48,7 +48,7 @@ const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: p
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
-  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, ['service', 'background'].includes(argv[1]) ? { log: fileLog(home, join(home.home, 'hub.log')) } : {})
+  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, { claude: commands().claude, ...(['service', 'background'].includes(argv[1]) && { log: fileLog(home, join(home.home, 'hub.log')) }) })
   if (argv[0] === 'source') return sourceCommand(home, argv.slice(1), { print })
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
