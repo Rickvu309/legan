@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useHotkey } from '../../design-system/index.ts'
 import { useStore, uid } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { TeamHome } from '../org/TeamHome.tsx'
 import { availableTeam } from '../../lib/teamState.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -27,7 +28,8 @@ function DocPage(props: RouteProps) {
 
 function TeamProjects({ params, path, query }: RouteProps) {
   const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
-  if (!team) { const NotFound = actions.NotFound!; return <NotFound path={path} /> }
+  const wait = useWait(params.id, !!team)
+  if (!team) { const NotFound = actions.NotFound!; return wait ?? <NotFound path={path} /> }
   return <Projects key={team.id} path={path} query={query} team={team} />
 }
 

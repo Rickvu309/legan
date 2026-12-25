@@ -626,6 +626,40 @@ export const IssueNotFound: Story = {
     expect(getRoute().query['q']).toBe('ZZZ-999')
   },
 }
+const ARRIVES = 'ZZZ-998'
+const answers = (status: string) => () => update({ remote: { status } })
+
+export const IssueArrivesLate: Story = {
+  ...page('/issue/' + ARRIVES, { setup: answers('starting') }),
+  name: 'Issue arrives late',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.panel[aria-busy=true]')).not.toBeNull())
+    expect(screen.queryByText('Issue not found')).toBeNull()
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Loading' })).toBeVisible(), { timeout: 3000 })
+    expect(screen.queryByText('Issue not found')).toBeNull()
+    update(s => ({ issues: [{ ...s.issues[0]!, id: ARRIVES, title: 'Call the venue' }, ...s.issues] }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Call the venue'))
+  },
+}
+
+const unreachedSoon = () => {
+  const real = window.setTimeout
+  window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => real(run, ms === 10_000 ? 1100 : ms, ...rest)) as typeof window.setTimeout
+  return () => { window.setTimeout = real }
+}
+
+export const IssueUnanswered: Story = {
+  ...page('/issue/ZZZ-999', { setup: answers('connecting'), beforeEach: unreachedSoon }),
+  name: 'Issue, the server doesn’t answer',
+  play: async () => {
+    await waitFor(() => expect(screen.getByText('Legan can’t be reached')).toBeVisible(), { timeout: 4000 })
+    await expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible()
+    expect(screen.queryByText('Issue not found')).toBeNull()
+    answers('live')()
+    await waitFor(() => expect(screen.getByText('Issue not found')).toBeVisible())
+  },
+}
+
 export const IssueNotFoundDark: Story = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
 
 const WORK_DOCS = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [] }
