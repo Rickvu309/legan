@@ -58,6 +58,20 @@ test('what a Claude Code run says of the plan reaches Legan, and an event withou
   assert.deepEqual(leftOf(ctx), [{ ...both[0], used: 40 }, both[1]])
 })
 
+test('the same number at a later time reaches Legan while a poll waits', async t => {
+  const now = { is: Date.now() }
+  const ctx = await setup(t, { backend: { holdMs: 60000 } })
+  plant(ctx, 'claude.account', claude())
+  ctx.start({ clock: () => now.is, wokeAfterMs: 60 * MINUTE })
+  await ctx.backend.until(() => machine(ctx).accounts?.length, 30000, 'the account')
+  const run = () => ctx.backend.settled(ctx.backend.queueRun({ prompt: saying([begun, share(0.38), finished]) }).id)
+  await run()
+  await ctx.backend.until(() => machine(ctx).left?.[0]?.agoMs === 0, 5000, 'what is left')
+  now.is += 6 * MINUTE
+  await run()
+  await ctx.backend.until(() => machine(ctx).left[0].agoMs === 0, 5000, 'the later time')
+})
+
 test('the call that reads the Codex account also reads what is left, and its silence takes nothing away', async t => {
   const ctx = await setup(t)
   plant(ctx, 'codex.account', codex)
