@@ -54,7 +54,7 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     const { body } = await app('POST', '/runner/pair', null, { code, name, os: 'Ubuntu 24.04' })
     const { token, machineId } = body as { token: string; machineId: MachineId }
     const claim = async (running: string[] = [], runner: Record<string, unknown> = {}): Promise<RunSpec[]> => {
-      const polled = await app('POST', '/runner/poll', token, { agents: AGENTS, running, version: '0.2.18', repos: REPOS, commands: true, accounts: [SIGN_IN], ...runner })
+      const polled = await app('POST', '/runner/poll', token, { agents: AGENTS, running, version: '9.0.0', repos: REPOS, commands: true, accounts: [SIGN_IN], ...runner })
       assert.equal(polled.status, 200)
       return (polled.body as { commands: Array<{ type: string; run?: RunSpec }> }).commands.flatMap(c => (c.type === 'run' && c.run ? [c.run] : []))
     }

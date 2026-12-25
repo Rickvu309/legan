@@ -628,7 +628,7 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
 
 async function factsOf(files, checks, { base, head }, place, packages, context) {
   const { repo } = context
-  const rules = rulesOf(repo.checks.map(({ command }) => command), repo.tests)
+  const rules = rulesOf([...repo.checks.map(({ command }) => command), ...(repo.install ? [repo.install] : [])], repo.tests)
   const textAt = commit => path => place.mine(['cat-file', 'blob', `${commit}:${path}`]).catch(() => '')
   const touched = await touchedBy(files, rules, { before: textAt(base), after: textAt(head) })
   if (!checks.length || checks.every(({ status }) => status === 'not_run')) return { touched }

@@ -392,6 +392,40 @@ const finish = async (s: Awaited<ReturnType<typeof setupBuilds>>, spec: RunSpec,
 
 const sectionsOf = (prompt: string, tag: string) => [...prompt.matchAll(new RegExp(`^<${tag}(?: [^>]*)?>\\n([^]*?)\\n</${tag}>$`, 'gm'))].map(match => match[1])
 
+const refusalText = (body: object): string => (body as { error?: { message?: string } }).error?.message ?? ''
+
+const reposWith = (online: boolean) => [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online }] }]
+
+for (const router of [false, true]) test(`a build in a repository with an online check goes only to a Legan that knows the press, ${router ? 'with' : 'without'} the router`, async () => {
+  const s = await setupBuilds({}, { router })
+  const older = { version: '0.2.67', repos: reposWith(true) }
+  await s.desk.claim([], older)
+  const refused = await s.press('older')
+  assert.deepEqual([refused.status, refused.body.error?.code], [409, 'runner_outdated'])
+  assert.match(refusalText(refused.body), /too old to build a repository with an online check\. It updates itself when it is idle, or you can update it there\.$/)
+  await s.desk.claim([], { ...older, version: '0.2.68' })
+  assert.equal((await s.press('current')).status, 200)
+  assert.deepEqual(await s.desk.claim([], older), [], 'an older one does not get it')
+  await s.runs.sweep()
+  const { run } = await s.attempt(1)
+  const waits = async () => (await s.runs.get(s.person.accountId, run as RunSpec['id']))?.queuedReason
+  assert.equal(await waits(), 'Legan on “Desk” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.')
+  assert.equal((await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce: 1 })).status, 200)
+  const chat = await s.runs.start(s.person.accountId, { sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
+  const other = only(await s.desk.claim([], older))
+  assert.equal(other.id, chat.id, 'other work does not wait for it')
+  await s.desk.report(other, [{ seq: 1, type: 'done', text: 'Hi.' }])
+  assert.equal(only(await s.desk.claim([], { ...older, version: '0.2.68' })).id, run)
+})
+
+test('a build in a repository without an online check goes to an older Legan as well', async () => {
+  const s = await setupBuilds()
+  const older = { version: '0.2.67', repos: reposWith(false) }
+  await s.desk.claim([], older)
+  assert.equal((await s.press('go')).status, 200)
+  assert.equal((await s.desk.claim([], older)).length, 1)
+})
+
 test('the builder is told each check that will judge it, with its command', async () => {
   const s = await setupBuilds()
   await s.desk.claim([], { repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'npm test && npm run lint', command: 'npm test && npm run lint' }, { name: 'Links', command: 'npm run links', online: true }] }] })

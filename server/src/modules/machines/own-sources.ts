@@ -4,7 +4,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkFailure } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
-import { agentBlock, computerBlock, repositoryBlock, warningFor } from './availability.ts'
+import { agentBlock, buildBlock, computerBlock, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 import { computerState } from './sources.ts'
@@ -200,7 +200,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       const row = (await list(tx, owner)).find(r => r.id === ownSourceId(ask.account))
       const place = row && computer && ownPlaces([computer], [row], inUse())[0]
       if (!computer || !row || !place) return { target: null, block: { reason: 'source_missing', about: 'account', text: 'The AI chosen for this work is not on this computer. Choose another one.' } }
-      const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, ask.repository)
+      const here = computerBlock(computer, 'computer') ?? buildBlock(computer, ask.repository)
       if (here) return { target: null, block: here }
       const at = place.buildState ?? place.state
       const says = at === 'ready' ? null : SAYS[at]?.(row.name, computer.name) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }

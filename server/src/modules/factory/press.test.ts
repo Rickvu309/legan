@@ -117,7 +117,7 @@ test('who may not build, a computer that can not run it and a build with nothing
   assert.deepEqual(await t.refused('p2', { n: 7 }), [404, 'not_found'])
   assert.deepEqual(await t.refused('p3', { install: 'npm ci' }), [409, 'no_checks'])
   const on = async (runner: Record<string, unknown>) => { await t.desk.claim([], { ...RUNNER, ...runner }); return (await t.ask(`on-${Object.keys(runner)[0]}`)).code }
-  assert.equal(await on({ version: '0.2.18' }), 'runner_outdated')
+  assert.equal(await on({ version: '0.2.67' }), 'runner_outdated')
   assert.equal(await on({ commands: false }), 'sandbox_unavailable')
   assert.equal(await on({ repos: [] }), 'repo_missing')
   await t.desk.claim([], RUNNER)
@@ -137,7 +137,7 @@ test('who may not build, a computer that can not run it and a build with nothing
 test('a runner that got older after the press does not get the job', async () => {
   const t = await setup()
   await t.ask('p1')
-  assert.deepEqual(await t.desk.claim([], { version: '0.2.18' }), [])
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.67' }), [])
   assert.equal((await t.claimed()).work?.action, 'checks')
 })
 
@@ -145,6 +145,7 @@ test('a decision ends a press: what runs is stopped, its results do not count, a
   const t = await setup()
   await t.ask('p1')
   const run = await t.claimed()
+  await t.platform.outbox.drain()
   assert.deepEqual(await t.review('r1'), [200, undefined])
   const record = async () => (await t.records.snapshot(t.person.accountId)).records.find(r => r.collection === 'agentRuns' && r.id === run.id)?.data
   assert.ok((await record())?.['stopRequested'], 'the job is asked to stop')
@@ -152,6 +153,37 @@ test('a decision ends a press: what runs is stopped, its results do not count, a
   const { press, evidence: kept } = await t.attempt(1)
   assert.deepEqual([press?.state, press?.reason, kept?.again, await t.names()], ['failed', 'too_late', undefined, HELD])
   assert.deepEqual(await t.refused('p2'), [409, 'attempt_decided'])
+})
+
+test('a press that comes back after a decision is stopped, and its results do not count', async () => {
+  const t = await setup()
+  await t.ask('p1')
+  const run = await t.claimed()
+  await t.desk.report(run, [{ seq: 1, type: 'step', tool: 'Legan', label: 'Running Tests', detail: '' }])
+  await t.lose()
+  assert.deepEqual([(await t.attempt(1)).press?.reason, await t.review('r1')], ['machine_offline', [200, undefined]])
+  await t.desk.report(run, [{ seq: 2, type: 'step', tool: 'Legan', label: 'Running Size', detail: '' }])
+  const record = (await t.records.snapshot(t.person.accountId)).records.find(r => r.collection === 'agentRuns' && r.id === run.id)?.data
+  assert.ok(record?.['stopRequested'], 'the job is asked to stop')
+  await t.answer(run, [passed, failed], null, 3)
+  const { press, evidence: kept } = await t.attempt(1)
+  assert.deepEqual([press?.state, kept?.again, await t.names()], ['failed', undefined, HELD])
+})
+
+test('while a newer attempt exists the checks of an earlier one can not be pressed', async () => {
+  const t = await setup()
+  const first = await t.attempt(1)
+  await t.inTx(tx => t.orders.record(tx, t.person.accountId, { attempt: { ...first, id: `${t.id}:2`, n: 2 } }))
+  assert.deepEqual(await t.refused('p1'), [409, 'attempt_superseded'])
+})
+
+test('an account that may not build is told so before anything about its computer', async () => {
+  const t = await setup()
+  await t.settle(t.machines.setPaused(t.person.accountId, t.desk.machineId, true))
+  t.mayBuild(t.person, false)
+  assert.deepEqual([(await t.ask('p1')).code, (await t.attempt(1)).press ?? null], ['build_not_open', null])
+  t.mayBuild(t.person, true)
+  assert.equal((await t.ask('p2')).code, 'machine_paused')
 })
 
 test('canceling a work order stops its press, and no press starts while it is canceled', async () => {

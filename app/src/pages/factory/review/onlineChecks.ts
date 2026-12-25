@@ -1,4 +1,4 @@
-import type { Computer, WorkAttempt, WorkCheck } from '../../../../../shared/index.ts'
+import type { Computer, WorkAttempt, WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
 
 type Waiting = { reason: string | null } | null
 
@@ -12,6 +12,14 @@ export type OnlineChecks = {
   movable: boolean
 }
 
+const wordsOf = (command: string): string[] => command.split(/[\s;&|()<>"'`=]+/).map(word => word.replace(/^\.\//, ''))
+
+function decidingFiles({ checks, files, touched = [] }: WorkEvidence, install: string | null): string[] {
+  const runs = install ? checks : checks.slice(checks.findIndex(check => check.online))
+  const named = new Set([...runs.map(check => check.command), install ?? ''].flatMap(wordsOf))
+  return [...new Set([...touched.filter(({ how }) => how === 'decides'), ...files.filter(({ path }) => named.has(path))].map(({ path }) => path))]
+}
+
 const waitsForYes = ({ online, status, waits }: WorkCheck): boolean => !!waits || (!!online && status === 'not_run')
 
 export function onlineOf({ evidence, repository }: Pick<WorkAttempt, 'evidence' | 'repository'>, computer: Pick<Computer, 'repos'> | undefined): OnlineChecks | null {
@@ -22,7 +30,7 @@ export function onlineOf({ evidence, repository }: Pick<WorkAttempt, 'evidence' 
   if (!online.length && !install) return null
   return {
     commands: online.map(check => check.command),
-    decides: (evidence.touched ?? []).filter(({ how }) => how === 'decides').map(({ path }) => path),
+    decides: decidingFiles(evidence, install),
     waits: evidence.checks.some(waitsForYes),
     offers: online.length > 0,
     install,

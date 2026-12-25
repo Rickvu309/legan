@@ -28,7 +28,9 @@ A passed check doesn't judge a criterion for you, and neither does a [test case]
 
 ## See what the checks prove
 
-A green check can pass without testing the change, and a red one may have been red for weeks. So Legan runs the checks once more on the code from before the build, and shows what it found under **Tests and checks**.
+A green check can pass without testing the change, and a red one may have been red for weeks. So after a build Legan runs the checks once more on the code from before it, and shows what it found under **Tests and checks**.
+
+If the repository has an online check, Legan doesn't try the checks without the change, not even after you run the online ones.
 
 | What it says | What it means |
 | --- | --- |
@@ -48,9 +50,9 @@ The extra runs together get as long as one check may take. If that isn't enough,
 
 A check that you added with `--online-check` doesn't run by itself after a build, because the build changed the code. It shows as **Not run**, and each check after it waits too. The checks before it have already run.
 
-Under **Checks with the internet**, the review names the commands and the changed files that decide what the checks run. Look at those files first. Then select **Run the online checks**. Legan runs them, and every check after them, on the computer that built the work and on the commit of this attempt. No agent starts. The results take the place of **Not run**, with the time you pressed.
+Under **Checks with the internet**, the review names the commands, and the changed files that it knows decide what runs, such as a script that a command names. Legan can't know every such file, so read the changes first. Then select **Run the online checks**. Legan runs them, and every check after them, on the computer that built the work and on the commit of this attempt. No agent starts. The results take the place of **Not run**, with the time you pressed.
 
-If the build changed a file that lists packages, such as `package.json`, you can also select **Install again and run the checks**. Legan then installs the packages of this commit and runs every check with them. It doesn't keep those packages for later attempts.
+If the build changed a file that lists packages, such as `package.json`, you can also select **Install again and run the checks**. Legan then installs the packages of this commit and runs every check with them. It doesn't keep those packages for later attempts. The install command and your online checks can reach whatever this computer can reach.
 
 You can press until you decide. If you accept or ask for changes while the checks run, Legan stops them. If new results arrive while you decide, Legan asks you to read them first and keeps what you wrote.
 
