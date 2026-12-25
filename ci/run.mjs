@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { LANES, PAGES_STORIES, changes, landedLanes, storiesReason } from './changes.mjs'
+import { LANES, PAGES_STORIES, SERVER_PARTS, changes, landedLanes, storiesReason } from './changes.mjs'
 import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
@@ -23,7 +23,7 @@ const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
-  'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
+  'server', 'server:static', 'runner', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
 ]
 const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['static', 'server:static'])
@@ -66,7 +66,7 @@ if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   process.exit(2)
 }
 if (json && (only !== undefined || extra.length)) usage()
-if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
+if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity' || (mode === 'server' && !extra.length)) && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
 if (full && mode !== 'changed') usage()
 if (since !== undefined && mode !== 'all') usage()
@@ -198,6 +198,8 @@ if (mode === 'changed' || mode === 'preflight') {
   selection = { lanes: ['cli-unit'], stories: null }
 } else if (mode === 'cli:stories') {
   selection = { lanes: ['cli'], stories: null }
+} else if (mode === 'server:static') {
+  selection = { lanes: ['server'], stories: null }
 } else {
   selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
 }
@@ -215,7 +217,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -247,8 +249,8 @@ if (preflight) {
     lanes.includes('install') && 'install',
     lanes.includes('windows') && 'windows',
   ].filter(Boolean)
-} else if (mode === 'cli:stories') {
-  order = ['cli:stories']
+} else if (mode === 'cli:stories' || mode === 'server:static') {
+  order = [mode]
 } else {
   const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
   const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
@@ -259,7 +261,7 @@ if (preflight) {
 }
 
 const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
-const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || lane === 'factory' || (lane === 'ui' && only) ? lane + sharded : lane
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || lane === 'factory' || lane === 'server' || (lane === 'ui' && only) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
@@ -333,6 +335,8 @@ const STEPS = {
   server: serverTests.length ? [
     ...serverStatic,
     testsIn('server', atRoot('server:test', `bun run --cwd server test -- ${serverTests.join(' ')}`)),
+  ] : shard ? [
+    testsIn('server', atRoot('server:test', `bun run --cwd server test --shard ${shard}`)),
   ] : [
     ...serverStatic,
     testsIn('server', atRoot('server:test', 'bun run --cwd server test')),
@@ -507,6 +511,7 @@ for (const name of order) {
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
     if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2})/.test(l))) console.log('      ' + line)
+    if (name === 'server' && process.env.CI) for (const r of results) for (const line of r.output.split('\n').filter(l => /^ran [\d.]+s src\//.test(l))) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
   }
@@ -546,6 +551,7 @@ if (preflight && ciOnly.length) {
 
 const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
+  if (l === 'server') return mode === 'server:static' ? ['server tests'] : shard ? ['server:static', 'server other shards'] : []
   if (l === 'parity') return shard ? [`${l} other shards`] : []
   if (l === 'journeys') return only ? ['other journeys'] : []
   if (l === 'factory') return only ? ['other factory groups'] : []

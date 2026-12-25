@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PAGES_STORIES, changes, landedLanes, staticRoots } from './changes.mjs'
+import { PAGES_STORIES, SERVER_PARTS, changes, landedLanes, staticRoots } from './changes.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS } from './journeys-lane.mjs'
 import { LIST } from './products.mjs'
@@ -24,6 +24,7 @@ const docsSite = { lanes: ['docs'], stories: null }
 const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane === 'site' ? ['site', 'docs'] : [lane]), stories })
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
+const SERVER = JSON.stringify(['static', ...Array.from({ length: SERVER_PARTS }, (_, i) => `${i + 1}/${SERVER_PARTS}`)])
 const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))}`
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
@@ -340,10 +341,10 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
 
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
-    assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"server":${SERVER},"selection":null,"tests":{"tests":[],"why":[]}}`)
     mkdirSync(join(dir, 'server'), { recursive: true })
     writeFileSync(join(dir, 'server/bun.lock'), '{}')
-    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","runner","image","journeys"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","runner","image","journeys"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"server":${SERVER},"selection":null,"tests":{"tests":[],"why":[]}}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -360,17 +361,19 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['cli:stories', '--json'], '{"lanes":["cli"],"stories":null}'],
     [['cli', '--json'], '{"lanes":["cli"],"stories":null}'],
     [['server', '--json'], '{"lanes":["server"],"stories":null}'],
+    [['server:static', '--json'], '{"lanes":["server"],"stories":null}'],
+    [['server', '--shard', '2/5', '--json'], '{"lanes":["server"],"stories":null}'],
     [['runner', '--json'], '{"lanes":["runner"],"stories":null}'],
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
     [['static', '--fresh', '--json'], '{"lanes":["static"],"stories":null}'],
-    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10],"parity":[1,2,3,4,5,6,7]},"journeys":${J},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
+    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10],"parity":[1,2,3,4,5,6,7]},"journeys":${J},"server":${SERVER},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))
   }
   for (const args of [
-    ['ui', '--shard', '1/2'], ['stories', '--shard', '0/4'], ['stories', '--shard', '5/4'], ['stories', '--shard', 'x'],
+    ['ui', '--shard', '1/2'], ['server', '--shard', '6/5'], ['server:static', '--shard', '1/5'], ['server', 'src/migrate.test.ts', '--shard', '1/5'], ['stories', '--shard', '0/4'], ['stories', '--shard', '5/4'], ['stories', '--shard', 'x'],
     ['storybook', '--no-build'], ['static', '--full'], ['changed', '--bogus'],
   ]) {
     const r = run(...args, '--json')
