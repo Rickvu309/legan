@@ -4,6 +4,7 @@ import { Button, Icon, Menu, ModelLogo, PropertySection, usePopover } from '../.
 import { isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
 import { CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
+import { capital, isHubSource } from '../../../lib/hubs/hubs.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
 import { STAYS, accountName, accountOptions, addressOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption, type FixAction } from './target.ts'
@@ -41,9 +42,9 @@ function computerEntries(target: Target): Entries {
 
 function accountEntries(target: Target): Entries {
   const builder = target.state.computer?.computer
-  const entry = ({ account: a, computer: home, blocked, address }: AccountOption) => ({
+  const entry = ({ account: a, computer: home, blocked, address, through }: AccountOption) => ({
     id: a.id, searchText: `${accountName(a)} ${a.label} ${home?.name ?? ''}`, iconNode: <ModelLogo agent={a.agent} />, radio: true, checked: target.choice.account === a.id,
-    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}`)} />,
+    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}${through?.pays ? `. ${through.pays}` : ''}`)} />,
     ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), submenuWidth: 280 } : { onSelect: () => target.pick({ account: a.id }) }),
   })
   const all = [...accountOptions(target.facts, target.choice.machine), ...addressOptions(target.facts, target.choice.machine)]
@@ -76,9 +77,12 @@ function MenuRow({ label, icon, value, placeholder, blocked, fixed, many, items,
   )
 }
 
+const hubRow = (label: string): string => capital(label.replace(/^the /, ''))
+
 function accountPlace({ state: { computer, account } }: Target): string | null {
   if (!account) return null
   if (account.address) return account.address.name
+  if (isHubSource(account.account.source)) return hubRow(account.account.label)
   const name = accountName(account.account)
   return account.computer && account.computer.id !== computer?.computer.id ? `${name} on ${account.computer.name}` : name
 }
@@ -116,7 +120,7 @@ export function BuildWith({ target, fixed = false }: { target: Target; fixed?: b
 
 export function BuiltWith({ target: { machineName, account, accountLabel, accountMachine, accountMachineName, machine, agent, model } }: { target: WorkTarget }) {
   const known = useFleet().accounts.find(one => one.id === account)
-  const name = known ? accountName(known) : isAddress(account) ? `${AGENTS[agent].label}, ${accountLabel}` : AGENTS[agent].label
+  const name = isHubSource(account) ? hubRow(accountLabel) : known ? accountName(known) : isAddress(account) ? `${AGENTS[agent].label}, ${accountLabel}` : AGENTS[agent].label
   return (
     <PropertySection title="Built with">
       <PropertyRow icon="computer" label="Computer">{machineName}</PropertyRow>
@@ -138,10 +142,10 @@ function FixLine({ blocked: { fix: { text, command, action, also } }, onAct }: {
 }
 
 export function TargetNote({ target }: { target: Target }) {
-  const { choice, act, about, state: { blocked, sends, online, warning, computer } } = target
+  const { choice, act, about, state: { blocked, price, sends, online, warning, computer } } = target
   const chosen = !!choice.machine && !!choice.account
   const problem = !!blocked && (!!choice.machine || !!choice.account) && !blocked.reason.endsWith('_not_chosen')
-  const says = blocked?.says ?? ([sends, online, warning].filter(Boolean).join(' ') || null)
+  const says = blocked?.says ?? ([price, sends, online, warning].filter(Boolean).join(' ') || null)
   return (
     <span className="ft-why" data-problem={problem || undefined}>
       <span role="status" className="ft-why-says">{problem && <Icon name="alert" />}{says && <span>{says}</span>}</span>

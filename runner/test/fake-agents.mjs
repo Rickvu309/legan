@@ -93,7 +93,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     const event = e => out({ type: 'stream_event', event: e })
     event({ type: 'message_start', message: { model: 'claude-haiku-5-5', role: 'assistant', content: [] } })
     event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_stream', name: 'Write', input: {} } })
-    for (const partial_json of ['{"file_', 'path": ' + JSON.stringify(require('node:path').join(process.cwd(), 'report.md')), ', "content": "# Re']) event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
+    for (const partial_json of ['{"file_', 'path": ' + JSON.stringify(require('node:path').join(process.cwd(), 'report.md')), ', "content": "# Rep']) event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
     setInterval(() => {}, 1000); return
   }
   if (prompt.includes('[streamed]')) {
@@ -136,7 +136,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     init(); stream({ type: 'message_start', message: {} })
     const begin = (id, name, index) => {
       stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name: 'Write', input: {} } })
-      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: process.cwd() + '/' + name, content: 'The re' }).slice(0, -2) } })
+      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: process.cwd() + '/' + name, content: 'The rep' }).slice(0, -2) } })
     }
     if (prompt.includes('[both-at-once]')) {
       fs.writeFileSync('report.md', '# Dr'); begin('w1', 'report.md', 0); begin('c1', '.legan-check.md', 1)

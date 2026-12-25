@@ -8,6 +8,6 @@ export const usesText = ({ label }: WillUse): string => `Uses ${label}`
 export const usesHeader = (uses: WillUse | null): { header: string }[] => (uses ? [{ header: usesText(uses) }] : [])
 
 export function AccountLine({ uses, className = '' }: AccountLineProps) {
-  if (!uses?.several) return null
-  return <p className={`as-uses ${className}`.trim()}>{usesText(uses)}</p>
+  if (!uses?.several && !uses?.why) return null
+  return <p className={`as-uses ${className}`.trim()}>{uses.why ?? usesText(uses)}</p>
 }

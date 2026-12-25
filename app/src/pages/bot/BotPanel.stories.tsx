@@ -171,6 +171,30 @@ export const Asking: Story = {
   },
 }
 
+export const ClosedWhileAsking: Story = {
+  ...talking(() => scripted(), null, () => { update({ composerDrafts: { bot: 'Half a sentence ' } }); asking() }),
+  name: 'Closed before it is known, and the text is still there',
+  play: async () => {
+    await userEvent.type(within(await panel()).getByRole('textbox', { name: 'Ask Legan' }), 'Book the room')
+    await expect(getState().composerDrafts?.['bot']).toBe('Half a sentence\nBook the room')
+    await userEvent.click(within(await panel()).getByRole('button', { name: 'Close agent' }))
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+    await expect(getState().composerDrafts?.['bot']).toBe('Half a sentence\nBook the room')
+    update({ conversation: true })
+    await waitFor(async () => expect(await field(await press())).toHaveValue('Half a sentence\nBook the room'))
+  },
+}
+
+export const KeepsBothTexts: Story = {
+  ...talking(() => scripted(), null, () => { update({ composerDrafts: { bot: 'Half a sentence' } }); asking() }),
+  name: 'Text typed before it is known goes once below the draft',
+  play: async () => {
+    await userEvent.type(within(await panel()).getByRole('textbox', { name: 'Ask Legan' }), 'Book the room')
+    update({ conversation: true })
+    await waitFor(async () => expect(await field(await panel())).toHaveValue('Half a sentence\nBook the room'))
+  },
+}
+
 export const AskingThenOff: Story = {
   ...talking(() => scripted(), null, asking),
   name: 'Before it is known, then off',
@@ -184,6 +208,20 @@ export const AskingThenOff: Story = {
     await expect(after).toHaveFocus()
     await expect([after.value, after.selectionStart]).toEqual(['Book the room', 5])
     await expect(getState().composerDrafts?.['bot']).toBeUndefined()
+  },
+}
+
+export const AskingThenPaused: Story = {
+  ...talking(() => scripted(), null, () => {
+    update(state => ({ settings: { ...state.settings, agent: { ...state.settings.agent, enabled: false } } }))
+    asking()
+  }),
+  name: 'Before it is known, then off while Legan is paused',
+  play: async () => {
+    await userEvent.type(within(await panel()).getByRole('textbox', { name: 'Ask Legan' }), 'Book the room')
+    update({ conversation: false })
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+    await expect(getState().composerDrafts?.['bot']).toBe('Book the room')
   },
 }
 

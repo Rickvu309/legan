@@ -66,6 +66,8 @@ export function pullReader(gh, fail) {
       const found = pulls.find(p => p.state === 'OPEN') ?? pulls[0]
       return found ? pull(found.number) : null
     },
+    finished: async (sha, name) =>
+      (await pages(`${REPO}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&`, 'check_runs', `the ${name} check of ${sha.slice(0, 7)}`)).filter(c => c.name === name && c.status === 'completed').map(c => c.details_url),
     checks: async sha => {
       const what = `the checks of ${sha.slice(0, 7)}`
       const runs = await pages(`${REPO}/commits/${sha}/check-runs?`, 'check_runs', what)

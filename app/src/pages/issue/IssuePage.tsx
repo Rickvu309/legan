@@ -274,7 +274,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(l => !!l)
 
   const sends = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && actions.BuildSends ? <actions.BuildSends issueId={id} /> : null
-  const uses = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && runTarget.uses?.several ? <AccountLine uses={runTarget.uses} /> : null
+  const uses = !formOpen && !making && !session && canUseAgent && canAgentRead(issue) && (runTarget.uses?.several || runTarget.uses?.why) ? <AccountLine uses={runTarget.uses} /> : null
   const build = formOpen || (making && !session) ? null : !canUseAgent ? (
     <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="More build actions">Build</SplitButton></span></Tooltip>
   ) : !canAgentRead(issue) ? <Button onClick={() => {

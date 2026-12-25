@@ -486,8 +486,8 @@ test('the devices of the tailnet are listed', POSIX, async t => {
     Peer: { k: { ID: 'n2', UserID: 7, DNSName: '', HostName: 'server', TailscaleIPs: ['100.64.0.2'], Tags: ['tag:server'] } },
   })
   assert.deepEqual(await network.devices(), [
-    { id: 'n1', user: String(ME), name: 'desktop', addresses: ['100.64.0.1'], tagged: false, self: true },
-    { id: 'n2', user: '7', name: 'server', addresses: ['100.64.0.2'], tagged: true, self: false },
+    { id: 'n1', user: String(ME), name: 'desktop', dns: 'desktop.example.ts.net', addresses: ['100.64.0.1'], tagged: false, self: true },
+    { id: 'n2', user: '7', name: 'server', dns: '', addresses: ['100.64.0.2'], tagged: true, self: false },
   ])
   tailscale.status({ BackendState: 'Stopped' })
   await assert.rejects(network.devices())
