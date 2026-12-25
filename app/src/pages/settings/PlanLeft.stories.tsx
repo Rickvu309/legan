@@ -6,7 +6,7 @@ import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { planCalls } from './planLeft.ts'
 
-const meta = { title: 'Pages/Router', id: 'pages-router-left', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { title: 'Pages/Router plans', id: 'pages-router-left', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
 
