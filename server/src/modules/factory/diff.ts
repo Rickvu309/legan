@@ -12,17 +12,35 @@ const textOf = (item: Item): string =>
 
 const wordsOf = (item: Item): Set<string> => new Set(textOf(item).toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu))
 
-function alike(a: Item, b: Item): number {
-  const [one, two] = [wordsOf(a), wordsOf(b)]
-  if (!one.size || !two.size) return one.size === two.size ? 1 : 0
-  return [...one].filter(word => two.has(word)).length / Math.min(one.size, two.size)
+function likenessTo(items: readonly Item[]): (item: Item) => (n: number) => number {
+  const sizes: number[] = []
+  const holding = new Map<string, number[]>()
+  for (const [n, item] of items.entries()) {
+    const words = wordsOf(item)
+    sizes.push(words.size)
+    for (const word of words) {
+      const known = holding.get(word)
+      if (known) known.push(n)
+      else holding.set(word, [n])
+    }
+  }
+  return item => {
+    const words = wordsOf(item)
+    const shared = new Uint32Array(items.length)
+    for (const word of words) for (const n of holding.get(word) ?? []) shared[n] = (shared[n] ?? 0) + 1
+    return n => {
+      const size = sizes[n] ?? 0
+      if (!size || !words.size) return size === words.size ? 1 : 0
+      return (shared[n] ?? 0) / Math.min(size, words.size)
+    }
+  }
 }
 
 const withId = <T extends Item>(item: T, id: string): T => ({ ...item, id })
 
 const typeOf = (item: Item): string => ('type' in item ? item.type : 'criterion')
 
-function common(a: readonly string[], b: readonly string[]): Set<string> {
+function common(a: readonly string[], b: readonly string[]): { before: Set<number>; after: Set<number> } {
   const width = b.length + 1
   const best = new Uint32Array((a.length + 1) * width)
   for (let i = a.length - 1; i >= 0; i--) {
@@ -30,10 +48,11 @@ function common(a: readonly string[], b: readonly string[]): Set<string> {
       best[i * width + j] = a[i] === b[j] ? (best[(i + 1) * width + j + 1] ?? 0) + 1 : Math.max(best[(i + 1) * width + j] ?? 0, best[i * width + j + 1] ?? 0)
     }
   }
-  const kept = new Set<string>()
+  const kept = { before: new Set<number>(), after: new Set<number>() }
   for (let i = 0, j = 0; i < a.length && j < b.length;) {
     if (a[i] === b[j]) {
-      kept.add(a[i] ?? '')
+      kept.before.add(i)
+      kept.after.add(j)
       i++
       j++
     } else if ((best[(i + 1) * width + j] ?? 0) >= (best[i * width + j + 1] ?? 0)) i++
@@ -44,11 +63,14 @@ function common(a: readonly string[], b: readonly string[]): Set<string> {
 
 function pairs<T extends Item>(removed: readonly T[], added: readonly T[]): Map<T, T> {
   const found = new Map<T, T>()
+  if (!removed.length || !added.length) return found
+  const likeness = likenessTo(removed)
   let from = 0
   for (const [i, item] of added.entries()) {
+    const alike = likeness(item)
     const at = removed.findIndex((old, n) => {
       if (n < from || typeOf(old) !== typeOf(item)) return false
-      return alike(old, item) >= ALIKE || (removed.length === added.length && n === i)
+      return alike(n) >= ALIKE || (removed.length === added.length && n === i)
     })
     const old = removed[at]
     if (!old) continue
@@ -68,8 +90,8 @@ export function diffItems<T extends Item>(before: readonly T[], after: readonly 
   while (i < before.length || j < after.length) {
     const removed: T[] = []
     const added: T[] = []
-    for (let item = before[i]; item && !fixed.has(item.id); item = before[++i]) removed.push(item)
-    for (let item = after[j]; item && !fixed.has(item.id); item = after[++j]) added.push(item)
+    for (let item = before[i]; item && !fixed.before.has(i); item = before[++i]) removed.push(item)
+    for (let item = after[j]; item && !fixed.after.has(j); item = after[++j]) added.push(item)
     const paired = pairs(removed, added)
     const replaced = new Set(paired.values())
     for (const old of removed) if (!replaced.has(old)) changes.push({ before: old, after: null, follows: null })
