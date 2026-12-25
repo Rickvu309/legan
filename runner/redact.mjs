@@ -6,7 +6,6 @@ const MARK = '[redacted]'
 const SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\r?\n|\\n)[ +-]?(?:[A-Za-z0-9+/=]{1,76}|(?:Proc-Type|DEK-Info): [\w,.-]{1,80})?(?=\r?\n|\\n|"|$))*(?:(?:\r?\n|\\n)[ +-]?-----END [A-Z ]*PRIVATE KEY-----)?/g,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
-  /lg[hj]_[A-Za-z0-9_-]{43}/g,
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
@@ -17,7 +16,7 @@ const SHAPES = [
   /\bya29\.[A-Za-z0-9_-]{20,}/g,
   /\bxox[abeprs]-[A-Za-z0-9-]{10,}/g,
   /\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/g,
-  /lgg_[A-Za-z0-9_-]{43}/g,
+  /lg[ghj]_[A-Za-z0-9_-]{43}/g,
 ]
 const EDGE = String.raw`(?<!\w(?<!\\[nrt]|(?:\x1b|\\u001b|\\x1b)\[[\d;]{0,20}m))`
 const WHOLE = SHAPES.map(({ source, flags }) => new RegExp(source.replace(/^\\b/, EDGE), flags))
