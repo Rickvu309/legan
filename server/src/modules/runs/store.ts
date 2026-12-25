@@ -24,7 +24,7 @@ import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type Turn
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { buildsAgain, computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
-import { UNREADABLE, answeredPrompt, saidBy, workResult, type BuildSpec } from './work.ts'
+import { UNREADABLE, answeredPrompt, hasAgent, saidBy, workResult, type BuildSpec } from './work.ts'
 
 export type Agent = 'claude' | 'codex'
 export type { RunState }
@@ -384,7 +384,7 @@ const PLACED = `id, kind, work, factory, document_id, bound, machine_id, state, 
 const TAKES_NO_PLACE: ReadonlySet<WorkKind> = new Set(['delivery', 'thread'])
 
 const homeOf = (work: WorkSpec | null, { places }: Known): string | null =>
-  (work?.action === 'build' && places.find(place => place.own.split('/')[0] === work.account)?.machine) || null
+  (hasAgent(work) && places.find(place => place.own.split('/')[0] === work.account)?.machine) || null
 
 const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_id' | 'started_by'>, machine: string | null, known: Known): Job => {
   const kind = kindOf(row)
@@ -582,7 +582,7 @@ function mayHaveArrived(row: RunRow, at: Date, now: Date): boolean {
 const usesOwn = ({ source }: Pick<RunRow, 'source'>): boolean => isAddress(source)
 const sourceGone = (row: RunRow) => ({ reason: 'source_missing' as const, error: `“${row.source_label ?? 'The AI chosen for this work'}” can’t be used on its computer now. Send this again, or ${buildsAgain(kindOf(row)) ? 'choose another account' : 'send it to another account'}.` })
 
-const signInUsed = (row: RunRow, own: SignIns[number] | null): string | null => (isHubKey(row.source) ? null : row.work ? (row.work.action === 'build' ? row.work.account : null) : own?.id ?? null)
+const signInUsed = (row: RunRow, own: SignIns[number] | null): string | null => (isHubKey(row.source) ? null : row.work ? (hasAgent(row.work) ? row.work.account : null) : own?.id ?? null)
 
 const unconfirmed = (row: RunRow): boolean => row.state === 'running' && !row.confirmed_at && row.last_seq === 0
 
@@ -756,7 +756,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     ...(row.factory && { closed: true as const }),
     ...(own && { source: own }),
     ...(row.read && reads(row.read) && { read: { repository: row.read.repository } }),
-    ...(row.work && { work: row.work.action === 'build' ? { ...row.work, proxy } : row.work }),
+    ...(row.work && { work: hasAgent(row.work) ? { ...row.work, proxy } : row.work }),
     ...(hub && { hub: { ...hub, kind: kindOf(row) } }),
   }
 }
@@ -1844,15 +1844,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const answered = answers && latest ? latest : null
     const before = answered ?? (kind === 'build' && !input.pick ? await latestBuildOf(tx, accountId, input.sessionId) : null)
     const computers = await machines.list(accountId, tx)
-    const hub = input.work.action === 'build' && isHubKey(input.work.account) ? input.work.account : null
+    const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
     const pick = input.pick ?? (platform.config.router || !hub ? null : { source: hub, model: input.model, machine: input.machineId })
     const known = platform.config.router || hub ? await chooserFacts(tx, accountId, computers, await settingsOf(accountId, tx)) : null
     const chosen = known && choose(
       { kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: answered || kind !== 'build' ? input.machineId : null },
       known,
     )
-    if (chosen && !answered && input.work.action === 'build' && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', 'What this build runs on has changed. Look at it again, then press Build.')
-    if (!chosen && kind === 'build' && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()
+    if (chosen && !answered && hasAgent(input.work) && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', 'What this build runs on has changed. Look at it again, then press Build.')
+    if (!chosen && hasAgent(input.work) && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()
     const agent = chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
     const model = chosen ? chosen.model : input.model
     const id = newId('run', clock.now().getTime())
@@ -2115,8 +2115,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function grantFor(tx: Tx, row: RunRow, caller: MachineId): Promise<{ proxy: WorkProxy } | { reason: string; error: string } | null> {
     if (refusesOutside(row)) return NOT_HELD
-    if (row.work?.action !== 'build' || isHubKey(row.source) || usesOwn(row) || !rules.grants) return null
-    return rules.grants.issue(tx, { run: row.id, owner: row.account_id, startedBy: row.started_by, caller, account: (row.work satisfies BuildSpec).account })
+    if (!hasAgent(row.work) || isHubKey(row.source) || usesOwn(row) || !rules.grants) return null
+    return rules.grants.issue(tx, { run: row.id, owner: row.account_id, startedBy: row.started_by, caller, account: row.work.account })
   }
 
   async function ownSourceFor(tx: Tx, row: RunRow, poll: PollRequest): Promise<{ local: string; used: string } | null | undefined> {

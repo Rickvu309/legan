@@ -44,6 +44,8 @@ const isShown = ({ install, shown }) =>
   Array.isArray(shown?.checks) && shown.checks.every(check => typeof check?.command === 'string' && typeof check.online === 'boolean')
   && (install ? shown.checks.length > 0 && typeof shown.install === 'string' : shown.checks.some(({ online }) => online))
 
+export const hasAgent = job => job.action === 'build'
+
 export function invalidJob(job) {
   if (job.action === 'checks') {
     const forAttempt = KEY.test(job.key) && typeof job.order === 'string' && Number.isInteger(job.attempt) && job.attempt > 0 && HASH.test(job.commit) && typeof job.install === 'boolean' && isShown(job)

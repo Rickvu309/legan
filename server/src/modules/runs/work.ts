@@ -3,6 +3,12 @@ import type { CheckedCommit, PullRequest, SaidByNumber, SaidPlace, WithoutChange
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
+export type AgentSpec = BuildSpec
+
+const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false }
+
+export const hasAgent = (work: WorkSpec | null | undefined): work is AgentSpec => !!work && WITH_AGENT[work.action]
+
 export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit }
 
 const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)

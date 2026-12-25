@@ -31,7 +31,7 @@ import { contained, sandboxProblem } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
-import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, invalidJob, tryChecks } from './work.mjs'
+import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -360,7 +360,7 @@ export function createRunner({
     else prepare(run)
   }
 
-  const needsAgentHere = ({ job }) => !job || (job.action === 'build' && !job.proxy?.address)
+  const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
 
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
