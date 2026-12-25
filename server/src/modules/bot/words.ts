@@ -1,3 +1,4 @@
+import { cut } from '../../platform/index.ts'
 import { withoutAddresses } from './addresses.ts'
 
 export const TITLE_CHARS = 120
@@ -6,11 +7,9 @@ export const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text
 
 export const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
 
-export const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
-
 export const SUBJECT_CHARS = 150
 
-export const short = (text: string, chars: number): string => (text.length > chars ? `${whole(text.slice(0, chars - 1)).trimEnd()}…` : text)
+export const short = (text: string, chars: number): string => (text.length > chars ? `${cut(text, chars - 1).trimEnd()}…` : text)
 
 const withoutCommands = (text: string): string => text.replace(/(?<![\p{L}\p{N}_])\/(?=\w)/gu, '∕')
 
@@ -34,7 +33,7 @@ export function fit(text: string, most: number): string {
     if (tokens(text.slice(0, middle) + ending) <= most) low = middle
     else high = middle - 1
   }
-  return whole(text.slice(0, low)) + ending
+  return cut(text, low) + ending
 }
 
 export function clockTime(at: Date, now: Date, zone: string | null): string {

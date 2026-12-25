@@ -1,7 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import PostalMime, { addressParser } from 'postal-mime'
-import { whole } from '../../../platform/index.ts'
-import { cut } from '../text.ts'
+import { cut, whole } from '../../../platform/index.ts'
 import { longHtmlToText } from './html.ts'
 
 export const MAX_EMAIL_BYTES: number = 20 * 1024 * 1024

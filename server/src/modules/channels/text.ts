@@ -1,9 +1,8 @@
 import EmailReplyParser from 'email-reply-parser'
+import { cut } from '../../platform/index.ts'
 
 export const TELEGRAM_TEXT_LIMIT = 4096
 export const TELEGRAM_CAPTION_LIMIT = 1024
-
-export const cut = (text: string, most: number): string => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')
 
 const oneLine = (text: string) => text.trim().replace(/\s+/g, ' ')
 const QUOTE_HEADER = /^(on .+ wrote:|vào .+ đã viết:|.+ đã viết:|le .+ a écrit :?|-----\s*original message\s*-----)$/i
