@@ -70,11 +70,13 @@ export function createDeck({ title, template, place = {}, at = nowIso() }: { tit
   return deck.id
 }
 
+export const issuesBehind = ({ issue, copiedFor = [] }: Pick<Doc, 'issue' | 'copiedFor'>): Pick<Doc, 'copiedFor'> => (issue || copiedFor.length ? { copiedFor: [...new Set([...(issue ? [issue] : []), ...copiedFor])] } : {})
+
 export function duplicateDeck(deck: Doc, { id, title, place = {} }: { id: string; title: string; place?: Partial<Doc> }) {
   const me = getState().session.me
   const slides = deck.slides && cloneSlides(deck.slides)
   const copy = {
-    ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, sample: undefined, issue: undefined, slides, updatedAt: nowIso(), updatedBy: me,
+    ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, sample: undefined, issue: undefined, ...issuesBehind(deck), slides, updatedAt: nowIso(), updatedBy: me,
     versions: available('localDocuments') && slides ? [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }] : undefined,
   }
   update(s => ({ documents: [copy, ...s.documents] }))

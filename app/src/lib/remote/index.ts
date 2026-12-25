@@ -18,7 +18,8 @@ import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
-import { OF_FACTORY, browserStorage, draftedOn, flushDrafts, keepDrafts, storedDrafts } from './drafts.ts'
+import { browserStorage, draftedOn, flushDrafts, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
+import { REST } from './owners.ts'
 import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
@@ -404,7 +405,7 @@ export async function startRemote({
   const mine = (m: typeof import('./leave.ts'), all: boolean) => {
     const stored = storedDrafts(storage, account.id)
     const state = getState()
-    const typed = Object.fromEntries(Object.entries(state.composerDrafts ?? {}).filter(([key]) => key in stored || (all && !(app === 'task' && OF_FACTORY.test(key)))))
+    const typed = Object.fromEntries(Object.entries(state.composerDrafts ?? {}).filter(([key]) => key in stored || (all && !(app === REST && ownerOf(key) !== REST))))
     const drafts = all ? { ...stored, ...typed } : typed
     return m.unsavedIn({ ...state, composerDrafts: drafts }, started, saver, false, sent)
   }

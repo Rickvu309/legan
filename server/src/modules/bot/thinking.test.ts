@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { newId } from '../../platform/index.ts'
-import { HUB_JOBS_FROM, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import type { RunnerCommand, RunSpec } from '../machines/index.ts'
+import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
 import { chat, CLAUDE, CODEX } from './testing/chat.ts'
 
 const KNOWS_CHATS = '1.0.0'

@@ -5,7 +5,7 @@
   const PLACE = 'legan.place.'
   const CHOICE = 'legan.choose.last.'
   const REST = 'task'
-  const OWNERS = [['factory', /^(?:factory(?:-chat)?|attempt):/]]
+  const OWNERS = [["factory",["factory","factory-chat","attempt"]]]
   const HERE = `${location.protocol}//${location.host}`
   const said = name => globalThis.document?.querySelector(`meta[name="${name}"]`)?.content.split(' ')
   const PARENTS = said('legan-other-address') ?? [`${location.protocol}//${location.host.startsWith('task.') ? location.host.slice('task.'.length) : `task.${location.host}`}`]
@@ -26,7 +26,7 @@
     }
   }
   const placeOf = parts => JSON.stringify(parts)
-  const ownerOf = parts => (parts[0] === 'drafts' && parts[1] === 'composerDrafts' && OWNERS.find(([, keys]) => keys.test(parts[2]))?.[0]) || REST
+  const ownerOf = parts => (parts[0] === 'drafts' && parts[1] === 'composerDrafts' && OWNERS.find(([, words]) => words.some(word => parts[2] === word || parts[2].startsWith(`${word}:`)))?.[0]) || REST
   const belongsTo = app => parts => !app || ownerOf(parts) === app
 
   const heldNames = async () => (navigator.locks?.query ? (await navigator.locks.query()).held.map(lock => lock.name) : null)
