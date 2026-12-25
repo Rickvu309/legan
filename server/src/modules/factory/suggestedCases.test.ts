@@ -153,5 +153,5 @@ test('a fix for a case that checks two criteria has both of them', async () => {
   const tested = { title: one!.title, preconditions: one!.preconditions, steps: one!.steps, also: QUIET }
   await t.sync(t.person, { mutationId: 'result', collection: 'testResults', id: 'result', op: 'put', data: { id: 'result', project: 'portal', run: testRun.id, case: one!.id, status: 'failed', step: null, note: 'It went out.', files: [], tested, recordedAt: '2027-01-10T08:00:00.000Z' } })
   const { body } = await t.call<{ workOrder: WorkOrder }>(t.person, 'POST', '/factory/test-results/result/fix', { requestId: 'fix' })
-  assert.deepEqual(body.workOrder.criteria.map(({ text }) => text), [PAID, QUIET, STEPS[0]?.expected])
+  assert.deepEqual(body.workOrder.criteria.map(({ text }) => text), [PAID, QUIET])
 })

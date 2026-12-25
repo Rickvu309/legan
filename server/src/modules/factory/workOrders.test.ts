@@ -271,7 +271,7 @@ test('a work order made from what the agent found remembers it, and only a findi
   assert.deepEqual(workOrder.from, { attempt: 'att-1', finding: 0 })
   assert.equal((await make(t.an, 'f2', { attempt: 'att-1', finding: 1 })).body.error?.code, 'finding_not_found')
   assert.equal((await make(t.an, 'f3', { attempt: 'att-9', finding: 0 })).body.error?.code, 'finding_not_found')
-  assert.notEqual((await make(binh, 'f4', { attempt: 'att-1', finding: 0 })).status, 200)
+  assert.equal((await make(binh, 'f4', { attempt: 'att-1', finding: 0 })).body.error?.code, 'finding_not_found')
   assert.equal((await t.edit(t.an, 'workOrders', workOrder.id, { from: { attempt: 'att-1', finding: 4 } }, 'm9'))?.status, 'refused')
 })
 

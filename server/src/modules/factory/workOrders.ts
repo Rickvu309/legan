@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DataOf, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
@@ -272,13 +272,15 @@ async function requireFinding({ store }: Pick<Factory, 'store'>, tx: Tx, account
   if (!found?.data.said?.alsoFound[finding]) throw new HttpError(422, 'finding_not_found', 'What the agent found isn’t there any more. Make the work order without it.')
 }
 
-export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: Omit<z.infer<typeof createBody>, 'requestId'>): Promise<WorkOrder> {
+type NewWorkOrder = Omit<z.infer<typeof createBody>, 'requestId'> & { tests?: KnownCases | undefined }
+
+export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   if (planning.from) await requireFinding(factory, tx, accountId, planning.from)
   const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
     ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
-    repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+    repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
   })
   return data as WorkOrder
 }
