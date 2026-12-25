@@ -33,6 +33,11 @@ export const refusesOutside = (run: { work: unknown; mode: RunMode | null; agent
 export const needsModes = (run: { work: unknown; mode: RunMode | null }): boolean =>
   !run.work && (run.mode === 'chat' || (outsideRules.on && run.mode !== 'work'))
 
+export function cleanRuns(session: ReadonlyArray<{ id: RunId; mode: RunMode | null; factory: unknown }>): Set<string> {
+  const first = session.findIndex(run => run.mode !== 'work' || run.factory !== null)
+  return new Set(session.slice(0, first < 0 ? undefined : first).map(run => run.id))
+}
+
 export function isOutsideFile(file: RunFile, files: readonly RunFile[], origins: ReadonlyMap<string, FileOrigin>, kept: ReadonlySet<string>): boolean {
   const origin = origins.get(file.fileId)
   if (origin?.outside) return true
