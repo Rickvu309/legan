@@ -88,7 +88,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const known = current ?? (erased && Object.fromEntries(Object.entries(erased).filter(([key]) => key in marks || rules?.undeletedFields?.includes(key))))
   const next: Data = m.op === 'patch' ? { ...current, ...m.data } : { ...m.data }
   if (browser && m.op === 'put') {
-    for (const field of serverOwned) if (!(field in m.data) && known && field in known) next[field] = known[field]
+    for (const field of [...serverOwned, ...(live ? [] : rules?.undeletedFields ?? [])]) if (!(field in m.data) && known && field in known) next[field] = known[field]
   }
   if (browser && remembered) for (const [field, isSet] of Object.entries(marks)) if (next[field] === undefined && isSet(remembered)) next[field] = true
   if (live) for (const [field, madeOver] of madeOverIn(m)) {
@@ -206,7 +206,7 @@ async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Poli
   if (!policy?.marks && !policy?.undeleted) return { m, erased: null }
   const last = (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
   if (!policy.undeleted) return { m, erased: last }
-  return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id) } }
+  return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id, last ?? {}) } }
 }
 
 function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: ReadonlyMap<string, Policy>, writer: string | null) {

@@ -21,7 +21,7 @@ import { defaultAgent } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
-import { ownTokens, reportedTokens, shownTokens, type JobBefore, type StoredTokens } from './tokens.ts'
+import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, saidBy, workResult, type BuildSpec } from './work.ts'
@@ -287,6 +287,13 @@ const movedOn = () => new HttpError(409, 'work_moved_on', 'This work has moved o
 const arrivedBefore = () => new HttpError(409, 'start_arrived', 'Legan already has this message. This chat shows it in a moment.')
 const busy = () => new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
 export const alreadyStarted = (): HttpError => new HttpError(409, 'already_started', 'This has already started, so it stays with its account.')
+const notMoved = ({ state }: Pick<RunRow, 'state'>): HttpError => {
+  if (state === 'stopped') return new HttpError(409, 'already_stopped', 'This was stopped before it could move. To run it, send it to the account again.')
+  if (state === 'failed') return new HttpError(409, 'already_ended', 'This ended before it could move. To run it, send it to the account again.')
+  return alreadyStarted()
+}
+const alreadyMoved = (row: RunRow, { source, model, machine }: SourcePick): boolean =>
+  row.source_reason === 'sent_by_hand' && row.bound?.source === source && (model === undefined || model === row.model) && (!machine || machine === row.bound?.only)
 const notHeld = () => new HttpError(409, NOT_HELD.reason, NOT_HELD.error)
 const leaseLost = () => new HttpError(409, 'lease_lost', 'This run is no longer yours to report on. Stop the agent.')
 
@@ -903,6 +910,7 @@ async function answersOf(q: Queryable, accountId: AccountId, order: string): Pro
 }
 
 export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; projectId: string | null; sources: readonly string[]; factory: FactoryPlace | null; tool: RunTool | null; hasSources: boolean; message: string }
+export type Written = (tx: Tx, accountId: AccountId, runIds: readonly RunId[]) => Promise<string[]>
 export type Handed = (accountId: AccountId, runIds: readonly RunId[], tx: Queryable) => Promise<{ run: string; id: string }[]>
 export type NamedFiles = {
   ask(accountId: AccountId, run: RunId): Promise<{ path: string; isNew: boolean }[]>
@@ -1001,7 +1009,7 @@ export type Store = {
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
-  move(accountId: AccountId, runId: RunId, pick: SourcePick): Promise<RunView>
+  move(accountId: AccountId, runId: RunId, pick: SourcePick, ifWaiting?: boolean): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
@@ -1074,6 +1082,17 @@ export async function storedSession(tx: Tx, accountId: AccountId, sessionId: str
   return { ...(Buffer.byteLength(JSON.stringify(whole)) > STORED_BYTES ? inShort(row.activities, row.runs) : whole), sessionId: row.agent_session_id }
 }
 
+export async function linkedSince(tx: Tx, records: Pick<WorkspaceHandle, 'get'>, written: readonly Written[], accountId: AccountId, sessionId: string, last: Readonly<Record<string, unknown>>): Promise<{ document?: string; documents?: string[] }> {
+  const { rows } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n', [accountId, sessionId])
+  const runIds = rows.map(({ id }) => id)
+  const live: string[] = []
+  for (const provider of written) for (const id of await provider(tx, accountId, runIds)) if ((await records.get(accountId, 'documents', id, { tx }))?.data) live.push(id)
+  const before = documentsOf(last)
+  const missed = live.filter(id => !before.includes(id))
+  const newest = live.at(-1)
+  return missed.length ? { documents: [...before, ...missed], ...(newest && missed.includes(newest) && { document: newest }) } : {}
+}
+
 const inShort = (activities: readonly Activity[], runs: readonly SessionRun[]) => ({ activities: fitSession(activities, SESSION_BYTES / 10), runs: runs.slice(-RUNS_WHEN_SHORT), plan: null })
 
 async function sessionHadFiles(q: Queryable, accountId: AccountId, sessionId: string): Promise<boolean> {
@@ -1144,16 +1163,20 @@ async function jobsBefore(tx: Tx, row: RunRow): Promise<JobBefore[]> {
   return rows
 }
 
-function ownCost(cost: number | null, before: readonly JobBefore[]): number | null {
-  const earlier = before.find(job => job.finished && job.cost !== null)?.cost ?? 0
-  return cost === null || cost < earlier ? cost : Number((cost - earlier).toFixed(8))
+function ownCost(cost: number | null, reported: Reported | null, before: readonly JobBefore[]): number | null {
+  const [last] = before
+  const byTokens = reported && last?.total
+  if (cost === null || (last && !last.finished && !byTokens)) return null
+  const earlier = byTokens ? heldBefore(reported, before)?.cost ?? null : before.find(job => job.finished && job.cost !== null)?.cost ?? 0
+  if (earlier === null) return null
+  return cost < earlier ? cost : Number((cost - earlier).toFixed(8))
 }
 
 async function takeSpent(tx: Tx, row: RunRow, tokens: unknown) {
   const reported = reportedTokens(tokens)
   if (row.cost_usd === null && !reported) return
   const before = await jobsBefore(tx, row)
-  row.cost_usd = ownCost(row.cost_usd, before)
+  row.cost_usd = ownCost(row.cost_usd, reported, before)
   if (reported) row.tokens = { total: reported.total, own: ownTokens(reported, { agent: row.agent, resumed: row.resume_session_id !== null, before }) }
 }
 
@@ -1882,13 +1905,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return rows.map(row => row.id)
   }
 
-  async function move(accountId: AccountId, runId: RunId, pick: SourcePick): Promise<RunView> {
+  async function move(accountId: AccountId, runId: RunId, pick: SourcePick, ifWaiting = false): Promise<RunView> {
     const [computers, settings] = await Promise.all([machines.list(accountId), settingsOf(accountId)])
     return db.tx(async tx => {
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null and work is null for update`, [accountId, runId])
       if (!row) throw notFound()
-      if (row.source_reason === 'sent_by_hand' && row.bound?.source === pick.source && LIVE.includes(row.state)) return view(row)
-      if (row.state !== 'queued' || row.held_since) throw alreadyStarted()
+      if (alreadyMoved(row, pick) && (ifWaiting || LIVE.includes(row.state))) return view(row)
+      if (row.state !== 'queued' || row.held_since) throw notMoved(row)
       const known = await chooserFacts(tx, accountId, computers, settings)
       const kind = kindOf(row)
       const project = row.factory && row.project_id ? await records.get(accountId, 'projects', row.project_id, { tx }) : null
