@@ -5,6 +5,10 @@ export type TextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
 export type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
 export type Extracted = { status: TextStatus; lines: TextLine[]; truncated: boolean; reason?: string }
 
+export const READER_HEAP_MB = 512
+export const REPLY_FD = 3
+export const REQUEST_HEAD_BYTES = 12
+export const REPLY_HEAD_BYTES = 8
 export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
 export const HELD_CHARS: number = 2 * TEXT_LIMITS.chars
 export type Cut = { cut: string | null }
@@ -118,6 +122,16 @@ export function decodePlain(bytes: Uint8Array): string {
   if (startsWith(bytes, [0xff, 0xfe])) return new TextDecoder('utf-16le').decode(bytes.subarray(2))
   if (startsWith(bytes, [0xfe, 0xff])) return new TextDecoder('utf-16be').decode(bytes.subarray(2))
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
+}
+
+const STATUSES: ReadonlySet<unknown> = new Set(Object.keys({ ok: true, none: true, unsupported: true, failed: true } satisfies Record<TextStatus, true>))
+
+export function isExtracted(message: unknown): message is Extracted {
+  return typeof message === 'object' && message !== null
+    && 'status' in message && STATUSES.has(message.status)
+    && 'lines' in message && Array.isArray(message.lines) && message.lines.length <= TEXT_LIMITS.lines
+    && message.lines.every((line: unknown) => typeof line === 'object' && line !== null && 'text' in line && typeof line.text === 'string')
+    && 'truncated' in message && typeof message.truncated === 'boolean'
 }
 
 export function* linesOf(text: string, returns = true): Generator<string> {

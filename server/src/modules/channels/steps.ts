@@ -5,6 +5,7 @@ import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
 import { keepForwardsAlone, lookAtQuiet, standsAlone } from './late.ts'
+import { replyKey } from './keys.ts'
 import { inputPaths } from './text.ts'
 
 export const NEXT_TOPIC = 'channels.next'
@@ -149,6 +150,17 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     return rows[0] && kinds.of(rows[0].channel).descriptor.fromAddress ? rows[0].sender : null
   }
 
+  async function answered(accountId: AccountId, runId: string, members: readonly (Member & { at: number })[]): Promise<[number, number] | null> {
+    const { rows } = await db.query<{ id: string; channel: string }>('select id, channel from channels_inbound where account_id = $1 and id = any($2)', [accountId, members.map(member => member.id)])
+    const found: Array<[number, number]> = []
+    for (const { id, text, at } of members) {
+      const channel = rows.find(row => row.id === id)?.channel
+      const length = channel ? await kinds.of(channel).adapter.answers?.({ accountId, inboundId: id, keys: [replyKey(runId), replyKey(runId, channel)], text }) : 0
+      if (length) found.push([at, at + length])
+    }
+    return found.length === 1 ? (found[0] ?? null) : null
+  }
+
   async function isPrivate(accountId: AccountId, workItemId: string): Promise<boolean> {
     return (await records.closedIssues(accountId, [workItemId])).has(workItemId)
   }
@@ -172,9 +184,13 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     const paths = inputPaths(files.map(f => f.name))
     let words = ''
     const quoted: Array<[number, number]> = []
+    const mails: Array<Member & { at: number }> = []
     for (const m of members.filter(member => member.text)) {
       if (words) words += '\n\n'
-      if (m.outside) quoted.push([words.length, words.length + m.text.length])
+      if (m.outside) {
+        quoted.push([words.length, words.length + m.text.length])
+        mails.push({ ...m, at: words.length })
+      }
       words += m.text
     }
     const text = words || (members.some(m => m.comment) ? FILES_ONLY : '')
@@ -184,7 +200,7 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, requestId: key, whenHeld: held, startedFrom })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
