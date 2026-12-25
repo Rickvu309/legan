@@ -31,16 +31,14 @@ export const WaitTag = ({ pull }: { pull: PullRequest }) => <Tag tone="info" ico
 
 export const TEXT_CHANGED = 'Passed before the text changed'
 
-const ChangedTag = ({ brief }: { brief: boolean }) => brief
-  ? <Tooltip label={TEXT_CHANGED}><Tag icon={RESULT.untested.icon} aria-label={TEXT_CHANGED}>Text changed</Tag></Tooltip>
-  : <span className="tst-changed">{TEXT_CHANGED}</span>
+const ChangedTag = () => <Tooltip label={TEXT_CHANGED}><Tag icon={RESULT.untested.icon} aria-label={TEXT_CHANGED}>Text changed</Tag></Tooltip>
 
-type StandingProps = { last: Last; again: boolean; waiting: PullRequest | null; never?: ReactNode; brief?: boolean }
+type StandingProps = { last: Last; again: boolean; waiting: PullRequest | null; never?: ReactNode }
 
-export function Standing({ last: { result, changed }, again, waiting, never, brief = false }: StandingProps) {
+export function Standing({ last: { result, changed }, again, waiting, never }: StandingProps) {
   if (again) return <AgainTag />
   if (waiting) return <WaitTag pull={waiting} />
-  if (changed) return <ChangedTag brief={brief} />
+  if (changed) return <ChangedTag />
   return result ? <ResultTag status={result.status} /> : never ?? <ResultTag status="untested" />
 }
 

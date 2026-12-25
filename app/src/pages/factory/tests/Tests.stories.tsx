@@ -105,7 +105,7 @@ export const PassedBeforeTheTextChanged: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const details = within(await canvas.findByRole('complementary', { name: 'Test case details' }))
-    await expect(details.getByText('Passed before the text changed')).toBeVisible()
+    await expect(details.getByLabelText('Passed before the text changed')).toBeVisible()
     await expect(within(canvas.getByRole('region', { name: 'Results' })).getAllByText('Passed')).toHaveLength(2)
   },
 }

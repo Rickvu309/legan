@@ -1,6 +1,5 @@
 .tst-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .tst-dim { color: var(--caption); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tst-changed { white-space: normal; text-wrap: pretty; }
 .tst-key { flex: none; color: var(--caption); }
 .tst-none { padding-block: var(--space-2); font-size: var(--text-sm); color: var(--caption); text-wrap: pretty; }
 .tst-hint { font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
