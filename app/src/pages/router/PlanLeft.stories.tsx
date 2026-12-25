@@ -4,7 +4,7 @@ import type { AgentAccount, Computer, PlanWindow } from '../../../../shared/inde
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
-import { planCalls } from './planLeft.ts'
+import { planCalls } from '../settings/planLeft.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-left', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
