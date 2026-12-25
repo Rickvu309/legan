@@ -6,6 +6,8 @@ const wholeText = (text: string) => text.toWellFormed().replaceAll('\0', '')
 
 const isPlain = (value: unknown): value is Data => isData(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 
+export const cut = (text: string, max: number): string => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+
 export function whole<T>(value: T): T
 export function whole(value: unknown): unknown {
   if (typeof value === 'string') return wholeText(value)
