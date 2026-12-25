@@ -43,6 +43,7 @@ export const Waiting: Story = {
     await expect(found.getByText('This command runs with the internet, on the files this build changed, on Studio Mac:')).toBeVisible()
     await expect(found.getByText('npm run test:payments')).toBeVisible()
     await expect(found.getByRole('button', { name: 'package.json' })).toBeVisible()
+    await expect(found.getByText('Legan can’t know every file that decides what runs. Read the changes before you start it.')).toBeVisible()
     await userEvent.click(found.getByRole('button', { name: 'Run the online checks' }))
     await expect(await found.findByText('Running on Studio Mac')).toBeVisible()
     await expect(decisionOf(canvasElement).getByRole('button', { name: 'Checks: 2 not run' })).toBeVisible()
