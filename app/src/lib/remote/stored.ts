@@ -98,7 +98,7 @@ export type AskedChange = NonNullable<AppState['askedChanges']>[number]
 
 export type AskKind = AskedChange['kind']
 
-export type KeptChange = { id: string; turn: number; at: number; op: 'put' | 'patch'; collection: string; record: string; data: Data; from: Data; own?: Data[]; ask?: AskKind; rev?: number; follow?: KeptChange[] }
+export type KeptChange = { id: string; turn: number; at: number; op: 'put' | 'patch'; collection: string; record: string; data: Data; from: Data; own?: Data[]; ask?: AskKind; rev?: number; follow?: KeptChange[]; gone?: string[] }
 
 export function isKept(value: unknown): value is KeptChange {
   return isData(value) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && (value['op'] === 'put' || value['op'] === 'patch') && isData(value['data']) && isData(value['from'])

@@ -8,6 +8,8 @@ import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
+import { changedList, doesNothing, entriesOf, isList, listChange, withoutGone } from './lists.ts'
+import type { Entry, ListChange } from './lists.ts'
 import { beforeItsIssue, isNewIssue, namedIn } from './newIssues.ts'
 
 export type SyncStatus = 'starting' | 'connecting' | 'live' | 'offline' | 'signed-out' | 'stopped'
@@ -78,7 +80,9 @@ export type HeldCopy = { hold: number; fields: Data; baseRev: number; data: Data
 
 type Intent = Record<string, { from: unknown; to: unknown }>
 
-export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number }; apart?: Record<string, string>; cut?: { data: Data; rev: number }; back?: boolean; gone?: string[] }
+export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; list?: ListEntry; again?: boolean; made?: { over: Data | null; at: number }; apart?: Record<string, string>; cut?: { data: Data; rev: number }; back?: boolean }
+
+export type ListEntry = { id: string; turn: number; did: ListChange; rests?: boolean }
 
 type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean; returned?: boolean; asked?: PendingEntry | undefined }
 
@@ -96,11 +100,12 @@ type DerivedInput = Parameters<Derived['value']>[0]
 
 type Ended = MutationAnswer | typeof STOPPED | typeof SIGNED_OUT
 
-export type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined; gone?: string[] | undefined }
+export type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined; shown?: Data | null | undefined }
 
 const BATCH = 100
 const CLOSING_BYTES = 30_000
 const REBUILDS = 3
+const REJOINS = 20
 const READ_WITHIN = 20_000
 const READ_LIMIT = 600_000
 
@@ -204,6 +209,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let overdue = 0
   const asking = new Set<(value: Ended) => void>()
   const backoff = (attempt: number) => Math.min(MAX_BACKOFF, 500 * 2 ** attempt) * (0.75 + random() * 0.5)
+  const listId = ({ id, turn }: ListEntry) => (turn ? `${id}.${turn}` : id)
   const mutationId = () => `m-${Date.now().toString(36)}-${Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join('')}`
 
   function reached(answered: boolean) {
@@ -342,7 +348,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     let data: Data | null = current && !current.deleted ? current.data : null
     for (const e of pendingByRk.get(k) ?? []) {
       if (e.apart?.[e.m.id]) continue
-      if (e.m.op === 'put') data = e.m.data
+      if (e.list) data = { value: changedList(entriesOf(data), e.list.did) }
+      else if (e.m.op === 'put') data = e.m.data
       else if (e.m.op === 'patch') data = data ? { ...data, ...e.m.data } : data
       else data = null
     }
@@ -479,7 +486,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return !rev || pending.some(e => isNewIssue(e) && names.has(e.m.id)) ? null : { change, baseRev: rev }
   }
 
-  function enqueue(key: SyncedKey, wanted: Change, { quiet = false, baseRev, prior, gone }: EnqueueOptions = {}) {
+  function enqueue(key: SyncedKey, wanted: Change, { quiet = false, baseRev, prior, shown }: EnqueueOptions = {}) {
     const undo = baseRev === undefined ? putBack(key, wanted) : { change: wanted, baseRev }
     if (!undo) return
     const { change } = undo
@@ -490,14 +497,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const cut = before && { data: before, rev: waits?.op === 'put' && waits.baseRev !== undefined ? waits.baseRev : revOf(change.collection, change.id) }
     const m: Mutation = { mutationId: mutationId(), ...change }
     const strict = STRICT[change.collection]
+    const list = baseRev === undefined && undo.baseRev === undefined && !quiet && FOLDS[key] && change.op === 'put' && isList(change.data['value']) ? { id: m.mutationId, turn: 0, did: listChange(entriesOf(shown === undefined ? pendingView(k) : shown), change.data['value']) } : null
     const rebuild = baseRev === undefined && !!strict && change.op === 'put' && prior !== undefined
     const guarded = strict && change.op !== 'delete' && expectedRev(k) > 0 && Object.keys(change.data).some(f => strict.includes(f))
     if (undo.baseRev !== undefined) m.baseRev = undo.baseRev
     else if (!rebuild && change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
     else if (!rebuild && guarded) m.baseRev = expectedRev(k)
-    else if (!quiet && !rebuild) Object.assign(m, madeOver(change))
+    else if (!quiet && !rebuild && !list) Object.assign(m, madeOver(change))
     remember(m.mutationId)
-    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(cut && { cut }), ...(back && { back }), ...(gone && { gone }), ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
+    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(cut && { cut }), ...(back && { back }), ...(list && { list }), ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
     index(key, k)
   }
 
@@ -704,12 +712,6 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (any) queueMicrotask(() => void flush())
   }
 
-  function removed(before: unknown, after: unknown): string[] {
-    const idsIn = (list: unknown) => (Array.isArray(list) ? list.map(item => String((item as Data | null)?.['id'])) : [])
-    const left = new Set(idsIn(after))
-    return idsIn(before).filter(id => !left.has(id))
-  }
-
   function onStoreChange() {
     if (stopped) return
     scheduleDerived()
@@ -728,8 +730,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (before && !keeper && change?.op === 'patch') edits.push({ k: rk(change.collection, change.id), data: change.data, at: now() })
         if (change) {
           const prior = change.op === 'put' && STRICT[change.collection] ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
-          const gone = FOLDS[key] && change.op === 'put' ? removed((shadow[key] as Data | undefined)?.[change.id], (state[key] as Data | undefined)?.[change.id]) : undefined
-          for (const part of parts(change)) enqueue(key, part, { prior, gone })
+          const shown = FOLDS[key] && change.op === 'put' ? project(key, { [change.id]: (shadow[key] as Data | undefined)?.[change.id] }).get(rk(change.collection, change.id))?.data ?? null : undefined
+          for (const part of parts(change)) enqueue(key, part, { prior, shown })
           queued = true
         }
       }
@@ -788,6 +790,54 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return true
   }
 
+  function goneAfter(entry: PendingEntry): string[] {
+    const all = pendingByRk.get(entry.rk) ?? []
+    return all.slice(all.indexOf(entry) + 1).flatMap(e => e.list?.did.gone ?? [])
+  }
+
+  const stillDone = (entry: PendingEntry, { did }: ListEntry): ListChange => withoutGone(did, goneAfter(entry))
+
+  function joinList(entry: PendingEntry, list: ListEntry) {
+    const copy = server.get(entry.rk)
+    entry.m = { ...entry.m, op: 'put', data: { value: changedList(entriesOf(copy?.deleted ? null : copy?.data), stillDone(entry, list)) }, baseRev: copy?.rev ?? 0 } as Mutation
+  }
+
+  function nothingLeft(entry: PendingEntry, list: ListEntry): boolean {
+    const did = stillDone(entry, list)
+    return doesNothing(did) || (!!server.get(entry.rk)?.deleted && !changedList([], did).length)
+  }
+
+  function joinAgain(entry: PendingEntry, list: ListEntry, outcome: Outcome) {
+    if (outcome.status === 'conflict') {
+      if ((outcome.record?.rev ?? 0) < (entry.m.baseRev ?? 0)) server.delete(entry.rk)
+      if (outcome.record) setServer(outcome.record)
+    }
+    markDirty(entry.key)
+    pendingIds.delete(entry.m.mutationId)
+    entry.m = { ...entry.m, mutationId: listId({ ...list, turn: ++list.turn }) }
+    remember(entry.m.mutationId)
+    pendingIds.add(entry.m.mutationId)
+    entry.tries++
+    entry.sent = false
+    if (entry.tries > REJOINS) {
+      list.rests = true
+      void Promise.resolve(wait(backoff(entry.tries - REJOINS))).then(() => {
+        list.rests = false
+        void flush()
+      })
+    }
+    for (const fn of queueListeners) fn()
+  }
+
+  function joinAfter(entry: PendingEntry, list: ListEntry, before: Entry[]): Mutation {
+    const { mutationId, collection, id } = entry.m
+    return { mutationId, op: 'patch', collection, id, data: { value: changedList(before, stillDone(entry, list)) }, from: { value: before } }
+  }
+
+  const waitsStill = (e: PendingEntry): boolean => e.parked || !!e.list?.rests || !!keeper?.waits(e)
+
+  const notYet = (e: PendingEntry): boolean => e.sent || ((!!e.rebuild || !!e.list) && pendingByRk.get(e.rk)?.[0] !== e) || waitsStill(e)
+
   function conflicted(entry: PendingEntry, record: ServerRecord | null | undefined) {
     if (entry.quiet) return
     const conflict: Conflict = { key: entry.key, collection: entry.m.collection, id: entry.m.id, mine: entry.m, server: record ?? null }
@@ -805,6 +855,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function settle(entry: PendingEntry, result: MutationResult) {
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'refused') keeper?.withoutIt(entry)
+    if (entry.list && (outcome.status === 'conflict' || (outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))) return joinAgain(entry, entry.list, outcome)
     if (entry.again) return keeper!.settle(entry, outcome, result.status === 'duplicate' && checked)
     if (entry.back && outcome.status === 'conflict' && !outcome.record?.deleted) {
       if (outcome.record) setServer(outcome.record)
@@ -891,19 +942,25 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (batch.length >= BATCH) break
       const tooEarly = early(e)
       if (waiting.has(e.rk)) continue
-      if (tooEarly || e.rebuild || e.again || e.back) waiting.add(e.rk)
-      if (e.sent || e.parked || tooEarly || keeper?.waits(e)) continue
-      if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
+      if (tooEarly || e.rebuild || e.list || e.again || e.back) waiting.add(e.rk)
+      if (tooEarly || notYet(e)) continue
       if (e.rebuild && !rebuilt(e)) {
         waiting.delete(e.rk)
         cannotRebuild(e)
         continue
       }
-      if (e.again) keeper!.ready(e)
+      if (e.list && nothingLeft(e, e.list)) {
+        waiting.delete(e.rk)
+        dropPending(e, true)
+        markDirty(e.key)
+        continue
+      }
+      if (e.list) joinList(e, e.list)
+      else if (e.again) keeper!.ready(e)
       batch.push(e)
     }
     if (!batch.length) {
-      if (pending.some(e => e.sent)) return
+      if (pending.some(e => e.sent || e.list?.rests)) return
       for (const fn of idleWaiters) fn()
       idleWaiters.clear()
       return
@@ -979,19 +1036,24 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!sending) return flush(true)
     const early = beforeItsIssue(pending)
     const waiting = new Set<string>()
+    const lists = new Map<string, Entry[]>()
     const list: Mutation[] = []
     let left = CLOSING_BYTES
     for (const e of pending) {
-      if (!e.sent && (waiting.has(e.rk) || e.parked || e.rebuild || e.again || early(e) || keeper?.waits(e))) {
+      const before = e.list && !e.sent ? lists.get(e.rk) : undefined
+      if (!e.sent && (waiting.has(e.rk) || e.rebuild || (e.again && !e.list) || early(e) || (before ? waitsStill(e) : lists.has(e.rk) || notYet(e)))) {
         waiting.add(e.rk)
         continue
       }
-      left -= new TextEncoder().encode(JSON.stringify(e.m)).length + 1
+      if (e.list && !e.sent && !before) joinList(e, e.list)
+      const m = before ? joinAfter(e, e.list!, before) : e.m
+      left -= new TextEncoder().encode(JSON.stringify(m)).length + 1
       if (left < 0) break
-      if (outlives.has(e.m.mutationId)) continue
-      outlives.add(e.m.mutationId)
-      list.push(e.m)
+      if (e.list) lists.set(e.rk, entriesOf(m.data))
       if (e.back) waiting.add(e.rk)
+      if (outlives.has(m.mutationId)) continue
+      outlives.add(m.mutationId)
+      list.push(m)
     }
     if (list.length) await fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ mutations: list }), keepalive: true }).then(() => {}, () => {})
   }
@@ -1002,9 +1064,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const e of pending) {
       const tooEarly = early(e)
       if (waiting.has(e.rk)) continue
-      if (tooEarly || e.rebuild || e.again || e.back) waiting.add(e.rk)
-      if (e.sent || e.parked || tooEarly || keeper?.waits(e)) continue
-      if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
+      if (tooEarly || e.rebuild || e.list || e.again || e.back) waiting.add(e.rk)
+      if (tooEarly || notYet(e)) continue
       return true
     }
     return false
@@ -1329,7 +1390,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   return {
     start,
     keep(make: (queue: Queue) => Keeper): Keeper {
-      const made = keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, pendingView, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })
+      const made = keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, pendingView, goneAfter, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })
       for (const [entry, outcome] of turnedAway) {
         entry.parked = false
         if (pending.includes(entry)) made.turnedAway(entry, outcome)
