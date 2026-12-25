@@ -9,7 +9,7 @@ import { AGENTS, MODEL, agentFolderProblem, buildArgs, buildEnv, buildProblem, c
 import { keep, resolveCommand } from './launch.mjs'
 import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
-import { MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
+import { LookTookTooLong, MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
 
 function lentProfile() {
   const closed = closedToCodex([join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages')], { opensPlaces: false }).map(path => `${JSON.stringify(path)}="deny",`).join('')
@@ -35,7 +35,7 @@ async function claudeHolds(command, { home, signIn }) {
   if (problem) throw new ProxyFailure(problem.reason, `On the computer with the account: ${problem.error}`)
 }
 
-async function codexHolds(command, { home, work, model, signal, answerMs }) {
+async function codexHolds(command, { home, work, model, signal, answerMs, lookMs }) {
   const inCopy = await skillsInCopy(work, { signal })
   if (inCopy === 'many') throw unsafe('The skill folders of this repository (.agents/skills or .codex/skills) hold too many folders to look through, so nothing was run on the computer with the account. Build with an account on the computer that has the code.')
   if (inCopy !== 'inside') throw unsafe('A link in the skill folders of this repository (.agents/skills or .codex/skills) leads out of the repository, so nothing was run on the computer with the account. Take the link out, or build with an account on the computer that has the code.')
@@ -56,9 +56,11 @@ async function codexHolds(command, { home, work, model, signal, answerMs }) {
   if (keeps !== true) throw unsafe('Codex on the computer with the account doesn’t keep to the limits of a lent build, so nothing was run there. Update Codex on that computer, or use a Claude Code account.')
   let files
   try {
-    files = await personalSkills(work)
+    files = await personalSkills(work, { signal, lookMs })
   } catch (error) {
-    throw unsafe('The folders with personal Codex skills on the computer with the account can’t be read in full, so nothing was run there. Make them readable, or use a Claude Code account.', { cause: error })
+    signal?.throwIfAborted()
+    if (error instanceof LookTookTooLong) throw unsafe('A folder with personal Codex skills on the computer with the account didn’t answer in time, so nothing was run there. It may be on a network drive. The runner’s log on that computer names it. Build again when it answers, or use a Claude Code account.', { cause: error })
+    throw unsafe('The folders with personal Codex skills on the computer with the account can’t be read in full, so nothing was run there. The runner’s log on that computer names the folder and what is wrong with it. Repair that, or use a Claude Code account.', { cause: error })
   }
   const skills = withoutSkills(files)
   if (Buffer.byteLength(skills) > MOST_BYTES) throw unsafe('The computer with the account has too many personal Codex skills to switch them off for a build, so nothing was run there. Use a Claude Code account.')
@@ -67,10 +69,10 @@ async function codexHolds(command, { home, work, model, signal, answerMs }) {
 
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
 
-export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, answerMs, onKept }) {
+export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, answerMs, lookMs, onKept }) {
   const wide = agentFolderProblem(agent, commands[agent])
   if (wide) throw new ProxyFailure('account_folder', `On the computer with the account: ${wide.error}`)
-  const skills = await HOLDS[agent](commands[agent], { home, work, signIn, model, signal, answerMs })
+  const skills = await HOLDS[agent](commands[agent], { home, work, signIn, model, signal, answerMs, lookMs })
   const folder = await realpath(work)
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)

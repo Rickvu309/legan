@@ -248,6 +248,17 @@ test('a Codex build on another computer’s account learns from that computer th
   assert.equal((await build('[good]')).limit, null, 'a run that finished asks nothing')
 })
 
+test('the log of the computer with the account names the skill folder that stops a build, and nothing sends the name', POSIX, async t => {
+  const { build, dir, lines, calls } = await lentCodex(t)
+  const folder = join(dir, '.agents/skills/made-up-name')
+  mkdirSync(join(dir, '.agents/skills'), { recursive: true })
+  symlinkSync(folder, folder)
+  const told = []
+  await assert.rejects(build('[same]'), error => { told.push(error.reason, error.message); return error.reason === 'sandbox_unavailable' })
+  assert.ok(lines.some(line => line === `proxy: the run ended (sandbox_unavailable): ELOOP at ${JSON.stringify(realpathSync(join(dir, '.agents/skills')) + '/made-up-name')}`), 'the log names it')
+  assert.doesNotMatch(JSON.stringify([told, calls]), /made-up-name/)
+})
+
 test('a long answer arrives whole through a slow reader', POSIX, async t => {
   const { run } = await setup(t)
   let count = 0
