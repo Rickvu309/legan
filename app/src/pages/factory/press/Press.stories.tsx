@@ -424,9 +424,11 @@ export const BuildOverReviews: Story = {
   },
 }
 
+let letAnswer = () => {}
 const lostOnce = (call: 'press' | 'stopAll', ids: string[]) => () => {
   const all = factoryApi() as unknown as Record<typeof call, (...args: never[]) => Promise<unknown>>
   const before = all[call]
+  const answer = new Promise<void>(resolve => { letAnswer = resolve })
   ids.length = 0
   all[call] = async (...args) => {
     const { requestId } = args.at(-1) as unknown as { requestId: string }
@@ -435,9 +437,15 @@ const lostOnce = (call: 'press' | 'stopAll', ids: string[]) => () => {
       await before(...args)
       throw new ApiError({ code: 'network', message: '', status: 0 })
     }
+    await answer
     return before(...args)
   }
   return () => { all[call] = before }
+}
+const seeNoAnswer = () => waitFor(() => expect(screen.getByText(/^No answer from Legan yet/)).toBeVisible())
+const answerNow = () => {
+  window.dispatchEvent(new Event('online'))
+  letAnswer()
 }
 
 const pressIds: string[] = []
@@ -453,8 +461,10 @@ export const PressLost: Story = {
   name: 'A lost answer asks again with the same id, and builds once',
   play: async context => {
     await pressLost!(context)
-    window.dispatchEvent(new Event('online'))
-    await waitFor(() => expect(screen.getByText('3 builds started')).toBeVisible(), { timeout: 6000 })
+    await seeNoAnswer()
+    await expect(screen.queryByText('3 builds started')).toBeNull()
+    answerNow()
+    await waitFor(() => expect(screen.getByText('3 builds started')).toBeVisible())
     await expect(pressIds).toHaveLength(2)
     await expect(pressIds[0]).toBe(pressIds[1])
     await expect(getState().workOrders!.map(one => one.attempts)).toEqual([1, 1, 1])
@@ -473,7 +483,7 @@ export const NoAnswer: Story = {
   name: 'No answer yet',
   play: async context => {
     await pressLost!(context)
-    await waitFor(() => expect(screen.getByText(/^No answer from Legan yet/)).toBeVisible())
+    await seeNoAnswer()
   },
 }
 export const NoAnswerDark = dark(NoAnswer, 'No answer yet, dark')
@@ -502,9 +512,9 @@ export const StopLost: Story = {
   play: async context => {
     const dialog = await askStop(context)
     await userEvent.click(dialog.getByRole('button', { name: 'Stop all' }))
-    await expect(await dialog.findByText(/^No answer from Legan yet/)).toBeVisible()
+    await seeNoAnswer()
     await expect(screen.queryByText(/ stopped/)).toBeNull()
-    window.dispatchEvent(new Event('online'))
+    answerNow()
     await waitFor(() => expect(screen.getByText('3 stopped, 1 out of the line')).toBeVisible())
     await expect(stopIds).toHaveLength(2)
     await expect(stopIds[0]).toBe(stopIds[1])
@@ -519,7 +529,7 @@ export const StopNoAnswer: Story = {
   play: async context => {
     const dialog = await askStop(context)
     await userEvent.click(dialog.getByRole('button', { name: 'Stop all' }))
-    await expect(await dialog.findByText(/Some builds may still run until it answers\.$/)).toBeVisible()
+    await waitFor(() => expect(dialog.getByText(/Some builds may still run until it answers\.$/)).toBeVisible())
   },
 }
 export const StopNoAnswerDark = dark(StopNoAnswer, 'Stop all without an answer yet, dark')
