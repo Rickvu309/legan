@@ -25,7 +25,8 @@ import { CHANNELS } from './registry.ts'
 import { createReplies, type RunWaiting } from './reply.ts'
 import { startDeleting } from './retention.ts'
 import { createSendKit, createSender } from './send.ts'
-import { INBOUND_NOTIFY, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
+import { removeRawFile } from './forget.ts'
+import { INBOUND_NOTIFY, RAW_FILE_TOPIC, SETTLED_TOPIC, WAITING_TOPIC, type RawFile } from './store.ts'
 import { createSteps, NEXT_TOPIC, type NextStep } from './steps.ts'
 import { createBots, type Bots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
 import { answerInChat } from './telegram/say.ts'
@@ -85,6 +86,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       const refused = await steps.startNext(payload)
       if (refused) await replies.notice({ ...payload, inboundId: refused, runId: null, busy: false, created: false, isPrivate: true })
     })
+    platform.outbox.on<RawFile>(RAW_FILE_TOPIC, async message => void (await removeRawFile(platform, message.payload)))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
     askAboutQuiet(platform, conversation)
     answerStrangers(platform)
