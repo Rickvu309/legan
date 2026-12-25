@@ -21,6 +21,13 @@ const emptied: Ask = { id: 'f', collection: 'issues', record: 'ADV-17', kind: 'c
 const priority: Ask = { id: 'g', collection: 'issues', record: 'ADV-18', kind: 'changed', mine: { priority: 'high' }, theirs: { title: 'Renew the insurance', priority: 'none' } }
 const assignee: Ask = { id: 'h', collection: 'issues', record: 'ADV-19', kind: 'changed', mine: { assignee: 'ln' }, theirs: { title: 'Send the invoices', assignee: null } }
 
+const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft_final_v12_signed_2026.pdf'
+const HEBREW = 'שליחת החשבונית ללקוח!'
+const JAPANESE = '来月の会議の前に三つの見積もりを比べて、納品日と価格と担当者を確認してください。'.repeat(5)
+const longWord: Ask = { id: 'j', collection: 'issues', record: 'ADV-20', kind: 'taken', mine: { title: ONE_WORD }, theirs: { title: 'Y' } }
+const hebrew: Ask = { id: 'k', collection: 'issues', record: 'ADV-21', kind: 'gone', mine: { title: HEBREW }, theirs: null }
+const noSpaces: Ask = { id: 'l', collection: 'issues', record: 'ADV-22', kind: 'changed', mine: { description: `${JAPANESE}第一社にします。${JAPANESE}` }, theirs: { title: 'X', description: `${JAPANESE}第二社にします。${JAPANESE}` } }
+
 const people: AppState['people'] = [{ id: 'ln', name: 'Linh Nguyen', first: 'Linh', initials: 'LN', color: '#5B7F6A', email: 'linh@example.com', title: '', role: 'Admin', teams: [], online: false, lastSeen: '', localTime: '' }]
 
 function Page({ asks }: { asks: Ask[] }) {
@@ -119,5 +126,36 @@ export const AnsweringEachCloses: Story = {
     await userEvent.click(dialog.getByRole('button', { name: 'Dismiss: “Year-end review”' }))
     await waitFor(() => expect(page(canvasElement).queryByRole('dialog')).toBeNull())
     await expect(getState().askedChanges).toEqual([])
+  },
+}
+
+export const NamesOfAnyLengthAndLanguage: Story = {
+  render: () => <Page asks={[longWord, hebrew, noSpaces]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    const name = await dialog.findByText(`“${ONE_WORD}”`)
+    await waitFor(() => expect(name).toBeVisible())
+    const line = document.createRange()
+    line.selectNodeContents(name)
+    await expect(line.getBoundingClientRect().right, 'a long word stays clear of the buttons').toBeLessThanOrEqual(dialog.getByRole('button', { name: /^Discard/ }).getBoundingClientRect().left)
+    await expect(dialog.getByText(`“\u2068${HEBREW}\u2069”`), 'the end of the sentence stays at its end').toBeVisible()
+    const both = dialog.getByText(/^Now “…/)
+    await expect(both, 'the part that differs is shown').toHaveTextContent('第一社')
+    await expect(both).toHaveTextContent('第二社')
+  },
+}
+
+export const AfterAnAnswerTheNextIsReady: Story = {
+  render: () => <Page asks={[title, status, gone]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    const button = (name: string) => dialog.getByRole('button', { name })
+    button('Use mine: Status of “Collect the bank statements”').focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(button('Dismiss: “Year-end review”')).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(button('Keep current: Title of ADV-12'), 'after the last row the one before it').toHaveFocus()
   },
 }

@@ -51,6 +51,12 @@ test('where nothing is known about the workspace, a document and a project still
   assert.deepEqual([there('d', 'documents'), there('p', 'projects'), there('ENG-1', 'issues')], ['A document in Task', 'A project in Task', 'ENG-1 in Task'])
 })
 
+test('a title that reads from right to left keeps its end at its end, beside a key or inside quotes', () => {
+  const titles = { documents: [{ id: 'd', title: 'חוזה!' }], issues: [{ id: 'ENG-1', title: 'تجديد العقد (3)' }], projects: [] } as unknown as AppState
+  const of = (id: string, collection: string) => unsentName({ collection, id, stuck: true }, titles)
+  assert.deepEqual([of('d', 'documents'), of('ENG-1', 'issues')], ['“\u2068חוזה!\u2069”', 'ENG-1 \u2068تجديد العقد (3)\u2069'])
+})
+
 test('a posted comment is named, and what only goes along with a listed issue is not counted', () => {
   const item = (of: string) => ({ collection: of.split(' ')[0]!, id: of.split(' ')[1]!, stuck: false })
   const told = (...left: string[]) => toTell(left.map(item)).map(({ collection, id }) => `${collection} ${id}`)
