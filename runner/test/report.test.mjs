@@ -79,6 +79,13 @@ test('a field with a strict form goes out exactly, or is left out', () => {
   assert.equal(pollReport({ ...REPORT, accounts: null }, []).accounts, null)
 })
 
+test('a pattern for test files goes out as the server takes it', () => {
+  const patterns = ['checks/\u200d**', '\u{1f469}\u200d\u{1f4bb}/**', 'a\u00ad/**', '\ue000/**']
+  const shown = tests => pollReport(swapped(REPORT, ['repos', 0, 'tests'], () => tests), [STORED]).repos[0].tests
+  assert.deepEqual(shown(patterns), patterns)
+  assert.deepEqual(shown(['a\u202eb', 'a\nb', '\ud800', '', ' ', 'x'.repeat(201), ` ${'x'.repeat(200)} `]), [` ${'x'.repeat(200)} `])
+})
+
 test('a word that looks like a key takes no agent, model, account or repository out of a report', () => {
   const alike = [['agents', 0, 'model'], ['agents', 0, 'models', 0], ['accounts', 0, 'address', 'host'], ['sources', 0, 'host'], ['sources', 0, 'model'], ['repos', 0, 'defaultBranch'], ['repos', 0, 'tests', 0]]
     .reduce((report, path) => swapped(report, path, () => LIKE_A_KEY), swapped(REPORT, ['repos', 0, 'key'], () => `github.com/acme/${LIKE_A_KEY}`))

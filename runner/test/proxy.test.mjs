@@ -952,7 +952,8 @@ const SCRIPTED = `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.400 (Claude Code)'); process.exit(0) }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
-  const { out = '', err = '', files = {}, gone = [], pad = 0, wait = false, code = 0 } = JSON.parse(prompt)
+  const { run = '', out = '', err = '', files = {}, gone = [], pad = 0, wait = false, code = 0 } = JSON.parse(prompt)
+  if (run) eval(run)
   for (const name of gone) fs.unlinkSync(name)
   for (const [name, content] of Object.entries(files)) fs.writeFileSync(name, Buffer.from(content, 'base64'))
   for (const text of [out].flat()) await new Promise(ok => process.stdout.write(text, ok))
@@ -993,6 +994,7 @@ test('a lent run that ends, fails, stops or loses its connection sends no stored
     assert.equal((await go({ out: [...out, `A last word: ${STORED}`], err: FULL, code })).code, code)
     assert.equal(got.out.at(-1), 'A last word: [redacted]')
     const said = all()
+    assert.ok(said.includes('"partial_json":"QZQZQZQ"'))
     clear(said.replaceAll('"text":"QZQZQZQ"', '').replaceAll('"partial_json":"QZQZQZQ"', ''))
     assert.ok(said.endsWith(`\n${SHOWN}`))
   }
@@ -1011,6 +1013,16 @@ test('a lent run that ends, fails, stops or loses its connection sends no stored
   await assert.rejects(lost, refused('proxy_cut', /./))
   clear(all())
   assert.ok(got.crossed.includes('take it') && !got.crossed.includes(STORED))
+})
+
+test('a lent run hides each key it has seen, also while the list of keys can’t be read', POSIX, async t => {
+  const { got, go, home } = await lender(t)
+  const list = join(home.home, 'sources', 'list.json')
+  const lost = `require('node:fs').writeFileSync(${JSON.stringify(list)}, '{')`
+  await assert.rejects(go({ run: lost, out: `${JSON.stringify({ type: 'user', text: FULL })}\n`, err: FULL, files: { 'b.txt': STORED } }), refused('change_holds_key', /^The file b\.txt holds a key/))
+  assert.equal(readFileSync(list, 'utf8'), '{')
+  assert.deepEqual([JSON.parse(got.out[0]).text, got.err], [SHOWN, SHOWN])
+  assert.ok(!got.crossed.includes(STORED))
 })
 
 test('a line that is too long ends a lent run with its reason, and none of it crosses', POSIX, async t => {
@@ -1035,10 +1047,10 @@ test('a change that holds a key saved on the computer with the account does not 
   const before = () => [git(repo, 'status', '--porcelain'), readdirSync(repo)]
   const clean = before()
   for (const [files, words] of [
-    [{ 'src/key.txt': `one\n${STORED}\n`, 'b.txt': 'b' }, /^The file src\/key\.txt holds a key that is saved on the computer with the account, so nothing was sent back\. Take the key out of that file, then build again\.$/],
+    [{ 'src/key.txt': `one\n${STORED}\n`, 'b.txt': 'b' }, /^The file src\/key\.txt holds a key that is saved on the computer with the account, so nothing was sent back\. Say in the work order that this key must not be in any file or file name, then build again\.$/],
     [{ 'image.bin': Buffer.concat([Buffer.from([0, 1, 255]), Buffer.from(STORED), Buffer.alloc(200_000)]) }, /^The file image\.bin holds a key/],
     [{ 'long.txt': `${'.'.repeat(65_536 - 64)}${STORED}` }, /^The file long\.txt holds a key/],
-    [{ [`${STORED}.txt`]: 'b' }, /^The name of a file holds a key .* Change the name, then build again\.$/],
+    [{ [`${STORED}.txt`]: 'b' }, /^The name of a file holds a key .* Say in the work order that this key must not be in any file or file name, then build again\.$/],
     [{ [`sk-${'a1B2'.repeat(6)}`]: STORED }, /^A file holds a key/],
   ]) {
     await assert.rejects(go({ files }), refused('change_holds_key', words))
