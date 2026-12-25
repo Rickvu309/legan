@@ -37,17 +37,28 @@ const SCRIPTS: readonly [string, RegExp][] = [
   ['Hebrew', /\p{Script=Hebrew}/u], ['Thai', /\p{Script=Thai}/u], ['Lao', /\p{Script=Lao}/u], ['Khmer', /\p{Script=Khmer}/u], ['Hindi', /\p{Script=Devanagari}/u],
 ]
 
-const noLetters = (text: string) => new CannotMake(NO_LETTERS, `${SCRIPTS.find(([, script]) => script.test(text))?.[0] ?? 'some'} letters`)
+const LETTER = /[\p{L}\p{Nd}\p{Nl}]/u
+const NAMELESS = /[\p{M}\p{Z}\p{Co}\p{Cn}\p{Cs}]/u
+
+function noLetters(text: string): CannotMake {
+  const script = SCRIPTS.find(([, letters]) => letters.test(text))?.[0]
+  return new CannotMake(NO_LETTERS, script ? `${script} letters` : LETTER.test(text) ? 'some letters' : NAMELESS.test(text) ? 'some signs' : `the sign ${text}`)
+}
 
 const FROM_THE_RIGHT = /[\p{Script=Hebrew}\p{Script=Arabic}]/u
-const LETTER = /[\p{L}\p{Nd}\p{Nl}]/u
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Variation_Selector}]/gu
 const SKIN = /\p{Emoji_Modifier}/gu
 const UNIT = /\p{RGI_Emoji}|./gsv
 const EMOJI = /^\p{RGI_Emoji}$/v
 const PLAIN = /^[\x20-\x7e\u00c0-\u00ffĂăĐđĨĩŨũƠơƯư\u1ea0-\u1ef9]*$/
-const ALIKE: Record<string, string> = { '⇒': '→', '⇐': '←', '⇔': '↔', '⟶': '→', '⟵': '←' }
-const BOX = '□'
+const ALIKE: Record<string, string> = {
+  '⇒': '→', '⇐': '←', '⇔': '↔', '⟶': '→', '⟵': '←', '⟷': '↔', '⟹': '→', '⟸': '←', '⟺': '↔', '⇑': '↑', '⇓': '↓',
+  '⟨': '‹', '⟩': '›', '〈': '‹', '〉': '›', '\u2329': '‹', '\u232a': '›', '⟪': '«', '⟫': '»', '《': '«', '》': '»',
+  '「': '“', '」': '”', '『': '“', '』': '”', '〝': '“', '〞': '”', '〟': '”', '【': '[', '】': ']', '〔': '[', '〕': ']', '〖': '[', '〗': ']',
+  '〜': '~', '∼': '~', '⁓': '~', '、': ',', '。': '.', '・': '·', '‧': '·', '⋯': '…', '※': '*', '∗': '*', '∣': '|', '∶': ':', '∖': '\\',
+  '‣': '•', '⁃': '•', '\uf0b7': '•', '\uf0a7': '▪', '∅': 'Ø', '⌀': 'Ø', '\ufffd': '□', '━': '─', '┃': '│', '╭': '┌', '╮': '┐', '╰': '└', '╯': '┘',
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [[0x2780, 0x2460], [0x24f5, 0x2460], [0x278a, 0x2776]].map(([from = 0, to = 0]) => [String.fromCodePoint(from + i), String.fromCodePoint(to + i)])).flat()),
+}
 
 export function createFonts() {
   const faces = new Map<string, Face>()
@@ -75,13 +86,12 @@ export function createFonts() {
     const seen = unit.replace(UNSEEN, '')
     if (!seen) return null
     if (FROM_THE_RIGHT.test(seen)) throw noLetters(seen)
-    const others = [first, ...['LiberationSans-Regular', 'NotoSansSymbols2-Regular', 'NotoEmoji'].map(face)]
+    const others = [first, ...['LiberationSans-Regular', 'Carlito-Regular', 'NotoSansSymbols2-Regular', 'NotoEmoji'].map(face)]
     for (const text of [seen, ALIKE[seen] ?? seen.normalize('NFKC')]) {
       const at = others.find(f => covers(f, text))
       if (at) return { face: at, text, says: text === seen ? null : seen }
     }
-    if (LETTER.test(seen)) throw noLetters(seen)
-    return { face: face('LiberationSans-Regular'), text: BOX, says: unit }
+    throw noLetters(seen)
   }
 
   const draw = (text: string, first: Face): Drawn[] => {

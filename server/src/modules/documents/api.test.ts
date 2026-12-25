@@ -622,6 +622,7 @@ test('the file a person downloads names its project, and the file handed to a re
   assert.doesNotMatch(handed, /Chim Ưng/)
 })
 
+const dated = (at: unknown) => `D:${new Date(String(at)).toISOString().replace(/\D/g, '').slice(0, 14)}Z`
 const pdfText = async (bytes: Uint8Array) => (await readPdf(bytes)).text
 
 test('the file handed to a reply channel leaves out the number and title of a private issue, and the file a person downloads keeps them', async () => {
@@ -683,14 +684,19 @@ test('a document and an older version of it export as PDF, with their own words,
   await s.save(browser, 'doc-1', { requestId: 'save-1', baseRev: 1, body: TAB_A, newVersion: true })
 
   const res = await s.call(browser, 'GET', '/api/documents/doc-1/export?format=pdf')
-  assert.deepEqual([res.status, res.headers.get('content-type')], [200, 'application/pdf'])
+  assert.deepEqual([res.status, res.headers.get('content-type'), res.headers.get('x-content-type-options')], [200, 'application/pdf', 'nosniff'])
   assert.match(res.headers.get('content-disposition') ?? '', /filename="Bao cao quy 1\.pdf"/)
-  const now = await pdfText(new Uint8Array(await res.arrayBuffer()))
+  const newest = await readPdf(new Uint8Array(await res.arrayBuffer()))
+  const now = newest.text
+  assert.equal(newest.info['CreationDate'], dated((await s.doc(browser.accountId, 'doc-1')).data['updatedAt']))
   assert.match(now, /Tab A viết thêm\./)
   assert.match(now, /Dự án Chim Ưng/)
 
   const older = await s.documents.exportFor(browser.accountId, 'doc-1', 1, undefined, 'pdf')
-  const was = await pdfText(older?.bytes.slice() ?? new Uint8Array())
+  const first = await readPdf(older?.bytes.slice() ?? new Uint8Array())
+  const was = first.text
+  const saved = await s.platform.db.query<{ at: Date }>('select at from documents_versions where document_id = $1 and n = 1', ['doc-1'])
+  assert.equal(first.info['CreationDate'], dated(saved.rows[0]?.at.toISOString()))
   assert.match(was, /MKT-9 Ký hợp đồng thuê/)
   assert.doesNotMatch(was, /Tab A viết thêm|Chim Ưng/)
   assert.deepEqual((await s.documents.exportFor(browser.accountId, 'doc-1', 1, undefined, 'pdf'))?.bytes, older?.bytes)
@@ -703,6 +709,29 @@ test('a document and an older version of it export as PDF, with their own words,
   const refused = await s.call(browser, 'GET', '/api/documents/doc-2/export?format=pdf')
   assert.deepEqual([refused.status, await refused.json()], [422, { error: { code: 'pdf_letters', message: 'No PDF for Chinese letters yet' } }])
   assert.equal((await s.call(browser, 'GET', '/api/documents/doc-2/export')).status, 200)
+})
+
+test('a document with an unusual page or title gives a PDF, and one that is too large is refused in words', { timeout: 60_000 }, async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const two = [{ type: 'table', id: 't', rows: [['Một', 'Hai'], ['Ba', 'Bốn']] }]
+  await s.sync(browser, [{ mutationId: 't-1', collection: 'documentTemplates', id: 'low', op: 'put', data: { name: 'Thấp', layout: 'plain', format: { height: 50 }, fields: [] } }])
+  await s.newDocument(browser, 'long', { title: 'Tên rất dài '.repeat(750), body: two })
+  await s.newDocument(browser, 'low', { title: 'Thử', body: two, template: 'low' })
+  const download = async (id: string) => {
+    const started = performance.now()
+    const res = await s.call(browser, 'GET', `/api/documents/${id}/export?format=pdf`)
+    assert.ok(performance.now() - started < 8_000, id)
+    return res
+  }
+  for (const id of ['long', 'low']) {
+    const res = await download(id)
+    assert.equal(res.status, 200, id)
+    assert.match(await pdfText(new Uint8Array(await res.arrayBuffer())), /Ba Bốn/)
+  }
+  await s.newDocument(browser, 'large', { title: 'Lớn', body: [{ type: 'table', id: 't', rows: Array.from({ length: 1_000 }, () => Array.from({ length: 50 }, () => '1')) }] })
+  const refused = await download('large')
+  assert.deepEqual([refused.status, await refused.json()], [422, { error: { code: 'document_too_large', message: 'This document is too large to download. Split it into two documents.' } }])
 })
 
 test('a run is asked to check its report only when files are behind it, also when the only one is a companion document', async () => {
