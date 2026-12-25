@@ -5,7 +5,7 @@ import { calendarDays, dayGroup, dayText, longDayText, timeText } from './calend
 
 export const dates = ['Today', 'This month', 'Earlier']
 
-type Dated = Pick<Doc, 'touched' | 'updatedAt' | 'createdAt' | 'updated' | 'revisions'> & { created?: string }
+type Dated = Pick<Doc, 'touched' | 'viewed' | 'updatedAt' | 'createdAt' | 'updated' | 'revisions'> & { created?: string }
 
 const realClock = () => !available('demoCalendar')
 
@@ -14,6 +14,7 @@ export const longDate = (s: string | null | undefined) => {
   return iso && `${shortDate(iso).split(',')[0]}, ${iso.slice(0, 4)}`
 }
 export const todayShort = () => realClock() ? dayText(Date.now()) : TODAY_SHORT
+export const deletedDay = (at: number) => realClock() || Date.now() - at >= 864e5 ? dayText(at) : TODAY_SHORT
 export const todayLong = () => realClock() ? longDayText(Date.now()) : longDate(TODAY_SHORT)
 export const timeNow = () => realClock() ? timeText(Date.now()) : nowTime()
 export const firstRevision = (who: string, body: Block[], time?: string): Pick<Doc, 'revision' | 'revisions'> => available('localDocuments') ? { revision: 1, revisions: [{ n: 1, who, date: todayLong(), ...(time ? { time } : {}), body }] } : {}
@@ -25,7 +26,7 @@ export const createStamp = (doc: Dated) => realClock() ? parsed(doc.createdAt) |
 export function updatedDay(doc: Dated) {
   const at = realClock() && editStamp(doc)
   if (at) return dayText(at)
-  return doc.updated ?? (doc.updatedAt ? dayText(new Date(doc.updatedAt)) : '')
+  return doc.updated ?? (doc.updatedAt ? shortDate(new Date(doc.updatedAt)) : '')
 }
 export function editedWhen(doc: Dated) {
   const at = realClock() && editStamp(doc)
@@ -34,9 +35,14 @@ export function editedWhen(doc: Dated) {
 export const daysSince = (day: string, stamp: number, now = Date.now()) => stamp ? calendarDays(stamp, now) : dayOf(TODAY_SHORT) - dayOf(day)
 export const lastEdit = (doc: Dated) => editStamp(doc) || dv(updatedDay(doc))
 export const recentlyEdited = <T extends Dated>(docs: T[]) => [...docs].sort((a, b) => lastEdit(b) - lastEdit(a))
-const groupOf = (day: string, stamp: number) => stamp ? dayGroup(stamp, Date.now())
+const groupOf = (day: string, stamp: number, now = Date.now()) => stamp ? dayGroup(stamp, now)
   : day === TODAY_SHORT ? 'Today' : day.slice(0, 3) === TODAY_SHORT.slice(0, 3) ? 'This month' : 'Earlier'
 export const dateGroup = (doc: Dated) => groupOf(updatedDay(doc), editStamp(doc))
+
+const writtenAt = (doc: Dated, real: boolean) => Math.max(doc.touched || 0, real ? parsed(doc.updatedAt) : 0)
+export const activityStamp = (doc: Dated, real = realClock()) => Math.max(doc.viewed || 0, writtenAt(doc, real))
+export const viewedLast = (doc: Dated, real = realClock()) => (doc.viewed || 0) > writtenAt(doc, real)
+export const recentGroup = (doc: Dated, now = Date.now()) => groupOf(updatedDay(doc), activityStamp(doc), now)
 
 export function createdOn(doc: Dated) {
   const at = createStamp(doc)

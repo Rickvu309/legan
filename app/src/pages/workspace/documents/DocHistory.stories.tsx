@@ -474,7 +474,7 @@ export const DeckChanged: Story = {
     const marked = [...document.querySelectorAll('.ws-vh .dr-slide[data-changed] .dr-title')].map(el => el.textContent.replace(/^Slide \d+: /, ''))
     await expect(marked).toEqual(ADDED)
     await expect(document.querySelectorAll('.ws-vh-day')).toHaveLength(0)
-    await expect(option(d, 1)).toHaveTextContent('Jan 14, 9:00 AM')
+    await expect(option(d, 1)).toHaveTextContent(/Jan 14,( 2027,)? 9:00 AM/)
   },
 }
 

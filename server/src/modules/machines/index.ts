@@ -7,7 +7,7 @@ import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
-import { checksBlock, holdsWork, hubTargetFor, targetFor, workTargets } from './availability.ts'
+import { checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
@@ -67,7 +67,7 @@ type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
 export type MachinesHandle = {
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
   onPoll(handler: PollHandler): void
-  list(accountId: AccountId): Promise<Computer[]>
+  list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
@@ -75,7 +75,7 @@ export type MachinesHandle = {
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
-  holdsWork(computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean
+  tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   onChange(handler: ChangeHandler): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
@@ -312,7 +312,7 @@ export const machines: Module<MachinesHandle> = {
         if (handler) throw new Error('machines.onPoll already has a handler. Only one module may answer runner polls.')
         handler = next
       },
-      list: accountId => store.list(accountId),
+      list: (accountId, q) => store.list(accountId, q),
       get: (accountId, machineId) => store.get(accountId, machineId),
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
@@ -342,7 +342,7 @@ export const machines: Module<MachinesHandle> = {
         const [computer] = await store.hold(tx, accountId, [machine])
         return checksBlock(computer ?? null, repository, built)
       },
-      holdsWork,
+      tooOldFor,
       onChange: changed => void changeHandlers.push(changed),
       workSwitch(read) {
         switchedOff = read

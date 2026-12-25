@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit } from 'legan-deck-engine'
 import type { Log } from '../../platform/index.ts'
-import { groupMemoryMb, killGroup, startConfined } from './sandbox.ts'
+import { groupMemoryMb, killGroup, startConfined, type Allowed } from './sandbox.ts'
 
 export type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit }
 
@@ -74,13 +74,13 @@ export type Engine = {
 
 const ENGINE = fileURLToPath(new URL('./engine-worker.ts', import.meta.url))
 
-type Limits = { memoryMb: number; heapMb: number; jobMs: number; idleMs: number }
+type Limits = Allowed & { memoryMb: number; jobMs: number; idleMs: number }
 type Lane = { rev: number | null; ask(job: EngineJob): Promise<EngineReply>; busy(): boolean; end(reason: string): void }
 type Waiting = { resolve: (reply: EngineReply) => void; timer: NodeJS.Timeout }
 
-function createLane({ heapMb, memoryMb, jobMs, idleMs }: Limits, on: { rest: () => void; gone: (reason: string, peakMb: number) => void }): Lane {
+function createLane({ heapMb, programs, memoryMb, jobMs, idleMs }: Limits, on: { rest: () => void; gone: (reason: string, peakMb: number) => void }): Lane {
   const waiting = new Map<number, Waiting>()
-  const worker = startConfined(ENGINE, [], heapMb)
+  const worker = startConfined(ENGINE, [], { heapMb, programs })
   if (worker.pid) writeFile(`/proc/${worker.pid}/oom_score_adj`, '1000').catch(() => null)
   let count = 0
   let ended = false
@@ -213,7 +213,7 @@ export function createEngine({ working, awake, memoryMb }: EngineLimits, log: Pi
       lanes.set(key, held)
       return held
     }
-    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS } : { memoryMb, heapMb: RUN_HEAP_MB, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS }
+    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, programs: false, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS } : { memoryMb, heapMb: RUN_HEAP_MB, programs: true, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS }
     const made: Lane = createLane(limits, {
       rest: sleepExtra,
       gone(reason, peakMb) {

@@ -180,6 +180,10 @@ const lookable = async (t, options) => {
   s.commands.gh = fakeAgent(s.dir, 'gh', "require('node:fs').existsSync(__filename + '.in') ? process.stdout.write('gho_x') : (console.error('no oauth token found for github.com'), process.exitCode = 1)")
   const machine = () => machineOf(s.backend)
   const lookedAt = () => machine()?.looked?.mark ?? 0
+  const firstLook = async () => {
+    const again = setInterval(s.backend.endPolls, 1000)
+    await eventually(lookedAt, 'the first look').finally(() => clearInterval(again))
+  }
   const look = async () => {
     const asked = Date.now()
     const ask = () => s.backend.send({ type: 'look' })
@@ -188,7 +192,7 @@ const lookable = async (t, options) => {
     await eventually(() => lookedAt() >= asked, 'the answer').finally(() => clearInterval(again))
     return asked
   }
-  return { ...s, can, settings, machine, lookedAt, look }
+  return { ...s, can, settings, machine, lookedAt, firstLook, look }
 }
 
 test('asked to look, the runner checks agents, settings, sandbox, repositories and GitHub at once, and answers', UNIX, async t => {
@@ -213,9 +217,9 @@ test('a model list that arrives after a newer look changes nothing', UNIX, async
   fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'hang')
   fakeEnv(t, 'CODEX_API_KEY', 'made-up-key')
   const modelListMs = 2000
-  const { backend, settings, lookedAt, look, start } = await lookable(t, { modelListMs })
+  const { backend, settings, firstLook, look, start } = await lookable(t, { modelListMs })
   start()
-  await eventually(() => lookedAt(), 'the first look')
+  await firstLook()
   writeFileSync(join(settings, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/'] } }))
   const asked = await look()
   const seen = new Set()
@@ -237,10 +241,10 @@ test('a look that finds nothing new still answers, each time it is asked for', U
 })
 
 test('an ask that comes again during the look it asked for starts no second one', UNIX, async t => {
-  const { backend, dir, lookedAt, start } = await lookable(t)
+  const { backend, dir, lookedAt, firstLook, start } = await lookable(t)
   const { lines } = start()
   const looks = () => lines.filter(line => line.startsWith('Agents on this computer')).length
-  await eventually(() => lookedAt(), 'the first look')
+  await firstLook()
   await sleep(500)
   const [before, probes] = [looks(), gated(t, dir)]
   const asked = Date.now()
@@ -439,11 +443,11 @@ test('a stop that went out on a poll that was cut comes again, and the run stops
 
 for (const kind of ['stop', 'look']) {
   test(`a ${kind} handed out on a poll the runner has just cut comes with its next poll, once`, UNIX, async t => {
-    const { backend, dir, home, lookedAt, start } = await lookable(t, { wakeCheckMs: 50 })
+    const { backend, dir, home, lookedAt, firstLook, start } = await lookable(t, { wakeCheckMs: 50 })
     start()
     const run = backend.queueRun({ prompt: '[wait]', folder: 'cut-poll' })
     await started(backend, run.id)
-    await eventually(() => lookedAt(), 'the first look')
+    await firstLook()
     await sleep(500)
     const { promise, resolve } = Promise.withResolvers()
     backend.answers.hold = promise
@@ -466,11 +470,11 @@ for (const kind of ['stop', 'look']) {
 
 test('one stop costs one poll and one look costs two, whether or not the server knows what the runner has heard', UNIX, async t => {
   for (const hears of [true, false]) {
-    const { backend, lookedAt, start } = await lookable(t, { backend: { holdMs: 600000, hears } })
+    const { backend, lookedAt, firstLook, start } = await lookable(t, { backend: { holdMs: 600000, hears } })
     start()
     const run = backend.queueRun({ prompt: '[wait]', folder: 'count-polls' })
     await started(backend, run.id)
-    await eventually(() => lookedAt(), 'the first look')
+    await firstLook()
     await sleep(500)
     const before = backend.given.length
     const polls = async act => {

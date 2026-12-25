@@ -5,10 +5,11 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { type Module, type OutboxMessage } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, type MachinesHandle } from '../machines/index.ts'
@@ -74,6 +75,9 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const dir = mkdtempSync(join(tmpdir(), 'legan-runs-real-'))
   const children: Array<ReturnType<typeof spawn>> = []
+  const loop = monitorEventLoopDelay()
+  loop.enable()
+  t.after(() => loop.disable())
   const calls = join(dir, 'claude.calls')
   t.after(async () => {
     for (const child of children) child.kill('SIGKILL')
@@ -127,7 +131,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
       return check()
     }, ...rest)
   const settled = (runId: string, states: string[], ms?: number) =>
-    untilLater(async () => states.includes(await stateOf(runId)), `run ${runId} to reach ${states.join(' or ')}`, ms, async () => `. It is ${await stateOf(runId)}. The runner said last:\n${lastLines()}`)
+    untilLater(async () => states.includes(await stateOf(runId)), `run ${runId} to reach ${states.join(' or ')}`, ms, async () => `. It is ${await stateOf(runId)}. The runner said last:\n${lastLines()}${await outboxState(platform, children, loop)}`)
 
   const brief = await stored.put(accountId, { name: 'brief.md', body: new TextEncoder().encode('thuê văn phòng\n'), source: 'upload' })
   const run = await post('/api/runs', { requestId: 'real-1', sessionId: 'ses-real', issueId: 'MKT-1', agent: 'claude', message: '[summarize] the brief', files: [{ fileId: brief.id }] })
