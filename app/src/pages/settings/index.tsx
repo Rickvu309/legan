@@ -277,8 +277,8 @@ function MovedChannel() {
 }
 
 export const routes = [
-  { path: '/bot/email', area: 'home', layout: 'home', Component: channelPage('Email', Email) },
-  { path: '/bot/telegram', area: 'home', layout: 'home', Component: channelPage('Telegram', Telegram) },
+  { path: '/bot/email', area: 'home', layout: 'bot', Component: channelPage('Email', Email) },
+  { path: '/bot/telegram', area: 'home', layout: 'bot', Component: channelPage('Telegram', Telegram) },
   { path: '/settings/connections/email', area: 'home', layout: 'home', Component: MovedChannel },
   { path: '/settings/connections/telegram', area: 'home', layout: 'home', Component: MovedChannel },
   { path: '/settings', area: 'settings', layout: 'bare', Component: Settings },
