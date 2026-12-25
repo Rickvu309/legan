@@ -126,3 +126,13 @@ export const StageNarrow: Story = {
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
   },
 }
+
+export const AssigneeOnce: Story = {
+  ...page('/work-order/WO-9', { setup: () => update(demoOrders()) }),
+  name: 'The assignee is said once to a screen reader',
+  play: async ({ canvasElement }) => {
+    const { assignee } = getState().workOrders!.find(one => one.key === 'WO-9')!
+    const { name } = getState().people.find(one => one.id === assignee)!
+    await expect((await within(canvasElement).findAllByRole('button', { name: `Assignee: ${name}` })).length).toBeGreaterThan(0)
+  },
+}
