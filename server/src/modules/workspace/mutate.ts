@@ -26,6 +26,7 @@ const REFUSALS: Record<RefusalReason, string> = {
   invalid_mutation: 'The change is not a put, patch or delete with an object for its data.',
   invalid_collection: 'The collection name is not allowed.',
   invalid_id: 'The record id is not allowed.',
+  too_deep: `A record's data may be nested at most ${LIMITS.recordLevels} levels deep.`,
   too_large: `A record's data may be at most ${LIMITS.recordBytes} bytes.`,
   not_found: 'No record has this id.',
   deleted: 'This record was deleted.',
@@ -38,7 +39,18 @@ type Data = Record<string, unknown>
 
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const withWholeText = (m: Mutation): Mutation => ({ ...m, ...(m.data && { data: whole(m.data) }), ...(m.from && { from: whole(m.from) }) })
+export const isTooDeep = (m: Mutation): boolean => [m.data, m.from].some(isNestedTooDeep)
+
+function isNestedTooDeep(value: unknown): boolean {
+  let level = [value]
+  for (let depth = 0; level.length; depth++) {
+    if (depth >= LIMITS.recordLevels) return true
+    level = level.flatMap(one => (typeof one === 'object' && one !== null ? Object.values(one).filter(inner => typeof inner === 'object' && inner !== null) : []))
+  }
+  return false
+}
+
+const withWholeText = (m: Mutation): Mutation => (isTooDeep(m) ? m : { ...m, ...(m.data && { data: whole(m.data) }), ...(m.from && { from: whole(m.from) }) })
 
 const toRecord = (collection: string, id: string, row: Row): WorkspaceRecord => ({
   collection,
@@ -157,6 +169,7 @@ function validate(m: Mutation): RefusalReason | null {
   if (m.baseRev !== undefined && !(Number.isSafeInteger(m.baseRev) && m.baseRev >= 0)) return 'invalid_mutation'
   if (typeof m.collection !== 'string' || !COLLECTION.test(m.collection)) return 'invalid_collection'
   if (typeof m.id !== 'string' || !RECORD_ID.test(m.id) || !m.id.isWellFormed()) return 'invalid_id'
+  if (isTooDeep(m)) return 'too_deep'
   return null
 }
 
@@ -209,7 +222,7 @@ async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Poli
   return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id, last ?? {}) } }
 }
 
-function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: ReadonlyMap<string, Policy>, writer: string | null) {
+export function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: ReadonlyMap<string, Policy>, writer: string | null): void {
   if (typeof origin !== 'string' || !ORIGIN.test(origin)) throw new WorkspaceError('invalid_origin', 'The origin must be browser or server:<module>.')
   if (!Array.isArray(mutations)) throw new WorkspaceError('invalid_mutations', 'Send a list of mutations.')
   if (mutations.length > LIMITS.mutationsPerBatch) {
@@ -310,6 +323,7 @@ export async function applyBatch(
   }
 
   const inBatch = new Map<string, BatchEntry>()
+  const storedPasts = new Map<string, Awaited<ReturnType<typeof readPast>>>()
   const dirtyRecords = new Map<string, { collection: string; id: string; data: string | null; rev: number; deleted: boolean }>()
   const pendingChanges: PendingChange[] = []
   const pendingMutations: PendingMutationRow[] = []
@@ -368,17 +382,22 @@ export async function applyBatch(
 
     const deleted = m.op === 'delete'
     const rev = Number(current?.rev ?? 0) + 1
-    const earlier = pendingChanges.flatMap(change => (change.collection === m.collection && change.id === m.id && change.data !== null ? [JSON.parse(change.data) as Data] : []))
+    const earlier = () => pendingChanges.flatMap(({ collection, id, appliedResult: { record } }) => (collection === m.collection && id === m.id && record.data ? [record.data] : []))
     const data = decision.data && policy?.rewrite ? await policy.rewrite({
       origin,
       id: m.id,
-      before: current?.deleted ? earlier.at(-1) ?? (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null : current?.data ?? null,
+      before: current?.deleted ? earlier().at(-1) ?? (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null : current?.data ?? null,
       next: decision.data,
       read: async (collection, id) => {
         const row = recordMap.get(recordKey(collection, id)) ?? await readOne(tx, accountId, collection, id)
         return row && !row.deleted ? row.data : null
       },
-      past: async fields => [...(await readPast(tx, accountId, m.collection, m.id, fields)), ...earlier],
+      past: async fields => {
+        const asked = `${key}\0${fields.join('\0')}`
+        const stored = storedPasts.get(asked) ?? await readPast(tx, accountId, m.collection, m.id, fields)
+        storedPasts.set(asked, stored)
+        return [...stored, ...earlier()]
+      },
     }) : decision.data
     const serialized = data === null ? null : JSON.stringify(data)
     recordMap.set(key, { data, rev: String(rev), deleted })

@@ -182,6 +182,27 @@ test('taking back many results reads the kept ones once, however many there are'
   assert.deepEqual([undone.length, new Set(undone).size], [23, 23])
 })
 
+test('a request saved in parts answers in the order it was sent, records each result once, and sent again adds nothing', async () => {
+  const { t, an, first, second, dataOf, send, all } = await bench()
+  await send({ mutationId: 'plan', collection: 'projects', id: 'portal', op: 'patch', data: { description: 'Invoices and reminders. '.repeat(30_000) } })
+  const sent = Array.from({ length: 60 }, (_, n) => (n % 3 === 1 ? old(`r${n}`, 'put', dataOf(n % 2 ? first : second, n % 2 ? 'passed' : 'failed')) : { mutationId: `name-${n}`, collection: 'projects', id: 'portal', op: 'patch', data: { name: `Portal ${n}` } }))
+  const keys = sent.map(one => one.mutationId)
+  const results = sent.filter(one => one.collection === 'testResults').map(one => one.id)
+  const save = t.platform.db.tx.bind(t.platform.db)
+  let parts = 0
+  t.platform.db.tx = work => {
+    parts++
+    return save(work)
+  }
+  for (const status of ['applied', 'duplicate']) {
+    parts = 0
+    assert.deepEqual((await send(...sent)).map(one => [one.mutationId, one.status]), keys.map(key => [key, status]))
+    assert.ok(parts > 1)
+    assert.deepEqual((await all()).map(one => one.id).toSorted(), results.toSorted())
+    assert.equal((await t.record(an, 'projects', 'portal'))?.data?.['name'], 'Portal 59')
+  }
+})
+
 test('a result that waits while its run is being ended isn’t recorded', async () => {
   const { t, an, first, record, send, end, all } = await bench()
   const waiting = async (n: number) => {
