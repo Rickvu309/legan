@@ -258,15 +258,20 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   }
   const opens = plans.site?.target && !plans.backend?.target && siteCanSwitch(root, plans.site.target) && addressesAt(root, plans.site.target)[0]?.next
   const server = live.backend.commit ?? live.deployed
-  if (opens && knowsCommit(root, server) && !backendLists(root, server, opens)) {
+  const isServerKnown = knowsCommit(root, server)
+  const mayLead = opens && !(isServerKnown && backendLists(root, server, opens)) && (await isStored()) !== false
+  if (mayLead) {
     const stored = await isStored()
-    if (stored !== false) refusals.push(`the site at ${short(plans.site.target)} follows ${NEXT}, ${stored ? 'which is stored' : 'and Cloudflare did not say whether it is stored'}, so it may send people to ${hostOf(opens)}, and the live backend ${short(server)} does not know that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend --commit ${plans.site.target}`)
+    const follows = `the site at ${short(plans.site.target)} follows ${NEXT}, ${stored ? 'which is stored' : 'and Cloudflare did not say whether it is stored'}, so it may send people to ${hostOf(opens)}`
+    if (isServerKnown) refusals.push(`${follows}, and the live backend ${short(server)} does not know that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend --commit ${plans.site.target}`)
+    else io.out(`note    not checked: whether the live backend knows ${hostOf(opens)}, because its commit ${server ? `${server.slice(0, 12)} is unknown to this checkout` : 'cannot be read'}. T${follows.slice(1)}: if that backend does not know the address, nobody could sign in there`)
   }
 
   const reader = plans.backend?.target ?? live.backend.commit
   if (plans.site?.target && knowsCommit(root, reader)) {
     for (const { address, app, isNext } of placesAfter.filter(place => !places.some(one => one.address === place.address) && !backendReads(root, reader, place).knows)) {
       const loss = `the site at ${short(plans.site.target)} opens ${hostOf(address)}, which the backend at ${short(reader)} does not know, so nobody could save there`
+      if (isNext && mayLead) continue
       if (isNext || !(app.main ? used : split)) io.out(`note    ${loss}. Nobody is sent there`)
       else if (lose) io.out(`note    ${loss}`)
       else refusals.push(`${loss}. ${plans.backend?.target ? 'Choose a commit whose parts know the same addresses' : 'Roll the backend back to the same commit too'}, or pass --lose-new-address if you accept that`)
@@ -353,7 +358,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   }
   const reason = parts.length === 2
     ? siteFirst
-      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${next.next === guarded?.next ? `${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that` : 'the backend waits for clean answers, and the live site may not give them'}. The backend waits until ${AGREE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there)`
+      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${next.next === guarded?.next ? `${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that` : 'the backend waits for clean answers, and the live site may not give them'}. The backend waits until ${AGREE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there${runnerChanged ? '. Until it has gone back too, for two minutes or more, computers look for the newer runner and do not find it' : ''})`
       : runnerChanged
       ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
       : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'

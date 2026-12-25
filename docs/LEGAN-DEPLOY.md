@@ -240,7 +240,7 @@ Way back: `systemctl --user disable --now legan-backup@db.timer legan-backup@fil
 
 Overwrites the live database with the dump:
 
-1. Copy the dump you want to restore out of the backup folder: `mkdir -p -m 700 ~/legan-restore && cp ~/legan-backups/<name>.dump ~/legan-restore/`. If it is only on the database volume, download it there: `railway volume files --volume postgres-volume download /legan-backups/<name>.dump ~/legan-restore/<name>.dump`. The next step deletes every dump older than 25 days, here and on the volume, also this one. Then back up: `node ci/ops.mjs backup db`.
+1. Copy the dump you want to restore out of the backup folder: `mkdir -p -m 700 ~/legan-restore && cp ~/legan-backups/<name>.dump ~/legan-restore/`. If it is only on the database volume, download it there: `railway volume files --volume postgres-volume download /legan-backups/<name>.dump ~/legan-restore/<name>.dump`. The backup in this step deletes dumps older than 25 days, here and on the volume, and that can be this one. Then back up: `node ci/ops.mjs backup db`.
 2. Upload the dump: `railway volume files --volume postgres-volume upload ~/legan-restore/<name>.dump /legan-backups/<name>.dump`. Delete `~/legan-restore` when the restore is done.
 3. Stop the backend: `railway down --service api --yes`.
 4. Restore (`pg_restore --clean --if-exists --single-transaction`):

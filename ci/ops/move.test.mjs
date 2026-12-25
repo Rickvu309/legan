@@ -1205,6 +1205,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           const { code, text } = await call(rollbackRun, '--to', commit, '--site', ...ROLLBACK)
           assert.equal(code, 1, text)
           assert.match(text, new RegExp(`^refuse {2}the site at \\w{7} follows NEXT_ADDRESS, ${why}, .*Deploy the backend first: node ci/ops\\.mjs deploy --backend --commit ${commit}$`, 'm'))
+          assert.doesNotMatch(text, /Nobody is sent there/)
           assert.deepEqual(platform.state.controls, [])
           repo.git('switch', '--quiet', '--detach', commit)
           const out = await call(deployRun, '--backend', '--commit', commit, '--dry-run')
@@ -1212,6 +1213,22 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           assert.match(out.text, /^Plan: backend\.$/m)
           platform.seed([commit])
           assert.equal((await call(rollbackRun, '--to', commit, '--site', '--dry-run', ...ROLLBACK)).code, 0)
+        }
+      })
+
+      test('a rollback of the site alone says when it could not check whether the live backend knows the address, and is silent when nobody was ever sent there', async t => {
+        const line = /^note {4}not checked: whether the live backend knows .*, because its commit (cannot be read|\w{12} is unknown to this checkout)\. The site at \w{7} follows NEXT_ADDRESS, .*: if that backend does not know the address, nobody could sign in there/m
+        for (const [backend, options, secrets, isNoted] of [
+          [null, { tools: { railwayListFails: true } }, SET, true],
+          ['e'.repeat(40), {}, SET, true],
+          [null, { tools: { railwayListFails: true, secretListFails: true } }, {}, true],
+          [null, { tools: { railwayListFails: true } }, {}, false],
+        ]) {
+          const { platform, call, commit } = await stage(t, { secrets, site: { commit: 'f'.repeat(40), dirty: false } }, options)
+          platform.state.backend = backend
+          const { code, text } = await call(rollbackRun, '--to', commit, '--site', '--dry-run', ...ROLLBACK)
+          assert.equal(code, 0, text)
+          assert.equal(line.test(text), isNoted, text)
         }
       })
 
@@ -1305,6 +1322,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         const at = await broken(t)
         const { code, text } = await back(at, '60')
         assert.match(text, /^Plan: site, then backend \(the site goes first, although the runner changed: /m)
+        assert.match(text, /^Plan: .* for two minutes or more, computers look for the newer runner and do not find it\)\.$/m)
         assert.equal(at.platform.state.site.commit, at.without, text)
         assert.equal(at.platform.state.backend, at.without, text)
         assert.ok(at.platform.state.controls.indexOf('site') < at.platform.state.controls.indexOf('rollback'), text)
