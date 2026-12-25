@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
+import { subscribe } from 'node:diagnostics_channel'
 import { createServer } from 'node:http'
 import { isDeepStrictEqual } from 'node:util'
 import { pollReport } from '../report.mjs'
+
+const unnamed = new Set()
+const allNamed = () => {
+  const paths = [...unnamed]
+  unnamed.clear()
+  assert.deepEqual(paths, [], 'a new report field must be named in runner/report.mjs')
+}
+subscribe('legan.report.unnamed', path => unnamed.add(path))
+process.on('exit', allNamed)
 
 export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, stopAgainMs = 10_000 } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
@@ -330,6 +340,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       wake()
       server.closeAllConnections()
       await new Promise(ok => server.close(ok))
+      allNamed()
       assert.deepEqual(unlisted.map(body => pollReport(body, [])), unlisted, 'every field of a poll report is named in report.mjs')
     },
   }
