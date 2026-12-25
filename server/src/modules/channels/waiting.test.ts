@@ -328,7 +328,7 @@ for (const asks of [false, true]) test(`the ${asks ? 'question' : 'result'} of w
   assert.equal(second?.sessionId, first.sessionId)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'PAY-1', data: { importedPrivate: true } }])
   s.telegramCalls.length = 0
-  if (asks) await computer.ask(second, 'Whose salary?')
+  if (asks) await computer.ask(second, 'Whose salary?', 'The salary is nine.')
   else await computer.finish(second, 'The salary is nine.', [{ path: 'salary.txt', content: 'nine' }])
   await drain(s)
   assert.deepEqual(s.telegramCalls.map(call => call.method), ['sendMessage'])
@@ -337,7 +337,7 @@ for (const asks of [false, true]) test(`the ${asks ? 'question' : 'result'} of w
   s.telegramCalls.length = 0
   await deliver(s, privateMessage(an, { text: 'What is for lunch?' }))
   const [fresh] = await computer.claim()
-  assert.doesNotMatch(JSON.stringify(fresh), /Whose salary|Which year/)
+  assert.doesNotMatch(JSON.stringify(fresh), /Whose salary|Which year|is nine/)
   await computer.finish(fresh as never, 'Soup.')
   await drain(s)
   assert.deepEqual(texts(s).slice(1), ['Soup.\n\nLegan started fresh here, because this chat used something that is private now.'])
