@@ -183,8 +183,10 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     if (looking) return
     looking = true
     try {
-      const { rows } = await db.query<{ account_id: AccountId }>('select distinct account_id from factory_presses where ended_at is null')
-      for (const { account_id: accountId } of rows) await look(accountId, true)
+      const { rows } = await db.query<{ account_id: AccountId; id: string }>('select account_id, id from factory_presses where ended_at is null order by account_id')
+      const open = new Set(rows.map(one => one.id))
+      for (const key of refusedAt.keys()) if (!open.has(key.slice(0, key.indexOf(':')))) refusedAt.delete(key)
+      for (const accountId of new Set(rows.map(one => one.account_id))) await look(accountId, true)
     } catch (error) {
       log.warn('factory.look_failed', { error })
     } finally {
