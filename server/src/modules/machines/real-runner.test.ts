@@ -58,7 +58,7 @@ test('the real runner pairs with the real backend, shows online with its agents,
   const claude = join(dir, 'claude')
   writeFileSync(claude, `#!${process.execPath}\nif (process.argv.includes('--version')) console.log('2.1.347 (Claude Code)')\n`)
   chmodSync(claude, 0o755)
-  const env = { LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
     const run = runner(env, args)
     started.push(run)
