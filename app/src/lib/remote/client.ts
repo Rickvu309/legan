@@ -4,6 +4,7 @@ import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
 import { ASKED, DERIVED, FOLDS, MIRRORS, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
+import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
@@ -1358,7 +1359,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return cursor
     },
     pendingCount: () => pending.length,
-    waiting: () => pending.filter(e => !e.quiet || e.again).map(({ m }) => ({ collection: m.collection, id: m.id })),
+    waiting: () => pending.filter(e => !e.quiet || e.again).map(({ m, rk }) => waitingAs(m.collection, m.id, m.data, server.get(rk)?.data)),
     get unreachable() {
       return unreachable
     },

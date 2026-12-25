@@ -39,10 +39,17 @@ function nameOf({ collection, id }: Unsaved, state: Known): string | null {
     const project = state.projects.find(p => p.id === id)
     return project ? quoted(project.name) : 'A project'
   }
+  if (collection === 'comments') return `A comment on ${id}`
   if (collection === 'messages') return 'A message to Legan'
   if (collection === 'unsent') return draftName(id, state)
   if (collection === 'stops') return 'A stop for a run'
   if (collection === 'tabs') return 'Changes in another tab'
   if (collection === 'started') return 'A new item'
   return null
+}
+
+export function toTell(left: Unsaved[]): Unsaved[] {
+  const listed = new Set(left.filter(({ collection }) => ['issues', 'comments'].includes(collection)).map(({ id }) => id))
+  const told = left.filter(({ collection, id }) => collection !== 'storeOrder' && !(collection === 'activity' && listed.has(id)))
+  return told.length ? told : left
 }
