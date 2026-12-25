@@ -4,6 +4,12 @@ export type TextLine = { text: string; page?: number; slide?: number; sheet?: st
 export type Extracted = { status: TextStatus; lines: TextLine[]; truncated: boolean; reason?: string }
 
 export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
+export const HELD_CHARS: number = 2 * TEXT_LIMITS.chars
+export const CUT: unique symbol = Symbol('cut')
+export type ReadLine = TextLine | typeof CUT
+
+const LINE_FEED = 10
+const RETURN = 13
 
 const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 
@@ -111,15 +117,33 @@ export function decodePlain(bytes: Uint8Array): string {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
 }
 
-export function finish(raw: TextLine[]): Extracted {
+export function* linesOf(text: string, returns = true): Generator<string> {
+  let from = 0
+  for (let at = 0; at < text.length; at++) {
+    const code = text.charCodeAt(at)
+    if (code !== LINE_FEED && !(returns && code === RETURN)) continue
+    yield text.slice(from, at)
+    if (code === RETURN && text.charCodeAt(at + 1) === LINE_FEED) at++
+    from = at + 1
+  }
+  yield text.slice(from)
+}
+
+export async function finish(parts: Iterable<Iterable<ReadLine>> | AsyncIterable<Iterable<ReadLine>>): Promise<Extracted> {
   const lines: TextLine[] = []
   let chars = 0
-  for (const line of raw) {
-    const text = cleanText(line.text)
-    if (!text) continue
-    if (lines.length >= TEXT_LIMITS.lines || chars + text.length > TEXT_LIMITS.chars) return { status: 'ok', lines, truncated: true }
-    lines.push({ ...line, text })
-    chars += text.length
+  for await (const part of parts) {
+    for (const line of part) {
+      if (line === CUT) return { status: lines.length ? 'ok' : 'none', lines, truncated: lines.length > 0 }
+      if (!/\S/.test(line.text)) continue
+      const tooLong = line.text.length > HELD_CHARS
+      const text = cleanText(tooLong ? line.text.slice(0, HELD_CHARS) : line.text)
+      if (!text && !tooLong) continue
+      if (lines.length >= TEXT_LIMITS.lines || chars + text.length > TEXT_LIMITS.chars) return { status: 'ok', lines, truncated: true }
+      if (text) lines.push({ ...line, text })
+      if (tooLong) return { status: 'ok', lines, truncated: true }
+      chars += text.length
+    }
   }
   return { status: lines.length ? 'ok' : 'none', lines, truncated: false }
 }

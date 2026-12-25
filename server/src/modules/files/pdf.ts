@@ -1,14 +1,17 @@
 import { getDocumentProxy } from 'unpdf'
-import type { TextLine } from './text.ts'
+import { CUT, linesOf, type ReadLine } from './text.ts'
 
 export const PDF_LIMITS = { pages: 500 }
 
 type Item = { str?: string; hasEOL?: boolean; transform?: number[] }
 
-export async function pdfLines(bytes: Uint8Array): Promise<{ lines: TextLine[]; truncated: boolean }> {
+function* onPage(text: string, page: number): Generator<ReadLine> {
+  for (const line of linesOf(text, false)) yield { text: line, page }
+}
+
+export async function* pdfLines(bytes: Uint8Array): AsyncGenerator<Iterable<ReadLine>> {
   const doc = await getDocumentProxy(bytes, { verbosity: 0, disableFontFace: true, useSystemFonts: false, stopAtErrors: false })
   const pages = Math.min(doc.numPages, PDF_LIMITS.pages)
-  const lines: TextLine[] = []
   for (let page = 1; page <= pages; page++) {
     const content = await (await doc.getPage(page)).getTextContent()
     let text = ''
@@ -21,7 +24,7 @@ export async function pdfLines(bytes: Uint8Array): Promise<{ lines: TextLine[]; 
       if (item.hasEOL) text += '\n'
       if (item.str) lastY = y
     }
-    for (const line of text.split('\n')) lines.push({ text: line, page })
+    yield onPage(text, page)
   }
-  return { lines, truncated: doc.numPages > pages }
+  if (doc.numPages > pages) yield [CUT]
 }
