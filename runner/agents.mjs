@@ -288,7 +288,7 @@ export function agentFolderProblem(agent, command = agent) {
   const found = folderProblem(agent)
   if (found) return found
   const place = agent === 'codex' && leganInCodexPlace()
-  if (place) return { problem: 'codex_folder', error: `Legan's own folder on this computer is in ${place}, and Codex can always read that. Legan can't close it to Codex, so it starts none with Codex here. Use Claude Code, or give Legan a folder outside ${place}: set LEGAN_HOME to it, then run a new command from Add computer in Legan.` }
+  if (place) return { problem: 'codex_folder', error: `Legan's own folder on this computer is in ${place}, and Codex can always read that. Legan can't close it to Codex, so it starts no work with Codex here. Use Claude Code, or give Legan a folder outside ${place}: set LEGAN_HOME to it, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).` }
   const args = buildArgs({ agent, commands: true, folder: homedir(), reads: agent === 'codex' ? [...toolFolders(), ...installOf(command)] : toolFolders() })
   if (args.every(arg => Buffer.byteLength(arg) <= MOST_BYTES)) return null
   const [name, owner] = holdingWork(agent)

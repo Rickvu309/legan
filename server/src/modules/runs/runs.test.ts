@@ -44,14 +44,15 @@ test('a run that cannot start carries why as a cause the channels can read, and 
 
 test('work for a computer with a wrong folder says so while it waits, and begins once the folder is right', async () => {
   const s = await setup()
-  for (const problem of ['own_folder', 'legan_folder', 'system_folder']) {
+  for (const problem of ['own_folder', 'legan_folder', 'system_folder', 'codex_folder']) {
+    const [agent, name, seen] = problem === 'codex_folder' ? ['codex', 'Codex', { ...CLAUDE, id: 'codex', name: 'Codex' }] as const : ['claude', 'Claude Code', CLAUDE] as const
     const accountId = newAccount()
     const laptop = await s.pair(accountId, 'Laptop')
-    await s.poll(laptop.token, [], [{ ...CLAUDE, problem }])
-    const run = await s.start(accountId, { requestId: `folder-${problem}`, machineId: laptop.machineId })
+    await s.poll(laptop.token, [], [{ ...seen, problem }])
+    const run = await s.start(accountId, { requestId: `folder-${problem}`, agent, machineId: laptop.machineId })
     assert.equal(run.queuedCause, 'chosen_not_ready')
-    assert.match(run.queuedReason ?? '', /^Claude Code can’t run on “Laptop” yet\. .+ says what to fix there, and then the work begins\.$/)
-    assert.deepEqual((await s.claim(laptop.token)).map(spec => spec.id), [run.id], problem)
+    assert.match(run.queuedReason ?? '', new RegExp(`^${name} can’t run on “Laptop” yet\\. .+ says what to fix there, and then the work begins\\.$`))
+    assert.deepEqual((await s.poll(laptop.token, [], [seen])).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [run.id], problem)
   }
 })
 

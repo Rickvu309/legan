@@ -119,7 +119,7 @@ test('with Legan\'s folder in a place that Codex always reads, no work starts wi
   withEnv(t, { LEGAN_HOME: b.home.home })
   const agents = await probeAgents(b.commands, join(b.dir, 'scratch'))
   assert.deepEqual(agents.map(({ id, problem }) => [id, problem]), [['claude', undefined], ['codex', 'codex_folder']])
-  assert.match(agentLines(agents)[1], /^Codex: installed\. Legan's own folder on this computer is in .* run a new command from Add computer in Legan\.$/)
+  assert.match(agentLines(agents)[1], /^Codex: installed\. Legan's own folder on this computer is in .* run a fresh command from Add computer in Legan \(Router\) in the same terminal\. After that, remove the old computer in Legan \(Router\)\.$/)
   const { type, reason, error } = await b.last(b.order(FIX, {}, { agent: 'codex' }))
   assert.deepEqual([type, reason, error.startsWith('Legan\'s own folder')], ['failed', 'computer_folder', true])
   assert.equal((await b.last(b.order(FIX, { order: 'wo2', key: 'WO-2' }))).type, 'done')
