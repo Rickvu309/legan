@@ -10,7 +10,7 @@ import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
 import { atHand, type Over, type Steps } from './steps.ts'
 import type { Voice } from './voice.ts'
-import { clockTime, QUESTION_CLOSED, QUESTION_EXPIRED, short } from './words.ts'
+import { clockTime, givenIn, QUESTION_CLOSED, QUESTION_EXPIRED, short } from './words.ts'
 
 const SECOND = 1000
 const HOUR = 60 * 60 * SECOND
@@ -38,7 +38,9 @@ type Waiting = { id: string; account_id: AccountId; channel: string; first_at: D
 
 export type Pressed = { to: string; is: 'yes' | 'no' }
 
-type Heard = { id: string; channel: string; at: Date; writtenAt: Date | null; text: string | null; pressed?: Pressed | null }
+type Heard = { id: string; channel: string; at: Date; writtenAt: Date | null; text: string | null; belongsTo?: string | null; pressed?: Pressed | null }
+
+const answersTo = (message: Heard, question: string): boolean => !message.belongsTo || message.belongsTo === question
 
 export type Turns = {
   hear(tx: Tx, accountId: AccountId, message: Heard): Promise<void>
@@ -55,14 +57,6 @@ export type Turns = {
 }
 
 export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
-
-const NO = /^(no|nope|no thanks?|no,? thank you|không|khong|ko|thôi|thoi|không cần)[\s.!]*$/iu
-const YES = /^(yes|yes,? please|yep|yeah|ok|okay|sure|please do|có|co|vâng|vang|dạ|ừ|được)[\s.!]*$/iu
-
-function givenIn(message: Heard): 'yes' | 'no' | null {
-  const said = message.text?.trim() ?? ''
-  return NO.test(said) ? 'no' : YES.test(said) ? 'yes' : null
-}
 
 const after = (at: Date, ms: number) => new Date(at.getTime() + ms)
 
@@ -97,7 +91,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
     const { rows } = await tx.query<{ id: string; held_by: string }>("select id, held_by from bot_turns where account_id = $1 and state = 'waiting' and held_by is not null for update", [accountId])
     const held = rows[0]
     if (!held) return false
-    return letGo(tx, accountId, message, held, (await couldBeSeen(tx, held.held_by, message)) ? givenIn(message) : null)
+    return letGo(tx, accountId, message, held, answersTo(message, held.held_by) && (await couldBeSeen(tx, held.held_by, message)) ? givenIn(message.text) : null)
   }
 
   async function letGo(tx: Tx, accountId: AccountId, message: Heard, held: { id: string; held_by: string }, given: 'yes' | 'no' | null): Promise<boolean> {
@@ -224,15 +218,15 @@ export function createTurns({ platform, records, documents, names, steps, comput
   }
 
   async function decided(tx: Tx, accountId: AccountId, message: Heard): Promise<boolean> {
-    const given = givenIn(message)
+    const given = givenIn(message.text)
     const question = given && await openQuestion(tx, accountId)
-    if (!question || question.reason !== 'step' || !(await couldBeSeen(tx, question.id, message))) return false
+    if (!question || question.reason !== 'step' || !answersTo(message, question.id) || !(await couldBeSeen(tx, question.id, message))) return false
     const { rowCount } = await tx.query(
       `select 1 from bot_entries q join bot_entries later on ${saidLater('$3::text')} where q.id = $1
        union all select 1 from bot_turns where account_id = $2 and state in ('waiting', 'running') limit 1`,
       [question.id, accountId, message.channel],
     )
-    if (rowCount || !(await answer(tx, accountId, question.id, given, message.at)).taken) return false
+    if ((rowCount && message.belongsTo !== question.id) || !(await answer(tx, accountId, question.id, given, message.at)).taken) return false
     await steps.decide(tx, accountId, message, question.turn, given === 'yes')
     return true
   }

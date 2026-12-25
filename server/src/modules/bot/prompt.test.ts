@@ -6,7 +6,7 @@ import { fit, safeTitle, tokens } from './words.ts'
 
 const at = new Date('2026-12-16T10:00:00.000Z')
 const own = (n: number, text: string) => ({ is: 'own' as const, id: `ent_${n}`, at, text })
-const context = (more: Partial<TurnContext> = {}): TurnContext => ({ at, zone: 'Asia/Ho_Chi_Minh', mayRead: true, answering: [own(1, 'What is due?')], open: [], recent: [], now: null, found: [], facts: [], questionPrefix: 'LEGAN_QUESTION:', ...more })
+const context = (more: Partial<TurnContext> = {}): TurnContext => ({ at, zone: 'Asia/Ho_Chi_Minh', mayRead: true, answering: [own(1, 'What is due?')], open: [], recent: [], now: null, found: [], facts: [], replies: new Map(), questionPrefix: 'LEGAN_QUESTION:', ...more })
 const TOTAL = CAPS.rules + CAPS.now + CAPS.recent + CAPS.found + CAPS.facts + 200
 const outsideBlocks = (prompt: string) => prompt.replace(/<<<MATERIAL ([0-9a-f]{16}) [\s\S]*?<<<END \1>>>/g, '')
 
@@ -77,4 +77,16 @@ test('when the words of an earlier answer are left out, Legan is told to ask for
   const hint = /oldest first: If a message under “Answer these now” does nothing but agree to one of your messages whose words are left out, [^\n]* one full sentence\. A question, or a request that says on its own what to do, you handle as always\.\n<<<MATERIAL/
   assert.match(buildTurnPrompt(context({ recent: [{ is: 'named', at, work: [] }] }), mark), hint)
   assert.doesNotMatch(buildTurnPrompt(context({ recent: [{ is: 'legan', at, text: 'Cut two parts?' }] }), mark), /whose words are left out/)
+})
+
+test('what a reply answers never takes room from the person’s own words, and fits the cap with them', () => {
+  const to: Past = { is: 'legan', at, text: 'ABC-1 waits. '.repeat(1000) }
+  const words = 'x'.repeat(11_500)
+  for (const said of [[own(1, words)], [own(1, 'Shorter')], Array.from({ length: 300 }, (_, n) => own(n, words))]) {
+    const linked = buildTurnPrompt(context({ answering: said, recent: said, replies: new Map(said.map(one => [one.id, { ...to }])) }), mark)
+    const without = buildTurnPrompt(context({ answering: said, recent: said }), mark)
+    const wordsOf = (prompt: string) => outsideBlocks(prompt.slice(prompt.indexOf('Answer these now.'))).split('\n').filter(line => line.startsWith('  '))
+    assert.deepEqual(wordsOf(linked), wordsOf(without))
+    assert.ok(tokens(linked) <= TOTAL, String(tokens(linked)))
+  }
 })
