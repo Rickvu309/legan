@@ -2454,7 +2454,7 @@ test('undoing the delete of a comment that waits keeps it over a reload', async 
   assert.deepEqual([saidOn(server, 'ISS-1'), page.client.pendingCount()], [['one'], 0])
 })
 
-const mineSays = (page: Page, id: string, text: string) => page.store.update({ activity: { ...page.state().activity, 'ISS-1': [...(page.state().activity['ISS-1'] ?? []), { id, kind: 'comment', who: 'me', text }] } })
+const mineSays = (page: Page, id: string, text: string, more: Data = {}) => page.store.update({ activity: { ...page.state().activity, 'ISS-1': [...(page.state().activity['ISS-1'] ?? []), { id, kind: 'comment', who: 'me', text, replies: [], attach: [], ...more }] } })
 
 test('what waits names a deleted comment, a written one, and only what is still to be done', async () => {
   const server = seeded()
@@ -2497,4 +2497,189 @@ for (const [what, make, ends] of [
   const said = [page.client.pendingCount() > 0, page.client.endsWithPage()]
   page.crash()
   assert.deepEqual(said, [true, ends])
+})
+
+const zeroSaid = () => {
+  const server = seeded()
+  server.mutate([{ mutationId: 'zero', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: [{ id: 'zero', kind: 'comment', who: 'me', text: 'zero' }] } }])
+  return server
+}
+function turnsDown(server: Server, reason = 'too_large', max = Infinity) {
+  const { mutate } = server
+  let n = 0
+  server.mutate = list => list.flatMap(m => (m.collection === 'activity' && n++ < max ? [{ mutationId: m.mutationId, status: 'refused' as const, reason, message: 'Said by the server' } as never] : mutate([m]))) as ReturnType<typeof mutate>
+}
+const toldOf = (page: Page) => page.questions().map(q => [q.kind, q.said?.what, q.said?.why, ((q.mine['value'] as Data[] | undefined) ?? []).map(x => x['text']).join(), q.theirs])
+const waitFor = async (done: () => boolean) => { for (let i = 0; i < 60 && !done(); i++) await turn(1) }
+
+for (const [how, why] of [['too_large', 'long'], ['server_owned', 'other'], ['as a batch', 'other']] as const) test(`a comment turned down (${how}) is told with its words, and they stay over a reload until the person dismisses them`, async () => {
+  const server = zeroSaid()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  if (how === 'as a batch') page.net.fates.push('turned down')
+  else turnsDown(server, how, 1)
+  mineSays(page, 'c1', 'Words to keep')
+  await turn(30)
+  const want = [['refused', 'comment', why, 'Words to keep', null]]
+  assert.deepEqual([toldOf(page), saidOn(server, 'ISS-1'), page.state().activity['ISS-1']!.map(x => x['text']), page.client.pendingCount()], [want, ['zero'], ['zero'], 0])
+  page.close()
+  assert.equal(JSON.stringify(browser.keep()).includes('Said by the server'), false)
+  page = await openPage(server, browser)
+  await turn(20)
+  assert.deepEqual([toldOf(page), page.posts.flat().filter(m => m.collection === 'activity')], [want, []])
+  page.answer(page.questions()[0]!.id, false)
+  page.tick()
+  assert.deepEqual([page.questions(), browser.keep()], [[], []])
+})
+
+test('a kept comment turned down after a reload is told with its words', async () => {
+  const server = zeroSaid()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser)
+  first.net.hold = true
+  mineSays(first, 'c1', 'Words to keep')
+  await turn(3)
+  first.close()
+  turnsDown(server)
+  const page = await openPage(server, browser)
+  await turn(30)
+  assert.deepEqual([toldOf(page), page.client.pendingCount()], [[['refused', 'comment', 'long', 'Words to keep', null]], 0])
+})
+
+test('a turned-down comment is told once, with the words the person last gave it, and not at all when they deleted it', async () => {
+  for (const [then, want] of [['edits', ['comment', 'Newest words']], ['deletes', null]] as const) {
+    const server = zeroSaid()
+    const page = await openPage(server, makeBrowser())
+    page.net.hold = true
+    mineSays(page, 'c1', 'First words')
+    await turn(3)
+    const mine = (fn: (one: Data) => Data[]) => page.store.update({ activity: { ...page.state().activity, 'ISS-1': page.state().activity['ISS-1']!.flatMap(one => (one['id'] === 'c1' ? fn(one) : [one])) } })
+    mine(one => (then === 'edits' ? [{ ...one, text: 'Newest words', edited: true }] : []))
+    await turn(3)
+    turnsDown(server, 'too_large', 1)
+    page.net.hold = false
+    await turn(40)
+    assert.deepEqual([page.questions().map(q => [q.said?.what, (q.mine['value'] as Data[])[0]!['text']]), page.client.pendingCount()], [want ? [want] : [], 0])
+  }
+})
+
+test('two comments turned down are told one by one, and what was saved between them stays saved', async () => {
+  const server = zeroSaid()
+  const { mutate } = server
+  const page = await openPage(server, makeBrowser())
+  server.mutate = list => list.flatMap(m => (m.collection === 'activity' && JSON.stringify(m.data).includes('too much') ? [{ mutationId: m.mutationId, status: 'refused' as const, reason: 'too_large' }] : mutate([m]))) as ReturnType<typeof mutate>
+  mineSays(page, 'c1', 'too much 1')
+  mineSays(page, 'c2', 'fits')
+  mineSays(page, 'c3', 'too much 2')
+  await turn(40)
+  assert.deepEqual([toldOf(page).map(x => x[3]), saidOn(server, 'ISS-1'), new Set(page.questions().map(q => q.id)).size], [['too much 1', 'too much 2'], ['zero', 'fits'], 2])
+})
+
+const editsZero = (page: Page, text: string) => page.store.update({ activity: { ...page.state().activity, 'ISS-1': page.state().activity['ISS-1']!.map(one => (one['id'] === 'zero' ? { ...one, text, edited: true } : one)) } })
+
+for (const gone of ['comment', 'list'] as const) test(`an edit of a comment whose ${gone} somebody deletes meanwhile is told with its words`, async () => {
+  const server = zeroSaid()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  page.net.hold = true
+  editsZero(page, 'Edited words')
+  await turn(3)
+  if (gone === 'comment') theirList(server, () => [{ id: 'theirs', text: 'theirs' }])
+  else server.mutate([{ mutationId: 'gone-list', op: 'delete', collection: 'activity', id: 'ISS-1' }])
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual([toldOf(page), saidOn(server, 'ISS-1'), page.client.pendingCount()], [[['gone', 'edit', 'deleted', 'Edited words', null]], gone === 'comment' ? ['theirs'] : [], 0])
+})
+
+test('an edit that was saved and then deleted by somebody else is not told, nor is a reaction, a line of the history or an answer of Legan', async () => {
+  const server = zeroSaid()
+  const page = await openPage(server, makeBrowser())
+  page.net.fates.push('landed, 503')
+  page.net.status = 503
+  editsZero(page, 'Edited words')
+  await waitFor(() => saidOn(server, 'ISS-1')[0] === 'Edited words')
+  theirList(server, () => [{ id: 'theirs', text: 'theirs' }])
+  page.net.status = 200
+  await turn(30)
+  assert.deepEqual([page.questions(), saidOn(server, 'ISS-1')], [[], ['theirs']])
+  turnsDown(server)
+  mineSays(page, 'e1', 'changed the status', { kind: 'event' })
+  mineSays(page, 'l1', 'An answer', { who: 'legan' })
+  page.store.update({ activity: { ...page.state().activity, 'ISS-1': page.state().activity['ISS-1']!.map(one => (one['id'] === 'theirs' ? { ...one, reactions: { up: ['me'] } } : one)) } })
+  await turn(30)
+  assert.deepEqual([page.questions(), page.client.pendingCount()], [[], 0])
+})
+
+test('an edit turned down is told each time, also after the person dismissed the first', async () => {
+  const server = zeroSaid()
+  const page = await openPage(server, makeBrowser())
+  turnsDown(server)
+  for (const text of ['Edit one', 'Edit two']) {
+    editsZero(page, text)
+    await turn(20)
+    assert.deepEqual(toldOf(page), [['refused', 'edit', 'long', text, null]])
+    page.answer(page.questions()[0]!.id, false)
+  }
+  assert.deepEqual(page.questions(), [])
+})
+
+test('a reply turned down is told as a comment, and a comment with files alone by their names', async () => {
+  const server = zeroSaid()
+  const page = await openPage(server, makeBrowser())
+  turnsDown(server)
+  page.store.update({ activity: { ...page.state().activity, 'ISS-1': page.state().activity['ISS-1']!.map(one => ({ ...one, replies: [{ id: 'r1', who: 'me', text: 'My reply', attach: [] }] })) } })
+  await turn(20)
+  mineSays(page, 'c1', '', { attach: [{ fileId: 'f1', name: 'plan.pdf' }, 'notes.txt'] })
+  await turn(20)
+  assert.deepEqual(page.questions().map(q => [q.said, (q.mine['value'] as Data[])[0]]), [
+    [{ what: 'comment', why: 'long' }, { id: 'r1', kind: 'comment', text: 'My reply' }],
+    [{ what: 'comment', why: 'long' }, { id: 'c1', kind: 'comment', text: '', files: 'plan.pdf, notes.txt' }],
+  ])
+})
+
+test('a comment on a new item that is turned down itself is told too', async () => {
+  const server = seeded()
+  const { mutate } = server
+  const page = await openPage(server, makeBrowser())
+  server.mutate = list => list.flatMap(m => (m.id === 'ISS-2' && m.collection === 'issues' ? [{ mutationId: m.mutationId, status: 'refused' as const, reason: 'too_large' }] : mutate([m]))) as ReturnType<typeof mutate>
+  page.net.hold = true
+  page.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+  page.store.update({ activity: { ...page.state().activity, 'ISS-2': [{ id: 'made', kind: 'event', who: 'me', text: 'created the issue' }, { id: 'c1', kind: 'comment', who: 'me', text: 'Said on mine' }] } })
+  await turn(3)
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual([page.questions().map(q => [q.collection, q.record, q.said?.what]).toSorted(), page.client.pendingCount()], [[['activity', 'ISS-2', 'comment'], ['issues', 'ISS-2', undefined]], 0])
+})
+
+for (const what of ['title', 'comment'] as const) for (const how of ['the person dismisses them', 'it logs out here', 'the server logs it out'] as const) test(`the words of a ${what} that wasn’t saved are kept for their account alone and go when ${how}`, async () => {
+  const server = zeroSaid()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  const { mutate } = server
+  server.mutate = list => list.flatMap(m => (m.id === 'ISS-1' ? [{ mutationId: m.mutationId, status: 'refused' as const, reason: 'too_large' }] : mutate([m]))) as ReturnType<typeof mutate>
+  if (what === 'title') page.change('issues', 'ISS-1', { title: 'Words to keep' })
+  else mineSays(page, 'c1', 'Words to keep')
+  await turn(30)
+  assert.equal(page.questions().length, 1)
+  page.close()
+  const kept = () => [...browser.map].filter(([, text]) => text.includes('Words to keep')).map(([key]) => key)
+  assert.match(kept().join(), /^legan\.drafts\.changes\.acct_1\.[^,]+$/)
+  const other = await openPage(server, browser, { account: 'acct_2' })
+  await turn(10)
+  assert.deepEqual([other.questions(), kept().length], [[], 1])
+  other.close()
+  if (how === 'it logs out here') forgetDrafts(browser.storage as never, 'acct_1')
+  else if (how === 'the server logs it out') {
+    browser.map.set('legan.left.acct_1', String(Date.now()))
+    await sweepDrafts(browser.storage as never, null, { query: async () => ({ held: [] }) } as never, null)
+  } else {
+    const again = await openPage(server, browser)
+    await turn(10)
+    again.answer(again.questions()[0]!.id, false)
+    again.close()
+    const last = await openPage(server, browser)
+    await turn(10)
+    assert.deepEqual(last.questions(), [])
+  }
+  assert.deepEqual(kept(), [])
 })

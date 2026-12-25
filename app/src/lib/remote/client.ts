@@ -8,7 +8,7 @@ import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
-import { changedList, doesNothing, entriesOf, isList, listChange, withoutGone } from './lists.ts'
+import { changedList, doesNothing, entriesOf, isList, listChange, saidIn, withoutGone } from './lists.ts'
 import type { Entry, ListChange } from './lists.ts'
 import { beforeItsIssue, isNewIssue, namedIn } from './newIssues.ts'
 
@@ -172,6 +172,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const edits: Edit[] = []
   let keeper: Keeper | null = null
   const turnedAway = new Map<PendingEntry, Outcome>()
+  const unheard: ((made: Keeper) => void)[] = []
   let cursor = 0
   let status: SyncStatus = 'starting'
   let transport: SyncStatus = 'starting'
@@ -468,7 +469,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return Object.keys(data).length ? [{ op: 'patch', collection: change.collection, id: change.id, data }, change] : [change]
   }
 
-  const isTold = ({ m, quiet }: PendingEntry): boolean => !!keeper && !quiet && ['issues', 'projects'].includes(m.collection) && (m.op === 'patch' ? Object.keys(m.data).some(f => ASKED[m.collection]?.includes(f)) : m.op === 'put' && m.baseRev === 0)
+  const isTold = ({ m, quiet, list }: PendingEntry): boolean => (list ? saidIn(list.did).length > 0 : !!keeper && !quiet && ['issues', 'projects'].includes(m.collection) && (m.op === 'patch' ? Object.keys(m.data).some(f => ASKED[m.collection]?.includes(f)) : m.op === 'put' && m.baseRev === 0))
 
   function putBack(key: SyncedKey, change: Change): { change: Change; baseRev?: number } | null {
     const k = rk(change.collection, change.id)
@@ -846,6 +847,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     else unresolved.push(conflict)
   }
 
+  function heard(tell: (made: Keeper) => void) {
+    if (keeper) tell(keeper)
+    else unheard.push(tell)
+  }
+
   function cannotRebuild(entry: PendingEntry) {
     dropPending(entry)
     markDirty(entry.key)
@@ -881,6 +887,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       entry.sent = false
       return
     }
+    if (entry.list && outcome.status === 'applied') heard(made => made.missed(entry, outcome.record))
     dropPending(entry, outcome.status === 'applied' || (entry.m.op === 'delete' && outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))
     if (outcome.status === 'applied') {
       if (entry.m.op === 'delete') deletedHere.add(entry.rk)
@@ -951,6 +958,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
       if (e.list && nothingLeft(e, e.list)) {
         waiting.delete(e.rk)
+        heard(made => made.missed(e, null))
         dropPending(e, true)
         markDirty(e.key)
         continue
@@ -1005,7 +1013,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       log('remote.batch_refused', { status: res.status })
       for (const e of batch) {
         keeper?.withoutIt(e)
-        if (e.again || isTold(e)) keeper?.turnedDown(e)
+        if (e.again || isTold(e)) heard(made => made.turnedDown(e))
         dropPending(e)
         markDirty(e.key)
         if (!e.again) for (const fn of [...refusedListeners]) fn(e.m)
@@ -1395,6 +1403,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         entry.parked = false
         if (pending.includes(entry)) made.turnedAway(entry, outcome)
       }
+      for (const tell of unheard.splice(0)) tell(made)
       if (turnedAway.size) void flush()
       turnedAway.clear()
       return made
