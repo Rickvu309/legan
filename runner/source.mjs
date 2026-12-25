@@ -43,7 +43,9 @@ export function checkedSource({ address, key } = {}) {
   return { address: url.href.replace(/\/$/, ''), key: own }
 }
 
-const profilesOf = domain => process.platform === 'darwin' ? ['', userInfo().username].map(user => join('/Library/Managed Preferences', user, `${domain}.plist`)) : []
+const userName = () => { try { return userInfo().username } catch { return '' } }
+
+const profilesOf = domain => process.platform === 'darwin' ? ['', userName()].map(user => join('/Library/Managed Preferences', user, `${domain}.plist`)) : []
 
 export function managedSettings({ folder = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code', own = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude') } = {}) {
   const dropIns = join(folder, 'managed-settings.d')
@@ -83,6 +85,9 @@ const shellPath = path => `'${path.replaceAll("'", `'\\''`)}'`
 const MANAGED = { claude: managedSettings, codex: managedCodex }
 export const PROGRAMS = { claude: 'Claude Code', codex: 'Codex' }
 export const managedFor = agent => MANAGED[agent]()
+
+export const withoutNames = (path, { home = homedir(), user = userName() } = {}) =>
+  (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path).split('/').map(part => part && part === user ? '<user>' : part).join('/')
 const CODEX_REFUSAL = /^(?:Reconnecting\.\.\. \d+\/\d+ \()?unexpected status (\d{3})\b/
 
 function statusOf(event) {
@@ -94,7 +99,7 @@ function statusOf(event) {
 export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
   const { address, key } = checkedSource(source)
-  if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${managed}), so Legan sends no work to another source here.`, 'source_managed')
+  if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${withoutNames(managed)}), so Legan sends no work to another source here.`, 'source_managed')
   mkdirSync(sources, { recursive: true, mode: 0o700 })
   const folder = mkdtempSync(join(sources, 'run-'))
   const [keyFile, settingsFile] = ['key', 'settings.json'].map(name => join(folder, name))

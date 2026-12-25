@@ -6,7 +6,7 @@ import { homedir, tmpdir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { claudeArgs, codexArgs } from '../agents.mjs'
 import { installOf } from '../reach.mjs'
-import { managedFor, openSource } from '../source.mjs'
+import { managedFor, openSource, withoutNames } from '../source.mjs'
 import { KEY, codexThatOutranksASource, modelServer } from '../test/fake-source.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') {
@@ -97,10 +97,11 @@ try {
     const { who, seen } = await inPlace(path, from(), async () => ({ who: await asksOf(agent), seen: managedFor(agent) === path }))
     const right = seen || who === 'the given address'
     if (!right) wrong++
-    console.log(`${right ? 'pass' : 'look'}  ${NAMES[agent]} with ${path.replace(userInfo().username, '<user>').replace(homedir(), '~')}: asks ${who}, Legan ${seen ? 'sends no work' : 'sends work'}`)
+    console.log(`${right ? 'pass' : 'look'}  ${NAMES[agent]} with ${withoutNames(path)}: asks ${who}, Legan ${seen ? 'sends no work' : 'sends work'}`)
   }
 } finally {
   for (const close of closers) close()
   rmSync(dir, { recursive: true, force: true })
 }
+if (wrong) console.log('A line that starts with "look" is a program that now follows company settings in a place Legan does not read. That can come from a new version of the program, without a change here. Add the place to managedSettings or managedCodex in runner/source.mjs.')
 process.exitCode = wrong ? 1 : 0
