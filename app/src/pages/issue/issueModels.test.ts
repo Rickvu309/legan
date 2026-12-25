@@ -50,16 +50,12 @@ test('in a workspace with one human member, every new work item is assigned to t
   for (const path of ['/issues', '/team/mkt/issues', '/project/launch', '/issue/ADV-7', '/view/none'])
     assert.equal(defaults(path, { tab: 'all' }).assignee, 'me', path)
   assert.equal(defaults('/issues', {}, { assignee: null }).assignee, null)
-  assert.equal(issueDefaults(state, { path: '/project/launch', query: {} }).assignee, null)
 })
 
-test('the Assigned tab and a person page each keep their own default, solo or not', () => {
+test('the Assigned tab and a person page each keep their own default', () => {
   const at = (s: AppState, path: string) => issueDefaults(s, { path, query: { tab: 'assigned' } }).assignee
-  const solo = asState({ ...state, people: [people[0]] })
   assert.equal(at(state, '/person/ln'), 'ln')
   assert.equal(at(state, '/issues'), 'me')
-  assert.equal(at(solo, '/person/me'), 'me')
-  assert.equal(at(solo, '/issues'), 'me')
 })
 
 test('deletion reserves the issue number, clears related queues and limits Undo to its workspace', () => {

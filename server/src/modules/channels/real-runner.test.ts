@@ -12,6 +12,7 @@ import { fixture, sendEmail, setup, signIn } from './testing/support.ts'
 import { outboxState } from '../../platform/testing/index.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
+const LOOK_EVERY_MS = 50
 
 function agentScript(calls: string): string {
   return `#!${process.execPath}
@@ -33,7 +34,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 }
 
 async function until(check: () => Promise<boolean> | boolean, label: string, ms = 30_000, seen: () => Promise<string> | string = () => '') {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) if (await check()) return
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, LOOK_EVERY_MS))) if (await check()) return
   throw new Error(`Timed out waiting for ${label}${await seen()}`)
 }
 
@@ -87,9 +88,11 @@ test('a signed email through the real routes reaches the real runner and the thr
   assert.equal(await pair.exited, 0, pair.output())
   const runner = cli(['start'])
   await until(async () => (await s.machines.list(accountId))[0]?.status === 'online', 'the runner to come online')
+  await until(async () => !!(await s.machines.list(accountId))[0]?.lookedAt, 'the runner to finish its first look at the computer')
 
   assert.equal((await sendEmail(s, fixture('1-new-request.eml'))).status, 202)
   await until(async () => {
+    s.platform.clock.advance(LOOK_EVERY_MS)
     await s.platform.outbox.drain()
     return s.platform.mail.sent.length > 0
   }, 'the reply email', 30_000, async () => (await inboundState(s)) + (await outboxState(s.platform, children, loop)))

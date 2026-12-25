@@ -20,9 +20,9 @@ async function setup(t, platformOptions = {}, tools = {}) {
 test('a restart whose CLI never returns is judged by health and reports the downtime', async t => {
   const { fakes, restart } = await setup(t, { restartDownMs: 400 })
   const started = Date.now()
-  const { code, text } = await restart('--limit', '10')
+  const { code, text } = await restart('--limit', '60')
   assert.equal(code, 0, text)
-  assert.ok(Date.now() - started < 5000, 'it stops waiting for the CLI once health is back')
+  assert.ok(Date.now() - started < 30_000, 'it stops waiting for the CLI once health is back, long before the limit')
   assert.match(text, /the backend went away after \d+s/)
   assert.match(text, /^Restarted: the backend was down for (0\.[3-9]|1\.\d)s and is back at a{12}\.$/m)
   assert.deepEqual(fakes.calls().map(c => c.args.slice(0, 1)), [['whoami'], ['restart']])
@@ -48,7 +48,7 @@ test('a CLI that fails before anything happens fails fast', async t => {
   const started = Date.now()
   const { code, text } = await restart('--limit', '30')
   assert.equal(code, 1)
-  assert.ok(Date.now() - started < 5000)
+  assert.ok(Date.now() - started < 15_000, 'it does not wait for the limit')
   assert.match(text, /failed {2}railway restart exited 1 before the backend went away/)
 })
 

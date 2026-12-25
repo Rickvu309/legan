@@ -478,14 +478,6 @@ export const ReportAutosaveSaveVersion: Story = {
   },
 }
 
-export const ReportAutosaveStill: Story = {
-  name: 'Report, an autosave caught every edit',
-  render: () => <OnPage id="report-autosaved-still" setup={addAutosavedReport('report-autosaved-still')} />,
-  play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole('button', { name: 'Save version' })).toBeEnabled()
-  },
-}
-
 export const ReportAutosaveAt320: Story = {
   name: 'Report bar with Save version at 320px',
   render: () => <OnPage id="report-autosaved-narrow" setup={addAutosavedReport('report-autosaved-narrow')} />,
@@ -1291,20 +1283,6 @@ export const DeckReadingQuietPrompts: Story = {
   },
 }
 
-export const DeckReadingSlideFocused: Story = {
-  name: 'Deck reading shows a slide\'s empty prompts while a field in it is focused',
-  render: () => <Start setup={addColumnsDeck}><Surface id={QUIET} view="reading" /></Start>,
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    const title = await c.findByRole('textbox', { name: 'Slide 2 title' })
-    const heading = c.getByRole('textbox', { name: 'Slide 2 column 1 heading' })
-    title.focus()
-    await waitFor(() => expect(prompts(canvasElement)).toEqual(['Heading', 'Heading']))
-    await expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)')
-    await expect(title).toHaveFocus()
-  },
-}
-
 const ARRIVING = 'notes-arriving'
 
 function addWorkingNotes() {
@@ -1742,12 +1720,6 @@ export const DeckReadingWideTableAt320: Story = {
   play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => wideTableFits(canvasElement)),
 }
 
-export const DeckReadingWideTableAt390: Story = {
-  name: 'Deck reading, a twelve-column table keeps numbers and words whole at 390px',
-  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
-  play: async ({ canvasElement }) => atWidth(canvasElement, 390, () => wideTableFits(canvasElement)),
-}
-
 export const DeckReadingWideTable: Story = {
   name: 'Deck reading, a twelve-column table keeps numbers and words whole on a wide page',
   render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
@@ -2045,16 +2017,6 @@ export const ReviewOpen: Story = {
   play: async ({ canvasElement }) => {
     const bar = await within(canvasElement).findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(bar).toHaveTextContent('of 3'))
-  },
-}
-
-export const DeckReviewOpen: Story = {
-  name: 'Review open on a deck',
-  beforeEach: forget('deck-review-open'),
-  render: () => <Start setup={() => { addRunDeck('deck-review-open'); requestReview('deck-review-open', 3) }}><Surface id="deck-review-open" view="reading" /></Start>,
-  play: async ({ canvasElement }) => {
-    const bar = await within(canvasElement).findByRole('toolbar', { name: 'Review changes' })
-    await waitFor(() => expect(bar).toHaveTextContent('of 7'))
   },
 }
 

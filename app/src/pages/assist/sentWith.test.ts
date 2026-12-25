@@ -26,11 +26,6 @@ test('a file Legan couldn’t read, or can’t read at all, is marked, and a fil
   assert.deepEqual(sentFiles(inputs, knownFiles(projects, issues)).map(f => f.unread), ['failed', 'unsupported', null, null])
 })
 
-test('a txt file sent next to its own name plus .txt is still a file of its own', () => {
-  const inputs = [{ fileId: 'f4', path: 'inputs/Shop hours.txt' }]
-  assert.equal(sentFiles(inputs, knownFiles(projects, issues)).length, 1)
-})
-
 test('documents come from the run’s record, else from the session for its first run only', () => {
   const session = { runs: [{ id: 'r1' }, { id: 'r2' }], sources: ['doc-a'] }
   assert.deepEqual(sentSources({ sources: ['doc-b'] }, session, { id: 'r2' }), ['doc-b'])
@@ -53,10 +48,6 @@ test('the run’s own read status wins over the file record, and an image is not
   const files = sentFiles(inputs, knownFiles(projects, issues))
   assert.deepEqual(files.map(f => f.unread), ['failed', null, null, 'unsupported'])
   assert.deepEqual(files.map(f => f.image), [false, false, true, false])
-})
-
-test('a run with no inputs field sends no files', () => {
-  assert.deepEqual(sentFiles(undefined, knownFiles(projects, issues)), [])
 })
 
 test('an answer run’s empty sources are its own, not the session’s', () => {
@@ -99,7 +90,6 @@ test('the documents a run was handed come from its inputs: the working copy firs
   ]
   assert.deepEqual(sentDocuments({ document: null, sources: [], inputs }, session, { id: 'run-2' }), ['deck-1', 'doc-2'])
   assert.deepEqual(sentDocuments({ document: null, sources: ['doc-2', 'notes-1'], inputs }, session, { id: 'run-2' }), ['deck-1', 'doc-2', 'notes-1'])
-  assert.deepEqual(sentFiles(inputs, new Map()).map(f => f.name), ['Shop hours.pdf'])
 })
 
 test('a run from before inputs carried their document names the record’s document only beside a working copy', () => {

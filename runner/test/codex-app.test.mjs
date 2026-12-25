@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { after, describe } from 'node:test'
 import { readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
 import { probeAgents } from '../agents.mjs'
 import { closeCodex, codexAsker, codexPrints, openCodex, usesOwnProvider } from '../codex-app.mjs'
@@ -130,18 +130,6 @@ test('stopping gives up on a Codex that never ends, and leaves none behind', UNI
   openCodex(command)
 })
 
-test('an account check that hears nothing for ten seconds goes on, and Codex still finishes', UNIX, async t => {
-  const { command, none, signIn } = slow(t, 12000)
-  const ctx = await setup(t)
-  const accounts = watchAccounts({ commands: { ...ctx.commands, codex: command }, home: ctx.home })
-  await accounts.check()
-  assert.equal(signIn(), 'old')
-  const codex = accounts.report().find(({ agent }) => agent === 'codex')
-  assert.deepEqual([codex.label, codex.fingerprint], ['ChatGPT account', null])
-  await none()
-  assert.equal(signIn(), NEW)
-})
-
 async function busyCodex(t) {
   const ctx = await setup(t)
   const signedInAs = email => writeFileSync(join(ctx.dir, 'codex.account.json'), JSON.stringify({ account: { type: 'chatgpt', email, planType: 'pro' } }))
@@ -156,17 +144,34 @@ async function busyCodex(t) {
   return { ...ctx, accounts, signedInAs, sent: { method, fingerprint }, open, hung }
 }
 
-test('while a question to Codex is open, work waits for its own: it stops on another account and starts on the right one', UNIX, async t => {
-  await Promise.all([['mai@example.net', 'account_changed'], ['lan@example.org', undefined]].map(async ([email, reason]) => {
-    const b = await busyCodex(t)
-    void b.open(21000)
-    await b.hung()
-    b.signedInAs(email)
-    const [problem, now] = await Promise.all([b.accounts.problem('codex', b.sent), signedInNow('codex', { command: b.commands.codex, home: b.home })])
-    assert.equal(problem?.reason, reason, email)
-    assert.ok(now.fingerprint, 'work for another computer is told the account by name')
-    assert.equal(now.fingerprint === b.sent.fingerprint, reason === undefined)
-  }))
+describe('waits of more than ten seconds', { concurrency: 2 }, () => {
+  const { CLAUDE_CONFIG_DIR: own } = process.env
+  after(() => { if (own === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = own })
+
+  test('an account check that hears nothing for ten seconds goes on, and Codex still finishes', UNIX, async t => {
+    const { command, none, signIn } = slow(t, 12000)
+    const ctx = await setup(t)
+    const accounts = watchAccounts({ commands: { ...ctx.commands, codex: command }, home: ctx.home })
+    await accounts.check()
+    assert.equal(signIn(), 'old')
+    const codex = accounts.report().find(({ agent }) => agent === 'codex')
+    assert.deepEqual([codex.label, codex.fingerprint], ['ChatGPT account', null])
+    await none()
+    assert.equal(signIn(), NEW)
+  })
+
+  test('while a question to Codex is open, work waits for its own: it stops on another account and starts on the right one', UNIX, async t => {
+    await Promise.all([['mai@example.net', 'account_changed'], ['lan@example.org', undefined]].map(async ([email, reason]) => {
+      const b = await busyCodex(t)
+      void b.open(21000)
+      await b.hung()
+      b.signedInAs(email)
+      const [problem, now] = await Promise.all([b.accounts.problem('codex', b.sent), signedInNow('codex', { command: b.commands.codex, home: b.home })])
+      assert.equal(problem?.reason, reason, email)
+      assert.ok(now.fingerprint, 'work for another computer is told the account by name')
+      assert.equal(now.fingerprint === b.sent.fingerprint, reason === undefined)
+    }))
+  })
 })
 
 test('work never starts on a question that did not get its turn, and a stop ends the wait at once', UNIX, async t => {

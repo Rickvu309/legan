@@ -270,6 +270,7 @@ export const ExpandHoldsPane: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const held = within(c.getByRole('complementary', { name: 'Document' })).getByRole('heading', { level: 1, name: 'Spring menu plan' }).closest<HTMLElement>('[data-split-hold]')!
+    await arrived(canvasElement)
     const before = held.getBoundingClientRect()
     const thread = mainBox(canvasElement).getBoundingClientRect()
     await userEvent.click(c.getByRole('button', { name: 'Expand' }))

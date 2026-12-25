@@ -237,8 +237,9 @@ test('it says why it can’t start, with a next step, and starts nothing', POSIX
     return lines.join('\n')
   }
   assert.match(await said(none, ['claude']), /uses no hub yet.*Router/s)
-  assert.match(await said(w, ['codex']), /Legan can’t start Codex through a hub yet\. Use .*hub allow/)
-  assert.match(await said(w, ['codex']), GUIDE)
+  const codex = await said(w, ['codex'])
+  assert.match(codex, /Legan can’t start Codex through a hub yet\. Use .*hub allow/)
+  assert.match(codex, GUIDE)
   assert.match(await said(w, ['codex'], { platform: 'win32' }), /Codex/)
   assert.match(await said(w, ['claude'], { platform: 'win32' }), /Windows.*https:\/\/docs\.legan\.app/s)
   assert.match(await said(w, ['claude'], { program: join(w.dir, 'nothing-here') }), /Claude Code wasn’t found/)

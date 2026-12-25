@@ -109,7 +109,7 @@ test('a repository in a system folder is refused, also through a link from the h
 test('Git data that builds can read is refused: of a linked worktree, linked objects, and borrowed objects', LINUX, async t => {
   const { dir, folder, add, refused } = place(t)
   const system = folder('system')
-  const { folder: main, bare, key } = repository(system, 'store')
+  const { folder: main, bare } = repository(system, 'store')
   const worktree = join(dir, 'worktree')
   run(main, 'worktree', 'add', '-q', '-b', 'side', worktree)
   const linked = repository(dir, 'linked').folder
@@ -127,7 +127,6 @@ test('Git data that builds can read is refused: of a linked worktree, linked obj
   for (const path of all) assert.equal((await add(path)).code, 0, path)
   likeSystem(t, system)
   for (const path of all) await refused([path], STORE)
-  assert.ok(key)
 })
 
 test('a repository in a folder opened with --tools is refused, whichever of the two comes first', UNIX, async t => {

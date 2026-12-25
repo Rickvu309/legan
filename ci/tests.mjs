@@ -100,10 +100,9 @@ export function testMap(root) {
   return GROUPS.map(group => ({ ...group, tests: group.globs.flatMap(glob => expand(root, glob)).map(test => ({ test, ...coverage(root, test, group, tree) })) }))
 }
 
-export function selectTests(root, paths, reshaped = []) {
+export function selectTests(root, paths, reshaped = [], map = testMap(root)) {
   const picked = new Set()
   const why = []
-  const map = testMap(root)
   for (const path of reshaped) {
     if (GROUPS.some(g => path.startsWith(g.folder))) continue
     const walkers = map.flatMap(group => group.tests).filter(t => t.trees.some(tree => path.startsWith(tree))).map(t => t.test)

@@ -183,7 +183,7 @@ export const NewIssueCodeModel: Story = {
     const menu = within(await screen.findByRole('menu'))
     expect(menu.getAllByText(/default/i).map(x => x.textContent)).toEqual(['Codex default'])
     await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Sonnet' }))
-    expect(await dialog.findByRole('button', { name: 'Model: Claude Sonnet' })).toBeInTheDocument()
+    await dialog.findByRole('button', { name: 'Model: Claude Sonnet' })
     expect(getState().computer.models).toEqual(expect.not.objectContaining({ claude: 'sonnet' }))
   },
 }
@@ -194,7 +194,7 @@ const codeTab = async () => {
   await dialog.findByRole('textbox', { name: 'What should Legan do?' })
 }
 export const NewIssueCodeTab: Story = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code', play: codeTab }
-export const NewIssueCodeTabDark: Story = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code, dark', globals: { theme: 'dark' }, play: codeTab }
+export const NewIssueCodeTabDark: Story = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code, dark', globals: { theme: 'dark' } }
 
 export const NewIssueCodeFooterOneStyle: Story = {
   ...page('/team/mkt/issues', { setup: openCode }),

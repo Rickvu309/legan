@@ -88,13 +88,13 @@ test('a story that drew the last time it was open has to draw again', async () =
   await looked()
   before.tell('storyRendered', OUTER)
   assert.deepEqual(await first, {})
-  assert.deepEqual(await preview(opened()), { timeout: true })
+  assert.deepEqual(await preview(opened(), 60), { timeout: true })
 })
 
 test('a story that never draws times out, also when a frame draws a story of the same name', async () => {
   for (const name of [null, 'pages--inner', OUTER]) {
     const page = opened()
-    const result = preview(page)
+    const result = preview(page, 120)
     await looked()
     if (name) page.tell('storyRendered', name, 'frame')
     assert.deepEqual(await result, { timeout: true }, String(name))

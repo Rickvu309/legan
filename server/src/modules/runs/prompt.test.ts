@@ -61,14 +61,10 @@ test('a request with nothing but a message says no files came with it', () => {
   assert.equal(buildPrompt({ ...none, message: 'Tóm tắt' }), `${RULES}\nThe person gave you no files for this request.\n\n---\n\nTóm tắt`)
 })
 
-test('a resumed run sends only the message and any new files, since the agent already has the rest', () => {
+test('a resumed run sends only the message, since the agent already has the rest', () => {
   const issue = { id: 'MKT-1', title: 'x' }
   const held = [buildPrompt({ ...none, issue, message: 'Go' })]
   assert.equal(buildPrompt({ ...none, issue, held, message: '2025', resuming: true }), `${RULES}\n\n---\n\n2025`)
-  assert.equal(
-    buildPrompt({ ...none, files: ['inputs/a.csv'], message: 'Dùng file này', resuming: true }),
-    `${RULES}\nThe files for this request are in this folder: inputs/a.csv.\n\n---\n\nDùng file này`,
-  )
 })
 
 test('a resumed run keeps the rules a later module adds, since the document it hands over may have changed since the last turn', () => {

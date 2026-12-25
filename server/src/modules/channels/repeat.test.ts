@@ -123,7 +123,6 @@ test('a corrected file with the same name, size and words is new work, and its r
   await sendEmail(s, csvMail('CSV2', 'quy,doanh thu\nQ4,1300\n'))
   while (await s.handle.processNext()) {}
   await drain(s)
-  assert.ok(first)
   assert.equal(await runCount(s, accountId), 2)
   const [second] = await computer.claim([first.id])
   assert.ok(second)

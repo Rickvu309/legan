@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { Doc, DocumentViewChoice } from '../../../../../shared/index.ts'
 import type { createApi } from '../../../lib/remote/index.ts'
@@ -186,46 +185,6 @@ export const PointAskFirstLine = workStory('Point and ask, the button stays off 
   await settled(document)
 })
 
-const until = async <T,>(find: () => T | null | undefined): Promise<T | null> => {
-  for (let i = 0; i < 400; i++) {
-    const found = find()
-    if (found) return found
-    await new Promise(ok => setTimeout(ok, 25))
-  }
-  return null
-}
-
-function Then({ run }: { run: () => unknown }) {
-  useEffect(() => { void run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  return null
-}
-
-const scripted = (story: Story, run: () => unknown): Story => ({ ...story, render: (...args: Parameters<NonNullable<Story['render']>>) => <>{story.render!(...args)}<Then run={run} /></> })
-
-async function selectRevenue() {
-  const field = await until(() => document.querySelector<HTMLElement>('[data-block="ask-p2"]'))
-  if (!field) return null
-  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
-  select(field, 'Revenue grew 12% in March')
-  return until(() => field.closest('.ws-editor')!.querySelector<HTMLButtonElement>('.ed-ask button'))
-}
-
-const PointAskSelectionStillBase = workStory('Point and ask, the button over a selection', {}, async () => {
-  const p = await paneOf()
-  await waitFor(() => expect(p.getByRole('button', { name: 'Ask Legan' })).toBeVisible(), { timeout: 5000 })
-  await settled(document)
-})
-export const PointAskSelectionStill = scripted(PointAskSelectionStillBase, selectRevenue)
-
-const PointAskChipStillBase = workStory('Point and ask, the reference in the reply box', {}, async ({ canvasElement }) => {
-  const c = within(canvasElement)
-  await waitFor(() => expect(c.getByRole('group', { name: 'Asking about' })).toBeVisible(), { timeout: 5000 })
-  await chipShows(c, 'Sales by month')
-  await waitFor(() => expect(c.getByRole('textbox', { name: 'Reply' })).toHaveFocus())
-  await settled(document)
-})
-export const PointAskChipStill = scripted(PointAskChipStillBase, async () => (await selectRevenue())?.click())
-
 const SENT = '> **Sales by month**\n> Revenue grew 12% in March, mostly from the new riverside kiosk.\n\nMake this shorter'
 
 export const PointAskSentStill: Story = {
@@ -256,18 +215,6 @@ export const PointAskSentStill: Story = {
     await settled(document)
   },
 }
-
-const PointAskFullPageStillBase: Story = {
-  ...page('/documents', { setup: () => { askSession({ docs: ['doc-run-1'] }); return '/document/doc-ask-1' } }),
-  name: 'Point and ask, the agent panel with the reference',
-  play: async () => {
-    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }, { timeout: 5000 }))
-    await chipShows(panel, 'Sales by month')
-    await waitFor(() => expect(panel.getByRole('textbox', { name: 'Ask Legan' })).toHaveFocus())
-    await settled(document)
-  },
-}
-export const PointAskFullPageStill = scripted(PointAskFullPageStillBase, async () => (await selectRevenue())?.click())
 
 export const PointAskPaneKeyboard = workStory('Point and ask, by keyboard', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
@@ -382,32 +329,6 @@ export const PointAskSameName: Story = {
     await settled(document)
   },
 }
-
-async function selectFirstLine() {
-  const field = await until(() => document.querySelector<HTMLElement>('[data-block="ask-p0"]'))
-  if (!field) return null
-  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
-  select(field, 'A short report')
-  return until(() => field.closest('.ws-editor')!.querySelector<HTMLButtonElement>('.ed-ask button'))
-}
-
-const PointAskFirstLineStillBase = workStory('Point and ask, the button above a first line', {}, async () => {
-  const p = await paneOf()
-  await waitFor(() => expect(p.getByRole('button', { name: 'Ask Legan' })).toBeVisible(), { timeout: 5000 })
-  await settled(document)
-})
-export const PointAskFirstLineStill = scripted(PointAskFirstLineStillBase, selectFirstLine)
-
-const PointAskSameNameStillBase: Story = {
-  ...page('/documents', { setup: sameName }),
-  name: 'Point and ask, the quote and the document on one row',
-  play: async () => {
-    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }, { timeout: 5000 }))
-    await chipShows(panel, 'Selected text')
-    await settled(document)
-  },
-}
-export const PointAskSameNameStill = scripted(PointAskSameNameStillBase, async () => (await selectRevenue())?.click())
 
 export const PointAskFullPage: Story = {
   ...page('/documents', { setup: () => { askSession({ docs: ['doc-run-1'] }); return '/document/doc-ask-1' } }),

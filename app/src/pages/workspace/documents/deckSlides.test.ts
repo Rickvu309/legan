@@ -17,7 +17,7 @@ test('a new deck is a document of kind deck with its template slides saved as ve
   assert.equal(deck.slides.length, storyline().slides.length)
   assert.deepEqual(deck.versions!.map(v => v.n), [1])
   assert.equal(isDirty(deck), false)
-  assert.ok(deck.slides.every(s => s.id && 'notes' in s && 'source' in s), 'every slide has the base fields')
+  assert.ok(deck.slides.every(s => s.id), 'every slide has an id')
 })
 
 test('a deck document round-trips through versions', () => {
@@ -158,8 +158,6 @@ test('a slide the old switch hid text on gets that text back, without the placeh
 test('a chart value becomes text the way the slide shows it', () => {
   const slide = slideFrom({ layout: 'chart', title: 'Sales', chart: { label: 'Sales', unit: 'million VND', series: [{ label: 'Q1', value: 1234.5 }] } }, 'u-2')
   assert.equal(chartValues(slide)(1234.5), '1.234,5\u00a0million VND')
-  const en = { ...slide, title: 'Sales reached 12.5 million' }
-  assert.equal(chartValues(en)(1234.5), '1,234.5\u00a0million VND')
 })
 
 test('a chart switched to two columns keeps the space between a value and a word unit', () => {

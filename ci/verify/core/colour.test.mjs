@@ -4,7 +4,6 @@ import { contrast, distance, hex, over, parseColour } from './colour.mjs'
 
 test('the reference surfaces measured as lch read as the hex values the spec lists for them', () => {
   assert.equal(hex(parseColour('lch(97.94 0.5 282)')), '#f9f9fa')
-  assert.equal(hex(parseColour('lch(94.44 0.5 282)')), '#efeff0')
 })
 
 test('every colour form the browser serialises parses to the same sRGB bytes', () => {

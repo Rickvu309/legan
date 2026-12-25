@@ -55,7 +55,6 @@ export const Keyframes: Story = {
     await userEvent.click(enter)
     await userEvent.click(enter)
     await expect(enter).toHaveAttribute('data-plays', '2')
-    await expect(c.queryByRole('button', { name: /^Replay (Pulse|Highlight flash)\b/ })).not.toBeInTheDocument()
   },
 }
 

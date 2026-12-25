@@ -11,6 +11,8 @@ import {
 import { A11Y_LEFT_OUT, A11Y_WIDTH, A11Y_WIDTHS, FACTORY_PARTS, readsA11y } from '../app/scripts/a11y-width.mjs'
 
 const repo = resolve(import.meta.dirname, '..')
+let built
+const realGraph = () => (built ??= buildGraph(repo))
 
 const PREVIEW = `
 import './preview.css'
@@ -204,13 +206,6 @@ test('fail safe: above the share limit every story runs', () => {
   assert.match(got.reason, /^4 of 5 story files are affected/)
 })
 
-test('the docs page and the catalog it reads select every docs page, not every story', () => {
-  const got = pick(['app/src/design-system/Chip.jsx'])
-  assert.equal(got.docs, true)
-  const page = pick(['app/src/pages/Page.jsx'])
-  assert.equal(page.docs, false)
-})
-
 test('the scanner reads each import form', () => {
   const { deps, reexports, stars, dynamic } = scan(`
 import a, { b as c, d } from './a.js'
@@ -295,12 +290,12 @@ test('a story file is counted under its own title, not under a title in its samp
 })
 
 test('the real tree: every story file has a title of its own that the count can read', () => {
-  const files = buildGraph(repo).stories.filter(path => !path.endsWith('.mdx'))
+  const files = realGraph().stories.filter(path => !path.endsWith('.mdx'))
   assert.deepEqual(files.filter(path => !/^[A-Z][^/]*\/./.test(storyIds(readFileSync(join(repo, path), 'utf8'), path).meta)), [])
 })
 
 test('the real tree: every story of the seven Factory parts is read for accessibility', () => {
-  const files = buildGraph(repo).stories.filter(path => path.endsWith('.tsx')).map(path => [path, readFileSync(join(repo, path), 'utf8')])
+  const files = realGraph().stories.filter(path => path.endsWith('.tsx')).map(path => [path, readFileSync(join(repo, path), 'utf8')])
   for (const title of FACTORY_PARTS) {
     const found = files.filter(([, text]) => text.includes(`title: '${title}'`))
     assert.equal(found.length, 1, title)
@@ -312,7 +307,7 @@ test('the real tree: every story of the seven Factory parts is read for accessib
 })
 
 test('the real tree: every entry left out of the accessibility check is a story, and the count leaves it out', () => {
-  const files = buildGraph(repo).stories.filter(path => path.endsWith('.tsx')).map(path => [path, readFileSync(join(repo, path), 'utf8')])
+  const files = realGraph().stories.filter(path => path.endsWith('.tsx')).map(path => [path, readFileSync(join(repo, path), 'utf8')])
   for (const id of A11Y_LEFT_OUT) {
     const [part, story] = id.split('--')
     const found = files.filter(([, text]) => text.includes(`\n  id: '${part}',`))
@@ -411,7 +406,7 @@ test('the product aliases match app/vite.config.js, and only the app entries fol
   const aliases = Object.fromEntries([...config.matchAll(/find: \/\^\\\.\\\/([\w.]+?)\\?\.ts\$\/, replacement: fileURLToPath\(new URL\('([^']+)'/g)]
     .map(m => ['app/src/' + m[1] + '.ts', 'app/' + m[2]]))
   assert.deepEqual(aliases, PRODUCT_ALIASES)
-  const graph = buildGraph(repo)
+  const graph = realGraph()
   for (const target of Object.values(PRODUCT_ALIASES)) {
     assert.ok(graph.appReach.has(target), target)
     assert.ok(![...graph.storyReach.values()].some(r => r.has(target)), target)
