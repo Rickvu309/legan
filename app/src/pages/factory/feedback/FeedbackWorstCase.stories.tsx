@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
-import { getState, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { getState, patch, update } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { backToTop } from '../../../design-system/testing/backToTop.ts'
 import { demoOrders } from '../demoOrders.ts'
 
@@ -14,6 +14,8 @@ type Story = StoryObj<typeof meta>
 
 const now = atClock(STORY_NOW)
 const MANY = 200
+const SOURCE = 'Buổi họp tổng kết quý với phòng tài chính và các chi nhánh phía Nam tại Thành phố Hồ Chí Minh'
+const SENDER = 'bartholomew.fitzgerald@northwind-industries-holdings.example'
 const PERSON = 'Aleksandra Wiśniewska-Kowalczyk'
 
 const itemOf = (key: string) => getState().feedback!.find(one => one.key === key)!
@@ -26,6 +28,16 @@ const manyQuotes = () => {
     ...s.feedback!.filter(one => one.theme !== theme),
     ...Array.from({ length: MANY }, (_, i) => ({ ...like, id: `fbk-many-${i}`, key: `FB-${i + 100}`, from: `client${i + 1}@example.com`, theme })),
   ] }))
+}
+
+const sourceFits = async (page: ParentNode) => {
+  const [who, face, name, source] = ['.fb-who', '.fb-who .avatar', '.fb-who-name', '.fb-who-meta'].map(one => page.querySelector(one)!.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect, DOMRect]
+  await expect(source.right).toBeLessThanOrEqual(who.right + 1)
+  await expect([face.width, face.height]).toEqual([22, 22])
+  await expect(name.width).toBeGreaterThan(40)
+  await expect(source.top >= name.bottom || source.left >= name.right, 'the source does not lie over the name').toBe(true)
+  const words = page.querySelector('.fb-text')!.getBoundingClientRect()
+  await expect(words.top).toBeGreaterThanOrEqual(source.bottom)
 }
 
 export const ManyQuotes: Story = {
@@ -69,5 +81,25 @@ export const LongAssignee: Story = {
     words.selectNodeContents(value)
     await userEvent.hover(row)
     await waitFor(() => expect(words.getBoundingClientRect().right <= value.getBoundingClientRect().right + 1 || screen.queryByRole('tooltip')?.textContent.includes(PERSON), 'the name fits, or a tooltip says it').toBe(true))
+  },
+}
+
+export const LongSource: Story = {
+  ...page('/feedback/FB-6', { now, setup: () => patch('feedback', itemOf('FB-6').id, { source: SOURCE, from: SENDER }) }),
+  name: 'A long source stays beside its sender',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.fb-who-meta')).toHaveTextContent(SOURCE))
+    await sourceFits(canvasElement)
+  },
+}
+
+export const LongSourceNarrow: Story = {
+  ...inFrame('pages-factory-feedback-worst-case--long-source', 320, 'Feedback at 320 px'),
+  name: 'A long source stays inside the page at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-feedback-worst-case--long-source', (found: Document) => found.querySelector('.fb-who-meta'))
+    await expect(doc.querySelector('.fb-who-meta')).toHaveTextContent(SOURCE)
+    await sourceFits(doc)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
   },
 }
