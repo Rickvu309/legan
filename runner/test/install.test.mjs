@@ -7,7 +7,13 @@ import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
 
 const POSIX = { skip: process.platform === 'win32' && 'the installer for Windows is another one' }
-const SOURCE = readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8').replace('@@NODE_CASES@@', '').replace('@@NODE_VERSION@@', '24.9.0').replace('@@RUNNER_VERSION@@', '0.2.0').replace(/legan_main "\$@"\s*$/, '')
+const MAY_NAME_MAIN = [/^legan_main\(\) \{$/m, /^ {4}printf 'legan_main "\$@"\\n'$/m]
+function withoutItsStart(script) {
+  const cut = script.replace(/legan_main "\$@"\s*$/, '')
+  assert.ok(!MAY_NAME_MAIN.reduce((text, known) => text.replace(known, ''), cut).includes('legan_main'), 'the installer is read here without the line that starts it')
+  return cut
+}
+const SOURCE = withoutItsStart(readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8').replace('@@NODE_CASES@@', '').replace('@@NODE_VERSION@@', '24.9.0').replace('@@RUNNER_VERSION@@', '0.2.0'))
 const STAND_INS = `
 legan_install_node() { mkdir -p "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin"; printf '#!/bin/sh\\nexit \${NODE_SAYS:-0}\\n' >"$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin/node"; chmod 700 "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin/node"; }
 legan_install_runner() { mkdir -p "$LEGAN_HOME/runner"; }
@@ -49,6 +55,12 @@ esac`)
   const installed = (args, env = {}) => start([join(env.LEGAN_HOME ?? legan, 'bin/legan-setup')], args, env)
   return { dir, home, main, installed, legan, calls: () => readFileSync(calls, 'utf8'), linger: value => writeFileSync(state, value), state: () => readFileSync(state, 'utf8') }
 }
+
+test('the tests here only read an installer that does not start by itself', () => {
+  const functions = `legan_main() {\n  echo\n}\nlegan_write_launcher() {\n    printf 'legan_main "$@"\\n'\n}\n`
+  assert.equal(withoutItsStart(`${functions}legan_main "$@"\n`), functions)
+  for (const start of ['legan_main "$@" || exit 1', 'legan_main', 'legan_main $@', "legan_main '$@'", '(legan_main "$@")', 'if legan_main "$@"; then :; fi', '  legan_main "$@" # last', 'legan_main "${@}"', 'exec bash -c legan_main', 'legan_main "$@"\nlegan_main "$@"', 'legan_main "$@"\nexit 0', `    printf 'legan_main "$@"\\n'\nlegan_main`, 'legan_main() { :; }; legan_main']) assert.throws(() => withoutItsStart(`${functions}${start}\n`), /without the line that starts it/, start)
+})
 
 const lastLine = output => output.trim().split('\n').at(-1)
 const REFUSED = 'When you log out of this computer, Legan stops and this computer goes offline. To keep it online, run: sudo loginctl enable-linger ada'
