@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url'
 import test, { after } from 'node:test'
 import { claudeAddress, follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
 import { ANYWHERE } from '../command.mjs'
+import { UNIX } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { CACHED, NO_TAILSCALE, setup, withEnv } from './harness.mjs'
+import { alive, CACHED, NO_TAILSCALE, setup, withEnv } from './harness.mjs'
 
 const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
 process.env.CLAUDE_CONFIG_DIR = settingsDir
@@ -497,6 +498,24 @@ test('a refused key says what to replace, stays refused over a restart, and work
   ctx.backend.queueRun({ prompt: '[many]' })
   await ctx.backend.until(() => reported(ctx, 'claude')?.expiresAt === null, 30000, 'the account to work again')
   assert.equal(reported(ctx, 'claude').refused, false)
+})
+
+test('legan account list gives the prompt back when Codex does not answer, and says that it was Codex', UNIX, async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', claude())
+  const stuck = join(ctx.dir, 'stuck')
+  const commands = { ...ctx.commands, codex: fakeAgent(ctx.dir, 'stuck-codex', `if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0) }
+process.on('SIGTERM', () => {})
+require('node:fs').writeFileSync(${JSON.stringify(stuck)}, String(process.pid))
+setInterval(() => {}, 1000)`) }
+  const began = performance.now()
+  const list = await cli({ ...ctx, commands }, ['account', 'list'])
+  const took = performance.now() - began
+  assert.equal(list.code, 0, list.output)
+  assert.match(list.output, /Codex: didn't answer within 10 seconds, so Legan couldn't check which account it uses\./)
+  assert.match(list.output, /Claude Code: m•••@e•••\.com, max plan/)
+  assert.ok(took < 20000, `the prompt came back after ${Math.round(took / 1000)} s`)
+  assert.equal(alive(Number(readFileSync(stuck, 'utf8'))), false, 'nothing stays behind')
 })
 
 test('legan account lists, signs in and disconnects without touching the sign-in itself', async t => {

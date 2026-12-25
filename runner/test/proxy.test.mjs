@@ -589,6 +589,29 @@ test('nobody can start a program here, or be locked out, before Legan has answer
   assert.equal(started, 1)
 })
 
+test('a computer that hangs up while the sign-in is being checked leaves nobody waiting, and nothing is opened for it', POSIX, async t => {
+  let asked = null
+  const { host, calls, lines } = await setup(t, { host: { signedIn: signal => new Promise(ok => {
+    asked = signal
+    const late = setTimeout(ok, 5000, [])
+    signal?.addEventListener('abort', () => { clearTimeout(late); ok([]) })
+  }) } })
+  for (const leave of ['end', 'destroy']) {
+    asked = null
+    const socket = dial(splitAddress(host.reported().address))
+    socket.on('error', () => {}).resume()
+    socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
+    await eventually(() => host.working() === 1 && asked, 'the sign-in check')
+    const began = performance.now()
+    socket[leave]()
+    await eventually(() => host.working() === 0, 'the wait to end')
+    assert.ok(performance.now() - began < 1500, leave)
+    assert.equal(asked.aborted, true)
+  }
+  assert.deepEqual(calls.map(c => c.name), ['check', 'check'])
+  assert.match(lines.at(-1), /hung up/)
+})
+
 test('only an answer in Legan’s own words is a yes', async t => {
   const page = createServer((req, res) => { req.resume(); res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Sign in to this network</html>') })
   await new Promise(ok => page.listen(0, '127.0.0.1', ok))

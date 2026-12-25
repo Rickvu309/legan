@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
-import { codexAsker, usesOwnProvider } from './codex-app.mjs'
+import { closeCodex, codexAsker, usesOwnProvider } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 import { conversationGone } from './stream-json.mjs'
 
 const READ_MS = 10_000
+const ENDS_MS = 2000
 const LENT_TURN_MS = 45_000
 const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
@@ -246,8 +247,8 @@ function shown(kept) {
   return { ...kept.account, ...(refused && { expiresAt: kept.refusedAt }), refused }
 }
 
-export async function signedInNow(agent, { command, home }) {
-  const seen = await readTwice(agent, { command, home, turnMs: LENT_TURN_MS })
+export async function signedInNow(agent, { command, home, signal }) {
+  const seen = await readTwice(agent, { command, home, signal, turnMs: LENT_TURN_MS })
   if (seen.state !== 'in') return seen.state === 'out' ? null : { unasked: true }
   const { expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
   return { method: seen.account.method, fingerprint: seen.account.fingerprint, expiresAt }
@@ -472,9 +473,13 @@ async function list(home, commands, print) {
   }
   for (const agent of Object.keys(SIGN_IN)) {
     const { name } = AGENTS[agent]
+    const began = performance.now()
     const { seen, account } = await look(home, agent, commands[agent])
+    const silent = !names(seen) && performance.now() - began >= READ_MS
+    if (silent) await closeCodex(commands[agent], ENDS_MS)
     const row = connected?.find(a => a.agent === agent)
-    if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
+    if (silent) print(`${name}: didn't answer within ${READ_MS / 1000} seconds, so Legan couldn't check which account it uses.`)
+    else if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
     else if (!account) print(`${name}: not signed in. To sign in, run: ${leganHere()} account login ${agent}`)
     else if (pastDate(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: ${leganHere()} account login ${agent}`)
     else print(`${name}: ${describe(account)}. ${connected ? (Object.hasOwn(WORDS, row?.state ?? '') ? WORDS[row.state] : WORDS.disconnected) : 'Signed in here.'}`)
