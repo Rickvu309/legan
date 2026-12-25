@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { MailError, type MailMessage } from '../../platform/index.ts'
+import { HttpError, MailError, type MailMessage } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { deleteOldText } from './retention.ts'
 import { settleAll } from './testing/chatting.ts'
+import { inThisOrder } from './testing/holding.ts'
 import { fixture, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const DAY = 24 * 60 * 60_000
@@ -36,13 +37,16 @@ async function asking(t: TestContext) {
     return mail
   }
   let n = 0
-  const reply = async (mail: MailMessage, text: string, { to = mail.replyTo ?? '', from = 'an@khachhang.vn', subject = mail.subject, headers: more = REPLACED }: Reply = {}) => {
+  const post = async (mail: MailMessage, text: string, { to = mail.replyTo ?? '', from = 'an@khachhang.vn', subject = mail.subject, headers: more = REPLACED }: Reply = {}) => {
     const raw = ['Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=khachhang.vn policy.dmarc=reject', `From: An <${from}>`, `To: ${to}`, `Subject: ${subject}`, `Message-ID: <reply-${++n}@mail.khachhang.vn>`, ...more, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', text, ''].join('\r\n')
     assert.equal((await sendEmail(s, Buffer.from(raw), { to, from })).status, 202)
+  }
+  const reply = async (mail: MailMessage, text: string, how?: Reply) => {
+    await post(mail, text, how)
     await settleAll(s)
   }
   const view = async (spec: RunSpec) => (await s.runs.get(accountId, spec.id as RunView['id'])) as RunView
-  return { s, accountId, headers, computer, claimed, ask, reply, mails, view, first: await claimed() }
+  return { s, accountId, headers, computer, claimed, ask, post, reply, mails, view, first: await claimed() }
 }
 
 const withQuote = (mail: MailMessage, words: string) => `${words}\r\n\r\nOn Tue, Dec 15, 2026 at 1:40 PM Legan <${mail.replyTo}> wrote:\r\n${mail.text.split('\n').map(line => `> ${line}`).join('\r\n')}`
@@ -191,4 +195,57 @@ test('a question whose issue became private before the mail went out gives no ad
   assert.deepEqual(tried.map(({ text }) => text.includes('Which one do you want?')), [true, false])
   assert.match(tried[0]?.replyTo ?? '', /^task\+w-[a-z2-7]{16}-[a-z2-7]{32}@in\.legan\.app$/)
   assert.equal(tried[1]?.replyTo, tried[0]?.replyTo?.replace(/-[a-z2-7]{32}@/, '@'))
+})
+
+test('an answer counts only while its address is linked, and only for a question that went out', async t => {
+  const { s, accountId, claimed, ask, post, first } = await asking(t)
+  const mail = await ask(first, 'Which one do you want?')
+  await post(mail, 'Drop the annex.')
+  await s.platform.db.query('delete from channels_email_senders where account_id = $1', [accountId])
+  await settleAll(s)
+  const second = await claimed()
+  assert.match(second.prompt, /Drop the annex\./)
+  assert.ok(!second.prompt.includes(NOTE), 'the address is no longer linked')
+
+  await s.platform.db.query('insert into channels_email_senders (account_id, address, verified_at, created_at) values ($1, $2, $3, $3)', [accountId, 'an@khachhang.vn', s.platform.clock.now()])
+  const next = await ask(second, 'Which year?')
+  await s.platform.db.query("update channels_sends set status = 'sending' where payload->>'replyTo' = $1", [next.replyTo])
+  await post(next, 'The year 2027.')
+  await settleAll(s)
+  const third = await claimed()
+  assert.match(third.prompt, /The year 2027\./)
+  assert.ok(!third.prompt.includes(NOTE), 'nobody knows whether the question arrived')
+
+  await post(await ask(third, 'Which month?'), 'In May.')
+  await settleAll(s)
+  assert.ok((await claimed()).prompt.includes(NOTE))
+})
+
+const busy = async () => { throw new HttpError(409, 'session_busy', 'Busy.') }
+
+test('two replies that reach the work together are both text, and neither is the answer', async t => {
+  const { s, claimed, computer, ask, reply, first } = await asking(t)
+  const mail = await ask(first, 'Which one do you want?')
+  const { answer, start } = s.runs
+  Object.assign(s.runs, { answer: busy, start: busy })
+  await reply(mail, 'Drop the annex.')
+  assert.deepEqual(await computer.claim(), [])
+  Object.assign(s.runs, { answer, start })
+  await reply(mail, 'Shorten the history.')
+  const { prompt } = await claimed()
+  assert.match(prompt, /Drop the annex\.[^]*Shorten the history\./)
+  assert.ok(!prompt.includes(NOTE))
+})
+
+test('an answer that a stop overtakes is not taken', async t => {
+  const { s, accountId, computer, ask, first } = await asking(t)
+  await ask(first, 'Which one do you want?')
+  const id = first.id as RunView['id']
+  const stops = (yes: boolean) => (tx: Parameters<typeof s.runs.stopTogether>[0]) => s.runs.stopTogether(tx, accountId, [id], () => yes)
+  const [, answered] = await inThisOrder(s.platform, stops(false), [
+    () => s.platform.db.tx(stops(true)),
+    () => s.runs.answer(accountId, id, { text: 'Drop it.', quoted: [[0, 8]], answer: [0, 8] }).then(() => 'taken', (error: HttpError) => error.status),
+  ])
+  assert.equal(answered, 409)
+  assert.deepEqual(await computer.claim(), [])
 })

@@ -1,6 +1,6 @@
 import { hasReplyPrefix } from '../text.ts'
 
-const FROM = 'From|Từ|Von|Van|De|Da|Från|Fra|Od|От|Lähettäjä|差出人|发件人|寄件者|보낸 ?사람'
+const FROM = 'From|Từ|Von|Van|De|Da|Från|Fra|Od|От|Lähettäjä|差出人|发件人|寄件者|보낸 ?사람|Feladó|De la|Expeditor|Από|Dari|จาก|من|Kimden|Gönderen|מאת|Від|Šalje|Nuo|Saatja'
 const HEADER_FROM = new RegExp(`^[\\s>]*\\*?(?:${FROM})\\s?[:：]\\*?\\s*\\S`, 'i')
 const HEADER_LINE = /^[\s>]*\*?[^\s:：>][^:：]{0,24}[:：]\*?(?:\s|$)/
 const DIVIDER = /^[\s>]*(?:[-_=*]{2,}|[-_=]{2,}[^-_=]{1,60}[-_=]{2,})\s*$/

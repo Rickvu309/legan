@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answerLength, mayHide } from './answer.ts'
+import { answerLength } from './answer.ts'
 import { headerFields, parseEmail, questionAddress, recipient, withoutQuestionPart } from './email.ts'
+import { mayHide } from './page.ts'
 import { stripQuoted } from '../text.ts'
 
 const DOMAIN = 'in.legan.app'
@@ -12,7 +13,7 @@ type Mail = { subject?: string; headers?: string[]; text?: string | null; html?:
 
 async function answerOf({ subject = 'Re: Client memo', headers = ['In-Reply-To: <0100-a@email.amazonses.com>'], text = `Drop the annex.${QUOTE}`, html, more = [] }: Mail): Promise<string> {
   const shown = [...(text === null ? [] : [`Content-Type: text/plain; charset=utf-8\n\n${text}`]), ...(html === undefined ? [] : [`Content-Type: text/html; charset=utf-8\n\n${html}`])]
-  const parts = [`Content-Type: multipart/alternative; boundary=a\n\n${shown.map(part => `--a\n${part}\n`).join('')}--a--`, ...more]
+  const parts = [...(shown.length ? [`Content-Type: multipart/alternative; boundary=a\n\n${shown.map(part => `--a\n${part}\n`).join('')}--a--`] : []), ...more]
   const raw = Buffer.from([`From: An <an@khachhang.vn>\nTo: x@${DOMAIN}\nSubject: ${subject}\nMessage-ID: <1@khachhang.vn>`, ...headers, `MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n\n${parts.map(part => `--b\n${part}\n`).join('')}--b--\n`].join('\n').replace(/\n/g, '\r\n'))
   const mail = await parseEmail(raw, headerFields(raw))
   const said = stripQuoted(mail.text)
@@ -73,10 +74,75 @@ test('the text of an answer is compared with the page of the mail', async () => 
 })
 
 test('a file or a forwarded mail in the mail is not part of the answer', async () => {
+  const said = 'Content-Type: text/plain; charset=utf-8\n\nDrop the annex.'
+  for (const type of ['plain', 'html']) {
+    for (const head of [`text/${type}; name="a.txt"`, `text/${type}; name*0=a; name*1=.txt`, `text/${type}\nContent-Disposition: inline`, `text/${type}\nContent-Disposition: inline; filename="a.txt"`, `text/${type}\nContent-Disposition: inline; filename*=utf-8''a.txt`, `text/${type}; name="a.txt"\nContent-Disposition: inline`, `text/${type}; name="a.txt"\nContent-Disposition: attachment`, `text/${type}\nContent-Disposition: attachment`, `text/${type}\nContent-Description: a.txt`, `(a) text/${type}`]) {
+      const part = `Content-Type: ${head}\n\nKeep the logo.`
+      assert.equal(await answerOf({ text: 'Drop the annex.', more: [part] }), '', head)
+      assert.equal(await answerOf({ text: null, html: '<p>Drop the annex.</p>', more: [part] }), '', `${head}, beside a page`)
+      assert.equal(await answerOf({ text: null, more: [said, part] }), '', `${head}, beside a single text`)
+    }
+    assert.equal(await answerOf({ text: null, more: [`Content-Type: text/${type}; name="a.txt"\n\nKeep the logo.`] }), '', 'a file and nothing else')
+  }
+  assert.equal(await answerOf({ text: 'Drop the annex.', more: ['X-Part: 1\n\nKeep the logo.'] }), '', 'a part that names no type is text')
+  assert.equal(await answerOf({ text: null, more: [said, 'Content-Type: text/html\n\n<p>Drop the annex.</p>'] }), '', 'a text and a page that are not two forms of one body')
+  assert.equal(await answerOf({ text: null, more: [said] }), 'Drop the annex.')
+  const picture = 'Content-Type: image/png; name="a.png"\nContent-Disposition: inline; filename="a.png"\nContent-Transfer-Encoding: base64\n\niVBORw0KGgo='
+  assert.equal(await answerOf({ html: page('Drop the annex.'), more: [picture] }), 'Drop the annex.')
   const file = 'Content-Type: text/csv; name="a.csv"\nContent-Disposition: attachment; filename="a.csv"\n\nKeep the logo.'
   assert.equal(await answerOf({ more: [file] }), 'Drop the annex.')
   assert.equal(await answerOf({ more: ['Content-Type: text/plain; charset=utf-8\n\nKeep the logo.'] }), '')
   assert.equal(await answerOf({ more: ['Content-Type: message/rfc822\n\nSubject: Logo\n\nKeep the logo.'] }), '')
+})
+
+test('signs without letters are compared with the page too', async () => {
+  assert.equal(await answerOf({ text: '👍', html: '<p>👍</p>' }), '👍')
+  for (const [text, shown] of [['👎', '👍'], ['Yes 👎', 'Yes 👍'], ['+', '-'], ['Take 1', 'Take 10']] as const) assert.equal(await answerOf({ text, html: `<p>${shown}</p>` }), '', text)
+})
+
+test('a page may hide text in its styles, tags and attributes', () => {
+  const hides = [
+    ...['font:0/0 a', 'font-size:2px', 'font-size:1%', 'font-size:1e-3em', 'opacity:0.01', 'opacity:2%', 'left:9999px', 'left:-90em', 'top:-99cqh', 'zoom:0', 'margin:0 0 0 -9999px', 'line-height:0.01', 'letter-spacing:-1em', 'filter:opacity(0)', 'clip-path:inset(100%)', 'content-visibility:hidden', 'color:#0000', 'color:#fffffe', 'color:rgb(100% 100% 100%)', 'color:color(srgb 1 1 1)', 'color:ivory', '-webkit-text-fill-color:white', 'color:#123;background:#123', 'color:red;background-color:red', 'display:var(--a)', 'width:calc(1px - 1px)', 'unicode-bidi:bidi-override', 'display/**/:none', '*display:none', '/*;*/display:none', 'x:&quot;/*&quot;;display:none;y:&quot;*/&quot;', 'display:none /*'].map(style => `<p><span style="${style}">a</span></p>`),
+    '<span style=display:none>a</span>', "<span title='>' style='display:none'>a</span>", '<span\nstyle\n=\n"display:none">a</span>', '<b/style="display:none">a</b>', '<b title="a"style="display:none">a</b>', '<SPAN STYLE="DISPLAY:NONE">a</SPAN>',
+    '<!-- <b title=" --!><i style="display:none">a</i><i title="a" -->', '<!--><i style="display:none">a</i> -->', '<title><b title="</title><i style="display:none">a</i>', '<style><b title="</style><i style="display:none">a</i>', '<title></titles>a</title>', '<!--[if mso]><style>.a{display:none}</style><![endif]-->', '<![if !mso]>a<![endif]>',
+    '<style>@media screen{.a{color:red;display:none}}</style>', '<style>.a{d\\69splay:none}</style>', '<style>@import "a.css"</style>', '<link rel=stylesheet href=a>', '<div hidden>a</div>', '<div popover>a</div>', '<dialog>a</dialog>', '<font color=white>a</font>', '<body text=white>', '<table height=0><tr><td>a</table>', '<b title="a', '<!-- a', '<style>a', '<!a', '<a ',
+  ]
+  for (const html of hides) assert.equal(mayHide(html), true, html)
+  const shows = [
+    '<html><head><meta charset=utf-8><style><!-- /* Font Definitions */ @font-face {font-family:"Cambria Math"; panose-1:2 4 5 3 5 4 6 3 2 4;} @font-face {font-family:"\\@SimSun";} /* Style Definitions */ p.MsoNormal, li.MsoNormal {margin:0in; font-size:11.0pt; font-family:"Calibri",sans-serif; mso-ligatures:standardcontextual;} a:link, span.MsoHyperlink {mso-style-priority:99; color:#0563C1; text-decoration:underline;} span.EmailStyle17 {mso-style-type:personal-compose; color:windowtext;} @page WordSection1 {size:8.5in 11.0in; margin:1.0in 1.0in 1.0in 1.0in;} /* List Definitions */ @list l0:level1 {mso-level-text:\\F0B7; text-indent:-.25in; font-family:Symbol;} ol {margin-bottom:0in;} --></style><!--[if !mso]><style>v\\:* {behavior:url(#default#VML);}</style><![endif]--><!--[if gte mso 9]><xml><o:shapedefaults v:ext="edit" spidmax="1026" /></xml><![endif]--></head><body lang=EN-US link="#0563C1" vlink="#954F72" style=\'word-wrap:break-word\'><p class=MsoListParagraph style=\'margin-left:.5in;text-indent:-.25in;mso-list:l0 level1 lfo1\'><![if !supportLists]><span style=\'font-family:Symbol\'><span style=\'mso-list:Ignore\'>·<span style=\'font:7.0pt "Times New Roman"\'>&nbsp;</span></span></span><![endif]>Drop the annex<o:p></o:p></p></body></html>',
+    '<html><head></head><body style="overflow-wrap: break-word; -webkit-nbsp-mode: space; line-break: after-white-space;"><div><font color="#000000"><span style="caret-color: rgb(0, 0, 0); color: rgba(0, 0, 0, 0.85); font-family: Helvetica; font-size: 12px; letter-spacing: normal; text-indent: 0px; background-color: rgb(255, 255, 255); display: inline !important; float: none;">Drop the annex</span></font></div><br class="Apple-interchange-newline"></body></html>',
+    page('Drop the annex'), '<p>2 < 3 and <3</p>', '<img width=0 height=0 src=a>', '<b style="font-family:&quot;Segoe UI&quot;;color:#1F497D">a</b>',
+  ]
+  for (const html of shows) assert.equal(mayHide(html), false, html)
+})
+
+const timed = async (name: string, act: () => unknown) => {
+  const started = performance.now()
+  await act()
+  const took = performance.now() - started
+  assert.ok(took < 3000, `${name}: ${Math.round(took)} ms`)
+}
+
+const FILLS = ['<', '<a ', '<style ', '<style>', '<style></style>', '<title>', '</', '<!', '<!--', '<!-->', '<!--[if', '<![if !vml]>', '<a b="', "<a b='", '<a b=" ">', '<a b=', '<a style="', '<a style="a:b">', '<a style=":', '<ul><li>', '<td>a', '<img alt="a">', ' ', '\n', '=', '/', '"', '&', '/*', '/**/', '\\', '{', ';', ':', '!', 'color:rgb(', 'color:', 'font:0 ', 'font-size:0', 'background:a ', 'a']
+
+test('a long mail is read in bounded time', async () => {
+  const size = 256 * 1024
+  const fill = (piece: string, length = size) => piece.repeat(Math.ceil(length / piece.length)).slice(0, length)
+  for (const piece of FILLS) {
+    await timed(piece, () => mayHide(fill(piece)))
+    await timed(`${piece} and an end`, () => mayHide(`${fill(piece)}--></style></title>"'*/>`))
+    await timed(`${piece} in a style`, () => mayHide(`<style>${fill(piece)}</style><b style='${fill(piece)}'>`))
+    await timed(`${piece} in the text`, () => answerOf({ text: `${fill(`Yes ${piece}`, 99_000)}` }))
+    await timed(`${piece} in the page`, () => answerOf({ text: 'Drop the annex.', html: `Drop the annex. ${fill(piece, size - 100)}` }))
+    await timed(`${piece} in the subject`, () => answerOf({ subject: fill(piece.replace(/\s/g, ' '), 900) }))
+  }
+  await timed('many words', () => answerOf({ text: fill('a b ', 99_000) }))
+  assert.equal(await answerOf({ text: 'Drop the annex.', html: `<p>Drop the annex.</p>${fill('<br>', size - 100)}` }), 'Drop the annex.')
+  assert.equal(await answerOf({ text: 'Drop the annex.', html: `<p>Drop the annex.</p>${fill('<br>', size)}` }), '', 'a longer page is not looked at')
+  assert.equal(await answerOf({ text: fill('Drop it. ', 101_000) }), '', 'nor is a longer text')
+  const picture = (length: number) => `Content-Type: image/png; name="a.png"\nContent-Transfer-Encoding: base64\n\n${fill(`${'A'.repeat(76)}\n`, length)}`
+  assert.equal(await answerOf({ more: [picture(1_000_000)] }), 'Drop the annex.')
+  assert.equal(await answerOf({ more: [picture(1_050_000)] }), '', 'nor is a larger mail')
 })
 
 test('a question has a reply address of its own that fits in a mail, and its work is found with or without that part', () => {

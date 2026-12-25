@@ -183,7 +183,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
           inReplyTo: thread.address.lastMessageId,
           references: [...thread.address.references].slice(-MAX_REFERENCES),
-          replyTo: outgoing.asks && !outgoing.closed ? questionAddress(replyTo) : replyTo,
+          replyTo: outgoing.asks ? questionAddress(replyTo) : replyTo,
           files: fit,
           ...(outgoing.closed && { closed: true }),
           ...(notice && { headers: { 'Auto-Submitted': 'auto-generated', 'List-Unsubscribe': `<${notice.stop.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
