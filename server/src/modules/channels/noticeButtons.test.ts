@@ -142,7 +142,7 @@ test('“Try again” starts nothing once newer work on the item ended because t
   assert.deepEqual(await c.computer.claim(), [])
 })
 
-test('“Try again” starts only work that has failed, is lost or was stopped', async t => {
+test('“Try again” starts only work that has failed, is lost or was stopped, from the button and from the mail', async t => {
   const c = await told(t)
   const lost = async () => {
     await c.begins()
@@ -172,6 +172,13 @@ test('“Try again” starts only work that has failed, is lost or was stopped',
   const { again, message } = await lost()
   assert.equal(await c.press(again, { on: message }), 'All right, I’ll try again.')
   await c.computer.finish(await c.claimed(), 'Ready.')
+
+  assert.equal((await c.patch({ destination: 'email' })).status, 200)
+  const { run } = await lost()
+  const link = linkIn(c.s.platform.mail.sent.at(-1)?.text)
+  await back(run, { type: 'done', text: 'Ready.', files: [] })
+  const { pathname, search } = new URL(link)
+  assert.ok((await (await c.s.app.request(pathname + search, { method: 'POST' })).text()).includes(`<h1>${MOVED_ON}</h1>`))
   assert.deepEqual(await c.computer.claim(), [])
 })
 
@@ -301,16 +308,162 @@ test('when the server fails after the run is queued, the button still works and 
   assert.deepEqual(await c.computer.claim([run.id]), [])
 })
 
-test('a notice by mail keeps the plain link and has no button that starts work', async t => {
+const DAY_MS = 24 * 60 * 60_000
+const AGAIN = 'All right, I’ll try again.'
+
+const linkIn = (text: string | undefined): string => /\n\nTry it again: (https:\S+)\n/.exec(text ?? '')?.[1] ?? ''
+
+async function mailed(t: TestContext) {
   const c = await told(t)
   assert.equal((await c.patch({ destination: 'email' })).status, 200)
-  const before = texts(c.s).length
-  c.s.platform.mail.sent.length = 0
-  await c.fails()
-  const [mail] = c.s.platform.mail.sent
-  assert.match(mail?.text ?? '', /did not finish: The disk is full\. Reply to try again\.\n\nOpen it: https:\/\/legan\.test\/khach-hang\/issue\/ABC-12\n/)
-  assert.doesNotMatch(mail?.text ?? '', /Try again:|bot\/do/)
-  assert.equal(texts(c.s).length, before)
+  const mails = c.s.platform.mail.sent
+  mails.length = 0
+  const open = async (method: string, url: string, init: RequestInit = {}) => {
+    const { pathname, search } = new URL(url)
+    const res = await c.s.app.request(pathname + search, { method, ...init })
+    return { status: res.status, headers: res.headers, page: await res.text() }
+  }
+  const pressed = async (url: string) => /<h1>([^<]*)<\/h1>/.exec((await open('POST', url)).page)?.[1]
+  const fails = async () => {
+    await c.fails()
+    return linkIn(mails.at(-1)?.text)
+  }
+  return { ...c, mails, open, pressed, fails }
+}
+
+test('a mail about failed Office work has a link to a page that starts it once more, and other mails have none', async t => {
+  const c = await mailed(t)
+  const link = await c.fails()
+  assert.match(c.mails[0]?.text ?? '', /did not finish: The disk is full\. Reply to try again\.\n\nOpen it: https:\/\/legan\.test\/khach-hang\/issue\/ABC-12\n\nTry it again: https:\/\/legan\.test\/api\/bot\/again\?t=[\w-]{22}\n\nTurn off /)
+  for (let i = 0; i < 2; i++) {
+    const shown = await c.open('GET', link)
+    assert.equal(shown.status, 200)
+    assert.match(shown.page, /<h1>Try this work again\?<\/h1><p>Legan starts it once more on your computer\.<\/p><form method="post"><button>Try again<\/button><\/form>/)
+    assert.doesNotMatch(shown.page, /ABC-12|Client memo|<script|https?:/)
+    assert.deepEqual(['cache-control', 'x-robots-tag', 'referrer-policy', 'x-frame-options'].map(name => shown.headers.get(name)), ['no-store', 'noindex', 'no-referrer', 'DENY'])
+  }
+  assert.deepEqual(await c.computer.claim(), [], 'opening the page starts nothing')
+
+  assert.deepEqual((await Promise.all([c.pressed(link), c.pressed(link)])).toSorted(), [AGAIN, NEWER])
+  const run = await c.claimed()
+  assert.deepEqual(await c.computer.claim([run.id]), [])
+  assert.match(run.prompt, /Write it/)
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.startedFrom, 'an@khachhang.vn')
+  assert.equal(await c.pressed(link), NEWER, 'it runs')
+  await c.computer.finish(run, 'Ready.')
+  await c.sent()
+  assert.equal(await c.pressed(link), NEWER, 'it is done')
+  assert.equal(c.mails.length, 2)
+  assert.equal(linkIn(c.mails[1]?.text), '')
+  assert.deepEqual(await c.computer.claim(), [])
+  const token = new URL(link).searchParams.get('t') ?? ''
+  assert.equal(token.length, 22)
+  const kept = await Promise.all(['history', 'export'].map(async path => (await c.s.app.request(`/api/bot/${path}`, { headers: c.headers })).text()))
+  assert.ok(kept.every(text => text.includes('The disk is full.') && !text.includes(token)), 'the conversation does not hold the link')
+  assert.ok(!JSON.stringify(c.s.platform.logs).includes(token))
+})
+
+test('the link in a mail works from any page and only with a press, and its neighbours still refuse a foreign page', async t => {
+  const c = await mailed(t)
+  const link = await c.fails()
+  const foreign = { origin: 'https://evil.example', cookie: 'a=b' }
+  assert.equal((await c.open('POST', link, { body: 'x'.repeat(17 * 1024) })).status, 413)
+  for (const [method, path] of [['PUT', '/api/bot/again'], ['DELETE', '/api/bot/again'], ['POST', '/api/bot/again/'], ['POST', '/api/bot/entries/ent_1/undo']] as const) {
+    assert.equal((await c.open(method, `https://legan.test${path}`, { headers: foreign })).status, 403, `${method} ${path}`)
+  }
+  assert.deepEqual(await c.computer.claim(), [])
+  const answer = await c.open('POST', link, { headers: { ...foreign, 'content-type': 'application/x-www-form-urlencoded' } })
+  assert.match(answer.page, /I’ll try again\./)
+  assert.equal((await c.computer.claim()).length, 1)
+})
+
+test('the link in a mail starts nothing for newer, closed or deleted work, after a week, or with another token', async t => {
+  const c = await mailed(t)
+  const GONE_LINK = 'This link no longer works.'
+  const link = await c.fails()
+  assert.equal(await c.press(`${new URL(link).searchParams.get('t')}.0`, { on: 1 }), GONE, 'Telegram does not take it')
+  for (const token of ['', 'x', 'x'.repeat(22)]) assert.equal(await c.pressed(`https://legan.test/api/bot/again?t=${token}`), GONE_LINK)
+  await c.finishes()
+  assert.equal(await c.pressed(link), NEWER)
+
+  const late = await c.fails()
+  c.s.platform.clock.advance(7 * DAY_MS + 1)
+  assert.equal(await c.pressed(late), GONE_LINK)
+
+  const closed = await c.fails()
+  await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'closed', collection: 'issues', id: 'ABC-12', op: 'patch', data: { status: 'canceled' } }])
+  assert.equal(await c.pressed(closed), 'This work is closed or deleted, so nothing has changed.')
+  assert.deepEqual(await c.computer.claim(), [])
+
+  const onChat = await told(t)
+  const { again } = await onChat.fails()
+  assert.match((await (await onChat.s.app.request(`/api/bot/again?t=${again.slice(0, 22)}`, { method: 'POST' })).text()), /This link no longer works\./, 'the token of a Telegram button')
+  assert.deepEqual(await onChat.computer.claim(), [])
+})
+
+test('“Try again” on an issue that became private asks to share it first, and works once it is shared', async t => {
+  const chat = await told(t)
+  const { again, message } = await chat.fails()
+  const mail = await mailed(t)
+  const link = await mail.fails()
+  for (const { c, press } of [
+    { c: chat, press: () => chat.press(again, { on: message }) },
+    { c: mail, press: () => mail.pressed(link) },
+  ]) {
+    const mark = (importedPrivate: boolean) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: `private:${importedPrivate}`, collection: 'issues', id: 'ABC-12', op: 'patch', data: { importedPrivate } }])
+    await mark(true)
+    assert.equal(await press(), 'Share it with Legan first.')
+    assert.deepEqual(await c.computer.claim(), [])
+    await mark(false)
+    assert.equal(await press(), AGAIN)
+    assert.ok(await c.claimed())
+  }
+})
+
+test('work on a document can be tried again, and while its issue is private Legan asks to share it first', async t => {
+  const chat = await told(t)
+  const mail = await mailed(t)
+  for (const c of [chat, mail]) {
+    await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-12', body: [] } as never }])
+    await c.s.runs.start(c.accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
+    await c.computer.fail(await c.claimed(), 'The disk is full.')
+  }
+  const { again, message } = await chat.sent()
+  await mail.drain()
+  const link = linkIn(mail.mails.at(-1)?.text)
+  for (const { c, press } of [
+    { c: chat, press: () => chat.press(again, { on: message }) },
+    { c: mail, press: () => mail.pressed(link) },
+  ]) {
+    const mark = (importedPrivate: boolean) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: `private:${importedPrivate}`, collection: 'issues', id: 'ABC-12', op: 'patch', data: { importedPrivate } }])
+    await mark(true)
+    assert.equal(await press(), 'Share it with Legan first.')
+    assert.deepEqual(await c.computer.claim(), [])
+    await mark(false)
+    assert.equal(await press(), AGAIN)
+    assert.equal((await c.s.runs.get(c.accountId, (await c.claimed()).id))?.documentId, 'doc-1')
+  }
+})
+
+test('“Try again” on Telegram works for a week after the notice, and then points to Legan', async t => {
+  for (const [after, answer] of [[7 * DAY_MS - 1, AGAIN], [7 * DAY_MS, 'This notice is too old to try again from. Open the work in Legan.']] as const) {
+    const c = await told(t)
+    const { again, message } = await c.fails()
+    const written = ((await c.notices()).at(-1) as unknown as { at: string }).at
+    c.s.platform.clock.advance(Date.parse(written) + after - c.s.platform.clock.now().getTime())
+    assert.equal(await c.press(again, { on: message }), answer)
+    assert.equal((await c.computer.claim()).length, answer === AGAIN ? 1 : 0)
+  }
+})
+
+test('work of one person can be tried again from their own mail only', async t => {
+  const c = await mailed(t)
+  const link = await c.fails()
+  const other = await signIn(c.s, 'binh@khachhang.vn')
+  await c.open('POST', link, { headers: { cookie: other.headers['cookie'] ?? '', origin: 'https://legan.test' } })
+  const run = await c.claimed()
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.startedFrom, 'an@khachhang.vn', 'whoever is signed in, it is the owner’s work')
+  assert.equal(await c.s.runs.get(other.accountId, run.id), null)
 })
 
 test('a notice whose buttons could not be stored at first goes out once, a little later, with buttons that work', async t => {
