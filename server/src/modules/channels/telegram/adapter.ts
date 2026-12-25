@@ -93,7 +93,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
       },
 
       continues: async (claim, message) =>
-        (await sentTogether(platform, claim, Boolean(message.bare))) ??
+        (await sentTogether(db, conversation, claim, Boolean(message.bare))) ??
         (claim.kind === 'new' || claim.kind === 'step' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId), Boolean(message.text && !message.bare && !claim.payload.viaBot))),
 
       columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
