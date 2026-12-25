@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { an, history, onTelegram, settleAll } from './testing/chatting.ts'
 import { normalizeAddress } from './email/email.ts'
+import { voiceOf } from './telegram/origin.ts'
+import { parseUpdate } from './telegram/telegram.ts'
 import { postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const MB = 1024 * 1024
@@ -160,4 +162,20 @@ test('a mail and a Telegram message with characters that can’t be stored becom
 test('an address with a character that can’t be stored is nobody’s', () => {
   assert.equal(normalizeAddress('an@khachhang.vn'), 'an@khachhang.vn')
   assert.equal(normalizeAddress('a\0n@khachhang.vn'), null)
+})
+
+test('a quote in a Telegram message covers the same words after the message is made whole', () => {
+  for (const [field, marks] of [['text', 'entities'], ['caption', 'caption_entities']] as const) {
+    const bare = (before: string, quoted: string, after: string) => {
+      const update = parseUpdate(privateMessage(an, { [field]: before + quoted + after, [marks]: [{ type: 'blockquote', offset: before.length, length: quoted.length }] }))
+      assert.ok(update?.message)
+      assert.equal(update.message[field], (before + quoted + after).replaceAll('\0', ''))
+      return voiceOf(update.message).bare
+    }
+    assert.equal(bare('', 'The\0ir\0 words', ''), true)
+    assert.equal(bare('\0\0', 'Their words', ' \0'), true)
+    assert.equal(bare('/ne\0w ', 'Their words', ''), true)
+    assert.equal(bare('', 'The\0ir words', 'ok'), false)
+    assert.equal(bare('ok', 'The\0ir words', ''), false)
+  }
 })
