@@ -92,6 +92,20 @@ test('a person with only Codex who sends a mail reads that Claude Code is missin
   assert.ok(s.platform.mail.sent[0]?.text?.includes(`Claude Code is not ready on any online computer. ${why} Set it up on a computer, and the work starts by itself.`), s.platform.mail.sent[0]?.text)
 })
 
+test('a mail’s work runs with the Claude model saved in Default agent, also one with a slash, and an invalid name gives the default', async t => {
+  const modelFor = async (claude: string) => {
+    const s = await setup(t, { router: false })
+    const accountId = await account(s)
+    await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: { claude } } }])
+    await sendEmail(s, NEW)
+    while (await s.handle.processNext()) {}
+    const { agent, model } = await onlyRun(s, accountId)
+    return [agent, model]
+  }
+  assert.deepEqual(await modelFor('open-models/big-model:free'), ['claude', 'open-models/big-model:free'])
+  assert.deepEqual(await modelFor('not a model'), ['claude', null])
+})
+
 test('the waiting message names Router and links to the workspace’s computers on both channels', async t => {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')

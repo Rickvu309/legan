@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { MOVED, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
+
+const OPS = join(import.meta.dirname, '../ops.mjs')
+const CHANGING = [['deploy'], ['deploy', '--backend'], ['rollback', '--previous'], ['restart'], ['move', 'on'], ['move', 'off'], ['move', 'split'], ['move', 'next', 'on'], ['move', 'next', 'back'], ['move', 'next', 'ready']]
+const PRINTING = [['status'], ['move'], ['deploy', '--dry-run'], ['rollback', '--previous', '--dry-run'], ['move', 'on', '--dry-run'], ['move', 'next', 'on', '--dry-run']]
+
+async function setup(t) {
+  const platform = await startPlatform()
+  const repo = makeRepo({ backendOrigin: platform.backend })
+  const moved = repo.commit(MOVED(platform), 'two addresses')
+  platform.seed([repo.first, moved])
+  platform.state.site = { commit: moved, dirty: false }
+  const fakes = fakeTools(platform)
+  const home = mkdtempSync(join(tmpdir(), 'legan-ops-home-'))
+  const other = join(mkdtempSync(join(tmpdir(), 'legan-ops-other-')), 'work')
+  repo.git('worktree', 'add', '--quiet', '--detach', other, moved)
+  const children = []
+  t.after(async () => { children.forEach(child => child.kill('SIGKILL')); await platform.close(); repo.remove(); fakes.remove() })
+  const start = (args, cwd = repo.work) => {
+    const child = spawn(process.execPath, [OPS, ...args, '--site-url', platform.site], { cwd, env: { ...fakes.env, HOME: home } })
+    children.push(child)
+    let text = ''
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { text += chunk })
+    const ended = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal, text })))
+    return { child, ended }
+  }
+  const file = join(home, '.config/legan/release.lock')
+  const holding = async () => {
+    const one = start(['move', 'on', '--settle-gap', '30'])
+    while (!platform.state.controls.includes('move')) {
+      assert.equal(one.child.exitCode, null, 'the first command still runs')
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    return one
+  }
+  return { platform, repo, home, other, file, start, holding }
+}
+
+describe('the release lock', { concurrency: 4 }, () => {
+  test('while one command changes the live site, a second one changes and reads nothing, from any checkout, and Ctrl-C gives the lock back', async t => {
+    const { platform, other, file, start, holding } = await setup(t)
+    const one = await holding()
+    const held = JSON.parse(readFileSync(file, 'utf8'))
+    assert.deepEqual([held.command.startsWith('node ci/ops.mjs move on'), held.pid], [true, one.child.pid])
+    const before = platform.state.controls.length
+    for (const { code, text } of await Promise.all(CHANGING.map(args => start(args, other).ended))) {
+      assert.equal(code, 1, text)
+      const [first, second, ...rest] = text.trimEnd().split('\n')
+      assert.ok(first.startsWith(`refuse  ${held.command}, process ${held.pid}, holds the release lock since ${held.since}.`), text)
+      assert.match(second, /^Nothing was changed\. Wait until it ends\. To get past it on purpose: stop it with Ctrl-C .*check that no upload is still running .* then remove the lock: rm '/)
+      assert.deepEqual(rest, [])
+    }
+    for (const { text } of await Promise.all(PRINTING.map(args => start(args, other).ended))) assert.doesNotMatch(text, /release lock/)
+    assert.equal(platform.state.controls.length, before)
+    one.child.kill('SIGINT')
+    const { code, text } = await one.ended
+    assert.equal(code, 130, text)
+    assert.match(text, /^Stopped with Ctrl-C\. An upload that had begun can still finish/m)
+    assert.equal(existsSync(file), false)
+  })
+
+  test('a command that was killed leaves the lock, the next one names the line that removes it, and that line works', async t => {
+    const { file, start, holding } = await setup(t)
+    const one = await holding()
+    one.child.kill('SIGKILL')
+    await one.ended
+    const { code, text } = await start(['restart', '--limit', '1']).ended
+    assert.equal(code, 1, text)
+    assert.match(text, new RegExp(`^refuse {2}node ci/ops\\.mjs move on .*, process ${one.child.pid}, holds the release lock`, 'm'))
+    assert.match(text, /^Nothing was changed\. That process no longer runs, so it was cut off\. First check that no upload is still running/m)
+    assert.ok(existsSync(file), 'it is never removed silently')
+    execFileSync('/bin/sh', ['-c', text.match(/remove the lock: (rm '[^']+')/)[1]])
+    const next = await start(['restart', '--limit', '1']).ended
+    assert.doesNotMatch(next.text, /release lock/)
+    assert.equal(existsSync(file), false)
+  })
+
+  test('the lock is given back at a normal end, after a refusal and after an error, and one that names no command stays', async t => {
+    const { platform, repo, home, file, start } = await setup(t)
+    assert.equal((await start(['move', 'on', '--settle-answers', '1', '--settle-gap', '0']).ended).code !== null, true)
+    assert.equal(platform.state.move, 'on')
+    assert.equal(existsSync(file), false)
+    assert.equal((await start(['rollback', '--to', 'nonsense']).ended).code, 1)
+    assert.equal(existsSync(file), false)
+    writeFileSync(join(repo.work, 'site/package.json'), 'broken')
+    const { code, text } = await start(['move', 'off']).ended
+    assert.ok(code > 0 && /SyntaxError/.test(text), text)
+    assert.equal(existsSync(file), false)
+    writeFileSync(file, '')
+    const unnamed = await start(['deploy'], home).ended
+    assert.equal(unnamed.code, 1)
+    assert.match(unnamed.text, /holds the release lock, and it does not say for which command/)
+    assert.equal(existsSync(file), true)
+  })
+
+  test('a command does not remove a lock that another one has taken since', async t => {
+    const { file, holding } = await setup(t)
+    const one = await holding()
+    writeFileSync(file, 'taken by another')
+    one.child.kill('SIGINT')
+    await one.ended
+    assert.equal(readFileSync(file, 'utf8'), 'taken by another')
+  })
+})
