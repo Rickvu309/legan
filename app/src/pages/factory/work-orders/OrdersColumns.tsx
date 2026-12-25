@@ -102,13 +102,14 @@ const StageCell = ({ row }: { row: OrderRow }) => (
 )
 
 function LabelsCell({ ids, facts }: { ids: readonly string[]; facts: OrderFacts }) {
+  const [name, cut] = useCut<HTMLSpanElement>()
   const own = facts.labels.filter(one => ids.includes(one.id))
   if (!own.length) return <Quiet>None</Quiet>
   return (
-    <Tooltip label={own.length > 1 ? own.map(one => one.name).join(', ') : ''}>
+    <Tooltip label={cut || own.length > 1 ? own.map(one => one.name).join(', ') : ''}>
       <span className="ot-labels">
         <span className="wo-dot" style={{ background: own[0]!.color }} />
-        <span className="ot-cut">{own[0]!.name}</span>
+        <span ref={name} className="ot-cut">{own[0]!.name}</span>
         {own.length > 1 && <span className="ot-more"><span aria-hidden="true">+{own.length - 1}</span><span className="sr-only">, {own.slice(1).map(one => one.name).join(', ')}</span></span>}
       </span>
     </Tooltip>
