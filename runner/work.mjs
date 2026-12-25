@@ -708,8 +708,10 @@ async function checked({ job: _job, text, said, costUsd, tokens, restarts = 0, .
   return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
 }
 
+const OWN_ENTRY = /^(?:run_[0-9A-HJKMNP-TV-Z]{26}(?:-before)?(?:-\d{1,2})?|(?:order|kept)-[0-9a-f]{20}|tried-[0-9a-f]{32}\.json)$/
+
 export async function forgetOld(root, active, { olderThanMs, now = Date.now(), log }) {
-  const names = existsSync(root) ? readdirSync(root) : []
+  const names = existsSync(root) ? readdirSync(root).filter(name => OWN_ENTRY.test(name)) : []
   for (const name of names) {
     const dir = join(root, name)
     if (isHeld(dir) || active.some(id => name === id || name.startsWith(`${id}-`)) || now - statSync(dir).mtimeMs < olderThanMs) continue

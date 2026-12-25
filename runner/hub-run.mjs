@@ -10,11 +10,12 @@ import { plain } from './proxy-wire.mjs'
 import { openSource, settingsOfPerson } from './source.mjs'
 
 const GRACE_MS = 3000
+const OWN_SESSION = /^\d+-[0-9a-f]{16}$/
 
 export function claimSessions(home) {
   home.ensure()
   mkdirSync(home.sessions, { recursive: true, mode: 0o700 })
-  for (const name of readdirSync(home.sessions)) if (!sameStart(name)) rmSync(join(home.sessions, name), { recursive: true, force: true })
+  for (const name of readdirSync(home.sessions)) if (OWN_SESSION.test(name) && !sameStart(name)) rmSync(join(home.sessions, name), { recursive: true, force: true })
   const own = join(home.sessions, startMark(process.pid))
   mkdirSync(own, { recursive: true, mode: 0o700 })
   return own
