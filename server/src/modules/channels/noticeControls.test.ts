@@ -647,15 +647,20 @@ test('an issue that is private when its work ends gives no title and no id: a ru
   for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
 })
 
-for (const [what, about] of Object.entries({ 'on a document of a private issue': { documentId: 'doc-pay' }, 'with a document of a private issue as its source': { sources: ['doc-pay'] } })) test(`work a person asks for ${what} is told in fixed words only: no title, question, result or file`, async t => {
+for (const [what, about, gone] of [
+  ['on a document of a private issue', { documentId: 'doc-pay' }, false],
+  ['on a document of a private issue that was deleted', { documentId: 'doc-pay' }, true],
+  ['with a document of a private issue as its source', { sources: ['doc-pay'] }, false],
+] as const) test(`work a person asks for ${what} is told in fixed words only: no title, question, result or file`, async t => {
   const work = await atWork(t, { thread: 'on' })
   const { s, accountId, at, claimed, computer, drain, patch, write } = work
   await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true })
   const [applied] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-pay', op: 'put', data: { title: 'Salary memo', issue: 'SEC-1', body: [] } as never }])
   assert.equal(applied?.status, 'applied')
+  if (gone) await s.records.mutate(accountId, 'browser', [{ mutationId: 'gone', collection: 'issues', id: 'SEC-1', op: 'delete' }])
   const works = async (sessionId: string, how: 'ask' | 'finish') => {
     s.platform.clock.advance(1000)
-    await s.runs.start(accountId, { sessionId, ...about, agent: 'claude', title: 'Salary memo', message: 'Check the Salary memo' })
+    await s.runs.start(accountId, { sessionId, ...('sources' in about ? { sources: [...about.sources] } : about), agent: 'claude', title: 'Salary memo', message: 'Check the Salary memo' })
     const spec = await claimed()
     if (how === 'ask') await computer.ask(spec, 'Which HR salary?')
     else await computer.finish(spec, 'Salary checked.', [{ path: 'Salary.txt', content: 'Salary' }])

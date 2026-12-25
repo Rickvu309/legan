@@ -116,7 +116,7 @@ export async function readLastData(q: Queryable, accountId: AccountId, collectio
   return new Map(rows.map(({ id, data }) => [id, data]))
 }
 
-export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: readonly string[], { onlyKnown = false }: { onlyKnown?: boolean } = {}): Promise<ReadonlySet<string>> {
+export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: readonly string[], { onlyKnown = false, onlyGone = false }: { onlyKnown?: boolean; onlyGone?: boolean } = {}): Promise<ReadonlySet<string>> {
   const asked = [...new Set(ids)]
   if (!asked.length) return new Set()
   const { rows } = await q.query<{ id: string; deleted: boolean; importedPrivate: unknown; project: unknown }>(
@@ -132,7 +132,7 @@ export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: 
     const data = row && !row.deleted ? row : last.get(id)
     return data ? !leganMayRead(data) : !!row || !onlyKnown
   }
-  return new Set(asked.filter(isClosed))
+  return new Set((onlyGone ? gone : asked).filter(isClosed))
 }
 
 async function readGivenAgain(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]> {

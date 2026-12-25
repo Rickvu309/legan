@@ -866,7 +866,8 @@ for (const [how, importedPrivate] of [['private', true], ['shared', false]] as c
     assert.equal((await s.doc(browser.accountId, `doc-${run.id}`)).data['issue'], importedPrivate ? 'SHUT-1' : null)
     const next = (await s.ask(browser, `doc-${run.id}`, { message: 'Make slides of it' })).run
     await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
-    assert.equal((await s.doc(browser.accountId, `deck-${next.id}`)).data['issue'], importedPrivate ? 'SHUT-1' : null, 'and so do slides made from it')
+    const { issue, copiedFor } = (await s.doc(browser.accountId, `deck-${next.id}`)).data
+    assert.deepEqual([issue, copiedFor], [null, importedPrivate ? ['SHUT-1'] : undefined], 'slides made from it follow the same rule')
   })
 }
 
@@ -1424,6 +1425,41 @@ test('a new document keeps the private issues of what came with any message of i
 
   await s.platform.db.query("insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, created_at) values ($1, 'run_before', 'ses-deck', 'doc-shut', 'deck', 1, '', now())", [browser.accountId])
   assert.deepEqual(await marksOf((await start('ses-deck', 'Write a memo of the slides')).id), ['SHUT-1'], 'slides that were handed over earlier')
+})
+
+test('a document made for a private issue is not among the other documents, also after that issue is deleted', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const issue = (id: string, op: 'put' | 'delete') => s.sync(browser, [{ mutationId: `${op}-${id}`, collection: 'issues', id, op, ...(op === 'put' && { data: { title: 'Lương', importedPrivate: true, project: null } }) }])
+  await issue('SHUT-1', 'put')
+  await issue('GONE-1', 'put')
+  await s.newDocument(browser, 'doc-main', { title: 'Báo cáo chính', body: BODY })
+  await s.newDocument(browser, 'doc-open', { title: 'Thư', body: BODY })
+  await s.newDocument(browser, 'doc-shut', { title: 'Lương 1', body: BODY, issue: 'SHUT-1' })
+  await s.newDocument(browser, 'doc-gone', { title: 'Lương 2', body: BODY, issue: 'GONE-1' })
+  await issue('GONE-1', 'delete')
+  await s.sync(browser, [{ mutationId: 'ses-ref', collection: 'agentSessions', id: 'ses-ref', op: 'put', data: { title: 'Tham khảo', document: 'doc-open' } }])
+  for (const id of ['doc-open', 'doc-shut', 'doc-gone']) await s.runs.linkDocument(browser.accountId, 'ses-ref', id)
+  await startWork(s, browser, { sessionId: 'ses-ref', documentId: 'doc-main', message: 'Tóm tắt' })
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs.map(i => i.path), ['report.md', 'reference/Thư.md'])
+  assert.doesNotMatch(spec.prompt, /Lương/)
+})
+
+test('slides that are asked for beside slides of a private issue are made as new ones', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 'put-SHUT-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Lương', importedPrivate: true, project: null } }])
+  await s.newDocument(browser, 'doc-main', { title: 'Báo cáo chính', body: BODY })
+  await s.newDocument(browser, 'deck-shut', { kind: 'deck', title: 'Lương 1', body: [], slides: SLIDES, issue: 'SHUT-1' })
+  await s.sync(browser, [{ mutationId: 'ses-ref', collection: 'agentSessions', id: 'ses-ref', op: 'put', data: { title: 'Tham khảo', document: 'deck-shut' } }])
+  const run = await startWork(s, browser, { sessionId: 'ses-ref', documentId: 'doc-main', message: 'Làm slide' })
+  const spec = await runner.claim()
+  assert.doesNotMatch(spec.prompt, /Lương/)
+  await runner.finish(spec, { 'deck.json': DECK_JSON })
+  assert.equal((await s.doc(browser.accountId, `deck-${run.id}`)).data['kind'], 'deck')
 })
 
 test('other documents of the work item go to reference/ under safe distinct names, most recent first and at most five, and the rules say when some were left out', async () => {
