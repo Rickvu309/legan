@@ -419,14 +419,14 @@ export function Projects({ team }: ProjectsProps) {
     summary: null,
     health: { key: 'health', label: 'Health', width: compact ? 56 : 136, render: p => <HealthBadge health={healthId(p.health)} showLabel={!compact} interactive title={p.health ? `${p.health}. Write an update.` : 'No updates. Write an update.'} onClick={e => { e.stopPropagation(); navigate('/project/' + p.id + '?tab=activity&compose=1') }} /> },
     priority: { key: 'priority', label: 'Priority', width: 68, render: p => <span className="ws-lpri" role="img" aria-label={PRIORITY_LABEL[p.priority] || 'No priority'} title={PRIORITY_LABEL[p.priority] || 'No priority'}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span> },
-    teams: { key: 'teams', label: 'Teams', width: 120, render: p => { const t = teams.find(x => x.id === p.team); return t ? <span className="ws-lmeta"><Icon name={teamIcon(t) || 'teamClient'} />{t.name}</span> : null } },
-    initiatives: { key: 'initiatives', label: 'Initiatives', width: 132, render: p => { const i = initiatives.find(x => x.id === p.initiative); return i ? <span className="ws-lmeta"><Icon name="initiative14" />{i.name}</span> : null } },
+    teams: { key: 'teams', label: 'Teams', width: 120, render: p => { const t = teams.find(x => x.id === p.team); return t ? <span className="ws-lmeta"><Icon name={teamIcon(t) || 'teamClient'} /><span className="ws-pill-text">{t.name}</span></span> : null } },
+    initiatives: { key: 'initiatives', label: 'Initiatives', width: 132, render: p => { const i = initiatives.find(x => x.id === p.initiative); return i ? <span className="ws-lmeta"><Icon name="initiative14" /><span className="ws-pill-text">{i.name}</span></span> : null } },
     lead: { key: 'lead', label: 'Lead', width: 60, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
     members: { key: 'members', label: 'Members', width: 88, render: p => (p.members?.length ? <AvatarStack ids={p.members.slice(0, 3)} size={18} /> : null) },
     start: { key: 'start', label: 'Start date', width: 93, render: p => <span className="ws-ldate">{p.start || ''}</span> },
     target: { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
     issues: { key: 'issues', label: 'Issues', width: 63, render: p => <span className="ws-lcount">{p.issues ?? 0}</span> },
-    labels: { key: 'labels', label: 'Labels', width: 140, render: p => <span className="ws-llabels">{(p.labels || []).map(id => labels.find(l => l.id === id)).filter(l => !!l).slice(0, 2).map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>)}</span> },
+    labels: { key: 'labels', label: 'Labels', width: 140, render: p => <span className="ws-llabels">{(p.labels || []).map(id => labels.find(l => l.id === id)).filter(l => !!l).slice(0, 2).map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} /><span className="ws-pill-text">{l.name}</span></span>)}</span> },
     status: { key: 'status', label: 'Status', width: compact ? 56 : 133, render: p => <StatusCell p={p} compact={compact} changes={history.of(p)} /> },
   }
   const columns: Column[] = [
