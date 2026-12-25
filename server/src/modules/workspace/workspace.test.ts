@@ -801,6 +801,26 @@ test('what was made under a used number belongs to the issue that had the number
   assert.deepEqual((await ws.closedRefs(a, ['SHUT-1', 'GONE-1', 'NONE-1', 'old', 'new'].map(id => ({ id, at: now() })))).map(({ id, gone, again }) => [id, gone, again]), [['SHUT-1', false, false], ['GONE-1', true, false], ['old', false, false]])
 })
 
+test('a document follows the documents it was made from, and an issue that holds it when it names no place itself', async () => {
+  const [a, other] = [account(), account()]
+  await ws.mutate(other, 'browser', [put('issues', 'HOLDS-9', { title: 'Theirs', importedPrivate: true, document: 'held' })])
+  await ws.mutate(a, 'browser', [
+    put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true }), put('issues', 'OPEN-1', { title: 'Tea' }),
+    put('documents', 'first', { title: 'Memo', issue: 'SHUT-1' }), put('documents', 'second', { title: 'Deck', copiedFor: ['first', 'third'] }), put('documents', 'third', { title: 'Note', copiedFor: ['second'] }),
+    put('documents', 'loop', { title: 'Loop', copiedFor: ['loop-2'] }), put('documents', 'loop-2', { title: 'Loop', copiedFor: ['loop', 'OPEN-1'] }),
+    put('documents', 'held', { title: 'Held' }), put('documents', 'placed', { title: 'Placed', issue: 'OPEN-1' }),
+  ])
+  const all = ['first', 'second', 'third', 'loop', 'loop-2', 'held', 'placed']
+  const closed = async () => [...(await ws.closedDocuments(a, all)).keys()]
+  assert.deepEqual(await closed(), ['first', 'second', 'third'])
+  await ws.mutate(a, 'browser', [put('issues', 'HOLDS-1', { title: 'Pay', importedPrivate: true, document: 'held' }), put('issues', 'HOLDS-2', { title: 'Pay', importedPrivate: true, document: 'placed' })])
+  assert.deepEqual(await closed(), ['first', 'second', 'third', 'held'])
+  await ws.mutate(a, 'browser', [del('issues', 'HOLDS-1'), del('documents', 'first')])
+  assert.deepEqual(await closed(), ['first', 'second', 'third', 'held'])
+  await ws.mutate(a, 'browser', [patch('issues', 'SHUT-1', { importedPrivate: false })])
+  assert.deepEqual(await closed(), ['held'])
+})
+
 test('an issue shared at the moment it is deleted is judged by the share', async () => {
   const a = account()
   await ws.mutate(a, 'browser', [put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true })])

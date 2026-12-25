@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
+import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
 import { computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
@@ -332,13 +333,14 @@ async function forget(home) {
     return 1
   }
   const config = home.readConfig()
-  if (!config?.token) return 0
-  try {
+  if (config?.token) try {
     await createApi(config).forget()
     print('Legan no longer lists this computer.')
   } catch (error) {
     if (!(error instanceof Revoked)) print(`Couldn't tell Legan to forget this computer (${error.message}). Remove it in Legan (Router).`)
   }
+  const keys = existsSync(home.home) ? readdirSync(home.home).filter(name => name !== OWN_KEY && holdsAccountKey(name)) : []
+  for (const name of keys) try { rmSync(join(home.home, name)) } catch (error) { print(`Couldn't remove ${name} (${error.code}). Delete it yourself: ${join(home.home, name)}`) }
   return 0
 }
 
