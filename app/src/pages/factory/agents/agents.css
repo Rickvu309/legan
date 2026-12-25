@@ -41,7 +41,7 @@
   .fac-panes:not([data-workspace]) > .fac-work, .fac-panes[data-workspace] > .fac-pane { display: none; }
 }
 @container fac-studio (max-width: 480px) {
-  .fac-agents > .panel-head .fac-studio-act { width: var(--control-md); padding: 0; }
+  .fac-agents > .panel-head .fac-studio-act { flex: none; width: var(--control-md); padding: 0; }
   .fac-studio-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .fac-chats { margin-top: var(--space-2); }
