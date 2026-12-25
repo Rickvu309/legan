@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import PostalMime, { addressParser } from 'postal-mime'
 import { whole } from '../../../platform/index.ts'
 import { cut } from '../text.ts'
+import { base32Token } from '../crypto.ts'
 import { longHtmlToText } from './html.ts'
 
 export const MAX_EMAIL_BYTES: number = 20 * 1024 * 1024
@@ -122,6 +123,8 @@ export type Recipient = { kind: 'task' } | { kind: 'notice' } | { kind: 'reply';
 
 export const NOTICE_MAILBOX = 'task+n'
 
+const QUESTION_BYTES = 20
+
 export const TOKEN_PATTERN: RegExp = /^[a-z2-7]{16}$/
 
 export function recipient(address: string, domain: string): Recipient {
@@ -153,6 +156,11 @@ export type ParsedEmail = {
   attachmentCount: number
   automatic: string[]
 }
+
+export const questionAddress = (address: string): string => address.replace(/^(task\+w-[a-z2-7]{16})@/, (_, work: string) => `${work}-${base32Token(QUESTION_BYTES)}@`)
+
+export const withoutQuestionPart = (text: string, domain: string): string =>
+  text.replace(/(task\+w-[a-z2-7]{16})-[a-z2-7]+@([a-z0-9.-]+)/gi, (found, address: string, at: string) => (at.toLowerCase().startsWith(domain) ? `${address}@${at}` : found))
 
 export function namesRecipient(fields: readonly HeaderField[], address: string): boolean {
   return fields
