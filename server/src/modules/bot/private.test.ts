@@ -105,7 +105,7 @@ test('what needs the person only counts what a private issue adds, and never say
   const c = await bench(t)
   await c.item('OPEN-1', 'Lease', { dueDate: '2026-12-15' })
   await c.item('SHUT-1', 'Salary review', { dueDate: '2026-12-15', importedPrivate: true })
-  const list = () => readNeeds({ zone: async () => null, list: async () => [row('OPEN-1'), row('SHUT-1'), row('SHUT-1', 'waiting'), row('SHUT-1', 'finished')] }, c.records).list(c.accountId)
+  const list = () => readNeeds({ zone: async () => null, list: async () => [row('OPEN-1'), row('SHUT-1'), row('SHUT-1', 'waiting'), row('SHUT-1', 'finished')] }, c.records, c.runs).list(c.accountId)
   assert.equal(nowText(await list()), 'Needs you\n• OPEN-1 Lease: Finish it\n\n3 more in Legan')
   await c.put('issues', 'OPEN-1', { importedPrivate: true }, 'patch')
   assert.equal(nowText(await list()), '4 more in Legan')
@@ -113,6 +113,24 @@ test('what needs the person only counts what a private issue adds, and never say
   assert.doesNotMatch(JSON.stringify(await list()), SECRET)
   await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
   assert.match(nowText(await list()), /SHUT-1 Salary review: Finish it\n• SHUT-1 Salary review: Answer Legan/)
+})
+
+test('a chat about an issue that is gone, or about a document of one that is not shared, is only counted', async t => {
+  const c = await bench(t)
+  await c.item('OPEN-1', 'Lease')
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true })
+  await c.put('documents', 'doc-open', { title: 'Lease memo', issue: 'OPEN-1', body: [] })
+  await c.put('documents', 'doc-shut', { title: 'Salary memo', issue: 'SHUT-1', body: [] })
+  const about: [string, Record<string, unknown>][] = [['ses-open', { document: 'doc-open', documents: ['doc-open'] }], ['ses-gone', { issue: 'GONE-1' }], ['ses-shut', { document: 'doc-shut' }], ['ses-more', { documents: ['doc-open', 'doc-shut'] }], ['ses-plain', {}]]
+  const session = { issue: null, document: null, project: null, agent: 'claude' as const, createdAt: AT.toISOString(), activities: [], runs: [], plan: null, sessionId: null }
+  for (const [id, data] of about) await c.records.mutate(c.accountId, 'server:runs', [{ mutationId: `runs:${id}`, op: 'put', collection: 'agentSessions', id, data: { ...session, title: id, ...data } }])
+  const rows = about.map(([id]) => ({ ...row(id, 'waiting'), title: id, key: null, issue: null, session: id }))
+  const list = async () => nowText(await readNeeds({ zone: async () => null, list: async () => rows }, c.records, c.runs).list(c.accountId))
+  assert.equal(await list(), 'Needs you\n• ses-open: Answer Legan\n• ses-plain: Answer Legan\n\n3 more in Legan')
+  await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
+  assert.match(await list(), /ses-shut: Answer Legan\n• ses-more: Answer Legan[\s\S]*1 more in Legan/)
+  await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'gone', op: 'delete', collection: 'issues', id: 'OPEN-1' }])
+  assert.match(await list(), /ses-open: Answer Legan/, 'an open issue that was deleted stays as it was')
 })
 
 test('a list of what needs the person that was read before an issue became private only counts it', async t => {

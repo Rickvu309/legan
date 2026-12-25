@@ -30,7 +30,7 @@ export type StreamSource = {
 
 export type StreamSourceClass = new (url: string, init: { withCredentials: boolean }) => StreamSource
 
-export type Snapshot = { seq: number; records: ServerRecord[] }
+export type Snapshot = { seq: number; records: ServerRecord[]; numbers?: Record<string, number> }
 
 export type SnapshotStore = {
   read(): Promise<unknown>
@@ -182,6 +182,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let rebuildQueued = false
   let prefetched = snapshot
   let complete = false
+  let numbers: Record<string, number> = {}
+  let counted = false
   let cacheTimer: ReturnType<typeof setTimeout> | null = null
   let derivedTimer: ReturnType<typeof setTimeout> | undefined
   let derivedAt: number | null = null
@@ -250,11 +252,20 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     set.add(k)
   }
 
+  function raiseNumbers(more: Record<string, number> = {}) {
+    const higher = Object.entries(more).filter(([key, last]) => last > (numbers[key] ?? 0))
+    if (!higher.length) return
+    numbers = { ...numbers, ...Object.fromEntries(higher) }
+    store.update({ issueNumbers: numbers })
+  }
+
   function setServer(record: ServerRecord) {
     const k = rk(record.collection, record.id)
     const current = server.get(k)
     if (current && current.rev > record.rev) return false
     server.set(k, record)
+    const numbered = record.deleted && record.collection === 'issues' && /^(.+)-(\d+)$/.exec(record.id)
+    if (numbered) raiseNumbers({ [numbered[1]!]: Number(numbered[2]) })
     const key = keyOf(record.collection, record.id)
     if (key) index(key, k)
     learn(k, record)
@@ -311,7 +322,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cacheTimer = setTimeout(() => {
       cacheTimer = null
       if (stopped || echoed.size) return
-      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()] })).catch(() => {})
+      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
     }, CACHE_DELAY)
   }
 
@@ -1072,6 +1083,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = (await res.json()) as Snapshot
     fill(snap.records, snap.seq, true)
+    counted = !!snap.numbers
+    raiseNumbers(snap.numbers)
     copyChecked()
     saveCache()
     return true
@@ -1212,8 +1225,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const cached = await readCache()
     if (cached) {
       fill(cached.records, cached.seq)
+      counted = !!cached.numbers
+      raiseNumbers(cached.numbers)
       begin()
-      void revalidate(cached.seq)
+      void revalidate(cached.numbers ? cached.seq : 0)
       return true
     }
     if (!(await loadSnapshot())) {
