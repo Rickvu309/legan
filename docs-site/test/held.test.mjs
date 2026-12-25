@@ -82,7 +82,14 @@ test('the Telegram page names notices and /pause only once notices are on', () =
 test('the Email page names notices by email only once they are on', () => {
   const page = readFileSync(join(import.meta.dirname, '../content/docs/channels/email.mdx'), 'utf8')
   assert.doesNotMatch(mdxToMarkdown(page, { open: { mailNotices: false } }), /notice|unsubscribe/i)
-  assert.match(mdxToMarkdown(page, { open: { mailNotices: true } }), /## Get notices by email[\s\S]*unsubscribe/)
+  assert.match(mdxToMarkdown(page, { open: { mailNotices: true, mailTryAgain: false } }), /## Get notices by email[\s\S]*unsubscribe/)
+})
+
+test('the Email page names the link that tries failed work again only once it is open', () => {
+  const page = readFileSync(join(import.meta.dirname, '../content/docs/channels/email.mdx'), 'utf8')
+  const shown = mailTryAgain => mdxToMarkdown(page, { open: { mailNotices: true, mailTryAgain } })
+  assert.doesNotMatch(shown(false), /Try (it )?again\*\*|7 days\. After/)
+  assert.match(shown(true), /\*\*Try it again\*\*[\s\S]*The link works for 7 days\./)
 })
 
 test('the docs do not name the conversation in the product list while its page still waits', () => {
