@@ -167,6 +167,7 @@ const PATHS: Readonly<Record<string, (text: string) => Promise<Sent>>> = {
   })),
   'a Word file sent out': async text => ({ answers: [await get(`/api/documents/${await made({ title: text, body: [paragraph(text), { type: 'table', id: 'b2', rows: [['Item'], [text]] }] })}/export`)] }),
   'a PowerPoint file sent out': async text => ({ answers: [await get(`/api/documents/${await made({ kind: 'deck', title: text, slides: [slide(text)] })}/export`)] }),
+  'a question about a document': async text => ({ answers: [await post(`/api/documents/${await made({ title: 'Costs', body: [paragraph('Before')] })}/ask`, { requestId: next('ask'), sessionId: next('ses'), message: text })] }),
 }
 
 const broken = (value: unknown): string[] => {
