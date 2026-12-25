@@ -129,6 +129,22 @@ export async function readClosedIssues(q: Queryable, accountId: AccountId, ids: 
   return new Set(asked.filter(isClosed))
 }
 
+async function readGivenAgain(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
+  const { rows } = await q.query<{ id: string; last: Record<string, unknown> | null }>(
+    `select gone.id, before.data as last from workspace_changes as gone
+     left join lateral (
+       select data from workspace_changes where account_id = $1 and collection = $2 and id = gone.id and seq < gone.seq and data is not null order by seq desc limit 1
+     ) as before on true
+     join lateral (
+       select data from workspace_changes where account_id = $1 and collection = $2 and id = gone.id and seq > gone.seq and data is not null order by seq limit 1
+     ) as next on true
+     where gone.account_id = $1 and gone.collection = $2 and gone.id = any($3::text[]) and gone.data is null
+       and before.data - 'outside' is distinct from next.data - 'outside'`,
+    [accountId, ISSUES_COLLECTION, ids],
+  )
+  return rows.filter(({ last }) => !last || !leganMayRead(last)).map(({ id }) => id)
+}
+
 export async function readClosedDocuments(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<ReadonlyMap<string, string[]>> {
   if (!ids.length) return new Map()
   const { rows } = await q.query<{ id: string; deleted: boolean; issue: unknown; copiedFor: unknown }>(
@@ -141,7 +157,8 @@ export async function readClosedDocuments(q: Queryable, accountId: AccountId, id
     const { issue, copiedFor } = last.get(row.id) ?? row
     return [row.id, [issue, ...(Array.isArray(copiedFor) ? copiedFor : [])].filter(one => typeof one === 'string' && one !== '')]
   })
-  const closed = await readClosedIssues(q, accountId, behind.flatMap(([, issues]) => issues))
+  const about = behind.flatMap(([, issues]) => issues)
+  const closed = new Set([...(await readClosedIssues(q, accountId, about)), ...(await readGivenAgain(q, accountId, about))])
   return new Map(behind.map(([id, issues]): [string, string[]] => [id, issues.filter(issue => closed.has(issue))]).filter(([, issues]) => issues.length))
 }
 

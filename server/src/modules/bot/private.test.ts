@@ -320,6 +320,7 @@ test('a copy of a document is read by the same rule as the document it came from
   })
   await c.remove('issues', 'SHUT-1')
   await closed('deleted')
-  await c.item('SHUT-1', 'Salary review', { importedPrivate: false })
+  await c.item('SHUT-1', 'Salary review', { importedPrivate: true })
+  await c.put('issues', 'SHUT-1', { importedPrivate: false }, 'patch')
   for (const id of ['copy-1', 'copy-2', 'copy-3']) assert.match(await turn.use('read_work', { id }), /Salary/, id)
 })
