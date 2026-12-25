@@ -6,6 +6,7 @@ import type { FilesHandle } from '../files/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { hiddenAmong } from './hidden.ts'
+import { documentsOf, issueOf, LINK_FIELDS, madeAt, readableDocuments, workLine, type Links } from './links.ts'
 import { mark } from './marks.ts'
 import { folded, idsIn, safeTitle, whole } from './words.ts'
 
@@ -14,6 +15,7 @@ const COMMENTS = 30
 const PART_CHARS = 12_000
 const SAMPLES = 'A sample is an example that came with Legan and stands last. It is not the person’s work: mean it only when the person asks for it.'
 const LEGAN = 'legan'
+const MAY_BE = 'The work that a reply points at may still be what the person means.'
 
 export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?: string[] }
 
@@ -26,7 +28,7 @@ export type Reader = {
 
 export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'oldLinks'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns'> }
 
-type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean }
+type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
 type Opened = { text: string; outside: boolean; files: Named[] }
 
@@ -57,14 +59,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
   const issuesOf = async (accountId: AccountId, options: { ids?: string[]; fields?: string[]; tx?: Tx } = {}): Promise<(Issue & { id: string })[]> =>
     (await own<Issue>(accountId, 'issues', { ...options, ...(options.fields && { fields: [...options.fields, 'importedPrivate', 'project'] }) })).filter(issue => records.leganMayRead(issue as unknown as Record<string, unknown>))
 
-  async function ownDocuments(accountId: AccountId, ids: string[], fields?: string[]): Promise<{ doc: Doc & { id: string }; outside: boolean }[]> {
-    if (!ids.length) return []
-    const hidden = await hiddenAmong(records, accountId, ids)
-    const readable = ids.filter(id => !hidden.has(id))
-    if (!readable.length) return []
-    const unjudged = new Set(await documents.unjudged(db, accountId, readable))
-    return (await own<Doc>(accountId, 'documents', { ids: readable, ...(fields && { fields }) })).map(doc => ({ doc, outside: isOutside(doc) || unjudged.has(doc.id) }))
-  }
+  const ownDocuments = (accountId: AccountId, ids: string[], fields?: string[]) => readableDocuments({ records, documents }, db, accountId, ids, { fields })
 
   async function wordsOfDocument(doc: Doc): Promise<string> {
     if (doc.design) return (await decks.outline(doc.design as Parameters<DecksHandle['outline']>[0])).map(({ title, texts, notes }, i) => text([`Slide ${i + 1}: ${title}`, ...texts, notes && `Notes: ${notes}`])).join('\n\n')
@@ -115,20 +110,21 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     async find(accountId, words) {
       const wanted = folded(words).split(/\s+/).filter(Boolean)
       const [issues, docs, projects] = await Promise.all([
-        issuesOf(accountId, { fields: ['title', 'status', 'dueDate', 'createdAt', 'source', 'outside'] }),
-        records.list(accountId, 'documents', { fields: [] }).then(all => ownDocuments(accountId, all.map(({ id }) => id), ['title', 'kind', 'createdAt', 'updatedAt', 'source', 'outside', 'sample'])),
+        issuesOf(accountId, { fields: ['title', 'status', 'dueDate', 'createdAt', 'source', 'outside', 'document'] }),
+        records.list(accountId, 'documents', { fields: [] }).then(all => ownDocuments(accountId, all.map(({ id }) => id), LINK_FIELDS)),
         own<Project>(accountId, 'projects', { fields: ['name', 'status', 'start'] }),
       ])
       const rows: Row[] = [
-        ...issues.map(issue => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: isOutside(issue), sample: false })),
-        ...docs.map(({ doc, outside }) => ({ id: doc.id, what: kindOf(doc), state: '', title: doc.title, at: doc.createdAt ?? doc.updatedAt ?? '', outside, sample: doc.sample === true })),
+        ...issues.map(issue => ({ issue, has: documentsOf(docs, issue) })).map(({ issue, has }) => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: isOutside(issue) || has.outside, sample: false, links: { documents: has.documents }, given: has.given })),
+        ...docs.map(({ doc, outside }) => ({ doc, outside, issue: issueOf(doc, issues) })).map(({ doc, outside, issue }) => ({ id: doc.id, what: kindOf(doc), state: '', title: doc.title, at: madeAt(doc), outside, sample: doc.sample === true, ...(issue && { links: { issue }, given: [issue] }) })),
         ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: false, sample: false })),
       ]
       const found = rows.filter(row => wanted.every(word => folded(`${row.id} ${row.title}`).includes(word))).toSorted((a, b) => Number(a.sample) - Number(b.sample) || b.at.localeCompare(a.at))
-      if (!found.length) return { text: 'Nothing has all these words in its title or id. Try fewer or other words.', outside: false }
+      if (!found.length) return { text: `Nothing has all these words in its title or id. ${MAY_BE} Or try fewer or other words.`, outside: false }
       const shown = found.slice(0, ROWS)
-      const lines = shown.map(row => [row.id, row.what, row.state, safeTitle(row.title ?? '')].filter(Boolean).join(' | '))
-      return { text: `${found.length > ROWS ? `${found.length} found. These are the first ${ROWS}, newest first.` : `${found.length} found, newest first.`}${shown.some(row => row.sample) ? ` ${SAMPLES}` : ''}\n${mark('the person’s work', lines.join('\n'))}`, outside: shown.some(row => row.outside), given: shown.map(row => row.id) }
+      const lines = shown.map(row => workLine([row.id, row.what, row.state, safeTitle(row.title ?? '')], row.links))
+      const onlySamples = wanted.length > 0 && found.every(row => row.sample)
+      return { text: `${onlySamples ? `Nothing of the person’s own has all these words in its title or id. ${MAY_BE} Only samples have them. ` : ''}${found.length > ROWS ? `${found.length} found. These are the first ${ROWS}, newest first.` : `${found.length} found, newest first.`}${shown.some(row => row.sample) ? ` ${SAMPLES}` : ''}\n${mark('the person’s work', lines.join('\n'))}`, outside: shown.some(row => row.outside), given: [...new Set(shown.flatMap(row => [row.id, ...(row.given ?? [])]))] }
     },
 
     async read(accountId, id, { file, from }) {

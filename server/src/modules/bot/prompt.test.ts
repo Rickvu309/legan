@@ -90,3 +90,13 @@ test('what a reply answers never takes room from the person’s own words, and f
     assert.ok(tokens(linked) <= TOTAL, String(tokens(linked)))
   }
 })
+
+test('many documents never push a line of work out of an answer that is replied to', () => {
+  const documents = Array.from({ length: 5 }, (_, n) => ({ id: `doc-${n}`, kind: 'document', title: 'Đơn hàng mùa xuân '.repeat(20) }))
+  const work = Array.from({ length: 20 }, (_, n) => ({ item: `ABC-${n}`, state: 'done', title: 'Order', documents }))
+  for (const past of [{ is: 'named' as const, at, work }, { is: 'legan' as const, at, text: 'They are finished.', work }]) {
+    const prompt = buildTurnPrompt(context({ replies: new Map([['ent_1', past]]) }), mark)
+    assert.match(prompt, /ABC-19 \| done \| Order\n<<<END/)
+    assert.ok(tokens(prompt) <= TOTAL)
+  }
+})
