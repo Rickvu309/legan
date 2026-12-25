@@ -118,6 +118,15 @@ export const DraftsInTheOtherApp: Story = {
   },
 }
 
+export const AnIssueAndCommentsMadeOffline: Story = {
+  render: () => <Page state="asking" reachable={false} unsaved={[{ collection: 'issues', id: 'ADV-11', stuck: false }, { collection: 'storeOrder', id: 'issues', stuck: false }, { collection: 'activity', id: 'ADV-11', stuck: false }, { collection: 'comments', id: 'ADV-11', stuck: false }, { collection: 'unsent', id: 'comment:ADV-12', stuck: true }]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '3 changes aren’t saved yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['ADV-11 Draft the pricing copy for April', 'A comment on ADV-11', 'A comment on ADV-12'])
+  },
+}
+
 export const AnOwedStopAndAStartedIssue: Story = {
   render: () => <Page state="asking" unsaved={[{ collection: 'stops', id: 'ses-1', stuck: false }]} started />,
   play: async ({ canvasElement }) => {

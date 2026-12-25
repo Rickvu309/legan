@@ -103,3 +103,11 @@ export type KeptChange = { id: string; turn: number; at: number; op: 'put' | 'pa
 export function isKept(value: unknown): value is KeptChange {
   return isData(value) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && (value['op'] === 'put' || value['op'] === 'patch') && isData(value['data']) && isData(value['from'])
 }
+
+const linesOf = (data: unknown): Data[] => (isData(data) && Array.isArray(data['value']) ? data['value'].filter(isData) : [])
+
+export function waitingAs(collection: string, id: string, data: unknown, before: unknown = null): { collection: string; id: string } {
+  const known = new Set(linesOf(before).map(line => line['id']))
+  const says = collection === 'activity' && linesOf(data).some(line => line['kind'] === 'comment' && !known.has(line['id']))
+  return { collection: says ? 'comments' : collection, id }
+}

@@ -751,6 +751,24 @@ test('server activity records fold onto their work item by time, and loading the
   client.stop()
 })
 
+test('what waits says a comment only when a new one was posted, not when a saved one is on the same item', async () => {
+  const server = fakeServer()
+  seedRecords(server, channelRecords())
+  const { client, store } = open(server, fakeStore(base()), { defaults: () => ({}) })
+  await client.start()
+  await settled(client)
+  const add = (line: Row) => store.update(s => ({ activity: { ...s.activity, 'ADV-7': [...s.activity['ADV-7']!, line] } }))
+  const waits = () => client.waiting().filter(item => item.id === 'ADV-7').map(item => item.collection)
+
+  add({ id: 'act-me2', kind: 'event', text: 'changed the priority' })
+  assert.deepEqual(waits(), ['activity'])
+  add({ id: 'act-me3', kind: 'comment', text: 'Two more cups' })
+  assert.equal(waits().at(-1), 'comments')
+  await settled(client)
+  assert.deepEqual(waits(), [])
+  client.stop()
+})
+
 test('an edit to a server comment patches only that record, and an own comment writes only the work item record', async () => {
   const server = fakeServer()
   seedRecords(server, channelRecords())

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppState } from '../lib/store.ts'
-import { unsentName } from './unsentNames.ts'
+import { toTell, unsentName } from './unsentNames.ts'
 
 const state = {
   documents: [{ id: 'd', title: 'Lease' }], issues: [{ id: 'ENG-1', title: 'Order cups' }], projects: [{ id: 'p', name: '' }],
@@ -49,4 +49,12 @@ test('where nothing is known about the workspace, a document and a project still
   const nothing = { documents: [], issues: [], projects: [] }
   const there = (id: string, collection: string) => unsentName({ collection, id, stuck: true, app: 'task', where: 'Task' }, nothing)
   assert.deepEqual([there('d', 'documents'), there('p', 'projects'), there('ENG-1', 'issues')], ['A document in Task', 'A project in Task', 'ENG-1 in Task'])
+})
+
+test('a posted comment is named, and what only goes along with a listed issue is not counted', () => {
+  const item = (of: string) => ({ collection: of.split(' ')[0]!, id: of.split(' ')[1]!, stuck: false })
+  const told = (...left: string[]) => toTell(left.map(item)).map(({ collection, id }) => `${collection} ${id}`)
+  assert.equal(named('ENG-1', 'comments'), 'A comment on ENG-1')
+  assert.deepEqual(told('issues ENG-1', 'storeOrder issues', 'activity ENG-1', 'comments ENG-1', 'unsent comment:ENG-1'), ['issues ENG-1', 'comments ENG-1', 'unsent comment:ENG-1'])
+  assert.deepEqual([told('activity ENG-2', 'issues ENG-1'), told('activity ENG-1'), told('storeOrder issues')], [['activity ENG-2', 'issues ENG-1'], ['activity ENG-1'], ['storeOrder issues']])
 })
