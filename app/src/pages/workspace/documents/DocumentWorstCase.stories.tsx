@@ -18,6 +18,7 @@ type Story = StoryObj<typeof meta>
 
 const ID = 'worst-case'
 const TITLE = 'Biên bản nghiệm thu kho lạnh Bến Sông'
+const LONG_WORD = 'https://kho.example.com/bien-ban/' + 'nghiemthukholanh'.repeat(10)
 
 const para = (id: string, text: string): Block => ({ id, type: 'p', text })
 const heading = (id: string, text: string): HeadingBlock => ({ id, type: 'h', text })
@@ -106,6 +107,22 @@ export const HistoryHeadAt390: Story = {
     const said = [...doc.querySelector('.ws-vh-head')!.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
     await expect(said.textContent).toBe('History for ')
     await expect(linesIn(said), '“History for” is on one line beside a longer title').toBe(1)
+  },
+}
+
+const ADDRESS_TITLE = 'Biên bản ' + LONG_WORD
+
+export const HistoryLongWord: Story = {
+  ...onHistory(() => add({ title: ADDRESS_TITLE, body: [heading('h', 'Ảnh chụp ' + LONG_WORD), ...ORDINARY.slice(1)] })),
+  name: 'A long address in a title and a heading wraps in the version history',
+  play: async () => {
+    const d = await historyOf(ADDRESS_TITLE)
+    await waitFor(() => expect(d.getByRole('heading', { level: 2, name: /^Ảnh chụp/ })).toBeVisible())
+    await settled()
+    const pane = document.querySelector('.ws-vh-doc')!.getBoundingClientRect()
+    for (const el of document.querySelectorAll('.ws-vh-title, .ws-vh-b h2')) {
+      await expect(textBox(el).getBoundingClientRect().right, `the ${el.tagName} ends inside the pane`).toBeLessThanOrEqual(pane.right)
+    }
   },
 }
 

@@ -1,4 +1,3 @@
 .ws-vr .ws-vh-title.ws-vh-b { max-width: none; margin-top: 0; }
-.ws-vr :is(.ws-vh-title, .ws-vh-b h2) { overflow-wrap: anywhere; }
 .ws-vr .ws-vh-doc > .callout { margin-block: var(--space-2) var(--space-4); }
 .ws-vr .ws-vh-rev { gap: var(--space-1); }
