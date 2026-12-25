@@ -106,6 +106,43 @@ for (const here of Object.values(FOUR)) {
   })
 }
 
+const SLOW: Record<string, { after: Record<string, number>; gone: number; stays: string[] }> = {
+  'answers at once': { after: {}, gone: 500, stays: [] },
+  'needs 1.2 seconds to delete its copy': { after: { [FACTORY]: 1200 }, gone: 2000, stays: [] },
+  'never answers': { after: { [FACTORY]: Infinity }, gone: 5500, stays: [FACTORY] },
+  'is slow while another never answers': { after: { [FACTORY]: 1200, [ROUTER]: Infinity }, gone: 5500, stays: [ROUTER] },
+}
+for (const [name, { after, gone, stays }] of Object.entries(SLOW)) for (const from of ['an app', 'the choose page']) {
+  test(`a logout from ${from} when another app ${name}: it waits for the copy, five seconds at most, and a second press does nothing`, async () => {
+    const browser = new Browser()
+    const hub = from === 'the choose page'
+    browser.tags = tagsAt(hub ? SITE : TASK, { apps: FOUR, old: [] })
+    const page = hub ? await browser.openHub(SITE) : await browser.open(TASK)
+    await browser.clock.run(4000)
+    put(browser, FACTORY, { work: 'Unsent' })
+    for (const origin of [FACTORY, ROUTER]) browser.at(origin).copies.set('acct_1', { seq: 1 })
+    void page.logOut()
+    await browser.clock.run(3000)
+    assert.equal(page.leaving?.state, 'asking')
+    browser.storesAfter = after
+    const pressed = browser.clock.now
+    page.lose()
+    while (!page.path && browser.clock.now < pressed + 9000) {
+      await browser.clock.run(50)
+      if (page.path || browser.clock.now < pressed + 400) continue
+      assert.deepEqual([page.leaving?.state, page.leaving?.left], ['saving', []], 'it shows that it is logging out')
+      void page.logOut()
+      page.lose()
+    }
+    const took = browser.clock.now - pressed
+    assert.ok(took <= gone, `it left after ${took} ms`)
+    assert.deepEqual([page.path, browser.sessionsEnded, hub ? page.behind : null], [hub ? '/login?here' : '/logout', 1, hub ? stays.length > 0 : null])
+    await browser.clock.run(3000)
+    assert.deepEqual([FACTORY, ROUTER, BOT].filter(origin => browser.at(origin).copies.has('acct_1')), stays)
+    assert.deepEqual(textsAt(browser, FACTORY) ?? {}, {})
+  })
+}
+
 test('all four apps that log out at the same moment end the session once and never wait for each other', async () => {
   for (const gap of [0, 1, 7, 30, 100, 300]) {
     const browser = new Browser()

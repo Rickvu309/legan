@@ -30,6 +30,7 @@ export type NextDoor = ReturnType<typeof nextDoor>
 type Stored = { place: string; tab: string | null; items: Unsaved[] }
 
 const ANSWERS_MS = 1000
+const FORGETS_MS = 5000
 
 export function labelled(item: Unsaved, app: string, here?: string): Unsaved {
   const byKey = item.collection === 'unsent' ? ownerOf(item.id) : REST
@@ -91,7 +92,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
   let unread = false
   let behind = false
   let stored: Stored[] = []
-  const inTime = <T>(answer: Promise<T>): Promise<T | null> => Promise.race([answer.catch(() => null), pause(ANSWERS_MS).then(() => null)])
+  const inTime = <T>(answer: Promise<T>, within = ANSWERS_MS): Promise<T | null> => Promise.race([answer.catch(() => null), pause(within).then(() => null)])
   const keyOf = ({ collection, id }: Unsaved) => `${collection}\n${id}`
 
   async function look(type: 'all' | 'list' = 'all'): Promise<void> {
@@ -169,7 +170,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       if (!there && !lies) return
       const { places } = split()
       if (there) tabs.over()
-      const said = await inTime(ask({ type: 'forget', places }).then(async gone => (there ? ask({ type: 'mark', on: null }) : gone)))
+      const said = await inTime(ask({ type: 'forget', places }).then(async gone => (there ? ask({ type: 'mark', on: null }) : gone)), FORGETS_MS)
       behind = !isData(said) || said['left'] !== false
     },
   }
