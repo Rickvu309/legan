@@ -1,4 +1,21 @@
 sign-in ann@verify-legan.test
+feature factory on
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Factory
+url /factory/
+drawn
+press c
+find dialog New requirement
+fill textbox Requirement title = Show what to reorder
+click button Create requirement
+find-no dialog New requirement
+server requirements has "key":"REQ-1"
 go /workbench
 drawn
 click button Add computer
@@ -92,20 +109,44 @@ url {office}{path}
 drawn
 value textbox Leave a comment… = Ask the roaster on Monday
 unsent task has no Ask the roaster on Monday
+note A comment is typed in the Factory too, and not sent
+address factory
+go /requirement/REQ-1
+url {factory}/
+url /requirement/REQ-1
+drawn
+click button Comments
+fill textbox Comment on the document = Ask the owner how many cups are enough
+unsent factory has Ask the owner how many cups are enough
+workspace-copy factory has Show what to reorder
+address office
+open {link}
+url {office}{path}
+drawn
 note Logging out at office. ends every sign-in and leaves nothing of this account at any address
 click button ~Workspace menu
 click menuitem ~Log out
-find alertdialog 1 draft isn’t sent yet
-click button Log out and lose it
+find alertdialog 2 drafts aren’t sent yet
+see A comment on REQ-1 in the Factory
+click button Log out and lose them
 url {site}/login
 signed-out office
 signed-out site
 unsent office has no Ask the roaster on Monday
 unsent task has no Ask the roaster on Monday
+unsent factory has no Ask the owner how many cups are enough
+workspace-copy factory has no Show what to reorder
 workspace-copy office has no Count the beans
 workspace-copy task has no Count the beans
 workspace-copy site has no Count the beans
+note After a logout every address asks for a sign-in
+asks-for-sign-in task
+asks-for-sign-in factory
 address task
 open /app/unsent
 url {task}/app/unsent
 find link Log in
+address factory
+go /requirement/REQ-1
+url {site}/login?app=factory
+find textbox Email address
