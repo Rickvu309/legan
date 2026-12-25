@@ -462,7 +462,7 @@ jobs:
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
 
   install:
-    name: install (${{ matrix.os }}${{ matrix.part && format(', {0}', matrix.part) }})
+    name: install (${{ matrix.os }}, ${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'install')
     runs-on: ${{ matrix.os }}
@@ -471,11 +471,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04]
+        part: [service, programs]
         include:
           - os: macos-latest
-            part: check
+            part: build
           - os: macos-latest
-            part: tests
+            part: rest
+          - os: macos-latest
+            part: tests-builds
+          - os: macos-latest
+            part: tests-rest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -506,7 +511,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
           echo "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"
           echo "LEGAN_CHECK_LOGIN=legan-check-login" >> "$GITHUB_ENV"
-      - run: node ci/run.mjs install ${{ matrix.part && format('--only {0}', matrix.part) }}
+      - run: node ci/run.mjs install --only ${{ matrix.part }}
         env:
           LEGAN_CHECK_SUDO: '1'
 

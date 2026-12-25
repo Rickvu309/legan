@@ -146,6 +146,7 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   for (const path of ['server/scripts/parts.mjs', 'server/scripts/seconds.json', 'server/scripts/test.mjs']) assertSelects([path], { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null })
   assertSelects(['runner/package.json'], { lanes: ['static', ...runner.lanes], stories: null })
   assertSelects(['runner/bun.lock'], runner)
+  assertSelects(['runner/install/check.mjs'], { lanes: ['static', ...runner.lanes], stories: null })
   for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
   for (const path of ['site/package.json', 'site/bun.lock']) assertSelects([path], site)
   for (const path of ['docs-site/package.json', 'docs-site/bun.lock']) assertSelects([path], docsSite)
