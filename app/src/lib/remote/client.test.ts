@@ -6544,6 +6544,94 @@ for (const [what, texts] of [['the text an unanswered save carries', ['X']], ['n
   })
 }
 
+const countedSaves = (api: Route['api']) => {
+  const texts: unknown[] = []
+  return { texts, api: { documents: { save: (id, input, options) => {
+    texts.push(input.body)
+    return api.documents.save(id, input, options)
+  } } } satisfies Route['api'] }
+}
+
+for (const stopped of [true, false]) {
+  test(`a save that waits for the changes of this tab ${stopped ? 'is not sent after the saver has stopped' : 'is sent once they are through'}`, async () => {
+    const server = strictDocs()
+    const sync = slowSync(server)
+    const { api, texts } = countedSaves(saveRoute(server).api)
+    const a = await savingTab(server, api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['W1'] }])
+    const answer = deferred()
+    sync.gate.hold = answer
+    a.edit('d', { title: 'Plan 2' })
+    a.edit('d', { body: ['X'] })
+    await ticks()
+    assert.ok(a.client.busy())
+    const saving = a.saver.save('d').catch(() => null)
+    await ticks()
+    assert.deepEqual(texts, [])
+    if (stopped) a.saver.stop()
+    answer.resolve()
+    await saving
+    assert.deepEqual(texts, stopped ? [] : [['X']])
+    a.saver.stop()
+    a.client.stop()
+  })
+
+  test(`a save that waits for the one before it ${stopped ? 'is not sent after the saver has stopped' : 'is sent once that is answered'}`, async () => {
+    const { route, a, b, speak, type } = await twoTabs()
+    a.saver.stop()
+    const slow = slowSaves(route)
+    const { api, texts } = countedSaves(slow.api)
+    const answer = deferred()
+    slow.gate.after = answer
+    const saver = createSaver({ client: a.client, api, setTimer: () => 0, clearTimer: () => {}, wait: () => ticks(), storage: memoryStorage(), account: 'acct_1', now: () => 1 })
+    await speak()
+    await type(a, ['X'])
+    const first = saver.save('d')
+    await ticks()
+    await type(a, ['Y'])
+    const second = saver.save('d')
+    await ticks()
+    assert.deepEqual(texts, [['X']])
+    if (stopped) {
+      a.client.stop()
+      saver.stop()
+    }
+    answer.resolve()
+    await Promise.all([first, second])
+    assert.deepEqual(texts, stopped ? [['X']] : [['X'], ['Y']])
+    saver.stop()
+    a.client.stop()
+    b.saver.stop()
+    b.client.stop()
+  })
+
+  test(`of two versions of a document this device kept, the second ${stopped ? 'is not sent after the saver has stopped' : 'is sent once the first is answered'}`, async () => {
+    const { server, route, a, b } = await twoTabs()
+    a.saver.stop()
+    a.client.stop()
+    const storage = memoryStorage()
+    storage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(['one', 'two'].map(text => [`d\n${text}`, { requestId: text, baseRev: 1, content: { body: [text] }, base: null, at: 1 }]))))
+    const slow = slowSaves(route)
+    const { api, texts } = countedSaves(slow.api)
+    const answer = deferred()
+    slow.gate.after = answer
+    const page = await savingTab(server, api, server.fetch, storage)
+    const restoring = page.saver.restore()
+    await ticks()
+    assert.deepEqual(texts, [['one']])
+    if (stopped) {
+      page.client.stop()
+      page.saver.stop()
+    }
+    answer.resolve()
+    await restoring
+    assert.deepEqual(texts, stopped ? [['one']] : [['one'], ['two']])
+    page.saver.stop()
+    page.client.stop()
+    b.saver.stop()
+    b.client.stop()
+  })
+}
+
 function dice(seed: number) {
   let a = seed * 2_654_435_761 >>> 0
   const next = () => {
