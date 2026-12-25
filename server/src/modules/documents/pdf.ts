@@ -1,12 +1,18 @@
 import PDFDocument from 'pdfkit'
 import { exportDocx, type ExportableDocument } from './docx.ts'
-import { fileNameFor, PDF_TYPE, type ExportedFile } from './files.ts'
+import { CannotMake, fileNameFor, OVER_LIMIT, PDF_TYPE, type ExportedFile } from './files.ts'
 import { createFonts, type Drawn, type Fonts } from './pdfFonts.ts'
 import { readWord, type Block, type Cell, type Edge, type Letters, type Paragraph, type Row, type Table, type WordFile } from './pdfWord.ts'
+import type { DocumentBody } from './model.ts'
 
 const EASE = 0.01
 const TAB = 36
 const LANG = 'vi-VN'
+const MAX_PAGES = 500
+const MAX_CELLS = 20_000
+const LEAST_BODY = 72
+const RUNNING_HEIGHT = 36
+const LONGEST_RUNNING = 20_000
 
 type Span = Drawn & { x: number; letters: Letters; href: string | null; space: boolean }
 type Line = { spans: Span[]; height: number; ascent: number }
@@ -17,6 +23,13 @@ type Pdf = InstanceType<typeof PDFDocument>
 const WORD = /\t|\n|[ \u2002-\u200a]+|[^\t\n \u2002-\u200a]+/g
 const PARTS = /.+?[-–—](?=[\p{L}\p{N}])|.+$/gsu
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
+const signsOf = (text: string) => Array.from(new Intl.Segmenter('vi').segment(text), s => s.segment)
+
+const tooLarge = () => new CannotMake(OVER_LIMIT, 'too_large')
+
+function checkCells(body: DocumentBody) {
+  if (sum(body.map(b => (b.type === 'table' ? sum(b.rows.map(r => r.length)) : 0))) > MAX_CELLS) throw tooLarge()
+}
 
 function linesOf(paragraph: Paragraph, width: number, fonts: Fonts, page: number): Line[] {
   const limit = width - paragraph.right
@@ -145,7 +158,41 @@ type Unit =
   | { kind: 'paragraph'; paragraph: Paragraph; lines: Line[]; keepNext: boolean }
   | { kind: 'row'; table: LaidTable; cells: LaidCell[]; index: number; height: number; keepNext: boolean }
 type RowUnit = Extract<Unit, { kind: 'row' }>
+type Frame = { header: Paragraph[]; footer: Paragraph[]; headerAt: number; footerAt: number; top: number; bottom: number }
 type LaidTable = { table: Table; heads: RowUnit[]; headHeight: number; shownOn: number }
+
+const cutTo = (paragraph: Paragraph, count: number): Paragraph => {
+  let left = count
+  const pieces = paragraph.pieces.map(piece => {
+    const signs = signsOf(piece.text.slice(0, LONGEST_RUNNING))
+    const text = signs.slice(0, Math.max(0, left)).join('')
+    left -= signs.length
+    return { ...piece, text }
+  })
+  const last = pieces.findLastIndex(piece => piece.text)
+  return { ...paragraph, pieces: pieces.map((piece, i) => (i === Math.max(0, last) ? { ...piece, text: `${piece.text.trimEnd()}…` } : piece)) }
+}
+
+function shortened(paragraph: Paragraph, width: number, fonts: Fonts): Paragraph {
+  const isLow = (p: Paragraph) => {
+    const lines = linesOf(p, width, fonts, 0)
+    return lines.length < 2 || sum(lines.map(l => l.height)) <= RUNNING_HEIGHT
+  }
+  const signs = sum(paragraph.pieces.map(piece => signsOf(piece.text.slice(0, LONGEST_RUNNING)).length))
+  if (paragraph.pieces.every(piece => piece.text.length < LONGEST_RUNNING) && isLow(paragraph)) return paragraph
+  let [low, high] = [0, signs]
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (isLow(cutTo(paragraph, middle))) low = middle
+    else high = middle - 1
+  }
+  return cutTo(paragraph, low)
+}
+
+const smaller = (p: Paragraph, by: number): Paragraph => {
+  const lettersOf = (letters: Letters): Letters => ({ ...letters, size: letters.size * by })
+  return { ...p, before: p.before * by, after: p.after * by, letters: lettersOf(p.letters), pieces: p.pieces.map(piece => ({ ...piece, letters: lettersOf(piece.letters) })) }
+}
 
 const wider = (a: Edge | null, b: Edge | null) => (!a || (b && b.width > a.width) ? b : a)
 const underHeight = (under: Edge | null) => (under ? under.space + under.width : 0)
@@ -182,46 +229,67 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
       at += p.after
     }
   }
+  const frameOf = (kind: 'first' | 'default'): Frame => {
+    const [header, footer] = [word.header[kind], word.footer[kind]].map(ps => ps.map(p => shortened(p, text.width, fonts))) as [Paragraph[], Paragraph[]]
+    const above = Math.max(margin.top, header.length ? margin.header + heightOf(header) : 0)
+    const below = Math.max(margin.bottom, footer.length ? margin.footer + heightOf(footer) : 0)
+    const by = Math.min(1, (size.height - LEAST_BODY) / (above + below))
+    const within = (paragraphs: Paragraph[], edge: number, room: number) => (edge * by + heightOf(paragraphs) <= room * by + EASE ? paragraphs : paragraphs.map(p => smaller(p, by)))
+    const [head, foot] = [within(header, margin.header, above), within(footer, margin.footer, below)]
+    return { header: head, footer: foot, headerAt: margin.header * by, footerAt: size.height - margin.footer * by - heightOf(foot), top: above * by, bottom: size.height - below * by }
+  }
+  const frames = { first: frameOf('first'), default: frameOf('default') }
+  const leastBody = Math.min(...Object.values(frames).map(f => f.bottom - f.top))
   const turn = () => {
+    if (page >= MAX_PAGES) throw tooLarge()
     if (open) drawEdges(open.cells, open.cells.map(() => open?.table.table.bottom ?? null), y)
     open = null
     pdf.addPage({ size: [size.width, size.height], margin: 0 })
     page++
-    const [header, footer] = [word.header, word.footer].map(r => (page === 1 ? r.first : r.default)) as [Paragraph[], Paragraph[]]
-    const footerHeight = heightOf(footer)
-    running(header, margin.header)
-    running(footer, size.height - margin.footer - footerHeight)
-    top = Math.max(margin.top, header.length ? margin.header + heightOf(header) : 0)
-    bottom = size.height - Math.max(margin.bottom, footer.length ? margin.footer + footerHeight : 0)
+    const frame = page === 1 ? frames.first : frames.default
+    running(frame.header, frame.headerAt)
+    running(frame.footer, frame.footerAt)
+    ;({ top, bottom } = frame)
     y = top
   }
   const isFresh = () => y <= top + EASE
   const fits = (height: number) => y + height <= bottom + EASE
 
-  const stripsOf = (cell: Cell): Strip[] => cell.paragraphs.flatMap(p => [
+  let filled = 0
+  const checkRoom = (height: number) => { if (filled + height > MAX_PAGES * size.height) throw tooLarge() }
+
+  const stripsOf = (cell: Cell): Strip[] => cell.paragraphs.flatMap((p): Strip[] => [
     { height: p.before, draw: null },
     ...linesOf(p, cell.width - cell.margin.left - cell.margin.right, fonts, page).map((line): Strip => ({ height: line.height, draw: (left, at) => drawLine(pdf, line, left, at) })),
     { height: underHeight(p.under), draw: p.under ? (left, at) => p.under && pdf.rect(left + p.left, at + p.under.space, cell.width - cell.margin.left - cell.margin.right - p.left - p.right, p.under.width).fill(p.under.color) : null },
     { height: p.after, draw: null },
-  ])
+  ]).filter(s => s.height > 0 || s.draw)
 
   function unitsOf(block: Block): Unit[] {
-    if (block.kind === 'paragraph') return [{ kind: 'paragraph', paragraph: block, lines: linesOf(block, text.width, fonts, page), keepNext: block.keepNext }]
+    if (block.kind === 'paragraph') {
+      const lines = linesOf(block, text.width, fonts, page)
+      const height = sum(lines.map(l => l.height))
+      checkRoom(height)
+      filled += height
+      return [{ kind: 'paragraph', paragraph: block, lines, keepNext: block.keepNext }]
+    }
     const laid: LaidTable = { table: block, heads: [], headHeight: 0, shownOn: 0 }
     const rows = block.rows.map((row, index): RowUnit => {
       let left = text.left
       const cells = row.cells.map((cell): LaidCell => {
         const made = { cell, left, strips: stripsOf(cell) }
         left += cell.width
+        checkRoom(sum(made.strips.map(s => s.height)))
         return made
       })
       const height = contentHeight(cells) + thickest(edgesAbove(block, cells, index ? block.rows[index - 1] ?? null : null))
+      filled += height
       return { kind: 'row', table: laid, cells, index, height, keepNext: index < block.rows.length - 1 && row.cells.some(c => c.paragraphs[0]?.keepNext) }
     })
     const heads = block.rows.findIndex(r => !r.header)
     laid.heads = rows.slice(0, heads < 0 ? 0 : heads)
     laid.headHeight = sum(laid.heads.map(r => r.height))
-    if (laid.headHeight > (size.height - margin.top - margin.bottom) / 2) { laid.heads = []; laid.headHeight = 0 }
+    if (laid.headHeight > leastBody / 2) { laid.heads = []; laid.headHeight = 0 }
     return rows
   }
 
@@ -263,6 +331,7 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
     let { cells } = row
     while (!fits(contentHeight(cells))) {
       const cuts = cells.map(({ cell, strips }) => Math.max(taken(strips, bottom - y - cell.margin.top - cell.margin.bottom), start() ? Math.min(1, strips.length) : 0))
+      if (cells.every((c, i) => cuts[i] === c.strips.length)) break
       drawRow(row, cells.map((c, i) => ({ ...c, strips: c.strips.slice(0, cuts[i]) })), above)
       cells = cells.map((c, i) => ({ ...c, strips: c.strips.slice(cuts[i]) }))
       open = row
@@ -366,6 +435,7 @@ export async function wordToPdf(bytes: Uint8Array, at: Date): Promise<Uint8Array
 }
 
 export async function exportPdf(document: ExportableDocument, { at }: { at: Date }): Promise<ExportedFile> {
+  checkCells(document.body)
   const word = await exportDocx(document, { at })
   return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: await wordToPdf(word.bytes, at) }
 }

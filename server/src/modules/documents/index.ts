@@ -198,6 +198,7 @@ export const documents: Module<DocumentsHandle> = {
               'content-length': String(file.bytes.byteLength),
               'content-disposition': contentDisposition(file.fileName),
               'cache-control': 'no-store',
+              'x-content-type-options': 'nosniff',
             },
           })
         })

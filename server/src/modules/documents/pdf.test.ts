@@ -93,10 +93,16 @@ test('emoji and signs are drawn, with their invisible parts gone', async () => {
   }
 })
 
-test('letters that no font here has stop the PDF and name the script', async () => {
+test('a sign that no font here has is drawn as one with the same meaning', async () => {
+  const { text } = await drawn({ title: 'Dấu', body: [p('1', '⟨a⟩ 3〜5 ₹ ❶'), p('2', '➊ ➀ ⓵ 【b】 「c」'), p('3', '\uf0b7 d')] })
+  assert.ok(!text.includes('□'))
+  for (const said of ['‹a› 3~5 ₹ ❶', '❶ ① ① [b] “c”', '• d']) assert.ok(text.includes(said), said)
+})
+
+test('letters and signs that no font here has stop the PDF and are named', async () => {
   const at = AT.toISOString()
-  for (const [said, script] of [['会议记录', 'Chinese'], ['レポート', 'Japanese'], ['보고서', 'Korean'], ['تقرير', 'Arabic']]) {
-    await assert.rejects(exportFile({ op: 'pdf', title: 'Tên', body: [p('1', `Tên: ${said}`)], template: null, at }), (error: unknown) => error instanceof ConvertError && error.reason === 'no_letters' && error.detail === `${script} letters`)
+  for (const [said, name] of [['会议记录', 'Chinese letters'], ['レポート', 'Japanese letters'], ['보고서', 'Korean letters'], ['تقرير', 'Arabic letters'], ['דוח', 'Hebrew letters'], ['զեկույց', 'some letters'], ['∈', 'the sign ∈'], ['\ue000', 'some signs']]) {
+    await assert.rejects(exportFile({ op: 'pdf', title: 'Tên', body: [p('1', `Tên: ${said}`)], template: null, at }), (error: unknown) => error instanceof ConvertError && error.reason === 'no_letters' && error.detail === name)
   }
 })
 
@@ -118,22 +124,90 @@ test('a long document is drawn well inside the time limit', async () => {
   assert.ok(bytes.length < 5_000_000)
 })
 
+const LOW = { size: 72, height: 50, margins: { top: 25, bottom: 25, left: 25, right: 25 } }
+
+test('a document with an unusual page or title gives a PDF', async () => {
+  const two: Block = { type: 'table', id: 't', rows: [['Một', 'Hai'], ['Ba', 'Bốn']] }
+  const long = await drawn({ title: 'Tên rất dài '.repeat(750), body: [two] })
+  assert.ok(long.text.includes('Ba Bốn') && long.pages.length < 40, `${long.pages.length} pages`)
+  assert.match(long.pages[1] ?? '', /^(Tên rất dài )+.{0,12}…/)
+  const low = await drawn({ title: 'Thử', body: [two, p('1', 'Hết trang')], template: template('plain', 'Arial', {}, { height: 50, margins: LOW.margins }) })
+  assert.ok(low.text.includes('Ba Bốn') && low.text.includes('Hết trang') && low.pages.length < 6, `${low.pages.length} pages`)
+})
+
+test('a page whose margins leave no room for the text gets smaller margins', async () => {
+  const body = Array.from({ length: 12 }, (_, i) => p(String(i), `Đoạn ${i}.`))
+  const { pages } = await drawn({ title: 'Thử', body, template: template('plain', 'Arial', {}, { height: 50, size: 11, line: 1, margins: LOW.margins }) })
+  assert.ok(pages.length <= 5, `${pages.length} pages`)
+  assert.ok(pages.every(page => page.includes('Đoạn')))
+})
+
+test('a title above the pages keeps its words when it fits, and ends at a whole letter when it does not', async () => {
+  const body = Array.from({ length: 80 }, (_, i) => p(String(i), `Đoạn ${i}.`))
+  const usual = 'Báo cáo tình hình kho hàng và đơn vị vận chuyển '.repeat(4).trim()
+  assert.ok((await drawn({ title: usual, body })).pages[1]?.includes(usual))
+  const { pages } = await drawn({ title: '👩‍💻'.repeat(400), body })
+  assert.match(pages[1] ?? '', /…/)
+  assert.ok(pages.at(-1)?.includes('Đoạn 79.'))
+})
+
+test('letters taller than the page go on one line at a time, in a paragraph and in a table', async () => {
+  const look = template('plain', 'Arial', {}, LOW)
+  const table = await drawn({ title: 'Thử', body: [{ type: 'table', id: 't', rows: [['A', 'B'], ['C', 'D\nE']] }], template: look })
+  assert.deepEqual([...table.text.matchAll(/[A-E]/g)].map(m => m[0]).toSorted(), ['A', 'B', 'C', 'D', 'E'])
+  assert.ok(table.pages.length < 8, `${table.pages.length} pages`)
+  const lines = await drawn({ title: 'Thử', body: [p('1', 'Một\nHai\nBa')], template: look })
+  for (const said of ['Một', 'Hai', 'Ba']) assert.ok(lines.text.includes(said), said)
+  assert.ok(lines.pages.length < 6, `${lines.pages.length} pages`)
+})
+
+test('a table head taller than half a page is not repeated, and every row is there', async () => {
+  const head = Array.from({ length: 40 }, (_, i) => `Đầu ${i + 1}.`)
+  const rows = Array.from({ length: 90 }, (_, i) => [`Hàng ${i + 1}.`, 'x'])
+  const { text, pages } = await drawn({ title: 'Thử', body: [{ type: 'table', id: 't', rows: [[head.join('\n'), 'Cột'], ...rows] }] })
+  assert.ok(pages.length > 2)
+  assert.deepEqual([...text.matchAll(/Đầu (\d+)\./g)].map(m => Number(m[1])), head.map((_, i) => i + 1))
+  assert.deepEqual([...text.matchAll(/Hàng (\d+)\./g)].map(m => Number(m[1])), rows.map((_, i) => i + 1))
+})
+
+const refused = async (body: DocumentBody) => {
+  const started = performance.now()
+  await assert.rejects(exportFile({ op: 'pdf', title: 'Lớn', body, template: null, at: AT.toISOString() }), (error: unknown) => error instanceof ConvertError && error.reason === 'over_limit' && error.detail === 'too_large')
+  assert.ok(performance.now() - started < 15_000)
+}
+
+test('a document too large for a PDF is refused early', async () => {
+  await refused([{ type: 'table', id: 't', rows: Array.from({ length: 2_000 }, () => Array.from({ length: 50 }, () => '1')) }])
+  await refused(Array.from({ length: 60 }, (_, i) => p(String(i), 'Bên cho thuê giao kho đúng hạn. '.repeat(3_000))))
+})
+
 const lineOf = (said: string, space: string) => `<w:p><w:pPr><w:spacing ${space} w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:t>${said}</w:t></w:r></w:p>`
 const spaced = (after: number, before: number, between = '') => {
   return `${lineOf('Trên', `w:before="0" w:after="${after}"`)}${between}${lineOf('Dưới', `w:before="${before}" w:after="0"`)}`
 }
 const tableOf = (inside: string) => `<w:tbl><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc>${inside}</w:tc></w:tr></w:tbl>`
 
-async function gapIn(place: 'body' | 'cell', inside: string): Promise<number> {
+async function withWord(inside: string): Promise<ReadPdf> {
   const zip = await JSZip.loadAsync((await exportDocx({ title: 'Thử', body: [p('1', 'Nội dung')], template: template('plain', 'Arial', {}) }, { at: AT })).bytes)
   const xml = await zip.file('word/document.xml')?.async('string') ?? ''
-  zip.file('word/document.xml', xml.replace(/<w:sectPr/, `${place === 'cell' ? tableOf(inside) : inside}<w:sectPr`))
-  const { items } = await readPdf(await wordToPdf(await zip.generateAsync({ type: 'uint8array' }), AT))
+  zip.file('word/document.xml', xml.replace(/<w:sectPr/, `${inside}<w:sectPr`))
+  return readPdf(await wordToPdf(await zip.generateAsync({ type: 'uint8array' }), AT))
+}
+
+async function gapIn(place: 'body' | 'cell', inside: string): Promise<number> {
+  const { items } = await withWord(place === 'cell' ? tableOf(inside) : inside)
   const at = (said: string) => items.flat().find(item => item.str.includes(said))?.transform[5] ?? NaN
   return at('Trên') - at('Dưới')
 }
 
 const beside = (after: number, before: number) => gapIn('body', spaced(after, before, tableOf('<w:p/>')))
+
+test('a cell with more space around its words than a page has is drawn once', async () => {
+  const wide = '<w:tcPr><w:tcMar><w:top w:type="dxa" w:w="10000"/><w:bottom w:type="dxa" w:w="10000"/></w:tcMar></w:tcPr>'
+  const { text, pages } = await withWord(tableOf(`${wide}${lineOf('Trên', '')}`))
+  assert.equal(text.split('Trên').length, 2)
+  assert.ok(pages.length < 4, `${pages.length} pages`)
+})
 
 test('between two paragraphs the larger space counts, not the sum, and a table keeps both', async () => {
   for (const place of ['body', 'cell'] as const) {
