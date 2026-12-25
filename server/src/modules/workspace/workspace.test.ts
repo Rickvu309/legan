@@ -996,3 +996,28 @@ test('a record id or a collection name that would need a repair is refused, and 
   assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), sent.map(() => 'duplicate'))
   assert.deepEqual((await changesAll(ws, a)).map(change => change.data), [{ title: 'Mine' }, { title: 'Fine' }])
 })
+
+const reply = (id: string) => ({ id, who: 'u-1', text: `Words of ${id}` })
+test('a list or a map sent with the value it was made on is applied while that field is the same, and otherwise answered with the newest record', async () => {
+  const a = account()
+  const comment = async (id: string): Promise<Record<string, unknown>> => ({ ...(await ws.get(a, 'activity', id))?.data })
+  await ws.mutate(a, 'browser', [put('activity', 'c-1', { issue: 'ISS-1', text: 'Done', replies: [reply('r-1')], reactions: { up: ['u-1'], heart: ['u-2', 'u-3'] } }), put('activity', 'c-2', { issue: 'ISS-1', text: 'Done' })])
+
+  const from = { replies: [{ text: 'Words of r-1', who: 'u-1', id: 'r-1' }] }
+  await ws.mutate(a, 'browser', [patch('activity', 'c-1', { text: 'Done, twice' })])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('activity', 'c-1', { replies: [reply('r-1'), reply('r-2')] }, { from })])), ['applied'])
+  const [late] = await ws.mutate(a, 'browser', [patch('activity', 'c-1', { replies: [reply('r-1'), reply('r-3')] }, { from })])
+  const newest = await ws.get(a, 'activity', 'c-1')
+  assert.deepEqual([late?.status, late?.status === 'conflict' && late.record], ['conflict', newest])
+  const { replies, text } = await comment('c-1')
+  assert.deepEqual([replies, text], [[reply('r-1'), reply('r-2')], 'Done, twice'])
+
+  const reacted = { heart: ['u-2', 'u-3'], up: ['u-1', 'u-4'] }
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('activity', 'c-1', { reactions: reacted }, { from: { reactions: { heart: ['u-2', 'u-3'], up: ['u-1'] } } })])), ['applied'])
+  assert.deepEqual((await comment('c-1'))['reactions'], reacted)
+
+  const first = (who: string) => patch('activity', 'c-2', { reactions: { up: [who] } }, { from: { reactions: null } })
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [first('u-1')])), ['applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [first('u-2')])), ['conflict'])
+  assert.deepEqual((await comment('c-2'))['reactions'], { up: ['u-1'] })
+})
