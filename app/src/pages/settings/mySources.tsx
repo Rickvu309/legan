@@ -1,25 +1,42 @@
-import { useState } from 'react'
-import type { AgentAccount, Computer } from '../../../../shared/index.ts'
+import { useEffect, useState } from 'react'
+import type { AgentAccount, Computer, PlansLeft } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
+import { useTime } from '../../lib/presentation.ts'
 import { Button, CodeBlock, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
-import { keyExpired, noAccountView, sourcesOf, type Source } from './accountStates.ts'
+import { keyExpired, noAccountView, sourcesOf, type Source } from '../../lib/accounts/accountStates.ts'
 import { AllOn, useAccountChoice } from './accounts.tsx'
 import { State } from './computerList.tsx'
 import { problemOf } from './computerFacts.ts'
 import { RowMenu } from './kit.tsx'
+import { hasPlan, leftLines, planCalls } from './planLeft.ts'
 import './computer.css'
 
-function SourceRow({ source, choice }: { source: Source; choice: ReturnType<typeof useAccountChoice> }) {
+function usePlansLeft(accounts: readonly AgentAccount[]): PlansLeft | null {
+  const [left, setLeft] = useState<PlansLeft | null>(null)
+  const checked = accounts.map(account => account.checkedAt).join()
+  useEffect(() => {
+    let live = true
+    const read = () => { if (document.visibilityState === 'visible') planCalls.left().then(answer => { if (live) setLeft(answer) }, () => {}) }
+    read()
+    document.addEventListener('visibilitychange', read)
+    return () => { live = false; document.removeEventListener('visibilitychange', read) }
+  }, [checked])
+  return left
+}
+
+function SourceRow({ source, choice, left }: { source: Source; choice: ReturnType<typeof useAccountChoice>; left: PlansLeft | null }) {
+  const time = useTime()
   const { agent, label, lines, state, tone, connect, connectHere, disconnect } = source
+  const said = source.situation !== 'disconnected' && source.held.some(({ account }) => hasPlan(account)) ? [...lines, ...leftLines(left, source.source).map(time)] : lines
   const items = [
     ...connectHere.map(held => ({ id: `connect:${held.account.id}`, label: `Connect on ${held.computer.name}`, icon: 'check', onSelect: () => choice.connect(held) })),
     ...(disconnect.length === 1 ? [{ id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, onSelect: () => choice.disconnect(disconnect[0]!) }] : []),
     ...(disconnect.length > 1 ? [{ id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, submenu: disconnect.map(held => ({ id: held.account.id, label: held.computer.name, onSelect: () => choice.disconnect(held) })) }] : []),
   ]
   return (
-    <SettingsRow className="pc-row" data-part={`source:${agent}`} label={label} description={lines.map(line => <span key={line} className="pc-line">{line}</span>)}>
+    <SettingsRow className="pc-row" data-part={`source:${agent}`} label={label} description={said.map(line => <span key={line} className="pc-line">{line}</span>)}>
       <State tone={tone}>{state}</State>
       {connect && <Button size="sm" loading={choice.busy} onClick={() => choice.connect(connect)} aria-label={`Connect ${label} on ${connect.computer.name}`}>Connect</Button>}
       {items.length > 0 && <RowMenu label={`Actions for the ${label} account`} items={items} />}
@@ -52,6 +69,7 @@ export function MySources() {
   const computers = useStore(s => s.computers) ?? []
   const accounts = useStore(s => s.agentAccounts) ?? []
   const choice = useAccountChoice()
+  const left = usePlansLeft(accounts)
   const [asked, setAsked] = useState(false)
   const sources = sourcesOf(computers, accounts.map(choice.current))
   const signedOut = sources.every(source => source.signIn)
@@ -63,7 +81,7 @@ export function MySources() {
       <Button ref={choice.control} size="sm" aria-expanded={asked} onClick={() => setAsked(!asked)}>{asked ? 'Hide commands' : 'Sign-in commands'}</Button>
     )}>
       {sources.length > 0 && <AllOn accounts={accounts} />}
-      {sources.length > 0 && <SettingsCard flush>{sources.map(source => <SourceRow key={source.key} source={source} choice={choice} />)}</SettingsCard>}
+      {sources.length > 0 && <SettingsCard flush>{sources.map(source => <SourceRow key={source.key} source={source} choice={choice} left={left} />)}</SettingsCard>}
       {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label="No account found" description="Your sign-ins show here once a computer is online." /></SettingsCard>}
       {signsIn.map(computer => <SignIn key={computer.id} computer={computer} accounts={accounts} title={signedOut && signsIn.length === 1 ? 'Choose a program' : computer.name} />)}
     </SettingsSection>

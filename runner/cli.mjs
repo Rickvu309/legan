@@ -229,10 +229,8 @@ async function serve(home, log, held) {
   const working = work(home, config, log, held)
   if (held.runner) restarts(home).forgetOnce(held.runner)
   const reason = await working
-  if (held.updater?.switched()) {
-    await leave(held.runner)
-    return UPDATE_EXIT
-  }
+  await leave(held.runner)
+  if (held.updater?.switched()) return UPDATE_EXIT
   if (reason !== 'revoked') return 0
   writeFileSync(home.disconnected, `${new Date().toISOString()}\n`, { mode: 0o600 })
   log(DISCONNECTED)

@@ -126,8 +126,42 @@ test('undo counts only right after the line, and only once that line could be se
   assert.equal(await c.handle.route(c.accountId, 'undo'), 'command', 'a notice in between changes nothing')
   const early = new Date(c.platform.clock.now().getTime() - 60_000)
   assert.match((await c.say('hoàn tác', { writtenAt: early })).said.join(), /^I took nothing back/)
-  assert.equal(await c.handle.route(c.accountId, 'undo'), 'turn')
   assert.deepEqual(await c.texts(), [DRAFT])
+  await c.write('And how are you?')
+  assert.equal(await c.handle.route(c.accountId, 'undo'), 'turn')
+})
+
+test('undo as a reply counts only for the line it replies to', async t => {
+  const c = await remembering(t)
+  const line = async () => (await c.db.query<{ id: string }>("select id from bot_entries where key like 'fact:%' order by at desc, seq desc limit 1")).rows[0]?.id ?? ''
+  await c.say(DRAFT)
+  const first = await line()
+  await c.say('Remember: keep it to one page')
+  assert.match((await c.say('undo', { repliesTo: first })).said.join(), /^I took nothing back/)
+  assert.equal((await c.texts()).length, 2)
+  await c.say('Remember: write in English')
+  assert.match((await c.say('undo', { repliesTo: await line() })).said.join(), /^All right/)
+  assert.equal((await c.texts()).length, 2)
+})
+
+test('undo as a reply to the person’s own request takes that fact back', async t => {
+  const c = await remembering(t)
+  await c.say(DRAFT)
+  const { rows } = await c.db.query<{ id: string }>("select id from bot_entries where author = 'person'")
+  assert.deepEqual((await c.say('undo', { repliesTo: rows[0]?.id ?? '' })).said, ['All right, I’ve forgotten it.'])
+})
+
+for (const how of ['on its own', 'as a reply to that answer'] as const) test(`after Legan took nothing back, a second undo ${how} takes the newest fact back`, async t => {
+  const c = await remembering(t)
+  const last = async (key: string) => (await c.db.query<{ id: string }>('select id from bot_entries where key like $1 order by at desc, seq desc limit 1', [key])).rows[0]?.id ?? ''
+  await c.say(DRAFT)
+  const first = await last('fact:%')
+  await c.say('Remember: keep it to one page')
+  for (let i = 0; i < 2; i++) assert.match((await c.say('undo', { repliesTo: first })).said.join(), /^I took nothing back/)
+  assert.equal(await c.handle.route(c.accountId, 'undo'), 'command')
+  assert.deepEqual((await c.say('undo', how === 'on its own' ? {} : { repliesTo: await last('unsaved:%') })).said, ['All right, I’ve forgotten it.'])
+  assert.deepEqual(await c.texts(), [DRAFT])
+  assert.equal(await c.handle.route(c.accountId, 'undo'), 'turn')
 })
 
 test('a turn saves whole sentences of the message it answers, by their numbers, and undo works after its answer', async t => {

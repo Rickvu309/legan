@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, test } from 'node:test'
 import type { SourceAnswer } from '../../../../shared/index.ts'
+import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { CLAUDE, closers, newAccount, setup } from './testing/setup.ts'
@@ -9,6 +10,7 @@ import { CLAUDE, closers, newAccount, setup } from './testing/setup.ts'
 after(() => Promise.all(closers.map(close => close())))
 
 const REFUSED = [409, { code: 'issue_private', message: 'Share it with Legan first.' }]
+const GONE = [409, { code: 'issue_private', message: 'Its issue was deleted, so Legan can’t work on it.' }]
 
 async function bench() {
   const s = await setup({ router: true })
@@ -27,6 +29,10 @@ async function bench() {
   await put('projects', 'p-1', { name: 'Audit' })
   await put('issues', 'OPEN', { title: 'Typed here', description: 'Open words' })
   await put('issues', 'SHUT', { title: 'Salary review', description: 'Secret words', importedPrivate: true, project: null })
+  const remove = async (id: string) => {
+    const [result] = await s.records.mutate(accountId, 'browser', [{ mutationId: randomUUID(), collection: 'issues', id, op: 'delete' }])
+    assert.equal(result?.status, 'applied')
+  }
   const post = async (path: string, body: object, as = headers) => {
     const res = await s.request('POST', path, { headers: as, body })
     const said = (await res.json()) as { run?: { id: string; state: string }; error?: { code: string; message: string } }
@@ -40,7 +46,7 @@ async function bench() {
     return spec
   }
   const ends = async (spec: Awaited<ReturnType<typeof claimed>>, event: object) => assert.equal((await s.report(computer.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, ...event }])).status, 200)
-  return { ...s, accountId, headers, computer, write, put, post, send, resolve, claimed, ends }
+  return { ...s, accountId, headers, computer, write, put, remove, post, send, resolve, claimed, ends }
 }
 
 test('a run on a private issue is refused, also in the preview, and starts once it is shared or in a project', async () => {
@@ -122,6 +128,98 @@ test('a session keeps to the rule for the issue it is about, also when a request
   assert.deepEqual(await s.claim(s.computer.token), [])
   await s.write('SHUT', { importedPrivate: false })
   assert.equal((await s.send({ sessionId, message: 'Go on' })).status, 200)
+})
+
+test('nothing new starts in the session of a private issue that is deleted, and an open issue that is deleted stays as it was', async () => {
+  const s = await bench()
+  await s.write('SHUT', { project: 'p-1' })
+  await s.send({ issueId: 'SHUT', sessionId: 'ses-shut' })
+  const asked = await s.claimed()
+  await s.ends(asked, { type: 'question', text: 'Which year?' })
+  await s.send({ issueId: 'SHUT', sessionId: 'ses-failed' })
+  const failed = await s.claimed()
+  await s.ends(failed, { type: 'failed', error: 'Out of credit' })
+  await s.send({ issueId: 'OPEN', sessionId: 'ses-open' })
+  await s.ends(await s.claimed(), { type: 'done', text: 'Ready.', files: [] })
+  await s.write('SHUT', { project: null })
+  await s.remove('SHUT')
+  await s.remove('OPEN')
+  assert.deepEqual((await s.post(`/api/runs/${asked.id}/answer`, { requestId: randomUUID(), text: '2025' })).refused, GONE)
+  assert.deepEqual((await s.post(`/api/runs/${failed.id}/rerun`, { requestId: randomUUID() })).refused, GONE)
+  for (const about of [{ issueId: 'SHUT' }, { sessionId: 'ses-shut' }, { sessionId: 'ses-shut', issueId: 'SHUT' }, { sessionId: 'ses-failed', issueId: 'OPEN' }]) {
+    assert.deepEqual((await s.send(about)).refused, GONE, JSON.stringify(about))
+    assert.equal((await s.resolve(about)).refused?.reason, 'issue_private', JSON.stringify(about))
+  }
+  assert.equal((await s.resolve({ issueId: 'SHUT' })).refused?.text, 'Its issue was deleted, so Legan can’t work on it.')
+  assert.deepEqual(await s.claim(s.computer.token), [])
+  assert.equal((await s.send({ sessionId: 'ses-open', issueId: 'OPEN' })).status, 200)
+  assert.equal((await s.claimed()).sessionId, 'ses-open')
+})
+
+test('work that waits in line stops before it starts when its private issue is deleted, and the next in line starts', async () => {
+  const s = await bench()
+  await s.write('SHUT', { project: 'p-1' })
+  await s.put('issues', 'KEPT', { title: 'Kept', description: 'Kept words', importedPrivate: true, project: 'p-1' })
+  const first = await s.send({ issueId: 'SHUT', sessionId: 'ses-shut' })
+  const others = [await s.send({ issueId: 'KEPT', sessionId: 'ses-kept' }), await s.send({ issueId: 'OPEN', sessionId: 'ses-open' })]
+  await s.write('SHUT', { project: null })
+  await s.write('KEPT', { project: null })
+  await s.remove('SHUT')
+  await s.remove('OPEN')
+  const started: string[] = []
+  for (let polls = 0; polls < 4; polls++) {
+    for (const spec of await s.claim(s.computer.token)) {
+      started.push(spec.id)
+      await s.ends(spec, { type: 'done', text: 'Ready.', files: [] })
+    }
+  }
+  assert.deepEqual(started.toSorted(), others.map(sent => sent.run?.id).toSorted())
+  const ended = await s.runs.get(s.accountId, first.run?.id as RunId)
+  assert.deepEqual([ended?.state, ended?.interrupted, ended?.reason, ended?.error], ['stopped', true, 'issue_gone', 'Its issue was deleted before the work started.'])
+  assert.equal(ended?.stopRequested, false, 'nobody pressed Stop')
+  assert.deepEqual((await s.records.list(s.accountId, 'inbox')).filter(({ data }) => JSON.stringify(data).includes('ses-shut') && JSON.stringify(data).includes('interrupted')), [])
+})
+
+test('waiting work ends also when only an earlier message of its chat was about the private issue that is deleted', async () => {
+  const s = await bench()
+  await s.write('SHUT', { project: 'p-1' })
+  await s.send({ issueId: 'SHUT', sessionId: 'ses-both' })
+  await s.ends(await s.claimed(), { type: 'done', text: 'Ready.', files: [] })
+  const next = await s.send({ issueId: 'OPEN', sessionId: 'ses-both' })
+  assert.equal(next.status, 200)
+  await s.write('SHUT', { project: null })
+  await s.remove('SHUT')
+  assert.deepEqual(await s.claim(s.computer.token), [])
+  assert.equal((await s.runs.get(s.accountId, next.run?.id as RunId))?.reason, 'issue_gone')
+})
+
+const memoOf = (text: string) => ({ title: `${text} memo`, body: [{ type: 'p', text: `${text} words` }] })
+
+test('a source document of a private issue is left out, also after the issue is deleted and in a copy, and one of an open issue arrives', async () => {
+  const s = await bench()
+  await s.put('issues', 'GONE', { title: 'Secret offer', importedPrivate: true, project: null })
+  await s.put('documents', 'doc-shut', { ...memoOf('Secret'), issue: 'SHUT' })
+  await s.put('documents', 'doc-gone', { ...memoOf('Secret'), issue: 'GONE' })
+  await s.put('documents', 'doc-copy', { ...memoOf('Secret'), issue: null, copiedFor: ['GONE'] })
+  await s.put('documents', 'doc-open', { ...memoOf('Shared'), issue: 'OPEN' })
+  await s.remove('GONE')
+  await s.write('OPEN', { project: 'p-1' })
+  await s.send({ issueId: 'OPEN', sources: ['doc-shut', 'doc-open'] })
+  const one = await s.claimed()
+  assert.match(one.prompt, /Shared words/)
+  assert.match(one.prompt, /One linked work item is private and was left out\./)
+  assert.doesNotMatch(JSON.stringify(one), /Secret|doc-shut/)
+  await s.ends(one, { type: 'done', text: 'Ready.', files: [] })
+  await s.send({ issueId: 'OPEN', sources: ['doc-gone', 'doc-copy', 'GONE', 'doc-open'] })
+  const more = await s.claimed()
+  assert.match(more.prompt, /Shared words/)
+  assert.match(more.prompt, /Some linked work items are private and were left out\./)
+  assert.doesNotMatch(JSON.stringify(more), /Secret|doc-gone|doc-copy|GONE/)
+  await s.ends(more, { type: 'done', text: 'Ready.', files: [] })
+  await s.send({ documentId: 'doc-shut', sources: ['doc-shut', 'doc-gone'] })
+  const own = await s.claimed()
+  assert.match(own.prompt, /Secret memo/, 'the document a person asks about stays, also when it is sent as a source')
+  assert.match(own.prompt, /One linked work item is private and was left out\./)
 })
 
 test('the same request sent twice answers with its run, also when the issue became private in between', async () => {

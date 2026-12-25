@@ -278,8 +278,11 @@ test('turning the hub on twice is one hub, and a file left by a crash fools nobo
   const here = await desk(t)
   const [one, two] = await Promise.all([here.cli(['on']), here.cli(['on'])])
   assert.deepEqual([one.code, two.code], [0, 0], one.said + two.said)
-  await eventually(() => (here.log().match(/The hub has stopped/g) ?? []).length === 1, 'the second hub to leave')
+  const begun = [one, two].filter(({ said }) => !/already on/.test(said)).length
+  assert.ok(begun >= 1, one.said + two.said)
+  await eventually(() => (here.log().match(/The hub has stopped/g) ?? []).length === begun - 1 && here.store.live()?.address, 'every hub but one to leave')
   const { pid } = here.store.live()
+  assert.ok(alive(pid))
   assert.match((await here.run(['on'])).said, /already on, at http:\/\/127\.0\.0\.1:\d+/)
   assert.equal(here.store.live().pid, pid)
   assert.match((await here.run(['status'])).said, /The hub is on, at .* isn’t installed/)
@@ -296,7 +299,10 @@ test('turning the hub on twice is one hub, and a file left by a crash fools nobo
   assert.equal(here.port(), port)
   const left = here.store.live()
   const next = here.cli(['service'])
-  await eventually(() => here.store.live()?.address && here.store.live().pid !== left.pid, 'the new hub to take the place of the one left behind')
+  await eventually(() => {
+    const now = here.store.live()
+    return now?.address && now.pid !== left.pid
+  }, 'the new hub to take the place of the one left behind')
   assert.ok(!alive(left.pid))
   assert.match((await here.run(['off'])).said, /The hub is off/)
   assert.equal((await next).code, 0)

@@ -244,10 +244,8 @@ export type AgentWork = {
 export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle): AgentWork {
   const { db, clock, log } = platform
 
-  const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> => {
-    const issue = id ? (await records.get(accountId, 'issues', id))?.data : null
-    return issue && !records.leganMayRead(issue) ? null : id
-  }
+  const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> =>
+    id && (await records.closedIssues(accountId, [id], { onlyKnown: true })).has(id) ? null : id
 
   const ask: AgentWork['ask'] = async (accountId, documentId, input) => {
     const doc = await store.read(accountId, documentId)
@@ -523,7 +521,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       : own ? { holder: 'issue', doc: own } : latest ? { holder: 'session', doc: latest } : null
     if (run.documentId && !chosen) return null
     if (!chosen) return { holder: null, doc: null, issue }
-    const others = listed.filter(d => d.id !== chosen.doc.id)
+    const beside = listed.filter(d => d.id !== chosen.doc.id)
+    const closed = await records.closedDocuments(accountId, beside.map(d => d.id))
+    const others = beside.filter(d => !closed.has(d.id))
     const wanted = otherKind(chosen.doc.kind)
     return { ...chosen, issue, others, creates: others.some(d => d.kind === wanted) ? null : wanted }
   }

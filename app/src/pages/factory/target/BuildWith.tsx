@@ -1,10 +1,12 @@
 import { useRef, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import type { WorkTarget } from '../../../../../shared/index.ts'
 import { Button, Icon, Menu, ModelLogo, PropertySection, usePopover } from '../../../design-system/index.ts'
+import { isAddress } from '../../../lib/accounts/accounts.ts'
+import { AGENTS } from '../../../lib/agent/computer.ts'
 import { CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
 import { useFleet } from '../kit/fleet.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
-import { STAYS, accountName, accountOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption, type FixAction } from './target.ts'
+import { STAYS, accountName, accountOptions, addressOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption, type FixAction } from './target.ts'
 import type { Target } from './useTarget.ts'
 import './target.css'
 
@@ -39,12 +41,12 @@ function computerEntries(target: Target): Entries {
 
 function accountEntries(target: Target): Entries {
   const builder = target.state.computer?.computer
-  const entry = ({ account: a, computer: home, blocked }: AccountOption) => ({
+  const entry = ({ account: a, computer: home, blocked, address }: AccountOption) => ({
     id: a.id, searchText: `${accountName(a)} ${a.label} ${home?.name ?? ''}`, iconNode: <ModelLogo agent={a.agent} />, radio: true, checked: target.choice.account === a.id,
-    label: <Two name={accountName(a)} blocked={!!blocked} line={blocked?.short ?? (builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}`)} />,
+    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}`)} />,
     ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), submenuWidth: 280 } : { onSelect: () => target.pick({ account: a.id }) }),
   })
-  const all = accountOptions(target.facts, target.choice.machine)
+  const all = [...accountOptions(target.facts, target.choice.machine), ...addressOptions(target.facts, target.choice.machine)]
   if (!all.length) return [{ header: 'No Claude Code or Codex account is connected yet.' }, { id: 'open', label: 'Open Computers', icon: 'arrowRight', onSelect: () => target.act('open_computers', null) }]
   return grouped(all, entry)
 }
@@ -76,6 +78,7 @@ function MenuRow({ label, icon, value, placeholder, blocked, fixed, many, items,
 
 function accountPlace({ state: { computer, account } }: Target): string | null {
   if (!account) return null
+  if (account.address) return account.address.name
   const name = accountName(account.account)
   return account.computer && account.computer.id !== computer?.computer.id ? `${name} on ${account.computer.name}` : name
 }
@@ -104,16 +107,16 @@ export function BuildWith({ target, fixed = false }: { target: Target; fixed?: b
     <PropertySection title="Build with">
       <MenuRow label="Computer" icon="computer" value={computer?.computer.name ?? (target.choice.machine ? 'Removed computer' : null)} placeholder="Choose computer" fixed={fixed}
         blocked={!!computer?.blocked || (!!target.choice.machine && !computer)} many={target.facts.computers.length >= SEARCH_FROM} items={() => computerEntries(target)} open={target.opened === 'computer'} onOpen={toggle('computer')} />
-      <MenuRow label="Account" icon={account ? <ModelLogo agent={account.account.agent} /> : 'user'} value={accountPlace(target) ?? (target.choice.account ? 'Removed account' : null)} placeholder="Choose account" fixed={fixed}
-        blocked={!!account?.blocked || (!!target.choice.account && !account)} many={target.facts.accounts.length >= SEARCH_FROM} items={() => accountEntries(target)} open={target.opened === 'account'} onOpen={toggle('account')} />
+      <MenuRow label="Account" icon={account ? <ModelLogo agent={account.account.agent} /> : 'user'} value={accountPlace(target) ?? (!target.choice.account ? null : isAddress(target.choice.account) ? 'Removed address' : 'Removed account')} placeholder="Choose account" fixed={fixed}
+        blocked={!!account?.blocked || (!!target.choice.account && !account)} many={target.facts.accounts.length + (target.facts.addresses?.length ?? 0) >= SEARCH_FROM} items={() => accountEntries(target)} open={target.opened === 'account'} onOpen={toggle('account')} />
       <ModelRow target={target} fixed={fixed} />
     </PropertySection>
   )
 }
 
-export function BuiltWith({ target: { machineName, account, accountMachine, accountMachineName, machine, agent, model } }: { target: WorkTarget }) {
+export function BuiltWith({ target: { machineName, account, accountLabel, accountMachine, accountMachineName, machine, agent, model } }: { target: WorkTarget }) {
   const known = useFleet().accounts.find(one => one.id === account)
-  const name = known ? accountName(known) : agent === 'claude' ? 'Claude Code' : 'Codex'
+  const name = known ? accountName(known) : isAddress(account) ? `${AGENTS[agent].label}, ${accountLabel}` : AGENTS[agent].label
   return (
     <PropertySection title="Built with">
       <PropertyRow icon="computer" label="Computer">{machineName}</PropertyRow>

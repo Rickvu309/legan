@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
+import { answersWhen } from './computers.ts'
 import { CAPS } from './prompt.ts'
 import { answered, AT, chat, CODEX } from './testing/chat.ts'
 import { WAIT } from './turns.ts'
@@ -216,6 +217,21 @@ test('a “no” that was written before “Still want these answered?” arrive
   await answers(false, 0)
   await answers(true, 5000)
   await answers(true, 0)
+})
+
+test('a “no” that is a reply to another message leaves the old questions waiting', async t => {
+  const c = await chat(t)
+  const mac = await c.computer('Office Mac')
+  const first = await c.write('Old question')
+  c.at(25 * HOUR)
+  await mac.beat()
+  await c.handle.look()
+  assert.deepEqual((await c.said()).at(-1), 'Still want these answered?')
+  c.at(1000)
+  await c.write('no', { repliesTo: first })
+  c.at(1000)
+  await mac.beat()
+  assert.match((await c.next())?.prompt.split('Answer these now').at(-1) ?? '', /Old question[\s\S]*no/)
 })
 
 test('a queued turn whose computer comes back after a day is not started by it', async t => {
@@ -546,4 +562,16 @@ test('questions that ran out close for everyone, also when closing one of them f
   assert.deepEqual(await asked(), [])
   assert.deepEqual(over, [other])
   assert.equal((await c.db.query('select 1 from bot_step_entries')).rowCount, 2)
+})
+
+const saysOf = (state: string) => `I’ll answer when ${answersWhen({ state, computer: 'Desk' }, [], false)?.until}.`
+
+test('a conversation that waits for an AI address says what to do about that address', () => {
+  assert.deepEqual(['key_refused', 'source_off', 'source_removed', 'sources_off', 'company_settings'].map(saysOf), [
+    'I’ll answer when you change the key of the AI address on Desk, because it was refused.',
+    'I’ll answer when you turn on the AI address on Desk in Settings, Computers.',
+    'I’ll answer when you choose another AI for the conversation in Router. The AI address it used is gone.',
+    'I’ll answer when you choose another AI for the conversation in Router. Legan isn’t using AI addresses of your own at the moment.',
+    'I’ll answer when you choose another AI for the conversation in Router. Company settings on that computer decide which AI it uses.',
+  ])
 })
