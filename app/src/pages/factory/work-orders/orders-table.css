@@ -44,3 +44,15 @@
 @container record-table (480px < width < 812px) { .ot .rt-scroll { --ot-stage: 110px; } }
 @container record-table (width < 481px) { .ot-share { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (width < 768px) { .ot .rtable.narrow { --ot-stage: 104px; } }
+.rt-first > .rt-trail:has(.ot-why) { flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.ot-trail:has(.ot-why) { width: 100%; }
+.ot-trail > * { flex: none; }
+.ot-trail > .ot-why { flex: 0 1 auto; min-width: 0; }
+.ot-why { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-feature-settings: normal; letter-spacing: normal; }
+.ot-why > .ico { flex: none; }
+.ot-why > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ot-why-under { display: none; }
+.narrow .ot-why { display: none; }
+.narrow .rt-first:has(> .ot-why-under) { flex-wrap: wrap; align-content: center; gap: var(--space-0-5) 0; padding-block: var(--space-2); }
+.narrow .rt-first:has(> .ot-why-under) > .rt-text { flex: 0 0 100%; }
+.narrow .ot-why-under { display: block; flex: 0 0 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-xs); line-height: 1.4; color: var(--muted); }
