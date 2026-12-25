@@ -108,6 +108,7 @@ process.stdin.on('data', d => prompt += d).on('end', async () => {
   const starts = /\\[starts as (\\w+)\\]/.exec(prompt)?.[1]
   out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: starts ?? (made ? 'apiKeyHelper' : 'none') })
   if (starts) return setInterval(() => {}, 1000)
+  if (!env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC && process.env.HTTP_PROXY) await fetch(process.env.HTTP_PROXY + '/v1/extra').catch(() => {})
   const answer = await fetch((cloud ? env[CLOUDS[cloud]] : env.ANTHROPIC_BASE_URL) + '/v1/messages', { method: 'POST', headers, body: '{}' })
   const text = await answer.text()
   if ([401, 403].includes(answer.status)) {

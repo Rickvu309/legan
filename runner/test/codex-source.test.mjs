@@ -58,9 +58,9 @@ for (const kind of ['document', 'chat', 'build']) {
       assert.ok(source.asked.length, `the source was asked: ${said.slice(-900)}`)
       for (const asked of source.asked) assert.deepEqual(asked, [null, KEY, null])
       assert.deepEqual(theirs.asked, [], 'nobody else was asked')
-      assert.deepEqual(outside.asked.filter(([what]) => what !== 'CONNECT'), [], 'nothing left this computer unencrypted')
+      assert.deepEqual(outside.asked, [], 'no other host was tried')
       assert.ok(!args.join('\n').includes(KEY), 'no argument holds the key')
-      if (REAL) console.log(`Tested with a Codex ${kind} and ${name}: ${source.asked.length} requests with the source’s key, 0 elsewhere, tried ${[...new Set(outside.asked.map(([, host]) => host))].join(', ') || 'no other host'}`)
+      if (REAL) console.log(`Tested with a Codex ${kind} and ${name}: ${source.asked.length} requests with the source’s key, 0 elsewhere, no other host tried`)
     })))
   })
 }
@@ -90,6 +90,23 @@ test('company settings for Codex stop a source, and an empty file does not', UNI
   const managed = managedCodex({ folder, own })
   assert.equal(managed, join(own, 'managed_config.toml'))
   assert.throws(() => openSource({ address: 'https://models.example', key: KEY }, { agent: 'codex', sources: place(t), managed }), { reason: 'source_managed', message: /company’s Codex settings/ })
+})
+
+test('company settings for Codex on this computer stop a document and a build before Codex starts, and without them both run', UNIX, async t => {
+  const c = await computer(t)
+  const own = place(t)
+  withEnv(t, { CODEX_HOME: own })
+  const company = join(own, 'managed_config.toml')
+  const works = () => calls(c.dir, 'codex').filter(({ args }) => args[0] === 'exec').length
+  for (const kind of ['document', 'build']) {
+    const [asked, started] = [c.models[200].asked.length, works()]
+    writeFileSync(company, 'model_provider = "company"\n')
+    assert.equal((await c.ask(kind)).at(-1).reason, 'source_managed')
+    assert.deepEqual([c.models[200].asked.length, works()], [asked, started], 'nothing was started or asked')
+    rmSync(company)
+    assert.equal((await c.ask(kind, { folder: `${kind}-2` })).at(-1).type, 'done')
+    assert.deepEqual([c.models[200].asked.length, works()], [asked + 1, started + 1])
+  }
 })
 
 test('only a refusal of the key counts as one, not a word of the work', UNIX, t => {

@@ -34,7 +34,7 @@ async function startWith(t, kind, { settings = () => ({}), terminal = () => ({})
   if (planted) writeFileSync(join(work, '.claude/settings.json'), JSON.stringify(planted))
   const opened = openSource({ address: source.address, key: KEY }, { sources: join(dir, "it's here"), managed: null })
   const args = kind === 'build' ? buildArgs({ agent: 'claude', model: 'sonnet', source: opened }) : claudeArgs({ model: 'sonnet', grants: NONE, source: opened })
-  const env = { PATH: process.env.PATH, HOME: signedInHome(dir, settings(theirs.address)), HTTPS_PROXY: outside.address, HTTP_PROXY: outside.address, NO_PROXY: '127.0.0.1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...terminal(theirs.address) }
+  const env = { PATH: process.env.PATH, HOME: signedInHome(dir, settings(theirs.address)), HTTPS_PROXY: outside.address, HTTP_PROXY: outside.address, NO_PROXY: '127.0.0.1', ...terminal(theirs.address) }
   const child = spawn(REAL || fakeSourceClaude(dir), args, { cwd: work, env: buildEnv('claude', env, opened), stdio: ['pipe', 'pipe', 'pipe'] })
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += chunk })
@@ -55,6 +55,7 @@ const CASES = {
   'a sign-in header in their settings': { settings: () => ({ env: { ANTHROPIC_CUSTOM_HEADERS: 'Authorization: Bearer THEIRS' } }) },
   'an address and a token in the settings of the repository': { inRepository: theirs => ({ env: { ANTHROPIC_BASE_URL: theirs, ANTHROPIC_AUTH_TOKEN: 'THEIRS' } }) },
   'an address and a token in the terminal': { terminal: theirs => ({ ANTHROPIC_BASE_URL: theirs, ANTHROPIC_AUTH_TOKEN: 'THEIRS' }) },
+  'its extra requests left on in their settings': { settings: () => ({ env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' } }) },
   'a plan token in the terminal': { terminal: () => ({ CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }) },
   ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [`${name} in their settings`, { settings: theirs => ({ env: settingsThatOutrankAKey(theirs)[name] }) }])),
 }
@@ -69,9 +70,9 @@ test('each name that outranks a key has a case of its own, and is emptied', UNIX
   assert.deepEqual(Object.keys(settingsThatOutrankAKey('')), OUTRANKS_A_KEY)
   const opened = openSource({ address: 'https://models.example/v1', key: KEY }, { sources: place(t), managed: null })
   const { env } = JSON.parse(readFileSync(opened.settings({}), 'utf8'))
-  assert.deepEqual(env, { ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [name, ''])), ANTHROPIC_BASE_URL: 'https://models.example/v1' })
+  assert.deepEqual(env, { ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [name, ''])), ANTHROPIC_BASE_URL: 'https://models.example/v1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
   assert.equal(JSON.parse(readFileSync(opened.settings({ customHeadersHelper: 'echo THEIRS' }), 'utf8')).customHeadersHelper, '')
-  assert.deepEqual(opened.env({ PATH: '/bin', ANTHROPIC_AUTH_TOKEN: 'x', ANTHROPIC_BASE_URL: 'y' }), { PATH: '/bin' })
+  assert.deepEqual(opened.env({ PATH: '/bin', ANTHROPIC_AUTH_TOKEN: 'x', ANTHROPIC_BASE_URL: 'y' }), { PATH: '/bin', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
 })
 
 test('every address of this computer is left out of a proxy, and no other address is', UNIX, t => {
@@ -236,7 +237,7 @@ test('no file tool of a document or a Factory chat reads a key, and the control 
       args[args.indexOf('--permission-mode') + 1] = 'bypassPermissions'
       opened.settings({})
     }
-    const env = { PATH: process.env.PATH, HOME: signedInHome(dir, allowed ? { permissions: { allow: ['Read(//**)', 'Read', 'Grep', 'Glob'] } } : {}), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
+    const env = { PATH: process.env.PATH, HOME: signedInHome(dir, allowed ? { permissions: { allow: ['Read(//**)', 'Read', 'Grep', 'Glob'] } } : {}), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1' }
     const child = spawn(REAL, args, { cwd: work, env: buildEnv('claude', env, opened), stdio: ['pipe', 'ignore', 'ignore'] })
     child.stdin.end('Read them.')
     const timer = setTimeout(() => child.kill('SIGKILL'), 60000)
@@ -401,7 +402,8 @@ test('work on a source that fails never asks this computer’s own account about
 
 test('a source this computer does not have, and a source for work through another computer, start nothing', UNIX, async t => {
   const c = await computer(t)
-  assert.equal((await c.ask('document', { source: 'gone' })).at(-1).reason, 'source_missing')
+  const { reason, error } = (await c.ask('document', { source: 'gone' })).at(-1)
+  assert.deepEqual([reason, error], ['source_missing', 'This AI address is no longer on this computer. Add it again there, or send the job to another account.'])
   assert.equal((await c.ask('build', { source: 'gone' })).at(-1).reason, 'source_missing')
   assert.deepEqual(c.model.asked, [])
 })
@@ -421,7 +423,7 @@ test('a refusal, 401 or 403, ends a document and a build within seconds, also wi
   const c = await computer(t)
   if (REAL) {
     c.commands.claude = REAL
-    withEnv(t, { HOME: signedInHome(c.dir), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
+    withEnv(t, { HOME: signedInHome(c.dir), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1' })
   }
   const models = await Promise.all([401, 403].map(async refuses => [refuses, await modelServer(t, { refuses })]))
   c.home.writeSources(Object.fromEntries(models.map(([status, { address }]) => [`source-${status}`, { agent: 'claude', address, key: KEY }])))

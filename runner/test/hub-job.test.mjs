@@ -98,6 +98,7 @@ for (const kind of KINDS) {
     const [{ args, env, settings }] = c.calls()
     const key = /^cat '(.+)'$/.exec(settings.apiKeyHelper)
     assert.ok(key)
+    assert.deepEqual([env, settings.env].map(one => one.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC), ['1', '1'])
     const events = JSON.stringify(c.backend.events([...c.backend.runs.keys()].at(-1)))
     assert.match(events, /It is \[redacted\]/)
     const files = readdirSync(c.dir, { recursive: true, withFileTypes: true }).filter(file => file.isFile() && file.name !== 'hub-use.json').map(file => readFileSync(join(file.parentPath, file.name), 'latin1'))

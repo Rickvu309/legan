@@ -95,6 +95,7 @@ test('the key is in no argument, no environment and no output, and names that ou
   assert.equal(env.OWN, 'stays')
   for (const name of OUTRANKS_A_KEY) assert.deepEqual([env[name], settings.env[name]], [undefined, ''], name)
   assert.equal(env.ANTHROPIC_BASE_URL, undefined)
+  for (const one of [env, settings.env]) assert.ok(!('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC' in one), 'the person’s own session keeps every request of Claude Code')
   assert.match(settings.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/)
   assert.deepEqual(Object.keys(settings).sort(), ['apiKeyHelper', 'customHeadersHelper', 'disableAgentView', 'env'])
   assert.equal(settings.disableAgentView, true)
