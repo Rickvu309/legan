@@ -42,20 +42,22 @@ export const CODEX_SYSTEM = ['/usr', '/opt', '/nix']
 export const SYSTEM = [...CODEX_SYSTEM, '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc']
 export const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
 
-export const real = path => { try { return realpathSync(path) } catch { return null } }
-export const holds = (outer, inner) => outer === '/' || inner === outer || inner.startsWith(`${outer}/`)
+export const real = path => { try { return process.platform === 'darwin' ? realpathSync.native(path) : realpathSync(path) } catch { return null } }
+const spelled = path => process.platform === 'darwin' ? path.toLowerCase() : path
+export const holds = (outer, inner) => outer === '/' || spelled(`${inner}/`).startsWith(spelled(`${outer}/`))
 
 export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_ON_MAC.some(folder => holds(folder, path)) : SYSTEM.map(real).some(folder => folder && holds(folder, path))
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
-const leganHomes = home => [join(home, '.legan'), ownHome()]
+const both = paths => [...new Set(paths.flatMap(path => [path, real(path)]).filter(Boolean))]
+const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
+const signIns = () => both([...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME].filter(Boolean).map(path => resolve(path))])
+export const closedPlaces = () => [...signIns(), ...leganHomes()]
 
 export function mayOpen(path) {
-  const home = real(homedir())
   const folder = real(path)
-  if (!folder || holds(folder, home)) return null
-  const secrets = [...SECRET_PATHS.map(name => join(home, name)), ...leganHomes(home)].flatMap(name => [name, real(name)]).filter(Boolean)
-  return secrets.some(secret => holds(secret, folder) || holds(folder, secret)) ? null : folder
+  if (!folder || holds(folder, real(homedir()) ?? homedir())) return null
+  return closedPlaces().some(place => holds(place, folder) || holds(folder, place)) ? null : folder
 }
 
 export function toolFolders(added = []) {
@@ -109,7 +111,32 @@ const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'source
 const LEFT_BEHIND = /\.\d+\.tmp$/
 const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
 
+const filesOf = folder => [...new Set([...OWN_FILES, ...leftIn(folder)])].map(name => join(folder, name))
+
+const workOf = () => leganHomes().flatMap(folder => [join(folder, 'work'), join(folder, 'tasks')])
+const SIGN_IN_FILES = ['.credentials.json', '.claude.json', 'settings.json', 'auth.json', 'config.toml']
+const entries = folder => { try { return readdirSync(folder) } catch { return [] } }
+function allBut(open, folder, shut, named = []) {
+  const listed = shut && holds(shut, folder) ? open.filter(kept => kept !== folder && holds(folder, kept)).map(kept => kept.slice(folder.length + 1).split('/')[0]) : entries(folder)
+  return [...new Set([...named, ...listed])].map(name => join(folder, name)).flatMap(path => {
+    if (open.some(kept => holds(kept, path))) return []
+    return open.some(kept => holds(path, kept)) ? allBut(open, path, shut) : [path]
+  })
+}
+const closing = (place, open, shut) => open.some(kept => holds(place, kept)) ? allBut(open, place, shut, SIGN_IN_FILES) : [place]
+
 export function secretFiles() {
-  const folders = [...new Set([ownHome(), real(ownHome())].filter(Boolean))]
-  return [...SECRET_PATHS.map(path => `~/${path}`), ...folders.flatMap(folder => [...new Set([...OWN_FILES, ...leftIn(folder)])].map(name => join(folder, name)))]
+  const usual = SECRET_PATHS.map(name => join(homedir(), name))
+  const moved = signIns().filter(path => !usual.some(place => `${path}/`.startsWith(`${place}/`)))
+  return [...SECRET_PATHS.map(path => `~/${path}`), ...moved.flatMap(path => closing(path, workOf(), homedir())), ...leganHomes().flatMap(filesOf)]
+}
+
+const within = (places, opened) => {
+  const found = [...new Set(places.map(place => real(place) ?? place).filter(place => everyBuildReads(place) || opened.some(open => holds(open, place))))]
+  return found.filter(place => !found.some(other => other !== place && holds(other, place)))
+}
+export const closedWithin = (opened = []) => within(closedPlaces(), opened)
+export function closedToCodex(reads) {
+  const opened = reads.map(real).filter(Boolean)
+  return within([...signIns(), ...leganHomes().flatMap(filesOf)], opened).flatMap(place => closing(place, [...opened, ...workOf()]))
 }

@@ -7,7 +7,7 @@ import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
-import { real, toolFolders } from './reach.mjs'
+import { mayOpen, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, placeProblem, unsupported } from './repos.mjs'
 import { uncontained } from './sandbox.mjs'
@@ -389,6 +389,11 @@ async function packagesFor(job, base, place, kept, context) {
   return kept
 }
 
+function openedTools({ key, tools = [] }, log) {
+  for (const folder of tools) if (real(folder) && !mayOpen(folder)) log(`left ${folder} closed to ${key}: it holds, or is inside, Legan's own folder or your saved sign-ins. Add the repository again with another --tools folder.`)
+  return toolFolders(tools)
+}
+
 export async function build(job, context) {
   const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
   await mayBuild(job, context, agent === 'codex' && !job.proxy?.address)
@@ -397,7 +402,7 @@ export async function build(job, context) {
   let saved = null
   try {
     log(`builds ${job.key}, attempt ${job.attempt}, in ${dir}`)
-    const tools = toolFolders(repo.tools)
+    const tools = openedTools(repo, log)
     const contain = blocked ? uncontained : contained
     const { base, start, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
       const { base, start } = await startingPoint(repo, job.from, signal, log)
@@ -435,7 +440,7 @@ export async function checkAgain(built, context) {
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
-    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: toolFolders(repo.tools) }))
+    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
     stillRuns(context.left, place, context)
     return await checked(built, place, kept && keptFor(kept, dir) ? kept : null, context)
   } finally {
@@ -514,7 +519,7 @@ export async function tryChecks(job, context) {
       forgetTried(context, base)
       const problem = await unsupported(repo.path, base)
       if (problem) throw new WorkError('repo_unsupported', problem)
-      return { commit: base, place: blocked ? null : await checkout(repo, dir, { base, start: base }, repo.defaultBranch, { signal, contain: contained, reads: toolFolders(repo.tools) }) }
+      return { commit: base, place: blocked ? null : await checkout(repo, dir, { base, start: base }, repo.defaultBranch, { signal, contain: contained, reads: openedTools(repo, log) }) }
     })
     const install = place && kept ? await installed(commit, place, kept, context) : null
     const ready = place && (!install || install.status === 'passed')
