@@ -30,6 +30,7 @@ const URL_LOGIN = /\b([a-z][a-z0-9+.-]{0,60}:\/\/)[^\s/@:"'`;()]*:[^\s/@"'`;()]{
 
 export function redact(text, secrets = []) {
   let clean = String(text)
+  if (clean.length > LONG) return inSlices(clean, secrets)
   for (const secret of longestFirst(secrets)) clean = clean.replaceAll(secret, MARK)
   for (const shape of WHOLE) clean = clean.replace(shape, MARK)
   return clean.replace(SIGNED, `$1${MARK}`).replace(BEARER, (whole, header = '', kind, token) => !header && inWords(token) ? whole : `${header}${kind} ${MARK}`).replace(URL_LOGIN, `$1${MARK}@`)
@@ -206,6 +207,7 @@ const SEEN_BEFORE = 65
 const SHORT_HOLD = 1024
 const LONGEST_TAIL_HOLD = 8192
 const SLICE = 1 << 16
+const LONG = 16 * SLICE
 const LAST_COME = 4096
 const fresh = step => ({ step, text: '', at: 0, wait: 0, eat: null })
 
@@ -235,10 +237,16 @@ function feed(state, piece, last) {
   }
 }
 
+function feedSlices(state, text, last) {
+  let out = ''
+  for (; text.length > SLICE; text = text.slice(SLICE)) out += feed(state, text.slice(0, SLICE), false)
+  return out + feed(state, text, last)
+}
+
 const streams = new WeakMap()
 
 export function hiding(owner, secrets = []) {
-  const pass = (states, piece, last) => states.reduce((text, state) => feed(state, text, last), piece)
+  const pass = (states, piece, last) => states.reduce((text, state) => feedSlices(state, text, last), piece)
   let stream = streams.get(owner)
   if (!stream) {
     const known = [...new Set(longestFirst(secrets))]
@@ -278,6 +286,11 @@ export function hiding(owner, secrets = []) {
       return withoutLate(stream.tail + (long ? MARK : pass(steps.map(state => ({ ...state })), '', true)), stream.late, stream.cut).slice(-most)
     },
   }
+}
+
+function inSlices(text, secrets) {
+  const { push, end } = hiding({}, secrets)
+  return push(text) + end()
 }
 
 const RUNNER = [`${pathToFileURL(import.meta.dirname).href}/`, `${import.meta.dirname}${sep}`]
