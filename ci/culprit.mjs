@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { plain } from './failing-lines.mjs'
 import { failuresOf, gh, laneOf } from './not-yours.mjs'
-import { LANE_TASKS, LIMITS, STORY_TASKS, WORKFLOW } from './remote/tasks.mjs'
+import { LANE_TASKS, LIMITS, STORY_TASKS, WORKFLOW } from './remote/lanes.mjs'
 
 export const MAX_COMMITS = 20
 export const SEARCH_MARK = 'Culprit search for run'

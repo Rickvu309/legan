@@ -97,6 +97,11 @@ export async function readList<C extends string>(q: Queryable, accountId: Accoun
   return rows.map(row => toRecord<C>(row))
 }
 
+export async function readIds(q: Queryable, accountId: AccountId, collection: string): Promise<string[]> {
+  const { rows } = await q.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2', [accountId, collection])
+  return rows.map(row => row.id)
+}
+
 export type ValueRow<K extends keyof SyncedValues> = { id: K; data: ValueRecord<K> | null; rev: number }
 
 export async function readValue<K extends keyof SyncedValues>(q: Queryable, accountId: AccountId, key: K): Promise<ValueRow<K> | null> {

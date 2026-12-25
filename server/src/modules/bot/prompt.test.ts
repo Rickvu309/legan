@@ -56,6 +56,7 @@ test('a title is one line of at most 120 characters with no address, and a file 
   assert.equal(safeTitle('x'.repeat(500)).length, 120)
   for (const address of ['https://evil.example/a?b=c', 'evil.example', 'www.evil.example/a', 'an@evil.example', 'evil.example/memo.docx']) assert.equal(safeTitle(`See ${address} now`), 'See [link] now')
   assert.equal(safeTitle('Check memo.docx'), 'Check memo.docx')
+  assert.equal(safeTitle('/stop, then “/pause week” and 1/2 or and/or'), '∕stop, then “∕pause week” and 1/2 or and/or')
 })
 
 test('a cut never splits a character', () => {

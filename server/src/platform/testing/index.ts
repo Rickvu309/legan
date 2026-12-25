@@ -217,7 +217,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; hub?: Partial<Config['hub']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSources?: boolean; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -243,6 +243,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     s.made.set(database, 1)
   } else if (s.made.has(database)) s.made.set(database, (s.made.get(database) ?? 0) + 1)
 
+  const apps = Object.fromEntries(Object.entries({ task: options.taskOrigin, factory: options.factoryOrigin }).filter((one): one is [string, string] => one[1] !== undefined))
   const builders = new Set<string>()
   const windowsTries = new Set<string>()
   const config: Config = {
@@ -251,7 +252,8 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     host: '127.0.0.1',
     siteOrigin: TEST_SITE_ORIGIN,
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
-    ownOrigins: [TEST_SITE_ORIGIN, ...[options.taskOrigin, options.factoryOrigin].filter(origin => origin !== undefined)],
+    apps,
+    ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     factoryBuilders: builders,
     windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
@@ -271,7 +273,8 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       ...options.channels,
     },
     router: options.router ?? true,
-    bot: { thread: 'off', accounts: new Set(), ...options.bot },
+    bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
+    ownSources: options.ownSources ?? true,
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
     s3: null,

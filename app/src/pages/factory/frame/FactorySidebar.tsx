@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { Icon, IconButton, Sidebar, SidebarItem, Tooltip, useHotkey } from '../../../design-system/index.ts'
+import { AccountBar } from '../../../shell/AccountBar.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { SIDEBARS } from '../../../shell/home.ts'
 import { thingsIn, waitingIn, type HomeRow } from '../home/home.ts'
@@ -9,7 +10,7 @@ import { ModuleMenu } from './ModuleMenu.tsx'
 import { MODULES, type FactoryModule } from './modules.ts'
 import { modulePath, spoken, TASK_APP, TASK_NAME, type ModuleId } from './paths.ts'
 import { NeedsYou } from './NeedsYou.tsx'
-import { Notifications, PersonBar } from './PersonBar.tsx'
+import { Notifications } from './Notifications.tsx'
 import { ProjectSwitcher } from './ProjectSwitcher.tsx'
 import './frame.css'
 
@@ -101,7 +102,7 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
           {modules.filter(one => one.group === 'setup').map(link)}
           <SidebarItem icon="openOut" to={TASK_APP}>{TASK_NAME}</SidebarItem>
         </div>}
-        <PersonBar />
+        <AccountBar />
       </div>
     </Sidebar>
   )

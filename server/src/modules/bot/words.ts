@@ -4,13 +4,15 @@ export const TITLE_CHARS = 120
 
 export const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 3)
 
-const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
+export const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
 
 export const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
 
 export const short = (text: string, chars: number): string => (text.length > chars ? `${whole(text.slice(0, chars - 1)).trimEnd()}…` : text)
 
-export const safeTitle = (title: string): string => short(oneLine(withoutAddresses(oneLine(title), () => false, '[link]')), TITLE_CHARS)
+const withoutCommands = (text: string): string => text.replace(/(?<![\p{L}\p{N}_])\/(?=\w)/gu, '∕')
+
+export const safeTitle = (title: string): string => short(withoutCommands(oneLine(withoutAddresses(oneLine(title), () => false, '[link]'))), TITLE_CHARS)
 
 export const folded = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
 
@@ -37,3 +39,8 @@ export function clockTime(at: Date, now: Date, zone: string | null): string {
 
 export const QUESTION_CLOSED = 'This question is closed already, so nothing has changed.'
 export const QUESTION_EXPIRED = 'This question ran out of time, so nothing has changed. Send a new message instead.'
+
+export const idsIn = (text: string): string[] => [...new Set((text.match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) ?? []).flatMap(token => {
+  const plain = token.replace(/[_-]+$/, '')
+  return [token, plain, ...(/^[\p{L}\p{N}]+-\d+(?=[_-])/u.exec(plain) ?? [])]
+}))].filter(id => /[\d-]/.test(id))

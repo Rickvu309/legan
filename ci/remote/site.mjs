@@ -1,4 +1,8 @@
-export const PUBLIC_SITES = ['https://design.legan.app', 'https://legan.app', 'https://task.legan.app', 'https://factory.legan.app', 'https://lab.legan.app']
+import { join } from 'node:path'
+import { readList } from '../products.mjs'
+
+const list = readList(join(import.meta.dirname, '../..'))
+export const PUBLIC_SITES = ['https://design.legan.app', list.site, ...list.products.filter(product => product.open).flatMap(product => [product.address, ...product.oldAddresses]), 'https://lab.legan.app']
 export const PAGES_PER_MACHINE = 20
 export const AUTO_MACHINES = 6
 

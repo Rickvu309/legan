@@ -2,14 +2,16 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { ALBUM_QUIET_MS } from './queue.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
-const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, Computers.'
-const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.'
+const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Router.'
+const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Router on it again, and the work begins.'
 const OFFLINE_AFTER = 60_000
+const SAVED = 'Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.'
 const open = (id: string) => `\n\nOpen ${id} in Legan: https://legan.test/an-legal/issue/${id}`
 
 const drain = (s: Setup) => s.platform.outbox.drain()
@@ -89,7 +91,7 @@ test('a person with only Codex who sends a mail reads that Claude Code is missin
   assert.ok(s.platform.mail.sent[0]?.text?.includes(`Claude Code is not ready on any online computer. ${why} Set it up on a computer, and the work starts by itself.`), s.platform.mail.sent[0]?.text)
 })
 
-test('the waiting message names the menu, Settings, Computers, and links to the workspace’s Computers page on both channels', async t => {
+test('the waiting message names Router and links to the workspace’s computers on both channels', async t => {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
   const made = await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'An Legal', slug: 'an-legal' }) })
@@ -99,7 +101,7 @@ test('the waiting message names the menu, Settings, Computers, and links to the 
   await telegram(s, accountId)
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 731))
   assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${add}${open('ISS-1')}`])
-  assert.equal((await onlyRun(s, accountId)).queuedReason, 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.')
+  assert.equal((await onlyRun(s, accountId)).queuedReason, 'No computer is connected yet. Connect one in Router, and the work begins.')
 
   await sendEmail(s, NEW)
   while (await s.handle.processNext()) {}
@@ -180,4 +182,150 @@ test('a request taken while a computer looked online gets one late message when 
   await computer.finish(spec as never, 'Báo cáo xong.')
   await drain(s)
   assert.deepEqual(texts(s).slice(2), ['Báo cáo xong.'])
+})
+
+test('a message on an issue that is private again starts nothing and is kept: Legan asks to share it, and the next message goes on with both', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which year?')
+  await drain(s)
+  const share = (importedPrivate: boolean) => s.records.mutate(accountId, 'browser', [{ mutationId: `m-${importedPrivate}`, op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate } }])
+  await share(true)
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: '2025' }))
+  assert.deepEqual(texts(s), [SAVED])
+  assert.deepEqual(await computer.claim(), [])
+  assert.equal((await s.runs.get(accountId, first.id))?.state, 'waiting_input')
+  await share(false)
+  await deliver(s, privateMessage(an, { text: 'Go on' }))
+  s.platform.clock.advance(ALBUM_QUIET_MS + 1)
+  while (await s.handle.processNext()) {}
+  const [next] = await computer.claim()
+  assert.match(next?.prompt ?? '', /2025\n\nGo on$/)
+})
+
+test('a message that waited for running work is kept and asked about when the issue is private by then', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await deliver(s, privateMessage(an, { text: 'Make it short' }))
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  await drain(s)
+  assert.deepEqual(texts(s).toSorted(), ['Work on one of your issues is done. Open Legan to see it.', SAVED].toSorted())
+  assert.deepEqual(await computer.claim(), [])
+})
+
+test('a message whose work has started while its issue became private is not told that nothing started', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  await runner(s, accountId)
+  s.telegramCalls.length = 0
+  await postUpdate(s, privateMessage(an, { text: 'Write a memo' }))
+  assert.equal(await s.handle.processNext(), true)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  await drain(s)
+  assert.deepEqual(texts(s), ['Work on one of your issues has started. Open Legan to see it.'])
+})
+
+test('an answer by mail on an issue that is private again starts nothing and says to share it', async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  assert.equal((await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'An Legal', slug: 'an-legal' }) })).status, 201)
+  const computer = await runner(s, accountId)
+  await sendEmail(s, NEW)
+  while (await s.handle.processNext()) {}
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  const [item] = await s.records.list(accountId, 'issues')
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: item?.id ?? '', data: { importedPrivate: true } }])
+  const address = s.platform.mail.sent.at(-1)?.replyTo ?? ''
+  await sendEmail(s, REPLY, { to: address })
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  const said = s.platform.mail.sent.at(-1)?.text ?? ''
+  assert.equal(said, `${SAVED}\n\nOpen Legan: https://legan.test/an-legal`)
+  assert.deepEqual(await computer.claim(), [])
+})
+
+test('the next receipt does not name the issue before it when that one is private', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: 'Another thing' }))
+  assert.equal(texts(s).length, 1)
+  assert.match(texts(s)[0] ?? '', /^Got it\. This is a new task, ISS-2/)
+  assert.doesNotMatch(texts(s)[0] ?? '', /ISS-1/)
+})
+
+test('work on a private issue that was stopped or failed is told as that', async t => {
+  for (const [ends, said] of [['stopped', 'was stopped'], ['failed', 'could not finish']] as const) {
+    const s = await setup(t)
+    const accountId = await account(s)
+    await telegram(s, accountId)
+    const computer = await runner(s, accountId)
+    await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+    const [first] = await computer.claim()
+    assert.ok(first)
+    await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+    s.telegramCalls.length = 0
+    if (ends === 'stopped') await s.runs.stop(accountId, first.id)
+    await computer.events(first, [ends === 'stopped' ? { seq: 1, type: 'stopped' } : { seq: 1, type: 'failed', error: 'Out of credit' }])
+    await drain(s)
+    assert.deepEqual(texts(s), [`Work on one of your issues ${said}. Open Legan to see it.`])
+  }
+})
+
+test('the late message about work that has not started does not name a private issue', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  s.telegramCalls.length = 0
+  s.platform.clock.advance(OFFLINE_AFTER)
+  for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < 6; i++) await s.runs.sweep()
+    await drain(s)
+  }
+  assert.deepEqual(texts(s), [`Work on one of your issues has not started yet. ${OFFLINE}`])
+})
+
+test('a forward that joins work on a private issue is kept, and Legan asks to share the issue without naming it', async t => {
+  const s = await setup(t)
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a memo' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  s.telegramCalls.length = 0
+  await deliver(s, privateMessage(an, { text: 'Their words', forward_origin: { type: 'hidden_user' } }))
+  assert.deepEqual(texts(s), [SAVED])
+  assert.deepEqual((await s.records.list(accountId, 'issues')).map(issue => issue.id), ['ISS-1'])
 })

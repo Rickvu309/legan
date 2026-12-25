@@ -376,3 +376,38 @@ test('sessions are listed and ended, and one that ended a moment ago counts as e
   assert.equal((await caught(sessions.end('sess_down'))).status, 500)
   assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), ['GET /api/auth/sessions', 'DELETE /api/auth/sessions/sess_1', 'DELETE /api/auth/sessions/sess_ended', 'DELETE /api/auth/sessions', 'DELETE /api/auth/sessions/sess_down'])
 })
+
+test('a stream reads its events, opens again after a refused connection, and stays closed once left', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const opened: { url: string; readyState: number; closed: boolean; tell(name: string, data?: string): void }[] = []
+  class FakeSource {
+    readonly CLOSED = 2
+    readyState = 1
+    closed = false
+    heard = new Map<string, (event: { data?: string | undefined }) => void>()
+    url: string
+    constructor(url: string) {
+      this.url = url
+      opened.push(this)
+    }
+    addEventListener(name: string, listener: (event: { data?: string | undefined }) => void) { this.heard.set(name, listener) }
+    tell(name: string, data?: string) { this.heard.get(name)?.({ data }) }
+    close() { this.closed = true }
+  }
+  const heard: unknown[] = []
+  const leave = createApi({ EventSource: FakeSource as unknown as typeof EventSource }).stream('/bot/stream?account=a', { news: data => heard.push(data) })
+  opened[0]!.tell('news', '{"n":1}')
+  opened[0]!.tell('error')
+  t.mock.timers.tick(60_000)
+  assert.equal(opened.length, 1, 'the browser itself opens a dropped stream again')
+  opened[0]!.readyState = 2
+  opened[0]!.tell('error')
+  t.mock.timers.tick(2000)
+  opened[1]!.tell('news', '{"n":2}')
+  assert.deepEqual([opened.map(one => one.url), heard], [['/api/bot/stream?account=a', '/api/bot/stream?account=a'], [{ n: 1 }, { n: 2 }]])
+  opened[1]!.readyState = 2
+  opened[1]!.tell('error')
+  leave()
+  t.mock.timers.tick(60_000)
+  assert.deepEqual([opened.length, opened[1]!.closed], [2, true])
+})

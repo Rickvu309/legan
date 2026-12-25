@@ -17,7 +17,7 @@ const blocked = (block: WorkBlock): WorkAvailability => ({ block, warning: null 
 const REMOVED = onComputer('machine_revoked', 'The computer chosen for this work was removed from Legan. Choose another one, or add it again.')
 const NO_ACCOUNT = onAccount('account_disconnected', 'The account chosen for this work is no longer in Legan. Choose another account.')
 
-function computerBlock(computer: Computer, about: WorkBlock['about']): WorkBlock | null {
+export function computerBlock(computer: Computer, about: WorkBlock['about']): WorkBlock | null {
   const say = (reason: WorkFailure, text: string): WorkBlock => ({ reason, about, text })
   if (/^windows\b/i.test(computer.os)) return say('machine_unsupported', `${computer.name} runs Windows, and builds need macOS or Linux. Choose a Mac or a Linux computer.`)
   if (computer.pausedAt) return say('machine_paused', `${computer.name} is paused, so it takes no new work. Resume it in Settings, Computers.`)
@@ -25,7 +25,7 @@ function computerBlock(computer: Computer, about: WorkBlock['about']): WorkBlock
   return null
 }
 
-function repositoryBlock(computer: Computer, repository: string | null): WorkBlock | null {
+export function repositoryBlock(computer: Computer, repository: string | null): WorkBlock | null {
   if (!computer.repos) return onComputer('runner_outdated', `${computer.name} has an older Legan that can’t build yet. Run the command from Settings, Computers on it again.`)
   if (!repository) return null
   const found = computer.repos.find(repo => repo.key === repository)
@@ -45,19 +45,18 @@ function accountStateBlock({ agent, state }: AgentAccount, computer: Computer): 
   }
 }
 
-function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
+export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const label = AGENT_NAMES[id]
   const agent = computer.agents.find(a => a.id === id)
   if (!agent || agent.problem === 'missing') return onAccount('agent_missing', `${label} isn’t installed on ${computer.name}. Install it there.`)
   const tooOld = id === 'claude' && !agent.problem && isBehind(agent.version, OLDEST_BUILDER)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
-  if (agent.settings) return onAccount('agent_settings', `The ${label} settings on ${computer.name} give it access outside the build folder, so Legan doesn’t build with it. Run ${LEGAN} status there to see which setting.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }
 
-function warningFor(computer: Computer, agentComputer: Computer): string | null {
+export function warningFor(computer: Computer, agentComputer: Computer): string | null {
   const elsewhere = agentComputer.id !== computer.id
   if (computer.commands === false) return elsewhere
     ? `${computer.name} can’t run commands, so your checks will show as not run.`

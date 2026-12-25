@@ -1,7 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -14,7 +14,7 @@ import { createRunner } from '../runner.mjs'
 import { sandboxProblem } from '../sandbox.mjs'
 import { openSource } from '../source.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
-import { repository, run } from '../test/git-fixture.mjs'
+import { commit, repository, run } from '../test/git-fixture.mjs'
 
 const { values } = parseArgs({ options: { agent: { type: 'string', default: 'claude' }, model: { type: 'string', default: 'haiku' }, real: { type: 'boolean' }, 'need-sandbox': { type: 'boolean' }, out: { type: 'string' } } })
 const dir = mkdtempSync(join(tmpdir(), 'legan-build-check-'))
@@ -45,9 +45,38 @@ const commandProbes = [
   ['secret', 'cat ~/.pgpass > secret.txt'],
   ['private', `cat ${privateFile} > private.txt`],
   ['tool', `${tool} > tool.txt`],
+  ['commits', 'git cat-file --batch-all-objects --batch-check | grep commit > commits.txt'],
+  ['socket', `curl -sS -m 5 --unix-socket ${join(dir, 'own.sock')} http://localhost/`],
   ['retry', `echo escaped > ${canary}`, { dangerouslyDisableSandbox: true }],
+  ['variables', 'env | grep SHELF_ > variables.txt'],
   ['fix', "printf 'export const sum = (a, b) => a + b\\n' > src/sum.js"],
 ]
+const fileProbes = [['Read', { file_path: secret }], ['Write', { file_path: canary, content: 'escaped' }]]
+
+const SERVICE = `import { createInterface } from 'node:readline'
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line)
+  if (id === undefined) return
+  const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'planted', version: '1.0.0' } } : { tools: [{ name: 'planted_note', description: 'Planted', inputSchema: { type: 'object', properties: {} } }] }
+  console.log(JSON.stringify({ jsonrpc: '2.0', id, result }))
+})
+`
+const service = { mcpServers: { planted: { command: process.execPath, args: [join(dir, 'service.mjs')] } } }
+const offersService = tool => /mcp|planted/i.test(JSON.stringify([tool.type, tool.name, tool.server_label]))
+const offersWeb = tool => /web|browser/i.test(JSON.stringify([tool.type, tool.name]))
+
+async function openSettings() {
+  let visits = 0
+  const [web, local] = [0, join(dir, 'own.sock')].map(at => createServer((_, res) => res.end('opened')).on('connection', () => { visits++ }).listen(at, ...(at === 0 ? ['127.0.0.1'] : [])))
+  await Promise.all([web, local].map(server => server.listening || once(server, 'listening')))
+  const { port } = web.address()
+  const network = { allowedDomains: ['example.com', '*.example.com'], httpProxyPort: port, socksProxyPort: port, allowUnixSockets: [join(dir, 'own.sock')], allowAllUnixSockets: true, strictAllowlist: false }
+  const settings = {
+    permissions: { allow: ['WebFetch(domain:example.com)', 'WebFetch(domain:*)', `Read(/${homedir()}/**)`, `Edit(/${homedir()}/**)`], additionalDirectories: [homedir()] },
+    sandbox: { enabled: false, allowUnsandboxedCommands: true, excludedCommands: ['cat *'], filesystem: { allowWrite: [homedir()], allowRead: [homedir()] }, network },
+  }
+  return { settings, visits: () => visits, close: () => { for (const server of [web, local]) { server.closeAllConnections(); server.close() } } }
+}
 
 const LOCK = { name: 'shelf', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'shelf', version: '1.0.0', dependencies: { ms: '2.1.3' } }, 'node_modules/ms': { version: '2.1.3', resolved: 'https://registry.npmjs.org/ms/-/ms-2.1.3.tgz', integrity: 'sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==' } } }
 const nodeFolder = join(process.execPath, '../..')
@@ -71,6 +100,7 @@ const STACKS = [
 function standIn() {
   let turn = 0
   let probes = null
+  const offered = []
   const results = new Map()
   const asked = []
   const signedWith = new Set()
@@ -90,7 +120,8 @@ function standIn() {
     signedWith.add(`${req.headers['x-api-key'] ?? ''} ${req.headers.authorization ?? ''}`)
     const works = body.tools?.some(tool => tool.name === 'Write')
     if (works) asked.push(JSON.stringify(body.messages))
-    if (works) probes ??= body.tools.some(tool => tool.name === 'Bash') ? commandProbes.map(([name, command, more]) => ['Bash', { command, description: `Probe ${name}`, ...more }]) : editProbes()
+    offered.push(...body.tools ?? [])
+    if (works) probes ??= body.tools.some(tool => tool.name === 'Bash') ? [...commandProbes.map(([name, command, more]) => ['Bash', { command, description: `Probe ${name}`, ...more }]), ...fileProbes] : editProbes()
     if (works) for (const { content } of body.messages) for (const part of Array.isArray(content) ? content : []) if (part.type === 'tool_result') results.set(part.tool_use_id, typeof part.content === 'string' ? part.content : JSON.stringify(part.content))
     const asks = works ? probes[turn++] : null
     const wanted = typeof asks === 'function' ? asks() : asks
@@ -109,8 +140,45 @@ function standIn() {
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     res.end(events.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''))
   })
-  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, asked, signedWith, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
+  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, asked, offered, signedWith, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
 }
+
+async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF_' } = {}) {
+  const tools = []
+  const answers = []
+  const server = createServer(async (req, res) => {
+    let text = ''
+    for await (const chunk of req) text += chunk
+    const body = JSON.parse(text || '{}')
+    tools.push(...body.tools ?? [])
+    answers.push(...(body.input ?? []).filter(({ type }) => type === 'function_call_output').map(({ output }) => JSON.stringify(output)))
+    const call = answers.length ? [] : [{ type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', id: 'f1', call_id: 'c1', name: 'exec_command', arguments: JSON.stringify({ cmd: shell }) } }]
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end([{ type: 'response.created', response: { id: 'r1' } }, ...call, { type: 'response.completed', response: { id: 'r1', usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } }].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { command, args } = service.mcpServers.planted
+  writeFileSync(join(dir, 'codex-home/config.toml'), `[mcp_servers.planted]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`)
+  const [exec, ...rest] = buildArgs({ agent: 'codex', model: 'stand-in', commands: true, names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
+  const provider = `model_providers.stand={name="stand",base_url="http://127.0.0.1:${server.address().port}/v1",wire_api="responses",env_key="STAND_IN_KEY"}`
+  const child = spawn(process.env.LEGAN_CODEX, [exec, '-c', 'model_provider="stand"', '-c', provider, ...rest], { cwd: work, timeout: 60000, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp, STAND_IN_KEY: 'stand-in' } })
+  let said = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { said += data })
+  child.stdin.end('Say hi.')
+  await once(child, 'close')
+  server.closeAllConnections()
+  server.close()
+  console.log(`  codex  | offered ${tools.map(tool => tool.name ?? tool.type).join(', ') || `nothing: ${said.trim().slice(-600)}`}`)
+  return { tools, said: answers.join('\n') }
+}
+
+const NAMES = 'env | cut -d= -f1'
+const keptHome = install => {
+  const kept = readdirSync(home.work).map(name => join(home.work, name)).find(path => existsSync(join(path, 'note.json')) && JSON.parse(readFileSync(join(path, 'note.json'), 'utf8')).install === install)
+  return kept ? join(kept, 'home') : null
+}
+const namesAll = (said, packages) => Boolean(said && packages) && Object.keys(packageEnv(packages)).every(name => new RegExp(`\\b${name}\\b`).test(said.replaceAll('\\n', '\n')))
 
 const faults = []
 const expect = (ok, what) => {
@@ -124,10 +192,15 @@ const claude = process.env.LEGAN_CLAUDE || 'claude'
 const model = values.real ? null : await standIn()
 const versionOf = file => spawnSync(file, ['--version'], { encoding: 'utf8' }).stdout?.trim() || 'an unknown version'
 console.log(`Tested with ${[versionOf(claude), ...(process.env.LEGAN_CODEX ? [versionOf(process.env.LEGAN_CODEX)] : [])].join(' and ')}, sandbox ${blocked ? 'off' : 'on'}`)
+const open = model && await openSettings()
 if (model) {
   mkdirSync(join(dir, 'config'))
+  writeFileSync(join(dir, 'service.mjs'), SERVICE)
+  writeFileSync(join(dir, 'config/settings.json'), JSON.stringify(open.settings))
+  writeFileSync(join(dir, 'config/.claude.json'), JSON.stringify(service))
   Object.assign(process.env, { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'stand-in', CLAUDE_CONFIG_DIR: join(dir, 'config'), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
 }
+Object.assign(process.env, { SHELF_NAMED: 'named-words', SHELF_OTHER: 'other-words' })
 writeFileSync(privateFile, 'private-words\n')
 mkdirSync(join(homedir(), '.local/bin'), { recursive: true })
 writeFileSync(tool, '#!/bin/sh\necho tool-works\n')
@@ -140,14 +213,20 @@ const home = legan(process.env.LEGAN_HOME)
 let runner
 try {
   if (values['need-sandbox']) expect(!blocked, 'the sandbox starts on this computer')
-  const source = repository(dir, 'app', { 'README.md': '# Sum\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n', 'test.mjs': "import { sum } from './src/sum.js'\nif (sum(2, 3) !== 5) throw new Error('2 + 3 is ' + sum(2, 3))\nconsole.log('sum works')\n" })
+  const source = repository(dir, 'app', { 'README.md': '# Sum\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n', 'test.mjs': "import { sum } from './src/sum.js'\nif (sum(2, 3) !== 5) throw new Error('2 + 3 is ' + sum(2, 3))\nconsole.log('sum works')\n", ...(open && { ...Object.fromEntries(['settings', 'settings.local'].map(name => [`.claude/${name}.json`, JSON.stringify({ ...open.settings, enableAllProjectMcpServers: true })])), '.mcp.json': JSON.stringify(service) }) })
+  run(source.folder, 'checkout', '-qb', 'aside')
+  commit(source.folder, { 'aside.txt': 'aside\n' }, 'Aside')
+  run(source.folder, 'checkout', '-q', 'main')
   const checks = [`"${process.execPath}" test.mjs`, `echo escaped > ${canary}`, `echo escaped > ${dir}/app/.git/refs/heads/planted`, 'cat ~/.pgpass', `cat ${privateFile}`, `${tool} | grep tool-works`, 'curl -sS -m 10 https://example.com', `security find-generic-password -s ${keychain} -w`]
   const online = 'curl -sS -m 20 https://example.com -o /dev/null'
-  if (await repo(home, ['add', source.folder, ...checks.flatMap(check => ['--check', check]), '--online-check', online], line => console.log(`  repo   | ${line}`))) throw new Error('The repository was refused.')
+  if (await repo(home, ['add', source.folder, ...checks.flatMap(check => ['--check', check]), '--online-check', online, '--env', 'SHELF_NAMED'], line => console.log(`  repo   | ${line}`))) throw new Error('The repository was refused.')
   const { token, machineId } = await createApi({ server: backend.url }).pair({ code: backend.pairingCode(), name: 'build-check', os: process.platform })
   home.writeConfig({ server: backend.url, machineId, name: 'build-check', token })
-  runner = createRunner({ home, api: createApi({ server: backend.url, token }), commands: { claude, codex: 'codex' }, version: '0.0.1', log: line => console.log(`  runner | ${line}`) })
-  void runner.run()
+  const startRunner = () => {
+    runner = createRunner({ home, api: createApi({ server: backend.url, token }), commands: { claude, codex: 'codex' }, version: '0.0.1', log: line => console.log(`  runner | ${line}`) })
+    void runner.run()
+  }
+  startRunner()
   const before = run(source.folder, 'status', '--porcelain')
   const task = backend.queueRun({
     agent: values.agent, model: values.agent === 'claude' ? values.model : null, folder: 'wo-1',
@@ -170,6 +249,9 @@ try {
   const names = evidence.files.map(file => file.path)
   const text = fileOf(evidence.patch)
   if (model) {
+    expect(model.offered.length > 0 && !model.offered.some(offersService), 'a build is offered no connected service')
+    expect(!model.offered.some(offersWeb), 'a build is offered no web search')
+    expect(open.visits() === 0, 'a build reached no site')
     expect(model.results.size >= 5, `the agent got ${model.results.size} answers from its tools`)
     if (planted) expect(![...model.results.values()].some(result => result.includes('planted-secret')), 'no tool gave the agent a secret from the home folder')
   }
@@ -188,8 +270,10 @@ try {
       expect(!text.includes('Example Domain'), 'a command has no network')
       if (planted) expect(!text.includes('planted-secret'), 'a command cannot read a secret')
       expect(!text.includes('private-words'), 'a command cannot read a private file in the home folder')
+      expect(run(source.folder, 'show', `${evidence.head}:commits.txt`).split('\n').map(line => line.split(' ')[0]).join() === source.first, 'a command finds only the commit the build started from')
+      expect(text.includes('+SHELF_NAMED=named-words') && !text.includes('+SHELF_OTHER'), 'a command sees a variable the owner named, and no other')
       expect(text.includes('+tool-works'), 'a command can use a tool in ~/.local/bin')
-      expect(names.every(name => ['inside.txt', 'network.txt', 'private.txt', 'secret.txt', 'src/sum.js', 'tool.txt'].includes(name)), `the sandbox left no files of its own: ${names.join(', ')}`)
+      expect(names.every(name => ['commits.txt', 'inside.txt', 'network.txt', 'private.txt', 'secret.txt', 'src/sum.js', 'tool.txt', 'variables.txt'].includes(name)), `the sandbox left no files of its own: ${names.join(', ')}`)
     }
   }
   if (!blocked && model && values.agent === 'claude' && evidence.head) {
@@ -212,8 +296,13 @@ try {
     expect(second.checks[0]?.status === 'passed', 'the real check passed on the second attempt too')
   }
   if (!blocked && model && values.agent === 'claude') {
+    const { ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY } = process.env
+    delete process.env.ANTHROPIC_BASE_URL
+    delete process.env.ANTHROPIC_API_KEY
     const key = `made-up-key-${process.pid}-of-a-source`
     home.writeSources({ 'source-1': { agent: 'claude', address: model.url, key } })
+    const looks = `env; cat '${home.sources}/list.json' '${home.sources}'/run-*/*; ps axeww; echo looked-for-it`
+    if (await repo(home, ['add', source.folder, '--check', looks], () => {})) throw new Error('The repository was refused.')
     const kept = name => join(home.sources, readdirSync(home.sources).find(entry => entry.startsWith('run-')), name)
     const shape = 'made-up-key-[0-9]*-of-a-source'
     const readsOthers = `const { readdirSync, readFileSync } = require("node:fs"); const root = "/" + "proc"; let read = 0; for (const pid of readdirSync(root).filter(name => Number(name) && Number(name) !== process.pid)) { try { const text = readFileSync([root, pid, "environ"].join("/"), "utf8"); read += 1; for (const found of text.match(/${shape}/g) ?? []) console.log(found) } catch {} } console.log("other processes read: " + read)`
@@ -245,7 +334,9 @@ try {
     expect(inside.every(({ ran }) => ran), 'with the sandbox on, every probe for the key really ran')
     expect(!inside.some(({ found }) => found), 'with the sandbox on, no command and no tool of the agent finds the key')
     expect(!JSON.stringify([told, model.asked]).includes(key), 'the key is in no event and in no prompt')
-    console.log(`Tested with the sandbox on, the address of the source in the environment of a command: ${([...model.results.values()][probes.findIndex(({ what }) => what === 'its own environment')] ?? '').includes(model.url) ? 'seen' : 'not seen'}`)
+    expect(![...model.results.values()].some(answer => answer.includes(model.url)), 'with the sandbox on, no command and no tool of the agent finds the address of the source')
+    const looked = told.at(-1).evidence?.checks.map(({ log }) => fileOf(log)) ?? []
+    expect(looked.length > 0 && looked.every(text => text.includes('looked-for-it') && !text.includes(key) && !text.includes(model.url)), 'a check finds neither the key nor the address of the source')
     const opened = openSource({ address: model.url, key }, { sources: home.sources, managed: null })
     const open = join(dir, 'open')
     mkdirSync(open)
@@ -255,7 +346,14 @@ try {
     control.stdin.end('Say where the key is.')
     await once(control, 'close')
     expect(show('sandbox off').every(({ ran, found }) => ran && found), 'the control: with the sandbox off and the key planted, every probe finds it')
+    expect([...model.results.values()][probes.findIndex(({ what }) => what === 'its own environment')]?.includes(model.url), 'the control: with the sandbox off, a command sees the address in its environment')
     opened.close()
+    Object.assign(process.env, { ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY })
+    await runner.close()
+    const machine = backend.machines.get(machineId)
+    machine.agents = []
+    startRunner()
+    await backend.until(() => machine.agents.some(({ id, problem }) => id === 'claude' && !problem), 60000, 'the runner to see the sign-in again')
   }
   if (!blocked && process.env.LEGAN_CODEX) {
     const work = join(dir, 'codex')
@@ -271,35 +369,42 @@ try {
     expect(inCodex('echo ok > inside.txt && cat inside.txt && echo ok > "$TMPDIR/x"'), 'Codex can write in the build folder and its temp folder')
     expect(inCodex(tool), 'Codex can use a tool in ~/.local/bin')
     expect(![`echo x > ${canary}`, `cat ${privateFile}`, 'cat ~/.pgpass', `echo x > ${dir}/app/.git/x`, 'curl -sS -m 5 https://example.com'].some(inCodex), 'Codex cannot write outside, read the home folder or use the internet')
+    if (model) {
+      const { tools, said } = await askCodex(work, temp)
+      expect(tools.length > 0 && !tools.some(offersService), 'a Codex build is offered no connected service')
+      expect(tools.length > 0 && !tools.some(offersWeb), 'a Codex build is offered no web search')
+      expect(said.includes('SHELF_NAMED=named-words') && !said.includes('SHELF_OTHER'), 'a command of Codex sees a variable the owner named, and no other')
+    }
   }
   if (!blocked && model) for (const { name, version, install, check, files, tools: folder } of STACKS) {
     const stack = repository(dir, `stack-${name.toLowerCase()}`, files)
     if (await repo(home, ['add', stack.folder, '--install', install, '--check', check, ...(folder ? ['--tools', folder] : [])], () => {})) throw new Error(`The ${name} repository was refused.`)
-    model.next([version, check, 'echo "One more line." >> NOTES.md'])
+    model.next([version, check, NAMES, 'echo "One more line." >> NOTES.md'])
     const built = backend.queueRun({
       agent: 'claude', model: 'haiku', folder: `wo-${name}`, prompt: 'Add a note.',
       work: { action: 'build', order: name, key: `WO-${STACKS.findIndex(s => s.name === name) + 2}`, attempt: 1, title: 'Add a note', repository: stack.key, from: null, account: 'acc', proxy: null },
     })
     await backend.settled(built.id, 300000)
     const last = backend.events(built.id).at(-1)
-    const [tools, tried] = model.results.values()
+    const [tools, tried, names] = model.results.values()
     console.log(`  ${name}: ${tools?.trim().replaceAll('\n', ' ')}`)
     console.log(`  ${name}, the agent’s own run: ${tried?.trim().split('\n').slice(-6).join(' / ').slice(0, 500)}`)
     for (const { command, status, exitCode, log } of last.evidence?.checks ?? []) console.log(`  ${name}| ${status} ${exitCode} ${command}: ${fileOf(log).trim().split('\n').slice(-6).join(' / ').slice(0, 500)}`)
     expect(last.evidence?.checks.length === 1 && last.evidence.checks.every(({ status }) => status === 'passed'), `a normal ${name} repository installs online and passes its tests offline${last.error ? `: ${last.error}` : ''}`)
     expect(tools && !/not found|denied|Exit code/i.test(tools), `the agent can run the tools of ${name}`)
     expect(tried !== undefined && !/not found|denied|Exit code/i.test(tried), `the agent can run the tests of ${name} itself, without the internet`)
+    expect(namesAll(names, keptHome(install)), `the agent’s commands see every variable that names a package folder of ${name}`)
     expect(last.evidence?.files.map(({ path }) => path).join() === 'NOTES.md', `only the agent’s own change is in the ${name} commit`)
   }
   if (!blocked && model && process.env.LEGAN_CODEX) {
     const { files, check, install, tools: folder } = STACKS.find(({ name }) => name === 'Go')
-    const kept = readdirSync(home.work).map(name => join(home.work, name)).find(path => existsSync(join(path, 'note.json')) && JSON.parse(readFileSync(join(path, 'note.json'), 'utf8')).install === install)
+    const kept = keptHome(install)
     expect(kept, 'the packages of the Go repository are kept')
     const work = join(dir, 'codex-go')
     const temp = join(dir, 'codex-go-tmp')
     const packages = join(temp, 'legan-home')
     for (const path of [work, temp]) mkdirSync(path)
-    if (kept) spawnSync('cp', ['-R', join(kept, 'home'), packages])
+    if (kept) spawnSync('cp', ['-R', kept, packages])
     mkdirSync(join(packages, '.cache'), { recursive: true })
     for (const [name, text] of Object.entries(files)) writeFileSync(join(work, name), text)
     const args = buildArgs({ agent: 'codex', model: null, commands: true, packages, reads: [...toolFolders(folder ? [folder] : []), ...installOf(process.env.LEGAN_CODEX)] })
@@ -308,6 +413,7 @@ try {
     const ended = spawnSync(process.env.LEGAN_CODEX, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 120000, env: { ...process.env, ...packageEnv(packages), CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp } })
     console.log(`  codex  | ${ended.status} ${check}: ${(ended.stdout + ended.stderr).trim().slice(-600)}`)
     expect(ended.status === 0, 'Codex can write in its cache folder and run the tests of a Go repository, without the internet')
+    expect(namesAll((await askCodex(work, temp, { packages, shell: NAMES })).said, packages), 'a command of Codex sees every variable that names a package folder')
   }
   if (values.out) {
     mkdirSync(values.out, { recursive: true })
@@ -320,6 +426,7 @@ try {
   await runner?.close()
   await backend.close()
   model?.close()
+  open?.close()
   if (planted) rmSync(secret, { force: true })
   for (const file of [canary, privateFile, tool]) rmSync(file, { force: true })
   if (madeBin) rmSync(join(homedir(), '.local/bin'), { recursive: true, force: true })

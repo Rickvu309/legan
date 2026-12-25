@@ -3,15 +3,17 @@ import type { BotHandle } from '../bot/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Accounts } from './accounts.ts'
 import type { Channels } from './channel.ts'
-import { createForget } from './forget.ts'
+import { createSent } from './forget.ts'
+import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { isStep, type Steps } from './steps.ts'
 import { INBOUND_NOTIFY } from './store.ts'
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
 
-type Item = { id: string | null; title: string }
+type Item = { id: string | null; title: string; key?: string; hidden?: true }
 
 const ACTIVE = new Set(['queued', 'running', 'stopping', 'lost'])
 
@@ -24,11 +26,14 @@ function keepingLines(markdown: string): string {
   }).join('\n')
 }
 
-export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'> }): void {
+export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs, accounts, replies }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'>; accounts: Pick<Accounts, 'state'>; replies: Pick<Replies, 'tells'> }): void {
   const { db, clock, log } = platform
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
-  const named = async (accountId: AccountId, id: string) => ({ id, title: (await records.issue(accountId, id))?.title ?? '' })
+  async function named(accountId: AccountId, id: string): Promise<Item> {
+    const issue = (await records.get(accountId, 'issues', id))?.data
+    return issue && !records.leganMayRead(issue) ? { id: null, title: '', hidden: true } : { id, title: issue?.title ?? '' }
+  }
 
   const takeWork: TakeWork = async (tx, accountId, { id, keys, item }) => {
     const { rows } = await tx.query<{ channel: string }>(
@@ -56,8 +61,8 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       if (run && ACTIVE.has(run.state)) active.push(row)
     }
     const items = [...new Set(active.map(row => row.work_item_id))]
-    const { rows: unstarted } = await db.query<{ item: string | null; payload: unknown; channel: string }>(
-      "update channels_inbound set status = 'processed', processed_at = $2 where account_id = $1 and kind = 'step' and status = 'accepted' and claim_token is null returning continues_item_id as item, payload, channel",
+    const { rows: unstarted } = await db.query<{ id: string; item: string | null; payload: unknown; channel: string }>(
+      "update channels_inbound set status = 'processed', processed_at = $2 where account_id = $1 and kind = 'step' and status = 'accepted' and claim_token is null returning id, continues_item_id as item, payload, channel",
       [accountId, clock.now()],
     )
     const released = await steps.letGo(accountId, { items, channels: chats })
@@ -65,7 +70,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     return {
       stopped: await Promise.all(items.map(id => named(accountId, id))),
       letGo: [
-        ...unstarted.flatMap(({ item, payload, channel }) => (item === null ? [{ id: null, title: channels.of(channel).adapter.about(payload) ?? '' }] : [])),
+        ...unstarted.flatMap(({ id: key, item, payload, channel }) => (item === null ? [{ id: null, title: channels.of(channel).adapter.about(payload) ?? '', key }] : [])),
         ...(await Promise.all([...new Set([...released, ...unstarted.flatMap(({ item }) => item ?? [])])].filter(id => !items.includes(id)).map(id => named(accountId, id)))),
       ],
     }
@@ -80,15 +85,24 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   conversation.connect({
     stopWork,
     takeWork,
-    forget: createForget(platform),
+    sent: createSent(platform, channels),
     async typing(accountId, channel) {
       await channels.of(channel).adapter.typing(accountId)
     },
-    async speak({ accountId, key, channel, text, origin, replyTo, answer }) {
+    tells: replies.tells,
+    async reach(accountId) {
+      const { email, telegram } = await accounts.state(accountId)
+      const linkedAt = telegram.available ? telegram.bot?.linked?.linkedAt : undefined
+      return {
+        telegram: { name: 'Telegram', connected: !!linkedAt, linkedAt: linkedAt ? new Date(linkedAt) : null, carriesNotices: true },
+        email: { name: 'Email', connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: false },
+      }
+    },
+    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null }) {
       const address = await channels.of(channel).adapter.chatAddress(accountId, replyTo)
       if (!address) return
       const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
-      const result = await sender.send(key, { accountId, workItemId: null, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }) }, origin)
+      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text, files: [], ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }) })
       log.info('channels.said', { key, result, accountId })
     },
   })

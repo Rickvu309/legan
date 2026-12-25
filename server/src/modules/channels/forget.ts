@@ -1,5 +1,10 @@
-import type { AccountId, InboundId, Platform, Tx } from '../../platform/index.ts'
+import type { InboundId, Platform, Tx } from '../../platform/index.ts'
+import type { BotHandle } from '../bot/index.ts'
+import type { Channels } from './channel.ts'
+import { noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
 import { lockRawFile } from './store.ts'
+
+type Sent = NonNullable<Parameters<BotHandle['connect']>[0]['sent']>
 
 export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date): Promise<{ file: boolean }> {
   let file = false
@@ -12,20 +17,30 @@ export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: 
     }
   }
   await tx.query(
-    `update channels_inbound set payload = '{}', raw_file_key = null, sender = null, fingerprint = null, outcome = outcome - 'notes', text_deleted_at = $2 where id = $1`,
+    `update channels_inbound set payload = '{}', raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes', text_deleted_at = $2 where id = $1`,
     [row.id, now],
   )
   return { file }
 }
 
-export const createForget = ({ clock, files }: Pick<Platform, 'clock' | 'files'>) => async (tx: Tx, accountId: AccountId, keys: readonly string[] | 'all'): Promise<void> => {
+const TOGETHER = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
+const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null and kind is distinct from 'step'))"
+
+const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
+  if (which) {
+    await tx.query(
+      `update channels_inbound set joined_to = null where account_id = $1 and status = 'accepted' and joined_to in (
+         select id from channels_inbound where account_id = $1 and ${ONE_MESSAGE} and (claimed_until is null or claimed_until <= $3))`,
+      [accountId, which, now],
+    )
+  }
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
     `update channels_inbound set waits_for = null, step = null, claim_token = null, claimed_until = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
      where account_id = $1 and status <> 'held' and text_deleted_at is null
-       and ($2::text[] is null or id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))
+       and ($2::text[] is null or ${ONE_MESSAGE})
      returning id, raw_file_key`,
     [accountId, which, now],
   )
@@ -35,3 +50,15 @@ export const createForget = ({ clock, files }: Pick<Platform, 'clock' | 'files'>
     [accountId, which, now],
   )
 }
+
+export const createSent = (platform: Pick<Platform, 'clock' | 'files'>, channels: Channels): Sent => ({
+  async about(tx, accountId, keys) {
+    const { rows } = await tx.query<{ id: string; run_id: string | null }>(`select id, run_id from channels_inbound where account_id = $1 and ${TOGETHER} order by seq for update`, [accountId, keys])
+    const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
+    return [
+      ...rows.flatMap(({ id }) => [noticeKey(id), noticeKey(id, true), tellKey(id, 'failed'), tellKey(id, 'limit')]),
+      ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
+    ]
+  },
+  forget: forgetting(platform),
+})

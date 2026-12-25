@@ -97,7 +97,7 @@ export function ImportPage() {
   const running = job?.status === 'running'
 
   return (
-    <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported items stay private until you share them or link them to work.`}>
+    <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported issues stay private until you share them with Legan or add them to a project.`}>
       {job && (
         <SettingsSection className="s-section" title={running ? 'Import in progress' : 'Last import'}>
           <SettingsCard flush>
@@ -147,7 +147,7 @@ function WorkspaceImport({ close }: { close: () => void }) {
         <div className="fl">Workspace URL</div>
         <PrefixInput prefix={`${shownHost()}/`} autoFocus value={url} aria-label="Workspace URL" error={!!err}
           onChange={v => { setUrl(v); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go() } }} spellCheck={false} />
-        {err ? <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div> : <div className="help">An admin of that workspace approves the move. Imported items stay private until shared.</div>}
+        {err ? <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div> : <div className="help">An admin of that workspace approves the move. Imported issues stay private until you share them with Legan or add them to a project.</div>}
       </div>
     </Dialog>
   )

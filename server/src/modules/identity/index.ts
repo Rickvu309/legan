@@ -26,6 +26,7 @@ export type IdentityHandle = {
   account(accountId: AccountId): Promise<Account | null>
   accountByEmail(email: string): Promise<Account | null>
   onWorkspaceCreated(fill: (tx: Tx, accountId: AccountId) => Promise<void>): void
+  accountIds(options: { after?: AccountId; limit: number }): Promise<AccountId[]>
 }
 
 const MINUTE = 60_000
@@ -144,6 +145,10 @@ function matchPage(c: Context<Env>, accountId: AccountId): AccountId {
   return accountId
 }
 
+async function lockEmail(tx: Queryable, address: string): Promise<void> {
+  await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`identity:email:${address}`])
+}
+
 async function lockWorkspace(tx: Queryable, accountId: AccountId): Promise<Workspace | null> {
   await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`identity:workspace:${accountId}`])
   return (await tx.query<Workspace>(`select slug, name from identity_workspaces where account_id = $1`, [accountId])).rows[0] ?? null
@@ -231,6 +236,16 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     await db.query(`delete from identity_handovers where token_hash in (select token_hash from identity_handovers where expires_at <= $1 limit 500)`, [now])
   }
 
+  async function openSignIn(tx: Tx, address: string, signInId: string) {
+    await lockEmail(tx, address)
+    const opened = await tx.query(
+      `update identity_sign_ins own set closed_at = null, closed_reason = null where id = $1 and closed_reason = 'unsent'
+       and not exists (select 1 from identity_sign_ins newer where newer.email = own.email and newer.created_at > own.created_at and newer.closed_reason is distinct from 'unsent')`,
+      [signInId],
+    )
+    if (opened.rowCount) await tx.query(`update identity_sign_ins set closed_at = $3, closed_reason = 'replaced' where email = $1 and id <> $2 and closed_at is null`, [address, signInId, clock.now()])
+  }
+
   async function start(c: Context<Env>) {
     await refuseElsewhere(c)
     const { email: address, app, next } = startBody.parse(await c.req.json())
@@ -238,14 +253,13 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const now = clock.now()
     const ip = c.req.header('x-legan-client-ip')?.trim()
     const clientHash = ip ? sha256(`client:${ip}`) : null
-    await cleanUp(now)
 
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
     const token = newToken()
     const signInId = newId('signin', now.getTime())
 
     const wait = await db.tx(async tx => {
-      await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`identity:email:${address}`])
+      await lockEmail(tx, address)
       if (clientHash) await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`identity:client:${clientHash.toString('hex')}`])
       const hourAgo = new Date(now.getTime() - HOUR)
       const byEmail = await tx.query<{ created_at: Date }>(`select created_at from identity_sign_ins where email = $1 and created_at > $2 order by created_at desc`, [address, hourAgo])
@@ -256,7 +270,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       }
       if (seconds > 0) return seconds
       await tx.query(
-        `insert into identity_sign_ins (id, email, client_hash, code_hash, token_hash, created_at, expires_at, app, next) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `insert into identity_sign_ins (id, email, client_hash, code_hash, token_hash, created_at, expires_at, closed_at, closed_reason, app, next) values ($1, $2, $3, $4, $5, $6, $7, $6, 'unsent', $8, $9)`,
         [signInId, address, clientHash, codeHash(signInId, code), sha256(token), now, new Date(now.getTime() + SIGN_IN_TTL), goal?.app ?? null, goal?.next ?? null],
       )
       return 0
@@ -270,12 +284,12 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     try {
       await mail.send({ ...signInMail(address, code, `${c.get('pageOrigin')}/login?mail#token=${token}`), idempotencyKey: signInId })
     } catch (error) {
-      await db.query(`delete from identity_sign_ins where id = $1`, [signInId])
       log.error('identity.mail_failed', { signInId, error })
       throw new HttpError(503, 'mail_failed', 'We could not send the sign-in email. Try again in a minute.')
     }
-    await db.query(`update identity_sign_ins set closed_at = $3, closed_reason = 'replaced' where email = $1 and id <> $2 and closed_at is null`, [address, signInId, now])
+    await db.tx(tx => openSignIn(tx, address, signInId))
     log.info('identity.sign_in_sent', { signInId })
+    await cleanUp(now).catch(error => log.error('identity.clean_up_failed', { error }))
     return c.body(null, 204)
   }
 
@@ -306,8 +320,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         row = (await tx.query<SignInRow & { email: string }>(`select * from identity_sign_ins where token_hash = $1 for update`, [sha256(body.token)])).rows[0]
         if (!row || row.closed_at || row.expires_at <= now) return { error: 'invalid' as const }
       } else {
-        row = (await tx.query<SignInRow & { email: string }>(`select * from identity_sign_ins where email = $1 order by created_at desc limit 1 for update`, [body.email])).rows[0]
-        if (!row || row.closed_at || row.expires_at <= now) return { error: 'invalid' as const }
+        row = (await tx.query<SignInRow & { email: string }>(`select * from identity_sign_ins where email = $1 and closed_at is null order by created_at desc limit 1 for update`, [body.email])).rows[0]
+        if (!row || row.expires_at <= now) return { error: 'invalid' as const }
         if (row.tries >= MAX_CODE_TRIES) return { error: 'tries' as const }
         const code = body.code.trim()
         if (!/^\d{6}$/.test(code)) return { error: 'invalid' as const }
@@ -319,7 +333,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       }
       await tx.query(`update identity_sign_ins set closed_at = $2, closed_reason = 'used' where id = $1`, [row.id, now])
       await tx.query(`insert into identity_accounts (id, email, created_at) values ($1, $2, $3) on conflict (email) do nothing`, [newId('acct', now.getTime()), row.email, now])
-      const account = (await tx.query<{ id: AccountId; email: string }>(`select id, email from identity_accounts where email = $1`, [row.email])).rows[0]
+      const account = toAccount((await tx.query<AccountRow>(`${accountSelect} where a.email = $1`, [row.email])).rows[0])
       if (!account) throw new Error('The account was not saved.')
       const ended = held ? await endLinkedSessions(tx, sha256(held), null) : []
       if (rule !== 'anywhere') ended.push(...(await endMarkedFamilies(tx, readEveryFamilyMark(c))))
@@ -334,7 +348,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     setSessionCookie(c, outcome.token)
     if (rule !== 'anywhere') setFamilyTag(c, platform.config.siteOrigin, outcome.token)
     log.info('identity.signed_in', { accountId: outcome.account.id, signInId: outcome.signInId, method: 'token' in body ? 'link' : 'code' })
-    const answer = sessionBody((await accountById(outcome.account.id)) ?? { ...outcome.account, workspace: null })
+    const answer = sessionBody(outcome.account)
     return c.json(outcome.goal ? { ...answer, onward: onward(outcome.goal) } : answer)
   }
 
@@ -554,6 +568,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     account: accountById,
     accountByEmail: accountWithEmail,
     onWorkspaceCreated: fill => void fills.push(fill),
+    async accountIds({ after = null, limit }) {
+      const { rows } = await db.query<{ id: AccountId }>('select account_id as id from identity_workspaces where $1::text is null or account_id > $1 order by account_id limit $2', [after, limit])
+      return rows.map(row => row.id)
+    },
     routes(app) {
       app.post('/auth/start', c => start(c))
       app.post('/auth/link', c => openLink(c))

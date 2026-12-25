@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { CSSProperties, ComponentProps, ReactNode, Ref } from 'react'
 import { Collapse, Sidebar, SidebarItem, SidebarSection, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system/index.ts'
+import { available } from '../lib/available.ts'
 import { hrefTo, navigate, useRoute } from '../lib/router.ts'
 import { useNavigationLabel } from '../lib/presentation.ts'
 import { useStore } from '../lib/store.ts'
@@ -9,7 +10,7 @@ import type { Team } from '../../../shared/index.ts'
 import './home.css'
 import { actions } from './actions.ts'
 import { HelpMenu } from './HelpMenu.tsx'
-import { featurePages, sidebarItems } from './sidebarItems.ts'
+import { SIDEBAR_ITEMS, sidebarItems } from './sidebarItems.ts'
 import { SIDEBARS } from './home.ts'
 import { inTriage, showsTriage } from '../lib/triage.ts'
 import { hiddenPath } from '../lib/available.ts'
@@ -185,7 +186,7 @@ export function HomeSidebar() {
   const addTeam = usePopover<HTMLButtonElement>()
   const more = usePopover<HTMLButtonElement>()
   const menu = usePopover<HTMLButtonElement>()
-  const onFeature = featurePages.some(page => page.to === path)
+  const onFeature = SIDEBAR_ITEMS.some(item => item.key.startsWith('feature:') && item.to === path)
   const sections: Record<string, string> = { project: '/projects', initiative: '/initiatives', document: '/documents', library: '/documents',
     view: '/views', automation: '/automations', person: '/members', invitation: '/members' }
   const section = sections[path.split('/')[1]!]
@@ -223,6 +224,7 @@ export function HomeSidebar() {
       </div>
       {menu.open && actions.homeMenu?.(menu)}
       <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'} tip={label('Go to my issues')} keys="G then M">{label('My issues')}</NavItem>
+      {available('conversation') && <NavItem is={is} to="/bot" icon="agent" tip={label('Talk to Legan')}>{label('Bot')}</NavItem>}
       {nav('documents')}
 
       <SidebarSection open={open.workspace} onToggle={() => setOpen(o => ({ ...o, workspace: !o.workspace }))}>{label('Workspace')}</SidebarSection>

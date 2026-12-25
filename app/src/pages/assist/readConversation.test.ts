@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { api } from '../../lib/remote/index.ts'
+import { getState, startStore } from '../../lib/store.ts'
+import { readConversation } from './readConversation.ts'
+import { talkFor } from './talkPlace.ts'
+
+test('a failed request leaves the answer unknown, so the next opening of the panel asks again', async t => {
+  globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
+  startStore([])
+  let asked = 0
+  t.mock.method(api(), 'request', async () => {
+    asked++
+    if (asked === 1) throw new TypeError('offline')
+    return { on: true }
+  })
+  const opening = () => talkFor({ item: false, type: undefined, quoted: false }, getState().conversation, true)
+  assert.deepEqual(await Promise.all([readConversation(), readConversation()]), [null, null])
+  assert.deepEqual([asked, getState().conversation, opening()], [1, undefined, 'asking'])
+  assert.equal(await readConversation(), true)
+  assert.deepEqual([asked, getState().conversation, opening()], [2, true, 'on'])
+})

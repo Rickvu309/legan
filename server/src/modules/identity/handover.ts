@@ -46,7 +46,7 @@ function readRound(c: Context<Env>): Round | null {
 
 export function createHandover({ config, db, clock, log }: Platform, rules: SignInRules, forget: (tokenHashes: Buffer[]) => void) {
   const hub = config.siteOrigin
-  const apps = new Map(config.ownOrigins.filter(origin => origin !== hub).map(origin => [new URL(origin).hostname.split('.')[0] ?? '', origin]))
+  const apps = new Map(Object.entries(config.apps))
   const nameOf = (origin: string | null) => [...apps].find(([, known]) => known === origin)?.[0] ?? null
 
   function reachedAt(c: Context<Env>): string | null {

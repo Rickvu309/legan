@@ -9,6 +9,7 @@ From the repository root, install the app once: `bun install --frozen-lockfile -
 - `bun install`
 - `bun run dev` rebuilds on every change and serves `dist/` with live reload on http://localhost:4400
 - `bun run build` writes `dist/`. It fails on missing frontmatter and on a broken internal link or `#anchor`, naming the file and the link. Entries in `meta.json` whose file does not exist yet are skipped with a warning.
+- `bun run build` also writes `_headers` from `worker/headers.js` and starts the pinned wrangler on this computer to ask for every built file (`scripts/check-routing.mjs`). A new top-level folder of pages goes on `run_worker_first` in `wrangler.jsonc`; the build names the file until it is there. Files on `FREE_FILES` skip the Worker and must answer exactly as it does.
 - `bun run test` runs the unit tests in `test/`
 - `bun run check:browser` loads every built page in Chromium at 390px and 1440px, light and dark, runs axe, and checks the theme switch, the mobile sidebar, tabs and the search shortcut. Locally set `CHROME` to a chrome-headless-shell and `LEGAN_LOCAL` to a reason.
 - `bun run check` runs build, test and check:browser
@@ -68,7 +69,7 @@ Use for any task with two or more actions. Each `<Step>` has a short imperative 
 ```mdx
 <Steps>
 <Step title="Open Settings">
-Open **Settings**, then **Computers**.
+Open **Settings**, then **Router**.
 </Step>
 <Step title="Copy the install command">
 Select **Copy** next to the command and run it in a terminal.
@@ -101,6 +102,14 @@ Prints every product with its name, stage, line and note, and its named parts wi
 
 ```mdx
 | <Product of="task" show="name" /> | <Product of="task" show="stage" /> |
+```
+
+### When, and pages that wait
+
+`src/held.mjs` holds one switch per thing the docs must not mention yet: `OPEN = { conversation: false, notices: false }`. A page waits with `waits: conversation` in its frontmatter: while the switch is off it is in no build output, so not in the sidebar, the search, the sitemap or the Markdown forms. A sentence waits inside `When`. Give it `open` or `held`, never both. A table row waits when each of its cells does. A link to a waiting page goes inside `<When open>`, or the build fails on it. Pictures in `public/shots/` are published either way, so add those of a waiting page when it opens.
+
+```mdx
+Legan reads linked items.<When open="conversation"> In your conversation, it can also search your items.</When>
 ```
 
 ### Kbd
@@ -171,7 +180,7 @@ export const config = {
 
 - Plain, short sentences. One idea per sentence. Second person ("you"), present tense.
 - Lead with what the reader can do, not with what the feature is called.
-- Name UI exactly as it appears, in **bold**: Open **Settings**, then **Computers**.
+- Name UI exactly as it appears, in **bold**: Open **Settings**, then **Router**.
 - Each page: frontmatter title and one-line description, one short intro paragraph, then `##` sections. Task pages use `<Steps>`. End with a `## See also` section of `<Cards>` (2 to 4 cards) when there are related pages.
 - Callouts: use one only when the reader would lose time or data without it. Never stack two in a row; if a callout grows past three sentences, make it a section.
 - File names and slugs: lowercase words joined by `-`, named after what the reader does (`connect-your-computer`) or the UI name (`labels-and-lists`). Add the slug to the folder's `meta.json`.
@@ -188,7 +197,7 @@ export const config = {
   ## Getting started
 
   <Steps>
-  <Step title="Open Settings">Open **Settings**, then **Computers**.</Step>
+  <Step title="Open Settings">Open **Settings**, then **Router**.</Step>
   <Step title="Run the install command">Copy the command and run it in a terminal.</Step>
   </Steps>
 

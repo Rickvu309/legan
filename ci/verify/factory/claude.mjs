@@ -76,8 +76,8 @@ const OLD = '2.1.320'
 const VERSION = process.env.STAND_IN_CLAUDE_VERSION || '2.1.347'
 const stand = () => import('../../acceptance/agent.mjs')
 
-if (args[0] === 'auth' && real) spawn(real, args, { stdio: 'inherit' }).on('close', code => process.exit(code ?? 1))
-else if (args[0] === 'auth') auth(args[1])
+if (args.includes('auth') && real) spawn(real, args, { stdio: 'inherit' }).on('close', code => process.exit(code ?? 1))
+else if (args.includes('auth')) auth(args[args.indexOf('auth') + 1])
 else if (args.includes('--version')) await (real ? stand() : console.log(`${mode === 'outdated' ? OLD : VERSION} (Claude Code)`))
 else {
   const chunks = []

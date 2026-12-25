@@ -79,9 +79,15 @@ go /settings/factory
 drawn
 go /settings/connections
 drawn
-go /settings/connections/email
+go /bot/email
+drawn
+go /bot/telegram
+drawn
+go /settings/connections/email?from=mail#held
+url /bot/email?from=mail#held
 drawn
 go /settings/connections/telegram
+url /bot/telegram
 drawn
 go /settings/import
 drawn

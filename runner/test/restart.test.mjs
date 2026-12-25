@@ -7,12 +7,11 @@ import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { buildInstall } from '../install/build.mjs'
-import { alive } from '../home.mjs'
 import { errorLine, redact } from '../redact.mjs'
 import { restarts, within } from '../restart.mjs'
 import { createUpdater } from '../update.mjs'
 import { calls } from './fake-agents.mjs'
-import { eventually, setup, WIDE } from './harness.mjs'
+import { alive, eventually, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }
@@ -123,6 +122,19 @@ test('work that was running when the service stopped on an error is ended, repor
   await ctx.backend.settled(work.id)
   assert.deepEqual(ctx.backend.events(work.id).filter(event => event.type === 'failed').map(event => event.reason), ['runner_restarted'])
   assert.equal(calls(ctx.dir).length, 1)
+})
+
+test('a service that stops on an error has ended an agent that does not listen, and what it started, before it leaves', POSIX, async t => {
+  const ctx = await setup(t)
+  const run = begin(t, ctx)
+  const work = ctx.backend.queueRun({ prompt: '[leaves] [wait] [ignore-term]', folder: 'crash-2' })
+  await ctx.backend.until(() => ctx.backend.events(work.id).some(event => event.type === 'started'), WIDE, 'the work to start')
+  const pids = [calls(ctx.dir)[0].pid, pidIn(join(ctx.home.tasks, 'crash-2', 'left.pid'))]
+  t.after(() => { for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL') })
+  assert.deepEqual(pids.map(alive), [true, true])
+  breakIt(ctx)
+  assert.equal(await run.exited, 1)
+  assert.deepEqual(pids.map(alive), [false, false])
 })
 
 test('a config that is damaged is a failed exit, and a computer that was never connected ends quietly', async t => {

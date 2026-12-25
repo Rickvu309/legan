@@ -30,6 +30,7 @@ export async function receiveApp(platform: Platform, conversation: BotHandle, st
   const chat = route === 'command' || route === 'turn'
   const payload: AppPayload = { id: said.id, text, files }
   return platform.db.tx(async tx => {
+    await conversation.lock(tx, accountId)
     const result = await storeInbound(
       tx, conversation,
       { channel: 'app', sourceId: `${accountId}:${said.id}`, rawFileKey: null, payload, receivedAt: platform.clock.now() },

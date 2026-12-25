@@ -4,7 +4,8 @@ import { chmod, lstat, readdir, readFile, rm, writeFile } from 'node:fs/promises
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
-const COPY = /^(legan|files)-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z(.*)$/
+const DAY = 86_400_000
+const COPY = /^(legan|files)-(\d{8}T\d{6})Z(.*)$/
 
 export async function sha256(file) {
   const hash = createHash('sha256')
@@ -91,18 +92,25 @@ export function copyRoot(folder, manifest) {
   return manifest.root === '.' ? folder : join(folder, manifest.root)
 }
 
-async function copiesIn(out) {
+export function timeOf(name) {
+  const [, , time] = COPY.exec(name) ?? []
+  return time ? Date.parse(time.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)/, '$1-$2-$3T$4:$5:$6Z')) || Infinity : null
+}
+
+export async function copiesIn(out) {
   if (!existsSync(out)) return []
   const found = []
   for (const name of await readdir(out)) {
-    const [, kind, y, m, d, h, min, s, rest] = COPY.exec(name) ?? []
-    if (kind) found.push({ name, kind, at: Date.UTC(y, m - 1, d, h, min, s), leftover: /\.(partial|mismatch)$/.test(rest) })
+    const [, kind, , rest] = COPY.exec(name) ?? []
+    if (kind) found.push({ name, kind, at: timeOf(name), leftover: /\.(partial|mismatch)$/.test(rest) })
   }
   return found.sort((a, b) => a.at - b.at)
 }
 
+export const isAhead = copy => copy.at - Date.now() > DAY
+
 export async function newestCopies(out) {
-  const found = await copiesIn(out)
+  const found = (await copiesIn(out)).filter(copy => !isAhead(copy))
   const pick = test => {
     const copy = found.findLast(({ name }) => test(name))
     return copy ? { name: copy.name, at: copy.at } : null
@@ -114,7 +122,9 @@ export async function newestCopies(out) {
 }
 
 export async function pruneCopies(out, isOld) {
-  const old = (await copiesIn(out)).filter(isOld)
+  const { files, dump } = await newestCopies(out)
+  const newest = files ? [files.name, `${files.name}.manifest.json`, dump?.name] : [dump?.name]
+  const old = (await copiesIn(out)).filter(copy => isOld({ ...copy, newest: newest.includes(copy.name) }))
   for (const { name } of old) await rm(join(out, name), { recursive: true, force: true })
   return old.filter(({ name }) => !name.endsWith('.manifest.json')).length
 }

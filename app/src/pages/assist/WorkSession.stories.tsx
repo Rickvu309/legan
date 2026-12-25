@@ -83,7 +83,7 @@ const said = (runId: string, n: number, body: string, type: Activity['type'] = '
 
 const REASON = {
   no_computer: 'No computer is connected yet. Connect one in Router, and the work begins.',
-  all_offline: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.',
+  all_offline: 'None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins.',
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
   still_held: '“Bàn làm việc” took this work but hasn’t reported back. Stop it, then send it again.',
 }
