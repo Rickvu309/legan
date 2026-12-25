@@ -47,3 +47,7 @@ export const FrameReadyTimesOut: Story = {
     await frameReady(canvasElement, INNER, found => !!found.querySelector('.frame-inner'))
   },
 }
+
+export const PlantedNever: Story = { render: () => <p>never</p>, loaders: [() => new Promise<object>(() => {})] }
+
+export const PlantedError: Story = { render: () => { throw new Error('planted error') } }
