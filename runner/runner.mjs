@@ -429,7 +429,7 @@ export function createRunner({
     if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
       void probeNow()
-      return dispatch(run, { type: 'fail', error: unasked(AGENTS[run.agent].name) })
+      return dispatch(run, { type: 'fail', ...unasked(AGENTS[run.agent].name) })
     }
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider)) return dispatch(run, { type: 'fail', error: 'Codex on this computer uses a provider of its own, and Legan uses that for documents only. To build with Codex, sign in to it there.', reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })

@@ -20,7 +20,7 @@ const LEFT_AGAIN_MS = 5 * 60_000
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
 const UNASKED = { state: 'unclear' }
-export const unasked = name => `Legan couldn’t ask ${name} on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.`
+export const unasked = name => ({ reason: 'account_unasked', error: `Legan couldn’t ask ${name} on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.` })
 
 const METHODS = {
   'claude.ai': { label: 'Claude account', person: true },
@@ -248,7 +248,7 @@ function shown(kept) {
 
 export async function signedInNow(agent, { command, home }) {
   const seen = await readTwice(agent, { command, home, turnMs: LENT_TURN_MS })
-  if (seen.state !== 'in') return null
+  if (seen.state !== 'in') return seen.state === 'out' ? null : { unasked: true }
   const { expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
   return { method: seen.account.method, fingerprint: seen.account.fingerprint, expiresAt }
 }
@@ -394,14 +394,14 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       const { name } = AGENTS[agent]
       if (seen === UNASKED) {
         doubted = true
-        return { error: unasked(name) }
+        return unasked(name)
       }
       const unnamed = !names(seen) && (seen.state === 'unclear' || sent.fingerprint)
       const other = seen.state === 'in' && signInDiffers(sent, seen.account)
       if (unnamed && !other) {
         if (!stillKnown(kept[agent], markedAt(home))) {
           doubted = true
-          return { reason: 'account_changed', error: `${name} on this computer didn’t say which account it uses since the last sign-in there, so this work did not start. Nothing else was tried. Try again, or see what Legan finds there: ${ANYWHERE} account list` }
+          return { reason: 'account_unnamed', error: `${name} on this computer didn’t say which account it uses since the last sign-in there, so this work did not start. Nothing else was tried. Try again, or see what Legan finds there: ${ANYWHERE} account list` }
         }
         if (!kept[agent] || !signInDiffers(sent, kept[agent].account)) return null
       } else if (seen.state === 'in' && !other) return null

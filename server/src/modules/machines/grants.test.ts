@@ -7,6 +7,7 @@ import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
+import * as install from './install.ts'
 import { LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
 const A = 'a'.repeat(64)
@@ -240,12 +241,31 @@ test('who is signed in is checked again at the moment of use', async t => {
   await open(grant)
   denied(await redeem(grant, { signedIn: [] }), 'account_signed_out', /signed out/)
   denied(await redeem(grant, { signedIn: signedIn({ fingerprint: B }) }), 'account_changed', /Someone else/)
-  denied(await redeem(grant, { signedIn: signedIn({ fingerprint: null }) }), 'account_changed', /Someone else/)
   denied(await redeem(grant, { signedIn: signedIn({ method: 'api_key' }) }), 'account_changed', /Someone else/)
   denied(await redeem(grant, { signedIn: signedIn({ expiresAt: new Date(platform.clock.now().getTime()).toISOString() }) }), 'account_expired', /expired/)
   denied(await redeem(grant, { signedIn: signedIn({ expiresAt: 'soon' }) }), 'account_expired', /expired/)
   assert.equal((await redeem(grant)).status, 200)
 })
+
+for (const [name, version] of [['knows the two reasons', install.SAYS_UNSURE_FROM], ['is from before them', '0.2.86'], ['never said its version', undefined]] as const) {
+  test(`when the building computer ${name}, a sign-in nobody could check or name reads ${version === install.SAYS_UNSURE_FROM ? 'as that' : 'as it did before'}`, async t => {
+    const { granted, open, redeem, poll, build } = await setup(t)
+    await poll(build, version ? { version } : {})
+    const { grant } = await granted()
+    await open(grant)
+    const now = version === install.SAYS_UNSURE_FROM
+    const unasked = await redeem(grant, { signedIn: [], unasked: ['claude'] })
+    if (now) denied(unasked, 'account_unasked', /^Legan couldn’t check which account Claude Code on Mac mini uses, so this build did not start\. Run the work order again\.$/)
+    else denied(unasked, 'account_signed_out', /^The Claude Code account on Mac mini is signed out\. Sign in again/)
+    const unnamed = await redeem(grant, { signedIn: signedIn({ fingerprint: null }) })
+    if (now) denied(unnamed, 'account_unnamed', /^Claude Code on Mac mini didn’t say which account it uses, so this build did not start\. Run the work order again\. If it happens again, sign in again on that computer\.$/)
+    else denied(unnamed, 'account_changed', /^Someone else is signed in/)
+    denied(await redeem(grant, { signedIn: signedIn({ fingerprint: B }) }), 'account_changed', /Someone else/)
+    denied(await redeem(grant, { signedIn: signedIn({ method: 'api_key', fingerprint: null }) }), 'account_changed', /Someone else/)
+    denied(await redeem(grant, { signedIn: [], unasked: ['codex'] }), 'account_signed_out', /signed out/)
+    assert.equal((await redeem(grant, { unasked: ['codex'] })).status, 200)
+  })
+}
 
 test('a sign-in that names nobody matches only the same kind of sign-in', async t => {
   const { awake, connect, mac, granted, open, redeem } = await setup(t)
@@ -400,4 +420,10 @@ test('the Legan that lends its Codex is looked at when a grant is given, opened 
   await awake()
   await poll(build, { version: oneBefore(LENDS_CODEX_FROM), accounts: [codex] })
   assert.equal((await granted({ account: await connect(build, codex) })).address, null)
+})
+
+test('every version from which a runner can do something is one that exists', () => {
+  const from = Object.entries(install).flatMap(([name, value]) => name.endsWith('_FROM') && typeof value === 'string' ? [[name, value] as const] : [])
+  assert.ok(from.some(([name]) => name === 'SAYS_UNSURE_FROM'))
+  assert.deepEqual(from.filter(([, version]) => install.isBehind(install.LATEST_RUNNER_VERSION, version)), [])
 })

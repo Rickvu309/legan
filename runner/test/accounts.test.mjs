@@ -100,7 +100,7 @@ test('signed out, a status that makes no sense and an older Codex are three diff
   assert.deepEqual(await read(ctx, 'claude'), { state: 'out' })
   plant(ctx, 'claude', { loggedIn: true, garbage: 'Segmentation fault' })
   assert.deepEqual(await read(ctx, 'claude'), { state: 'unclear' })
-  assert.equal(await now(ctx, 'claude'), null)
+  assert.deepEqual(await now(ctx, 'claude'), { unasked: true })
   const { account } = await read(ctx, 'codex')
   assert.deepEqual([account.method, account.label, account.fingerprint], ['chatgpt', 'ChatGPT account', null])
 })
@@ -130,7 +130,7 @@ test('Codex that does not say how it is signed in changes nothing: the known acc
   await accounts.check()
   assert.deepEqual([shown(), changes()], [first, 0])
   assert.equal(await accounts.problem('codex', sentOf(first)), null)
-  assert.equal(await now(ctx, 'codex'), null, 'lent work is told only what this check found')
+  assert.deepEqual(await now(ctx, 'codex'), { unasked: true }, 'lent work is told only what this check found')
 })
 
 test('when only the status text names the method, what is known of that account stays', async t => {
@@ -209,16 +209,16 @@ test('after a new sign-in work waits until Codex names the account', async t => 
   for (const text of ['Logged in using ChatGPT', UNNAMED]) {
     says(ctx, text)
     const { reason, error } = await accounts.problem('codex', sentOf(first))
-    assert.equal(reason, 'account_changed', text)
+    assert.equal(reason, 'account_unnamed', text)
     assert.match(error, /didn’t say which account it uses since the last sign-in there/)
     assert.equal((await now(ctx, 'codex'))?.fingerprint ?? null, null)
   }
   says(ctx, 'Logged in using ChatGPT')
   await accounts.check()
   assert.deepEqual([shown().label, shown().fingerprint], ['ChatGPT account', null], 'the page does not keep the name either')
-  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_changed', 'a check that names nothing does not settle it')
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_unnamed', 'a check that names nothing does not settle it')
   const restarted = watchAccounts({ commands: ctx.commands, home: ctx.home })
-  assert.equal((await restarted.problem('codex', sentOf(first))).reason, 'account_changed', 'nor does a restart')
+  assert.equal((await restarted.problem('codex', sentOf(first))).reason, 'account_unnamed', 'nor does a restart')
   plant(ctx, 'codex', codex())
   await accounts.check()
   assert.deepEqual(shown(), first)
@@ -253,7 +253,7 @@ test('a Codex that never names an account starts work that names none, and work 
   const { problem } = watchAccounts({ commands: fresh.commands, home: fresh.home })
   assert.equal(await problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) }), null)
   markSignedIn(fresh.home)
-  assert.equal((await problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) })).reason, 'account_changed')
+  assert.equal((await problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) })).reason, 'account_unnamed')
 })
 
 test('a Claude Code check that makes no sense is held to the same rules', async t => {
@@ -262,11 +262,11 @@ test('a Claude Code check that makes no sense is held to the same rules', async 
   const { accounts } = await watched(ctx)
   const first = accounts.report().find(a => a.agent === 'claude')
   plant(ctx, 'claude', { garbage: true })
-  assert.equal(await now(ctx, 'claude'), null)
+  assert.deepEqual(await now(ctx, 'claude'), { unasked: true })
   assert.equal(await accounts.problem('claude', sentOf(first)), null)
   assert.equal((await accounts.problem('claude', { ...sentOf(first), fingerprint: 'b'.repeat(64) })).reason, 'account_changed')
   markSignedIn(ctx.home)
-  assert.equal((await accounts.problem('claude', sentOf(first))).reason, 'account_changed')
+  assert.equal((await accounts.problem('claude', sentOf(first))).reason, 'account_unnamed')
   plant(ctx, 'claude', claude())
   assert.equal(await accounts.problem('claude', sentOf(first)), null)
 })
@@ -309,7 +309,7 @@ test('a refusal after a remembered sign-out stays until a run succeeds', async t
   assert.equal(shown().refused, true)
   accounts.ended('codex', null)
   assert.equal(shown().refused, false)
-  assert.equal((await accounts.problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) })).reason, 'account_changed', 'still no name since the sign-out')
+  assert.equal((await accounts.problem('codex', { method: 'chatgpt', fingerprint: 'a'.repeat(64) })).reason, 'account_unnamed', 'still no name since the sign-out')
 })
 
 test('the regular check asks once when there is no account to lose', async t => {
@@ -331,7 +331,7 @@ test('a sign-out is remembered until the next account is named, and nothing of i
   assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_signed_out')
   rmSync(join(ctx.dir, 'codex.signed-out'))
   silent(ctx)
-  const refused = async watching => assert.equal((await watching.problem('codex', sentOf(first)))?.reason, 'account_changed')
+  const refused = async watching => assert.equal((await watching.problem('codex', sentOf(first)))?.reason, 'account_unnamed')
   for (const text of [UNNAMED, 'Logged in using ChatGPT']) {
     says(ctx, text)
     await refused(accounts)
@@ -375,7 +375,7 @@ test('after a sign-out that was seen, what was known before counts for nothing',
   rmSync(join(ctx.dir, 'codex.signed-out'))
   silent(ctx)
   says(ctx, 'Logged in using ChatGPT')
-  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_changed')
+  assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_unnamed')
 })
 
 test('an address that is not a plain email never becomes a label', () => {

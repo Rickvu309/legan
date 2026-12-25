@@ -185,12 +185,13 @@ test('work never starts on a question that did not get its turn, and a stop ends
   await sleep(300)
   const began = performance.now()
   stopping.abort()
-  const words = { error: 'Legan couldn’t ask Codex on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.' }
-  assert.deepEqual(await stopped, words, 'no reason: nobody else has signed in')
+  const words = { reason: 'account_unasked', error: 'Legan couldn’t ask Codex on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.' }
+  assert.deepEqual(await stopped, words, 'nobody else has signed in')
   assert.ok(performance.now() - began < 500)
   const before = b.accounts.report()
   const closing = closeCodex(b.commands.codex, 1000)
   assert.deepEqual(await closed, words)
+  assert.deepEqual(await signedInNow('codex', { command: b.commands.codex, home: b.home }), { unasked: true }, 'lent work is not told that nobody is signed in')
   await check
   assert.ok(performance.now() - began < 1000)
   assert.deepEqual(b.accounts.report(), before, 'the regular check changes nothing')

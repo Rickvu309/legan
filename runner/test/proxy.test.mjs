@@ -176,6 +176,15 @@ test('the account computer chooses the command line, and only a model name comes
   await assert.rejects(run('[same]', { model: '--dangerously-skip-permissions' }), refused('proxy_cut', /model that isn’t valid/))
 })
 
+test('an account that nobody could check is named apart from the sign-ins, and both new refusals reach the building computer', POSIX, async t => {
+  for (const [reason, message] of [['account_unasked', 'Legan couldn’t check it.'], ['account_unnamed', 'Codex named nobody.'], ['account_changed', 'Someone else is signed in.']]) {
+    const { run, calls } = await setup(t, { host: { signedIn: async () => [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }, { agent: 'codex', unasked: true }] }, legan: { redeem: () => { throw new Refused(403, reason, message) } } })
+    await assert.rejects(run('[same]'), refused(reason, new RegExp(message)))
+    const { signedIn, unasked } = calls.find(({ name, body }) => name === 'redeem' && body.signedIn).body
+    assert.deepEqual([signedIn, unasked], [[{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }], ['codex']])
+  }
+})
+
 test('an agent that fails still returns its exit code and what it changed', POSIX, async t => {
   const { run, repo } = await setup(t)
   assert.equal((await run('[fail]')).code, 3)

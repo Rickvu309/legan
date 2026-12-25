@@ -12,7 +12,7 @@ import { Refused, Revoked } from './api.mjs'
 import { endLeft } from './family.mjs'
 import { createEnding } from './limits.mjs'
 import { startAgent, validModel } from './proxy-agent.mjs'
-import { askLegan, failureOf, keepAsking } from './proxy-grant.mjs'
+import { askLegan, failureOf, keepAsking, saidOf } from './proxy-grant.mjs'
 import { hiddenText, lineHider } from './proxy-hide.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { dropLeftChecks } from './lent-check.mjs'
@@ -101,7 +101,7 @@ export function createProxyHost({
       await askLegan(() => api.grants.check({ grant, session, address: from }), undefined, true)
       joining++
       welcomed = true
-      allowedRun = await askLegan(async () => api.grants.redeem({ grant, session, address: from, signedIn: here = await signedIn() }), undefined, true)
+      allowedRun = await askLegan(async () => api.grants.redeem({ grant, session, address: from, ...saidOf(here = await signedIn()) }), undefined, true)
     } catch (error) {
       if (error.reason === 'grant_refused' && !error.unheard) missed(from)
       log(`proxy: refused a request (${error.reason ?? 'error'}): ${error.message}`)
