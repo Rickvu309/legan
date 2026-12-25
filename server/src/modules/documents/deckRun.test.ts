@@ -68,10 +68,10 @@ async function setup(engine: { on?: boolean } = {}) {
     if (!run) throw new Error('nothing to claim')
     return run
   }
-  const report = async (spec: RunSpec, event: Record<string, unknown>) => {
+  const report = async (spec: RunSpec, event: Record<string, unknown>, { delivered = true } = {}) => {
     const res = await app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: auth, body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }) })
     assert.equal(res.status, 200, await res.clone().text())
-    await platform.outbox.drain()
+    if (delivered) await platform.outbox.drain()
   }
   const finish = (spec: RunSpec) => report(spec, { type: 'done', text: 'Xong.', files: [] })
   const send = (token: string, name: string, args: Record<string, unknown>, headers: Record<string, string> = {}) =>
@@ -924,7 +924,19 @@ const DROPPED = {
   text: 'Legan finished, but the document was deleted while it worked, so its changes were not applied. The file is attached.',
 }
 
+const BOTH = 'Legan finished, but the document was deleted while it worked, so its changes were not applied. The file and its earlier draft are attached.'
+const CUT_OFF = {
+  slides: 'The deck was deleted while Legan worked, so its changes were not applied.',
+  text: 'The document was deleted while Legan worked, so its changes were not applied. The draft is attached.',
+}
+const attached = (entry: Record<string, unknown> | null | undefined) => ((entry?.['attach'] ?? []) as { fileId: string; name: string }[]).map(({ fileId, name }) => [fileId, name])
+
 const commentsOf = async (runId: string) => (await s.records.list<string>(s.browser.accountId, 'activity')).flatMap(({ id, data }) => (data?.['run'] === runId && id !== `act-${runId}` ? [data] : []))
+const commentOf = async (runId: string): Promise<string> => {
+  const [one, ...more] = (await s.records.list<string>(s.browser.accountId, 'activity')).filter(({ id, data }) => data?.['run'] === runId && id !== `act-${runId}`)
+  assert.ok(one && !more.length)
+  return one.id
+}
 const everyDocument = async () => (await s.records.list(s.browser.accountId, 'documents')).map(({ id }) => id).toSorted()
 const historyOf = async (id: string) => ((await (await s.get(`/api/documents/${id}/versions`)).json()) as { versions: { n: number; run: string | null }[] }).versions.map(({ n, run }) => [n, run])
 const loses = async () => {
@@ -996,15 +1008,90 @@ for (const [kind, named] of [['slides', 'a deck'], ['text', 'a text']] as const)
     const one = await held(kind, `${kind}-lost`)
     const run = await one.work()
     const spec = await s.claim()
-    await one.change(spec, { draft: true })
+    const sent = await one.change(spec, { draft: true })
     await one.remove()
     const before = await everyDocument()
     await loses()
     assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, 'lost')
     assert.deepEqual(await everyDocument(), before)
-    assert.deepEqual((await commentsOf(run.id)).map(entry => entry['text']), [DROPPED[kind]])
+    const told = await commentsOf(run.id)
+    assert.deepEqual(told.map(entry => entry['text']), [CUT_OFF[kind]])
+    assert.deepEqual(attached(told[0]), sent.map(fileId => [fileId, 'report.md']))
+  })
+
+  test(`${named} deleted while Legan changes it is told in one comment, also when the computer is lost and comes back`, async () => {
+    const one = await held(kind, `${kind}-again`)
+    const run = await one.work()
+    const spec = await s.claim()
+    const draft = await one.change(spec, { draft: true })
+    await one.remove()
+    await loses()
+    const id = await commentOf(run.id)
+    const replies = [{ id: 'r-1', who: 'me', text: 'What was in it?', time: 'now' }]
+    await writeAll({ op: 'patch', collection: 'activity', id, data: { replies } })
+    const whole = kind === 'text' ? [await upload(spec, 'report.md', 'Nine, ten and eleven.\n', false)] : []
+    const failed = failures()
+    await s.report(spec, { type: 'done', text: 'Done.', files: whole })
+    assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, 'done')
+    const told = await commentsOf(run.id)
+    assert.deepEqual(told.map(entry => [entry['text'], entry['replies']]), [[kind === 'text' ? BOTH : DROPPED.slides, replies]])
+    assert.deepEqual(attached(told[0]), [...whole.map(fileId => [fileId, 'report.md']), ...draft.map(fileId => [fileId, 'draft of report.md'])])
+    assert.equal(failures(), failed)
+    assert.deepEqual((await s.documents.agentOutcome(s.browser.accountId, run.id))?.results.map(({ document, applied }) => [document, applied]), [[null, false]])
+  })
+
+  test(`${named} deleted while Legan changes it is told in one comment when the lost work is stopped`, async () => {
+    const one = await held(kind, `${kind}-stopped`)
+    const run = await one.work()
+    const spec = await s.claim()
+    const draft = await one.change(spec, { draft: true })
+    await one.remove()
+    await loses()
+    await s.post(`/api/runs/${run.id}/stop`, {})
+    await ended(spec)
+    assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, 'stopped')
+    const told = await commentsOf(run.id)
+    assert.deepEqual(told.map(entry => entry['text']), [CUT_OFF[kind]])
+    assert.deepEqual(attached(told[0]), draft.map(fileId => [fileId, 'report.md']))
   })
 }
+
+test('a file that only the later result brings is told again when the person deleted the first comment', async () => {
+  const one = await held('text', 'removed')
+  const run = await one.work()
+  const spec = await s.claim()
+  await one.change(spec, { draft: true })
+  await one.remove()
+  await loses()
+  await writeAll({ op: 'delete', collection: 'activity', id: await commentOf(run.id) })
+  const whole = await upload(spec, 'report.md', 'Nine, ten and eleven.\n', false)
+  await s.report(spec, { type: 'done', text: 'Done.', files: [whole] })
+  const told = await commentsOf(run.id)
+  assert.deepEqual(told.map(entry => entry['text']), [DROPPED.text])
+  assert.deepEqual(attached(told[0]), [[whole, 'report.md']])
+})
+
+test('a reply the person writes while the later result changes the comment stays', async () => {
+  const one = await held('text', 'meanwhile')
+  const run = await one.work()
+  const spec = await s.claim()
+  await one.change(spec, { draft: true })
+  await one.remove()
+  await loses()
+  const id = await commentOf(run.id)
+  const whole = await upload(spec, 'report.md', 'Nine, ten and eleven.\n', false)
+  await s.report(spec, { type: 'done', text: 'Done.', files: [whole] }, { delivered: false })
+  const replies = [{ id: 'r-1', who: 'me', text: 'What was in it?', time: 'now' }]
+  let over = false
+  const delivery = await s.platform.db.tx(async tx => {
+    await s.records.mutate(s.browser.accountId, 'browser', [{ mutationId: 'reply-meanwhile', op: 'patch', collection: 'activity', id, data: { replies } }], { tx })
+    const delivering = s.platform.outbox.drain().finally(() => { over = true })
+    while (!(await tx.query('select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))')).rowCount) assert.equal(over, false, 'the later result did not wait')
+    return { delivering }
+  })
+  await delivery.delivering
+  assert.deepEqual((await commentsOf(run.id)).map(entry => [entry['text'], entry['replies']]), [[BOTH, replies]])
+})
 
 for (const [how, end] of [
   ['done', (spec: RunSpec) => s.finish(spec)],
