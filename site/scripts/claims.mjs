@@ -12,3 +12,5 @@ export function checkClaims(product, line, on) {
   }
   return line
 }
+
+export const checkPart = (product, part, on) => checkClaims(product, `${part.name} · ${part.stage}`, { ...on, [part.setting]: true })
