@@ -116,8 +116,8 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   const tellOnce = (tx: Tx, accountId: AccountId, fact: string, entryId: string | null, kind: Kind) =>
     tx.query('insert into bot_notice_told (account_id, fact, entry_id, kind, at) values ($1, $2, $3, $4, $5)', [accountId, fact, entryId, kind, clock.now()])
 
-  async function write(tx: Tx, accountId: AccountId, { kind, need, hidden }: Told, fact: string, text: string, { channel, heldBack, until }: Verdict, retry: RunId | null = null): Promise<string> {
-    const id = await record(tx, accountId, { key: keyOf(accountId, fact), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: hidden ? null : need.issue, text, reason: need.reason, heldBack, content: { path: hidden ? '' : need.path, product: need.product, ...(retry && !hidden && { retry }) }, at: clock.now() })
+  async function write(tx: Tx, accountId: AccountId, { kind, need, hidden }: Told, fact: string, text: string, { channel, heldBack, until }: Verdict, { retry = null, about }: { retry?: RunId | null; about?: Behind } = {}): Promise<string> {
+    const id = await record(tx, accountId, { key: keyOf(accountId, fact), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: hidden ? null : need.issue, text, reason: need.reason, heldBack, content: { path: hidden ? '' : need.path, product: need.product, ...(retry && !hidden && { retry }), ...(about && { about }) }, at: clock.now() })
     await tellOnce(tx, accountId, fact, id, kind)
     if (until) await wait(tx, accountId, id, need.id, until)
     return id
@@ -171,7 +171,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       }
       const local = localAt(now, zoneFor(person, zone))
       const verdict = verdictOn(kind, person, reachable, local, now, { silent: isSilent() })
-      await write(tx, accountId, { kind, need, hidden }, fact, hidden ? hiddenText(kind) : noticeText(kind, need, run), verdict, kind === 'failed' && !run.work && !run.factory ? runId : null)
+      await write(tx, accountId, { kind, need, hidden }, fact, hidden ? hiddenText(kind) : noticeText(kind, need, run), verdict, { retry: kind === 'failed' && !run.work && !run.factory ? runId : null, about: hidden ? NOTHING : about })
       if (verdict.heldBack === null) {
         if (verdict.channel !== APP) {
           await tx.query('update bot_notice_people set sent_on = $2, sent = $3 where account_id = $1', [accountId, local.day, sentToday(person, local.day) + 1])
@@ -230,14 +230,15 @@ export function createNotices({ platform, identity, work, records, voice, stops,
 
   outbox.on<{ accountId: AccountId; entryId: string }>(PRESSED_TOPIC, async ({ payload: { accountId, entryId } }) => {
     if (isSilent()) return
-    const { rows } = await db.query<{ key: string; channel: string; refs: string[]; text: string; path: string; product: Need['product'] }>(
-      "select e.key, e.channel, e.refs, e.text, e.content->>'path' as path, e.content->>'product' as product from bot_buttons b join bot_entries e on e.id = b.entry_id where b.entry_id = $2 and b.account_id = $1 and e.kind = 'notice' and e.refs <> '{}'",
+    const { rows } = await db.query<{ key: string; channel: string; refs: string[]; text: string; path: string; product: Need['product']; about: Behind | null }>(
+      "select e.key, e.channel, e.refs, e.text, e.content->'about' as about, e.content->>'path' as path, e.content->>'product' as product from bot_buttons b join bot_entries e on e.id = b.entry_id where b.entry_id = $2 and b.account_id = $1 and e.kind = 'notice' and e.refs <> '{}'",
       [accountId, entryId],
     )
     const [entry] = rows
     const account = entry && await here(accountId)
     if (!account) return
-    await showChoice()?.({ accountId, channel: entry.channel, refs: entry.refs, text: entry.text, choice: null, buttons: () => buttons.add(accountId, entry.key), open: linkTo(entry.product, account.slug, entry.path) })
+    const isOpen = entry.about && !(await closedAmong(records, accountId, [entry.about]))(entry.about)
+    await showChoice()?.({ accountId, channel: entry.channel, refs: entry.refs, text: entry.text, choice: null, ...(isOpen && { buttons: () => buttons.add(accountId, entry.key), open: linkTo(entry.product, account.slug, entry.path) }) })
   })
 
   const lessOf = (accountId: AccountId, entryId: string) => db.tx(async tx => {

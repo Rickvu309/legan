@@ -69,6 +69,7 @@ export type RunsHandle = {
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
+  textAbove(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<string | null>
   workGrants(grants: WorkGrants): void
   buildGate(gate: BuildGate): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
@@ -452,6 +453,7 @@ export const runs: Module<RunsHandle> = {
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
       answersOf: (tx, accountId, order) => store.answersOf(tx, accountId, order),
+      textAbove: (accountId, runId, { tx } = {}) => store.textAbove(tx ?? platform.db, accountId, runId),
       workGrants(grants) {
         rules.grants = grants
       },

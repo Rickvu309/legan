@@ -229,3 +229,52 @@ test('a new event changes only the activity it is about, and every step of the w
   }
   assert.equal(before.length, 4)
 })
+
+const ABOVE = 'I would cut two parts:\n\n1. The history\n2. The annex'
+const ASKS = `${ABOVE}\n\nLEGAN_QUESTION: Is that fine?`
+const said = (...list: Record<string, unknown>[]) => {
+  const events = [{ type: 'started' }, ...list].map((event, i) => ({ seq: i + 1, at: at(i + 1), ...event })) as RunEvent[]
+  const kept = JSON.stringify(events)
+  const activities = liveView(session(), { runId: RUN, events }).activities.slice(1).map(a => [a.type, a.body])
+  assert.equal(JSON.stringify(events), kept)
+  return activities
+}
+
+test('the live thread shows the text above a question once, then the question once', () => {
+  assert.deepEqual(said({ type: 'text', text: ASKS }, { type: 'question', text: 'Is that fine?' }), [['response', ABOVE], ['elicitation', 'Is that fine?']])
+  assert.deepEqual(said({ type: 'text', text: 'LEGAN_QUESTION: Is that fine?' }, { type: 'question', text: 'Is that fine?' }), [['elicitation', 'Is that fine?']])
+})
+
+test('the live thread never shows the marker of a question or a part of it, wherever the text is cut', () => {
+  for (let cut = 1; cut <= ASKS.length; cut++) {
+    const [[, body = ''] = []] = said({ type: 'textDelta', id: 't1', text: ASKS.slice(0, cut) }) as [string, string][]
+    assert.doesNotMatch(body, /LEGAN|(?:^|\n)(?:L|LE|LEG|LEGA)$/, String(cut))
+    assert.ok(`${ABOVE}\n\nIs that fine?`.startsWith(body.trimEnd()), body)
+  }
+})
+
+test('the live thread leaves the marker word inside a line and in the person’s own message as it is', () => {
+  const quoted = 'The file says “LEGAN_QUESTION: none” on line 3.'
+  assert.deepEqual(said({ type: 'text', text: quoted }), [['thought', quoted]])
+  const mine = { ...prompt, body: 'LEGAN_QUESTION: is my own line' }
+  const events = [{ seq: 1, at: at(1), type: 'text', text: 'Reading.' }] as RunEvent[]
+  assert.equal(liveView(session('running', [mine]), { runId: RUN, events }).activities[0]?.body, mine.body)
+})
+
+test('the live thread shows nothing for a line that says there is no question, wherever its text is cut', () => {
+  for (const none of ['LEGAN_QUESTION: none', '**LEGAN_QUESTION: None.**', 'LEGAN_QUESTION: (không có câu hỏi)', 'LEGAN_QUESTION:']) {
+    for (let cut = 1; cut <= none.length; cut++) {
+      assert.deepEqual(said({ type: 'textDelta', id: 't1', text: none.slice(0, cut) }), [], none.slice(0, cut))
+      assert.deepEqual(said({ type: 'textDelta', id: 't1', text: `Ready.\n\n${none.slice(0, cut)}` }).map(([type, body]) => [type, body?.trim()]), [['thought', 'Ready.']], none.slice(0, cut))
+    }
+  }
+  assert.deepEqual(said({ type: 'text', text: 'LEGAN_QUESTION: None of them?' }), [['thought', 'None of them?']])
+})
+
+test('the live thread keeps every character of a reply once the run has ended', () => {
+  for (const last of ['*', '_', '`', '-', 'L', 'LEGAN_QUESTION']) {
+    const text = `Ready.\n${last}`
+    assert.deepEqual(said({ type: 'text', text }), [['thought', 'Ready.\n']], last)
+    for (const type of ['failed', 'stopped']) assert.deepEqual(said({ type: 'text', text }, { type })[0], ['thought', text], `${type} ${last}`)
+  }
+})

@@ -17,7 +17,7 @@ export function sessionOf(attempt: Owner, session: AgentSession | undefined, rec
   const last = runs.at(-1)
   if (!last) return null
   const cut = new Set(runs.filter(one => CUT_SHORT.has(one.state)).map(one => one.id))
-  const askedInVain = ({ runId = '', type }: SessionActivity) => type === 'elicitation' && cut.has(runId)
+  const askedInVain = ({ runId = '', type, signal }: SessionActivity) => (type === 'elicitation' || (type === 'response' && !signal)) && cut.has(runId)
   return {
     ...session,
     id: `${session.id}:${attempt.n}`,

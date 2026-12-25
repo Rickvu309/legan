@@ -100,6 +100,7 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
     let result: unknown = { message_id: ++messageId, chat: { id: body['chat_id'] } }
     if (method === 'getFile') result = { file_id: body['file_id'], file_path: 'documents/file_1.docx', file_size: 19 }
     if (method === 'getMe') result = { id: Number(token.slice(0, token.indexOf(':'))), is_bot: true, first_name: 'Test', username: botName(token) }
+    if (method === 'getWebhookInfo') result = { url: webhooks.has(token) ? `https://legan.test${webhooks.get(token)?.path}` : '' }
     if (method === 'setWebhook') {
       webhooks.set(token, { path: new URL(String(body['url'])).pathname, secret: String(body['secret_token']) })
       result = true
@@ -170,7 +171,7 @@ export type Runner = {
   events(run: RunSpec, events: unknown[]): Promise<Response>
   upload(run: RunSpec, path: string, content: string, draft?: boolean): Promise<string>
   finish(run: RunSpec, text: string, files?: Array<{ path: string; content: string }>): Promise<void>
-  ask(run: RunSpec, question: string): Promise<void>
+  ask(run: RunSpec, question: string, above?: string): Promise<void>
   fail(run: RunSpec, error: string): Promise<void>
 }
 
@@ -207,8 +208,9 @@ export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE]):
       const res = await events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text }, { seq: 3, type: 'done', text, files: ids }])
       if (res.status !== 200) throw new Error(`done answered ${res.status}: ${await res.text()}`)
     },
-    async ask(run, question) {
-      const res = await events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: question }])
+    async ask(run, question, above) {
+      const said = above === undefined ? [] : [{ type: 'text', text: `${above}\n\nLEGAN_QUESTION: ${question}` }]
+      const res = await events(run, [{ type: 'started' }, ...said, { type: 'question', text: question }].map((event, i) => ({ seq: i + 1, ...event })))
       if (res.status !== 200) throw new Error(`question answered ${res.status}: ${await res.text()}`)
     },
     async fail(run, error) {
