@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { PullRequest, WorkOrderGrouping, WorkOrderSort } from '../../../../../shared/index.ts'
-import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, type RecordTableColumn } from '../../../design-system/index.ts'
+import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, useCut, useRowStop, type RecordTableColumn } from '../../../design-system/index.ts'
 import { asksYou } from '../home/home.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
@@ -66,17 +66,25 @@ function Fold({ id, folds }: { id: string; folds: Folds }) {
 
 const needsYou = ({ order: { line }, stage }: OrderRow): boolean => line ? line.why.kind === 'not_merged' || line.why.kind === 'refused' : asksYou(stage)
 
+function Why({ children }: { children: string }) {
+  const [text, cut] = useCut<HTMLSpanElement>()
+  const stop = useRowStop()
+  return <Tooltip label={cut ? children : ''}><span className="ot-why" tabIndex={cut ? stop ? 0 : -1 : undefined}><Icon name="clock" size={14} /><span ref={text}>{children}</span></span></Tooltip>
+}
+
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
   const blockers = row.order.line ? [] : row.waitsFor.map(blockerWords)
   return (
     <>
       <CellText trail={(
         <span className="ot-trail">
-          {needsYou(row) && <Tooltip label={`${row.key} needs you. ${sentence(row.why ?? row.words)}`}><span className="fac-decision"><Icon name="alert" size={13} /><span className="sr-only">Needs you</span></span></Tooltip>}
-          <Fold id={row.id} folds={folds} />
-          {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
-          {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
-          {row.why && <Tooltip label={row.why}><span className="ot-why"><Icon name="clock" size={14} /><span>{row.why}</span></span></Tooltip>}
+          <span className="ot-marks">
+            {needsYou(row) && <Tooltip label={`${row.key} needs you. ${sentence(row.why ?? row.words)}`}><span className="fac-decision"><Icon name="alert" size={13} /><span className="sr-only">Needs you</span></span></Tooltip>}
+            <Fold id={row.id} folds={folds} />
+            {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
+            {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
+          </span>
+          {row.why && <Why>{row.why}</Why>}
           <span className="ot-key">{row.key}</span>
         </span>
       )}>{row.name || 'Untitled'}</CellText>
