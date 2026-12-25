@@ -620,8 +620,7 @@ async function runEntry(tab, entry) {
   process.stdout.write(bad ? 'x' : '.')
 }
 
-const holds = [...new Set([...Array.from({ length: 15 }, (_, i) => 500 + 50 * i), ...Array.from({ length: 21 }, (_, i) => 560 + 10 * i)])].sort((a, b) => a - b)
-const plan = [...[1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6].flatMap(rate => Array.from({ length: 4 }, () => ({ ...pooled[0], rate, hold: 0 }))), ...holds.flatMap(hold => [1, 2].map(() => ({ ...pooled[0], rate: 1, hold })))]
+const plan = [...[620, 630, 640, 650].flatMap(hold => Array.from({ length: 12 }, () => ({ ...pooled[0], rate: 1, hold }))), ...[1.7, 1.9, 2.1, 2.3].flatMap(rate => Array.from({ length: 12 }, () => ({ ...pooled[0], rate, hold: 0 })))]
 let tries = 0
 async function counted(tab, entry) {
   const n = ++tries

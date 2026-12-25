@@ -50,5 +50,6 @@ export const FrameReadyTimesOut: Story = {
     expect(failed.message).toContain('The page inside the frame never got ready')
     expect(calls).toBeGreaterThan(2)
     expect(failed.cause?.message).toBe('still mounting, call ' + calls)
+    await frameReady(canvasElement, INNER, found => !!found.querySelector('.frame-inner'))
   },
 }
