@@ -151,7 +151,8 @@
     }
   }
 
-  const forgetWorkspace = () => new Promise((resolve, reject) => {
+  const forgetWorkspace = () => new Promise(resolve => setTimeout(resolve, 1200)).then(clearWorkspace)
+  const clearWorkspace = () => new Promise((resolve, reject) => {
     const asked = indexedDB.open('legan-sync', 1)
     asked.onupgradeneeded = () => asked.result.createObjectStore('snapshots')
     asked.onerror = reject
