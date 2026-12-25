@@ -2,9 +2,9 @@ import type { SourcePick } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { useStore } from '../../lib/store.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
-import { pendingOf, pendingStarts } from './pendingWork.ts'
+import { elsewhereNow, pendingOf, pendingStarts } from './pendingWork.ts'
 import type { Start } from './pendingWork.ts'
-import { REPLY_REASON, replyInFlight, usePendingReply } from './replies.ts'
+import { REPLY_REASON, keptReplies, replyInFlight, usePendingReply } from './replies.ts'
 
 type State = Pick<AppState, 'agentSessions' | 'pendingWork' | 'stoppedWork' | 'composerDrafts'>
 
@@ -18,6 +18,16 @@ function startOn(state: State, issueId: string): [string, Start] | null {
 export function heldStart(state: State, issueId: string): [string, Start] | null {
   const found = startOn(state, issueId)
   return found && (failed(found[1]) || found[1].stoppedAt) ? found : null
+}
+
+export function goingOn(state: State & Pick<AppState, 'pendingReplies'>, issueId: string): string[] {
+  const sentElsewhere = keptReplies(state).filter(([, reply]) => elsewhereNow().has(reply.requestId)).map(([id]) => id)
+  const works = state.agentSessions.filter(session => {
+    const run = latestRun(session)
+    return session.issue === issueId && ((isLive(run) && run!.state !== 'stopping') || replyInFlight(session, state.pendingReplies?.[session.id]) || sentElsewhere.includes(session.id))
+  })
+  const start = startOn(state, issueId)
+  return [...works.map(session => session.id), ...(start && !failed(start[1]) && !start[1].stoppedAt && !start[1].stopping ? [start[0]] : [])]
 }
 
 type Ask = { message?: string | null | undefined; tool?: { id: string; template?: string } | null | undefined; files?: unknown[] | undefined; sources?: string[] | undefined; pick?: SourcePick | null | undefined }
