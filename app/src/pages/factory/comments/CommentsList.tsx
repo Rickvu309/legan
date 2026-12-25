@@ -1,13 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { EmptyState, SegmentedControl } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
 import type { DocContent } from '../kit/spec.ts'
 import { startThread } from '../kit/comments.ts'
 import { CommentComposer } from '../kit/RecordComments.tsx'
+import { useShortList } from '../kit/ShortList.tsx'
+import { newestOf, writesIn } from './shortComments.ts'
 import { ThreadCard } from './ThreadCard.tsx'
 import type { DocComments, Placed } from './useDocComments.ts'
 import './comments.css'
 
 type View = 'open' | 'resolved'
+
+const FIRST = 20
 
 type CommentsListProps = { comments: DocComments; content: DocContent; active: string | null; onActive: (id: string | null) => void; onQuote: (placed: Placed) => void; readOnly?: boolean }
 
@@ -20,7 +25,12 @@ export function CommentsList({ comments, content, active, onActive, onQuote, rea
   const { on, project, threads, open } = comments
   const [view, setView] = useState<View>('open')
   const list = useRef<HTMLDivElement>(null)
-  const shown = threads.filter(one => !!one.comment.resolvedAt === (view === 'resolved'))
+  const drafts = useStore(s => s.composerDrafts)
+  const [opened, setOpened] = useState<readonly string[]>([])
+  if (active && !opened.includes(active)) setOpened([...opened, active])
+  const inView = threads.filter(one => !!one.comment.resolvedAt === (view === 'resolved'))
+  const newest = newestOf(inView.map(one => one.comment))
+  const { shown, more } = useShortList(inView, { first: FIRST, keep: ({ comment: { id } }) => id === active || id === newest || opened.includes(id) || writesIn(drafts, id) })
   const latest = useRef({ threads, view })
   latest.current = { threads, view }
 
@@ -34,14 +44,14 @@ export function CommentsList({ comments, content, active, onActive, onQuote, rea
 
   const held = useRef<string | null>(null)
   const before = useRef<{ view: View; ids: string[] }>({ view, ids: [] })
-  const ids = shown.map(one => one.comment.id)
+  const ids = inView.map(one => one.comment.id)
   useLayoutEffect(() => {
     const last = before.current
     before.current = { view, ids }
     const gone = last.view === view ? last.ids.find(id => !ids.includes(id) && (id === held.current || id === active)) : undefined
     if (!gone) return
     const at = last.ids.indexOf(gone)
-    const next = [...last.ids.slice(at + 1), ...last.ids.slice(0, at).toReversed()].find(id => ids.includes(id)) ?? null
+    const next = [...last.ids.slice(at + 1), ...last.ids.slice(0, at).toReversed()].find(id => shown.some(one => one.comment.id === id)) ?? null
     const focused = document.activeElement
     if (held.current === gone && (!focused || focused === document.body)) {
       const to = next ? list.current?.querySelector<HTMLElement>(`[data-thread="${CSS.escape(next)}"]`) : list.current?.querySelector<HTMLElement>('[role=radio][aria-checked=true]')
@@ -66,7 +76,7 @@ export function CommentsList({ comments, content, active, onActive, onQuote, rea
         ? <div className="cmt-list-threads">{shown.map(placed => {
             const { id, quote } = placed.comment
             return <ThreadCard key={id} placed={placed} active={id === active} onActive={onActive} label={labelOf(placed)} onQuote={quote ? () => { onActive(id); onQuote(placed) } : undefined} />
-          })}</div>
+          })}{more}</div>
         : <EmptyState variant="compact" {...EMPTY[view]} />}
       {view === 'open' && !readOnly && (
         <div className="cmt-list-foot">
