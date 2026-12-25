@@ -12,6 +12,7 @@ import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
+import { putBackFiles } from './keptUploads.ts'
 import { newTrip } from './saveBeforeRun.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
@@ -43,12 +44,15 @@ type ScriptedRuns = ReturnType<typeof hostedRuns>
 
 export const replyDraftKey = (id: string): DraftKey => `session:${id}`
 const unsentKey = (id: string): DraftKey => `session:${id}:unsent`
+const olderKey = (id: string, requestId: string): DraftKey => `session:${id}:kept-${requestId}:unsent`
 
 export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.' }
 
 const REFUSED = { stopped: 'This work was stopped, so Legan didn’t start it again.', past: 'Legan is no longer waiting for this answer.' }
 
-type Runs = { runs: readonly { id: string; state: string }[] }
+type Runs = { runs: readonly { id: string; state: string; startedAt?: string | undefined }[] }
+
+const meantFor = (reply: Pick<Reply, 'with'> | null | undefined): string | undefined => reply?.with?.answers ?? reply?.with?.past
 
 export function whyRefused({ runs }: Runs, reply: Reply | null): string | null {
   if (reply?.reason !== 'refused') return null
@@ -58,8 +62,9 @@ export function whyRefused({ runs }: Runs, reply: Reply | null): string | null {
 
 export function meetsNewQuestion({ runs }: Runs, reply: Reply | null): boolean {
   const last = runs.at(-1)
-  const meant = reply?.with?.answers ?? reply?.with?.past
-  return !!meant && last?.state === 'waiting_input' && last.id !== meant
+  if (!reply || reply.with?.tool || last?.state !== 'waiting_input') return false
+  const meant = meantFor(reply)
+  return meant ? last.id !== meant : !!last.startedAt && Date.parse(last.startedAt) > Date.parse(reply.at)
 }
 
 const calls = new Map<string, ReplyCall>()
@@ -87,7 +92,7 @@ const draftOf = (id: string): string => getState().composerDrafts?.[replyDraftKe
 
 const keptReason = ({ reason }: Pick<Reply, 'reason'>): string | null => (reason === 'stopped' || reason === 'unsure' || reason === 'refused' ? reason : null)
 
-const keepUnsent = (id: string, reply: Reply | null): void => saveDraft(unsentKey(id), reply ? JSON.stringify({ requestId: reply.requestId, text: reply.text, quote: reply.quote ?? null, at: reply.at, with: reply.with, reason: keptReason(reply) }) : '')
+const toKeep = (reply: Reply): string => JSON.stringify({ requestId: reply.requestId, text: reply.text, quote: reply.quote ?? null, at: reply.at, with: reply.with, reason: keptReason(reply) })
 
 function savedReply(saved: string | null | undefined): Reply | null {
   if (!saved) return null
@@ -97,6 +102,40 @@ function savedReply(saved: string | null | undefined): Reply | null {
   } catch {
     return null
   }
+}
+
+const setOlder = (requestId: string, reply: Reply | null): void => update(s => {
+  if (!reply && !s.olderReplies?.[requestId]) return {}
+  const { [requestId]: _before, ...olderReplies } = s.olderReplies ?? {}
+  return { olderReplies: reply ? { ...olderReplies, [requestId]: reply } : olderReplies }
+})
+
+const slotOf = (id: string): Reply | null => (getState().pendingReplies?.[id] as Reply | undefined) ?? savedReply(getState().composerDrafts?.[unsentKey(id)])
+
+export function unsentReply(id: string, requestId: string): Reply | null {
+  const slot = slotOf(id)
+  if (slot?.requestId === requestId) return slot.state === 'failed' ? slot : null
+  const saved = savedReply(getState().composerDrafts?.[olderKey(id, requestId)])
+  return saved && ((getState().olderReplies?.[requestId] as Reply | undefined) ?? saved)
+}
+
+function keepOlder(id: string, reply: Reply): void {
+  saveDraft(olderKey(id, reply.requestId), toKeep(reply))
+  if (!reply.saved) setOlder(reply.requestId, reply)
+}
+
+function dropOlder(id: string, requestId: string): void {
+  if (getState().composerDrafts?.[olderKey(id, requestId)] !== undefined) saveDraft(olderKey(id, requestId), '')
+  setOlder(requestId, null)
+}
+
+function dropSlot(id: string, requestId: string): void {
+  if (savedReply(getState().composerDrafts?.[unsentKey(id)])?.requestId === requestId) saveDraft(unsentKey(id), '')
+}
+
+export function forgetReply(id: string, requestId: string): void {
+  dropSlot(id, requestId)
+  dropOlder(id, requestId)
 }
 
 const stopsKey = (id: string): DraftKey => `session:${id}:stop:unsent`
@@ -138,22 +177,30 @@ function dropQuote(id: string, quote: Quote | null | undefined): void {
 
 const SAYS_WHY: ReadonlySet<string> = new Set(['document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'session_busy'])
 
-function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked): Promise<boolean> {
+function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): Promise<boolean> {
   const call = calls.get(requestId)
-  const reply: Reply = { requestId, text, quote, at: getState().pendingReplies?.[id]?.at ?? new Date().toISOString(), state: 'sending', ...(carried && { with: carried }) }
+  const at = (unsentReply(id, requestId) ?? (instead ? unsentReply(id, instead) : null))?.at ?? new Date().toISOString()
+  const slot = slotOf(id)
+  if (slot?.state === 'failed' && slot.requestId !== requestId) keepOlder(id, slot)
+  const reply: Reply = { requestId, text, quote, at, state: 'sending', ...(carried && { with: carried }) }
   const trip = newTrip()
   markSent(requestId)
   dropStop(id, requestId)
   dropQuote(id, quote)
   setReply(id, () => reply)
-  keepUnsent(id, reply)
+  saveDraft(unsentKey(id), toKeep(reply))
+  dropOlder(id, requestId)
+  if (instead) {
+    calls.delete(instead)
+    dropOlder(id, instead)
+  }
   if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
   const mine = (change: (p: Reply) => Reply) => setReply(id, p => (p?.requestId === requestId ? change(p) : p))
   const outcome = new Promise(resolve => resolve(call?.(trip))).then(
     (run): Outcome => {
       calls.delete(requestId)
       mine(p => ({ ...p, state: p.state === 'stopping' ? 'stopping' : 'sent' }))
-      keepUnsent(id, null)
+      forgetReply(id, requestId)
       return { sent: true, run }
     },
     (error: Failure): Outcome => {
@@ -165,7 +212,10 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? 'refused' : offline() || error?.network ? 'offline' : 'problem'
       const note = !stopped && error && SAYS_WHY.has(error.code ?? '') ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note }))
-      if ((stopped || refused) && getState().pendingReplies?.[id]?.requestId === requestId) keepUnsent(id, { ...reply, reason })
+      if (getState().pendingReplies?.[id]?.requestId === requestId) {
+        saveDraft(olderKey(id, requestId), toKeep({ ...reply, reason }))
+        dropSlot(id, requestId)
+      }
       return { sent: false }
     },
   )
@@ -176,13 +226,13 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
 
 type Asked = Pick<Reply, 'requestId' | 'text' | 'quote' | 'with'>
 
-export function sendReply(id: string, asked: Asked, call: ReplyCall): Promise<boolean> {
+export function sendReply(id: string, asked: Asked, call: ReplyCall, instead?: string): Promise<boolean> {
   calls.set(asked.requestId, call)
-  return attempt(id, asked)
+  return attempt(id, asked, instead)
 }
 
-export function retryReply(id: string): Promise<boolean> | null {
-  const reply = getState().pendingReplies?.[id] as Reply | undefined
+export function retryReply(id: string, requestId: string): Promise<boolean> | null {
+  const reply = unsentReply(id, requestId)
   if (reply?.state !== 'failed' || !calls.has(reply.requestId)) return null
   return attempt(id, reply)
 }
@@ -197,28 +247,29 @@ export function haltReply(id: string): Promise<Outcome> | null {
 
 export const unhaltReply = (id: string): void => setReply(id, p => (p?.state === 'stopping' ? { ...p, state: 'sent' } : p))
 
-export const unsentReply = (id: string): Reply | null => savedReply(getState().composerDrafts?.[unsentKey(id)])
-
-export function discardReply(id: string): void {
-  const reply = getState().pendingReplies?.[id]
-  if (reply) calls.delete(reply.requestId)
-  dropQuote(id, (reply ?? unsentReply(id))?.quote)
-  setReply(id, () => null)
-  keepUnsent(id, null)
+function dropReply(id: string, requestId: string): void {
+  calls.delete(requestId)
+  if (getState().pendingReplies?.[id]?.requestId === requestId) setReply(id, () => null)
+  forgetReply(id, requestId)
 }
 
-export function editReply(id: string): void {
-  const reply = unsentReply(id)
+export function discardReply(id: string, requestId: string): void {
+  dropQuote(id, unsentReply(id, requestId)?.quote)
+  dropReply(id, requestId)
+}
+
+export function editReply(id: string, requestId: string): void {
+  const reply = unsentReply(id, requestId)
   if (!reply) return
   const box = replyDraftKey(id)
-  const held = extrasOf(box).quote
+  const { quote: held, sources } = extrasOf(box)
   const words = reply.quote && held && !sameQuote(reply.quote, held) ? withQuote(reply.quote, reply.text) : reply.text
   const standing = draftOf(id)
   saveDraft(box, standing.trim() ? `${words}\n\n${standing}` : words)
   if (reply.quote && !held) keepExtras(box, { quote: reply.quote })
-  calls.delete(reply.requestId)
-  setReply(id, () => null)
-  keepUnsent(id, null)
+  if (reply.with?.sources?.length) keepExtras(box, { sources: [...new Set([...reply.with.sources, ...sources])] })
+  if (reply.with?.files?.length) putBackFiles(box, reply.with.files.map(({ fileId, name }) => ({ fileId, name: name ?? 'File', size: 0, text: 'ok', lineCount: null, truncated: false })))
+  dropReply(id, requestId)
 }
 
 export const arrived = (session: Arrivals, reply: Pick<Reply, 'requestId'>): boolean => session.activities.some(a => a.requestId === reply.requestId) || session.runs.some(r => r.requestId === reply.requestId)
@@ -229,32 +280,57 @@ export const replyInFlight = (session: Arrivals | null | undefined, reply: Reply
 
 const sentElsewhere = (reply: Reply | null, busy: ReadonlySet<string>): Reply | null => (reply && busy.has(reply.requestId) ? { ...reply, state: 'elsewhere' } : reply)
 
-const KEPT = /^session:([^:]+):unsent$/
+const KEPT = /^session:([^:]+):(?:kept-[^:]+:)?unsent$/
 export const keptReplies = ({ composerDrafts }: Partial<Pick<AppState, 'composerDrafts'>>): [string, Reply][] => Object.entries(composerDrafts ?? {}).flatMap(([key, saved]) => {
   const id = KEPT.exec(key)?.[1]
   const reply = id ? savedReply(saved) : null
   return id && reply ? [[id, reply]] : []
 })
 
-export const forgetReply = (id: string): void => keepUnsent(id, null)
+const savedFor = (drafts: Record<string, string> | undefined, id: string): string => Object.entries(drafts ?? {}).flatMap(([key, saved]) => (KEPT.exec(key)?.[1] === id ? [saved] : [])).join('\n')
+
+const inOrder = (replies: readonly Reply[]): Reply[] => replies.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))
+
+export const usePendingReplies = (session: (Arrivals & { id: string }) | null | undefined): Reply[] => {
+  const pending = useStore(s => (session ? (s.pendingReplies?.[session.id] as Reply | undefined) ?? null : null))
+  const saved = useStore(s => (session ? savedFor(s.composerDrafts, session.id) : ''))
+  const failed = useStore(s => s.olderReplies)
+  const busy = useStore(elsewhereNow)
+  const all = useMemo(() => {
+    const byRequest = new Map(saved.split('\n').flatMap(text => {
+      const reply = savedReply(text)
+      return reply ? [[reply.requestId, (failed?.[reply.requestId] as Reply | undefined) ?? sentElsewhere(reply, busy)!] as const] : []
+    }))
+    if (pending) byRequest.set(pending.requestId, pending)
+    return inOrder([...byRequest.values()])
+  }, [pending, saved, failed, busy])
+  return useMemo(() => all.filter(reply => replyWaiting(session, reply)), [all, session])
+}
 
 export const usePendingReply = (session: (Arrivals & { id: string }) | null | undefined): Reply | null => {
-  const pending = useStore(s => (session ? s.pendingReplies?.[session.id] ?? null : null))
-  const saved = useStore(s => (session ? s.composerDrafts?.[unsentKey(session.id)] ?? null : null))
-  const busy = useStore(elsewhereNow)
-  const reply = useMemo(() => pending ?? sentElsewhere(savedReply(saved), busy), [pending, saved, busy])
-  return replyWaiting(session, reply) ? reply : null
+  const latest = useStore(s => (session ? s.pendingReplies?.[session.id]?.requestId ?? null : null))
+  const replies = usePendingReplies(session)
+  return (latest ? replies.find(reply => reply.requestId === latest) : replies.find(reply => reply.state === 'elsewhere') ?? replies.at(-1)) ?? null
 }
 
 export const useReplySending = (session: (Arrivals & { id: string }) | null | undefined): boolean => replyInFlight(session, usePendingReply(session))
 
 export const keyOf = (item: { requestId?: string | undefined; id: string }): string => item.requestId ?? item.id
 
-export function withReply<S>(segments: S[], reply: Reply | null | undefined): (S | ReplySegment)[] {
-  if (!reply) return segments
+type Placed = { run?: { id: string } | null | undefined; activities: readonly { type: string }[] }
+
+function placeOf(segments: readonly Placed[], reply: Reply): number {
+  const meant = reply.state === 'failed' ? meantFor(reply) : undefined
+  const after = meant ? segments.findLastIndex(({ run }) => run?.id === meant) : -1
+  const next = after < 0 ? -1 : segments.findIndex(({ run, activities }, i) => i > after && !!run && activities.some(a => a.type === 'prompt'))
+  return next < 0 ? segments.length : next
+}
+
+export function withReply<S extends Placed>(segments: readonly S[], reply: Reply | null | undefined): (S | ReplySegment)[] {
+  if (!reply) return [...segments]
   const names = (reply.with?.files ?? []).flatMap(file => file.name ?? [])
   const prompt: ReplyPrompt = { id: reply.requestId, requestId: reply.requestId, at: reply.at, type: 'prompt', body: withQuote(reply.quote, reply.text), ...(names.length > 0 && { files: names }), reply: reply.state, reason: reply.reason ?? null, note: reply.note ?? null }
-  return [...segments, { key: reply.requestId, run: null, activities: [prompt] }]
+  return (segments as readonly (S | ReplySegment)[]).toSpliced(placeOf(segments, reply), 0, { key: reply.requestId, run: null, activities: [prompt] })
 }
 
 let scripted: ScriptedRuns = null
