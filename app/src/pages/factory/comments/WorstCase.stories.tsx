@@ -17,6 +17,7 @@ const now = atClock(STORY_NOW)
 const MANY = 200
 const LONG_NAME = 'Nguyễn Hoàng Phương Thảo Vy Trần Lê Bảo Ngọc Quỳnh Anh Đoàn'
 const ONE_WORD_NAME = 'accounts.receivable.and.reminders.for.every.office@example.com'
+const LONG_COMMENT = Array.from({ length: 12 }, (_, i) => `${i + 1}. Khách hàng có nhiều văn phòng thì mỗi văn phòng cần một lời nhắc riêng, và kế toán phải thấy ai đã nhận.`).join('\n')
 
 const thread = (n: number, text: string, more: Partial<FactoryComment> = {}): FactoryComment => {
   const at = new Date(Date.UTC(2027, 0, 12, 2) - n * 60_000).toISOString()
@@ -95,5 +96,34 @@ export const LongName: Story = {
       await expect(time.right).toBeLessThanOrEqual(card.right)
       await expect(time.left >= box.right - 1 || time.top >= box.bottom - 1, 'the time lies over the name').toBe(true)
     }
+  },
+}
+
+async function openWhole(pane: ReturnType<typeof within>) {
+  const card = await pane.findByRole('article', { name: 'Comment on the whole document' })
+  const text = card.querySelector('.fac-message-text')!
+  await expect(text.scrollHeight, 'the comment is cut').toBeGreaterThan(text.clientHeight)
+  await userEvent.click(await within(card).findByRole('button', { name: /^Show/ }))
+  await waitFor(() => expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight))
+  await expect(card).toHaveFocus()
+  return within(card)
+}
+
+export const LongResolvedComment: Story = {
+  ...withThreads(thread(1, LONG_COMMENT, { resolvedAt: '2027-01-12T04:00:00.000Z', resolvedBy: 'mv' })),
+  name: 'A long resolved comment says that it is cut, and a button opens it and gives it the focus',
+  play: async ({ canvasElement }) => {
+    const pane = await openPane(canvasElement)
+    await userEvent.click(pane.getByRole('radio', { name: 'Resolved' }))
+    await openWhole(pane)
+  },
+}
+
+export const LongOpenComment: Story = {
+  ...withThreads(thread(1, LONG_COMMENT)),
+  name: 'A long open comment says that it is cut, and opens with its whole text and a place to reply',
+  play: async ({ canvasElement }) => {
+    const card = await openWhole(await openPane(canvasElement))
+    await expect(card.getByRole('textbox', { name: 'Reply' })).toBeVisible()
   },
 }
