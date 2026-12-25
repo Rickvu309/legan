@@ -6,6 +6,7 @@ import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
+import { useShortList } from '../kit/ShortList.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits } from '../kit/useEdits.ts'
 import { setThemeStatus, takeOut } from './actions.ts'
@@ -19,10 +20,13 @@ import { AddWork, ArchivedNote, ConnectedWork, Labels, PickRow } from './SheetPa
 import { whenText } from '../kit/clock.ts'
 import { useProgress } from './useProgress.ts'
 
+const FIRST_QUOTES = 10
+
 export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
   const edits = useEdits('feedbackThemes', saved)
   const theme = { ...saved, ...edits.value }
   const { said, back } = saved
+  const quotes = useShortList(said, { first: FIRST_QUOTES })
   const labels = useStore(s => s.labels)
   const people = useDisplayPeople()
   const assignee = people.find(one => one.id === theme.assignee)
@@ -46,7 +50,7 @@ export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
         <Section title="Quotes" count={said.length}>
           {said.length ? (
             <ul className="fb-quotes">
-              {said.map(item => (
+              {quotes.shown.map(item => (
                 <li key={item.id} className="fb-quote-row">
                   <a className="fb-quote-link" href={hrefTo(recordPath('feedback', item.key))}><Quote item={item} /></a>
                   <IconButton size="sm" icon="close" label={`Take ${item.key} out of this theme`} onClick={() => takeOut([item])} />
@@ -54,6 +58,7 @@ export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
               ))}
             </ul>
           ) : <p className="fb-quiet">Add feedback to this theme from the inbox.</p>}
+          {quotes.more}
         </Section>
         <ConnectedWork from={{ kind: 'theme', record: theme }} quotes={said} />
         <div className="fb-more"><AddWork from={{ kind: 'theme', record: theme }} quotes={said} /></div>
