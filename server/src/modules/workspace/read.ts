@@ -197,6 +197,36 @@ export async function readPast(q: Queryable, accountId: AccountId, collection: s
   return rows.map(({ data }) => data)
 }
 
+const PAGE = 200
+
+export async function readTrueSince(q: Queryable, accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null): Promise<{ rev: number; now: boolean; always: boolean } | null> {
+  const { rows: [record] } = await q.query<{ rev: string; now: boolean }>(
+    `select rev, not deleted and coalesce(data #> $4::text[] = 'true'::jsonb, false) as now from workspace_records where account_id = $1 and collection = $2 and id = $3`,
+    [accountId, collection, id, path],
+  )
+  if (!record) return null
+  const { now } = record, rev = Number(record.rev)
+  if (!now || since === null || since >= rev) return { rev, now, always: now && since === rev }
+  const { rows: [later] } = await q.query<{ changes: number; held: number }>(
+    `with recursive walk as (
+       select 9223372036854775807::bigint as first, 0::bigint as changes, 0::bigint as held
+       union all
+       select page.first, walk.changes + page.changes, walk.held + page.held from walk cross join lateral (
+         select min(seq) as first, count(*) filter (where own) as changes,
+           count(*) filter (where case when own then data #> $4::text[] = 'true'::jsonb else false end) as held
+         from (
+           select seq, data, collection = $2 and id = $3 and rev > $5 and rev <= $6 as own
+           from workspace_changes where account_id = $1 and seq < walk.first order by seq desc limit ${PAGE}
+         ) as latest
+       ) as page
+       where walk.changes < $6::bigint - $5::bigint and page.first is not null
+     )
+     select changes::int, held::int from walk order by first limit 1`,
+    [accountId, collection, id, path, since, rev],
+  )
+  return { rev, now, always: later?.changes === rev - since && later.held === rev - since }
+}
+
 export async function readKnown(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
   if (!ids.length) return []
   const { rows } = await q.query<{ id: string }>(

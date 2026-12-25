@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
-import { migrate, newId, type AccountId, type Platform } from '../../platform/index.ts'
+import { migrate, newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import { testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { fingerprint } from './fingerprint.ts'
@@ -995,4 +995,53 @@ test('a record id or a collection name that would need a repair is refused, and 
   assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), ['refused:invalid_id', 'refused:invalid_id', 'refused:invalid_collection', 'refused:invalid_collection', 'applied'])
   assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), sent.map(() => 'duplicate'))
   assert.deepEqual((await changesAll(ws, a)).map(change => change.data), [{ title: 'Mine' }, { title: 'Fine' }])
+})
+
+const choice = (on: unknown, id = 's-1') => put('choices', id, { value: { on } })
+
+test('a value was true ever since a revision only when every later change kept it true and the record was never deleted', async () => {
+  const a = account(), b = account()
+  const since = (rev: number | null, id = 's-1', who = a) => ws.trueSince(who, 'choices', id, ['value', 'on'], rev)
+  assert.equal(await since(null), null)
+  await ws.mutate(a, 'browser', [choice(true), choice(true), choice(false), choice(true), choice(true)])
+  await ws.mutate(a, 'browser', [choice(false, 's-2')])
+  await ws.mutate(b, 'browser', [choice(false)])
+  assert.deepEqual(await since(null), { rev: 5, now: true, always: false })
+  assert.deepEqual(await Promise.all([1, 2, 3, 4, 5, 6].map(async rev => (await since(rev))?.always)), [false, false, true, true, true, false])
+  await ws.mutate(a, 'browser', [del('choices', 's-1')])
+  assert.deepEqual(await since(5), { rev: 6, now: false, always: false })
+  await ws.mutate(a, 'browser', [choice(true)])
+  assert.deepEqual([await since(5), await since(6)], [{ rev: 7, now: true, always: false }, { rev: 7, now: true, always: true }])
+  await ws.mutate(a, 'browser', [choice('true')])
+  assert.deepEqual(await since(7), { rev: 8, now: false, always: false })
+  assert.deepEqual(await since(1, 's-2'), { rev: 1, now: false, always: false })
+})
+
+type PlanNode = { 'Relation Name'?: string; 'Actual Rows'?: number; 'Actual Loops'?: number; 'Rows Removed by Filter'?: number; Plans?: PlanNode[] }
+
+const rowsReadOf = (node: PlanNode): number => (node['Relation Name'] === 'workspace_changes' ? ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)) * (node['Actual Loops'] ?? 1) : 0) + (node.Plans ?? []).reduce((sum, one) => sum + rowsReadOf(one), 0)
+
+test('whether a value stayed true is read from the latest changes, not from the whole history', async () => {
+  const a = account()
+  const older = (collection: string, id: string, from: number, to: number) => platform.db.query(
+    `insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at)
+     select $1, $2, $3, 'put', '{"value": {"on": true}}', n, 'browser', $1 || $2 || n, now() from generate_series($4::int, $5::int) n`,
+    [a, collection, id, from, to],
+  )
+  await older('choices', 's-1', 1, 6000)
+  await platform.db.query(`insert into workspace_records (account_id, collection, id, data, rev) values ($1, 'choices', 's-1', '{"value": {"on": true}}', 6000)`, [a])
+  await older('notes', 'n-1', 1, 300)
+  await ws.mutate(a, 'browser', [put('choices', 's-1', { value: { on: true } }), put('notes', 'n-2', {})])
+  await platform.db.query('analyze workspace_changes')
+  const asked: { sql: string; params: unknown[] | undefined }[] = []
+  const tx = { query: (sql: string, params?: unknown[]) => {
+    asked.push({ sql, params })
+    return platform.db.query(sql, params)
+  } } as unknown as Tx
+  assert.deepEqual(await ws.trueSince(a, 'choices', 's-1', ['value', 'on'], 5999, { tx }), { rev: 6001, now: true, always: true })
+  const history = asked.find(({ sql }) => sql.includes('workspace_changes'))
+  assert.ok(history)
+  const { rows } = await platform.db.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(`explain (analyze, format json) ${history.sql}`, history.params)
+  const read = rowsReadOf(rows[0]!['QUERY PLAN'][0].Plan)
+  assert.ok(read > 300 && read < 1000, `${read} changes were read`)
 })
