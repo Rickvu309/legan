@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Avatar, Button, EmptyState, IconButton, Popover, Tabs, usePopover } from '../../../design-system/index.ts'
 import { whenText } from '../../../lib/when.ts'
-import { threads, unreadCount } from '../../../lib/inbox.ts'
+import { isSnoozed, threads, unreadCount } from '../../../lib/inbox.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
@@ -30,7 +30,7 @@ function useNotes(project: string): { note: Note; to: string }[] {
 
 export function Notifications({ project }: { project: string }) {
   const panel = usePopover<HTMLButtonElement>()
-  const notes = useNotes(project)
+  const notes = useNotes(project).filter(({ note }) => !isSnoozed(note))
   const unread = unreadCount(notes.map(one => one.note))
   const [shown, setShown] = useState('all')
   const listed = threads(notes.map(one => one.note)).filter(({ latest }) => shown === 'all' || !latest.read)

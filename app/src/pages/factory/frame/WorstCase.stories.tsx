@@ -10,6 +10,8 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
+const DAY = 86_400_000
+
 const note = (n: number, more: Partial<AppState['inbox'][number]> = {}): AppState['inbox'][number] => ({
   id: `note-${n}`, issue: null, who: 'legan', kind: 'agent', line: `Attempt ${n} is ready for review`, time: new Date(Date.now() - n * 600_000).toISOString(), read: false, archived: false, snoozed: null, session: 'wo-wor-1', ...more,
 })
@@ -33,5 +35,15 @@ export const TwentyFiveNotifications: Story = {
     const more = panel.queryByRole('button', { name: /^Show all/ })
     if (more) await userEvent.click(more)
     await expect(panel.getAllByRole('link', { name: /^.*Attempt \d+ is ready for review/ })).toHaveLength(25)
+  },
+}
+
+export const SnoozedStaysAway: Story = {
+  ...withNotes(note(1, { read: true }), note(2, { snoozed: new Date(Date.now() + DAY).toISOString() })),
+  name: 'A snoozed notification stays out of the list until its time, as the bell says',
+  play: async ({ canvasElement }) => {
+    const panel = await openNotes(canvasElement, 'Notifications')
+    await expect(panel.getByText('Attempt 1 is ready for review')).toBeVisible()
+    await expect(panel.queryByText('Attempt 2 is ready for review'), 'the snoozed one').toBeNull()
   },
 }
