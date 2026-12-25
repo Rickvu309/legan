@@ -220,10 +220,14 @@ test('a chat forgets what Legan said and made from a source once that source is 
   assert.equal((await s.runs.get(s.accountId, shut.id))?.text, 'Soup.\n\nLegan started fresh here, because this chat used something that is private now.')
   const next = await ask('Thanks')
   assert.deepEqual([next.resumeSessionId, next.folder], ['agent-session-2', shut.folder], 'what came after goes on')
-  await says(next, 'Fine.', 'agent-session-2')
+  await says(next, 'Fine.', 'agent-session-2', [{ path: 'soup.txt', content: 'hot' }])
   await s.write('SHUT', { project: 'p-1' })
   const again = await ask('And now?')
-  assert.deepEqual([again.resumeSessionId, again.folder], ['agent-session-1', first.folder])
+  assert.deepEqual([again.resumeSessionId, again.folder], [undefined, first.folder], 'the first session never heard what was said since')
+  assert.match(again.prompt, /The wage is nine\.[\s\S]*Soup\.[\s\S]*Fine\./)
+  assert.ok(again.inputs.some(({ path }) => path === 'soup.txt'), 'a file made in the other folder comes along')
+  await says(again, 'Both.', 'agent-session-3')
+  assert.equal((await ask('Good')).resumeSessionId, 'agent-session-3')
 })
 
 test('a chat that only reads starts fresh too, and the person hears it when files they attached stay behind', async () => {
@@ -231,20 +235,122 @@ test('a chat that only reads starts fresh too, and the person hears it when file
   await s.write('SHUT', { project: 'p-1' })
   const says = async (sessionId: string, text: string, more: object = {}) => {
     const run = await s.runs.start(s.accountId, { sessionId, agent: 'claude', message: 'Go', ...more })
-    const spec = await s.claimed()
+    const [command] = await s.poll(s.computer.token, [], [CLAUDE], { version: LATEST_RUNNER_VERSION, closes: true })
+    assert.ok(command?.type === 'run')
+    const spec = command.run
     await s.ends(spec, { type: 'done', text, files: [] })
     return { spec, said: (await s.runs.get(s.accountId, run.id))?.text }
   }
   const file = await s.files.put(s.accountId, { name: 'mine.txt', body: Buffer.from('Mine'), source: 'upload' })
   await says('ses-chat', 'The wage is nine.', { mode: 'chat', sources: ['SHUT'] })
+  await says('ses-factory', 'The wage is nine.', { factory: { record: null }, sources: ['SHUT'] })
   await says('ses-files', 'The wage is nine.', { ask: true, sources: ['SHUT'], inputs: [{ path: 'mine.txt', fileId: file.id }] })
   await s.write('SHUT', { project: null })
   const chat = await says('ses-chat', 'Soup.', { mode: 'chat' })
+  const factory = await says('ses-factory', 'Soup.', { factory: { record: null } })
   const filed = await says('ses-files', 'Soup.')
-  assert.doesNotMatch(JSON.stringify([chat.spec, filed.spec]), /nine|mine\.txt/)
+  assert.doesNotMatch(JSON.stringify([chat.spec, factory.spec, filed.spec]), /nine|mine\.txt/)
   const fresh = 'Soup.\n\nLegan started fresh here, because this chat used something that is private now.'
-  assert.deepEqual([chat.said, filed.said], [fresh, `${fresh} Attach your earlier files again if you need them.`])
+  assert.deepEqual([chat.said, factory.said, filed.said], [fresh, fresh, `${fresh} Attach your earlier files again if you need them.`])
   assert.deepEqual([...(await s.runs.closedRuns(s.accountId, ['run_nobody_knows']))], ['run_nobody_knows'])
+})
+
+const FRESH = 'Legan started fresh here, because this chat used something that is private now.'
+
+async function talk(sessionId: string) {
+  const s = await bench()
+  await s.put('issues', 'TWO', { title: 'Bonus', description: 'Bonus words', importedPrivate: true, project: 'p-1' })
+  let asked = 0
+  const says = async (text: string, more: object = {}, end: object = { type: 'done', files: [] }) => {
+    const run = await s.runs.start(s.accountId, { sessionId, issueId: 'OPEN', agent: 'claude', message: `Question ${++asked}`, ...more })
+    const spec = await s.claimed()
+    assert.equal((await s.report(s.computer.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: `agent-${sessionId}-${spec.folder}` }, { seq: 2, text, ...end }])).status, 200)
+    return { id: run.id, spec, said: (await s.runs.get(s.accountId, run.id))?.text }
+  }
+  const isClosed = async (id: string) => (await s.runs.closedRuns(s.accountId, [id])).has(id)
+  return { ...s, says, isClosed }
+}
+
+test('a source that is private from the start is left out and never counts against its chat, until it is given', async () => {
+  const s = await talk('ses-1')
+  const first = await s.says('One.', { sources: ['SHUT'] })
+  assert.match(first.spec.prompt, /One linked work item is private and was left out/)
+  assert.deepEqual([await s.isClosed(first.id), await s.runs.givenTo(s.accountId, first.id)], [false, ['OPEN']])
+  const second = await s.says('Two.')
+  assert.deepEqual([second.spec.resumeSessionId, second.spec.folder, second.said], [`agent-ses-1-${first.spec.folder}`, first.spec.folder, 'Two.'])
+  await s.write('SHUT', { project: 'p-1' })
+  const third = await s.says('Three.')
+  assert.match(third.spec.prompt, /Secret words/)
+  assert.deepEqual((await s.runs.givenTo(s.accountId, third.id)).toSorted(), ['OPEN', 'SHUT'])
+  await s.write('SHUT', { project: null })
+  assert.deepEqual([await s.isClosed(second.id), await s.isClosed(third.id)], [false, true])
+  assert.doesNotMatch(JSON.stringify((await s.says('Four.')).spec), /Three\.|Secret/)
+})
+
+test('a source that is given again after a fresh start counts, and closes the chat again when it becomes private later', async () => {
+  const s = await talk('ses-1')
+  await s.write('SHUT', { project: 'p-1' })
+  await s.says('Nine and two.', { sources: ['SHUT', 'TWO'] })
+  await s.write('SHUT', { project: null })
+  const second = await s.says('The bonus is two.')
+  assert.match(second.spec.prompt, /Bonus words/)
+  assert.doesNotMatch(second.spec.prompt, /Nine and two|Secret words/)
+  assert.deepEqual((await s.runs.givenTo(s.accountId, second.id)).toSorted(), ['OPEN', 'TWO'])
+  assert.equal(await s.isClosed(second.id), false)
+  await s.write('TWO', { project: null })
+  assert.equal(await s.isClosed(second.id), true)
+  const third = await s.says('Soup.')
+  assert.equal(third.spec.resumeSessionId, undefined)
+  assert.notEqual(third.spec.folder, second.spec.folder)
+  assert.doesNotMatch(JSON.stringify(third.spec), /The bonus is two|Bonus words/)
+  assert.equal(third.said, `Soup.\n\n${FRESH}`)
+})
+
+test('a chat that starts fresh leaves out all it said until then, and says so once, also when the first try fails', async () => {
+  const s = await talk('ses-1')
+  await s.write('SHUT', { project: 'p-1' })
+  await s.says('Blue.')
+  await s.says('Nine.', { sources: ['SHUT'] })
+  await s.write('SHUT', { project: null })
+  const failed = await s.says('', {}, { type: 'failed', error: 'It broke.' })
+  assert.doesNotMatch(JSON.stringify(failed.spec), /Blue|Nine/)
+  assert.match(failed.spec.prompt, /Question 1[\s\S]*Question 2/)
+  const told = await s.says('Soup.')
+  assert.deepEqual([told.said, told.spec.folder], [`Soup.\n\n${FRESH}`, failed.spec.folder])
+  assert.equal((await s.says('Tea.')).said, 'Tea.')
+})
+
+test('a result may go out while every source that was given can be read', async () => {
+  const s = await talk('ses-1')
+  await s.write('SHUT', { project: 'p-1' })
+  const { id } = await s.says('Nine.', { sources: ['SHUT'] })
+  const steps: [string, () => Promise<void>, boolean][] = [
+    ['open', async () => {}, false],
+    ['closed', () => s.write('SHUT', { project: null }), true],
+    ['shared again', () => s.write('SHUT', { project: 'p-1' }), false],
+    ['closed and deleted', async () => { await s.write('SHUT', { project: null }); await s.remove('SHUT') }, true],
+    ['its number given to an open issue', () => s.put('issues', 'SHUT', { title: 'Lunch' }), true],
+  ]
+  for (const [what, change, closed] of steps) {
+    s.platform.clock.advance(1000)
+    await change()
+    assert.equal(await s.isClosed(id), closed, what)
+  }
+  const next = await s.says('Soup.')
+  assert.doesNotMatch(JSON.stringify(next.spec), /Nine|Secret/)
+  const again = await s.runs.rerun(s.accountId, next.id)
+  assert.doesNotMatch(JSON.stringify(await s.claimed()), /Nine|Secret/)
+  assert.equal(await s.isClosed(again.id), false)
+})
+
+test('starting again passes on the person’s own files, never a document that was handed over then', async () => {
+  const s = await talk('ses-1')
+  const files = await Promise.all(['mine.txt', 'reference/Pay.docx', 'reference/Pay.docx.txt'].map(async path => ({ path, fileId: (await s.files.put(s.accountId, { name: path.replace('/', '-'), body: Buffer.from(path), source: 'upload' })).id })))
+  const first = await s.says('Nine.', { inputs: files.slice(0, 1) })
+  await s.platform.db.query('update runs_runs set inputs = $2 where id = $1', [first.id, JSON.stringify(files.map(file => (file.path.endsWith('.docx') ? { ...file, document: 'doc-shut' } : file)))])
+  const again = await s.runs.rerun(s.accountId, first.id)
+  assert.deepEqual((await s.claimed()).inputs.map(input => input.path), ['mine.txt'])
+  assert.deepEqual(await s.runs.givenTo(s.accountId, again.id), ['OPEN'])
 })
 
 test('a chat about a document of a private issue goes on on that document’s own page', async () => {
@@ -270,6 +376,7 @@ test('the number of a deleted private issue starts nothing of the old issue when
   assert.deepEqual(await s.claim(s.computer.token), [])
   assert.equal((await s.runs.get(s.accountId, waits.run?.id as RunId))?.reason, 'issue_gone')
   assert.deepEqual((await s.send({ sessionId: 'ses-old', issueId: 'SHUT', message: 'Go on' })).refused, GONE)
+  assert.equal(await s.runs.latestForIssue(s.accountId, 'SHUT'), null, 'the new issue has no chat yet')
   assert.equal((await s.send({ sessionId: 'ses-new', issueId: 'SHUT' })).status, 200)
   await s.ends(await s.claimed(), { type: 'done', text: 'Soup.', files: [] })
   assert.equal((await s.send({ sessionId: 'ses-new', issueId: 'SHUT' })).status, 200)
@@ -372,7 +479,7 @@ test('what a run was given is every issue, source, document and file of its chat
   await start('ses-1', { sources: ['doc-1', 'OPEN'] })
   await start('ses-1', { documentId: 'doc-2' })
   const filed = await start('ses-1', {})
-  await s.platform.db.query('update runs_runs set inputs = $2 where id = $1', [filed, JSON.stringify([{ fileId: 'file_1', path: 'report.md', document: 'doc-3' }, { fileId: 'file_2', path: 'plain.txt' }])])
+  await s.platform.db.query('update runs_runs set inputs = $2, given = null where id = $1', [filed, JSON.stringify([{ fileId: 'file_1', path: 'report.md', document: 'doc-3' }, { fileId: 'file_2', path: 'plain.txt' }])])
   const last = await start('ses-1', { issueId: 'OPEN' })
   await start('ses-1', { sources: ['doc-later'] })
   assert.deepEqual((await s.runs.givenTo(s.accountId, last)).toSorted(), ['OPEN', 'doc-1', 'doc-2', 'doc-3'])

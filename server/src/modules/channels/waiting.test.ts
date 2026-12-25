@@ -343,6 +343,31 @@ for (const asks of [false, true]) test(`the ${asks ? 'question' : 'result'} of w
   assert.deepEqual(texts(s).slice(1), ['Soup.\n\nLegan started fresh here, because this chat used something that is private now.'])
 })
 
+test('the result of work whose private source was left out from the start is told in full', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a menu' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which day?')
+  await drain(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], importedPrivate: true } }])
+  await s.runs.start(accountId, { sessionId: first.sessionId, agent: 'claude', message: 'Look here too', sources: ['PAY-1'] })
+  const [middle] = await computer.claim()
+  assert.ok(middle)
+  assert.doesNotMatch(JSON.stringify(middle), /Salary/)
+  await computer.ask(middle, 'Which month?')
+  await drain(s)
+  await deliver(s, privateMessage(an, { text: 'May' }))
+  const [second] = await computer.claim()
+  assert.ok(second)
+  await computer.finish(second, 'Soup on Monday.')
+  await drain(s)
+  assert.equal(texts(s).at(-1), 'Soup on Monday.')
+})
+
 for (const [what, ends, said] of [
   ['result and files', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.finish(run, 'The salary memo.', [{ path: 'salary.txt', content: 'salary' }]), 'is done'],
   ['question', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.ask(run, 'Whose salary?'), 'needs you'],

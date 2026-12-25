@@ -78,6 +78,7 @@ export type RunsHandle = {
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   givenTo(accountId: AccountId, runId: RunId): Promise<string[]>
+  issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
@@ -384,7 +385,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: null,
         machineId: run.requestedMachineId,
         sources: run.sources,
-        inputs: run.inputs,
+        inputs: await store.ownFiles(accountId, run.id),
         retry: run.state !== 'done',
         previous: run.id,
         repeats: run.id,
@@ -420,7 +421,10 @@ export const runs: Module<RunsHandle> = {
     }
 
     const latestForIssue = async (accountId: AccountId, issueId: string): Promise<LatestRun | null> => {
-      const sessions = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const named = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })))
+      const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
+      const sessions = named.filter(s => !before.has(s.id))
       let best: (LatestRun & { at: string }) | null = null
       for (const s of sessions) {
         const runList = Array.isArray(s.data?.['runs']) ? (s.data['runs'] as Array<{ id?: string; state?: string; startedAt?: string }>) : []
@@ -452,6 +456,7 @@ export const runs: Module<RunsHandle> = {
       },
       wroteOutside: store.wroteOutside,
       givenTo: store.givenTo,
+      issueOf: store.issueOf,
       closedRuns: store.closedRuns,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
