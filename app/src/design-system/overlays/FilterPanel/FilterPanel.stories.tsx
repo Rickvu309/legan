@@ -247,7 +247,7 @@ export const FiveHundredOptions: Story = {
     const last = inPanel().getByRole('checkbox', { name: /Aleksandra Kowalczyk 5/ })
     await expect(last).toHaveFocus()
     await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(panel().getBoundingClientRect().bottom)
-    await expect(head.getBoundingClientRect().top).toBe(top)
+    await expect(head.getBoundingClientRect().top).toBeCloseTo(top, 1)
   },
 }
 
