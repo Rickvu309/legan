@@ -83,12 +83,16 @@ const BACKUP = /(?:~|#| copy| \(\d+\)|[._-](?:bak|backup|old|orig|original|save|
 const KEY_FILE = /^(?:.*\.(?:pem|key|p8|p12|pfx|jks|jceks|bks|keystore|keytab|ppk|kdb|kdbx|agekey|ovpn)(?:\.txt)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:[._-].*)?)$/
 const DATA = String.raw`\.(?:json|ya?ml|toml|ini|xml|properties|cfg|conf|csv|txt)`
 const SETTINGS_FILE = [
-  /^\.env(?:rc|[._-].*)$|^.+\.env$|^\.flaskenv$/,
+  /^\.env(?:rc)?(?:[._-].*)?$|^\.dev\.vars(?:\..*)?$|^.+\.env$|^\.flaskenv$/,
   /\.tfstate(?:\..*)?$|\.tfvars(?:\.json)?$/,
   new RegExp(String.raw`^auth\.json$|^(?:.*[._-])?kubeconfig(?:[_-][a-z0-9_-]+)?(?:${DATA})?$`),
   new RegExp(String.raw`^(?:.*[._-])?(?:credentials?|secrets?|passwords|service[_-]?account)(?:[._-].*)?${DATA}$|^(?:credentials|secrets|passwords)$`),
+  new RegExp(String.raw`^(?:.*[._-])?(?:private|access|root)[_-]?keys?${DATA}$|^key\.properties$|-firebase-adminsdk-.*\.json$`),
+  /^(?:.*[._-])?password\.txt$|^\.(?:password|secret|vault[_-]pass(?:word)?)$|^secring\.gpg$|^\.mylogin\.cnf$|^pgpass\.conf$/,
 ]
 const EXAMPLE = new RegExp(String.raw`^(?:example|sample|template)\.(?:env|tfvars)$|[._-](?:example|sample|template|dist)(?:${DATA}|\.env|\.tfvars)?$`)
+
+const spelled = name => [name, name.replace(/([a-z0-9])([A-Z])/g, '$1-$2')].map(one => one.toLowerCase())
 
 export function secretInRepository(path) {
   const lower = path.toLowerCase()
@@ -96,7 +100,8 @@ export function secretInRepository(path) {
   const name = lower.slice(at).replace(/^#/, '').replace(BACKUP, '')
   if (SECRET_INSIDE.some(secret => `/${lower.slice(0, at)}${name}/`.includes(secret))) return true
   if (KEY_FILE.test(name) && !name.endsWith('.pub')) return true
-  return SETTINGS_FILE.some(kind => kind.test(name)) && !EXAMPLE.test(name)
+  const spellings = spelled(path.slice(at)).map(one => one.replace(/^#/, '').replace(BACKUP, ''))
+  return spellings.some(one => SETTINGS_FILE.some(kind => kind.test(one))) && !spellings.some(one => EXAMPLE.test(one))
 }
 
 export const secretFiles = () => [...SECRET_PATHS.map(path => `~/${path}`), ...['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources'].map(name => join(ownHome(), name))]
