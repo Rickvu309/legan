@@ -40,7 +40,7 @@ export function askAboutQuiet(platform: Pick<Platform, 'db' | 'outbox' | 'log'>,
   outbox.on<Look>(QUIET_TOPIC, ({ payload: { accountId } }) => db.tx(async tx => {
     await tx.query('select 1 from channels_inbound where account_id = $1 and waits_for is not null order by seq for update', [accountId])
     const { rows } = await tx.query<Quiet>(
-      `select f.id, f.waits_for as item, f.outcome - 'notes' - 'why' as outcome,
+      `select f.id, f.waits_for as item, f.outcome - 'notes' as outcome,
          exists (select 1 from channels_inbound o where o.account_id = $1 and o.waits_for = f.waits_for and o.wordless and o.step is null and o.status = 'processed' and o.outcome->>'bare' = 'true' and coalesce(o.outcome->>'quiet', 'false') <> 'true') as asked,
          exists (select 1 from channels_inbound o where o.account_id = $1 and o.waits_for = f.waits_for and not o.wordless and o.status <> 'failed') or coalesce(bool_or(c.status = 'accepted'), false) as held,
          coalesce(array_agg(c.id) filter (where c.id is not null), '{}') as comments
