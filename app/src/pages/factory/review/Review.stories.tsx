@@ -62,7 +62,7 @@ export const SummaryOfSeveralLines: Story = {
   ...story(() => showReview({ attempts: [attempt(1, { summary: LINES })] })),
   name: 'A summary keeps its lines and still shows a hidden character',
   play: async ({ canvasElement }) => {
-    const said = within(await within(canvasElement).findByRole('region', { name: 'What the agent says it did' }))
+    const said = within(await within(canvasElement).findByRole('region', { name: 'What it did' }))
     const text = said.getByText(/^Clients now get one email/)
     await expect(text.textContent).not.toMatch(/\\x0A|\\r/)
     await expect(text.textContent!.split('\n')).toHaveLength(7)

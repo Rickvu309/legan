@@ -20,6 +20,7 @@ import { redact } from '../redact.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow } from './fake-agents.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
+import { freePort } from './hub-provider.mjs'
 
 for (const name of SIGN_IN_NAMES) delete process.env[name]
 const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
@@ -370,10 +371,7 @@ test('a lent run counts as work from the moment it is welcome until its folder i
 test('no proxy, no answer and no Tailscale each have their own reason', POSIX, async t => {
   const { run, grants } = await setup(t)
   const at = address => ({ api: { grants: { ...grants, open: async () => ({ proof: PROOF, address, computer: 'Mac mini' }) } } })
-  const free = tcp()
-  await new Promise(ok => free.listen(0, '127.0.0.1', ok))
-  const { port } = free.address()
-  await new Promise(ok => free.close(ok))
+  const port = await freePort()
   await assert.rejects(run('x', {}, at(`127.0.0.1:${port}`)), refused('proxy_unreachable', /isn’t running on Mac mini[\s\S]*legan start/))
   const mute = tcp(() => {})
   mute.listen(0, '127.0.0.1')

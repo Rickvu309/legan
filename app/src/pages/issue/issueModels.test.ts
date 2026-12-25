@@ -91,10 +91,10 @@ test('deletion reserves the issue number, clears related queues and limits Undo 
 test('an issue made again leaves the number of one deleted here free, so that Undo still brings it back', () => {
   const live = { id: 'ADV-12', title: 'Lease', team: 'mkt' } as Issue
   const s = asState({ session: { ...session, workspace: 'a' }, teams, issues: [live, ...issues], activity: {}, inbox: [], runs: [], agentSessions: [], reviews: [], favorites: [] })
-  assert.equal(issueIdSource(s, live.id)('mkt'), 'ADV-13')
+  assert.equal(issueIdSource(s)('mkt'), 'ADV-13')
   const { changes, restore } = detachIssue(s, live)
   const next = { ...s, ...changes }
-  const id = issueIdSource(next, live.id)('mkt')
+  const id = issueIdSource(next)('mkt')
   assert.equal(id, 'ADV-13')
   assert.deepEqual(ids(restore(asState({ ...next, issues: [{ id }, ...next.issues] }))!.issues!).slice(0, 2), ['ADV-12', 'ADV-13'])
 })

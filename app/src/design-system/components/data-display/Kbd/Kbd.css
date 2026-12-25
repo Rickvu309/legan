@@ -1,5 +1,5 @@
 .kbd { font-family: var(--font-sans); display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 3px; border-radius: var(--r-sm); font-size: var(--text-2xs); font-weight: var(--weight-regular); line-height: 1; color: var(--muted); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--key-edge) 45%, transparent); }
-.kbd.on-accent { color: inherit; box-shadow: inset 0 0 0 .5px color-mix(in srgb, currentColor 40%, transparent); }
+.kbd.on-accent { color: inherit; box-shadow: inset 0 0 0 .5px var(--key-edge-on-fill); }
 .kbd.plain { box-shadow: none; background: var(--hover-row); }
 .keys { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
 .keys-then { font: var(--weight-normal) var(--text-xs)/1.1 var(--font-sans); color: var(--muted); padding: 0 1px; position: var(--keys-then, static); clip-path: var(--keys-then-clip, none); }

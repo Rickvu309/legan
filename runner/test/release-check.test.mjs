@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { snapshot, unbumped } from '../install/release-check.mjs'

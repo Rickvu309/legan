@@ -7,7 +7,15 @@ type Change = { id: string } & ({ part: 'title'; before: string; after: string }
 
 export type Fit = 'fits' | 'done' | 'stale'
 
-const contentOf = (item: Item): string => contentMark({ ...item, id: null, by: null })
+const marks = new WeakMap<Item, string>()
+
+export function contentOf(item: Item): string {
+  const known = marks.get(item)
+  if (known !== undefined) return known
+  const mark = contentMark({ ...item, id: null, by: null })
+  marks.set(item, mark)
+  return mark
+}
 
 export const sameItem = (a: Item, b: Item): boolean => contentOf(a) === contentOf(b)
 
@@ -18,16 +26,23 @@ function whereIs(items: readonly Item[], wanted: Item): number {
   return alike.length === 1 ? (alike[0] ?? -1) : -1
 }
 
+function firstOf<T>(entries: Iterable<readonly [string, T]>): Map<string, T> {
+  const first = new Map<string, T>()
+  for (const [id, value] of entries) if (!first.has(id)) first.set(id, value)
+  return first
+}
+
 function placeAfter(items: readonly Item[], follows: string | null, beside: readonly Change[]): number {
-  let wanted = follows
+  const places = firstOf(items.map((item, i) => [item.id, i] as const))
+  const added = firstOf(beside.flatMap(change => (change.part !== 'title' && !change.before && change.after ? [[change.after.id, change.follows] as const] : [])))
+  let wanted: string | null | undefined = follows
   const seen = new Set<string>()
   while (wanted !== null && !seen.has(wanted)) {
     seen.add(wanted)
-    const at = items.findIndex(item => item.id === wanted)
-    if (at >= 0) return at + 1
-    const added = beside.find(change => change.part !== 'title' && !change.before && change.after?.id === wanted)
-    if (!added || added.part === 'title') return -1
-    wanted = added.follows
+    const at = places.get(wanted)
+    if (at !== undefined) return at + 1
+    wanted = added.get(wanted)
+    if (wanted === undefined) return -1
   }
   return wanted === null ? 0 : -1
 }

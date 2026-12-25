@@ -83,7 +83,7 @@ else console.log(action === 'get' ? 'false' : require('node:fs').readFileSync(${
     }))
     says('Running')
     const legan = (...args: string[]) => {
-      const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env['PATH'] ?? '', LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(own, 'none'), LEGAN_TAILSCALE: tailscale }, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(own, 'none'), LEGAN_TAILSCALE: tailscale }, stdio: ['ignore', 'pipe', 'pipe'] })
       for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => (output += String(chunk)))
       children.add(child)
       child.on('close', () => children.delete(child))

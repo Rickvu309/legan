@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { legan } from '../home.mjs'
+import { recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
@@ -19,10 +20,6 @@ function cli(env, args) {
   child.stderr.on('data', d => { output += d })
   const exited = new Promise(ok => child.on('close', code => ok(code)))
   return { child, exited, output: () => output }
-}
-function grantees(file) {
-  const { stdout } = spawnSync('icacls', [file], { encoding: 'utf8' })
-  return [...stdout.replace(file, '').matchAll(/^\s*(?:[^\s\\]+\\)?([^:\r\n]+):\(/gm)].map(m => m[1].trim().toLowerCase())
 }
 const envOf = ({ home, commands }) => ({ LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex })
 
@@ -80,6 +77,7 @@ async function pairedAgain(t, sameAccount, server = url => url) {
   ctx.home.writeRepos(REPOS)
   asHub(ctx.home)
   ctx.home.writeSources(SOURCES)
+  ctx.home.unsent.write('run_1', 'made-up')
   proxySwitch(ctx.home).turn(true)
   ctx.backend.behave({ sameAccount })
   const run = cli({ ...envOf(ctx), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', server(ctx.backend.url), '--name', 'Again'])
@@ -96,6 +94,7 @@ test('paired by another account, a computer starts with no repositories, no shar
   assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, removed its AI addresses, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add, .* source add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
   assert.doesNotMatch(output, /made-up-provider-key|PLANTED-source-key/)
   assert.deepEqual(readdirSync(home.sources), [])
+  assert.equal(readFileSync(join(home.home, 'unsent/run_1.txt'), 'utf8'), 'made-up', 'an answer that nobody may have read stays')
 })
 
 test('paired again by the same account, everything stays and nothing is said about it', async t => {
@@ -127,6 +126,23 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
   assert.doesNotMatch(run.output(), /internet connection|Connected this computer/)
   assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
   assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
+})
+
+const HURRIED = `--import=data:text/javascript,${encodeURIComponent('const now = performance.now.bind(performance); performance.now = () => now() * 100')}`
+
+test('while a hub can’t be ended, the computer is not connected to the new account and keeps everything, as often as it is tried', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+  const ctx = await setup(t)
+  ctx.home.writeRepos(REPOS)
+  asHub(ctx.home)
+  hubStore(ctx.home).setLive({ ...await recordOf(2), address: null })
+  ctx.backend.behave({ sameAccount: false })
+  for (let round = 0; round < 2; round++) {
+    const run = cli({ ...envOf(ctx), NODE_OPTIONS: HURRIED, XDG_CONFIG_HOME: join(ctx.dir, 'settings'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
+    assert.equal(await run.exited, 1, run.output())
+    assert.match(run.output(), /not connected to the new account.*can’t be ended \(process 2\)\. Restart this computer, then try again\.\nAfter that, copy a fresh command from Legan \(Router\)/s)
+    assert.doesNotMatch(run.output(), /Connected this computer|internet connection|^\s+at /m)
+    assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
+  }
 })
 
 const NAMELESS = `--import=data:text/javascript,${encodeURIComponent("import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module'; os.userInfo = () => { throw new Error('no entry') }; syncBuiltinESMExports()")}`
@@ -231,8 +247,8 @@ test('forget asks the server to drop this computer', async t => {
 test('forget removes the shared key and what a broken-off save left, and keeps this computer’s own key', async t => {
   const ctx = await setup(t)
   const at = name => join(ctx.home.home, name)
-  const gone = ['accounts.shared-key', 'accounts.shared-key.12.tmp', 'accounts.key.3456.tmp']
-  const kept = ['accounts.key', 'accounts.json', 'accounts.key.old', 'accounts.shared-key.12.tmp.txt']
+  const gone = ['accounts.shared-key', 'accounts.shared-key.12.tmp', 'accounts.key.3456.tmp', 'hub-use.json.78.tmp']
+  const kept = ['accounts.key', 'accounts.json', 'accounts.key.old', 'accounts.shared-key.12.tmp.txt', 'hub-use.json.a1.tmp', 'my-hub-use.json.12.tmp']
   const forget = async () => {
     for (const name of [...gone, ...kept]) writeFileSync(at(name), 'made-up')
     const run = cli(envOf(ctx), ['forget'])

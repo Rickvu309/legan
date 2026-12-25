@@ -1,12 +1,15 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { connect } from 'node:net'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { MODEL } from './agents.mjs'
 import { createHubCheck } from './hub-callers.mjs'
 import { hubUse } from './hub-join.mjs'
-import { OWN, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
+import { OWN, askLife, askModel, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { LIMITS } from './hub.mjs'
 import { plain } from './proxy-wire.mjs'
 import { splitAddress, withPort } from './tailscale.mjs'
 
+const AGAIN_MS = 250
 const BEARER = /^Bearer +(\S+)$/i
 
 const opens = ({ host, port }, connectMs) => new Promise(ok => {
@@ -19,6 +22,65 @@ const opens = ({ host, port }, connectMs) => new Promise(ok => {
   const waiting = setTimeout(over, connectMs, false)
   socket.once('connect', () => over(true)).on('error', () => over(false))
 })
+
+async function within(ms, stopped, act) {
+  const over = AbortSignal.any([AbortSignal.timeout(ms), stopped])
+  const late = new Promise(ok => over.aborted ? ok(null) : over.addEventListener('abort', () => ok(null), { once: true }))
+  return Promise.race([act(over).catch(() => null), late])
+}
+
+function createWatch({ askMs, lostMs, alive, lost }) {
+  const open = new Set()
+  let hub = null
+  let heardAt = 0
+  let stopping = null
+
+  async function watch(stopped) {
+    let due = heardAt + askMs
+    while (!stopped.aborted) {
+      const now = performance.now()
+      if (now < due) {
+        await sleep(due - now, null, { signal: stopped, ref: false }).catch(() => {})
+        continue
+      }
+      if (now < heardAt + askMs) {
+        due = heardAt + askMs
+        continue
+      }
+      if (now - due > askMs) heardAt = now
+      const sign = await alive(hub, stopped)
+      if (stopped.aborted) return
+      if (sign) heardAt = performance.now()
+      else if (now - heardAt >= lostMs) return lost([...open])
+      due = now + askMs
+    }
+  }
+
+  function stop() {
+    stopping?.abort()
+    stopping = null
+  }
+
+  return {
+    stop,
+    heard: () => { heardAt = performance.now() },
+    async during(res, at, act) {
+      hub = at
+      open.add(res)
+      if (!stopping) {
+        heardAt = performance.now()
+        stopping = new AbortController()
+        void watch(stopping.signal)
+      }
+      try {
+        return await act()
+      } finally {
+        open.delete(res)
+        if (!open.size) stop()
+      }
+    },
+  }
+}
 
 function clock(until) {
   const time = until.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -45,7 +107,7 @@ function restOf(headers, secrets) {
 }
 
 export async function openNear({ home, join, kind, session = false, network, limits, log = () => {} }) {
-  const { body: maxBody, connectMs, idleMs, lingerMs, silentMs } = { ...LIMITS, ...limits }
+  const { askMs, body: maxBody, connectMs, idleMs, lingerMs, lostMs, modelMs, signMs, silentMs } = { ...LIMITS, ...limits }
   const isHub = createHubCheck(network, { silentMs })
   const use = hubUse(home)
   const hubName = use.read()?.name ?? 'your other computer'
@@ -99,6 +161,31 @@ export async function openNear({ home, join, kind, session = false, network, lim
     return good && !over
   }
 
+  const model = stopped => within(modelMs, stopped, async over => {
+    while (!over.aborted && going() && joined()) {
+      const now = use.read()
+      const at = splitAddress(now.address)
+      if (!at || !await isHub(at.host, now.device, () => going() && !over.aborted) || over.aborted) return null
+      try {
+        const name = (await askModel({ ...at, key: now.key, signal: over }))?.model
+        return typeof name === 'string' && MODEL.test(name) ? name : null
+      } catch {
+        await sleep(AGAIN_MS, null, { signal: over })
+      }
+    }
+    return null
+  })
+
+  const watch = createWatch({
+    askMs,
+    lostMs,
+    alive: ({ at, device, key }, stopped) => within(signMs, stopped, async over => await isHub(at.host, device, () => going() && !over.aborted) && !over.aborted && await askLife({ ...at, key, signal: over })),
+    lost(open) {
+      end(facts.off)
+      for (const res of open) res.destroy()
+    },
+  })
+
   const holdsKey = ({ headers }) => [headers['x-api-key'], BEARER.exec(headers.authorization ?? '')?.[1]]
     .map(given => Buffer.from(given ?? ''))
     .some(given => given.length === keyBytes.length && timingSafeEqual(given, keyBytes))
@@ -121,7 +208,8 @@ export async function openNear({ home, join, kind, session = false, network, lim
     const again = () => mayUse(res, at.host, now.device)
     if (!await again()) return (over || session) && no(pause(facts.off))
     const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}`, key: now.key, headers: kind ? { 'x-legan-work': kind } : {} }
-    const { outcome } = await forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: ofHub, again })
+    const send = () => forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: ofHub, again, heard: watch.heard })
+    const { outcome } = await (session ? send() : watch.during(res, { at, device: now.device, key: now.key }, send))
     if (outcome === 'cut' && !session && !await reached(at, now.device)) end(facts.off)
   }
 
@@ -142,6 +230,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
     address,
     key,
     ended,
+    model,
     async answers() {
       const now = use.read()
       const at = splitAddress(now?.address)
@@ -149,6 +238,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
     },
     close() {
       closing ??= new Promise(ok => {
+        watch.stop()
         server.close(() => ok())
         server.closeAllConnections()
         tell(noted)

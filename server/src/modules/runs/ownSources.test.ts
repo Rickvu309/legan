@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AiSource, WorkTargets } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
+import { CHECKS_BUILDS_FROM, SOURCES_FROM } from '../machines/testing/install.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
@@ -746,4 +747,99 @@ test('nobody uses a source on somebody else’s computer: a pick is refused, and
   await s.platform.db.query('update runs_runs set started_by = $2 where id = $1', [run.id, newAccount()])
   assert.deepEqual(await s.jobs(mine, [{ ...KEY, id: 'src-mine', name: 'Mine' }]), [])
   assert.deepEqual([(await s.run(run.id)).state, (await s.run(run.id)).reason], ['failed', 'not_your_source'])
+})
+
+const PLAIN = 'github.com/acme/plain'
+const on = (version: string) => ({ version, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }, { key: PLAIN, name: 'plain', defaultBranch: 'main', host: 'github' }] })
+const NEWER = { more: on(CHECKS_BUILDS_FROM) }
+const OLDER = { more: on(SOURCES_FROM) }
+const TOO_OLD = 'Legan on “Desk” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.'
+
+async function benchBuilding() {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY], NEWER)
+  const { id, source } = await s.only()
+  const build = (repository = REPO) => s.runs.start(s.person.accountId, {
+    sessionId: `wo-${repository}`, requestId: repository, message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
+    work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository, branch: 'legan/wo-1', from: null, account: id, proxy: null },
+  })
+  const why = async (run: Parameters<typeof s.run>[0]) => {
+    const { state, queuedCause, queuedReason } = await s.run(run)
+    return [state, queuedCause, queuedReason]
+  }
+  return { ...s, desk, id, build, why }
+}
+
+for (const router of [true, false]) test(`ROUTER ${router ? 'on' : 'off'}: a build on an address waits for a newer Legan when its repository has an online check, and then runs there`, async () => {
+  const s = await benchBuilding()
+  const { id } = await s.build()
+  s.platform.config.router = router
+  assert.deepEqual(await s.jobs(s.desk, [KEY], OLDER), [])
+  await s.settled()
+  assert.deepEqual(await s.why(id), ['queued', 'chosen_not_ready', TOO_OLD])
+  s.platform.config.router = true
+  assert.deepEqual((await s.jobs(s.desk, [KEY], NEWER)).map(job => [job.id, job.source]), [[id, 'src-one']])
+})
+
+const STOPS: Array<[string, (s: Awaited<ReturnType<typeof benchBuilding>>) => Promise<unknown>]> = [
+  ['is off', async s => { assert.equal((await s.request('PUT', `/api/machines/${s.desk.machineId}/sources/${s.id}`, { headers: s.person.headers, body: { on: false } })).status, 204) }],
+  ['isn’t in use at the moment', async s => { s.platform.config.ownSourcesFor = { mode: 'off', accounts: new Set() } }],
+  ['is open for others only', async s => { s.platform.config.ownSourcesFor = { mode: 'list', accounts: new Set() } }],
+  ['has a computer that sleeps', async () => {}],
+]
+for (const [what, stop] of STOPS) test(`a build on an address that ${what} says Legan is too old only while the computer is ready, and otherwise what any build there says`, async () => {
+  const s = await benchBuilding()
+  await s.report(s.desk, [KEY], { ...OLDER, running: [] })
+  const [held, plain] = [await s.build(), await s.build(PLAIN)]
+  await stop(s)
+  await s.settled()
+  assert.deepEqual(await s.why(held.id), ['queued', 'chosen_not_ready', TOO_OLD])
+  s.platform.clock.advance(10 * 60_000)
+  await s.settled()
+  const [state, , reason] = await s.why(held.id)
+  assert.equal(state, 'queued')
+  assert.ok(reason)
+  assert.doesNotMatch(String(reason), /too old/)
+  assert.deepEqual(await s.why(held.id), await s.why(plain.id))
+})
+
+test('an address makes up for a program that is signed out, and for nothing else that a build needs', async () => {
+  const s = await benchBuilding()
+  const blocked = async (more: object, repository = REPO) => {
+    await s.report(s.desk, [KEY], { accounts: [], agents: OUT, ...more })
+    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.desk.machineId, account: s.id, repository, model: null }))
+    const targets = (await (await s.request('GET', `/api/machines/targets?repository=${encodeURIComponent(repository)}`, { headers: s.person.headers })).json()) as WorkTargets
+    const shown = targets.computers.find(one => one.id === s.desk.machineId)?.accounts[s.id]?.block
+    assert.deepEqual(shown, answer.target === null ? answer.block : null, 'the page and the start say the same')
+    return shown?.reason ?? null
+  }
+  assert.equal(await blocked(NEWER), null)
+  assert.equal(await blocked(OLDER), 'runner_outdated')
+  assert.equal(await blocked(OLDER, PLAIN), null)
+  assert.equal(await blocked(NEWER, 'github.com/acme/other'), 'repo_missing')
+})
+
+test('a job sent to an address by hand uses the model of the address, and one sent away from it does not take that model along', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.set({ models: { claude: 'opus' } })
+  await s.report(desk, [KEY])
+  const { source } = await s.only()
+  const sent = async (id: string, to: string) => {
+    const { status, body } = await s.post(`/api/runs/${id}/rerun`, { pick: { source: to } })
+    assert.equal(status, 200)
+    return [body.run.id, body.run.requestedModel, body.run.choice?.source, body.run.choice?.reason]
+  }
+  const run = await s.start()
+  assert.equal(run.requestedModel, 'opus')
+  assert.deepEqual(await sent(run.id, source), [run.id, 'big-model', source, 'sent_by_hand'])
+  assert.deepEqual(await sent(run.id, `claude/mark/${MARK}`), [run.id, 'opus', `claude/mark/${MARK}`, 'sent_by_hand'])
+  await sent(run.id, source)
+  const [job] = await s.jobs(desk, [KEY])
+  assert.equal(job?.id, run.id)
+  await s.finish(desk, run.id, job?.leaseToken ?? '', { type: 'failed', error: 'No more today.', reason: 'plan_limit' })
+  const [again, ...rest] = await sent(run.id, `claude/mark/${MARK}`)
+  assert.notEqual(again, run.id)
+  assert.deepEqual(rest, ['opus', `claude/mark/${MARK}`, 'sent_by_hand'])
 })

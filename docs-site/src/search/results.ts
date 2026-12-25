@@ -1,3 +1,5 @@
+import { withoutFolded } from './fold.ts'
+
 export interface PagefindSubResult {
   title: string
   url: string
@@ -38,7 +40,7 @@ export type TabFilter = 'All' | (typeof TABS)[number]
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 
 export function decode(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
+  return withoutFolded(text).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
     if (name[0] === '#') {
       const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10)
       return Number.isFinite(code) ? String.fromCodePoint(code) : whole

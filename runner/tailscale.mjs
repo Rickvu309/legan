@@ -17,7 +17,12 @@ tailnet.addSubnet('fd7a:115c:a1e0::', 48, 'ipv6')
 const loopback = new BlockList()
 loopback.addSubnet('127.0.0.0', 8, 'ipv4')
 
-export const plainAddress = address => String(address ?? '').replace(/^::ffff:(?=\d+\.)/i, '').replace(/%.*$/, '').toLowerCase()
+const LONGEST = 64
+
+export function plainAddress(address) {
+  const said = String(address ?? '')
+  return said.length > LONGEST ? '' : said.replace(/^::ffff:(?=\d+\.)/i, '').replace(/%.*$/, '').toLowerCase()
+}
 
 export function onTailnet(address) {
   const plain = plainAddress(address)

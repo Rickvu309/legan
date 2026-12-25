@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -67,13 +68,15 @@ export async function codexEnded(command) {
 
 const lent = new WeakMap()
 function giveBack(t) {
-  for (const key of lent.get(t) ?? []) delete process.env[key]
+  for (const [key, value] of lent.get(t)?.entries() ?? []) if (value === undefined) delete process.env[key]; else process.env[key] = value
   lent.delete(t)
 }
 
 export function withEnv(t, env) {
+  const before = lent.get(t) ?? new Map()
+  for (const key of Object.keys(env)) if (!before.has(key)) before.set(key, process.env[key])
   Object.assign(process.env, env)
-  lent.set(t, [...(lent.get(t) ?? []), ...Object.keys(env)])
+  lent.set(t, before)
   t.after(() => giveBack(t))
 }
 
@@ -115,6 +118,10 @@ export function pidIn(file) {
   const pids = pidsIn(readFileSync(file, 'utf8'))
   if (pids.length !== 1) throw new Error(`${file} names ${pids.length} processes, not one`)
   return pids[0]
+}
+export function grantees(file) {
+  const { stdout } = spawnSync('icacls', [file], { encoding: 'utf8' })
+  return [...stdout.replace(file, '').matchAll(/^\s*(?:[^\s\\]+\\)?([^:\r\n]+):\(/gm)].map(m => m[1].trim().toLowerCase())
 }
 export const types = events => events.map(e => e.type)
 
