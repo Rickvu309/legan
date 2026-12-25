@@ -3,6 +3,7 @@ import { HttpError, type AccountId, type Platform, type RunId, type Tx } from '.
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { fieldsOf, listIn, plain } from './checks.ts'
+import { behindThen, type Behind } from './origins.ts'
 import { notFound, type Store, type WroteOutside } from './store.ts'
 import { versionRecordId } from './versions.ts'
 import { openTeam } from './visibility.ts'
@@ -30,13 +31,13 @@ function descriptionOf({ description, owner, date }: ProposedIssue): string {
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 
-type Accepted = { proposal: ProposedIssue; person: string; from: string; key: string; outside: boolean }
+type Accepted = { proposal: ProposedIssue; person: string; from: string | null; behind: string[]; key: string; outside: boolean }
 
 export type Proposals = {
   answer(accountId: AccountId, documentId: string, n: number, proposalId: string, given: { decision: ProposalAnswer; person: string }): Promise<ProposedIssue>
 }
 
-export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, store: Store, records: WorkspaceHandle, runs: Pick<RunsHandle, 'get'>, wroteOutside: WroteOutside): Proposals {
+export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, store: Store, records: WorkspaceHandle, runs: Pick<RunsHandle, 'get' | 'issueOf'>, wroteOutside: WroteOutside, behindRun: Behind): Proposals {
   const freeNumber = async (tx: Tx, accountId: AccountId, key: string): Promise<number> => {
     const used = (await records.everyId(accountId, 'issues', { tx })).flatMap(id => {
       const match = /^(.+)-(\d+)$/.exec(id)
@@ -45,12 +46,21 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
     return used.filter(number => Number.isSafeInteger(number + 1)).reduce((most, number) => Math.max(most, number), 0) + 1
   }
 
-  const createIssue = async (tx: Tx, accountId: AccountId, { proposal, person, from, key, outside }: Accepted): Promise<string> => {
-    const source = await records.issue(accountId, from, { tx })
+  const ruleOf = async (tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<{ isPrivate: boolean; isClosed: boolean }> => {
+    const origins = await records.withOrigins(accountId, ids, { tx })
+    const at = clock.now()
+    const isClosed = (await records.closedRefs(accountId, origins.map(id => ({ id, at })), { tx })).length > 0
+    const issues = await records.list<string>(accountId, 'issues', { tx, ids: origins, fields: ['importedPrivate'] })
+    return { isClosed, isPrivate: isClosed || issues.some(issue => !!issue.data?.['importedPrivate']) }
+  }
+
+  const createIssue = async (tx: Tx, accountId: AccountId, { proposal, person, from, behind, key, outside }: Accepted): Promise<string> => {
+    const source = from && (await records.issue(accountId, from, { tx }))
     if (!source) throw new HttpError(409, 'source_gone', 'The issue these notes belong to was deleted. Create the new issue yourself.')
     const team = source.team ? await records.get<string>(accountId, 'teams', source.team, { tx }) : null
     if (source.team && !openTeam(team)) throw new HttpError(409, 'team_closed', `You can’t create issues in the team of ${from}. Move ${from} to another team, then accept again.`)
     const project = source.project ? await records.get(accountId, 'projects', source.project, { tx }) : null
+    const { isPrivate, isClosed } = await ruleOf(tx, accountId, [...behind, source.id])
     const prefix = text(team?.data?.['key']) ?? 'ISS'
     const first = await freeNumber(tx, accountId, prefix)
     const at = clock.now().toISOString()
@@ -61,8 +71,8 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
         id,
         issue: {
           team: source.team, title: proposal.title, description: descriptionOf(proposal), status: text(team?.data?.['defaultStatus']) ?? 'backlog', priority: 'none',
-          assignee: null, creator: person, labels: [], project: project?.data && !project.deleted ? source.project : null, due: null, dueFull: null, dueSort: null, dueDate: null,
-          parent: null, subscribed: true, createdAt: at, outside,
+          assignee: null, creator: person, labels: [], project: project?.data && !project.deleted && !isClosed ? source.project : null, due: null, dueFull: null, dueSort: null, dueDate: null,
+          parent: null, subscribed: true, createdAt: at, outside, ...(isPrivate && { importedPrivate: true }),
         },
       }, { tx })
       if (made.status !== 'applied') continue
@@ -80,7 +90,8 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
     async answer(accountId, documentId, n, proposalId, { decision: answer, person }) {
       const origin = await store.versions.origin(db, accountId, documentId, n)
       if (!origin?.run) throw notFound()
-      const from = (await runs.get(accountId, origin.run as RunId))?.issueId ?? null
+      const run = await runs.get(accountId, origin.run as RunId)
+      const made = answer === 'accept' ? await behindRun(accountId, origin.run) : []
       const outside = origin.outside ?? (await wroteOutside(accountId, origin.run))
       return store.locked(accountId, documentId, async tx => {
         const doc = await store.read(accountId, documentId, { tx })
@@ -91,8 +102,9 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
           if (answer === 'reopen') return proposal.decision?.kind === 'declined' ? null : proposal.decision
           if (proposal.decision) return proposal.decision
           if (answer === 'decline') return { kind: 'declined' }
-          if (!from) throw notFound()
-          return { kind: 'accepted', issue: await createIssue(tx, accountId, { proposal, person, from, key: `${versionRecordId(documentId, n)}:${proposalId}`, outside }) }
+          const from = run && (await runs.issueOf(accountId, run, { tx }))
+          const behind = [...made, ...(await behindThen(records, accountId, documentId, origin.rev, tx)), documentId]
+          return { kind: 'accepted', issue: await createIssue(tx, accountId, { proposal, person, from, behind, key: `${versionRecordId(documentId, n)}:${proposalId}`, outside }) }
         }
         const decided: ProposedIssue = { ...proposal, decision: await next() }
         if (decided.decision !== proposal.decision) await store.versions.decide(tx, accountId, documentId, n, kept.map(item => (item.id === proposalId ? decided : item)))
