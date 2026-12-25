@@ -35,4 +35,17 @@ export function startMadeUp(dir, args, env) {
   return { status, output: stdout + stderr, stdout, stderr }
 }
 
+export function onlyFunctions(names, text = installer()) {
+  const lines = text.split('\n')
+  const source = names.map(name => {
+    const starts = lines.flatMap((line, at) => new RegExp(`(?:^|[\\s;{(])${name}\\s*\\(\\s*\\)`).test(line) ? [at] : [])
+    assert.ok(starts.length === 1 && lines[starts[0]] === `${name}() {`, `${name} is in the installer once`)
+    const end = lines.indexOf('}', starts[0])
+    assert.ok(end > 0, `${name} has an end`)
+    return lines.slice(starts[0], end + 1).join('\n')
+  }).join('\n')
+  assert.deepEqual([...new Set(source.match(/legan_\w+/g))].filter(name => !names.includes(name)), [], 'no other function of the installer is called')
+  return source
+}
+
 export const installer = () => readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8').replace('@@NODE_CASES@@', '').replace('@@NODE_VERSION@@', '24.9.0').replace('@@RUNNER_VERSION@@', '0.2.0')

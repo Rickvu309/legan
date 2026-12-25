@@ -8,7 +8,7 @@ import { dirname, join, relative } from 'node:path'
 import test, { after } from 'node:test'
 import { buildInstall } from '../install/build.mjs'
 import { quotedByBash } from '../launcher.mjs'
-import { installer, onlyMadeUp, startMadeUp, withoutItsStart } from './installer.mjs'
+import { installer, onlyFunctions, onlyMadeUp, startMadeUp, withoutItsStart } from './installer.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'the installer for Windows is another one' }
 const SOURCE = withoutItsStart(installer())
@@ -74,6 +74,15 @@ test('a made-up home lies in its own temp folder, as it is written and behind ev
   }
   assert.throws(() => onlyMadeUp('/home/ada', ['/home/ada/.legan']), /only a made-up home/)
   assert.throws(() => onlyMadeUp(dir, []), /only a made-up home/)
+})
+
+test('single functions are read from the installer only whole, once, and with every function they call', () => {
+  const text = 'one\nlegan_a() {\n  legan_b\n}\nlegan_b() {\n  echo\n}\nlegan_c() {\n  echo\n}\n'
+  assert.equal(onlyFunctions(['legan_a', 'legan_b'], text), 'legan_a() {\n  legan_b\n}\nlegan_b() {\n  echo\n}')
+  assert.throws(() => onlyFunctions(['legan_a'], text), /no other function/)
+  assert.throws(() => onlyFunctions(['legan_d'], text), /legan_d is in the installer once/)
+  for (const again of ['legan_c() {\n  echo 2\n}', 'legan_c() { echo 2; }', '  legan_c () {\n  echo 2\n  }', 'function legan_c() {\n  echo 2\n}', 'true; legan_c() { echo 2; }']) assert.throws(() => onlyFunctions(['legan_c'], `${text}${again}\n`), /legan_c is in the installer once/, again)
+  assert.throws(() => onlyFunctions(['legan_c'], 'legan_c() {\n  echo\n'), /legan_c has an end/)
 })
 
 const EARLIER = `case "\${1:-}" in
@@ -530,8 +539,12 @@ test('the place of the folder is read through links, in any case of its letters 
   symlinkSync(here.home, join(here.dir, 'link'))
   mkdirSync(join(here.dir, 'far/deep'), { recursive: true })
   symlinkSync(join(here.dir, 'far/deep'), join(here.home, 'away'))
+  const decides = onlyFunctions(['legan_wrong_place', 'legan_resolve', 'legan_holds'])
+  const tools = join(here.dir, 'only-tr')
+  mkdirSync(tools)
+  symlinkSync('/usr/bin/tr', join(tools, 'tr'))
   const place = (folder, system = 'linux') => {
-    const { status, stdout, stderr } = spawnSync('bash', ['-c', `${SOURCE}LEGAN_OS=${system}\nlegan_wrong_place`], { encoding: 'utf8', cwd: here.home, env: { PATH: '/usr/bin:/bin', HOME: here.home, LEGAN_HOME: folder } })
+    const { status, stdout, stderr } = spawnSync('/bin/bash', ['-c', `set -Eeuo pipefail\nLEGAN_OS=${system}\n${decides}\nlegan_wrong_place`], { encoding: 'utf8', cwd: here.home, env: { PATH: tools, HOME: here.home, LEGAN_HOME: folder } })
     assert.equal(status, 0, stderr)
     return stdout
   }
