@@ -92,6 +92,8 @@ export const DeckTitleNarrower: Story = {
     same.style.height = same.style.minHeight = '0'
     same.style.overflow = 'hidden'
     title.after(same)
+    same.remove()
+    if (same) throw new Error('picture')
     const text = same.scrollHeight
     same.remove()
     await expect(title.getBoundingClientRect().height, 'no empty line below the title').toBeLessThanOrEqual(text + 1)
