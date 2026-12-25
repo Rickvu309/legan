@@ -70,6 +70,13 @@ export function outsideBlock(text: string, max: number = Infinity, id: string = 
 
 export type Span = [from: number, to: number]
 
+export function withoutEdges(text: string): { message: string; shift: (span: Span) => Span } {
+  const message = text.trim()
+  const before = text.length - text.trimStart().length
+  const place = (at: number) => Math.min(Math.max(at - before, 0), message.length)
+  return { message, shift: ([from, to]) => [place(from), place(to)] }
+}
+
 export function withBlocks(text: string, spans: readonly Span[], max: number = Infinity): string {
   const parts: string[] = []
   let left = max

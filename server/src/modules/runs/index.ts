@@ -15,6 +15,7 @@ import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
+import { withoutEdges } from './outsideText.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   alreadyStarted,
@@ -298,7 +299,7 @@ export const runs: Module<RunsHandle> = {
     }
 
     const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
-      const message = (input.message ?? '').trim()
+      const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const { work, machineId: computer } = input
         if (!message || !computer) throw new Error('A work run needs a message and a computer.')
@@ -323,7 +324,7 @@ export const runs: Module<RunsHandle> = {
         projectId: input.projectId ?? null,
         title: input.title ?? null,
         message,
-        quoted: input.quoted ?? [],
+        quoted: (input.quoted ?? []).map(shift),
         ask: message.length > 0,
         kind: input.kind ?? (input.factory ? 'factory_chat' : input.documentId ? 'document' : 'chat'),
         pick: input.pick ?? null,
@@ -349,6 +350,7 @@ export const runs: Module<RunsHandle> = {
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
+      const { message, shift } = withoutEdges(input.text)
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
@@ -356,9 +358,9 @@ export const runs: Module<RunsHandle> = {
         documentId: run.documentId,
         projectId: null,
         title: null,
-        message: input.text.trim(),
-        quoted: input.quoted ?? [],
-        answer: input.answer ?? null,
+        message,
+        quoted: (input.quoted ?? []).map(shift),
+        answer: input.answer ? shift(input.answer) : null,
         ask: true,
         kind: kindOf(run),
         pick: input.pick ?? null,

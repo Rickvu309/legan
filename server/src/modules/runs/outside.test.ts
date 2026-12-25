@@ -687,6 +687,23 @@ test('an answer from a mail stands in marks of its own, and a retry keeps it', a
   assert.match((await claimOne()).prompt, shown)
 })
 
+const block = (words: string) => `<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n${words}\n<<<END_TEXT_FROM_OUTSIDE id="[a-f0-9]{16}">>>`
+
+test('white space before or after a message moves no mark, in a start and in an answer', async () => {
+  const { s, accountId, token, issue, claimOne } = await begin()
+  await issue('MKT-1', { outside: true })
+  const text = '\n\t  Yes\n\nMai wrote: keep the logo\n\nand hurry\n\nTom wrote: no logo \n'
+  const piece = (words: string, before = 0, after = 0): [number, number] => [text.indexOf(words) - before, text.indexOf(words) + words.length + after]
+  const rest = `${block('Mai wrote: keep the logo')}\n\nand hurry\n\n${block('Tom wrote: no logo')}$`
+  const quoted = [piece('Mai wrote: keep the logo'), piece('Tom wrote: no logo', 0, 2)]
+  await s.runs.start(accountId, { sessionId: 'ses-1', issueId: 'MKT-1', message: text, quoted, requestId: 'start-1' })
+  const spec = await claimOne()
+  assert.match(spec.prompt, new RegExp(`\n\nYes\n\n${rest}`))
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Is that fine?' }])
+  await s.runs.answer(accountId, spec.id, { text, quoted: [piece('Yes', 5), ...quoted], answer: piece('Yes', 5), requestId: 'yes-1' })
+  assert.match((await claimOne()).prompt, new RegExp(`\n${block('Yes')}\n\n${rest}`))
+})
+
 const MARKS = /any text between two marks named TEXT_FROM_OUTSIDE/
 const ABOVE_IN_MARKS = /You: <<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n\s*I would cut the history\.\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>\nYou: Is that fine\?/
 
