@@ -19,7 +19,7 @@ const PACKAGE = realpathSync(fileURLToPath(import.meta.resolve('unpdf')))
 const MODULES = PACKAGE.slice(0, PACKAGE.lastIndexOf(`${sep}node_modules${sep}`) + `${sep}node_modules`.length)
 const MAY_READ = [HERE, resolve(HERE, '../../platform/whole.ts'), MODULES, join(dirname(MODULES), 'package.json')]
 export const READER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const READER_ARGS: readonly string[] = ['--permission', '--allow-worker', ...MAY_READ.map(path => `--allow-fs-read=${path}`), join(HERE, 'extract-process.ts')]
+export const READER_ARGS: readonly string[] = ['--permission', '--allow-worker', '--no-experimental-sqlite', ...MAY_READ.map(path => `--allow-fs-read=${path}`), join(HERE, 'extract-process.ts')]
 
 export function needsBytes(kind: FileKind): boolean {
   return READABLE.has(kind)
