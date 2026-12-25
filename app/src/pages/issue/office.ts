@@ -8,6 +8,8 @@ export type Choices = { templates: readonly Named[]; documents: readonly Named[]
 type ToolStart = { prompt: string; tool: { id: string; template?: string }; files: { fileId: string; name: string }[]; sources: string[] }
 
 const MOST_TEXT = 100_000
+const MOST_FILES = 50
+const TOO_MANY = `Attach up to ${MOST_FILES} files.`
 const TOO_LONG = 'This is too long to send. Attach it as a file.'
 const SHORTEN = 'This is too long to send. Shorten it.'
 const GONE = { template: 'This template was deleted. Choose another one.', document: 'This document is no longer in Legan. Choose another one.' }
@@ -71,12 +73,20 @@ function chosen(draft: ToolDraft, input: OfficeToolInput, choices: Choices): { k
   const id = kind && valueOf(draft, input)
   return kind && id ? { kind, name: choices[`${kind}s`].find(choice => choice.id === id)?.name } : null
 }
+export const chosenTitle = (doc: { title?: string | undefined }): string => doc.title?.trim() || 'Untitled'
+
+export function withoutGone(draft: ToolDraft, choices: Choices): ToolDraft {
+  const gone = draft.files.length ? toolOf(draft)?.inputs.find(input => takes(input, 'document') && takes(input, 'file') && isGone(problemOf(draft, input, choices) ?? undefined)) : undefined
+  return gone ? { ...draft, values: { ...draft.values, [gone.id]: '' } } : draft
+}
+
 const sentFiles = (draft: ToolDraft): ToolFile[] => (toolOf(draft)?.inputs.some(input => takes(input, 'file') && !(takes(input, 'document') && valueOf(draft, input))) ? draft.files.filter(file => file.state === 'ready') : [])
 export const chosenName = (draft: ToolDraft, input: OfficeToolInput, choices: Choices): string | undefined => chosen(draft, input, choices)?.name
 
 function problemOf(draft: ToolDraft, input: OfficeToolInput, choices: Choices): string | null {
   const pick = chosen(draft, input, choices)
   if (pick) return pick.name === undefined ? GONE[pick.kind] : null
+  if (takes(input, 'file') && draft.files.filter(file => file.state !== 'failed').length > MOST_FILES) return TOO_MANY
   const value = valueOf(draft, input).trim()
   const missing = input.missing ?? ''
   if (takes(input, 'number')) return /^\d+$/.test(value) && Number(value) >= (input.min ?? 0) && Number(value) <= (input.max ?? Infinity) ? null : missing
@@ -93,6 +103,7 @@ export function problems(draft: ToolDraft, choices: Choices): Record<string, str
 }
 
 export const isGone = (problem: string | undefined): boolean => problem === GONE.template || problem === GONE.document
+export const showsAtOnce = (problem: string | undefined): boolean => problem === TOO_MANY || isGone(problem)
 
 export function toolMessage(draft: ToolDraft, choices: Choices): string {
   const tool = toolOf(draft)
