@@ -250,6 +250,18 @@ test('text at legan.app that changed after it was named stays', async () => {
   assert.deepEqual([page.path, page.behind, storedAt(browser, SITE)], ['/login?here', true, draft('work', 'Ask again')])
 })
 
+test('when the browser refuses to change what it keeps, the logout still ends at the login page, which says that something may be left', async () => {
+  const stored = { [KEY]: JSON.stringify({ composerDrafts: { work: 'Ask', other: 'Tell' }, later: { work: 'Later' } }), [CHOICE]: 'x' }
+  const { browser, page } = await leaveWith(SITE, stored)
+  assert.equal(page.leaving?.state, 'asking')
+  const { storage } = browser.at(SITE)
+  const refuse = () => { throw new DOMException('Refused', 'QuotaExceededError') }
+  Object.assign(storage, { set: refuse, delete: refuse })
+  page.lose()
+  await browser.clock.run(9000)
+  assert.deepEqual([page.path, page.behind, browser.sessionsEnded, page.failures], ['/login?here', true, 1, 0])
+})
+
 test('a draft that was sent since the older copy was written is not asked about, and both copies go', async () => {
   const { browser, page } = await leaveWith(SITE, { [KEY]: older, ...own('composerDrafts', 'work', { over: printOf('Ask') }) })
   await browser.clock.run(5000)

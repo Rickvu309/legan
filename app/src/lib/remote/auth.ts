@@ -4,6 +4,7 @@ interface AuthRequest {
   credentials: RequestCredentials
   cache: RequestCache
   body?: string
+  signal?: AbortSignal
 }
 
 interface AuthResponse {
@@ -25,6 +26,7 @@ interface RefusalBody {
 }
 
 const BEHIND = 'legan.may-be-left'
+const SIGN_OUT_WITHIN_MS = 10_000
 
 function behind() {
   try {
@@ -56,8 +58,8 @@ async function finishLogout(): Promise<void> {
 }
 
 export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api' }: AuthApiOptions = {}) {
-  async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<AuthAnswer> {
-    const init: AuthRequest = { method, headers: { accept: 'application/json', ...headers }, credentials: 'same-origin', cache: 'no-store' }
+  async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<AuthAnswer> {
+    const init: AuthRequest = { method, headers: { accept: 'application/json', ...headers }, credentials: 'same-origin', cache: 'no-store', ...(signal && { signal }) }
     if (body !== undefined) {
       init.headers['content-type'] = 'application/json'
       init.body = JSON.stringify(body)
@@ -85,7 +87,7 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     verify: (proof: { token: string } | { email: string; code: string }) => call('POST', '/auth/verify', proof),
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
     factory: () => call('GET', '/factory'),
-    signOut: (account: string) => call('POST', '/auth/sign-out', {}, { 'x-legan-account': account }),
+    signOut: (account: string) => call('POST', '/auth/sign-out', {}, { 'x-legan-account': account }, AbortSignal.timeout(SIGN_OUT_WITHIN_MS)),
     behind,
     wasBehind,
     leaving: async (options: Parameters<typeof import('./leaveHub.ts').leaveHub>[0]) => (await import('./leaveHub.ts')).leaveHub(options),
