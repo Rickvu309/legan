@@ -1359,7 +1359,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return cursor
     },
     pendingCount: () => pending.length,
-    waiting: () => pending.filter(e => !e.quiet || e.again).map(({ m, rk }) => waitingAs(m.collection, m.id, m.data, server.get(rk)?.data)),
+    waiting: () => pending.filter(e => !e.quiet || e.again).flatMap(({ m, rk }) => waitingAs(m.collection, m.id, m.data, server.get(rk)?.data ?? null)),
     get unreachable() {
       return unreachable
     },

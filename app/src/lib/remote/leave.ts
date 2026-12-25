@@ -4,6 +4,7 @@ import type { Saver } from './documents.ts'
 import { NEW_TAB, ONE_WRITER, PLACE, markLeft, wipeText } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
+import { joined } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
@@ -87,7 +88,7 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
   const all = new Map<string, Unsaved>()
   const add = (item: Unsaved) => {
     const key = keyOf(item)
-    all.set(key, { ...item, stuck: item.stuck || !!all.get(key)?.stuck })
+    all.set(key, joined(item, all.get(key)))
   }
   for (const change of client.waiting()) add({ ...change, stuck: false })
   for (const id of saver?.unsavedIds() ?? []) add({ collection: 'documents', id, stuck: saver!.state(id).state === 'refused' })
@@ -99,10 +100,11 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
 }
 
 const keyOf = ({ collection, id, app }: Unsaved) => `${collection}\n${id}\n${app ?? ''}`
+const historyOf = (item: Unsaved) => `${keyOf(item)}\nhistory`
 
 export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], elsewhere: readonly Unsaved[]): Unsaved[] {
   const all = new Map(own.map(item => [keyOf(item), item]))
-  const add = (item: Unsaved) => all.set(keyOf(item), { ...item, stuck: item.stuck || !!all.get(keyOf(item))?.stuck })
+  const add = (item: Unsaved) => all.set(keyOf(item), joined(item, all.get(keyOf(item))))
   for (const item of elsewhere) {
     if (item.collection === 'messages' || item.collection === 'stops') all.set(keyOf(item), { ...item, stuck: item.stuck && (all.get(keyOf(item))?.stuck ?? true) })
     else add(item)
@@ -154,7 +156,7 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
     show(next)
   }
 
-  const rest = (): Unsaved[] => unsaved().filter(item => !run?.yes.has(keyOf(item)))
+  const rest = (): Unsaved[] => unsaved().filter(item => !run?.yes.has(keyOf(item)) && !(item.history && run?.yes.has(historyOf(item))))
 
   function askLater() {
     const now = run!
@@ -221,7 +223,7 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
       const done = run?.done ?? Promise.resolve(false)
       if (!run || run.ending) return done
       const now = run
-      for (const item of named ?? unsaved()) now.yes.add(keyOf(item))
+      for (const item of named ?? unsaved()) now.yes.add(item.history ? historyOf(item) : keyOf(item))
       if (!closeUp || now.halted) void finish()
       else {
         say({ state: 'saving', reachable: true, left: [] })

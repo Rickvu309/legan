@@ -848,21 +848,27 @@ test('server activity records fold onto their work item by time, and loading the
   client.stop()
 })
 
-test('what waits says a comment only when a new one was posted, not when a saved one is on the same item', async () => {
+const lineOf = (id: string, kind: string, text: string): Row => ({ id, kind, text, replies: [] })
+const onMine = (change: Row) => (list: Row[]) => list.map(row => (row.id === 'act-me1' ? { ...row, ...change } : row))
+const WAITS: Record<string, [(list: Row[]) => Row[], Record<string, unknown>[]]> = {
+  'only a history line': [list => list, [{ collection: 'activity', history: true }]],
+  'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'activity' }]],
+  'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'activity' }]],
+  'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'activity' }]],
+  'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'activity' }]],
+  'a new comment': [list => [...list, lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
+  'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'activity' }]],
+}
+for (const [name, [change, expected]] of Object.entries(WAITS)) test(`what waits beside a changed status: ${name}`, async () => {
   const server = fakeServer()
   seedRecords(server, channelRecords())
   const { client, store } = open(server, fakeStore(base()), { defaults: () => ({}) })
   await client.start()
   await settled(client)
-  const add = (line: Row) => store.update(s => ({ activity: { ...s.activity, 'ADV-7': [...s.activity['ADV-7']!, line] } }))
-  const waits = () => client.waiting().filter(item => item.id === 'ADV-7').map(item => item.collection)
-
-  add({ id: 'act-me2', kind: 'event', text: 'changed the priority' })
-  assert.deepEqual(waits(), ['activity'])
-  add({ id: 'act-me3', kind: 'comment', text: 'Two more cups' })
-  assert.equal(waits().at(-1), 'comments')
+  store.update(s => ({ activity: { ...s.activity, 'ADV-7': change([...s.activity['ADV-7']!, lineOf('act-h', 'event', 'changed the status')]) } }))
+  assert.deepEqual(client.waiting(), expected.map(item => ({ id: 'ADV-7', ...item })))
   await settled(client)
-  assert.deepEqual(waits(), [])
+  assert.deepEqual(client.waiting(), [])
   client.stop()
 })
 

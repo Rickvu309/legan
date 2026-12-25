@@ -52,6 +52,6 @@ function nameOf({ collection, id }: Unsaved, state: Known): string | null {
 
 export function toTell(left: Unsaved[]): Unsaved[] {
   const listed = new Set(left.filter(({ collection }) => ['issues', 'comments'].includes(collection)).map(({ id }) => id))
-  const told = left.filter(({ collection, id }) => collection !== 'storeOrder' && !(collection === 'activity' && listed.has(id)))
+  const told = left.filter(({ collection, id, history }) => collection !== 'storeOrder' && !(history && listed.has(id)))
   return told.length ? told : left
 }

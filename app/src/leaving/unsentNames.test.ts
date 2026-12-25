@@ -61,10 +61,11 @@ test('a title that reads from right to left keeps its end at its end, beside a k
   assert.deepEqual([of('d', 'documents'), of('ENG-1', 'issues')], ['“\u2068חוזה!\u2069”', 'ENG-1 \u2068تجديد العقد (3)\u2069'])
 })
 
-test('a posted comment is named, and what only goes along with a listed issue is not counted', () => {
-  const item = (of: string) => ({ collection: of.split(' ')[0]!, id: of.split(' ')[1]!, stuck: false })
+test('a posted comment is named, and only history lines of a listed issue and the order of a list are not counted', () => {
+  const item = (of: string) => ({ collection: of.split(' ')[0]!, id: of.split(' ')[1]!, stuck: false, ...(of.endsWith(' history') && { history: true as const }) })
   const told = (...left: string[]) => toTell(left.map(item)).map(({ collection, id }) => `${collection} ${id}`)
   assert.equal(named('ENG-1', 'comments'), 'A comment on ENG-1')
-  assert.deepEqual(told('issues ENG-1', 'storeOrder issues', 'activity ENG-1', 'comments ENG-1', 'unsent comment:ENG-1'), ['issues ENG-1', 'comments ENG-1', 'unsent comment:ENG-1'])
-  assert.deepEqual([told('activity ENG-2', 'issues ENG-1'), told('activity ENG-1'), told('storeOrder issues')], [['activity ENG-2', 'issues ENG-1'], ['activity ENG-1'], ['storeOrder issues']])
+  assert.deepEqual(told('issues ENG-1', 'storeOrder issues', 'activity ENG-1 history', 'comments ENG-1', 'unsent comment:ENG-1'), ['issues ENG-1', 'comments ENG-1', 'unsent comment:ENG-1'])
+  assert.deepEqual(told('issues ENG-1', 'activity ENG-1'), ['issues ENG-1', 'activity ENG-1'])
+  assert.deepEqual([told('activity ENG-2 history', 'issues ENG-1'), told('activity ENG-1 history'), told('storeOrder issues')], [['activity ENG-2', 'issues ENG-1'], ['activity ENG-1'], ['storeOrder issues']])
 })
