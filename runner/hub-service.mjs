@@ -53,7 +53,9 @@ export async function foundAgain({ pid, started, start, ...rest } = {}) {
   const now = startOfLiving(pid)
   if (now === null) return null
   if (now === undefined) return { ...rest, pid, started, start, sure: false }
-  const same = start ? start === now : Math.abs(await bornAt(pid) - started) <= CLOCK_SLIP
+  const born = start ? null : await bornAt(pid)
+  if (!start && born === null) return process.platform === 'linux' ? null : { ...rest, pid, started, sure: false }
+  const same = start ? start === now : Math.abs(born - started) <= CLOCK_SLIP
   return same ? { ...rest, pid, started, start: now, sure: true } : null
 }
 

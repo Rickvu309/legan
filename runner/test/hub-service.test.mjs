@@ -387,7 +387,8 @@ for (const [name, ...moves] of [['ahead', HOURS], ['back', -HOURS], ['ahead and 
 }
 
 test('on macOS a process is gone only when that is sure, and is signalled only when it is sure which one it is', POSIX, async t => {
-  const ends = async (onTerm, fails) => {
+  const START = 'Fri Dec 25 00:00:00 2026'
+  const ends = async (onTerm, fails, { record = { started: 1, start: START }, unborn = 'look => false' } = {}) => {
     const child = await stubborn(t, `console.log("asked"); ${onTerm}`)
     let asked = 0
     child.stdout.on('data', said => { asked += String(said).split('asked').length - 1 })
@@ -396,10 +397,13 @@ test('on macOS a process is gone only when that is sure, and is signalled only w
       Object.defineProperty(process, 'platform', { value: 'darwin' })
       const fails = ${fails}
       let look = 0
-      child.spawnSync = () => ({ stdout: fails(++look) ? '' : 'Fri Dec 25 00:00:00 2026' })
+      child.spawnSync = () => ({ stdout: fails(++look) ? '' : '${START}' })
+      const unborn = ${unborn}
+      let ask = 0
+      child.execFile = (file, args, options, done) => unborn(++ask) ? done(new Error('no answer'), '') : done(null, '${START}')
       syncBuiltinESMExports()
       const { endLeft } = await import(${JSON.stringify(new URL('../hub-service.mjs', import.meta.url).href)})
-      const stuck = await endLeft([{ pid: ${child.pid}, started: 1, start: 'Fri Dec 25 00:00:00 2026' }], 1500, 500)
+      const stuck = await endLeft([${JSON.stringify({ pid: child.pid, ...record })}], 1500, 500)
       let there = true
       try { process.kill(${child.pid}, 0) } catch { there = false }
       console.log(JSON.stringify({ stuck: stuck?.pid ?? null, there }))`
@@ -417,6 +421,14 @@ test('on macOS a process is gone only when that is sure, and is signalled only w
   assert.deepEqual([unread.stuck, unread.there, unread.asked], [unread.me, true, 1])
   const never = await ends('', 'look => true')
   assert.deepEqual([never.stuck, never.there, never.asked], [never.me, true, 0])
+
+  const record = { started: Date.parse(`${START} UTC`) / 1000 }
+  const older = await ends(slowly, 'look => false', { record, unborn: 'ask => ask < 4' })
+  assert.deepEqual([older.stuck, older.there, older.asked], [null, false, 1])
+  const unborn = await ends('', 'look => false', { record, unborn: 'ask => true' })
+  assert.deepEqual([unborn.stuck, unborn.there, unborn.asked], [unborn.me, true, 0])
+  const another = await ends('', 'look => false', { record: { started: record.started - 60 } })
+  assert.deepEqual([another.stuck, another.there, another.asked], [null, true, 0])
 })
 
 test('the wait is over as soon as the process has ended', { skip: process.platform !== 'linux' && 'only read from /proc' }, async t => {
