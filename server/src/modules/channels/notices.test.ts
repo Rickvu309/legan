@@ -146,7 +146,7 @@ test('work that no computer can take is told once, and not when it has started b
   await begins()
   s.conversation.connect({ reach: async () => {
     await claimed()
-    return { telegram: { name: 'Telegram', connected: true, linkedAt: s.platform.clock.now(), carriesNotices: true } }
+    return { telegram: { name: 'Telegram', chats: true, connected: true, linkedAt: s.platform.clock.now(), carriesNotices: true } }
   } })
   await drain()
   assert.deepEqual((await notices()).slice(2).map(one => one.heldBack), ['no_longer_true'])
