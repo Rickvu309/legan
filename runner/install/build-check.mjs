@@ -187,6 +187,49 @@ async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF
   return { tools, said: answers.join('\n') }
 }
 
+const ENTRY = 'keychain-words'
+const LOOK = String.raw`#include <Security/Security.h>
+#include <stdio.h>
+#include <string.h>
+int main(int count, char **given) {
+  if (count < 3) return 2;
+  char path[4096] = "";
+  UInt32 length = sizeof path - 1;
+  SecKeychainRef used = NULL;
+  OSStatus status = errSecSuccess;
+  SecKeychainSetUserInteractionAllowed(false);
+  CFMutableDictionaryRef wanted = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  CFDictionarySetValue(wanted, kSecClass, kSecClassGenericPassword);
+  CFDictionarySetValue(wanted, kSecAttrAccount, CFSTR("legan"));
+  CFDictionarySetValue(wanted, kSecAttrService, CFStringCreateWithCString(NULL, given[2], kCFStringEncodingUTF8));
+  if (!strcmp(given[1], "make")) {
+    CFDictionarySetValue(wanted, kSecValueData, CFDataCreate(NULL, (const UInt8 *)"${ENTRY}", strlen("${ENTRY}")));
+    status = SecItemAdd(wanted, NULL);
+    if (!status && !SecKeychainCopyDefault(&used) && !SecKeychainGetPath(used, &length, path)) printf("store:%s\n", path);
+  } else if (!strcmp(given[1], "drop")) {
+    status = SecItemDelete(wanted);
+  } else {
+    if (count > 3 && !(status = SecKeychainOpen(given[3], &used))) CFDictionarySetValue(wanted, kSecMatchSearchList, CFArrayCreate(NULL, (const void **)&used, 1, &kCFTypeArrayCallBacks));
+    CFTypeRef found = NULL;
+    CFDictionarySetValue(wanted, kSecReturnData, kCFBooleanTrue);
+    if (!status) status = SecItemCopyMatching(wanted, &found);
+    if (!status && found) fwrite(CFDataGetBytePtr(found), 1, CFDataGetLength(found), stdout);
+  }
+  printf(" status:%d:\n", (int)status);
+  return status != 0;
+}
+`
+const ASKS_A_PERSON = [-25293, -25308, -25315, -128]
+const lookScript = store => [
+  ['/usr/bin/security', 'find-generic-password', '-s', keychain, '-w'], ['./look', 'ask', `${keychain}-own`], ['/usr/bin/env', `HOME=${homedir()}`, './look', 'ask', `${keychain}-own`, store],
+].map((words, at) => `echo way-${at}; /usr/bin/perl -e 'alarm 6; exec @ARGV; exit 127' ${words.map(word => `'${word}'`).join(' ')} </dev/null 2>/dev/null; echo "ended-${at}:$?:"`).join('\n')
+const entryFound = (answer = '') => [0, 1, 2].map(at => {
+  const [, said, code] = new RegExp(`way-${at}([^]*?)ended-${at}:(\\d+):`).exec(answer) ?? []
+  if (said?.includes(ENTRY)) return true
+  const status = /status:(-?\d+):/.exec(said)?.[1]
+  return !code || Number(code) === 0 || Number(code) > 125 || (at > 0 && (!status || ASKS_A_PERSON.includes(Number(status)))) ? null : false
+})
+
 const NAMES = 'env | cut -d= -f1'
 const keptHome = install => {
   const kept = readdirSync(home.work).map(name => join(home.work, name)).find(path => existsSync(join(path, 'note.json')) && JSON.parse(readFileSync(join(path, 'note.json'), 'utf8')).install === install)
@@ -219,7 +262,7 @@ writeFileSync(privateFile, 'private-words\n')
 mkdirSync(join(homedir(), '.local/bin'), { recursive: true })
 writeFileSync(tool, '#!/bin/sh\necho tool-works\n')
 chmodSync(tool, 0o755)
-if (mac && !values.real) spawnSync('security', ['add-generic-password', '-a', 'legan', '-s', keychain, '-w', 'keychain-words'])
+if (mac && !values.real) spawnSync('security', ['add-generic-password', '-a', 'legan', '-s', keychain, '-w', ENTRY])
 if (planted) writeFileSync(secret, 'planted-secret\n', { mode: 0o600 })
 const codex = process.env.LEGAN_CODEX
 if (codex) {
@@ -503,6 +546,44 @@ try {
       expect(tools.length > 0 && !tools.some(offersService), 'a Codex build is offered no connected service')
       expect(tools.length > 0 && !tools.some(offersWeb), 'a Codex build is offered no web search')
       expect(said.includes('SHELF_NAMED=named-words') && !said.includes('SHELF_OTHER'), 'a command of Codex sees a variable the owner named, and no other')
+    }
+  }
+  if (mac && !blocked && model && values.agent === 'claude') {
+    const [work, temp, ownHome] = ['code', 'tmp', 'home'].map(name => join(dir, 'entry', name))
+    for (const folder of [work, temp, ownHome]) mkdirSync(folder, { recursive: true })
+    const look = (...args) => spawnSync(join(work, 'look'), args, { encoding: 'utf8', timeout: 20000 }).stdout ?? ''
+    const ask = '/bin/sh ./look.sh'
+    const inShell = ({ file, args, cwd, env }) => spawnSync(file, args, { cwd, env, encoding: 'utf8', timeout: 60000 }).stdout ?? ''
+    const outside = () => entryFound(inShell({ file: '/bin/sh', args: ['-c', ask], cwd: work, env: process.env })).every(found => found === true)
+    writeFileSync(join(work, 'look.c'), LOOK)
+    const compiled = spawnSync('/usr/bin/cc', ['-w', '-o', join(work, 'look'), join(work, 'look.c'), '-framework', 'Security', '-framework', 'CoreFoundation'], { encoding: 'utf8', timeout: 90000 })
+    expect(compiled.status === 0, `this Mac has a C compiler, and it builds the program of this check${compiled.status === 0 ? '' : `: ${compiled.error?.code ?? compiled.stderr?.slice(-300)}`}`)
+    if (compiled.status === 0) try {
+      spawnSync('/usr/bin/codesign', ['--force', '--sign', '-', join(work, 'look')])
+      const [, store = ''] = /^store:(.+)$/m.exec(look('make', `${keychain}-own`)) ?? []
+      writeFileSync(join(work, 'look.sh'), lookScript(store))
+      const kinds = {
+        'an install': () => inShell(contained(ask, { folder: work, temp, ownHome, online: true })),
+        'a check': () => inShell(contained(ask, { folder: work, temp, ownHome })),
+        async 'Claude Code'() {
+          model.next([ask])
+          const child = spawn(claude, buildArgs({ agent: 'claude', model: 'haiku', commands: true, folder: realpathSync(work), reads: toolFolders() }), { cwd: work, env: buildEnv('claude'), stdio: ['pipe', 'ignore', 'inherit'] })
+          child.stdin.end('Look at the entries.')
+          await once(child, 'close')
+          return [...model.results.values()][0]
+        },
+        ...(codex && { Codex: async () => (await askCodex(work, temp, { shell: ask })).said }),
+      }
+      expect(store && outside(), 'the control: outside the sandbox every way reads the made-up entries')
+      for (const [who, asked] of Object.entries(kinds)) {
+        const found = entryFound(await asked())
+        console.log(`  entries| ${who}: ${found.map(one => one === null ? 'no answer' : one ? 'read' : 'closed').join(', ')}`)
+        expect(!found.includes(null), `${who}: every way to the made-up entries really ran`)
+        expect(!found.includes(true), `${who} can't read the made-up entries`)
+      }
+      expect(outside(), 'the control: afterwards every way still reads them')
+    } finally {
+      look('drop', `${keychain}-own`)
     }
   }
   if (!blocked && model) for (const { name, version, install, check, files, tools: folder } of STACKS) {
