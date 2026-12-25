@@ -50,6 +50,7 @@ export type NewIssue = {
   createdAt: string
   source?: MessageSource & { message: string; at: string }
   outside: boolean
+  importedPrivate?: true
 }
 
 export type Write<T> = { mutationId: string; id: string } & T
