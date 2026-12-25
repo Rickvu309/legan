@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
@@ -20,6 +21,7 @@ export const NOUN: Readonly<Record<FactoryRecordKind, string>> = { requirement: 
 
 const MAX_OPEN_CHANGES = 400
 const MAX_NEW = 60
+const MAX_LOOKED_UP = 1000
 const SUGGESTIONS = 'factorySuggestions'
 
 export type SpecText = { title: string; body: Block[]; criteria: Criterion[] }
@@ -129,17 +131,16 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
     changes: [], record: null, made: null, at: now(), updatedAt: now(), decidedAt: null,
   })
 
-  const ofRun = async (tx: Tx, accountId: AccountId, run: string): Promise<{ suggestion: FactorySuggestion; names: NamedFile[] }[]> => {
-    const found: { suggestion: FactorySuggestion; names: NamedFile[] }[] = []
+  async function* ofRun(tx: Tx, accountId: AccountId, run: string): AsyncGenerator<{ suggestion: FactorySuggestion; names: NamedFile[] }> {
     for (const { id, data, deleted } of await records.list(accountId, SUGGESTIONS, { tx })) {
       if (!data || deleted || data.run !== run || data.kind !== 'blueprint' || data.state === 'withdrawn' || data.state === 'rejected') continue
       const suggestion = { ...data, id } as FactorySuggestion
       const record = suggestion.of ? await store.read(accountId, 'blueprints', suggestion.of, tx) : null
       const text = suggestion.record?.body ?? (record && withOpen(textOf(record.data as unknown as Record<string, unknown>), suggestion).body) ?? []
       const names = namedFiles(text)
-      if (names.length) found.push({ suggestion, names })
+      if (names.length) yield { suggestion, names }
+      await pause()
     }
-    return found
   }
 
   const keepOnRecord = async (tx: Tx, accountId: AccountId, id: string, read: FilesRead, made: boolean): Promise<void> => {
@@ -159,13 +160,16 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
 
     async namedBy(tx, accountId, run) {
       const all = new Map<string, NameToFind>()
-      for (const { path, isNew } of (await ofRun(tx, accountId, run)).flatMap(({ names }) => names)) all.set(path, { path, isNew: isNew || !!all.get(path)?.isNew })
-      return [...all.values()]
+      for await (const { names } of ofRun(tx, accountId, run)) {
+        for (const { path, isNew } of names) all.set(path, { path, isNew: isNew || !!all.get(path)?.isNew })
+        if (all.size >= MAX_LOOKED_UP) break
+      }
+      return [...all.values()].slice(0, MAX_LOOKED_UP)
     },
 
     async heardFiles(tx, accountId, run, { repository, commit, files }) {
       const told = new Map(files.map(file => [file.path, file.mark]))
-      for (const { suggestion, names } of await ofRun(tx, accountId, run)) {
+      for await (const { suggestion, names } of ofRun(tx, accountId, run)) {
         const marked = names.flatMap(({ path, isNew, sure }) => {
           const mark = told.get(path)
           return mark && (sure || mark === 'there') ? [{ path, mark: mark === 'new' && !isNew ? ('not_found' as const) : mark }] : []
