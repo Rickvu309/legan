@@ -82,6 +82,8 @@ export const LongNames: Story = {
     await namesRead(menu)
     await userEvent.click(within(menu).getByRole('menuitem', { name: TWO_LINES[1]! }))
     await expect(args.onSelect).toHaveBeenCalledWith('two-1')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await namesRead(await open(canvasElement))
   },
 }
 
@@ -132,8 +134,12 @@ export const CutNameOnHover: Story = {
     const menu = await open(canvasElement)
     for (const next of [2, 4, 2]) {
       await userEvent.hover(rowsOf(menu)[next]!)
-      if (next === 2) await expect(await screen.findByRole('tooltip')).toHaveTextContent(TOO_LONG)
-      else await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+      if (next === 2) {
+        const tip = await screen.findByRole('tooltip')
+        await expect(tip).toHaveTextContent(TOO_LONG)
+        const over = tip.getBoundingClientRect(), card = menu.closest('.popover')!.getBoundingClientRect()
+        await expect(over.left >= card.right || over.right <= card.left, 'the tooltip covers no other name').toBe(true)
+      } else await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
     }
   },
 }
