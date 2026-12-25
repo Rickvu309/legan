@@ -796,6 +796,20 @@ int main(int count, char **given) {
       await askCodex(folder, temp, { given: args => args.map(arg => arg.startsWith('projects=') ? arg.replace('untrusted', 'trusted') : arg) })
       expect(existsSync(mark), 'the control: with those settings on, that service starts')
     }
+    if (mac && !blocked && codex) {
+      const work = join(realpathSync(dir), 'perl')
+      mkdirSync(work)
+      const kinds = [
+        ['Codex', 'legan_build', buildArgs({ agent: 'codex', model: null, commands: true, folder: work, reads: installOf(codex) }), ['/usr/bin/git send-email --dump-aliases']],
+        ['Codex on another computer’s account', 'legan_proxy', lentArgs({ agent: 'codex', model: null, folder: work }), []],
+      ]
+      for (const [who, profile, args, more] of kinds) for (const command of ["/usr/bin/perl -MPOSIX -e 'exit 0'", '/usr/bin/shasum /dev/null', ...more]) {
+        const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
+        const { status, stderr } = spawnSync(codex, ['sandbox', ...settings, '-P', profile, '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } })
+        expect(status === 0, `${who} can run ${command}`)
+        if (status !== 0) console.log(`  codex  | ${status} ${stderr.trim().slice(0, 300)}`)
+      }
+    }
     if (values.out) {
       mkdirSync(values.out, { recursive: true })
       writeFileSync(join(values.out, 'events.json'), JSON.stringify(events, null, 2))

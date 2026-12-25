@@ -4,7 +4,7 @@ import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { buildSignInProblem } from './accounts.mjs'
-import { closedToCodex, leganHomes } from './reach.mjs'
+import { MAC_PERL, closedToCodex, leganHomes } from './reach.mjs'
 import { AGENTS, MODEL, agentFolderProblem, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
@@ -15,7 +15,7 @@ function lentProfile() {
   const closed = closedToCodex([join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages')], { opensPlaces: false }).map(path => `${JSON.stringify(path)}="deny",`).join('')
   return [
     '-c', 'default_permissions="legan_proxy"',
-    '-c', `permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",${closed}":workspace_roots"={"."="write"}}`,
+    '-c', `permissions.legan_proxy.filesystem={":minimal"="read",${existsSync(MAC_PERL) ? `"${MAC_PERL}"="read",` : ''}"~"="deny",${closed}":workspace_roots"={"."="write"}}`,
     '-c', 'permissions.legan_proxy.network.enabled=false',
   ]
 }
