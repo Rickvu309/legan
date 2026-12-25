@@ -13,7 +13,7 @@ const COMMAND_TOPIC = 'bot.command'
 
 export type Command = { name: 'now' | 'stop' | 'pause'; rest: string }
 
-export type StopWork = (accountId: AccountId) => Promise<{ stopped: Item[]; letGo: Item[] }>
+export type StopWork = (accountId: AccountId, messageKey: string) => Promise<{ stopped: Item[]; letGo: Item[] }>
 
 type Answer = { text: string; isOwn: boolean; quotes: string[]; behind: string[] }
 
@@ -38,16 +38,16 @@ const PAUSES: Record<string, { wanted: Pause; said: string }> = {
   off: { wanted: 'off', said: 'Notices are on again.' },
 }
 
-type Asked = { accountId: AccountId; entryId: string; channel: string; turns: string[] | null; dropped?: Dropped[] }
+type Asked = { accountId: AccountId; entryId: string; messageKey?: string; channel: string; turns: string[] | null; dropped?: Dropped[] }
 
-export type Commands = { run(tx: Tx, accountId: AccountId, command: Command, message: { id: string; channel: string }): Promise<void> }
+export type Commands = { run(tx: Tx, accountId: AccountId, command: Command, message: { id: string; key: string; channel: string }): Promise<void> }
 
 export function createCommands({ platform, records, voice, turns, thinking, needs, pause, stopWork }: { platform: Platform; records: Pick<WorkspaceHandle, 'closedRefs'>; voice: Voice; turns: Turns; thinking(): Thinking | null; needs(): NeedsReader; pause: Notices['pause']; stopWork(): StopWork | null }): Commands {
   const { db, log, outbox } = platform
 
-  async function stop(accountId: AccountId, ended: string[], dropped: Dropped[]): Promise<Answer> {
+  async function stop(accountId: AccountId, messageKey: string, ended: string[], dropped: Dropped[]): Promise<Answer> {
     for (const turn of ended) await thinking()?.stop(accountId, turn)
-    const { stopped, letGo } = (await stopWork()?.(accountId)) ?? { stopped: [], letGo: [] }
+    const { stopped, letGo } = (await stopWork()?.(accountId, messageKey)) ?? { stopped: [], letGo: [] }
     const heard = await wordsOf(db, ended)
     const keys = letGo.flatMap(item => item.key ?? [])
     const { rows } = await db.query<{ id: string; key: string; text: string | null; at: Date }>('select id, key, text, at from bot_entries where account_id = $1 and (id = any($2) or key = any($3)) order by at, seq', [accountId, dropped.flatMap(({ entries }) => entries), keys])
@@ -71,8 +71,8 @@ export function createCommands({ platform, records, voice, turns, thinking, need
     return { text: nowText(list), isOwn: !list?.length, quotes: [], behind: [...new Set((list ?? []).filter(need => !need.hidden).map(behindNeed).flatMap(({ issues, documents }) => [...issues, ...documents]))] }
   }
 
-  outbox.on<Asked>(COMMAND_TOPIC, async ({ key, payload: { accountId, entryId, channel, turns: ended, dropped = [] } }) => {
-    const { text, isOwn, quotes, behind } = ended ? await stop(accountId, ended, dropped) : await now(accountId)
+  outbox.on<Asked>(COMMAND_TOPIC, async ({ key, payload: { accountId, entryId, messageKey = key, channel, turns: ended, dropped = [] } }) => {
+    const { text, isOwn, quotes, behind } = ended ? await stop(accountId, messageKey, ended, dropped) : await now(accountId)
     await db.tx(async tx => {
       if (!(await tx.query('select 1 from bot_entries where id = $1 for key share', [entryId])).rowCount) return
       await voice.say(tx, accountId, { key: `command:${key}`, channel, text, belongsTo: entryId, quotes, behind, origin: isOwn ? 'legan' : 'outside', ownOnly: isOwn })
@@ -88,7 +88,7 @@ export function createCommands({ platform, records, voice, turns, thinking, need
         return
       }
       const { turns: ended, dropped } = name === 'stop' ? await turns.close(tx, accountId) : { turns: null, dropped: [] }
-      await outbox.add(tx, COMMAND_TOPIC, message.id, { accountId, entryId: message.id, channel: message.channel, turns: ended, dropped } satisfies Asked)
+      await outbox.add(tx, COMMAND_TOPIC, message.id, { accountId, entryId: message.id, messageKey: message.key, channel: message.channel, turns: ended, dropped } satisfies Asked)
     },
   }
 }

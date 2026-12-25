@@ -5,7 +5,7 @@ export const TELEGRAM_CAPTION_LIMIT = 1024
 
 export const cut = (text: string, most: number): string => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')
 
-const oneLine = (text: string) => text.trim().replace(/\s+/g, ' ')
+export const oneLine = (text: string) => text.trim().replace(/\s+/g, ' ')
 const QUOTE_HEADER = /^(on .+ wrote:|vào .+ đã viết:|.+ đã viết:|le .+ a écrit :?|-----\s*original message\s*-----)$/i
 
 const REPLY_PREFIX = /^((re|fwd?|tr|aw|wg|rv|enc|sv|vs)\s*:\s*)+/i
@@ -51,6 +51,11 @@ function firstSentence(text: string): string {
   const sentence = SENTENCE.exec(flat)?.[1] ?? flat
   return sentence.replace(/(?<!\.)\.$/, '')
 }
+
+const MOST_NAMES = 5
+
+export const namesOf = (names: readonly string[]): string =>
+  names.length > MOST_NAMES ? `${names.slice(0, MOST_NAMES).join(', ')} and ${names.length - MOST_NAMES} more` : names.join(', ')
 
 export function titleFrom(subject: string | null, text: string, fallback: string): string {
   const title = (subject && oneLine(subject.trim().replace(REPLY_PREFIX, ''))) || firstSentence(text)

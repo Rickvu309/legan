@@ -120,6 +120,23 @@ test('/stop stops everything, also what its list only counts', async t => {
   assert.deepEqual([(await states()).length, new Set(await states())], [10, new Set(['stopped'])])
 })
 
+test('work asked for by Telegram and by mail together, and stopped by /stop, is told by mail and not again on Telegram', async t => {
+  const { s, computer, write, mail, claim } = await atWork(t)
+  const first = await claim()
+  await write('Make it shorter')
+  await mail('Use the new letterhead')
+  await computer.finish(first, 'The memo.')
+  await settleAll(s)
+  const run = await claim()
+  s.telegramCalls.length = 0
+  s.platform.mail.sent.length = 0
+  await write('/stop')
+  await computer.events(run, [{ seq: 1, type: 'stopped' }])
+  await settleAll(s)
+  assert.deepEqual(texts(s), ['Stopped:\n• ISS-1 Write a memo'])
+  assert.deepEqual(s.platform.mail.sent.map(sent => sent.text.split('. ')[0]), ['The work on ISS-1 (Write a memo) was stopped'])
+})
+
 test('/stop leaves work from mail running and lets go only of the Telegram message that waits on it', async t => {
   const { s, accountId, computer, write, mail, waiting, claim } = await atWork(t)
   await computer.finish(await claim(), 'The memo.')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chunks, inputPaths, replySubject, titleFrom } from './text.ts'
+import { chunks, inputPaths, namesOf, replySubject, titleFrom } from './text.ts'
 
 const FALLBACK = 'Request from Telegram'
 const title = (text: string) => titleFrom(null, text, FALLBACK)
@@ -68,4 +68,9 @@ test('a long message is sent in parts of whole characters, and nothing of it is 
     assert.ok(parts.every(part => part.isWellFormed() && part.length <= 4096))
     assert.equal(parts.join(''), text)
   }
+})
+
+test('a list of names ends after five', () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  assert.deepEqual([1, 5, 6, 7].map(n => namesOf(names.slice(0, n))), ['a', 'a, b, c, d, e', 'a, b, c, d, e and 1 more', 'a, b, c, d, e and 2 more'])
 })
