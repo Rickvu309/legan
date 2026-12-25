@@ -75,6 +75,37 @@ export async function packTree(cwd, base, limits = LIMITS, secrets = []) {
   return { tree, chunks: chunks() }
 }
 
+export async function fileHolding(chunks, files, values, most) {
+  const longest = Math.max(...values.map(value => value.length))
+  let bytes = Buffer.alloc(0)
+  let left = 0
+  let at = -1
+  let total = 0
+  for await (const chunk of chunks) {
+    bytes = Buffer.concat([bytes, chunk])
+    for (;;) {
+      if (!left) {
+        const end = bytes.indexOf('\n')
+        if (end < 0) break
+        left = Number(bytes.toString('latin1', 0, end).split(' ')[2]) + 1
+        if (!left) throw new Error('Couldn’t read what the agent changed.')
+        total += left
+        if (total > most) throw new ProxyFailure('patch_refused', `The changed files take more than ${megabytes(most)}, which is too much to check for saved keys, so nothing was sent back.`)
+        bytes = bytes.subarray(end + 1)
+        at++
+      }
+      const content = bytes.subarray(0, left)
+      if (values.some(value => content.includes(value))) return files[at]
+      const read = content.length === left ? left : Math.max(0, content.length - longest + 1)
+      bytes = bytes.subarray(read)
+      left -= read
+      if (left) break
+    }
+  }
+  if (at + 1 < files.length || left) throw new Error('Couldn’t read what the agent changed.')
+  return null
+}
+
 export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS, secrets } = {}) {
   const held = { signal, killSignal: 'SIGKILL', timeout: gitMs }
   const store = join(dir, 'git')
@@ -83,6 +114,26 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
   let index = null
   let done = null
   let got = 0
+
+  async function noKeys(tree, known) {
+    if (!known.length) return
+    const parts = (await inWork(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', tree])).split('\0')
+    const changed = parts.flatMap((entry, at) => at % 2 === 0 && entry ? [{ path: parts[at + 1], id: entry.split(' ')[3] }] : []).filter(({ id }) => !/^0+$/.test(id))
+    if (!changed.length) return
+    if (changed.some(({ path }) => known.some(secret => path.includes(secret)))) throw holdsKey('The name of a file')
+    const child = git([`--git-dir=${store}`, 'cat-file', '--batch'], { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], ...held })
+    const done = ended(child, 'Couldn’t check what the agent changed', secrets)
+    done.catch(() => {})
+    child.stdin.on('error', () => {})
+    child.stdin.end(changed.map(({ id }) => `${id}\n`).join(''))
+    try {
+      const file = await fileHolding(child.stdout, changed, known.map(secret => Buffer.from(secret)), limits.tree)
+      if (file) throw holdsKey(file.path.length > 200 || redact(file.path, known) !== file.path ? 'A file' : `The file ${file.path}`)
+      await done
+    } finally {
+      child.kill()
+    }
+  }
 
   const inWork = args => run([`--git-dir=${store}`, `--work-tree=${work}`, ...args], { cwd: work, ...held })
 
@@ -109,9 +160,10 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
       measure(await inWork(['ls-tree', '-r', '-l', '-z', tree]), limits)
       await inWork(['read-tree', '-u', '--reset', tree])
     },
-    async *patch(tree) {
+    async *patch(tree, known = secrets ?? []) {
       await dropNestedGit(work)
       await inWork(['add', '-A', '--', '.'])
+      await noKeys(tree, known)
       const child = git([`--git-dir=${store}`, `--work-tree=${work}`, 'diff', '--cached', '--binary', '--full-index', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', tree], { cwd: work, stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' })
       const closed = ended(child, 'Couldn’t read what the agent changed', secrets)
       closed.catch(() => {})
@@ -124,6 +176,8 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
     },
   }
 }
+
+const holdsKey = what => new ProxyFailure('change_holds_key', `${what} holds a key that is saved on the computer with the account, so nothing was sent back. Say in the work order that this key must not be in any file or file name, then build again.`)
 
 async function dropNestedGit(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
