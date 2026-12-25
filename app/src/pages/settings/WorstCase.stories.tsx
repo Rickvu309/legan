@@ -85,7 +85,6 @@ export const ComputersToDisconnectCanBeRead: Story = {
     await userEvent.click(screen.getByRole('menuitem', { name: SECOND.name }))
     const title = within(await screen.findByRole('alertdialog')).getByText(`Disconnect Claude Code on ${SECOND.name}?`)
     await expect(title.scrollWidth, 'the question shows the whole name').toBeLessThanOrEqual(title.clientWidth)
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   },
 }
 
