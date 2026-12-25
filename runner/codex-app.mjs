@@ -28,12 +28,22 @@ export async function closeCodex(command, ms) {
   await within(question.ended, KILL_MS)
 }
 
+async function turnOf(command, stop, turnMs) {
+  const stopped = Promise.withResolvers()
+  const tell = () => stopped.resolve(true)
+  stop.addEventListener('abort', tell, { once: true })
+  const last = performance.now() + turnMs
+  try {
+    while (asking.has(command) && !stop.aborted) if (!await within(Promise.race([asking.get(command).ended, stopped.promise]), Math.max(0, last - performance.now()))) return false
+    return !stop.aborted
+  } finally {
+    stop.removeEventListener('abort', tell)
+  }
+}
+
 async function ask(command, args, cwd, { turnMs = TURN_MS, answerMs = ANSWER_MS, longestMs = LONGEST_MS, signal }, hear) {
   const stop = AbortSignal.any([closing(command).signal, ...(signal ? [signal] : [])])
-  const stopped = new Promise(ok => stop.addEventListener('abort', () => ok(true), { once: true }))
-  const last = performance.now() + turnMs
-  while (asking.has(command) && !stop.aborted) if (!await within(Promise.race([asking.get(command).ended, stopped]), Math.max(0, last - performance.now()))) return null
-  if (stop.aborted) return null
+  if (!await turnOf(command, stop, turnMs)) return null
   const started = launch(command, args, { cwd, detached: !WINDOWS, stdio: ['pipe', 'pipe', 'ignore'] })
   if (!started) return { heard: null }
   const { child } = started
