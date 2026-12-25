@@ -398,12 +398,12 @@ const reposWith = (online: boolean) => [{ key: REPO, name: 'client-portal', defa
 
 for (const router of [false, true]) test(`a build in a repository with an online check goes only to a Legan that knows the press, ${router ? 'with' : 'without'} the router`, async () => {
   const s = await setupBuilds({}, { router })
-  const older = { version: '0.2.67', repos: reposWith(true) }
+  const older = { version: '0.2.71', repos: reposWith(true) }
   await s.desk.claim([], older)
   const refused = await s.press('older')
   assert.deepEqual([refused.status, refused.body.error?.code], [409, 'runner_outdated'])
   assert.match(refusalText(refused.body), /too old to build a repository with an online check\. It updates itself when it is idle, or you can update it there\.$/)
-  await s.desk.claim([], { ...older, version: '0.2.68' })
+  await s.desk.claim([], { ...older, version: '0.2.72' })
   assert.equal((await s.press('current')).status, 200)
   assert.deepEqual(await s.desk.claim([], older), [], 'an older one does not get it')
   await s.runs.sweep()
@@ -415,12 +415,12 @@ for (const router of [false, true]) test(`a build in a repository with an online
   const other = only(await s.desk.claim([], older))
   assert.equal(other.id, chat.id, 'other work does not wait for it')
   await s.desk.report(other, [{ seq: 1, type: 'done', text: 'Hi.' }])
-  assert.equal(only(await s.desk.claim([], { ...older, version: '0.2.68' })).id, run)
+  assert.equal(only(await s.desk.claim([], { ...older, version: '0.2.72' })).id, run)
 })
 
 test('a build in a repository without an online check goes to an older Legan as well', async () => {
   const s = await setupBuilds()
-  const older = { version: '0.2.67', repos: reposWith(false) }
+  const older = { version: '0.2.71', repos: reposWith(false) }
   await s.desk.claim([], older)
   assert.equal((await s.press('go')).status, 200)
   assert.equal((await s.desk.claim([], older)).length, 1)
