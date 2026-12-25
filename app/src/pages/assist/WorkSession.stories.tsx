@@ -667,6 +667,23 @@ export const SessionWithoutTheCode: Story = {
   },
 }
 
+const startedWith = (first: object, second: object) => {
+  const session = codeSession({ runs: 2 })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r, i) => ({ ...r, ...(i ? second : first) })) } : x) }))
+  return session
+}
+
+export const SessionStartedElsewhere: Story = {
+  ...page('/workbench', { setup: () => startedWith({ startedIn: 'telegram' }, { startedAgain: 'mail' }) }),
+  name: 'Session started from Telegram and again from a link in an email',
+  play: async ({ canvasElement }) => {
+    const root = thread(canvasElement)
+    await within(root).findByText('Started from Telegram.')
+    await expect(within(root).getByText('Started again from the link in an email.')).toBeInTheDocument()
+    await expect(within(root).queryByText(/^Sent by email/)).toBeNull()
+  },
+}
+
 export const SessionRecoveredDark: Story = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered: Story = {

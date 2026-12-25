@@ -241,6 +241,23 @@
   width: 100%;
 }
 
+.bot-act {
+  margin-block-start: var(--space-2);
+}
+
+.bot-said {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.bot-said:empty {
+  display: none;
+}
+
+.bot-said:focus {
+  outline: none;
+}
+
 .bot-work {
   position: relative;
   display: flex;
