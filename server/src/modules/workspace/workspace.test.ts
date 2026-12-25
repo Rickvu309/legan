@@ -518,6 +518,14 @@ test('a taken write that waits behind another one is decided on what that one le
   assert.deepEqual((await Promise.all(asked)).map(statuses), [['applied'], ['refused:server_owned']])
 })
 
+test('text the database refuses is repaired before the owner of a collection takes the write', async () => {
+  const a = account()
+  const sent = [put('takenRuns', 'r-1', {}), put('takenNotes', 'n-1', { run: 'r\0-1', text: 'Memo \ud83d…' }), put('takenNotes', 'n-\ud83d', { run: 'r-1' }), put('projects', 'p-1', {})]
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), ['applied', 'applied', 'refused:invalid_id', 'applied'])
+  assert.deepEqual((await ws.get(a, 'takenNotes', 'n-1'))?.data, { run: 'r-1', text: 'Memo \ufffd…', by: 'server' })
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), sent.map(() => 'duplicate'))
+})
+
 ws.policy('takenPages', {
   owner: 'takers',
   rewrite: async ({ id, before, next, read, past }) => ({ ...next, was: before?.['place'] ?? null, seen: [...new Set((await past(['place'])).map(one => one['place']))], open: !!(await read('takenRuns', String(next['place']))), id }),
