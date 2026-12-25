@@ -38,6 +38,7 @@ export const FrameReadyTimesOut: Story = {
     let calls = 0
     const failed = await frameReady(canvasElement, INNER, () => {
       calls += 1
+      if (calls === 1) setTimeout(() => { const end = Date.now() + 700; while (Date.now() < end); }, 0)
       throw new Error('still mounting, call ' + calls)
     }, 600).then(() => null, error => error)
     expect(failed, 'frameReady gave up').toBeInstanceOf(Error)
