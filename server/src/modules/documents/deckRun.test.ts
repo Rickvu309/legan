@@ -918,3 +918,139 @@ test('a chat turn that names a deck gets no deck tool and leaves no deck, and ma
   const marked = await claimOf(work.id)
   assert.deepEqual([marked.mode, marked.web, toolsOf(marked).path], ['outside', false, '/api/decks/tools'])
 })
+
+const DROPPED = {
+  slides: 'Legan finished, but the deck was deleted while it worked, so its changes were not applied.',
+  text: 'Legan finished, but the document was deleted while it worked, so its changes were not applied. The file is attached.',
+}
+
+const commentsOf = async (runId: string) => (await s.records.list<string>(s.browser.accountId, 'activity')).flatMap(({ id, data }) => (data?.['run'] === runId && id !== `act-${runId}` ? [data] : []))
+const everyDocument = async () => (await s.records.list(s.browser.accountId, 'documents')).map(({ id }) => id).toSorted()
+const historyOf = async (id: string) => ((await (await s.get(`/api/documents/${id}/versions`)).json()) as { versions: { n: number; run: string | null }[] }).versions.map(({ n, run }) => [n, run])
+const loses = async () => {
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  await s.platform.outbox.drain()
+}
+
+const held = async (kind: 'slides' | 'text', id: string) => {
+  const doc = kind === 'slides' ? await twoSlides(`ses-held-${id}`) : `doc-${id}`
+  await writeAll(
+    { op: 'put', collection: 'issues', id: `PAY-${id}`, data: { title: 'Salary' } },
+    kind === 'slides'
+      ? { op: 'patch', collection: 'documents', id: doc, data: { issue: `PAY-${id}` } }
+      : { op: 'put', collection: 'documents', id: doc, data: { title: 'Pay list', issue: `PAY-${id}`, body: [{ id: 'x', type: 'p', text: 'Nine.' }] } },
+    { op: 'put', collection: 'issues', id: `OPEN-${id}`, data: { title: 'Lunch', document: doc } },
+  )
+  const { data } = (await s.records.get(s.browser.accountId, 'documents', doc)) ?? {}
+  const change = async (spec: RunSpec, { draft = false } = {}) => {
+    if (kind === 'text') return [await upload(spec, 'report.md', 'Nine and ten.\n', draft)]
+    await s.title(toolsOf(spec), 'Ten')
+    if (draft) await note(spec)
+    return []
+  }
+  const work = () => s.start('Change the slides', { sessionId: `ses-${id}`, issueId: `OPEN-${id}` })
+  const remove = () => writeAll({ op: 'delete', collection: 'documents', id: doc })
+  return { doc, data, change, work, remove }
+}
+
+const failures = () => s.platform.logs.filter(entry => entry['event'] === 'outbox.handler_failed').length
+
+for (const [kind, named] of [['slides', 'a deck'], ['text', 'a text']] as const) {
+  for (const [what, id, changes] of [
+    ['deleted', 'gone', []],
+    ['deleted after its issue became private', 'shut', [SHUT]],
+    ['deleted with the issue of the work', 'both', []],
+  ] as const) test(`${named} ${what} while Legan changes it stays deleted, and the person is told`, async () => {
+    const one = await held(kind, `${kind}-${id}`)
+    const run = await one.work()
+    const spec = await s.claim()
+    const sent = await one.change(spec)
+    for (const change of changes) await writeAll({ collection: 'issues', id: `PAY-${kind}-${id}`, ...change })
+    await one.remove()
+    if (id === 'both') await writeAll({ op: 'delete', collection: 'issues', id: `OPEN-${kind}-${id}` })
+    const [documentsBefore, failed] = [await everyDocument(), failures()]
+    await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+    const told = await commentsOf(run.id)
+    assert.deepEqual(told.map(entry => [entry['text'], entry['issue']]), [[DROPPED[kind], `OPEN-${kind}-${id}`]])
+    assert.deepEqual(((told[0]?.['attach'] ?? []) as { name: string }[]).map(({ name }) => name), kind === 'text' ? ['report.md'] : [])
+    assert.deepEqual([await everyDocument(), failures()], [documentsBefore, failed])
+    assert.deepEqual((await s.documents.agentOutcome(s.browser.accountId, run.id))?.results.map(({ document, applied }) => [document, applied]), [[null, false]])
+  })
+
+  test(`${named} put back from the recently deleted ones is as it was, with the same history`, async () => {
+    const one = await held(kind, `${kind}-back`)
+    const before = await historyOf(one.doc)
+    const run = await one.work()
+    const spec = await s.claim()
+    const sent = await one.change(spec)
+    await one.remove()
+    await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+    await writeAll({ op: 'put', collection: 'documents', id: one.doc, data: one.data })
+    assert.deepEqual((await s.records.get(s.browser.accountId, 'documents', one.doc))?.data, one.data)
+    assert.deepEqual(await historyOf(one.doc), before)
+    assert.equal((await commentsOf(run.id)).length, 1)
+  })
+
+  test(`${named} deleted while Legan changes it doesn’t come back as a new one when the computer is lost`, async () => {
+    const one = await held(kind, `${kind}-lost`)
+    const run = await one.work()
+    const spec = await s.claim()
+    await one.change(spec, { draft: true })
+    await one.remove()
+    const before = await everyDocument()
+    await loses()
+    assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, 'lost')
+    assert.deepEqual(await everyDocument(), before)
+    assert.deepEqual((await commentsOf(run.id)).map(entry => entry['text']), [DROPPED[kind]])
+  })
+}
+
+for (const [how, end] of [
+  ['done', (spec: RunSpec) => s.finish(spec)],
+  ['stopped', ended],
+  ['failed', (spec: RunSpec) => s.report(spec, { type: 'failed', error: 'It broke.' })],
+  ['lost and then stopped', async (spec: RunSpec) => {
+    await loses()
+    await s.post(`/api/runs/${spec.id}/stop`, {})
+    await s.platform.outbox.drain()
+  }],
+] as const) test(`new slides never start from slides that were deleted while Legan changed them, when that work is ${how}`, async () => {
+  const one = await held('slides', `next-${how}`)
+  await one.work()
+  const spec = await s.claim()
+  await one.change(spec)
+  await one.remove()
+  await end(spec)
+  const next = await s.start('Make the slides again', { sessionId: `ses-next-${how}`, issueId: `OPEN-next-${how}` })
+  const again = await s.claim()
+  assert.equal(again.id, next.id)
+  await s.call(toolsOf(again), 'airdesign_execute', { deck: await deckIdOf(toolsOf(again)), script: 'insert({ kind: "slide" })' })
+  assert.doesNotMatch(JSON.stringify(await s.painted(`/api/decks/runs/${next.id}`)), /Ten|Nine/)
+  await ended(again)
+})
+
+test('slides that Legan began on its own after the old ones were deleted are kept as new ones', async () => {
+  const one = await held('slides', 'fresh')
+  const run = await one.work()
+  await one.remove()
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Fresh')
+  await s.finish(spec)
+  assert.deepEqual(await titlesOf(`deck-${run.id}`), ['Fresh'])
+  assert.equal(await s.records.get(s.browser.accountId, 'documents', one.doc), null)
+})
+
+test('when only the slides of a report and slides are deleted after a loss, the person is told about the slides', async () => {
+  await writeAll({ op: 'put', collection: 'issues', id: 'OPEN-half', data: { title: 'Lunch' } })
+  const run = await s.start('Write the report and make slides', { sessionId: 'ses-half', issueId: 'OPEN-half' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Before the loss')
+  await upload(spec, 'report.md', '# Report\n\nDraft.\n')
+  await note(spec)
+  await loses()
+  await writeAll({ op: 'delete', collection: 'documents', id: `deck-${run.id}` })
+  await s.report(spec, { type: 'done', text: 'Done.', files: [await upload(spec, 'report.md', '# Report\n\nCorrected.\n', false)] })
+  assert.equal(await s.records.get(s.browser.accountId, 'documents', `deck-${run.id}`), null)
+  assert.deepEqual((await commentsOf(run.id)).filter(entry => String(entry['text']).startsWith('Legan finished')).map(entry => entry['text']), [DROPPED.slides])
+})
