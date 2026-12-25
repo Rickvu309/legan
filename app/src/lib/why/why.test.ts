@@ -67,6 +67,11 @@ test('a computer counts as removed only once the list is here', () => {
   assert.equal(placeOf(null, { synced: true, list }), null)
 })
 
+test('two computers with one name are told apart by their system', () => {
+  const list = [{ id: 'one', name: 'Desk', os: 'macOS 16.2' }, { id: 'two', name: 'Desk', os: 'Ubuntu 24.04' }]
+  assert.deepEqual(list.map(({ id }) => placeOf(id, { synced: true, list })), [{ name: 'Desk, macOS 16.2' }, { name: 'Desk, Ubuntu 24.04' }])
+})
+
 test('a job that went through a hub names the hub and the computer', () => {
   const through = (more: Partial<RunChoice> = {}) => whyOf({ agent: 'claude', choice: choice({ source: 'claude/hub/desktop', label: 'the hub on Desktop', ...more }) }, { name: 'Laptop' })
   assert.deepEqual(through(), { what: 'Claude Code, through the hub on Desktop, on Laptop.', why: 'You set this hub for documents and decks. The computer was your default.' })

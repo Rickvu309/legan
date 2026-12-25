@@ -108,6 +108,12 @@ test('a try of the checks says which repository it is for, that no agent runs, a
   assert.equal(jobsOn(LAPTOP, [{ ...run, state: 'stopping' }], [])[0]!.says, 'Stopping…')
 })
 
+test('the conversation with Legan has its name while it runs, and a title of only spaces is no title', () => {
+  const run = (id: string, changes: Partial<AgentRun> = {}) => ({ id, session: id, state: 'running', agent: 'claude', machine: 'laptop', work: null, ...changes }) as AgentRun
+  const choice: AgentRun['choice'] = { kind: 'thread', source: null, label: null, reason: 'default_agent', computer: 'your_default' }
+  assert.deepEqual(jobsOn(LAPTOP, [run('turn', { choice }), run('blank')], [{ id: 'blank', title: '   ' }]).map(one => one.title), ['Conversation with Legan', 'Untitled job'])
+})
+
 test('a computer lists what runs on it now, and a delivery has no Stop', () => {
   const run = (id: string, changes: Partial<AgentRun> = {}) => ({ id, session: id, state: 'running', agent: 'claude', machine: 'laptop', work: null, ...changes }) as AgentRun
   const deliver = { action: 'deliver', order: 'o', key: 'WO-2', attempt: 1 } as const

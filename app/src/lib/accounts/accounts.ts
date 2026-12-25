@@ -86,10 +86,10 @@ const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 't
 
 const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || !CLAUDE_ONLY.has(kind)
 
-const lastSeen = (at: string | null, now: Date): string => at ? `last seen ${recentText(at, now) ?? whenText(at, { day: true, mid: true, now })}` : 'not connected yet'
+const lastSeen = (at: string | null | undefined, now: Date): string => at ? `last seen ${recentText(at, now) ?? whenText(at, { day: true, mid: true, now })}` : 'not connected yet'
 
-export function namesApart(list: readonly Pick<Computer, 'name' | 'os' | 'lastSeenAt'>[], now: Date = new Date()): string[] {
-  const apart = (labels: string[], more: string[]) => labels.map((label, i) => labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label}, ${more[i]}`)
+export function namesApart(list: readonly { name: string; os?: string | null | undefined; lastSeenAt?: string | null | undefined }[], now: Date = new Date()): string[] {
+  const apart = (labels: string[], more: (string | null | undefined)[]) => labels.map((label, i) => labels.indexOf(label) === labels.lastIndexOf(label) || !more[i] ? label : `${label}, ${more[i]}`)
   return apart(apart(list.map(({ name }) => name), list.map(({ os }) => os)), list.map(({ lastSeenAt }) => lastSeen(lastSeenAt, now)))
 }
 
