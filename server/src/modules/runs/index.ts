@@ -38,6 +38,7 @@ import {
   type RunView,
   type StartInput,
   type Handed,
+  type NamedFiles,
   type SlidesReady,
   type ToolCheck,
   type ToolsProvider,
@@ -93,6 +94,7 @@ export type RunsHandle = {
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
   material(provider: Material): void
+  namedFiles(names: NamedFiles): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
@@ -202,6 +204,7 @@ const startBody = z.object({
 })
 const answerBody = z.object({ requestId, pick, text: z.string().trim().min(1).max(100_000) })
 const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish() })
+const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
   events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES) })).max(200),
@@ -241,7 +244,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: SESSION_SERVER_FIELDS, undeleted: storedSession })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -518,6 +521,9 @@ export const runs: Module<RunsHandle> = {
         rules.turns = keeper
         return { questionPrefix: TURN_QUESTION, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, run: store.turnRun }
       },
+      namedFiles(names) {
+        rules.namedFiles = names
+      },
     }
 
     return {
@@ -606,6 +612,11 @@ export const runs: Module<RunsHandle> = {
             if (typeof leaseToken !== 'string' || !target.success) throw invalidArtifact()
             return store.artifact(machine, runId, leaseToken, target.data, body, fields.get('sha256') ?? null, fields.get('draft') === '1')
           }))
+        })
+        app.post('/runner/runs/:id/names', async c => {
+          const machine = await computers.requireMachine(c)
+          const { leaseToken } = namesBody.parse(await c.req.json())
+          return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
         })
         app.post('/runner/runs/:id/events', async c => {
           const machine = await computers.requireMachine(c)

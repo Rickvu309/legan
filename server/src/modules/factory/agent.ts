@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
-import { HttpError, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
+import { answerTools, HttpError, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
 import type { Blueprint, DataOf, FactoryRecordKind, FactorySuggestion } from '../../../../shared/index.ts'
 import type { Factory, Lane } from './context.ts'
 import { contentMark } from './mark.ts'
@@ -9,7 +9,7 @@ import { markOf } from './revisions.ts'
 import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
-import { answerCall, readCall, toolNames, type ToolCall, type ToolDesk } from './agentTools.ts'
+import { toolNames, toolsFor, type ToolDesk } from './agentTools.ts'
 
 const TOOLS_PATH = '/api/factory/tools'
 const CLAUDE_FROM = [2, 1, 168]
@@ -60,6 +60,7 @@ const RULES = [
   '- Change text with suggest_text. Keep every paragraph the request doesn’t ask to change, word for word. Prefer edits for a small change and text for a first draft.',
   '- Suggest something new with suggest_record: a requirement, a blueprint, or work orders from an approved blueprint. Look at what exists first and don’t suggest the same thing twice.',
   '- A good requirement says who needs it, the problem and what should happen, without saying how to build it. Each acceptance criterion is one thing a person can check, with numbers where they matter.',
+  '- When a blueprint says where in the code something goes, write each file with its whole path from the top of the repository, such as src/stock.mjs. After a file that the work will add, write (new), in every language: src/low-stock.mjs (new). Name only files that you saw or that the work adds.',
   '- A good work order is one change that can be reviewed alone, with its own criteria and with what is out of scope. Together the work orders of a blueprint cover all of it, without overlap. Name what has to be done first in blocked_by.',
   '- Never invent a fact, a number, a name or a decision. If the records don’t say it, leave it out and name it in your reply, or ask.',
   '- Write records in the language they already use. Talk to the person in the language of their newest message, also when the records are in another one: your last message, a question and its choices, and every why. Write no files for this: records are not files.',
@@ -216,6 +217,14 @@ export function createAgentLane(factory: Factory): Lane {
     return { path: TOOLS_PATH, token, allow: toolNames }
   })
 
+  runs.namedFiles({
+    ask: (accountId, run) => db.tx(tx => suggestions.namedBy(tx, accountId, run)),
+    hear: async (tx, accountId, run, read) => {
+      await store.lock(tx, accountId)
+      await suggestions.heardFiles(tx, accountId, run, read)
+    },
+  })
+
   const placeOf = async (tokenHash: string): Promise<Place> => {
     const { rows } = await db.query<{ run_id: RunId; account_id: AccountId; session_id: string; project: string }>('select run_id, account_id, session_id, project from factory_agent_runs where token_hash = $1', [tokenHash])
     const row = rows[0]
@@ -267,8 +276,7 @@ export function createAgentLane(factory: Factory): Lane {
       app.all('/factory/tools', async c => {
         const place = await placeOf(tokenOf(c))
         if (c.req.method !== 'POST') return c.body(null, 405)
-        const call: ToolCall = readCall(await readBody(c.req.raw))
-        const reply = await answerCall(call, deskOf(place))
+        const reply = await answerTools(await readBody(c.req.raw), toolsFor(deskOf(place)))
         c.header('cache-control', 'no-store')
         return reply ? c.json(reply) : c.body(null, 202)
       })

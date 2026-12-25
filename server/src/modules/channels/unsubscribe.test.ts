@@ -247,6 +247,54 @@ test('an answer to the morning message starts nothing and gets one mail back, an
   assert.equal(await items(), before + 2)
 })
 
+test('an answer to the morning message starts nothing when the mail service gave that message another id', async t => {
+  const { s, accountId, at, patch, mails, fails, computer } = await byMail(t)
+  await patch({ kinds: { failed: 'morning' } })
+  await fails()
+  await at('2026-12-17T08:00:00Z')
+  const [morning] = mails
+  assert.equal(morning?.replyTo, 'task+n@in.legan.app')
+  const items = async () => (await s.records.list(accountId, 'issues')).length
+  const before = await items()
+  const arrives = async (id: string, headers: string[], from = 'an@khachhang.vn') => {
+    const raw = replyTo(morning, id, 'Content-Type: text/plain; charset=utf-8', '', 'Write a one page memo.').replace(/^In-Reply-To: .*\r\nReferences: .*\r\n/m, headers.map(line => `${line}\r\n`).join('')).replaceAll('an@khachhang.vn', from).replaceAll('=khachhang.vn', `=${from.split('@')[1]}`)
+    const res = await sendEmail(s, raw, { to: 'Task+N@in.legan.app', from })
+    s.platform.clock.advance(3000)
+    await settleAll(s)
+    return ((await res.json()) as { reason: string | null }).reason
+  }
+  const REPLACED = ['In-Reply-To: <0100-a@email.amazonses.com>', 'References: <0100-a@email.amazonses.com>']
+  assert.equal(await arrives('one', REPLACED), 'answers_notice')
+  assert.equal(await arrives('two', REPLACED), 'answers_notice')
+  assert.deepEqual(mails.slice(1).map(mail => [mail.to, mail.text, mail.headers?.['In-Reply-To']]), [['an@khachhang.vn', START_NOTHING, '<one@mail.khachhang.vn>']], 'one mail back for one message')
+
+  assert.equal(await arrives('three', []), 'answers_notice')
+  assert.equal(mails.length, 3, 'a mail that names no message gets its own answer')
+  await s.handle.recordSent(accountId, { channel: 'email', workItemId: 'ABC-12', emailMessageId: '<work@in.legan.app>' })
+  assert.equal(await arrives('four', ['In-Reply-To: <0100-b@email.amazonses.com>', 'References: <work@in.legan.app>']), 'answers_notice')
+  assert.equal(mails.length, 4)
+
+  assert.equal(await arrives('five', REPLACED, 'mai@example.com'), 'unknown_sender')
+  assert.equal(await arrives('six', ['Auto-Submitted: auto-replied']), 'automatic')
+  assert.equal(mails.length, 4, 'nobody else and no automatic mail gets an answer')
+  assert.equal(await items(), before)
+  assert.deepEqual(await computer.claim(), [])
+  assert.deepEqual((await s.records.list(accountId, 'activity')).filter(one => JSON.stringify(one.data).includes('one page memo')), [])
+})
+
+test('a linked address of another account gets its own answer from the notice address, and nothing reaches the first account', async t => {
+  const { s, accountId, mails, computer } = await byMail(t)
+  const other = (await signIn(s, 'mai@example.com')).accountId
+  mails.length = 0
+  const raw = replyTo(undefined, 'mai-1', 'Content-Type: text/plain; charset=utf-8', '', 'Write a memo.').replaceAll('an@khachhang.vn', 'mai@example.com').replaceAll('=khachhang.vn', '=example.com')
+  assert.equal((await sendEmail(s, raw, { to: 'task+n@in.legan.app', from: 'mai@example.com' })).status, 202)
+  await settleAll(s)
+  assert.deepEqual(mails.map(mail => [mail.to, mail.text]), [['mai@example.com', START_NOTHING]])
+  assert.deepEqual(await computer.claim(), [])
+  assert.equal((await s.records.list(other, 'issues')).length, 0)
+  assert.deepEqual((await s.records.list(accountId, 'activity')).filter(one => JSON.stringify(one.data).includes('memo')), [])
+})
+
 test('an unknown or changed token gets the same page and changes nothing, and an old link still works', async t => {
   const { s, mails, fails, controls, oneClick } = await byMail(t)
   await fails()

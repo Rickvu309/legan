@@ -55,7 +55,7 @@ test('a file Claude Code is still writing shows up as a step while the agent wor
   const run = backend.queueRun({ prompt: '[stream] write the report', folder: 'stream-1', streams: ['textDelta', 'writeDelta'] })
   await backend.until(() => backend.events(run.id).some(e => e.type === 'step'), WIDE, 'the step')
   await backend.until(() => backend.events(run.id).some(e => e.type === 'writeDelta'), WIDE, 'the first written text')
-  assert.deepEqual(backend.events(run.id).map(({ type, label, text }) => label ? [type, label] : text ? [type, text] : [type]), [['started'], ['step', 'Writing report.md'], ['writeDelta', '# Re']])
+  assert.deepEqual(backend.events(run.id).map(({ type, label, text }) => label ? [type, label] : text ? [type, text] : [type]), [['started'], ['step', 'Writing report.md'], ['writeDelta', '# Rep']])
   assert.equal(run.status, 'running')
   backend.askStop(run.id)
   await backend.settled(run.id)

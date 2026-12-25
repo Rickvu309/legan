@@ -2,18 +2,18 @@ import type { InboundId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
 import { noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
-import { lockRawFile } from './store.ts'
+import { lockRawFile, RAW_FILE_TOPIC, type RawFile } from './store.ts'
 
 type Sent = NonNullable<Parameters<BotHandle['connect']>[0]['sent']>
 
-export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date): Promise<{ file: boolean }> {
-  let file = false
+export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date): Promise<{ file: string | null }> {
+  let file: string | null = null
   if (row.raw_file_key) {
     await lockRawFile(tx, row.raw_file_key)
     const shared = await tx.query('select 1 from channels_inbound where raw_file_key = $1 and id <> $2 limit 1', [row.raw_file_key, row.id])
     if (!shared.rowCount) {
-      await files.remove(row.raw_file_key)
-      file = true
+      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { key: row.raw_file_key } satisfies RawFile)
+      file = row.raw_file_key
     }
   }
   await tx.query(
@@ -23,10 +23,18 @@ export async function clearInbound(tx: Tx, files: Platform['files'], row: { id: 
   return { file }
 }
 
+export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { key }: RawFile): Promise<boolean> =>
+  db.tx(async tx => {
+    await lockRawFile(tx, key)
+    if ((await tx.query('select 1 from channels_inbound where raw_file_key = $1 limit 1', [key])).rowCount) return false
+    await files.remove(key)
+    return true
+  })
+
 const TOGETHER = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
 const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null and kind is distinct from 'step'))"
 
-const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['forget'] => async (tx, accountId, keys) => {
+const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
   await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
@@ -45,14 +53,14 @@ const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['
      returning id, raw_file_key`,
     [accountId, which, now],
   )
-  for (const row of rows) await clearInbound(tx, files, row, now)
+  for (const row of rows) await clearInbound(tx, outbox, row, now)
   await tx.query(
     `update channels_sends set payload = '{}', text_deleted_at = $3 where account_id = $1 and text_deleted_at is null and ($2::text[] is null or key = any($2) or regexp_replace(key, '(:[0-9]+)+$', '') = any($2))`,
     [accountId, which, now],
   )
 }
 
-export const createSent = (platform: Pick<Platform, 'clock' | 'files'>, channels: Channels): Sent => ({
+export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channels: Channels): Sent => ({
   async about(tx, accountId, keys) {
     const { rows } = await tx.query<{ id: string; run_id: string | null }>(`select id, run_id from channels_inbound where account_id = $1 and ${TOGETHER} order by seq for update`, [accountId, keys])
     const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
