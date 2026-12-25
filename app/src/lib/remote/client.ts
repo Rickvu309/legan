@@ -103,11 +103,15 @@ type Ended = MutationAnswer | typeof STOPPED | typeof SIGNED_OUT
 export type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined; shown?: Data | null | undefined }
 
 const BATCH = 100
+const REQUEST_BYTES = 4_000_000
+const SPLIT_ON: readonly number[] = [400, 413, 422]
 const CLOSING_BYTES = 30_000
 const REBUILDS = 3
 const REJOINS = 20
 const READ_WITHIN = 20_000
 const READ_LIMIT = 600_000
+
+const bytesOf = (text: string): number => new TextEncoder().encode(text).length
 
 const GONE: readonly string[] = ['deleted', 'not_found']
 const OUTCOMES: readonly string[] = ['applied', 'conflict', 'refused']
@@ -207,6 +211,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     })
     return { promise, cancel: () => cancel?.() }
   }
+  let atOnce = BATCH
   let overdue = 0
   const asking = new Set<(value: Ended) => void>()
   const backoff = (attempt: number) => Math.min(MAX_BACKOFF, 500 * 2 ** attempt) * (0.75 + random() * 0.5)
@@ -943,10 +948,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   async function flush(leaving = false): Promise<void> {
     if (sending || stopped || signedOut) return
     const batch: PendingEntry[] = []
+    const texts: string[] = []
+    let room = REQUEST_BYTES
     const waiting = new Set<string>()
     const early = beforeItsIssue(pending)
     for (const e of [...pending]) {
-      if (batch.length >= BATCH) break
+      if (batch.length >= atOnce) break
       const tooEarly = early(e)
       if (waiting.has(e.rk)) continue
       if (tooEarly || e.rebuild || e.list || e.again || e.back) waiting.add(e.rk)
@@ -965,7 +972,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
       if (e.list) joinList(e, e.list)
       else if (e.again) keeper!.ready(e)
+      const text = JSON.stringify(e.m)
+      room -= bytesOf(text) + 1
+      if (room < 0 && batch.length) break
       batch.push(e)
+      texts.push(text)
     }
     if (!batch.length) {
       if (pending.some(e => e.sent || e.list?.rests)) return
@@ -980,7 +991,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const mine = undone.get(e.rk) ?? held.get(e.rk)
       if (mine) mine.asked ??= e
     }
-    const body = JSON.stringify({ mutations: batch.map(e => e.m) })
+    const body = `{"mutations":[${texts.join(',')}]}`
     const post = (signal?: AbortSignal, keepalive = false) => fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body, ...(signal ? { signal } : {}), ...(keepalive ? { keepalive } : {}) })
     const control = aborter()
     let res: SyncResponse | null = null
@@ -1009,7 +1020,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return
     }
     if (transport === 'offline') setStatus(streaming ? 'live' : 'connecting')
-    if (!res.ok) {
+    if (!res.ok && batch.length > 1 && SPLIT_ON.includes(res.status)) {
+      log('remote.batch_split', { status: res.status, changes: batch.length })
+      atOnce = Math.ceil(batch.length / 2)
+      for (const e of batch) {
+        e.sent = false
+        outlives.delete(e.m.mutationId)
+      }
+    } else if (!res.ok) {
       log('remote.batch_refused', { status: res.status })
       for (const e of batch) {
         keeper?.withoutIt(e)
@@ -1019,6 +1037,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (!e.again) for (const fn of [...refusedListeners]) fn(e.m)
       }
     } else {
+      atOnce = Math.min(BATCH, atOnce * 2)
       if (queued()) void flush()
       if (signedOut || stopped) return
       const answer = await answerOf(batch, res, control, post)
@@ -1055,7 +1074,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
       if (e.list && !e.sent && !before) joinList(e, e.list)
       const m = before ? joinAfter(e, e.list!, before) : e.m
-      left -= new TextEncoder().encode(JSON.stringify(m)).length + 1
+      left -= bytesOf(JSON.stringify(m)) + 1
       if (left < 0) break
       if (e.list) lists.set(e.rk, entriesOf(m.data))
       if (e.back) waiting.add(e.rk)
