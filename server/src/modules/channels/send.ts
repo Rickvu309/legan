@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream'
-import type { Platform, Tx } from '../../platform/index.ts'
+import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
@@ -43,13 +43,15 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
         return sendOf<P>(tx, part)
       })
     },
-    async again<P extends { closed?: true }>(key: string, now: P) {
+    async again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P) {
       return db.tx(async tx => {
+        if (!(await conversation.hold(tx, accountId, key))) return { status: 'deleted' as const, payload: now }
         const { status, payload } = await sendOf<Kept<P>>(tx, key)
         if (status !== 'sending') return { status, payload }
         const { refused, ...before } = payload
         const follows = !now.closed || !!before.closed
         if (!follows && !refused) return { status: 'unknown' as const, payload: now }
+        if (!follows) await conversation.withoutFiles(tx, accountId, key)
         const next = follows ? (before as Kept<P>) : now
         await tx.query('update channels_sends set payload = $2 where key = $1', [key, JSON.stringify(refused ? next : { ...next, unsure: true })])
         return { status, payload: next }

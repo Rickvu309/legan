@@ -177,7 +177,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           ...(notice && { headers: { 'Auto-Submitted': 'auto-generated', 'List-Unsubscribe': `<${notice.stop.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
         }
         const begun = await kit.intent(key, key, thread, first)
-        const { status, payload } = begun.status === 'sending' ? await kit.again(key, first) : begun
+        const { status, payload } = begun.status === 'sending' ? await kit.again(thread.accountId, key, first) : begun
         if (status === 'sent' || status === 'deleted' || status === 'unknown') return status
         if (notice && !(await isConnected(thread.accountId, payload.to))) {
           log.info('channels.email_notice_address_gone', { workItemId: thread.workItemId })

@@ -12,7 +12,7 @@ import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
-import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, lockConversation, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, lockConversation, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
@@ -41,6 +41,7 @@ export type BotHandle = {
   sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void>
   holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void>
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
+  withoutFiles(tx: Tx, accountId: AccountId, key: string): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
   byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null>
   press(accountId: AccountId, pressed: { data: string; channel: string; ref: string }): Promise<string>
@@ -127,6 +128,7 @@ export const bot: Module<BotHandle> = {
       sent: (tx, accountId, key, ref) => sent(tx, accountId, key, ref, clock.now()),
       holdBack,
       hold,
+      withoutFiles: (tx, accountId, key) => withoutFiles(tx, accountId, key, clock.now()),
       answer,
       byRef,
       press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, notices.act),

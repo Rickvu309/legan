@@ -3,6 +3,9 @@ import { test, type TestContext } from 'node:test'
 import { MailError, type MailMessage } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { replyKey } from './keys.ts'
+import { createQueue } from './queue.ts'
+import { createSendKit } from './send.ts'
+import { inThisOrder } from './testing/holding.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -36,8 +39,12 @@ async function mailbox(t: TestContext) {
     await s.platform.outbox.drain()
   }
   const deliveries = async () => (await s.records.list(accountId, 'activity')).map(record => record.data as unknown as { delivery?: { channel: string; outcome: string }; attach?: Array<{ name: string }> } | null).flatMap(data => (data?.delivery ? [[data.delivery.channel, data.delivery.outcome, (data.attach ?? []).map(file => file.name)]] : []))
-  const held = async () => ((await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Array<{ heldBack: string | null }> }).entries.flatMap(entry => entry.heldBack ?? [])
-  return { s, accountId, tries, answers, settle, isPrivate, again, deliveries, held }
+  const history = async () => ((await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Array<{ id: string; author: string; kind: string; heldBack: string | null; content: { files: string[] } }> }).entries
+  const held = async () => (await history()).flatMap(entry => entry.heldBack ?? [])
+  const remove = async (id: string) => (await s.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers })).status
+  const mailed = async () => (await history()).find(entry => entry.kind === 'card' && entry.author === 'legan')
+  const card = async () => (await mailed())?.content.files
+  return { s, accountId, tries, answers, settle, isPrivate, again, deliveries, held, mailed, card, remove }
 }
 
 async function byMail(t: TestContext) {
@@ -69,10 +76,12 @@ test('a result mail that was refused and is tried again follows its issue’s st
   c.answers.push(REFUSED)
   await c.computer.finish(c.work, 'The rent is nine.', [{ path: 'rent.txt', content: 'nine' }])
   await c.settle()
+  assert.deepEqual(await c.card(), ['rent.txt'])
   assert.match(c.tries[0]?.text ?? '', /^The rent is nine\./)
   await c.isPrivate('ISS-1', true)
   await c.again()
   assert.deepEqual(c.tries.slice(1).map(({ text, files }) => ({ text, files })), [{ text: FIXED, files: [] }])
+  assert.deepEqual(await c.card(), [])
 })
 
 test('a result mail that was refused and is tried again follows the state of what its work was given', async t => {
@@ -113,6 +122,7 @@ for (const [when, answers] of [
   assert.deepEqual(said(c), answers.map(() => OWN))
   assert.deepEqual(new Set(c.tries.map(one => one.key)).size, 1)
   assert.deepEqual(await c.held(), ['lost_contact'])
+  assert.deepEqual(await c.card(), ['rent.txt'])
   assert.deepEqual(await c.deliveries(), [['email', 'unknown', []]])
 })
 
@@ -260,6 +270,40 @@ test('a Telegram message in parts follows the state on the next try', async t =>
   await c.again()
   assert.equal(c.chats().length, 2)
   assert.deepEqual(said(c), [[FIXED, []]])
+})
+
+test('two servers that look at one refused mail at the same time count both tries', async t => {
+  const c = await byMail(t)
+  c.answers.push(REFUSED)
+  await rent(c)
+  await c.settle()
+  const { s } = c
+  const kit = createSendKit(s.platform, s.files, createQueue(s.platform, s.conversation), s.conversation)
+  const key = replyKey(c.work.id, null)
+  const again = () => kit.again<{ closed?: true }>(c.accountId, key, {})
+  const both = await inThisOrder(s.platform, tx => tx.query('select 1 from channels_sends where key = $1 for update', [key]), [again, again])
+  assert.deepEqual(both.map(one => (one as { status: string }).status), ['sending', 'sending'])
+  await kit.refused(key)
+  assert.equal((await kit.again(c.accountId, key, { closed: true })).status, 'unknown')
+})
+
+test('a mail that is deleted while it is tried again is deleted, and the try ends', async t => {
+  const c = await byMail(t)
+  c.answers.push(REFUSED)
+  await rent(c)
+  await c.settle()
+  const { s } = c
+  const kit = createSendKit(s.platform, s.files, createQueue(s.platform, s.conversation), s.conversation)
+  const key = replyKey(c.work.id, null)
+  const { id } = (await c.mailed()) ?? {}
+  const [tried, gone] = await inThisOrder(s.platform, tx => tx.query('select 1 from channels_sends where key = $1 for update', [key]), [
+    () => kit.again(c.accountId, key, { closed: true }),
+    () => c.remove(id ?? ''),
+  ])
+  assert.deepEqual([(tried as { status: string }).status, gone], ['sending', 200])
+  c.tries.length = 0
+  await c.again()
+  assert.deepEqual([c.tries, await c.card()], [[], undefined])
 })
 
 test('two servers that try one mail count both tries', async t => {
