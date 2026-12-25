@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { DetectedAccount } from '../../../../shared/index.ts'
-import { newId, type AccountId, type Module, type Tx } from '../../platform/index.ts'
+import { newId, type AccountId, type MachineId, type Module, type Tx } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
@@ -74,6 +74,7 @@ async function setup(t: TestContext) {
     .filter(r => r.collection === 'agentAccounts' || r.collection === 'aiSources')
     .map(r => [r.collection, r.data?.['machineId'] ?? r.data?.['machine'], r.data?.['state']])
     .toSorted()
+  const limit = async (machineId: string, atOnce: number) => assert.equal((await call('PUT', `/machines/${machineId}/at-once`, headers, { atOnce })).status, 200)
   const linked = async () => {
     const first = await pair()
     await report(first.token)
@@ -84,7 +85,7 @@ async function setup(t: TestContext) {
     assert.deepEqual(await choices(), off(first.machineId))
     return first
   }
-  return { platform, hub, accountId, headers, call, code, send, pair, poll, report, lost, shown, listed, choices, linked }
+  return { platform, hub, accountId, headers, call, code, send, pair, poll, report, lost, shown, listed, choices, limit, linked }
 }
 
 test('pairing again keeps what the person switched off, also when the answer to the pairing before got lost', async t => {
@@ -203,3 +204,48 @@ for (const { ahead, pauseAfter, waits } of [
     }
   })
 }
+
+test('a paused computer stays paused and keeps its limit when it is paired again, also after lost answers', async t => {
+  const s = await setup(t)
+  const first = await s.pair()
+  await s.report(first.token)
+  const id = first.machineId as MachineId
+  const paused = await s.hub.setPaused(s.accountId, id, true)
+  assert.ok(paused?.pausedAt)
+  await s.limit(first.machineId, 1)
+  const pausedAt = paused.pausedAt
+  const holds = async (machineId: string, why: string) => {
+    const [listed] = await s.hub.list(s.accountId)
+    assert.deepEqual([listed?.id, listed?.pausedAt, listed?.atOnce], [machineId, pausedAt, 1], why)
+    const page = (await s.shown()).filter(r => r.collection === 'computers').map(r => [r.id, r.data?.['pausedAt'], r.data?.['atOnce']])
+    assert.deepEqual(page, [[machineId, pausedAt, 1]], why)
+  }
+
+  s.platform.clock.advance(60_000)
+  const changes: string[] = []
+  s.hub.onChange(async (_tx, _machine, change) => void changes.push(change))
+  const again = await s.pair(first.token)
+  await holds(again.machineId, 'before its first report')
+  await s.report(again.token)
+  await holds(again.machineId, 'after its first report')
+
+  await s.lost(again.token)
+  await s.lost(again.token)
+  const next = await s.pair(again.token)
+  await s.report(next.token)
+  await holds(next.machineId, 'after two lost answers')
+  assert.deepEqual(changes, ['revoked', 'revoked', 'revoked', 'revoked'])
+})
+
+test('a first pairing, another account and another owner start running with the usual limit', async t => {
+  const s = await setup(t)
+  for (const [account, owner] of [[newId('acct'), null], [s.accountId, newId('acct')]] as const) {
+    const first = await s.pair()
+    assert.deepEqual((await s.hub.list(s.accountId)).filter(c => c.id === first.machineId).map(c => [c.pausedAt, c.atOnce]), [[null, 2]])
+    await s.hub.setPaused(s.accountId, first.machineId as MachineId, true)
+    await s.limit(first.machineId, 1)
+    const other = await s.send(await s.code(account, owner ?? account), first.token)
+    assert.deepEqual([other.status, other.sameAccount], [200, false])
+    assert.deepEqual((await s.hub.list(account)).filter(c => c.id === other.machineId).map(c => [c.pausedAt, c.atOnce]), [[null, 2]])
+  }
+})
