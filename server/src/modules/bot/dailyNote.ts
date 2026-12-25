@@ -17,7 +17,7 @@ type Deps = {
   platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>
   isSilent(): boolean
   records: Records
-  work: Pick<RunsHandle, 'latest'>
+  work: Pick<RunsHandle, 'latest' | 'closedRuns'>
   needs: FullReader
   dueNow(accountId: AccountId): Promise<string[]>
   stops: Pick<Stops, 'add'>
@@ -61,7 +61,7 @@ export function createDailyNote({ platform: { db, clock, outbox, log }, isSilent
         await markTold(tx, note)
       })
     }
-    if (!silent && about.some(await closedAmong(records, accountId, about))) {
+    if (!silent && about.some(await closedAmong(records, work, accountId, about))) {
       const mayHaveArrived = (await begun()?.(accountId, key)) ?? false
       return db.tx(async tx => {
         await holdBack(tx, accountId, key, 'not_readable')

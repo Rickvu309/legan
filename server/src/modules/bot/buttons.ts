@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Choice } from './entries.ts'
-import type { Behind } from './needs.ts'
+import { isClosedNow } from './hidden.ts'
 import { QUESTION_CLOSED, QUESTION_EXPIRED } from './words.ts'
 
 const CHOSEN_TOPIC = 'bot.chosen'
@@ -46,12 +47,12 @@ const STEPS: ReadonlyArray<{ step: Step; label: string; isOn(notice: Notice): bo
 
 const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex')
 
-export function createButtons({ db, clock, outbox }: Pick<Platform, 'db' | 'clock' | 'outbox'>, show: () => ShowChoice | null, isClosed: (accountId: AccountId, about: Behind) => Promise<boolean>): Buttons {
+export function createButtons({ db, clock, outbox }: Pick<Platform, 'db' | 'clock' | 'outbox'>, records: Pick<WorkspaceHandle, 'closedRefs'>, show: () => ShowChoice | null): Buttons {
   const settle: Buttons['settle'] = (tx, accountId, entryId, given) => outbox.add(tx, CHOSEN_TOPIC, `${entryId}:${clock.now().getTime()}`, { accountId, entryId, given })
 
   outbox.on<{ accountId: AccountId; entryId: string; given: string | null }>(CHOSEN_TOPIC, async ({ payload: { accountId, entryId, given }, attempt }) => {
-    const { rows } = await db.query<{ channel: string; refs: string[]; text: string; held: boolean; items: string[]; choice: string | null }>(
-      `select e.channel, e.refs, e.text, e.held_back is not null as held, array_remove(array(select jsonb_array_elements_text(coalesce(e.content->'items', '[]'))) || e.item_id, null) as items, (select a->>'label' from jsonb_array_elements(e.content->'answers') a where a->>'id' = $3) as choice
+    const { rows } = await db.query<{ channel: string; refs: string[]; text: string; held: boolean; at: Date; ids: string[]; choice: string | null }>(
+      `select e.channel, e.refs, e.text, e.held_back is not null as held, e.at, array_remove(array(select jsonb_array_elements_text(coalesce(e.content->'items', '[]'))) || e.item_id, null) as ids, (select a->>'label' from jsonb_array_elements(e.content->'answers') a where a->>'id' = $3) as choice
        from bot_buttons b join bot_entries e on e.id = b.entry_id where b.entry_id = $2 and b.account_id = $1`,
       [accountId, entryId, given],
     )
@@ -61,7 +62,7 @@ export function createButtons({ db, clock, outbox }: Pick<Platform, 'db' | 'cloc
       if (attempt < MOST_WAITS) throw new Error('The question has no message yet.')
       return
     }
-    const choice = (await isClosed(accountId, { issues: asked.items, documents: [] })) ? null : asked.choice
+    const choice = (await isClosedNow(records, accountId, [asked])) ? null : asked.choice
     await show()?.({ accountId, channel: asked.channel, refs: asked.refs, text: asked.text, choice })
   })
 

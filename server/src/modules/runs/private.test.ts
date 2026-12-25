@@ -358,8 +358,32 @@ test('a chat about a document of a private issue goes on on that document’s ow
   await s.put('documents', 'doc-shut', { ...memoOf('Secret'), issue: 'SHUT' })
   await s.send({ sessionId: 'ses-doc', documentId: 'doc-shut', message: 'Shorter' })
   await s.ends(await s.claimed(), { type: 'done', text: 'It is one page now.', files: [] })
-  await s.send({ sessionId: 'ses-doc', documentId: 'doc-shut', message: 'Shorter still' })
+  const { run } = await s.send({ sessionId: 'ses-doc', documentId: 'doc-shut', message: 'Shorter still' })
   assert.match((await s.claimed()).prompt, /It is one page now/)
+  assert.deepEqual((await s.runs.givenTo(s.accountId, [run?.id ?? ''])).toSorted(), ['SHUT', 'doc-shut'], 'what is made there has the whole list')
+})
+
+for (const how of ['on that page', 'before it was about that document']) test(`a chat starts fresh on a document’s own page when a source it was given ${how} is private now, also when the document was made from it too`, async () => {
+  const s = await bench()
+  await s.put('issues', 'PAY', { title: 'Pay', importedPrivate: true, project: 'p-1' })
+  await s.put('documents', 'doc-source', { ...memoOf('Nine'), issue: 'PAY' })
+  await s.put('documents', 'doc-page', { ...memoOf('Lunch'), issue: null, copiedFor: ['PAY'] })
+  await s.send({ sessionId: 'ses-page', message: 'Shorter', ...(how === 'on that page' ? { documentId: 'doc-page', sources: ['PAY'] } : { sources: ['doc-source'] }) })
+  await s.ends(await s.claimed(), { type: 'done', text: 'It says nine now.', files: [] })
+  await s.write('PAY', { project: null })
+  await s.put('documents', 'doc-source', { ...memoOf('Lunch'), issue: 'OPEN' })
+  await s.send({ sessionId: 'ses-page', documentId: 'doc-page', message: 'Longer' })
+  assert.doesNotMatch((await s.claimed()).prompt, /It says nine now/)
+})
+
+test('a chat on a document’s own page starts fresh once the document was moved and what it was made from is private', async () => {
+  const s = await bench()
+  await s.put('documents', 'doc-moved', { ...memoOf('Nine'), issue: 'SHUT' })
+  await s.send({ sessionId: 'ses-moved', documentId: 'doc-moved', message: 'Shorter' })
+  await s.ends(await s.claimed(), { type: 'done', text: 'It says nine now.', files: [] })
+  await s.put('documents', 'doc-moved', { ...memoOf('Lunch'), issue: 'OPEN' })
+  await s.send({ sessionId: 'ses-moved', documentId: 'doc-moved', message: 'Longer' })
+  assert.doesNotMatch((await s.claimed()).prompt, /It says nine now/)
 })
 
 test('the number of a deleted private issue starts nothing of the old issue when a new one gets it, and the new one works', async () => {
@@ -494,4 +518,23 @@ test('starting again a run from before the note hands over what the person attac
   await s.platform.db.query('update runs_runs set given = null where id = $1', [run.id])
   await s.runs.rerun(s.accountId, run.id)
   assert.deepEqual((await s.claimed()).inputs.map(input => input.path), ['inputs/mine.txt'])
+})
+
+for (const closing of ['private', 'deleted', null] as const) test(`work on a document ${closing ? `is not started again once its issue is ${closing}, but starts when the person asks on its page` : 'starts again while its issue is shared'}`, async () => {
+  const s = await bench()
+  await s.write('SHUT', { project: 'p-1' })
+  await s.put('documents', 'doc-shut', { title: 'Pay list', issue: 'SHUT', body: [{ id: 'x', type: 'p', text: 'Secret words' }] })
+  const sessionId = `ses-${randomUUID()}`
+  await s.send({ sessionId, documentId: 'doc-shut', message: 'Shorter' })
+  const first = await s.claimed()
+  await s.ends(first, { type: 'failed', error: 'It broke.' })
+  if (closing) await s.write('SHUT', { project: null })
+  if (closing === 'deleted') await s.remove('SHUT')
+  const again = await s.post(`/api/runs/${first.id}/rerun`, { requestId: randomUUID() })
+  assert.deepEqual(again.refused, closing ? closing === 'deleted' ? GONE : REFUSED : [200, undefined])
+  if (!closing) return assert.match((await s.claimed()).prompt, /Pay list/)
+  await assert.rejects(s.runs.rerun(s.accountId, first.id, { requestId: 'tap:1', unlessMoved: true }), { code: 'issue_private' })
+  assert.deepEqual(await s.claim(s.computer.token), [])
+  await s.send({ sessionId, documentId: 'doc-shut', message: 'Shorter, please' })
+  assert.match((await s.claimed()).prompt, /Pay list/)
 })
