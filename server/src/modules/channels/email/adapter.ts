@@ -1,13 +1,13 @@
 import type { Readable } from 'node:stream'
-import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
+import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
-import { replySubject, stripQuoted, titleFrom } from '../text.ts'
+import { replySubject, titleFrom } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX } from './email.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
-import { readFiles } from './large.ts'
+import { readFiles, withoutQuote } from './large.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
 import { quotesLegan, saysSomething, withoutForwardLine } from './words.ts'
 
@@ -94,13 +94,13 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         const raw = parsed?.text ?? ''
         const from = parsed?.from?.address ?? ''
         const name = parsed?.from?.name || null
-        const asSent = (await answersLegan(claim)) ? stripQuoted(raw) : raw.trim()
+        const asSent = (await answersLegan(claim)) ? await withoutQuote(raw, error => log.warn('channels.reply_not_split', { inboundId: claim.id, error: error instanceof Error ? error.message : String(error) })) : raw.trim()
         const notes: string[] = []
         const attachments: Attachment[] = []
         if (parsed?.attachments.length) {
           const bytes = await kit.bytesOf(await openRawEmail(platform, id, claim.accountId, claim.id))
           const { files, total } = await readFiles(bytes)
-          for (const [index, { filename, body }] of files.entries()) attachments.push({ name: filename || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}` })
+          for (const [index, { filename, body }] of files.entries()) attachments.push({ name: whole(filename ?? '') || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}` })
           if (total > files.length) notes.push(`Only the first ${files.length} attachments were kept.`)
         }
         return {

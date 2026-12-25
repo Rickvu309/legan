@@ -20,7 +20,7 @@ With one computer, or with Claude Code and Codex signed in on each, you don't ne
 
 ## What you need
 
-- A computer with macOS or Linux that stays on, with [the runner](/your-computer/install) on it. A Windows computer can't be one, and can use one only [by hand](#allow-a-computer-by-hand).
+- A computer with macOS or Linux that stays on, with [the runner](/your-computer/install) on it. [A rented machine](/your-computer/rented-machine) works too. A Windows computer can't be one, and can use one only [by hand](#allow-a-computer-by-hand).
 - [Tailscale](https://tailscale.com) on that computer and on each computer that will use the hub, signed in as you.
 
 Tailscale's free plan is for non-commercial use, so a team that uses it for work needs a paid one.
@@ -71,7 +71,7 @@ An address must start with `https://`. An address that starts with `http://` wor
 
 The hub uses the first account that is on, has the right form and has the model. To keep an account for some models only, type their names when Legan asks.
 
-Work that Legan starts without a model of its own uses the first model you named for the hub's first account that is on and has Anthropic's form. If that account serves every model, the work uses Claude Code's default.
+Work that Legan starts without a model of its own uses the first model you named for the hub's first account that is on and has Anthropic's form. If that account serves every model, the work uses Claude Sonnet.
 
 ## Let another computer use it
 
@@ -189,7 +189,7 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 
 For a computer that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
 
-The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request, never the prompt or a key. It has no limit in days. Its oldest lines go when it grows too large, and all of it goes when you remove Legan from this computer or another Legan account connects it.
+The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request to a model, never the prompt or a key. It has no limit in days. Its oldest lines go when it grows too large, and all of it goes when you remove Legan from this computer or another Legan account connects it.
 
 The hub also counts the tokens of each request that got an answer, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer breaks off or doesn't come, Claude Code may send the same request again by itself, up to 10 times. Your provider may charge for each one. The hub marks a request as not counted if its answer broke off before its count arrived. A request that ended before any answer began isn't in the count.
 

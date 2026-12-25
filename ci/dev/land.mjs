@@ -445,7 +445,7 @@ async function follow(io, { git, gh, hub }, number, first) {
       say(`wait    CI is running on ${head.slice(0, 7)}`)
       const verdict = checks.find(c => c.name === REQUIRED_CHECK)
       if (running.head !== head) running = { head, wait: pacer({ ...CI, knob, ...io.pace }) }
-      if (!verdict || verdict.state === 'wait') await untilVerdict(hub, head, verdict?.url, running.wait)
+      if (!verdict || verdict.state === 'wait') await untilVerdict(hub, head, verdict?.stale ? verdict.url : null, running.wait)
       else await wait()
       continue
     }

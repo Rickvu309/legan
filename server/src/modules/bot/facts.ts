@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { HttpError, newId, ToolRefused, type AccountId, type Env, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, ToolRefused, whole, type AccountId, type Env, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { APP, couldBeSeen, lockConversation, record, type EntryFile, type Origin } from './entries.ts'
 import { CAPS, factLine } from './prompt.ts'
@@ -17,7 +17,7 @@ const NOTHING_BACK = 'I took nothing back. Send “undo” again if you mean wha
 
 const PAUSED = 'remembering is paused. I don’t save new things, but I still use what I remembered before. You can turn it on again in the Bot settings.'
 
-const correctBody = z.strictObject({ id: z.string().regex(/^[\w-]{8,64}$/), text: z.string().max(20_000).refine(text => !text.includes('\0'), 'This has a character that can’t be saved.') })
+const correctBody = z.strictObject({ id: z.string().regex(/^[\w-]{8,64}$/), text: z.string().max(20_000).refine(text => !text.includes('\0'), 'This has a character that can’t be saved.').transform(whole) })
 const pauseBody = z.strictObject({ on: z.boolean() })
 
 export type Fact = { id: string; text: string; savedAt: string }

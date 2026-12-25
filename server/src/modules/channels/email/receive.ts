@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type InboundId, type Platform, type Tx } from '../../../platform/index.ts'
+import { HttpError, newId, whole, type AccountId, type InboundId, type Platform, type Tx } from '../../../platform/index.ts'
 import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
@@ -18,7 +18,7 @@ const held = (reason: Decision['reason'], accountId: AccountId | null = null): D
 
 function headerMessageId(fields: readonly HeaderField[]): string | null {
   const value = fields.find(field => field.name === 'message-id')?.value ?? ''
-  return /<[^<>\s]{1,500}>/.exec(value)?.[0] ?? null
+  return /<[^<>\s]{1,500}>/.exec(whole(value))?.[0] ?? null
 }
 
 type Effect = (tx: Tx, inboundId: InboundId) => Promise<void>
@@ -46,7 +46,7 @@ function answerStranger(platform: Platform, address: string, now: Date): Effect 
        on conflict (address) do update set replied_at = excluded.replied_at where channels_stranger_replies.replied_at <= $3`,
       [address, now, new Date(now.getTime() - STRANGER_EVERY_MS)],
     )
-    if (rowCount) await platform.outbox.add(tx, STRANGER_TOPIC, `${address}:${now.getTime()}`, { address } satisfies Stranger)
+    if (rowCount) await platform.outbox.add(tx, STRANGER_TOPIC, newId('stranger', now.getTime()), { address } satisfies Stranger)
   }
 }
 
@@ -106,7 +106,8 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
   )).rows[0]?.id
   if (to.kind === 'notice') {
     const known = await ownNotice()
-    return startsNothing(inboundId => known ?? `${accountId}:${answers.at(-1) ?? inboundId}`)
+    const answered = answers.at(-1)
+    return startsNothing(inboundId => known ?? `${accountId}:${answered ? sha256(answered) : inboundId}`)
   }
 
   let continuesItemId: string | null = null
