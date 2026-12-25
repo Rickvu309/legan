@@ -17,7 +17,9 @@ process.on('exit', () => rmSync(folder, REMOVE))
 export async function setup(t, { backend: options = {}, ...runnerOptions } = {}) {
   const dir = mkdtempSync(join(folder, 't-'))
   const backend = await fakeBackend({ holdMs: 200, ...options })
-  const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir), gh: join(dir, 'no-gh') }
+  const programs = join(dir, 'programs')
+  mkdirSync(programs)
+  const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir, programs), gh: join(dir, 'no-gh') }
   const home = legan(join(dir, 'home'))
   const runners = []
   withEnv(t, { CLAUDE_CONFIG_DIR: join(dir, 'own-settings') })
@@ -28,7 +30,7 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   })
   const config = await pair(backend, home)
   return {
-    dir, backend, commands, home, config,
+    dir, programs, backend, commands, home, config,
     start(options = {}) {
       const lines = []
       const runner = createRunner({
