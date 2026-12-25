@@ -14,7 +14,12 @@ type Story = StoryObj<typeof meta>
 
 const INNER = 'checks-frame-story--frame-inner'
 
-export const FrameInner: Story = { render: () => <p className="frame-inner">Inside the frame</p>, name: 'Frame inner' }
+export const FrameInner: Story = { render: () => <p className="frame-inner">Inside the frame</p>, name: 'Frame inner', loaders: [async () => {
+    const outer = window.parent as Window & { __playFrom?: number }
+    const hold = Number(new URLSearchParams(outer.location.search).get('hold'))
+    while (hold && !(Date.now() >= (outer.__playFrom ?? Infinity) + hold)) await new Promise(done => setTimeout(done, 1))
+    return {}
+  }] }
 
 export const FrameReadyAfterThrows: Story = {
   ...inFrame(INNER, 240, 'A page still mounting'),
@@ -35,6 +40,7 @@ export const FrameReadyTimesOut: Story = {
   ...inFrame(INNER, 240, 'A page that never mounts'),
   name: 'frameReady times out with what it waited for and the last error',
   play: async ({ canvasElement }) => {
+    Object.assign(window, { __playFrom: Date.now() })
     let calls = 0
     const failed = await frameReady(canvasElement, INNER, () => {
       calls += 1

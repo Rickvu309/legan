@@ -531,13 +531,14 @@ const scaledAllowed = new Set()
 async function checkEntry(tab, entry) {
   const { id, type, title } = entry
   const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
-  url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
+  url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme, ...(entry.hold ? { hold: entry.hold } : {}) })
   if ((browse || capture) && type === 'story' && title !== 'Pages/Workflows') url.searchParams.set('embed', 'true')
   const axe = axeOn(entry)
   await tab.useAxe(axe)
   tab.takeErrors()
   await tab.send('Page.navigate', { url: url.href })
   const r = await waitForPreview(tab.evalJS, entry)
+  if (id.startsWith('checks-frame-story')) r.trace = await tab.evalJS("(window.__seen ?? []).join(' ') + ' passed-or-gave-up@' + Math.round(performance.now()) + ' last=' + window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0].split('--')[1]").catch(e => e.message)
   const missing = r.links?.filter(target => !index.entries[target])
   if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
   if (r.hasReference === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing component reference'
@@ -619,13 +620,25 @@ async function runEntry(tab, entry) {
   process.stdout.write(bad ? 'x' : '.')
 }
 
+const holds = [...new Set([...Array.from({ length: 15 }, (_, i) => 500 + 50 * i), ...Array.from({ length: 21 }, (_, i) => 560 + 10 * i)])].sort((a, b) => a - b)
+const plan = [...[1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6].flatMap(rate => Array.from({ length: 4 }, () => ({ ...pooled[0], rate, hold: 0 }))), ...holds.flatMap(hold => [1, 2].map(() => ({ ...pooled[0], rate: 1, hold })))]
+let tries = 0
+async function counted(tab, entry) {
+  const n = ++tries
+  await tab.send('Emulation.setCPUThrottlingRate', { rate: entry.rate })
+  const r = await checkEntry(tab, entry).catch(asProblem)
+  const problem = PARTS.stories(r)
+  console.log(`TRY ${n} slow ${entry.rate} hold ${entry.hold} ${problem ? 'RED ' + String(problem).split('\n')[0].slice(0, 120) : 'ok'} | ${r.trace}`)
+  if (problem) failures.push({ id: entry.id, type: entry.type, lane: 'stories', problem, at: n })
+}
 const browser = await launchCdp()
 try {
   const tabs = []
-  for (let i = 0; i < Math.max(1, Math.min(concurrency, pooled.length)); i++) tabs.push(await browser.openTab())
-  await checkInTabs({ lane: a11y ? 'a11y' : 'stories', tabs, entries: pooled, check: runEntry, send: (tab, method) => tab.send(method) })
+  for (let i = 0; i < Math.max(1, 2); i++) tabs.push(await browser.openTab())
+  await checkInTabs({ lane: a11y ? 'a11y' : 'stories', tabs, entries: plan, check: counted, send: (tab, method) => tab.send(method) })
   for (const entry of ordered.filter(e => SEQUENTIAL.has(e.id))) await runEntry(tabs[0], entry)
 } finally {
+  console.log(`TRIES ${tries} RED ${failures.length}`)
   await browser.close()
   server.close()
 }
