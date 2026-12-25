@@ -5,7 +5,7 @@ import { smoke } from '../smoke.mjs'
 import { followLinks } from '../verify/live.mjs'
 import worker from '../../site/worker/index.js'
 import { readList } from '../products.mjs'
-import { appsIn, pageProblem, readMove, signInProblem } from './release/address.mjs'
+import { appsIn, asSwitched, pageProblem, readMove, readNext, signInProblem } from './release/address.mjs'
 import { listed, startPlatform } from './release/harness.mjs'
 
 const two = (task, factory) => [
@@ -21,8 +21,8 @@ const FACTORY = 'https://factory.legan.app'
 const API = 'https://api.example.test'
 const PAGE = { fetch: async () => new Response('<!doctype html><title>Legan</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) }
 
-function realWorker(t, move, { handsOver = true } = {}) {
-  const env = { ASSETS: PAGE, BACKEND_ORIGIN: API, SITE_ORIGIN: SITE, TASK_MOVE: move, ...(move === 'split' && { SPLIT_SINCE: '1798000000000' }) }
+function realWorker(t, move, { handsOver = true, next } = {}) {
+  const env = { ASSETS: PAGE, BACKEND_ORIGIN: API, SITE_ORIGIN: SITE, TASK_MOVE: move, ...(move === 'split' && { SPLIT_SINCE: '1798000000000' }), ...(next && { NEXT_ADDRESS: next }) }
   const backend = request => {
     const url = new URL(request.url)
     const app = new URL(request.headers.get('x-legan-origin')).host.split('.')[0]
@@ -94,7 +94,7 @@ test('two addresses: both are checked, the new one may be missing only while the
   state.handsOver = false
   const stuck = failures(await look())
   assert.deepEqual(Object.keys(stuck), ['Task', 'Factory'])
-  assert.match(stuck.Task, /\/login ended at .*\/login\?here, which answered 200: expected it to end on the page .*\/login\?app=task, the one sign-in$/)
+  assert.match(stuck.Task, /\/login ended at .*\/login\?here, which answered 200: expected it to end on the page .*\/login\?app=127, the one sign-in$/)
   state.handsOver = true
   state.accepts = [site, task]
   assert.deepEqual(Object.keys(failures(await look())), ['Factory'])
@@ -196,7 +196,23 @@ test('every open address of the list gets one line: opens, saves, never redirect
 
 test('a closed product has no line, and the published list is what is checked', () => {
   const list = readList(join(import.meta.dirname, '../..'))
-  assert.deepEqual(appsIn(list).map(app => app.address), [TASK, FACTORY])
+  assert.deepEqual(appsIn(list).map(app => [app.address, app.next]), [[TASK, 'https://office.legan.app'], [FACTORY, undefined]])
   for (const product of list.products) product.open = true
   assert.deepEqual(appsIn(list).map(app => app.link.split('?')[0]), ['issues', 'factory', 'router', 'bot'].map(word => `/previous-release/${word}`))
+})
+
+test('the state of the next address is read right from the real Worker, and one check reads every address before the switch, after it and after going back', async t => {
+  for (const [value, state] of [[undefined, 'never'], ['on', 'on'], ['back', 'back']]) await t.test(state, async t => {
+    realWorker(t, 'split', { next: value })
+    const listed = appsIn(readList(join(import.meta.dirname, '../..')))
+    const next = await readNext(listed)
+    assert.equal(next.state, state)
+    const [main] = asSwitched(listed, next)
+    assert.equal(main.address, state === 'on' ? 'https://office.legan.app' : TASK)
+    assert.equal(await signInProblem(main.address, `${SITE}/login?app=${state === 'on' ? 'office' : 'task'}`), null)
+    assert.equal((await readMove(SITE, asSwitched(listed, next))).state, 'split')
+    assert.deepEqual((await followLinks({ site: SITE, apps: asSwitched(listed, next), move: 'split' })).filter(step => !step.ok && !step.step.includes('/install.sh') && !step.step.includes('/api/health')), [])
+    const results = await smoke({ site: SITE, apps: listed })
+    for (const name of ['next address', 'move', 'kept page']) assert.ok(results.find(r => r.name === name).ok, `${name}: ${results.find(r => r.name === name).detail}`)
+  })
 })

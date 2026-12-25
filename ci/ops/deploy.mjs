@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { addressesAt, hostOf, isNeeded, placesOf, sendsTo, untilOf } from './release/address.mjs'
+import { addressesAt, asSwitched, hostOf, isNeeded, nextLine, placesOf, sendsTo, untilOf } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem } from './release/schema.mjs'
 import { addressLines, deployLine, describePart, gitIn, readState, repositoryRoot } from './release/state.mjs'
@@ -128,7 +128,9 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
     if (problem) setup.push(problem)
   }
 
-  const apps = parts.includes('site') ? addressesAt(root, sha) : state.apps
+  const apps = parts.includes('site') ? asSwitched(addressesAt(root, sha), state.next) : state.apps
+  const [main] = addressesAt(root, sha)
+  if (main && state.next.next === main.address && state.next.state !== 'on') refusals.push(`the product list at ${sha.slice(0, 7)} names ${hostOf(main.address)} as the address of ${main.name}, and ${nextLine(state.next)}. Run node ci/ops.mjs move next on first, then this again`)
   const { state: moved } = state.move
   const places = placesOf(apps).map(place => {
     const target = sendsTo(place, apps, moved)

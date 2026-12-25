@@ -13,4 +13,5 @@ ExecStart=/usr/bin/env node ci/ops.mjs backup %i
 UMask=0077
 TimeoutStartSec=2h
 Restart=on-failure
+RestartPreventExitStatus=3
 RestartSec=30min

@@ -6,6 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Accounts } from './accounts.ts'
 import type { Channels } from './channel.ts'
 import { createSent } from './forget.ts'
+import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { isStep, type Steps } from './steps.ts'
@@ -66,6 +67,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       [accountId, clock.now()],
     )
     const released = await steps.letGo(accountId, { items, channels: chats })
+    await db.tx(tx => lookAtQuiet(platform, tx, accountId))
     for (const { run_id } of active) await work.stop(accountId, run_id)
     return {
       stopped: await Promise.all(items.map(id => named(accountId, id))),
@@ -82,10 +84,19 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     return rows.length ? conversation.proposed(tx, accountId, rows.map(row => row.id)) : null
   })
 
+  const sent = createSent(platform, channels)
+
   conversation.connect({
     stopWork,
     takeWork,
-    sent: createSent(platform, channels),
+    over: (tx, accountId) => lookAtQuiet(platform, tx, accountId),
+    sent: {
+      about: sent.about,
+      async forget(tx, accountId, keys) {
+        await sent.forget(tx, accountId, keys)
+        if (keys !== 'all') await lookAtQuiet(platform, tx, accountId)
+      },
+    },
     async typing(accountId, channel) {
       await channels.of(channel).adapter.typing(accountId)
     },

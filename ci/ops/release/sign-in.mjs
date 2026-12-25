@@ -20,15 +20,17 @@ export const serverKnowsRule = (root, commit) => has(root, commit, 'x-legan-sign
 export const siteKnowsFamily = (root, commit) => has(root, commit, 'FAMILY_COOKIE', 'site/worker/*.js')
 export const serverKnowsFamily = (root, commit) => has(root, commit, 'identity.family_unclear', SERVER_RULE)
 
-export async function splitSeen({ root, env, wrangler }) {
+export async function secretSeen(secret, { root, env, wrangler }) {
   const listed = await runProgram('npx', ['--yes', wrangler, 'secret', 'list', '--format', 'json'], { cwd: join(root, 'site'), env, timeout: 120_000 })
   try {
-    const names = JSON.parse(listed.stdout).map(secret => secret.name)
-    return listed.code === 0 ? names.includes(SINCE) : null
+    const names = JSON.parse(listed.stdout).map(one => one.name)
+    return listed.code === 0 ? names.includes(secret) : null
   } catch {
     return null
   }
 }
+
+export const splitSeen = at => secretSeen(SINCE, at)
 
 export async function serverTime(backend) {
   const health = await ask(backend, '/api/health', { init: { cache: 'no-store' } })

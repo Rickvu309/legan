@@ -1,6 +1,6 @@
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { APP, saidLater, seenFrom } from './entries.ts'
+import { APP, lockConversation, saidLater, seenFrom } from './entries.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
 import { firstWords, fit, safeTitle } from './words.ts'
@@ -9,6 +9,8 @@ const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
 const DAY_MS = 24 * 60 * 60_000
 const ENDED = new Set(['canceled', 'duplicate'])
+
+export type Over = (tx: Tx, accountId: AccountId) => Promise<void>
 
 export type TakeWork = (tx: Tx, accountId: AccountId, step: { id: string; keys: string[]; item: string | null }) => Promise<boolean>
 
@@ -21,6 +23,7 @@ export type Steps = {
   settle(tx: Tx, accountId: AccountId, place: Place, held: boolean): Promise<number>
   drop(tx: Tx, accountId: AccountId, turnId: string): Promise<string[][]>
   dropUnhanded(tx: Tx, accountId: AccountId, turnId: string): Promise<void>
+  expire(): Promise<void>
   decide(tx: Tx, accountId: AccountId, message: { id: string; channel: string }, turnId: string, yes: boolean): Promise<void>
 }
 
@@ -78,13 +81,14 @@ const stepsOf = async (tx: Tx, accountId: AccountId, turnId: string, state: 'pro
   [accountId, turnId, state],
 )).rows
 
-async function close(tx: Tx, steps: readonly Step[], state: 'dropped' | 'refused'): Promise<void> {
+async function close(tx: Tx, accountId: AccountId, steps: readonly Step[], state: 'dropped' | 'refused', over: Over): Promise<void> {
   const ids = steps.map(step => step.id)
   await tx.query('update bot_steps set state = $2 where id = any($1)', [ids, state])
   await tx.query('delete from bot_step_entries where step_id = any($1)', [ids])
+  await over(tx, accountId)
 }
 
-export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, records: Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead'>, voice: Voice, takeWork: () => TakeWork | null): Steps {
+export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, records: Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead'>, voice: Voice, takeWork: () => TakeWork | null, over: Over): Steps {
   async function openItem(tx: Tx, accountId: AccountId, id: string) {
     const [issue, record] = await Promise.all([records.issue(accountId, id, { tx }), records.get(accountId, 'issues', id, { tx })])
     if (!record?.data || !records.leganMayRead(record.data)) return null
@@ -108,7 +112,7 @@ export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, rec
       const why = await refusal(tx, accountId, step)
       if (why === null) await tx.query("update bot_steps set state = 'taken' where id = $1", [step.id])
       else {
-        await close(tx, [step], 'refused')
+        await close(tx, accountId, [step], 'refused', over)
         await voice.say(tx, accountId, { key: `step:${step.id}:refused`, channel: place.channel, text: why, belongsTo: step.entries.at(-1) ?? place.belongsTo, quotes: step.entries, ownOnly: true })
       }
       log.info('bot.step', { stepId: step.id, turnId: step.turn_id, accountId, continues: step.item_id !== null, taken: why === null })
@@ -167,19 +171,37 @@ export function createSteps({ clock, log }: Pick<Platform, 'clock' | 'log'>, rec
 
     async drop(tx, accountId, turnId) {
       const steps = [...(await stepsOf(tx, accountId, turnId, 'proposed')), ...(await stepsOf(tx, accountId, turnId, 'asked'))]
-      if (steps.length) await close(tx, steps, 'dropped')
+      if (steps.length) await close(tx, accountId, steps, 'dropped', over)
       return steps.map(step => step.entries)
+    },
+
+    async expire() {
+      const { rows } = await db.query<{ account_id: AccountId; turn_id: string }>(
+        "select distinct s.account_id, s.turn_id from bot_steps s join bot_entries q on q.account_id = s.account_id and q.key = 'turn:' || s.turn_id || ':steps' where s.state = 'asked' and q.answered_at is null and q.expires_at <= $1",
+        [clock.now()],
+      )
+      for (const { account_id: accountId, turn_id: turnId } of rows) {
+        try {
+          await db.tx(async tx => {
+            await lockConversation(tx, accountId)
+            await tx.query("update bot_steps set state = 'dropped' where account_id = $1 and turn_id = $2 and state = 'asked'", [accountId, turnId])
+            await over(tx, accountId)
+          })
+        } catch (error) {
+          log.warn('bot.expire_failed', { turnId, accountId, error })
+        }
+      }
     },
 
     async dropUnhanded(tx, accountId, turnId) {
       const steps = (await stepsOf(tx, accountId, turnId, 'proposed')).filter(step => step.unhanded)
-      if (steps.length) await close(tx, steps, 'dropped')
+      if (steps.length) await close(tx, accountId, steps, 'dropped', over)
     },
 
     async decide(tx, accountId, message, turnId, yes) {
       const steps = await stepsOf(tx, accountId, turnId, 'asked')
       if (yes) return take(tx, accountId, { turnId, channel: message.channel, belongsTo: message.id }, steps)
-      await close(tx, steps, 'dropped')
+      await close(tx, accountId, steps, 'dropped', over)
       await voice.say(tx, accountId, { key: `turn:${turnId}:left`, channel: message.channel, text: 'All right, I’ll leave it.', belongsTo: message.id, ownOnly: true })
     },
   }
