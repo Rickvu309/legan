@@ -87,9 +87,13 @@ test('a change made while the settings are read again does not jump back', async
 
 test('what I may read and do names slides and files, and that messages start work without the conversation too', () => {
   const at = (on: boolean, telegram: boolean, email: boolean) => mayDo(on, { connected: { telegram, email } })
-  assert.deepEqual(at(true, true, true).read, ['Your issues, projects and documents', 'Your slides and files', 'Messages and files you send me', 'Email you forward to me'])
+  assert.deepEqual(at(true, true, true).read, ['Your issues, projects and documents, except private issues', 'Your slides and files', 'Messages and files you send me', 'Email you forward to me'])
   assert.deepEqual(at(true, true, true).run, ['Run work you ask for on your computer', 'Send the notices you choose'])
-  assert.deepEqual(at(false, false, false), { read: ['Your issues, projects and documents', 'Your slides and files'], run: ['Send the notices you choose'] })
+  assert.deepEqual(at(false, false, false), { read: ['Your issues, projects and documents, except private issues', 'Your slides and files'], run: ['Send the notices you choose'] })
+  assert.deepEqual(at(true, true, false).read.slice(2), ['Messages and files you send me'])
+  assert.deepEqual(at(false, true, false).read.slice(2), ['Messages and files you send me on Telegram'])
+  assert.deepEqual(at(false, true, true).read.slice(2), ['Messages and files you send me on Telegram', 'Email you forward to me'])
+  assert.deepEqual(at(false, false, true).read.slice(2), ['Email you forward to me'])
   assert.equal(at(false, true, false).run[0], 'Run work you send me on Telegram')
   assert.equal(at(false, false, true).run[0], 'Run work you send me by email')
   assert.equal(at(false, true, true).run[0], 'Run work you send me on Telegram or by email')
@@ -98,7 +102,13 @@ test('what I may read and do names slides and files, and that messages start wor
 test('what I may read follows what the server allows, with when I last looked something up', () => {
   const now = new Date(2026, 11, 24, 15, 0)
   const read = (on: boolean, lastAt: string | null) => mayDo(false, { connected: {}, reads: { on, lastAt } }, now).read
-  assert.deepEqual(read(true, new Date(2026, 11, 24, 14, 2).toISOString()), ['Your issues, projects and documents (last looked up today, 2:02 PM)', 'Your slides and files'])
-  assert.deepEqual(read(true, null), ['Your issues, projects and documents', 'Your slides and files'])
+  assert.deepEqual(read(true, new Date(2026, 11, 24, 14, 2).toISOString()), ['Your issues, projects and documents, except private issues (last looked up today, 2:02 PM)', 'Your slides and files'])
+  assert.deepEqual(read(true, null), ['Your issues, projects and documents, except private issues', 'Your slides and files'])
   assert.deepEqual(read(false, now.toISOString()), [])
+  assert.deepEqual(mayDo(true, { connected: {}, reads: { on: false, lastAt: null } }).read, ['The title and status of issues you start or answer here', 'Messages and files you send me'])
+})
+
+test('the switch for reading shows at once and keeps when I last looked something up', () => {
+  const reads = { on: true, lastAt: '2026-12-24T14:02:00.000Z' }
+  assert.deepEqual(guess({ mayRead: false }, { ...notices(), reads }).reads, { ...reads, on: false })
 })

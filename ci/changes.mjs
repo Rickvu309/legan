@@ -6,6 +6,7 @@ const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
+export const SERVER_PARTS = 6
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }

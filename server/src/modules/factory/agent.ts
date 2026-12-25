@@ -6,6 +6,7 @@ import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
 import { casesKnownTo, copiedFrom, keepRead, shownCases, wordsOf } from './caseWords.ts'
 import type { Factory, Lane } from './context.ts'
+import { firstPart } from './firstPart.ts'
 import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
 import { markOf } from './revisions.ts'
@@ -74,11 +75,10 @@ const RULES = [
 
 function cutTo(text: string, room: number, what: string, more: string): string {
   if (text.length <= room) return text
-  const end = /[\ud800-\udbff]/.test(text.charAt(room - 1)) ? room - 1 : room
-  return `${text.slice(0, end)}\n[Cut here. The ${what} is ${text.length} characters. ${more}]`
+  return `${firstPart(text, room)}\n[Cut here. The ${what} is ${text.length} characters. ${more}]`
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 200)
+const oneLine = (text: string) => firstPart(text.replace(/\s+/g, ' ').trim(), 200)
 
 type Row = { kind: FactoryRecordKind; id: string; key: string; title: string; state: string; words: string; links: CriterionLink[]; criteria: readonly Criterion[] }
 
