@@ -1,4 +1,4 @@
-import { nfc } from './inline.ts'
+import { nfc } from '../../platform/whole.ts'
 import { LIMITS, problem, problemsOf, type Deck, type Result, type Slide } from './model.ts'
 import { DeckFileSchema, type EmptyChartAllowed } from './schemas.ts'
 
