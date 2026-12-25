@@ -1,6 +1,7 @@
 import pg from 'pg'
 import type { Secret } from './config.ts'
 import type { Log } from './log.ts'
+import { createSlowQueries } from './slowQueries.ts'
 
 export type Row = Record<string, unknown>
 export type QueryResult<R extends Row> = { rows: R[]; rowCount: number }
@@ -33,10 +34,19 @@ function resolvePoolMax(explicit: number | undefined): number {
   return Math.min(MAX_POOL_MAX, Math.max(MIN_POOL_MAX, Math.trunc(raw)))
 }
 
-export function createDb(url: Secret<string>, log: Log, options: { max?: number; connectMs?: number; listenCheckMs?: number; listenAnswerMs?: number } = {}): Db {
+export function createDb(url: Secret<string>, log: Log, options: { max?: number; connectMs?: number; listenCheckMs?: number; listenAnswerMs?: number; slowMs?: number } = {}): Db {
   const connectionTimeoutMillis = options.connectMs ?? CONNECT_MS
   const pool = new pg.Pool({ connectionString: url.reveal(), max: resolvePoolMax(options.max), connectionTimeoutMillis })
   pool.on('error', error => log.warn('db.idle_client_error', { error: error.message }))
+  const slow = createSlowQueries(log, options.slowMs)
+  const timed = async <T>(sql: string, ask: () => Promise<T>): Promise<T> => {
+    const askedAt = performance.now()
+    try {
+      return await ask()
+    } finally {
+      slow.ended(sql, performance.now() - askedAt)
+    }
+  }
   const lostClients = new WeakMap<pg.ClientBase, Error>()
   pool.on('connect', client => client.on('error', error => {
     if (!lostClients.has(client)) lostClients.set(client, error)
@@ -145,7 +155,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   }
 
   return {
-    query: (sql, params) => run(pool, sql, params),
+    query: (sql, params) => timed(sql, () => run(pool, sql, params)),
     listen,
     async tx(fn) {
       const client = await pool.connect()
@@ -154,7 +164,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       let failed: unknown
       const query: Queryable['query'] = async (sql, params) => {
         try {
-          return await run(client, sql, params)
+          return await timed(sql, () => run(client, sql, params))
         } catch (error) {
           failed ??= error
           throw error
@@ -165,7 +175,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         const result = await fn({ query, afterCommit: hook => void hooks.push(hook) })
         const gone = lostClients.get(client)
         if (gone) throw gone
-        const { command } = await client.query('commit')
+        const { command } = await timed('commit', () => client.query('commit'))
         if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })
         for (const hook of hooks) {
           try {
@@ -204,6 +214,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       closed = true
       await Promise.all([...listeners].map(stop => stop()))
       await pool.end()
+      slow.close()
     },
   }
 }
