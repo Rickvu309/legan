@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { backToTop } from '../../../design-system/testing/backToTop.ts'
 import { update, type AppState } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 import { smallProject } from '../home/storyRecords.ts'
@@ -35,6 +36,15 @@ export const TwentyFiveNotifications: Story = {
     const more = panel.queryByRole('button', { name: /^Show all/ })
     if (more) await userEvent.click(more)
     await expect(panel.getAllByRole('link', { name: /^.*Attempt \d+ is ready for review/ })).toHaveLength(25)
+    const links = panel.getAllByRole('link')
+    links.at(-1)!.scrollIntoView({ block: 'end' })
+    const box = screen.getByRole('dialog', { name: 'Notifications' }).getBoundingClientRect()
+    for (const [what, part] of [['the heading', panel.getByRole('heading', { name: 'Notifications' })], ['the last one', links.at(-1)!]] as const) {
+      const { top, bottom } = part.getBoundingClientRect()
+      await expect(top, `${what} is inside the popover`).toBeGreaterThanOrEqual(box.top)
+      await expect(bottom, `${what} is inside the popover`).toBeLessThanOrEqual(box.bottom)
+    }
+    await backToTop(links[0]!)
   },
 }
 

@@ -49,20 +49,22 @@ export function Notifications({ project }: { project: string }) {
             {unread > 0 && <Button kind="ghost" size="sm" onClick={() => read(new Set(notes.map(one => one.note.id)))}>Mark all as read</Button>}
           </header>
           {notes.length > 0 && <Tabs variant="line" label="Show" tabs={[{ id: 'all', label: 'All' }, { id: 'unread', label: 'Unread' }]} value={shown} onChange={setShown} />}
-          {listed.length ? (<>
-            <ul ref={firstStop} onKeyDown={stepThrough}>
-              {start.map(({ latest }) => (
-                <li key={latest.id}>
-                  <a href={hrefTo(notes.find(one => one.note === latest)!.to)} data-unread={!latest.read || undefined} onClick={() => { read(new Set([latest.id])); panel.close() }}>
-                    <Avatar id={latest.who} size={18} />
-                    <span className="fac-note-line">{latest.line}</span>
-                    <span className="fac-note-at">{whenText(latest.time, { short: true })}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-            {more}
-          </>) : <div ref={firstStop} role="status" tabIndex={0} aria-label={notes.length ? 'Nothing unread' : 'No notifications'}>{notes.length ? <EmptyState variant="compact" title="Nothing unread" /> : <EmptyState variant="compact" title="No notifications" text="Legan tells you here when a build finishes or needs an answer." />}</div>}
+          {listed.length ? (
+            <div className="fac-notes-list">
+              <ul ref={firstStop} onKeyDown={stepThrough}>
+                {start.map(({ latest }) => (
+                  <li key={latest.id}>
+                    <a href={hrefTo(notes.find(one => one.note === latest)!.to)} data-unread={!latest.read || undefined} onClick={() => { read(new Set([latest.id])); panel.close() }}>
+                      <Avatar id={latest.who} size={18} />
+                      <span className="fac-note-line">{latest.line}</span>
+                      <span className="fac-note-at">{whenText(latest.time, { short: true })}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              {more}
+            </div>
+          ) : <div ref={firstStop} role="status" tabIndex={0} aria-label={notes.length ? 'Nothing unread' : 'No notifications'}>{notes.length ? <EmptyState variant="compact" title="Nothing unread" /> : <EmptyState variant="compact" title="No notifications" text="Legan tells you here when a build finishes or needs an answer." />}</div>}
         </Popover>
       )}
     </>
