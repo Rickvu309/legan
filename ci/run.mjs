@@ -29,9 +29,10 @@ const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'serv
 const PARALLEL_LANES = new Set(['static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
+const INSTALL_PARTS = ['check', 'tests']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey or journey group>|<factory group>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -59,7 +60,7 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-const onlyFits = mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+const onlyFits = mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : mode === 'install' ? INSTALL_PARTS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
 if (only !== undefined && !onlyFits) usage()
 if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   console.error(noUiTest(only))
@@ -259,7 +260,7 @@ if (preflight) {
 }
 
 const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
-const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || lane === 'factory' || (lane === 'ui' && only) ? lane + sharded : lane
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || lane === 'factory' || lane === 'install' || (lane === 'ui' && only) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
@@ -353,8 +354,8 @@ const STEPS = {
   journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [
-    atRoot('install:check', 'node runner/install/check.mjs'),
-    ...(process.platform === 'darwin' ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'keeper', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
+    ...(only !== 'tests' ? [atRoot('install:check', 'node runner/install/check.mjs')] : []),
+    ...(only === 'tests' || (!only && process.platform === 'darwin') ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'keeper', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [
     atRoot('runner:test', 'bun run --cwd runner test'),
