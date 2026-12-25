@@ -40,11 +40,13 @@ export type ResendMailOptions = { apiKey: Secret<string>; from: string; domainKe
 export class MailError extends Error {
   readonly status: number | null
   readonly reason: string
-  constructor(status: number | null, reason: string) {
+  readonly definite: boolean
+  constructor(status: number | null, reason: string, definite: boolean = status !== null && status >= 400 && status < 500 && status !== 408 && status !== 409) {
     super(status === null ? `Resend did not answer: ${reason}.` : `Resend refused the email with ${status} ${reason}.`)
     this.name = 'MailError'
     this.status = status
     this.reason = reason
+    this.definite = definite
   }
 }
 
@@ -62,7 +64,7 @@ export function resendMail({ apiKey, from, domainKeys = {}, url = 'https://api.r
       const headers: Record<string, string> = { authorization: `Bearer ${key.reveal()}`, 'content-type': 'application/json' }
       if (message.idempotencyKey) headers['idempotency-key'] = message.idempotencyKey
       const attachmentBytes = (message.attachments ?? []).reduce((sum, a) => sum + Math.ceil(a.content.byteLength / 3) * 4, 0)
-      if (attachmentBytes > MAX_MAIL_ATTACHMENT_BYTES) throw new MailError(null, 'the attachments are over 40 MB after encoding')
+      if (attachmentBytes > MAX_MAIL_ATTACHMENT_BYTES) throw new MailError(null, 'the attachments are over 40 MB after encoding', true)
       const payload = {
         from: sender,
         to: [message.to],
