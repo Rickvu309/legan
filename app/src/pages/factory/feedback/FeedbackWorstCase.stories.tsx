@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
+import { backToTop } from '../backToTop.ts'
 import { demoOrders } from '../demoOrders.ts'
 
 const meta = { title: 'Pages/Factory feedback, worst case', id: 'pages-factory-feedback-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -35,6 +36,7 @@ export const ManyQuotes: Story = {
     await expect(quotes.querySelectorAll('.fb-quote-row').length).toBeLessThan(MANY)
     await userEvent.click(within(quotes).getByRole('button', { name: `Show all ${MANY}` }))
     await waitFor(() => expect(quotes.querySelectorAll('.fb-quote-row')).toHaveLength(MANY))
+    await backToTop(quotes)
   },
 }
 
@@ -46,5 +48,6 @@ export const ManyOrders: Story = {
     const before = work.querySelectorAll('.fac-ref').length
     await userEvent.click(within(work).getByRole('button', { name: /^Show all \d+$/ }))
     await waitFor(() => expect(work.querySelectorAll('.fac-ref').length).toBeGreaterThan(before))
+    await backToTop(work)
   },
 }

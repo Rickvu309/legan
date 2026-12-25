@@ -4,6 +4,7 @@ import type { FactoryComment } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
+import { backToTop } from '../backToTop.ts'
 
 const meta = { title: 'Pages/Factory comments, worst case', id: 'pages-factory-comments-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -38,6 +39,7 @@ export const TwoHundredComments: Story = {
     await expect((await pane.findAllByRole('article')).length).toBeLessThan(MANY)
     await userEvent.click(pane.getByRole('button', { name: `Show all ${MANY}` }))
     await waitFor(() => expect(pane.getAllByRole('article')).toHaveLength(MANY))
+    await backToTop(pane.getAllByRole('article')[0]!)
   },
 }
 
@@ -66,5 +68,6 @@ export const WritingKeepsItsPlace: Story = {
     await expect(await pane.findByText('A new question')).toBeVisible()
     await expect(answer).toHaveFocus()
     await expect(answer).toHaveValue('The accountant, on')
+    await backToTop(answer)
   },
 }
