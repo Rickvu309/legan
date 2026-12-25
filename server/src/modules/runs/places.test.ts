@@ -5,6 +5,8 @@ import { setPollHold } from '../machines/index.ts'
 import { account, bench, MARK, REPO, type Paired } from './testing/router.ts'
 import { newAccount, setup } from './testing/setup.ts'
 
+const CHECKS = { action: 'checks', order: null, key: null, attempt: null, repository: REPO, commit: null, install: true, online: true } as WorkSpec
+
 type Bench = Awaited<ReturnType<typeof bench>>
 
 const five = async (s: Bench) => {
@@ -299,8 +301,7 @@ test('a try of the checks waits in line on a full computer and starts when a pla
   const [first, second] = [await s.start(), await s.start()]
   const given = await s.claim(laptop)
   assert.equal(given.length, 2)
-  const checks = { action: 'checks', order: null, key: null, attempt: null, repository: REPO, commit: null, install: true, online: true } as WorkSpec
-  const tried = await s.start({ sessionId: 'checks', machineId: laptop.machineId, work: checks })
+  const tried = await s.start({ sessionId: 'checks', machineId: laptop.machineId, work: CHECKS })
   assert.deepEqual([tried.state, tried.queuedCause, tried.queuedReason], ['queued', 'computer_full', 'Waiting for “Laptop”. This is next.'])
   const deliver = { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1', base: 'a'.repeat(40), head: 'b'.repeat(40), title: 'Add it', body: '', pullRequest: null } as WorkSpec
   const delivery = await s.start({ sessionId: 'wo', machineId: laptop.machineId, work: deliver })
@@ -309,4 +310,16 @@ test('a try of the checks waits in line on a full computer and starts when a pla
   await s.finish(laptop, first.id, given.find(run => run.id === first.id)?.leaseToken ?? '')
   assert.deepEqual(await taken([second.id, delivery.id]), [tried.id])
   assert.match((await s.start()).queuedReason ?? '', /^Waiting for “Laptop”/, 'the try holds the place')
+})
+
+test('nothing about a try of the checks is kept as a session, however it ends', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  const kept = async () => (await s.platform.db.query('select session_id from runs_sessions where session_id = $1', ['checks'])).rows
+  const tried = await s.start({ sessionId: 'checks', machineId: laptop.machineId, work: CHECKS })
+  const [given] = await s.claim(laptop)
+  assert.equal(given?.id, tried.id)
+  await s.finish(laptop, tried.id, given?.leaseToken ?? '')
+  assert.ok((await s.run(tried.id)).endedAt)
+  assert.deepEqual(await kept(), [])
 })
