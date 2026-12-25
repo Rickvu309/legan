@@ -1,6 +1,7 @@
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
+import { stillRecalled } from './controls.ts'
 import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
@@ -44,7 +45,7 @@ export async function atHand(db: Queryable, turnId: string): Promise<string[]> {
   return rows.map(row => row.id)
 }
 
-type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_last_word' | 'other_message' | 'closed' | null }
+type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_recalled' | 'not_last_word' | 'other_message' | 'closed' | null }
 
 type Asked = Noted & { text: string | null; at: Date }
 
@@ -60,6 +61,7 @@ async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnI
     `select q.id, q.text, q.at, ${notedIn('q')}, case
        when q.own_only is null then 'no_record'
        when not q.own_only or q.origin <> 'legan' then 'touched'
+       when not ${stillRecalled('q')} then 'not_recalled'
        when exists (select 1 from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and (${seenFrom('e.channel', 'w.written_at')}) is not true)
          or exists (
            select 1 from bot_entries later where ${saidLater(`(select max(e.channel) from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and e.channel = '${APP}')`)} and later.key not like 'turn:' || m.turn_id || ':%'
@@ -169,7 +171,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       if (strange) throw new ToolRefused(`${strange} can’t be used. Use only messages under “Answer these now” or “Still open”, and each one once.`)
       if (item !== null && !(await openItem(tx, accountId, item))) {
         const about = (await records.get(accountId, 'documents', item, { tx }))?.data?.issue
-        throw new ToolRefused(typeof about === 'string' && (await titleOf(tx, accountId, about)) !== null ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. Use find_work to see what is.`)
+        throw new ToolRefused(typeof about === 'string' && (await titleOf(tx, accountId, about)) !== null ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. Look for it with find_work if you can, or ask the person which one they mean.`)
       }
       const steps = await stepsOf(tx, accountId, turnId, 'proposed')
       const used = steps.find(step => step.entries.some(id => wanted.includes(id)))
