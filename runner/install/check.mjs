@@ -224,6 +224,7 @@ async function main() {
         assert.equal(runnerPid(legan), pid, 'the runner did not stop at logout')
         const polls = backend.machines.get(machineId).polls
         await backend.until(() => backend.machines.get(machineId).polls > polls, 30000, 'polls after logout')
+        console.log('Tested with a login session that ended: the runner went on, and Legan heard from it again.')
       })
     }
 
