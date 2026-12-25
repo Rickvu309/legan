@@ -46,12 +46,13 @@ export function askAboutQuiet(platform: Pick<Platform, 'db' | 'outbox' | 'log'>,
   const { db, outbox, log } = platform
   outbox.on<Look>(QUIET_TOPIC, ({ payload: { accountId } }) => db.tx(async tx => {
     await tx.query(`set local lock_timeout = '${LOCK_WAIT_MS}ms'`)
+    await tx.query('select 1 from channels_inbound where account_id = $1 and waits_for is not null order by seq for update', [accountId])
     const { rows: waiting } = await tx.query<Waiting>(
       `select id, waits_for as item, outcome - 'notes' as outcome,
          w.is_left as "isLeft", w.is_left and outcome->>'bare' = 'true' and coalesce(outcome->>'quiet', 'false') <> 'true' as "wasAsked",
          w.is_left and text_deleted_at is null and coalesce(outcome->>'quiet', 'false') = 'true' as "isQuiet", not wordless and status <> 'failed' as holds
        from channels_inbound cross join lateral (select wordless and step is null and status = 'processed' as is_left) w
-       where account_id = $1 and waits_for is not null order by seq for update of channels_inbound`,
+       where account_id = $1 and waits_for is not null order by seq`,
       [accountId],
     )
     const settled = new Set(waiting.flatMap(row => (row.wasAsked || row.holds ? [row.item] : [])))
