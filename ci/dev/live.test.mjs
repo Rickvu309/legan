@@ -32,7 +32,8 @@ if (rule.runsFor) {
   const request = sent.find(a => a.startsWith('inputs[request]=')).split('=')[1]
   process.stdout.write(JSON.stringify({ workflow_runs: [{ id: 99, display_title: 'live site l-other' }, { id: rule.runsFor, display_title: 'live site ' + request, html_url: 'https://github.com/o/r/actions/runs/' + rule.runsFor }] }))
 }
-process.stdout.write((rule.stdout ?? '').replace(/RESET_IN_(\\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds)))
+const shown = args.includes('-i') ? rule.stdout ?? '' : (rule.stdout ?? '').replace(/^HTTP[^]*?\\r\\n\\r\\n/, '')
+process.stdout.write(shown.replace(/RESET_IN_(\\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds)))
 process.stderr.write(rule.stderr ?? '')
 process.exit(rule.status ?? 0)
 `
@@ -129,6 +130,26 @@ test('after a live start that gave no run id, a list that is not JSON or past th
     const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]
     assert.match(r.lines.at(-1), new RegExp(`^GitHub took the start of live\\.yml but gave back no run id, so whether run ${request} started is unknown, and it is not started again`), r.text)
   }
+})
+
+test('a live start whose run list or job list meets the limit says until when, because both reads ask for the headers that name the reset', async () => {
+  const LIST = 'api repos/{owner}/{repo}/actions/workflows/live.yml/runs?event=workflow_dispatch&branch=main&per_page=30'
+  const JOBS = 'api repos/{owner}/{repo}/actions/runs/5/jobs?per_page=20'
+  const s = setup([
+    { args: 'api -X POST repos/{owner}/{repo}/actions/workflows/live.yml/dispatches', stdout: '' },
+    LIMITED(LIST, 60),
+    { args: LIST, runsFor: 5 },
+    LIMITED(JOBS, 120),
+    { args: JOBS, stdout: JSON.stringify({ jobs: [] }) },
+    { ...RUN, stdout: RUN.stdout.replace('"success"', '"failure"') },
+    { args: 'run download 5', status: 1, stderr: 'no artifacts\n' },
+  ])
+  const at = { now: Date.now() }
+  const r = await s.live([], { limits: { clock: () => at.now, pause: async ms => { at.now += ms }, jitter: () => 0 } })
+  assert.equal(r.code, 1, r.text)
+  assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
+  assert.equal(r.lines.filter(line => /^GitHub's API limit is reached\. Waiting until \d\d:\d\d:\d\dZ\.$/.test(line)).length, 2, r.text)
+  assert.doesNotMatch(r.text, /gave no reset time/)
 })
 
 test('after a live start with no run id, a list read that answers 404 is looked at again, and the run it then shows is followed', async () => {

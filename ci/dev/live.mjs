@@ -99,11 +99,11 @@ async function dispatch(t, { ref, target, request, address }, poll) {
 const LIMITED_START = `GitHub's API limit answered the start of ${WORKFLOW}`
 const unsure = (request, why, cause = LIMITED_START) => new Stop(3, `${cause}, so whether run ${request} started is unknown, and it is not started again: ${why.replace(/\.$/, '')}. Look for a run named ${request} in the Actions tab, and run the command again only if there is none.`)
 
-async function settle({ gh, pause }, { ref, request, tries, cause }, poll) {
+async function settle({ read, pause }, { ref, request, tries, cause }, poll) {
   let last = ''
   for (let i = 0; i < tries; i++) {
     if (i) await pause(poll)
-    const r = await gh('api', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=30`).catch(error => {
+    const r = await read(`repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=30`).catch(error => {
       if (error instanceof Stop) throw unsure(request, firstLine(error.message), cause)
       throw error
     })
@@ -158,7 +158,7 @@ async function download({ gh, root }, id) {
 }
 
 async function jobFailures(t, id) {
-  const r = await t.gh('api', `repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=20`)
+  const r = await t.read(`repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=20`)
   if (!r.ok) return []
   const red = JSON.parse(r.stdout).jobs.filter(job => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion))
   return failuresOf(t.gh, red.map(job => ({ name: job.name, state: 'fail', url: job.html_url })))
