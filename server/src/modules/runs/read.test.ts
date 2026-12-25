@@ -153,14 +153,16 @@ test('with ROUTER=off a chat on a computer without the repository still names th
   assert.deepEqual(await s.readOf(run.id), { repository: REPO, reason: 'elsewhere', computer: 'Laptop' })
 })
 
-test('an older runner gets the chat without the repository', async () => {
-  const s = await bench()
-  const laptop = await s.computer('Laptop', { repos: WITH, version: '0.2.40' })
-  await s.project()
-  const run = await s.ask()
-  const [spec] = await s.claim(laptop)
-  assert.deepEqual([spec?.id, spec?.read], [run.id, undefined])
-  assert.deepEqual(await s.readOf(run.id), { repository: REPO, reason: 'old_runner' })
+test('an older runner gets the chat without the repository, and a newer one gets it, whatever the length of its number', async () => {
+  for (const [version, reads] of [['0.2.40', false], ['0.2.99', false], [LATEST_RUNNER_VERSION, true], ['0.2.1000', true], ['0.3.0', true]] as const) {
+    const s = await bench()
+    const laptop = await s.computer('Laptop', { repos: WITH, version })
+    await s.project()
+    const run = await s.ask()
+    const [spec] = await s.claim(laptop)
+    assert.deepEqual([spec?.id, spec?.read], [run.id, reads ? { repository: REPO } : undefined], version)
+    assert.deepEqual(await s.readOf(run.id), { repository: REPO, ...(!reads && { reason: 'old_runner' }) }, version)
+  }
 })
 
 test('a chat moves for the repository once, with everything said before, and then stays with its computer', async () => {
