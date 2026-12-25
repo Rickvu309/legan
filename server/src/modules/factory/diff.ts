@@ -1,5 +1,5 @@
 import type { Block, Criterion } from '../../../../shared/index.ts'
-import { sameItem } from './changes.ts'
+import { contentOf, sameItem } from './changes.ts'
 
 type Item = Block | Criterion
 
@@ -79,6 +79,13 @@ function pairs<T extends Item>(removed: readonly T[], added: readonly T[]): Map<
   }
   return found
 }
+
+function notIn(items: readonly Item[], others: readonly Item[]): number {
+  const there = new Set(others.map(contentOf))
+  return items.filter(item => !there.has(contentOf(item))).length
+}
+
+export const fewestChanges = (before: readonly Item[], after: readonly Item[]): number => Math.max(notIn(before, after), notIn(after, before))
 
 export function diffItems<T extends Item>(before: readonly T[], after: readonly T[], freshId: (old: string) => string): ItemChange<T>[] {
   const fixed = common(before.map(item => item.id), after.map(item => item.id))

@@ -9,7 +9,7 @@ export type Fit = 'fits' | 'done' | 'stale'
 
 const marks = new WeakMap<Item, string>()
 
-function contentOf(item: Item): string {
+export function contentOf(item: Item): string {
   const known = marks.get(item)
   if (known !== undefined) return known
   const mark = contentMark({ ...item, id: null, by: null })

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block } from '../../../../shared/index.ts'
 import { applyChange } from './changes.ts'
-import { diffItems } from './diff.ts'
+import { diffItems, fewestChanges } from './diff.ts'
 import { changesBetween, type SpecText } from './suggestions.ts'
+import { setupAgent } from './testing/agent.ts'
 
 const p = (id: string, text: string): Block => ({ id, type: 'p', text })
 const kept = (old: string) => old || 'fresh'
@@ -50,4 +51,23 @@ test('added paragraphs find their place through the ones they follow, whichever 
   assert.deepEqual([last.fit, words(last.value.body).slice(1, 4)], ['fits', ['How it works', 'Three.', 'A reminder goes out by email three days before the deadline.']])
   const without = text(BEFORE.filter(block => block.id !== 'head'))
   assert.deepEqual(changes.map(change => applyChange(without, change, changes).fit), ['stale', 'stale', 'stale'])
+})
+
+test('a suggestion of 400 changes is taken and one of 401 is refused, whether paragraphs are rewritten or added', async () => {
+  const lines = (count: number, of: string) => Array.from({ length: count }, (_, i) => p(`line-${i}`, `${of} ${i}`))
+  const agent = await setupAgent()
+  await agent.type({ body: lines(401, 'Line') })
+  const spec = await agent.start()
+  const say = async (body: Block[]) => (await agent.suggest(spec, { text: words(body).join('\n\n') })).text
+  const refused = 'This changes more than 400 paragraphs. Suggest less at once.'
+  assert.match(await say(lines(401, 'Row')), new RegExp(refused))
+  assert.match(await say([...lines(401, 'Line'), ...lines(401, 'More')]), new RegExp(refused))
+  assert.match(await say([...lines(400, 'Row'), p('last', 'Line 400')]), /^Suggested 400 changes\./)
+})
+
+test('the count before the comparison is never more than the changes it finds', () => {
+  const [one, two] = [BEFORE, BEFORE.map((block, i) => ({ ...block, id: `new-${i}` }))]
+  const texts = [one, two, one.slice(2), one.toReversed(), [...two, p('more', 'More.')], [], [p('intro', 'Other words.'), ...one.slice(1)]]
+  for (const before of texts) for (const after of texts) assert.ok(fewestChanges(before, after) <= diffItems(before, after, kept).length)
+  assert.deepEqual([fewestChanges(one, two), fewestChanges(one, []), fewestChanges([], one)], [0, 6, 6])
 })
