@@ -103,7 +103,7 @@ const until = async <T,>(check: () => T, what: string, timeout = 8000): Promise<
     } catch (error) {
       last = error as Error
     }
-    if (Date.now() > end) throw new Error(last ? what + ': ' + last.message : what, { cause: last ?? undefined })
+    if (timeout === 600 || Date.now() > end) throw new Error(last ? what + ': ' + last.message : what, { cause: last ?? undefined })
     await new Promise(done => setTimeout(done, 50))
   }
 }
