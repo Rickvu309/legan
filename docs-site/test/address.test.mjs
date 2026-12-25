@@ -12,6 +12,9 @@ const EXPLAINS_THE_MOVE = 'docs/resources/new-address.mdx'
 
 const OLD = new RegExp(`(?<![\\w.@-])(?:www\\.)?legan\\.app\\b(?!/(?:${ONLY_THERE})(?![\\w/-]))`)
 
+const CHANGELOG = 'docs/resources/changelog.mdx'
+const oldNames = text => text.split('\n').filter(line => /\btask app\b|\bTask settings\b|\*\*Task\*\*/i.test(line))
+
 const files = [...mdxFiles(content), join(root, 'test/fixtures/kitchen-sink.mdx'), join(root, 'AGENTS.md')]
 
 const installsIn = text => [...text.matchAll(/[^\s"'`(|<>]*\/install\.(?:sh|ps1)\b/g)].map(match => match[0])
@@ -35,5 +38,14 @@ test('pages send people to office.legan.app, and only the page about the move na
   for (const file of mdxFiles(content)) {
     if (relative(content, file) === EXPLAINS_THE_MOVE) continue
     assert.deepEqual(oldAddresses(readFileSync(file, 'utf8')), [], relative(root, file))
+  }
+})
+
+test('no page calls Office by its old name, but the page about the move and the old changelog entry', () => {
+  assert.equal(oldNames('Select **Task app**\nin the task app\n**Task settings** leaves the Factory\nOpen **Task**').length, 4)
+  assert.deepEqual(oldNames('task@in.legan.app\nTask pages use steps\nthe task folder\nIn Office, open **Settings**'), [])
+  for (const file of mdxFiles(content)) {
+    if ([EXPLAINS_THE_MOVE, CHANGELOG].includes(relative(content, file))) continue
+    assert.deepEqual(oldNames(readFileSync(file, 'utf8')), [], relative(root, file))
   }
 })
