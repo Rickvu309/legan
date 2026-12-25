@@ -106,7 +106,7 @@ Prints every product with its name, stage, line and note, and its named parts wi
 
 ### When, and pages that wait
 
-`src/held.mjs` holds one switch per thing the docs must not mention yet: `OPEN = { conversation: false, notices: true, mailNotices: true, dailyNote: false, mailTryAgain: false }`. A page waits with `waits: conversation` in its frontmatter: while the switch is off it is in no build output, so not in the sidebar, the search, the sitemap or the Markdown forms. A sentence waits inside `When`. Give it `open` or `held`, never both. A table row waits when each of its cells does. A link to a waiting page goes inside `<When open>`, or the build fails on it. Pictures in `public/shots/` are published either way, so add those of a waiting page when it opens.
+`src/held.mjs` holds one switch per thing the docs must not mention yet: `OPEN = { conversation: false, notices: true, mailNotices: true, dailyNote: false, mailTryAgain: false, telegramButtons: false }`. A page waits with `waits: conversation` in its frontmatter: while the switch is off it is in no build output, so not in the sidebar, the search, the sitemap or the Markdown forms. A sentence waits inside `When`. Give it `open` or `held`, never both. A table row waits when each of its cells does. A link to a waiting page goes inside `<When open>`, or the build fails on it. Pictures in `public/shots/` are published either way, so add those of a waiting page when it opens.
 
 ```mdx
 Legan reads linked items.<When open="conversation"> In your conversation, it can also search your items.</When>
