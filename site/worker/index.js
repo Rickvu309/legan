@@ -1,7 +1,7 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { UNSENT, addressOf, elsewhere, isUnsent, homeOf, isTaskFile, isWorkspaceRoot, samePageAt } from './addresses.js'
+import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt } from './addresses.js'
 import { handleEmail } from './email.js'
 import { APP_HEADERS, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
@@ -9,7 +9,6 @@ const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
 const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
 const FAMILY_COOKIE = '__Secure-legan_family'
-const HANDOVER = '/api/auth/handover/'
 const LOOKUP_TIMEOUT_MS = 1500
 const APP_ASSETS = '/assets/app/'
 const RESERVED = new Set(rules.reserved)
@@ -232,12 +231,12 @@ async function appLogin(request, env, url, at, kind) {
 async function login(request, env, url, at, kind) {
   if (at.app) return appLogin(request, env, url, at, kind)
   if (url.searchParams.has('mail')) return loginPage(env, url)
-  const place = at.places && Object.hasOwn(at.places, url.searchParams.get('app')) ? at.places[url.searchParams.get('app')] : null
+  const asked = nextIn(url.searchParams.get('next'), url.origin)
+  const place = at.hub && signInAt(url.searchParams.get('app'), asked?.split(/[?#]/)[0], env)
   if (place) {
-    if (url.searchParams.has('open') || (await lookup(request, env, url))?.workspace) return leaveLogin(new URL(place), withNext('/login', nextIn(url.searchParams.get('next'), place)))
+    if (url.searchParams.has('open') || (await lookup(request, env, url))?.workspace) return leaveLogin(place.origin, withNext(place.page, asked))
     return loginPage(env, url)
   }
-  const asked = nextIn(url.searchParams.get('next'), url.origin)
   const origin = asked && elsewhere(at, url.origin, new URL(asked, url).pathname)
   if (origin) return moveTo(origin, url, kind, '#')
   const session = await lookup(request, env, url)

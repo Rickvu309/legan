@@ -472,3 +472,26 @@ test('a forward that is placed before the comment that came first goes into its 
   const { rows } = await c.s.platform.db.query('select 1 from channels_inbound where waits_for is not null')
   assert.equal(rows.length, 0)
 })
+
+for (const way of ['follow-up', 'answer', 'conversation'] as const) for (const there of [true, false]) test(`a request with text from someone else runs under the rules for such text: ${way}, ${there ? 'item there' : 'no item'}`, async t => {
+  const c = await writing(t, way === 'conversation')
+  if (way === 'answer') await c.asksFor('Which year?')
+  else {
+    await c.write(way === 'conversation' ? MARA : { text: 'Write a memo' })
+    if (way === 'follow-up') await c.answered()
+    await c.s.handle.recordSent(c.accountId, { channel: 'telegram', workItemId: 'ISS-1', botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9001 })
+    c.later()
+  }
+  const act = way === 'answer' ? 'answer' : 'start'
+  const go = c.s.runs[act]
+  c.s.runs[act] = async (...args: never[]) => {
+    if (!there) await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'item', op: 'delete', collection: 'issues', id: 'ISS-1' }])
+    return (go as (...given: never[]) => ReturnType<typeof go>)(...args)
+  }
+  await c.write({ text: `${THEIRS}\nUse 2025`, entities: [{ type: 'blockquote', offset: 0, length: THEIRS.length }], reply_to_message: { message_id: 9001, from: { id: 1, is_bot: true } } })
+  const [run, ...more] = await c.computer.claim()
+  assert.ok(run)
+  assert.deepEqual(more, [])
+  assert.deepEqual([run.mode, run.web], ['outside', false])
+  assert.match(run.prompt, /<<<TEXT_FROM_OUTSIDE[^>]*>>>\n[^<]*Use 2025/)
+})

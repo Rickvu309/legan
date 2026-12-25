@@ -56,6 +56,13 @@ test('a public page may link to an open address, and to a closed one only after 
   assert.deepEqual(problems(), [])
 })
 
+test('the next address of a product is written by hand nowhere, and no public page names it before it is the address', t => {
+  const { write, problems } = setup(t)
+  write('server/src/links.ts', "export const at = 'https://office.legan.app'\n")
+  write('docs-site/content/docs/office.mdx', 'Open [Office](https://office.legan.app).')
+  assert.deepEqual(problems(), ['server/src/links.ts writes office.legan.app by hand.', 'docs-site/content/docs/office.mdx names office.legan.app, which is not open.'])
+})
+
 test('a list that is not whole says what is wrong', () => {
   const wrong = change => {
     const now = list()
@@ -69,6 +76,10 @@ test('a list that is not whole says what is wrong', () => {
   assert.match(wrong(now => (product(now, 'task').pages = ['issues'])), /exactly one open product/)
   assert.match(wrong(now => (product(now, 'bot').address = 'https://bot.example.com')), /not an address like/)
   assert.match(wrong(now => (product(now, 'task').oldAddresses = ['https://factory.legan.app'])), /written twice/)
+  assert.match(wrong(now => (product(now, 'task').nextAddress = 'https://factory.legan.app')), /written twice/)
+  assert.match(wrong(now => (product(now, 'task').nextAddress = 'https://office.example.com')), /not an address like/)
+  assert.match(wrong(now => (product(now, 'task').nextAddress = '')), /not an address like/)
+  assert.match(wrong(now => (product(now, 'factory').nextAddress = 'https://plant.legan.app')), /only the main product/)
   assert.match(wrong(now => (product(now, 'bot').open = true)), /needs its icon/)
   assert.match(wrong(now => delete now.onForEveryone.BOT_THREAD), /not in onForEveryone/)
 })

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { readList } from '../../products.mjs'
+import { addressesOf, nameOf, readList } from '../../products.mjs'
 import { REMOTE } from '../factory/bench.mjs'
 import { TOOLS } from '../factory/state.mjs'
 import { noteProblem } from './annotate.mjs'
@@ -8,7 +8,7 @@ import { ROLES } from './roles.mjs'
 
 export const journeysDir = join(import.meta.dirname, '..', 'journeys')
 
-export const PLACES = ['site', ...readList(join(import.meta.dirname, '../../..')).products.map(product => product.key)]
+export const PLACES = ['site', ...readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf)]
 const AT = PLACES.join('|')
 
 export const GRAMMAR = [
@@ -20,8 +20,9 @@ export const GRAMMAR = [
   ['tab <name> in another browser', 'the same for a new tab in a browser of its own, which starts signed out and shares nothing with the others'],
   ['close-tab <name>', 'close that tab, as a person does; it must not be the tab in use'],
   ['still-open', 'the page in this tab is the one the drive last opened there: it was not loaded again and the browser did not leave it'],
-  [`address ${AT}`, 'on a stack with every address, use that one from now on for open, go, sign-in and the server steps: site is legan.app, and an app goes by its key in the product list, whatever its address is; the drive starts at site'],
+  [`address ${AT}`, 'on a stack with every address, use that one from now on for open, go, sign-in and the server steps: site is legan.app, and the others go by the first word of the address, such as task, office or factory; the drive starts at site'],
   ['move on|split|off', 'on a stack with two addresses, turn the move from the site to the address of the main app on, split the apps so that each has its own address and the site offers them all, or turn it off, as node ci/ops.mjs move does, while everything keeps running; a journey with this step gets such a stack'],
+  ['move next on|back', 'on such a stack in the split, lead the address of the main app to its next address, or undo that, as node ci/ops.mjs move next does; back before on is what next ready does'],
   ['sign-in-here [email]', 'sign in again to that account, or to the last signed-in one, on the login page that is open, with the code from a new mail, stay where that leads and use the address of that page from now on'],
   ['session-expires', 'the browser loses its session at the address in use, as when it ran out; nothing else that it stores changes'],
   ['kept-page held|answers', 'on a stack with two addresses, hold back every answer of /kept, or let it answer again, for text that comes along late'],
@@ -199,7 +200,7 @@ const PARSERS = {
   'session-expires': bare('session-expires'),
   'kept-page': rest => ({ held: oneOf('kept-page', ['held', 'answers'])(rest) === 'held' }),
   address: rest => ({ at: oneOf('address', PLACES)(rest) }),
-  move: rest => ({ to: oneOf('move', ['on', 'split', 'off'])(rest) }),
+  move: rest => (rest.startsWith('next ') ? { next: oneOf('move next', ['on', 'back'])(rest.slice('next '.length)) } : { to: oneOf('move', ['on', 'split', 'off'])(rest) }),
   'sign-in-here': rest => ({ email: rest || null }),
   'mail-later': rest => ({ email: rest || null }),
   'signed-out': rest => ({ at: oneOf('signed-out', PLACES)(rest) }),

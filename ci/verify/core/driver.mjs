@@ -38,6 +38,7 @@ const shiftedClock = ms => `(() => {
 })()`
 
 export const APP_READY = '!!document.querySelector("#root .rail-ws, [data-look=factory] #root main, #root [data-chosen-from]")'
+const TEXT_LEFT = `location.pathname === '/app/unsent' && document.querySelector('main')?.dataset.state === 'signed-in'`
 const UNSENT_TEXT = `location.pathname === '/version.json' ? JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('legan.drafts.'))) : ''`
 const WORKSPACE_COPY = `(async () => {
   if (location.pathname !== '/version.json') return ''
@@ -287,7 +288,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     const { code, seen: mails } = await ask('/mail/code', { to: address, after: seen.mail.get(address) ?? 0 })
     seen.mail.set(address, mails)
     await fillNode(codeBox, code)
-    const landed = async () => (await page.js(APP_READY)) || (await page.find('textbox', 'Workspace name', 0))
+    const landed = async () => (await page.js(APP_READY)) || (await page.find('textbox', 'Workspace name', 0)) || (await page.js(TEXT_LEFT))
     await waitFor(async () => (await landed()) || (await page.find('button', 'Continue', 0)), 'the code to be taken', 20_000)
     if (!(await landed())) {
       const submit = await page.find('button', 'Continue', 0)
@@ -321,10 +322,10 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       await fillNode(named, `Verify ${randomBytes(4).toString('hex')}`)
       await page.pointer(await onScreen('button', 'Create workspace'))
     }
-    await waitFor(() => page.js(APP_READY), 'the app to draw', 20_000)
+    await waitFor(async () => (await page.js(APP_READY)) || (await page.js(TEXT_LEFT)), 'the app to draw', 20_000)
     await page.quiet()
     account.email = address
-    account.slug = (await page.js('location.pathname')).split('/')[1]
+    account.slug = (await page.js(TEXT_LEFT)) ? null : (await page.js('location.pathname')).split('/')[1]
     account.session = await page.session(site)
     saveAccount(account)
   }
@@ -376,7 +377,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return
       }
       case 'address': site = address(step.at); return
-      case 'move': address('site'); return ask('/move', { to: step.to })
+      case 'move': address('site'); return ask('/move', step.next ? { next: step.next } : { to: step.to })
       case 'sign-in-here': {
         const who = step.email ?? mine('sign-in-here')
         const before = await page.js('location.origin')

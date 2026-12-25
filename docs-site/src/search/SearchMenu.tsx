@@ -71,7 +71,11 @@ export function SearchMenu({ open, onClose }: { open: boolean; onClose: () => vo
   const [state, setState] = useState<State>({ status: 'idle' })
   const run = useRef(0)
 
-  useEffect(() => { if (open) setQuery('') }, [open])
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setQuery('')
+  }
 
   useEffect(() => {
     const term = query.trim()

@@ -1,0 +1,59 @@
+sign-in ann@verify-legan.test
+feature factory on
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the beans
+click button Create issue
+find-no dialog New issue
+click button Count the beans
+url /issue/
+drawn
+copy-link
+move on
+move split
+move next back
+address task
+go /issues
+url {site}/login?app=task
+mail-later
+sign-in-here ann@verify-legan.test
+address task
+url {task}/
+drawn
+open {link}
+url {task}{path}
+drawn
+note Pages know office. from the hours before. A tab stays open at task. while the switch happens, and another works at office. with text that is not sent
+tab B
+move next on
+address office
+open {link}
+url {office}{path}
+drawn
+fill textbox Leave a comment… = Ask the roaster on Monday
+unsent office has Ask the roaster on Monday
+workspace-copy office has Count the beans
+note Logging out in the old tab ends every sign-in and leaves nothing of this account at any address
+tab A
+still-open
+click button ~Workspace menu
+click menuitem ~Log out
+shot logging-out-in-the-old-tab
+find alertdialog 1 draft isn’t sent yet
+click button Log out and lose it
+url {site}/login
+signed-out site
+unsent office has no Ask the roaster on Monday
+unsent task has no Ask the roaster on Monday
+workspace-copy office has no Count the beans
+workspace-copy task has no Count the beans
+workspace-copy site has no Count the beans
+open /app/unsent
+url {office}/app/unsent
+find link Log in
+address task
+open /app/unsent
+url {task}/app/unsent
+find link Log in

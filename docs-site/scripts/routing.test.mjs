@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DOCS_HEADERS, FREE_FILES as free, HEADER_RULES, IMMUTABLE, REVALIDATE, SHORT } from '../worker/headers.js'
 import worker, { cacheFor } from '../worker/index.js'
-import { checkRouting, spellings, startLocal } from './ask-wrangler.mjs'
+import { checkRouting, otherHeaders, spellings, startLocal } from './ask-wrangler.mjs'
 import { applyHeaders, headersFile, readConfig, serveLikeCloudflare, startsWorker } from './routing.mjs'
 
 const docs = join(import.meta.dirname, '..')
@@ -51,6 +51,14 @@ test('wrangler serves the free files as the Worker does, and names what is on no
   for (const path of ['/pricing (', '/pricing/ (', '/pricing/index.html ']) assert.ok(planted.problems.some(line => line.startsWith(path) && line.includes('is not one of the free files')), path)
   assert.ok(planted.problems.some(line => line.startsWith('/assets/plain.js has other headers') && line.includes(SHORT)))
   assert.ok(planted.problems.every(line => line.startsWith('/pricing') || line.startsWith('/assets/plain.js')), planted.problems.join('\n'))
+})
+
+test('what the local cache says of a file is not a difference, and its cache-control is', () => {
+  const answer = { 'cache-control': SHORT, 'content-type': 'image/webp', 'cf-cache-status': 'HIT' }
+  assert.deepEqual(otherHeaders(answer, { ...answer, 'cf-cache-status': 'MISS' }), [])
+  assert.deepEqual(otherHeaders(answer, { ...answer, 'cf-cache-status': 'MISS', 'cache-control': IMMUTABLE }), [`+ cache-control: ${SHORT}`, `- cache-control: ${IMMUTABLE}`])
+  const { 'cache-control': gone, ...uncached } = answer
+  assert.deepEqual(otherHeaders(answer, uncached), [`+ cache-control: ${gone}`])
 })
 
 test('a missing file is answered by the Worker and never kept', async () => {

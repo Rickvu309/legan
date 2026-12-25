@@ -342,7 +342,7 @@ const STEPS = {
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atOnce(
       [atRoot('site:check', 'bun run --cwd site check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
-      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`))],
+      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)), testsIn('site', atRoot('site:server', 'bun run --cwd site test:server'))],
     ),
   ],
   docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],

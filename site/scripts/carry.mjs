@@ -129,7 +129,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const from = process.argv[2] ?? 'https://legan.app'
   const main = PRODUCTS.find(product => product.pages === '*')
   try {
-    await carry({ from, apps: [main.address, ...main.oldAddresses], dist: join(site, 'dist'), say: line => console.log(line) })
+    await carry({ from, apps: [main.address, main.nextAddress, ...main.oldAddresses].filter(Boolean), dist: join(site, 'dist'), say: line => console.log(line) })
   } catch (error) {
     console.log(`Could not read the live release from ${from} (${error.message}). Deploying without its files: pages open during the deploy reload instead.`)
   }
