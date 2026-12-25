@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, WorkKind } from '../../../../shared/index.ts'
-import { accountsOf, choicesFor } from './accounts.ts'
+import { accountsOf, choicesFor, namesApart } from './accounts.ts'
 
 const LAPTOP: Computer = {
   id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T10:00:00.000Z', runnerVersion: '0.2.58', updateAvailable: false,
@@ -48,6 +48,21 @@ test('two addresses with one name are told apart by their computer, and one on W
   assert.deepEqual(labels([LAPTOP, DESKTOP]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway on Laptop', 'Claude Code, Team gateway on Desktop'])
   assert.deepEqual(labels([LAPTOP]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway'])
   assert.deepEqual(labels([LAPTOP, { ...DESKTOP, os: 'Windows 11' }]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway'])
+})
+
+test('two addresses with one name on computers with one name are told apart by the system of their computer', () => {
+  const second = { ...gateway, id: 'asrc_two', machine: 'desktop', source: 'asrc_two/1' }
+  const labels = choicesFor('chat', listOf([gateway, second], [LAPTOP, { ...DESKTOP, name: 'Laptop', os: 'Ubuntu 24.04' }])).map(one => one.label)
+  assert.deepEqual(labels.slice(1), ['Claude Code, Team gateway on Laptop, macOS 16.2', 'Claude Code, Team gateway on Laptop, Ubuntu 24.04'])
+})
+
+test('computers with one name are told apart by their system, then by when Legan last heard from them', () => {
+  const now = new Date('2026-12-24T10:05:00.000Z')
+  const says = (...computers: Partial<Computer>[]) => namesApart(computers.map((changes, i) => ({ ...LAPTOP, id: `c${i}`, ...changes })), now)
+  assert.deepEqual(says({}, { name: 'Desktop' }), ['Laptop', 'Desktop'])
+  assert.deepEqual(says({}, { os: 'Ubuntu 24.04' }, { name: 'Desktop' }), ['Laptop, macOS 16.2', 'Laptop, Ubuntu 24.04', 'Desktop'])
+  assert.deepEqual(says({}, { lastSeenAt: '2026-12-24T07:00:00.000Z' }, { os: 'Ubuntu 24.04' }), ['Laptop, macOS 16.2, last seen 5 minutes ago', 'Laptop, macOS 16.2, last seen 3 hours ago', 'Laptop, Ubuntu 24.04'])
+  assert.deepEqual(says({ lastSeenAt: null }, { lastSeenAt: '2026-12-20T12:00:00.000Z' }), ['Laptop, macOS 16.2, not connected yet', 'Laptop, macOS 16.2, last seen Dec 20'])
 })
 
 test('each kind of work lists only what it can use', () => {

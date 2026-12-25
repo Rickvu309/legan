@@ -92,6 +92,9 @@ export const RefusedCommandSaysWhy: Story = {
   play: async ({ canvasElement }) => {
     const reason = await within(await openAdd(canvasElement)).findByText(/^Couldn’t get a command\./)
     await expect(reason.scrollWidth, 'the reason is not cut').toBeLessThanOrEqual(reason.clientWidth)
+    const text = reason.getBoundingClientRect(), box = reason.closest('[role=alert]')!.getBoundingClientRect()
+    await expect(text.top, 'the reason starts inside its box').toBeGreaterThanOrEqual(box.top)
+    await expect(text.bottom, 'the reason ends inside its box').toBeLessThanOrEqual(box.bottom)
   },
 }
 

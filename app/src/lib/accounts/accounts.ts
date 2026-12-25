@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { AgentAccount, AgentId, AiSource, Computer, Hub, WorkKind } from '../../../../shared/index.ts'
 import { AGENTS, isWindows } from '../agent/computer.ts'
 import { useStore } from '../store.ts'
+import { recentText, whenText } from '../when.ts'
 import { sourcesOf, type Source } from './accountStates.ts'
 import { fromHub } from './fromHub.ts'
 import { runsWithoutSignIn, stoppedOn } from './states.ts'
@@ -85,7 +86,18 @@ const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 't
 
 const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || !CLAUDE_ONLY.has(kind)
 
-const toldApart = ({ name, called, computer }: Account): string => (computer ? `${name}${called === 'hub' ? ', used by' : ' on'} ${computer.name}` : name)
+const lastSeen = (at: string | null, now: Date): string => at ? `last seen ${recentText(at, now) ?? whenText(at, { day: true, mid: true, now })}` : 'not connected yet'
+
+export function namesApart(list: readonly Pick<Computer, 'name' | 'os' | 'lastSeenAt'>[], now: Date = new Date()): string[] {
+  const apart = (labels: string[], more: string[]) => labels.map((label, i) => labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label}, ${more[i]}`)
+  return apart(apart(list.map(({ name }) => name), list.map(({ os }) => os)), list.map(({ lastSeenAt }) => lastSeen(lastSeenAt, now)))
+}
+
+function toldApart(same: readonly Account[]): string[] {
+  const computers = [...new Set(same.flatMap(({ computer }) => computer ?? []))]
+  const names = namesApart(computers)
+  return same.map(({ name, called, computer }) => (computer ? `${name}${called === 'hub' ? ', used by' : ' on'} ${names[computers.indexOf(computer)]}` : name))
+}
 
 function stateAndPrice({ short, stops, cost, canPick, paid }: Account): string | undefined {
   const state = short ?? stops
@@ -94,11 +106,13 @@ function stateAndPrice({ short, stops, cost, canPick, paid }: Account): string |
 
 export function choicesFor(kind: WorkKind, accounts: readonly Account[], kept: string | null = null): { value: string; label: string; description: string | undefined; disabled: boolean }[] {
   const offered = accounts.filter(one => (one.offered && takes(kind, one)) || one.source === kept)
-  const names = offered.map(({ name }) => name)
-  return offered.map((one, i) => ({
-    value: one.source,
-    label: names.indexOf(one.name) === i && names.lastIndexOf(one.name) === i ? one.name : toldApart(one),
-    description: stateAndPrice(one),
-    disabled: !one.canPick && one.source !== kept,
-  }))
+  return offered.map(one => {
+    const same = offered.filter(({ name }) => name === one.name)
+    return {
+      value: one.source,
+      label: same.length === 1 ? one.name : toldApart(same)[same.indexOf(one)]!,
+      description: stateAndPrice(one),
+      disabled: !one.canPick && one.source !== kept,
+    }
+  })
 }

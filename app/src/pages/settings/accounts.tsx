@@ -8,13 +8,13 @@ import { leganCommand } from '../../lib/agent/fixes.ts'
 import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog, setIn } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { accountView, connectRefusal, disconnectRefusal, noAccountView, type Help } from '../../lib/accounts/accountStates.ts'
+import { accountView, connectRefusal, disconnectRefusal, noAccountView } from '../../lib/accounts/accountStates.ts'
 import { OwnSources } from './ownSources.tsx'
 import './computer.css'
 
 type Answered = { over: AgentAccount; now: AgentAccount }
 
-function Helped({ help, computer, agent }: { help: Help; computer: Computer; agent: AgentId }) {
+function Helped({ help, computer, agent }: { help: ReturnType<typeof accountView>['help']; computer: Computer; agent: AgentId }) {
   if (help === 'sign_in') return <span className="pc-run"><CopyChip text={leganCommand(`account login ${agent}`, computer.os)} /></span>
   if (help === 'fix_agent') return <span className="pc-line">{readiness(computer, agent).text}</span>
   return null

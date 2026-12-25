@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { Computer, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
-import { useAccounts, type Account } from '../../lib/accounts/accounts.ts'
+import { namesApart, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { available } from '../../lib/available.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
@@ -45,9 +45,10 @@ function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComp
 }
 
 function DefaultComputerRow({ chosen, computers }: NonNullable<ReturnType<typeof defaultChoices>>) {
+  const names = namesApart(computers)
   return (
     <SettingsRow className="pc-goes" data-part="default-computer" label="Default computer" description="New work runs here when the account is on this computer. A build runs where its repository is.">
-      <Select {...fieldPick} value={chosen} ariaLabel="Default computer" width={260} options={computers.map(({ id, name }) => ({ value: id, label: name }))}
+      <Select {...fieldPick} value={chosen} ariaLabel="Default computer" width={260} options={computers.map(({ id }, i) => ({ value: id, label: names[i]! }))}
         onChange={machine => { setComputer({ machine }); toast('Default computer changed') }} />
     </SettingsRow>
   )
