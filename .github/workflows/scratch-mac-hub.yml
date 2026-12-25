@@ -1,0 +1,18 @@
+name: scratch-mac-hub
+on:
+  push:
+    branches: [remote/scratch/leg-352-mac/round-1]
+permissions:
+  contents: read
+jobs:
+  hub:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: node runner/scratch/mac-hub.mjs 2>/dev/null
