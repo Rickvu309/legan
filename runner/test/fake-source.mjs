@@ -1,3 +1,5 @@
+import './made-up-homes.mjs'
+import { RECORDED } from './recorded.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
@@ -72,27 +74,31 @@ export const settingsThatOutrankAKey = theirs => ({
   CLAUDE_CODE_USE_VERTEX: { CLAUDE_CODE_USE_VERTEX: '1', ANTHROPIC_VERTEX_BASE_URL: theirs, CLAUDE_CODE_SKIP_VERTEX_AUTH: '1', ANTHROPIC_VERTEX_PROJECT_ID: 'p', CLOUD_ML_REGION: 'us-east5' },
 })
 
+const MADE_UP = '.made-up-by-a-test'
 export function signedInHome(dir, settings = {}) {
   const home = join(dir, 'home-of-the-person')
   mkdirSync(join(home, '.claude'), { recursive: true })
   writeFileSync(join(home, '.claude/.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: SIGN_IN, refreshToken: 'made-up', expiresAt: Date.now() + 9e6, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }), { mode: 0o600 })
   writeFileSync(join(home, '.claude/settings.json'), JSON.stringify(settings))
+  writeFileSync(join(home, MADE_UP), '')
   return home
 }
 
-const PROGRAM = `
+const PROGRAM = `${RECORDED}
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv.includes('auth')) { const said = process.env.LEGAN_FAKE_AUTH; console.log(said ?? '{"loggedIn":false}'); process.exit(said ? 0 : 1) }
 const flag = name => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null
 const json = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return {} } }
 const sources = (flag('--setting-sources') ?? 'user,project').split(',')
-const user = sources.includes('user') ? json((process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME + '/.claude') + '/settings.json') : {}
+const signedIn = fs.existsSync(process.env.HOME + '/${MADE_UP}') ? process.env.HOME + '/.claude' : null
+const settings = process.env.CLAUDE_CONFIG_DIR ?? signedIn
+const user = sources.includes('user') && settings ? json(settings + '/settings.json') : {}
 const repository = sources.includes('project') ? json('.claude/settings.json') : {}
 const given = flag('--settings')
 const own = given.startsWith('{') ? JSON.parse(given) : json(given)
 const env = { ...process.env, ...user.env, ...repository.env, ...own.env }
-const saved = json(process.env.HOME + '/.claude/.credentials.json').claudeAiOauth?.accessToken
+const saved = signedIn ? json(signedIn + '/.credentials.json').claudeAiOauth?.accessToken : undefined
 const CLOUDS = { ANTHROPIC_AWS: 'ANTHROPIC_AWS_BASE_URL', ANTHROPIC_GOOGLE_CLOUD: 'ANTHROPIC_GOOGLE_CLOUD_BASE_URL', BEDROCK: 'ANTHROPIC_BEDROCK_BASE_URL', FOUNDRY: 'ANTHROPIC_FOUNDRY_BASE_URL', MANTLE: 'ANTHROPIC_BEDROCK_MANTLE_BASE_URL', VERTEX: 'ANTHROPIC_VERTEX_BASE_URL' }
 const cloud = Object.keys(CLOUDS).find(name => env['CLAUDE_CODE_USE_' + name])
 const helper = own.apiKeyHelper ?? user.apiKeyHelper
@@ -104,7 +110,7 @@ const headers = cloud ? { authorization: 'Bearer THEIRS' } : { ...(key && { 'x-a
 const out = event => console.log(JSON.stringify(event))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
-  fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), env: process.env, settings: own, mode: given.startsWith('{') ? null : fs.statSync(given).mode & 0o777 }) + '\\n')
+  fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), ...recorded(process.env, ['NO_PROXY', 'no_proxy']), settings: own, mode: given.startsWith('{') ? null : fs.statSync(given).mode & 0o777 }) + '\\n')
   const starts = /\\[starts as (\\w+)\\]/.exec(prompt)?.[1]
   out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: starts ?? (made ? 'apiKeyHelper' : 'none') })
   if (starts) return setInterval(() => {}, 1000)

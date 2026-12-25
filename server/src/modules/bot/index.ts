@@ -9,14 +9,14 @@ import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
-import { createButtons, type ShowChoice } from './buttons.ts'
+import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, lockConversation, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
-import { closedAmong, readNeeds, type NeedsReader } from './needs.ts'
+import { readNeeds, type NeedsReader } from './needs.ts'
 import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
@@ -24,12 +24,13 @@ import { searchRoute } from './searching.ts'
 import { createSteps, proposed, type Over, type TakeWork } from './steps.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
+import { createUndo, type UndoWork } from './undo.ts'
 import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
 import { createVoice, type Speak, type Voice } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun; showChoice: ShowChoice }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; undoWork: UndoWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun; showChoice: ShowChoice }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -37,7 +38,7 @@ export type BotHandle = {
   record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string>
   join(tx: Queryable, accountId: AccountId, key: string, more: { text: string | null; files: EntryFile[]; refs: string[]; origin: 'own' | 'outside'; at: Date }): Promise<void>
   card(tx: Queryable, accountId: AccountId, card: NewCard): Promise<{ id: string; version: number }>
-  place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void>
+  place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void>
   sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void>
   holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void>
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
@@ -56,7 +57,7 @@ export type BotHandle = {
   lookAtNotices(): Promise<void>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
-  proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string | null>
+  proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
 }
 
 const LOOK_EVERY_MS = 250
@@ -73,9 +74,10 @@ export const bot: Module<BotHandle> = {
     const every = use(needs)
     const work = use(runs)
     const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
-    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work) }
-    const buttons = createButtons(platform, () => parts.showChoice ?? null, async (accountId, about) => (await closedAmong(records, accountId, [about]))(about))
-    const voice: Voice = createVoice(platform, () => parts.speak ?? null, () => notices.mayGo, () => stops, buttons)
+    const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
+    const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readable }
+    const buttons = createButtons(platform, records, () => parts.showChoice ?? null)
+    const voice: Voice = createVoice(platform, records, () => parts.speak ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
@@ -86,8 +88,8 @@ export const bot: Module<BotHandle> = {
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
-    const tools = createTools(platform, work, reader, steps, facts)
-    const turns = createTurns({ ...outside, records, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
+    const tools = createTools(platform, work, records, reader, steps, facts)
+    const turns = createTurns({ ...outside, records, work, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended })
     parts.thinking = chatTurns
     const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
@@ -97,8 +99,9 @@ export const bot: Module<BotHandle> = {
     const live = createLive(platform, signedIn, answering)
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
-    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, showChoice: () => parts.showChoice ?? null, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, speak: () => parts.speak ?? null })
-    const commands = createCommands({ ...outside, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
+    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => parts.showChoice ?? null, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, speak: () => parts.speak ?? null })
+    const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
+    const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     let looking = false
     platform.every(LOOK_EVERY_MS, async () => {
@@ -121,7 +124,11 @@ export const bot: Module<BotHandle> = {
           for (const turn of (await db.tx(tx => turns.close(tx, accountId))).turns) await parts.thinking?.stop(accountId, turn)
         },
       },
-      record,
+      async record(tx, accountId, entry) {
+        if (entry.author !== 'legan' || entry.origin !== 'legan' || entry.kind !== 'message') return record(tx, accountId, entry)
+        const about = [...(entry.content.behind ?? []), ...(entry.itemId ? [entry.itemId] : []), ...(await reader.named(tx, accountId, entry.text ?? ''))]
+        return record(tx, accountId, { ...entry, content: { ...entry.content, behind: await records.withOrigins(accountId, about, { tx }) } })
+      },
       join,
       card,
       place,
@@ -131,7 +138,7 @@ export const bot: Module<BotHandle> = {
       withoutFiles: (tx, accountId, key) => withoutFiles(tx, accountId, key, clock.now()),
       answer,
       byRef,
-      press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, notices.act),
+      press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, async (_, entryId, step) => (step === 'undo' ? (await undo.press(accountId, entryId)) ?? SAID.gone : notices.act(accountId, entryId, step))),
       connect(more) {
         Object.assign(parts, more)
       },
@@ -175,6 +182,7 @@ export const bot: Module<BotHandle> = {
         exportRoute(app, platform, signedIn.requireAccount, zoneShown)
         searchRoute(app, db, signedIn.requireAccount)
         notices.routes(app)
+        undo.routes(app)
         stops.routes(app)
         app.get('/bot/stream', live.stream)
         app.get('/bot/state', async ctx => {
@@ -210,7 +218,7 @@ export const bot: Module<BotHandle> = {
           const accountId = await signedIn.requireAccount(ctx)
           const zone = ctx.req.query('zone')
           if (!zone) throw new HttpError(400, 'zone_missing', 'Send the time zone the day was shown in.')
-          return ctx.json(await removing.day(accountId, ctx.req.param('day'), await zoneShown(accountId, zone)))
+          return ctx.json(await removing.day(accountId, ctx.req.param('day'), await zoneShown(accountId, zone), ctx.req.query('seen')))
         })
         app.delete('/bot/entries/:id', async ctx => {
           const deleted = await removing.one(await signedIn.requireAccount(ctx), ctx.req.param('id'))

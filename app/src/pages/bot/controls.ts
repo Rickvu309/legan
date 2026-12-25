@@ -7,11 +7,12 @@ export type Controls = { status: 'loading' | 'failed' | 'ready'; now: BotNotices
 
 type Settled = (wanted: BotNoticesChange, now: BotNotices) => BotNotices
 
-export const guess: Settled = ({ kinds, quiet, dailyLimit, destination, pause, zone }, now) => ({
+export const guess: Settled = ({ kinds, quiet, dailyLimit, note, destination, pause, zone }, now) => ({
   ...now,
   kinds: { ...now.kinds, ...kinds },
   ...(quiet && { quiet }),
   ...(dailyLimit && { dailyLimit }),
+  ...(note !== undefined && { note, noteTakesOver: note !== null && now.noteTakesOver }),
   ...(destination && { destination }),
   ...(pause === 'off' && { pause: null }),
   ...(zone !== undefined && { zone: { ...now.zone, own: zone } }),

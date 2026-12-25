@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -30,10 +31,11 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   withEnv(t, { CLAUDE_CONFIG_DIR: join(dir, 'own-settings') })
   t.after(async () => {
     await Promise.all(runners.map(r => r.close()))
-    await backend.close()
-    await codexEnded(commands.codex)
-    giveBack(t)
-    await rm(dir, REMOVE)
+    try { await backend.close() } finally {
+      await codexEnded(commands.codex)
+      giveBack(t)
+      await rm(dir, REMOVE)
+    }
   })
   const config = await pair(backend, home)
   return {
@@ -66,13 +68,15 @@ export async function codexEnded(command) {
 
 const lent = new WeakMap()
 function giveBack(t) {
-  for (const key of lent.get(t) ?? []) delete process.env[key]
+  for (const [key, value] of lent.get(t)?.entries() ?? []) if (value === undefined) delete process.env[key]; else process.env[key] = value
   lent.delete(t)
 }
 
 export function withEnv(t, env) {
+  const before = lent.get(t) ?? new Map()
+  for (const key of Object.keys(env)) if (!before.has(key)) before.set(key, process.env[key])
   Object.assign(process.env, env)
-  lent.set(t, [...(lent.get(t) ?? []), ...Object.keys(env)])
+  lent.set(t, before)
   t.after(() => giveBack(t))
 }
 

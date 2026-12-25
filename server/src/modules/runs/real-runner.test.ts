@@ -92,7 +92,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const claude = join(dir, 'claude')
   writeFileSync(claude, agentScript(calls))
   chmodSync(claude, 0o755)
-  const env = { PATH: process.env['PATH'] ?? '', LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)

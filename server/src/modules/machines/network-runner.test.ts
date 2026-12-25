@@ -30,7 +30,7 @@ test('two real runners and the real server give the right reason for sharing off
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, machines, probe], { loopbackProxies: true, ownSources: true, hub: { mode: 'on' } })
+  const { app, platform } = await testApp([identity, workspace, machines, probe], { loopbackProxies: true, hub: { mode: 'on' } })
   setPollHold(platform, 300)
   const polls: { named: string[]; given: string[] }[] = []
   const named = () => polls.filter(poll => poll.named.length)
@@ -83,7 +83,7 @@ else console.log(action === 'get' ? 'false' : require('node:fs').readFileSync(${
     }))
     says('Running')
     const legan = (...args: string[]) => {
-      const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env['PATH'] ?? '', LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(own, 'none'), LEGAN_TAILSCALE: tailscale }, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(own, 'none'), LEGAN_TAILSCALE: tailscale }, stdio: ['ignore', 'pipe', 'pipe'] })
       for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => (output += String(chunk)))
       children.add(child)
       child.on('close', () => children.delete(child))

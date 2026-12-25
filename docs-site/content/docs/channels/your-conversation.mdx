@@ -61,6 +61,18 @@ Select the gear, **Bot settings**, at the top of the page.
 
 The morning message holds everything that waited for it. It comes at 8 AM, or when your quiet hours end if that is later.
 
+<When open="dailyNote">
+
+### The daily note
+
+Turn on **Daily note** to get one message a day at a time you pick. It lists what waits for you, what is due and what is done, in the same words as `/now`. On a day with nothing new, no note comes. A pause stops the note too.
+
+A note that comes before the morning message, or not long after its time, takes its place, so you don't read the same thing twice. **Due** then shows **In the daily note**. A later note comes in addition to the morning message.
+
+### Where, when and how many
+
+</When>
+
 - **Where notices go** is the app only, or your Telegram bot too.<When open="mailNotices"> You can choose [email](/channels/email#get-notices-by-email) in place of Telegram.</When>
 - **Quiet hours** hold notices until the morning message.
 - **Daily limit** is the most notices you get in a day. The rest comes as one message at 6 PM.
@@ -86,6 +98,10 @@ Legan treats text from other people as material, not as instructions.
 - **Stop answer** ends the answer that Legan is writing. Work it already started goes on.
 - `/stop` also stops the work you started from the conversation, and your waiting messages. Legan then lists what it stopped.
 
+## Find a message
+
+On the Bot page, select **Search messages** and type a word. You find your messages, Legan's answers, mails and notices, with or without accents. Select one to open the conversation at that place. **Latest** takes you back.
+
 ## Delete messages
 
 Open the menu on a message and select **Delete message**. These go with it:
@@ -94,6 +110,8 @@ Open the menu on a message and select **Delete message**. These go with it:
 - what Legan remembered from it
 
 If the message became an issue, the issue stays, with the text you sent. Notices that show its title stay until you delete them.
+
+To delete a whole day, open the menu next to the date and select **Delete this day…**. Legan first says how much goes, its own answers included.
 
 To clear everything, also what Legan remembers, open **Bot settings**. Under **Conversation**, select **Delete…** next to **Delete conversation**. Your issues stay.
 
@@ -112,7 +130,7 @@ Legan can be wrong, also about your own work. Open the issue or the document bef
 
 ## What it does not do yet
 
-Legan sets no reminders at a time you choose, does not listen to voice messages, and does not send email to other people.
+Legan sets no reminders<When open="dailyNote"> for a single issue</When> at a time you choose, does not listen to voice messages, and does not send email to other people.
 
 ## See also
 

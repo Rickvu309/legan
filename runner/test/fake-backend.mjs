@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
+import { subscribe } from 'node:diagnostics_channel'
 import { createServer } from 'node:http'
 import { isDeepStrictEqual } from 'node:util'
 import { pollReport } from '../report.mjs'
+
+const unnamed = new Set()
+const allNamed = () => {
+  const paths = [...unnamed]
+  unnamed.clear()
+  assert.deepEqual(paths, [], 'a new report field must be named in runner/report.mjs')
+}
+subscribe('legan.report.unnamed', path => unnamed.add(path))
+process.on('exit', allNamed)
 
 export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, stopAgainMs = 10_000 } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
@@ -204,6 +214,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         changed()
         return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       }
+      if (events.some(event => Buffer.byteLength(JSON.stringify(event)) > 256 * 1024)) return send(res, 413, error('event_too_large', 'One event is too large.'))
       if (run.onPost.some(hook => hook(events))) return req.socket.destroy()
       run.posts++
       run.leaseUntil = Date.now() + leaseMs
@@ -217,6 +228,12 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       changed()
       if (drop === 'after') return req.socket.destroy()
       return send(res, 200, run.status === 'stopping' && run.stopVia !== 'poll' ? { stop: true } : {})
+    }
+
+    if (route === 'POST /api/runner/runs/:/names') {
+      if (json().leaseToken !== run.leaseToken) return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
+      if (!run.spec.names) return send(res, 404, error('not_found', 'Nothing here.'))
+      return send(res, 200, { files: run.spec.names })
     }
 
     if (route === 'GET /api/runner/runs/:/inputs/:') {
@@ -330,6 +347,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       wake()
       server.closeAllConnections()
       await new Promise(ok => server.close(ok))
+      allNamed()
       assert.deepEqual(unlisted.map(body => pollReport(body, [])), unlisted, 'every field of a poll report is named in report.mjs')
     },
   }

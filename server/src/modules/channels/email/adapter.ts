@@ -5,7 +5,7 @@ import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
 import { replySubject, stripQuoted, titleFrom } from '../text.ts'
-import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress } from './email.ts'
+import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX } from './email.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
@@ -171,7 +171,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
           inReplyTo: thread.address.lastMessageId,
           references: [...thread.address.references].slice(-MAX_REFERENCES),
-          replyTo: await kit.replyAddress(thread.accountId, thread.workItemId),
+          replyTo: notice && !thread.workItemId ? `${NOTICE_MAILBOX}@${c.taskEmailDomain}` : await kit.replyAddress(thread.accountId, thread.workItemId),
           files: fit,
           ...(outgoing.closed && { closed: true }),
           ...(notice && { headers: { 'Auto-Submitted': 'auto-generated', 'List-Unsubscribe': `<${notice.stop.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),

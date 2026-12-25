@@ -794,6 +794,7 @@ test('what was made under a used number belongs to the issue that had the number
   assert.deepEqual([...(await ws.oldLinks(a, 'activity', links))].map(({ id }) => id), ['before', 'between'])
   assert.deepEqual([...(await ws.oldLinks(other, 'activity', links))], [])
   assert.deepEqual([...(await ws.closedDocuments(a, ['old', 'late', 'new', 'moved'])).keys()].toSorted(), ['late', 'old'])
+  assert.deepEqual([(await ws.withOrigins(a, ['old'])).at(-1), (await ws.withOrigins(a, ['new'])).includes('unknown')], ['unknown', false])
   const refs = [first, between, now()].map(at => ({ id: 'USED-1', at }))
   assert.deepEqual((await ws.closedRefs(a, refs)).map(({ at, gone, again }) => [at, gone, again]), [[first, true, true], [between, true, true]])
   assert.deepEqual(await ws.closedRefs(other, refs), [])

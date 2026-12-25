@@ -16,6 +16,7 @@ import { calls, fakeCodex } from './fake-agents.mjs'
 import { KEY, codexThatOutranksASource, modelServer } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
+import { literal, lookFor } from './recorded.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'a source with a key is for Linux and macOS' }
 const REAL = process.env.LEGAN_REAL_CODEX
@@ -129,11 +130,13 @@ async function computer(t, { real = false } = {}) {
 for (const kind of ['document', 'build']) {
   test(`a Codex ${kind} runs on a source while this computer is signed out, and its key is nowhere to see`, UNIX, async t => {
     const c = await computer(t)
+    const held = lookFor(c.commands.codex, [literal(KEY)])
     const events = await c.ask(kind)
     assert.equal(events.at(-1).type, 'done', JSON.stringify(events.at(-1)))
     assert.deepEqual(c.models[200].asked, [[null, KEY, null]])
-    const { args, env } = calls(c.dir, 'codex').at(-1)
-    for (const [what, text] of Object.entries({ arguments: args.join('\n'), environment: Object.values(env).join('\n'), events: JSON.stringify(events), log: c.lines.join('\n') })) assert.ok(!text.includes(KEY), what)
+    const { args, ...call } = calls(c.dir, 'codex').at(-1)
+    held(call)
+    for (const [what, text] of Object.entries({ arguments: args.join('\n'), events: JSON.stringify(events), log: c.lines.join('\n') })) assert.ok(!text.includes(KEY), what)
     assert.match(JSON.stringify(events), /It is \[redacted\]/)
     assert.deepEqual(c.left(), ['list.json'])
     assert.equal((await c.ask(kind, { source: 'other' })).at(-1).reason, 'source_unsupported')
